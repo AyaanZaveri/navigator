@@ -87,10 +87,10 @@ export default function PlaybackLabScreen() {
       <Text role="heading" className="text-3xl font-nav-semibold">Playback lab</Text>
       <Text testID={`playback-engine-${engine}`} variant="muted">{engineName} · Native playback and image extraction tests</Text>
       {hasAether && <View className="flex-row flex-wrap gap-2">
-        <Button variant={engine === 'expo' ? 'default' : 'outline'} accessibilityState={{ selected: engine === 'expo' }} onPress={() => setEngine('expo')}>
+        <Button variant={engine === 'expo' ? 'default' : 'outline'} androidFeedback="scale" accessibilityState={{ selected: engine === 'expo' }} onPress={() => setEngine('expo')}>
           <Text>AVPlayer</Text>
         </Button>
-        <Button testID="select-playback-engine-aether" variant={engine === 'aether' ? 'default' : 'outline'} accessibilityState={{ selected: engine === 'aether' }} onPress={() => setEngine('aether')}>
+        <Button testID="select-playback-engine-aether" variant={engine === 'aether' ? 'default' : 'outline'} androidFeedback="scale" accessibilityState={{ selected: engine === 'aether' }} onPress={() => setEngine('aether')}>
           <Text>AetherEngine</Text>
         </Button>
       </View>}
