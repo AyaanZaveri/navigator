@@ -16,11 +16,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused } from 'expo-router';
 import { ArrowRight } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { Fragment, useCallback, useLayoutEffect, useState } from 'react';
+import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { I18nManager, PixelRatio, Platform, Pressable, StyleSheet, Text as NativeText, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, { interpolateColor, ReduceMotion, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { interpolateColor, processColor, ReduceMotion, useAnimatedProps, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Rect, type RectProps } from 'react-native-svg';
 
 type SlideWeights = SharedValue<number[]>;
 const EMPTY: MediaItem[] = [];
@@ -52,7 +53,7 @@ function HeroMetadata({ item, light, roomy }: { item: MediaItem; light: boolean;
   );
 }
 
-function ArtworkLayer({ background, index, current, light, weights, cacheComposite, onArtworkReady, onArtworkError }: {
+const ArtworkLayer = memo(function ArtworkLayer({ background, index, current, light, weights, cacheComposite, onArtworkReady, onArtworkError }: {
   background: string | undefined; index: number; current: boolean; light: boolean; weights: SlideWeights; cacheComposite: boolean;
   onArtworkReady: (index: number, ready: boolean) => void;
   onArtworkError: (uri: string) => void;
@@ -77,9 +78,9 @@ function ArtworkLayer({ background, index, current, light, weights, cacheComposi
       {background && <ProgressiveArtwork uri={background} backgroundColor={theme.background} light={light} prominentLightScrim quality="carousel" onReady={onReady} onError={() => onArtworkError(background)} />}
     </Animated.View>
   );
-}
+});
 
-function CopyLayer({ summary, index, current, light, weights, offsets, layout, onHeight }: {
+const CopyLayer = memo(function CopyLayer({ summary, index, current, light, weights, offsets, layout, onHeight }: {
   summary: MediaItem; index: number; current: boolean; light: boolean; weights: SlideWeights; offsets: SharedValue<number[]>; layout: HeroLayout;
   onHeight: (index: number, height: number) => void;
 }) {
@@ -100,6 +101,35 @@ function CopyLayer({ summary, index, current, light, weights, offsets, layout, o
       {!!item.description && <Text numberOfLines={2} className="text-[16px] leading-[22px]" style={{ color: light ? '#202020' : '#ffffffe0', textAlign: leading }}>{item.description}</Text>}
     </View>}
   </Animated.View>;
+});
+
+type SlideDotProps = { index: number; light: boolean; weights: SlideWeights };
+
+const AnimatedRect = Animated.createAnimatedComponent(Rect);
+
+function adaptDotFill(props: Record<string, unknown>) {
+  'worklet';
+  if ('fill' in props) props.fill = { type: 0, payload: processColor(props.fill as string) };
+}
+
+// A fixed-size SVG canvas changes only its native drawing geometry, never
+// Yoga layout, while the Android indicator preserves its circular end caps.
+function AndroidSlideDot({ index, light, weights }: SlideDotProps) {
+  const diameter = PixelRatio.roundToNearestPixel(6);
+  const capsule = PixelRatio.roundToNearestPixel(16);
+  const inactive = light ? '#00000042' : '#ffffff70';
+  const active = light ? '#202020' : '#ffffff';
+  const weight = useDerivedValue(() => weights.get()[index] ?? 0);
+  const animatedProps = useAnimatedProps<RectProps>(() => {
+    const fraction = weight.get();
+    const width = diameter + (capsule - diameter) * fraction;
+    return { x: (capsule - width) / 2, width, fill: interpolateColor(fraction, [0, 1], [inactive, active]) };
+  }, undefined, adaptDotFill);
+  return <View style={styles.dotButton}>
+    <Svg width={capsule} height={diameter}>
+      <AnimatedRect y={0} height={diameter} rx={diameter / 2} animatedProps={animatedProps} />
+    </Svg>
+  </View>;
 }
 
 function SlideDot({ index, light, weights }: {
@@ -122,7 +152,7 @@ function SlideDot({ index, light, weights }: {
   </View>;
 }
 
-export function HomeHero({ items, onOpen, onArtworkChange, scrollY, edgeStretch }: { items: MediaItem[]; onOpen: (item: MediaItem) => void; onArtworkChange: (uri?: string) => void; scrollY: SharedValue<number>; edgeStretch: SharedValue<number> }) {
+export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange, scrollY }: { items: MediaItem[]; onOpen: (item: MediaItem) => void; onArtworkChange: (uri?: string) => void; scrollY: SharedValue<number> }) {
   const { width, height } = useWindowDimensions();
   const { top, left, right } = useSafeAreaInsets();
   const { colorScheme } = useColorScheme();
@@ -142,11 +172,11 @@ export function HomeHero({ items, onOpen, onArtworkChange, scrollY, edgeStretch 
   const onCopyHeight = useCallback((index: number, height: number) => {
     setCopyHeights(previous => previous[index] === height ? previous : { ...previous, [index]: height });
   }, []);
-  const layout = heroLayout(width, height, left, right);
+  const layout = useMemo(() => heroLayout(width, height, left, right), [width, height, left, right]);
   const artworkHeight = useSharedValue(layout.height - 4);
   const reducedMotion = useReducedMotion();
   const onArtworkLayout = useCallback((event: LayoutChangeEvent) => artworkHeight.set(event.nativeEvent.layout.height), [artworkHeight]);
-  const artworkScale = useDerivedValue(() => reducedMotion || !focused ? 1 : heroEdgeZoomScale(scrollY.get(), edgeStretch.get(), artworkHeight.get(), android));
+  const artworkScale = useDerivedValue(() => android || reducedMotion || !focused ? 1 : heroEdgeZoomScale(scrollY.get(), 0, artworkHeight.get(), false));
   const artworkMotion = useAnimatedStyle(() => ({ transform: [{ scale: artworkScale.get() }] }));
   if (!entry) return null;
   const minimumCopyHeight = layout.wordmarkHeight + layout.identityGap + 20 + (layout.roomy ? layout.descriptionGap + 44 : 0);
@@ -160,7 +190,7 @@ export function HomeHero({ items, onOpen, onArtworkChange, scrollY, edgeStretch 
     <View collapsable={false} testID="home-hero" style={{ minHeight: layout.height, paddingTop: top + 24, paddingBottom: layout.bottomGap, backgroundColor: theme.background, zIndex: Platform.OS === 'ios' ? 1 : undefined }} className="relative justify-end">
       {/* Clip only the artwork. Native glass shadows must fall naturally
           beyond the hero so they do not end in a visible horizontal seam. */}
-      <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[styles.artworkStage, artworkMotion]}>
+      <Animated.View pointerEvents="none" onLayout={android ? undefined : onArtworkLayout} style={[styles.artworkStage, !android && artworkMotion]}>
         {/* Keep the masks inside each slide's opacity group. Android must not
             animate individual image planes inside a live shared mask. */}
         {slides.map(({ key, index, uri }) => <ArtworkLayer key={key} background={uri} index={index} current={index === selection} light={light} weights={artworkWeights} cacheComposite={android && focused} onArtworkReady={onArtworkReady} onArtworkError={onArtworkError} />)}
@@ -191,7 +221,9 @@ export function HomeHero({ items, onOpen, onArtworkChange, scrollY, edgeStretch 
               {Platform.OS === 'ios'
                 ? <GlassSurface pointerEvents="none" style={[styles.carouselPill, { padding: 0 }]} fallbackStyle={{ borderWidth: 0, backgroundColor: theme.secondary }} />
                 : <View pointerEvents="none" style={[styles.carouselPill, { backgroundColor: light ? '#0000000d' : '#ffffff0d' }]} />}
-              {items.map((entry, index) => <SlideDot key={mediaKey(entry)} index={index} light={light} weights={dotWeights} />)}
+              {items.map((entry, index) => Platform.OS === 'android'
+                ? <AndroidSlideDot key={mediaKey(entry)} index={index} light={light} weights={dotWeights} />
+                : <SlideDot key={mediaKey(entry)} index={index} light={light} weights={dotWeights} />)}
             </Animated.View>
             {items.map((entry, index) => <Pressable key={mediaKey(entry)} accessibilityLabel={`Featured title ${index + 1}: ${entry.name}`} accessibilityState={{ selected: index === selection }} role="button" testID={`hero-slide-${index}`} onPress={() => choose(index)} style={styles.dotButton} />)}
           </View>
@@ -199,7 +231,7 @@ export function HomeHero({ items, onOpen, onArtworkChange, scrollY, edgeStretch 
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wordmark: { width: '100%', justifyContent: 'flex-end' },

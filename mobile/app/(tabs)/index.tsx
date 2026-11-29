@@ -1,5 +1,4 @@
 import { HomeHero } from '@/components/home/home-hero';
-import { useHeroEdgeZoom } from '@/components/home/use-hero-edge-zoom';
 import { MediaSection } from '@/components/media/media-section';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
@@ -9,14 +8,13 @@ import { useMetadataSettings } from '@/lib/metadata-settings';
 import { loadTMDBHomeHero, loadTMDBHomeRow, TMDB_HOME_FEEDS } from '@/lib/metadata-api';
 import { loadHome } from '@/lib/home-api';
 import type { HomeSection, MediaItem } from '@/lib/home-catalog';
-import { heroEdgeContentTranslation, heroLayout } from '@/lib/hero-presentation';
+import { heroLayout } from '@/lib/hero-presentation';
 import { useArtworkStatusBar } from '@/lib/use-artwork-status-bar';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Platform, View, useWindowDimensions } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useComposedEventHandler, useReducedMotion } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
@@ -80,18 +78,12 @@ export default function HomeScreen() {
   const [artworkUri, setArtworkUri] = useState<string>();
   const artworkHeight = heroLayout(width, height, insets.left, insets.right).height - 4;
   const { style: statusStyle, onScroll, scrollY } = useArtworkStatusBar(hasHero ? artworkUri : undefined, colorScheme !== 'dark', focused, insets.top, artworkHeight, true);
-  const { edgeGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, focused && hasHero, artworkHeight);
-  const android = Platform.OS === 'android';
-  const reducedMotion = useReducedMotion();
-  const contentMotion = useAnimatedStyle(() => ({
-    transform: [{ translateY: heroEdgeContentTranslation(edgeStretch.get(), android && focused && hasHero && !reducedMotion) }],
-  }));
-  const scrollHandler = useComposedEventHandler([onScroll, onEdgeScroll]);
-  const scrollGesture = useMemo(() => Gesture.Simultaneous(Gesture.Native(), edgeGesture), [edgeGesture]);
+  // Let Android's native scroll host own vertical gestures and edge effects.
+  // iOS continues to zoom artwork from its native negative scroll offset.
   const catalogGap = roomy ? 32 : 20;
   const heroGap = hasHero ? (roomy ? 16 : 8) : 0;
   const hasCatalogFooter = !!tmdbToken && (tmdb.pending || tmdb.failed || tmdb.sections.length > 0);
-  const hero = hasHero ? <HomeHero items={featured} onOpen={open} onArtworkChange={setArtworkUri} scrollY={scrollY} edgeStretch={edgeStretch} />
+  const hero = hasHero ? <HomeHero items={featured} onOpen={open} onArtworkChange={setArtworkUri} scrollY={scrollY} />
     : <View className="items-center justify-center gap-4 px-8" style={{ minHeight: 380, paddingTop: insets.top + 64 }}>
         {heroPending ? <><ActivityIndicator color={theme.foreground} /><Text variant="muted">Loading featured titles…</Text></> : heroFailed ? <>
           <Text className="text-center text-xl font-nav-semibold">Featured titles are unavailable</Text><Text className="text-center text-muted-foreground">Check your connection and try again.</Text>
@@ -104,48 +96,43 @@ export default function HomeScreen() {
     {tmdbToken && tmdb.sections.length > 0 && <Text variant="muted" className="px-4 text-center text-xs">Movie and TV data by TMDB. Streaming availability by JustWatch (US).</Text>}
   </>;
   const renderCatalog = useCallback(({ item, index }: { item: HomeSection; index: number }) => (
-    // Translate each virtualized cell only at the scroll edges. Avoid a
-    // single giant animated layer containing every native poster and rail.
-    <Animated.View style={[{ paddingTop: index === 0 ? heroGap : catalogGap, backgroundColor: theme.background }, contentMotion]}>
+    <View style={{ paddingTop: index === 0 ? heroGap : catalogGap, backgroundColor: theme.background }}>
       <MediaSection section={item} onOpen={open} />
-    </Animated.View>
-  ), [catalogGap, contentMotion, heroGap, open, theme.background]);
+    </View>
+  ), [catalogGap, heroGap, open, theme.background]);
   const keyForCatalog = useCallback((item: HomeSection) => item.key, []);
   const androidScroll = <Animated.FlatList<HomeSection> testID="home-scroll" data={sections} keyExtractor={keyForCatalog} renderItem={renderCatalog}
     style={{ flex: 1, backgroundColor: theme.background }}
-    ListHeaderComponent={<Animated.View testID="home-scroll-content" style={contentMotion}>{hero}</Animated.View>}
-    ListFooterComponent={<Animated.View style={[{ gap: catalogGap, paddingTop: hasCatalogFooter && sections.length ? catalogGap : 0, paddingBottom: 8 }, contentMotion]}>{catalogFooter}</Animated.View>}
+    ListHeaderComponent={<View testID="home-scroll-content" collapsable={false}>{hero}</View>}
+    ListFooterComponent={<View style={{ gap: catalogGap, paddingTop: hasCatalogFooter && sections.length ? catalogGap : 0, paddingBottom: 8 }}>{catalogFooter}</View>}
     initialNumToRender={3} maxToRenderPerBatch={3} windowSize={5} updateCellsBatchingPeriod={32}
     // The list still virtualizes catalog cells. Keep the mounted header
     // attached so MaskedView does not rebuild its bitmaps on re-entry.
     removeClippedSubviews={false}
-    onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
-    contentInsetAdjustmentBehavior="automatic" overScrollMode={hasHero ? 'never' : 'auto'}
+    onScroll={onScroll} scrollEventThrottle={32}
+    contentInsetAdjustmentBehavior="automatic" overScrollMode="auto"
     contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }} />;
   const scroll = (
-    <Animated.ScrollView testID="home-scroll" style={{ flex: 1, backgroundColor: theme.background }} onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
+    <Animated.ScrollView testID="home-scroll" style={{ flex: 1, backgroundColor: theme.background }} onScroll={onScroll} scrollEventThrottle={16}
         contentInsetAdjustmentBehavior={Platform.OS === 'ios' ? 'never' : 'automatic'}
         overScrollMode={hasHero ? 'never' : 'auto'}
         alwaysBounceVertical={hasHero}
         // The hero already includes its top safe area. On iOS, preserve the
         // full-bleed artwork and reserve the native floating tab bar at the end.
         contentContainerStyle={{ paddingBottom: Platform.OS === 'ios' && !topTabBar ? Math.max(insets.bottom, 90) + 16 : Math.max(insets.bottom, 16) + 8 }}>
-        {/* Android clamps the native offset at zero. Move every scroll child
-            together; the backdrop expands upward by precisely this offset.
-            iOS already moves the entire content with native rubber-banding. */}
-        <Animated.View testID="home-scroll-content" collapsable={false} style={contentMotion}>
+        <View testID="home-scroll-content" collapsable={false}>
           {hero}
           <View className="pb-2" style={{ gap: catalogGap, paddingTop: heroGap, backgroundColor: theme.background }}>
             {sections.map(section => <MediaSection key={section.key} section={section} onOpen={open} />)}
             {catalogFooter}
           </View>
-        </Animated.View>
+        </View>
     </Animated.ScrollView>
   );
   return (
     <>
     {focused && <StatusBar style={statusStyle} />}
-    {Platform.OS === 'android' ? <GestureDetector gesture={scrollGesture}>{androidScroll}</GestureDetector> : scroll}
+    {Platform.OS === 'android' ? androidScroll : scroll}
     </>
   );
 }
