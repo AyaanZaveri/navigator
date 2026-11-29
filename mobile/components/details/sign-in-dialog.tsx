@@ -4,10 +4,17 @@ import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-/** A centered, content-sized form for roomy windows. It is not a new page. */
-export function SignInDialog({ visible, onClose, children }: { visible: boolean; onClose: () => void; children: ReactNode }) {
+export function SignInDialogCard({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
+  return <View testID="sign-in-dialog" accessibilityViewIsModal accessible={false} onAccessibilityEscape={onClose}
+    style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+    {children}
+  </View>;
+}
+
+/** A centered, content-sized form for roomy windows. It is not a new page. */
+export function SignInDialog({ visible, onClose, children }: { visible: boolean; onClose: () => void; children: ReactNode }) {
   const insets = useSafeAreaInsets();
 
   return <Modal visible={visible} transparent animationType="fade" presentationStyle="overFullScreen"
@@ -22,10 +29,7 @@ export function SignInDialog({ visible, onClose, children }: { visible: boolean;
           paddingTop: insets.top + 24,
           paddingBottom: insets.bottom + 24,
         }]}>
-        <View testID="sign-in-dialog" accessibilityViewIsModal accessible={false} onAccessibilityEscape={onClose}
-          style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
-          {children}
-        </View>
+        <SignInDialogCard onClose={onClose}>{children}</SignInDialogCard>
       </KeyboardAvoidingView>
     </View>
   </Modal>;

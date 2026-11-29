@@ -2,27 +2,35 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Button, type ButtonProps } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
-import { GlassSurface } from '@/components/effects/glass-surface';
+import { GlassSurface, useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
 import { GlassButton } from '@/components/ui/glass-button';
 import { episodeCode } from './episode-rail';
 import type { MediaEpisode, MediaItem } from '@/lib/home-catalog';
 import { THEME } from '@/lib/theme';
+import { androidButtonRipple } from '@/lib/interaction-policy';
 import { ArrowLeft, Heart, Play, Shuffle } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View, type View as NativeView } from 'react-native';
 import { BlurView } from 'expo-blur';
 import type { RefObject } from 'react';
+import Animated from 'react-native-reanimated';
+import type { useCollapsibleHeader } from '@/lib/use-collapsible-header';
 
-export function DetailBackControl({ onBack, blurTarget }: { onBack: () => void; blurTarget: RefObject<NativeView | null> }) {
+export function DetailBackControl({ onBack, blurTarget, collapsed = false, collapsedSurfaceStyle }: {
+  onBack: () => void; blurTarget: RefObject<NativeView | null>; collapsed?: boolean; collapsedSurfaceStyle?: ReturnType<typeof useCollapsibleHeader>['surfaceStyle'];
+}) {
   const { colorScheme } = useColorScheme();
-  const button = <Button testID="title-detail-back" size="icon" variant="ghost" accessibilityLabel="Go back" className="rounded-full" haptic="selection" onPress={onBack}>
-    <Icon as={ArrowLeft} size={21} color={Platform.OS === 'android' ? '#fff' : THEME[colorScheme ?? 'light'].foreground} />
+  const theme = THEME[colorScheme ?? 'light'];
+  const nativeGlass = useLiquidGlassSurfaceAvailable();
+  const button = <Button nativePressFeedback={nativeGlass} testID="title-detail-back" size="icon" variant="ghost" accessibilityLabel="Go back" className="rounded-full" android_ripple={androidButtonRipple(Platform.OS, !collapsed || colorScheme === 'dark')} haptic="selection" onPress={onBack}>
+    <Icon as={ArrowLeft} size={21} color={Platform.OS === 'android' && !collapsed ? '#fff' : theme.foreground} />
   </Button>;
   if (Platform.OS === 'ios') return <GlassSurface isInteractive style={styles.glass}>{button}</GlassSurface>;
   return <View style={styles.androidControl}>
     <BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" tint="dark" intensity={65} style={StyleSheet.absoluteFill} />
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#00000036' }]} />
+    {collapsedSurfaceStyle && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.muted }, collapsedSurfaceStyle]} />}
     {button}
   </View>;
 }
@@ -40,6 +48,7 @@ export function DetailActions({ item, episode, episodes, onShuffle, onPlay }: {
 }) {
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
+  const light = colorScheme !== 'dark';
   const [liked, setLiked] = useState(false);
   const key = `navigator.liked.${item.type}.${item.id}`;
   useEffect(() => {
@@ -62,10 +71,22 @@ export function DetailActions({ item, episode, episodes, onShuffle, onPlay }: {
   };
   return (
     <View className="flex-row items-center gap-2" testID="detail-actions">
-      <Button testID="detail-play" containerClassName="flex-1" className="rounded-full min-h-12" haptic="impact" onPress={onPlay} disabled={!onPlay} accessibilityHint={onPlay ? 'Find streams' : 'No episode is available to select'}>
-        <Icon as={Play} fill={theme.background} color={theme.background} size={20} />
-        <Text className="shrink text-[17px] font-nav-semibold">Play{episode ? <Text className="text-[17px] font-nav-medium" style={{ color: colorScheme === 'dark' ? '#555555' : '#d4d4d4' }}> {episodeCode(episode)}</Text> : null}</Text>
-      </Button>
+      <View className="flex-1">
+        <GlassButton
+          testID="detail-play"
+          accessibilityLabel={episode ? `Play ${episodeCode(episode)}` : 'Play'}
+          className="rounded-full min-h-12"
+          androidVariant="default"
+          glassAppearance={light ? 'dark' : 'light'}
+          glassTintColor={light ? '#0a0a0a' : '#ffffff'}
+          haptic="impact"
+          onPress={onPlay}
+          disabled={!onPlay}
+          accessibilityHint={onPlay ? 'Find streams' : 'No episode is available to select'}>
+          <Icon as={Play} fill={theme.background} color={theme.background} size={20} />
+          <Text className="shrink text-[17px] font-nav-semibold" style={{ color: theme.background }}>Play{episode ? <Text className="text-[17px] font-nav-medium" style={{ color: light ? '#d4d4d4' : '#555555' }}> {episodeCode(episode)}</Text> : null}</Text>
+        </GlassButton>
+      </View>
       {item.type === 'series' && <SecondaryDetailAction testID="detail-shuffle" accessibilityLabel="Choose a random episode" disabled={!episodes.length} haptic="selection" onPress={shuffle}><Icon as={Shuffle} size={20} /></SecondaryDetailAction>}
       <SecondaryDetailAction testID="detail-like" accessibilityLabel={liked ? 'Remove local like' : 'Like this title'} accessibilityState={{ selected: liked }} haptic="selection" onPress={like}><Icon as={Heart} size={20} color={liked ? theme.primary : theme.foreground} fill={liked ? theme.primary : 'transparent'} /></SecondaryDetailAction>
     </View>
