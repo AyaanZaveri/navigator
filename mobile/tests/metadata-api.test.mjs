@@ -40,7 +40,11 @@ test('TMDB movie details keep the IMDb identity and use TMDB artwork, credits an
         { id: 53, name: 'Third Studio', logo_path: 'https://example.com/private.png' },
         { id: 0, name: 'Invalid Studio' },
       ],
-      images: { logos: [
+      images: { backdrops: [
+        { iso_639_1: null, file_path: '/neutral.jpg' },
+        { iso_639_1: 'fr', file_path: '/french.jpg' },
+        { iso_639_1: 'en', file_path: '/branded.jpg' },
+      ], logos: [
         { iso_639_1: null, file_path: '/neutral.png' },
         { iso_639_1: 'en', file_path: '/english.svg' },
       ] },
@@ -66,6 +70,7 @@ test('TMDB movie details keep the IMDb identity and use TMDB artwork, credits an
   assert.equal(result.contentRating, 'PG-13');
   assert.equal(result.poster, 'https://image.tmdb.org/t/p/w500/poster.jpg');
   assert.equal(result.background, undefined);
+  assert.equal(result.brandedBackdrop, 'https://image.tmdb.org/t/p/w1280/branded.jpg');
   assert.equal(result.logo, 'https://image.tmdb.org/t/p/original/english.svg');
   assert.deepEqual(result.genres, ['Drama']);
   assert.equal(result.productionCompanies, undefined);

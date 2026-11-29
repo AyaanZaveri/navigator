@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseResumeItems } from '../lib/continue-watching.ts';
+import { parseResumeItems, resumeArtwork } from '../lib/continue-watching.ts';
 import { createStreamClient } from '../lib/stream-api.ts';
 
 const movie = { _id: 'tt123', type: 'movie', name: 'Movie', state: { timeOffset: 60000, duration: 120000 } };
@@ -12,7 +12,7 @@ test('resume rows preserve exact episode, milliseconds and trusted artwork', () 
   assert.equal(a.duration, 120);
   assert.deepEqual(b.target, { type: 'series', id: 'tt456', season: 2, episode: 3 });
   assert.equal(b.caption, 'S2 • E3');
-  assert.match(b.still, /tt456\/2\/3/);
+  assert.match(b.background, /background\/medium\/tt456/);
 });
 
 test('latest cleared record wins; invalid targets and removed titles are excluded', () => {
@@ -57,4 +57,13 @@ test('progress writes preserve library membership and existing history, and clea
   assert.equal(saved[0].state.timesWatched, 3);
   assert.equal(saved[0].removed, false);
   assert.equal(saved[1].state.timeOffset, 0);
+});
+
+test('Continue Watching prefers English branded artwork and falls back to title backdrops with logos', () => {
+  const item = parseResumeItems([series])[0];
+  const detail = { ...item, brandedBackdrop: 'https://image.tmdb.org/t/p/w1280/branded.jpg',
+    background: 'https://image.tmdb.org/t/p/w1280/plain.jpg', logo: 'https://image.tmdb.org/t/p/original/logo.png' };
+  assert.deepEqual(resumeArtwork(item, detail), { source: detail.brandedBackdrop, branded: true, logo: detail.logo });
+  assert.deepEqual(resumeArtwork(item, detail, [detail.brandedBackdrop]), { source: detail.background, branded: false, logo: detail.logo });
+  assert.equal(resumeArtwork(item).source, item.background);
 });

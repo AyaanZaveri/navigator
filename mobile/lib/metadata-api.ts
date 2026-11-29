@@ -125,6 +125,14 @@ function tmdbLogo(details: JsonRecord) {
   return undefined;
 }
 
+/** Only English backdrops are eligible for title-in-artwork cards. Keep
+ * the ordinary backdrop unchanged for hero and detail views. */
+function tmdbBrandedBackdrop(details: JsonRecord) {
+  return rows(record(details.images)?.backdrops)
+    .filter(backdrop => backdrop.iso_639_1 === 'en' && image(backdrop.file_path, 'w1280'))
+    .map(backdrop => image(backdrop.file_path, 'w1280'))[0];
+}
+
 function tmdbNetworks(value: unknown) {
   return parseNetworks(rows(value).filter(company => positiveInteger(company.id)).map(company => ({
     id: company.id, name: company.name, logo: image(company.logo_path, 'w300'),
@@ -173,6 +181,7 @@ function tmdbTitle(details: JsonRecord, type: MediaType, id: string): MediaItem 
     id, type, name, tmdbId: positiveInteger(details.id) ? details.id : undefined,
     poster: image(details.poster_path, 'w500'),
     background: image(details.backdrop_path, 'w1280'),
+    brandedBackdrop: tmdbBrandedBackdrop(details),
     logo: tmdbLogo(details),
     description: nonBlank(details.overview),
     released,
