@@ -1122,7 +1122,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
               aria-label="Back to browsing"
               variant="ghost"
               size="icon"
-              className="fixed left-4 top-4 z-10 rounded-full"
+              className="fixed left-4 top-4 z-10 size-8 rounded-full"
               onClick={() => handleClose()}
             >
               <ChevronLeft className="size-5" />
@@ -1219,7 +1219,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
             aria-label="Back to browsing"
             variant="ghost"
             size="icon"
-            className="fixed left-4 top-4 z-50 rounded-full"
+            className="fixed left-4 top-4 z-50 size-8 rounded-full"
             onClick={() => handleClose()}
           >
             <ChevronLeft className="size-5" />

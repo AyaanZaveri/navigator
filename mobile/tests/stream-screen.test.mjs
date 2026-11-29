@@ -194,18 +194,24 @@ test('interactive native glass owns press feedback while solid controls retain t
   assert.match(glass, /const nativeGlass = useLiquidGlassSurfaceAvailable\(\)/);
   assert.equal((glass.match(/nativePressFeedback=\{nativeGlass\}/g) ?? []).length, 2);
   assert.match(glass, /surface=\{<GlassSurface pointerEvents=\{nativeGlass \? "auto" : "none"\}/);
-  assert.match(detail, /<Button nativePressFeedback=\{nativeGlass\} testID="title-detail-back"/);
+  assert.match(detail, /<GlassButton testID="title-detail-back" size="icon-compact"/);
   assert.match(card, /useCardPressMotion\(stream, 0.985, !nativeGlass\)/);
   assert.match(card, /if \(notice \|\| nativeGlass\) return card/);
   assert.match(chip, /transform: nativeGlass \? undefined : \[\{ scale:/);
   assert.match(chip, /slotWidth.set\(withTiming\(selected \? checkSlotWidth : 0/);
 });
 
-test('detail and stream Back buttons use left chevrons', () => {
+test('detail and stream Back buttons use compact left chevrons with full touch targets', () => {
   const detail = readFileSync(new URL('../components/details/detail-actions.tsx', import.meta.url), 'utf8');
   const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
-  assert.match(detail, /testID="title-detail-back"[^>]*>\s*<Icon as=\{ChevronLeft\}/);
-  assert.equal((screen.match(/<Icon as=\{ChevronLeft\}/g) ?? []).length, 2, 'Both iOS and Android stream controls use a chevron');
+  const button = readFileSync(new URL('../components/ui/button.tsx', import.meta.url), 'utf8');
+  for (const [source, id] of [[detail, 'title-detail-back'], [screen, 'stream-selector-close']]) {
+    assert.equal((source.match(new RegExp(`testID="${id}" size="icon-compact"`, 'g')) ?? []).length, 2, 'Both platforms use the smaller circle');
+    assert.equal((source.match(/<Icon as=\{ChevronLeft\}/g) ?? []).length, 2, 'Both platforms use a chevron');
+  }
+  assert.match(button, /'icon-compact': 'size-10'/);
+  assert.match(button, /hitSlop=\{props.hitSlop \?\? \(compact \? 4 : undefined\)\}/);
+  assert.match(button, /compactTarget: \{ minHeight: 48, minWidth: 48/);
 });
 
 test('native glass can expand beyond its resting bounds without unclipping the scrolling viewport or filter reveal', () => {

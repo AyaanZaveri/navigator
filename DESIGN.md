@@ -219,7 +219,7 @@ Navigator can be quietly playful in low-stakes moments. A light, dry joke is wel
 
 ## Components
 
-Use a left chevron for Back navigation. Keep arrow icons for keyboard key labels.
+Use a left chevron for Back navigation. Keep arrow icons for keyboard key labels. On narrow web pages, give Back a 40px circle and retain a 44px hit area. Use compact 32px player Back circles on desktop and 36px on touch layouts. Keep their glass fill slightly lighter than the shared player material. On native iOS, retain the system material and 44-point hit area.
 
 | Use | Implementation |
 | --- | --- |

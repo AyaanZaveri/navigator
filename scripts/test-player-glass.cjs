@@ -19,6 +19,14 @@ const foreground = gray(Number(darkTokens.match(/--foreground:\s*oklch\(([\d.]+)
 const luminance = channel => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
 const brightestGlass = (background * tint + 1 - tint) * (1 - sheen) + foreground * sheen;
 assert.ok((luminance(foreground) + .05) / (luminance(brightestGlass) + .05) >= 4.5, 'Back text remains readable over a white backdrop, including the glass sheen');
+const backTint = value('[data-player-close]', '--player-glass-color');
+const lift = Number(backTint.match(/var\(--foreground\)\s*(\d+)%/)[1]) / 100;
+const backgroundLightness = Number(darkTokens.match(/--background:\s*oklch\(([\d.]+)/)[1]);
+const foregroundLightness = Number(darkTokens.match(/--foreground:\s*oklch\(([\d.]+)/)[1]);
+const lighterBackground = gray(backgroundLightness * (1 - lift) + foregroundLightness * lift);
+assert.ok(lighterBackground > background, 'Back uses a lighter fill without changing the other player materials');
+const brightestBack = (lighterBackground * tint + 1 - tint) * (1 - sheen) + foreground * sheen;
+assert.ok((luminance(foreground) + .05) / (luminance(brightestBack) + .05) >= 4.5, 'The lighter Back still has contrast over a white backdrop');
 assert.equal(value('[data-player-close]', 'backdrop-filter'), undefined, 'Back uses the shared glass surface instead of a conflicting blur');
 function openings(path) {
   const source = ts.createSourceFile(path, fs.readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -56,11 +64,28 @@ console.log('PASS: shared transparent 12px glass, prefixed blur, token sheen, da
 const mobileBack = rules.find(rule => rule.selector === '[data-player-close]' && rule.parent.type === 'atrule' && rule.parent.name === 'media');
 const dimension = prop => mobileBack.nodes.find(node => node.prop === prop)?.value;
 assert.equal(dimension('width'), dimension('height'), 'Mobile minimum touch target must remain square so rounded-full is actually circular');
+assert.equal(dimension('width'), '2.25rem', 'Touch Back stays compact at 36px');
+assert.equal(value('[data-player-close]', 'width'), '2rem', 'Desktop Back stays compact at 32px');
+assert.equal(value('[data-player-close]', 'height'), '2rem');
 
 assert.equal(value('[data-player-close]', 'border'), '0', 'Back keeps glass without its border');
 
 const nativeCss = postcss.parse(fs.readFileSync('android/app/src/main/assets/edge-to-edge.css','utf8'));
 const nativeBack = nativeCss.nodes.find(node => node.type==='rule' && node.selector.includes(':is(button[data-player-close]'));
 const nativeValue = prop => nativeBack.nodes.find(node=>node.prop===prop)?.value;
-assert.equal(nativeValue('width'),'40px'); assert.equal(nativeValue('height'),'40px');
+assert.equal(nativeValue('width'),'36px'); assert.equal(nativeValue('height'),'36px');
 assert.equal(nativeValue('padding'),'0'); assert.equal(nativeValue('border'),'0');
+const hostedBack = 'html[data-native-engine="exoplayer"] [data-native-player-shell] [data-slot="media-player"] button[data-player-close][data-player-glass]';
+assert.equal(value(hostedBack, 'width'), '36px', 'Hosted CSS also overrides the older Android client width');
+assert.equal(value(hostedBack, 'height'), '36px');
+const header = postcss.parse(fs.readFileSync('components/app-header.module.css', 'utf8'));
+const headerBack = [];
+header.walkRules(rule => headerBack.push(rule));
+const headerValue = (selector, prop) => headerBack.find(rule => rule.selector === selector)?.nodes.find(node => node.prop === prop)?.value;
+assert.equal(headerValue('.header .detailBack', 'width'), '40px');
+assert.equal(headerValue('.header .detailBack', 'height'), '40px');
+assert.equal(headerValue('.header .detailBack::before', 'inset'), '-2px', 'Header Back retains a 44px hit area');
+const nativeIOS = fs.readFileSync('ios/Navigator/Playback/PlayerInteractions.swift', 'utf8');
+assert.match(nativeIOS, /width: 44, height: 44\)/, 'iOS retains the native hit target');
+assert.match(nativeIOS, /config\.background\.backgroundInsets = NSDirectionalEdgeInsets\(\s*top: 2, leading: 2, bottom: 2, trailing: 2\)/);
+assert.match(nativeIOS, /backMaterial\.frame = back\.frame\.insetBy\(dx: 2, dy: 2\)/, 'Legacy iOS material is also inset');
