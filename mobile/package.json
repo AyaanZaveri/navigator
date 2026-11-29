@@ -66,5 +66,8 @@
     "tsx": "^4.23.15",
     "typescript": "~6.0.3"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "react-native-screens": "$react-native-screens"
+  }
 }
