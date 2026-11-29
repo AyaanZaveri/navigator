@@ -2,7 +2,7 @@ import { artworkCandidates } from './artwork-quality';
 import { artworkUrl, validMediaId, type MediaItem } from './home-catalog';
 import { validEpisode, type StreamTarget } from './stream-selection';
 
-export type ResumeItem = MediaItem & { target: StreamTarget; position: number; duration: number; caption: string };
+export type ResumeItem = MediaItem & { target: StreamTarget; position: number; duration: number; caption?: string };
 const record = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {};
 const timestamp = (value: unknown) => typeof value === 'string' ? Date.parse(value) || 0 : 0;
 
@@ -26,7 +26,7 @@ export function parseResumeItems(values: unknown): ResumeItem[] {
     if ((row.removed && !row.temp) || !Number.isFinite(position) || position <= 0 || typeof row.name !== 'string' || !row.name.trim()) return [];
     const type = row.type as 'movie' | 'series';
     let target: StreamTarget = { id, type: 'movie' };
-    let caption = 'Movie';
+    let caption: string | undefined;
     if (type === 'series') {
       const [videoId, s, e, ...rest] = String(state.video_id ?? state.videoId ?? '').split(':');
       const season = Number(s), episode = Number(e);
