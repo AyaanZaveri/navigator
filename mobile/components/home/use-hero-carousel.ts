@@ -3,7 +3,7 @@ import { triggerHaptic } from '@/lib/haptics';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { I18nManager, Platform } from 'react-native';
 import { Gesture, type GestureUpdateEvent, type PanGestureHandlerEventPayload } from 'react-native-gesture-handler';
-import { Easing, ReduceMotion, useAnimatedReaction, useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withTiming, type FrameInfo } from 'react-native-reanimated';
+import { cancelAnimation, Easing, ReduceMotion, useAnimatedReaction, useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withTiming, type FrameInfo } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 export const HERO_DOT_STEP = 24;
@@ -45,7 +45,8 @@ export function useHeroCarousel(count: number, width: number, focused: boolean) 
     'worklet';
     motion.set(null);
     motionTimestamp.set(-1);
-  }, [motion, motionTimestamp]);
+    if (ANDROID) cancelAnimation(progress);
+  }, [motion, motionTimestamp, progress]);
 
   const finishTransition = useCallback((index: number) => {
     'worklet';
@@ -58,7 +59,7 @@ export function useHeroCarousel(count: number, width: number, focused: boolean) 
     }
   }, [blend, committed, count, progress, stopMotion]);
 
-  // The UI renderer observes only presentation progress. Gesture events may
+  // On iOS the UI renderer observes only presentation progress. Gesture events may
   // update the target many times before a native frame or with an older clock.
   // Neither case can skip the visible transition or complete a spring early.
   const frame = useCallback(({ timestamp }: FrameInfo) => {
@@ -92,7 +93,7 @@ export function useHeroCarousel(count: number, width: number, focused: boolean) 
   }, [blend, finishTransition, motion, motionTimestamp, progress, swipeDetent]);
   const frameCallback = useFrameCallback(frame, false);
   useEffect(() => {
-    frameCallback.setActive(focused);
+    frameCallback.setActive(focused && !ANDROID);
     return () => frameCallback.setActive(false);
   }, [focused, frameCallback]);
 
@@ -190,8 +191,20 @@ export function useHeroCarousel(count: number, width: number, focused: boolean) 
     }
     blend.set({ from, offsets, anchor: index, backward: index, forward: index, settleSide });
     progress.set(0);
-    motion.set({ kind: 'settle', index, mode, elapsed: 0, duration: mode === 'swipe' ? HERO_SWIPE_SETTLE_MS : mode === 'release' ? 150 : 220,
-      velocity: Math.min(2.5, Math.max(0, velocity / Math.max(0.25, 1 - from[index]))) });
+    const duration = mode === 'swipe' ? HERO_SWIPE_SETTLE_MS : mode === 'release' ? 150 : 220;
+    const normalizedVelocity = Math.min(2.5, Math.max(0, velocity / Math.max(0.25, 1 - from[index])));
+    motion.set({ kind: 'settle', index, mode, elapsed: 0, duration, velocity: normalizedVelocity });
+    if (ANDROID) {
+      // Native timing follows elapsed time, not the number of presented frames.
+      // A dropped frame must not slow the rest of the gesture or its release.
+      progress.set(withTiming(1, { duration, reduceMotion: ReduceMotion.System, easing: fraction => {
+        'worklet';
+        return mode === 'swipe' ? swipeSettleProgress(fraction * duration, normalizedVelocity) : carouselEaseOut(fraction);
+      } }, finished => {
+        'worklet';
+        if (finished) finishTransition(index);
+      }));
+    }
   }, [blend, count, finishTransition, motion, progress, readWeights, readCopyOffsets, reducedMotion, stopMotion]);
 
   useAnimatedReaction(
@@ -283,7 +296,19 @@ export function useHeroCarousel(count: number, width: number, focused: boolean) 
       const next = visualDragProgress(event.translationX * direction, swipeDistance);
       const { backward, forward } = blend.get();
       const direct = readyDragProgress(next, backward, forward, readyArtwork.get());
-      if (motion.get()?.kind === 'drag') motion.set({ kind: 'drag', target: magneticProgress(direct) });
+      if (motion.get()?.kind !== 'drag') return;
+      const target = magneticProgress(direct);
+      if (ANDROID) {
+        // Apply the latest touch sample directly on the UI runtime. Do not
+        // queue a second, rate-limited presentation animation behind the drag.
+        progress.set(target);
+        const previous = swipeDetent.get();
+        const detent = swipeDetentIndex(target, blend.get().anchor, backward, forward, previous);
+        if (detent !== previous) {
+          swipeDetent.set(detent);
+          scheduleOnRN(triggerHaptic, 'carousel');
+        }
+      } else motion.set({ kind: 'drag', target });
     })
     .onEnd((event, success) => {
       const velocity = event.velocityX * direction;
