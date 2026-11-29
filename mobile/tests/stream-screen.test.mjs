@@ -130,7 +130,7 @@ test('stream loading uses the resolved card frame, layout and badges without fak
   assert.match(screen, /\[body, styles.streamRow\]\}><StreamCardSkeleton/);
   assert.match(screen, /\[body, styles.streamRow\]\}><StreamCard stream=\{item\}/);
   assert.match(screen, /loading=\{!snapshot.complete\} accessibilityLabel=\{snapshot.complete \? 'Refresh streams' : 'Finding streams'\}/);
-  assert.match(screen, /streamRetryMessage\(snapshot.error\)/);
+  assert.doesNotMatch(screen, /streamRetryMessage\(snapshot.error\)|streamError/, 'Do not show partial provider errors alongside available streams');
   assert.doesNotMatch(screen, /Sign out|Retry add-ons|onSignOut|ListFooterComponent/);
   assert.doesNotMatch(selector, /onSignOut|authPending|authError|\.signOut\(/);
   assert.match(selector, /presentStreamSnapshot\(result, refreshBaseline.current\)/);
