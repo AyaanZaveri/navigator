@@ -74,10 +74,11 @@ const nativeCss = postcss.parse(fs.readFileSync('android/app/src/main/assets/edg
 const nativeBack = nativeCss.nodes.find(node => node.type==='rule' && node.selector.includes(':is(button[data-player-close]'));
 const nativeValue = prop => nativeBack.nodes.find(node=>node.prop===prop)?.value;
 assert.equal(nativeValue('width'),'36px'); assert.equal(nativeValue('height'),'36px');
-assert.equal(nativeValue('padding'),'0'); assert.equal(nativeValue('border'),'0');
+assert.equal(nativeValue('padding'),'0'); assert.equal(nativeValue('border'),'1px solid rgb(255 255 255 / 18%)');
 const hostedBack = 'html[data-native-engine="exoplayer"] [data-native-player-shell] [data-slot="media-player"] button[data-player-close][data-player-glass]';
 assert.equal(value(hostedBack, 'width'), '36px', 'Hosted CSS also overrides the older Android client width');
 assert.equal(value(hostedBack, 'height'), '36px');
+assert.equal(value(hostedBack, 'border'), '1px solid rgb(255 255 255 / 18%)', 'Only Android player Back adds the light outline');
 const header = postcss.parse(fs.readFileSync('components/app-header.module.css', 'utf8'));
 const headerBack = [];
 header.walkRules(rule => headerBack.push(rule));

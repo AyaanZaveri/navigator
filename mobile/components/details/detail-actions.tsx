@@ -3,6 +3,7 @@ import { Button, type ButtonProps } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { GlassButton } from '@/components/ui/glass-button';
+import { AndroidBackOutline } from './android-back-outline';
 import { episodeCode } from './episode-rail';
 import type { MediaEpisode, MediaItem } from '@/lib/home-catalog';
 import { THEME } from '@/lib/theme';
@@ -31,6 +32,7 @@ export function DetailBackControl({ onBack, blurTarget, collapsed = false, colla
       <BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" tint="dark" intensity={65} style={StyleSheet.absoluteFill} />
       <View style={[StyleSheet.absoluteFill, { backgroundColor: '#28282855' }]} />
       {collapsedSurfaceStyle && <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: collapsedFill }, collapsedSurfaceStyle]} />}
+      <AndroidBackOutline lightSurface={collapsed && colorScheme !== 'dark'} />
     </View>}>
     <Icon as={ChevronLeft} size={21} color={!collapsed ? '#fff' : theme.foreground} />
   </Button>;
