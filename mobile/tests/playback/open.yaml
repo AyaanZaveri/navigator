@@ -10,6 +10,11 @@ appId: app.navigator.mobile
     visible: Settings
     timeout: 45000
 - tapOn: Settings
+- scrollUntilVisible:
+    element:
+      id: open-playback-lab
+    direction: DOWN
+    timeout: 20000
 - tapOn:
     id: open-playback-lab
 # Aether-enabled builds must use Aether by default. Never switch the engine
