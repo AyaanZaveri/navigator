@@ -1,6 +1,6 @@
 import { advanceCarouselProgress, blendCopyOffsets, blendWeights, carouselEaseOut, carouselFrameStep, carouselIndex, dominantSlide, dragProgress, HERO_SWIPE_SETTLE_MS, magneticProgress, magneticRailPosition, railCopyOffsets, railDetentIndex, railProgress, railWeights, readyDragProgress, restingWeights, snapDirection, swipeDetentIndex, swipeSettleProgress, updateRailPressMask, visualDragProgress } from '@/lib/hero-carousel';
 import { triggerHaptic } from '@/lib/haptics';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { I18nManager, Platform } from 'react-native';
 import { Gesture, type GestureUpdateEvent, type PanGestureHandlerEventPayload } from 'react-native-gesture-handler';
 import { cancelAnimation, Easing, ReduceMotion, useAnimatedReaction, useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withTiming, type FrameInfo } from 'react-native-reanimated';
@@ -23,6 +23,7 @@ function rest(index: number, count: number): Blend {
 export function useHeroCarousel(count: number, width: number, focused: boolean) {
   const [selection, setSelection] = useState(0);
   const [warmRail, setWarmRail] = useState(false);
+  const [extraArtwork, setExtraArtwork] = useState<number[]>([]);
   const committed = useSharedValue(0);
   const blend = useSharedValue(rest(0, count));
   const progress = useSharedValue(0);
@@ -37,6 +38,7 @@ export function useHeroCarousel(count: number, width: number, focused: boolean) 
   const reducedMotion = useReducedMotion();
   const pressedScale = reducedMotion ? 1 : 1.05;
   const pendingSelection = useSharedValue<PendingSelection | null>(null);
+  const pendingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rtl = I18nManager.isRTL;
   const direction = rtl ? 1 : -1;
   const swipeDistance = width * (ANDROID ? 0.65 : 1);
@@ -137,7 +139,21 @@ export function useHeroCarousel(count: number, width: number, focused: boolean) 
   });
 
   const warmRemainingArtwork = useCallback(() => setWarmRail(true), []);
-  const releaseRemainingArtwork = useCallback(() => setWarmRail(false), []);
+  // A cold flick or dot tap only needs its requested destination. Mounting the
+  // entire gallery here competes with the active animation for decode/upload.
+  const warmRequestedArtwork = useCallback((index: number) => {
+    setExtraArtwork(previous => previous.includes(index) ? previous : [...previous, index]);
+    if (pendingTimeout.current) clearTimeout(pendingTimeout.current);
+    pendingTimeout.current = setTimeout(() => {
+      scheduleOnUI(() => {
+        'worklet';
+        const pending = pendingSelection.get();
+        if (pending && Date.now() >= pending.expiresAt) pendingSelection.set(null);
+      });
+    }, 8100);
+  }, [pendingSelection]);
+  useEffect(() => () => { if (pendingTimeout.current) clearTimeout(pendingTimeout.current); }, []);
+  const releaseRemainingArtwork = useCallback(() => { setWarmRail(false); setExtraArtwork(previous => previous.length ? [] : previous); }, []);
   useEffect(() => {
     if (ANDROID && !focused) releaseRemainingArtwork();
   }, [focused, releaseRemainingArtwork]);
@@ -323,11 +339,12 @@ export function useHeroCarousel(count: number, width: number, focused: boolean) 
         // Keep the decoded artwork on screen. Complete the flick as soon as
         // its destination is ready rather than silently discarding the input.
         pendingSelection.set({ index: next, mode: 'swipe', side: snap, velocity: velocity * snap / Math.max(1, swipeDistance), expiresAt: Date.now() + 8000 });
-        scheduleOnRN(warmRemainingArtwork);
+        if (ANDROID) scheduleOnRN(warmRequestedArtwork, next);
+        else scheduleOnRN(warmRemainingArtwork);
       }
       const side = advances ? snap : -Math.sign(progress.get());
       transitionTo(advances ? next : anchor, 'swipe', velocity * side / Math.max(1, swipeDistance), undefined, undefined, side);
-  }), [blend, count, direction, focused, motion, progress, readWeights, readCopyOffsets, readyArtwork, swipeDistance, swipeDetent, pendingSelection, transitionTo, warmRemainingArtwork, stopMotion]);
+  }), [blend, count, direction, focused, motion, progress, readWeights, readCopyOffsets, readyArtwork, swipeDistance, swipeDetent, pendingSelection, transitionTo, warmRemainingArtwork, warmRequestedArtwork, stopMotion]);
 
   const choose = useCallback((index: number) => {
     if (!ANDROID) warmRemainingArtwork();
@@ -339,10 +356,10 @@ export function useHeroCarousel(count: number, width: number, focused: boolean) 
         return;
       }
       pendingSelection.set({ index, mode: 'tap', expiresAt: Date.now() + 8000 });
-      if (ANDROID && !readyArtwork.get().includes(index)) scheduleOnRN(warmRemainingArtwork);
+      if (ANDROID && !readyArtwork.get().includes(index)) scheduleOnRN(warmRequestedArtwork, index);
     });
-  }, [railPosition, pendingSelection, committed, motion, readyArtwork, warmRemainingArtwork]);
+  }, [railPosition, pendingSelection, committed, motion, readyArtwork, warmRemainingArtwork, warmRequestedArtwork]);
 
   const nearby = [selection, carouselIndex(selection - 1, count), carouselIndex(selection + 1, count)];
-  return { selection, artworkWeights, dotWeights, copyOffsets, nearby, warmRail, choose, pan, railPan, railScale, onArtworkReady, readyArtwork };
+  return { selection, artworkWeights, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady, readyArtwork };
 }

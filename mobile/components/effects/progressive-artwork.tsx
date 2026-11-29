@@ -57,7 +57,7 @@ function ArtworkComposite({
                 safe fallback instead of revealing a sharp image behind it. */}
             <View style={[StyleSheet.absoluteFill, { backgroundColor }]}>
               <Image source={uri} style={episodeFrame} contentFit="cover"
-                contentPosition={contentPosition} cachePolicy="disk" blurRadius={radius}
+                contentPosition={contentPosition} cachePolicy={quality === 'carousel' && Platform.OS === 'android' ? 'memory-disk' : 'disk'} blurRadius={radius}
                 transition={0} onDisplay={() => settle(index + 1)} onError={() => settle(index + 1)} />
             </View>
           </ArtworkMask>

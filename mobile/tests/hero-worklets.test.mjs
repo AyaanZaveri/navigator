@@ -126,14 +126,19 @@ test('Home uses the whole native scroll to detect its top-edge zoom without refr
   assert.match(hero, /transformOrigin: 'center bottom'/);
   assert.match(hero, /style=\{\[styles\.artworkStage, artworkMotion\]\}/);
   assert.match(hero, /scale: artworkScale\.get\(\)/);
-  assert.doesNotMatch(hero, /renderToHardwareTextureAndroid|AndroidCarouselArtwork/);
+  // Only the individual artwork layer may retain a hardware texture, not
+  // the expanding stage, title copy, or complete scroll content.
+  assert.equal((hero.match(/renderToHardwareTextureAndroid/g) ?? []).length, 1);
 });
 
 test('Android Home keeps progressive blur inside individual slide opacity groups and warms distant slides only for interaction', () => {
   const hero = readFileSync(new URL('../components/home/home-hero.tsx', import.meta.url), 'utf8');
   const carousel = readFileSync(new URL('../components/home/use-hero-carousel.ts', import.meta.url), 'utf8');
   assert.match(hero, /function ArtworkLayer[\s\S]*?<Animated\.View[^>]*animated[^>]*>[\s\S]*?<ProgressiveArtwork[^>]*quality="carousel"/);
+  assert.match(hero, /renderToHardwareTextureAndroid=\{cacheComposite\} needsOffscreenAlphaCompositing=\{cacheComposite\}/);
+  assert.match(hero, /cacheComposite=\{android && focused\}/);
   assert.match(hero, /warmRail \|\| nearby\.includes\(index\)/);
+  assert.match(hero, /extraArtwork\.includes\(index\)/);
   assert.match(carousel, /if \(!ANDROID && ready && index === committed\.get\(\)\) scheduleOnRN\(warmRemainingArtwork\)/);
   assert.match(carousel, /if \(ANDROID && !busy && previous === true\) scheduleOnRN\(releaseRemainingArtwork\)/);
 });
@@ -202,6 +207,13 @@ test('the serialized swipe release commits a fast flick even without an update f
   assert.equal(transitions[2][0], 0);
   assert.equal(pending[0].index, 1);
   assert.equal(pending[0].mode, 'swipe');
+  const requested = [];
+  closure.ANDROID = true;
+  closure.warmRequestedArtwork = index => requested.push(index);
+  closure.warmRemainingArtwork = () => assert.fail('A cold Android flick should not load every slide');
+  closure.scheduleOnRN = (callback, ...args) => callback?.(...args);
+  release.call({ __closure: closure }, { translationX: -160, velocityX: -900 }, true);
+  assert.deepEqual(requested, [1]);
 });
 
 test('a second flick starts from the unsettled destination without snapping visible content', () => {
