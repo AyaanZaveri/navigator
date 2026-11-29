@@ -1,0 +1,231 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { groupStreamResults, streamAddonTabs, streamHeaderProgress, streamFilterActionLayout, streamMovieWordmarkLayout, streamResultKeys, streamScreenIdentity, streamScreenLayout } from '../lib/stream-screen.ts';
+
+const episodes = [
+  { id: 'tt123:1:1', season: 1, number: 1, name: 'First', thumbnail: 'first-still' },
+  { id: 'tt123:1:2', season: 1, number: 2, name: 'Second', thumbnail: 'second-still' },
+];
+const item = { id: 'tt123', type: 'series', name: 'Series', poster: 'poster', episodes };
+
+test('the requested episode supplies the stream screen header and fallback artwork', () => {
+  assert.deepEqual(streamScreenIdentity(item, { id: 'tt123', type: 'series', season: 1, episode: 2 }, [episodes[0]]), {
+    title: 'Series', type: 'series', episodeTitle: 'Second', artwork: 'second-still', fallbackArtwork: 'poster',
+    metadata: { item, episode: episodes[1], isEpisode: true },
+  });
+  assert.equal(streamScreenIdentity(item, { id: 'tt123', type: 'series', season: 2, episode: 2 }, episodes).artwork, 'poster');
+  assert.equal(streamScreenIdentity(item, { id: 'tt123', type: 'movie' }, episodes).episodeTitle, undefined);
+});
+
+test('movie stream headers use a movie wordmark, while episode headings keep their own identity', () => {
+  const logo = 'https://image.tmdb.org/t/p/w500/movie.png';
+  const movie = { id: 'tt124', type: 'movie', name: 'Movie', logo, poster: 'poster' };
+  assert.equal(streamScreenIdentity(movie, { id: movie.id, type: 'movie' }, []).movieLogo, logo);
+  assert.equal(streamScreenIdentity({ ...item, logo }, { id: item.id, type: 'series', season: 1, episode: 2 }, episodes).movieLogo, undefined);
+  assert.deepEqual(streamMovieWordmarkLayout(358, false, 844, 4), { width: 329.36, height: 82.34 });
+  assert.deepEqual(streamMovieWordmarkLayout(760, true, 768, 1), { width: 100, height: 100 });
+  assert.equal(streamMovieWordmarkLayout(358, false, 390, 2).height, 64);
+  const padded = { left: 0.1, top: 0.25, width: 0.8, height: 0.5 };
+  assert.deepEqual(streamMovieWordmarkLayout(358, false, 844, 2.5, padded), { width: 329.36, height: 82.34 });
+  const tablet = streamMovieWordmarkLayout(260, true, 768, 2.5, padded);
+  assert.ok(Math.abs(tablet.width - 239.2) < 1e-9);
+  assert.ok(Math.abs(tablet.height - 59.8) < 1e-9);
+});
+
+test('the stream view respects safe-area gutters and caps tablet content width', () => {
+  const phone = streamScreenLayout(390, { top: 44, left: 0, right: 0 }, true);
+  assert.equal(phone.contentWidth, 358);
+  assert.equal(phone.paddingLeft, 16);
+  assert.ok(phone.artworkHeight > phone.toolbarHeight);
+  assert.equal(phone.toolbarPaddingTop, 52);
+  assert.equal(phone.toolbarPaddingBottom, 16);
+  assert.equal(phone.toolbarHeight, 116);
+  const tablet = streamScreenLayout(1024, { top: 24, left: 20, right: 12 }, true);
+  assert.equal(tablet.contentWidth, 760);
+  assert.equal(tablet.paddingLeft - tablet.paddingRight, 8);
+  assert.equal(tablet.paddingLeft + tablet.contentWidth + tablet.paddingRight, 1024);
+  const landscape = streamScreenLayout(844, { top: 0, left: 44, right: 44 }, true, 390);
+  assert.ok(landscape.artworkHeight < 200);
+  assert.ok(streamScreenLayout(390, { top: 44, left: 0, right: 0 }, true, 844, 2).toolbarHeight > phone.toolbarHeight);
+});
+
+test('the compact header fades only as the measured large title approaches the toolbar', () => {
+  const progress = offset => streamHeaderProgress(offset, 180, 70, 116);
+  assert.deepEqual(progress(-30), { surface: 0, title: 0 });
+  assert.deepEqual(progress(0), { surface: 0, title: 0 });
+  assert.deepEqual(progress(24), { surface: 0, title: 0 });
+  assert.equal(progress(64).title, 0);
+  assert.ok(progress(64).surface > 0 && progress(64).surface < 1);
+  assert.deepEqual(progress(99), { surface: 1, title: 0.5 });
+  assert.deepEqual(progress(134), { surface: 1, title: 1 });
+  assert.deepEqual(progress(850), { surface: 1, title: 1 });
+  // Reversing or pausing a scroll does not restart a timer or toggle a state.
+  assert.deepEqual(progress(99), { surface: 1, title: 0.5 });
+  assert.deepEqual(progress(0), { surface: 0, title: 0 });
+});
+
+test('header fade remains bounded for short artwork and larger measured titles', () => {
+  assert.deepEqual(streamHeaderProgress(0, 90, 120, 116), { surface: 0, title: 0 });
+  assert.deepEqual(streamHeaderProgress(200, 90, 120, 116), { surface: 1, title: 1 });
+  assert.deepEqual(streamHeaderProgress(0, 160, 18, 116), { surface: 0, title: 0 });
+  assert.deepEqual(streamHeaderProgress(68, 160, 18, 116), { surface: 1, title: 1 });
+});
+
+test('provider groups preserve order and keys survive an earlier provider arriving', () => {
+  const stream = (addonIndex, name) => ({ addonIndex, addonId: `addon-${addonIndex}`, addonName: `Provider ${addonIndex}`, name });
+  const first = stream(0, 'first'), second = stream(1, 'second'), third = stream(1, 'third');
+  const before = streamResultKeys([second, third]);
+  const after = streamResultKeys([first, second, third]);
+  assert.equal(before.get(second), after.get(second));
+  assert.equal(before.get(third), after.get(third));
+  assert.deepEqual(groupStreamResults([first, second, third]).map(group => group.data), [[first], [second, third]]);
+  assert.deepEqual(groupStreamResults([]), []);
+});
+
+
+test('add-on pills omit providers with no content and retain provider order and counts', () => {
+  const addons = [
+    { id: 'local', name: 'Local Files' },
+    { id: 'a', name: 'A', logo: 'logo-a' },
+    { id: 'b', name: 'B' },
+  ];
+  const stream = (addonId, name) => ({ addonId, addonIndex: addons.findIndex(row => row.id === addonId), addonName: addonId, name });
+  const streams = [stream('b', 'Provider notice'), stream('a', 'First'), stream('a', 'Second')];
+  assert.deepEqual(streamAddonTabs({ addons, streams }), [
+    { id: 'a', name: 'A', logo: 'logo-a', count: 2 },
+    { id: 'b', name: 'B', count: 1 },
+  ]);
+  assert.deepEqual(streamAddonTabs({ addons, streams: [] }), []);
+});
+
+
+test('filter actions have a stable secondary width and stack for smaller or scaled layouts', () => {
+  assert.deepEqual(streamFilterActionLayout(358, 1), { inline: true, clearWidth: 88 });
+  assert.equal(streamFilterActionLayout(288, 1).inline, false);
+  assert.equal(streamFilterActionLayout(358, 1.2).inline, false);
+  assert.equal(streamFilterActionLayout(420, 1.2).inline, true);
+  assert.equal(streamFilterActionLayout(760, 2).inline, false);
+});
+
+test('the filter pane renders available facets and removes stale selections after refresh or provider changes', () => {
+  const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
+  const logo = readFileSync(new URL('../components/details/stream-format-logo.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /getAvailableStreamFilterGroups\(snapshot.streams, addon\)/);
+  assert.match(screen, /availableFilterGroups.map\(group =>/);
+  assert.match(screen, /retainAvailableStreamFilters\(previous, availableFilterGroups\)/);
+  assert.match(screen, /onPress=\{\(\) => changeAddon\(row.id\)\}/);
+  assert.match(logo, /imax: \{ source: require\('\.\.\/\.\.\/assets\/images\/stream-formats\/imax.png'\)/);
+  assert.ok(readFileSync(new URL('../assets/images/stream-formats/imax.png', import.meta.url)).length > 0);
+});
+
+test('add-on names have stronger weight while counts stay regular', () => {
+  const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /className="text-sm font-nav-semibold"[^>]*>\{row.name\}/);
+  assert.match(screen, /className="shrink text-base font-nav-bold">\{section.title\}/);
+  assert.match(screen, /className="text-sm font-nav"[^>]*>\{row.count\}/);
+});
+
+test('stream rubber-banding moves the virtualized list content without moving its native scroll view or toolbar', () => {
+  const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /const ElasticStreamScroll = forwardRef<ScrollView,/);
+  assert.match(screen, /<ScrollView \{\.\.\.props\} ref=\{ref\}>\s*<Animated\.View collapsable=\{false\} style=\{contentMotion\}>\{children\}<\/Animated\.View>/);
+  assert.match(screen, /const edgeActive = focused && hasArtwork && !filterPane/);
+  assert.match(screen, /useComposedEventHandler\(\[onScroll, onEdgeScroll\]\)/);
+  assert.match(screen, /Gesture\.Simultaneous\(Gesture\.Native\(\), edgeGesture\)/);
+  assert.match(screen, /<AnimatedStreamList sections=\{sections\}/);
+  assert.match(screen, /renderScrollComponent=\{android \? renderScrollComponent : undefined\}/);
+  assert.match(screen, /onScroll=\{scrollHandler\} onLayout=\{onScrollLayout\} onContentSizeChange=\{onContentSizeChange\}/);
+  assert.match(screen, /overScrollMode=\{hasArtwork \? 'never' : 'auto'\} alwaysBounceVertical=\{hasArtwork\}/);
+  assert.match(screen, /heroEdgeZoomScale\(scrollY\.get\(\), edgeStretch\.get\(\), measuredArtworkHeight\.get\(\), android\)/);
+  assert.match(screen, /transformOrigin: 'center bottom'/);
+  assert.ok(screen.lastIndexOf('{toolbar}') > screen.lastIndexOf('ListFooterComponent='));
+});
+
+
+test('stream results reuse native glass on supported Apple devices with shared availability and solid fallbacks', () => {
+  const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
+  const card = readFileSync(new URL('../components/details/stream-card.tsx', import.meta.url), 'utf8');
+  const button = readFileSync(new URL('../components/ui/glass-button.tsx', import.meta.url), 'utf8');
+  const glass = readFileSync(new URL('../components/effects/glass-surface.tsx', import.meta.url), 'utf8');
+  const chips = readFileSync(new URL('../components/details/stream-filter-chip.tsx', import.meta.url), 'utf8');
+  const actions = readFileSync(new URL('../components/details/stream-filter-actions.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /<GlassAvailabilityProvider>/);
+  for (const id of ['stream-selector-close', 'stream-refresh', 'stream-quality-filter']) {
+    assert.ok(screen.includes(`<GlassButton testID="${id}"`));
+  }
+  assert.match(screen, /<GlassButton key=\{row.id \?\? 'all'\}/);
+  assert.match(screen, /glass=\{Platform.OS === 'ios'\}/);
+  assert.match(card, /const glass = Platform.OS === 'ios'/);
+  assert.match(card, /<GlassSurface isInteractive=\{!notice\}/);
+  assert.match(card, /fallbackStyle=\{\{ backgroundColor: cardColor, borderWidth: 0 \}\}/);
+  assert.match(card, /fallbackStyle=\{\{ backgroundColor: badgeColor, borderWidth: 0 \}\}/);
+  assert.match(chips, /tintColor=\{selected \? theme.foreground : undefined\}/);
+  assert.match(actions, /<GlassButton testID="stream-clear-filters"/);
+  assert.match(button, /if \(Platform.OS !== 'ios'\) return <Button/);
+  assert.match(button, /surface=\{<GlassSurface/);
+  assert.match(glass, /inherited !== undefined\) return/);
+  assert.match(glass, /!reduceTransparency && isGlassEffectAPIAvailable\(\) && isLiquidGlassAvailable\(\)/);
+});
+
+
+test('iPad streams use one fixed full-window artwork layer behind results and filters', () => {
+  const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /const fullBackdrop = Platform.OS === 'ios' && Platform.isPad && hasArtwork/);
+  const fixed = screen.indexOf('testID="stream-ipad-backdrop"');
+  const scrolling = screen.indexOf('{filterPane ? <ScrollView');
+  assert.ok(fixed >= 0 && fixed < scrolling, 'Artwork remains behind both panes');
+  assert.match(screen, /hasArtwork && !fullBackdrop && <Animated.View/);
+  assert.match(screen, /testID="stream-ipad-backdrop" pointerEvents="none" accessible=\{false\}/);
+  assert.match(screen, /source=\{artwork\} style=\{StyleSheet.absoluteFill\} contentFit="cover"/);
+  assert.match(screen, /const contrastBack = hasArtwork && !fullBackdrop/);
+});
+
+
+test('interactive native glass owns press feedback while solid controls retain their established motion', () => {
+  const button = readFileSync(new URL('../components/ui/button.tsx', import.meta.url), 'utf8');
+  const glass = readFileSync(new URL('../components/ui/glass-button.tsx', import.meta.url), 'utf8');
+  const detail = readFileSync(new URL('../components/details/detail-actions.tsx', import.meta.url), 'utf8');
+  const card = readFileSync(new URL('../components/details/stream-card.tsx', import.meta.url), 'utf8');
+  const chip = readFileSync(new URL('../components/details/stream-filter-chip.tsx', import.meta.url), 'utf8');
+  assert.match(button, /nativePressFeedback = false/);
+  assert.match(button, /!nativePressFeedback && motion/);
+  assert.equal((button.match(/if \(!nativeRipple && !nativePressFeedback\) pressed.set/g) ?? []).length, 2);
+  assert.match(glass, /const nativeGlass = useLiquidGlassSurfaceAvailable\(\)/);
+  assert.equal((glass.match(/nativePressFeedback=\{nativeGlass\}/g) ?? []).length, 2);
+  assert.match(glass, /surface=\{<GlassSurface pointerEvents=\{nativeGlass \? "auto" : "none"\}/);
+  assert.match(detail, /<Button nativePressFeedback=\{nativeGlass\} testID="title-detail-back"/);
+  assert.match(card, /useCardPressMotion\(stream, 0.985, !nativeGlass\)/);
+  assert.match(card, /if \(notice \|\| nativeGlass\) return card/);
+  assert.match(chip, /transform: nativeGlass \? undefined : \[\{ scale:/);
+  assert.match(chip, /slotWidth.set\(withTiming\(selected \? checkSlotWidth : 0/);
+});
+
+test('native glass can expand beyond its resting bounds without unclipping the scrolling viewport or filter reveal', () => {
+  const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
+  const glass = readFileSync(new URL('../components/effects/glass-surface.tsx', import.meta.url), 'utf8');
+  const card = readFileSync(new URL('../components/details/stream-card.tsx', import.meta.url), 'utf8');
+  const actions = readFileSync(new URL('../components/details/stream-filter-actions.tsx', import.meta.url), 'utf8');
+  assert.match(glass, /style=\{\[styles.surface, style, isInteractive && styles.interactive\]\}/);
+  assert.match(glass, /interactive: \{ overflow: 'visible' \}/);
+  assert.match(card, /styles.card, \(!nativeGlass \|\| notice\) && styles.clippedCard/);
+  assert.match(card, /clippedCard: \{ overflow: 'hidden' \}/);
+  assert.match(screen, /width: tabletColumns.rightWidth \+ glassPressInset \* 2/);
+  assert.match(screen, /marginHorizontal: -glassPressInset/);
+  assert.match(screen, /tabletColumns \? \{ paddingLeft: glassPressInset, paddingRight: glassPressInset \}/);
+  assert.match(screen, /glassPillScroll: \{ marginStart: -glassPressInset, marginEnd: -glassPressInset, marginVertical: -glassRailVerticalInset \}/);
+  assert.match(screen, /glassPillRail: \{ paddingStart: glassPressInset - 4, paddingEnd: glassPressInset, paddingVertical: glassRailVerticalInset \}/);
+  assert.match(actions, /overflow: nativeGlass && extent.get\(\) >= 1 \? 'visible' : 'hidden'/);
+});
+
+test('stream cards align file size in the wrapping quality header before the stars and filename', () => {
+  const card = readFileSync(new URL('../components/details/stream-card.tsx', import.meta.url), 'utf8');
+  const header = card.indexOf('<View style={styles.headerRow}>');
+  const size = card.indexOf('{fileSize}</Text>');
+  const stars = card.indexOf('style={styles.stars}');
+  const filename = card.indexOf('{filename}</Text>');
+  assert.ok(header >= 0 && header < size && size < stars && stars < filename);
+  assert.equal((card.match(/\{fileSize\}<\/Text>/g) ?? []).length, 1);
+  assert.match(card, /headerRow: \{ flexDirection: 'row', flexWrap: 'wrap'/);
+  assert.match(card, /fileSize: \{ marginStart: 'auto', flexShrink: 1, fontVariant: \['tabular-nums'\]/);
+});
