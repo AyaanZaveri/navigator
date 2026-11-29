@@ -28,20 +28,20 @@ appId: app.navigator.mobile
 - takeScreenshot: walkthrough-search-empty-light
 - tapOn:
     id: search-input
-- inputText: Pluribus
+- inputText: Breaking Bad
 - takeScreenshot: walkthrough-search-typing-light
 - hideKeyboard
 - extendedWaitUntil:
     visible:
-      id: 'media-card-series:tt22202452'
+      id: 'media-card-series:tt0903747'
     timeout: 30000
-- takeScreenshot: walkthrough-search-pluribus
+- takeScreenshot: walkthrough-search-breaking-bad
 - tapOn:
     id: search-filter-series
 - assertVisible:
-    id: 'media-card-series:tt22202452'
+    id: 'media-card-series:tt0903747'
 - tapOn:
-    id: 'media-card-series:tt22202452'
+    id: 'media-card-series:tt0903747'
 - extendedWaitUntil:
     visible:
       id: title-detail-name
@@ -79,32 +79,56 @@ appId: app.navigator.mobile
     id: season-picker
 - extendedWaitUntil:
     visible:
-      id: season-option-1
+      text: "Season 2"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 1000
-- takeScreenshot: walkthrough-season-sheet
+- takeScreenshot: walkthrough-season-menu
 - tapOn:
-    id: season-option-1
+    text: "Season 2"
+- extendedWaitUntil:
+    visible:
+      id: 'episode-card-2-1'
+    timeout: 15000
+- tapOn:
+    id: season-picker
+- tapOn:
+    text: "Season 1"
 - extendedWaitUntil:
     notVisible:
-      id: season-option-1
+      text: "Season 2"
     timeout: 10000
 - extendedWaitUntil:
     visible:
       id: 'episode-card-1-1'
     timeout: 15000
-- tapOn:
-    id: 'episode-card-1-1'
+- swipe:
+    from:
+      id: 'episode-card-1-1'
+      point: '85%, 45%'
+    direction: LEFT
+    duration: 800
 - extendedWaitUntil:
     visible:
-      id: episode-detail-name
-    timeout: 30000
-- takeScreenshot: walkthrough-episode-detail
-- waitForAnimationToEnd:
-    timeout: 1600
+      id: 'episode-card-1-2'
+    timeout: 15000
 - tapOn:
-    id: title-detail-back
+    id: 'episode-card-1-2'
+- extendedWaitUntil:
+    visible:
+      id: sign-in-stremio
+    timeout: 25000
+- takeScreenshot: walkthrough-episode-streams
+- tapOn:
+    point: '50%,8%'
+- extendedWaitUntil:
+    notVisible:
+      id: sign-in-stremio
+    timeout: 10000
+- assertVisible:
+    id: 'episode-card-1-2'
+- assertNotVisible:
+    id: episode-detail-name
 - tapOn:
     id: title-detail-back
 - tapOn: Settings

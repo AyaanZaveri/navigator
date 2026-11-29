@@ -73,14 +73,14 @@ appId: app.navigator.mobile
     id: search-clear
 - tapOn:
     id: search-input
-- inputText: Pluribus
+- inputText: Breaking Bad
 - hideKeyboard
 - extendedWaitUntil:
     visible:
-      id: 'media-card-series:tt22202452'
+      id: 'media-card-series:tt0903747'
     timeout: 30000
 - tapOn:
-    id: 'media-card-series:tt22202452'
+    id: 'media-card-series:tt0903747'
 - extendedWaitUntil:
     visible:
       id: title-detail-name
@@ -98,10 +98,14 @@ appId: app.navigator.mobile
     id: season-picker
 - extendedWaitUntil:
     visible:
-      id: season-option-1
+      text: "Season 2"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 1200
-- takeScreenshot: ipad-season-sheet
+- takeScreenshot: ipad-season-menu
 - tapOn:
-    id: season-option-1
+    text: "Season 2"
+- extendedWaitUntil:
+    visible:
+      id: 'episode-card-2-1'
+    timeout: 15000
