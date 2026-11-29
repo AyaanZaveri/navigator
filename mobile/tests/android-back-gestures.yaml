@@ -1,5 +1,24 @@
 appId: app.navigator.mobile
 ---
+# First test a local route that needs no catalog network requests.
+- extendedWaitUntil:
+    visible: Settings
+    timeout: 65000
+- tapOn: Settings
+- tapOn:
+    id: open-design-system
+- assertVisible: Mobile foundation
+- swipe:
+    start: '1%, 50%'
+    end: '64%, 50%'
+    duration: 700
+- assertVisible:
+    id: settings-page
+- tapOn: Home
+- extendedWaitUntil:
+    visible:
+      id: hero-primary
+    timeout: 65000
 - tapOn:
     id: hero-primary
 - assertVisible:
