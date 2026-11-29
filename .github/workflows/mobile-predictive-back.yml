@@ -10,6 +10,8 @@ permissions:
 env:
   CI: '1'
   EXPO_NO_TELEMETRY: '1'
+  NODE_OPTIONS: '--dns-result-order=ipv4first'
+  NO_PROXY: 'localhost,127.0.0.1'
   MAESTRO_CLI_NO_ANALYTICS: 'true'
 jobs:
   android:
