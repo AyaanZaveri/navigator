@@ -16,7 +16,6 @@ permissions:
 env:
   CI: '1'
   EXPO_NO_TELEMETRY: '1'
-  NAVIGATOR_IOS_AETHER: '0'
   NAVIGATOR_ADAPTIVE_FIXTURES: '0'
 jobs:
   android:
@@ -69,11 +68,12 @@ jobs:
           retention-days: 7
   ios:
     if: ${{ !inputs.android_only }}
-    name: Unsigned iPhone IPA
-    runs-on: macos-26
+    name: Unsigned iPhone and iPad Aether IPA
+    runs-on: xcode-27
     timeout-minutes: 65
     env:
       COCOAPODS_DISABLE_STATS: 'true'
+      NAVIGATOR_IOS_AETHER: '1'
     defaults:
       run:
         working-directory: mobile
@@ -87,18 +87,11 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: mobile/package-lock.json
-      - name: Select Xcode 26
+      - name: Verify Xcode 27 toolchain
         run: |
-          for app in /Applications/Xcode_26.6.app /Applications/Xcode_26.5.app /Applications/Xcode_26.4.1.app /Applications/Xcode_26.4.app; do
-            if [[ -d "$app/Contents/Developer" ]]; then
-              export DEVELOPER_DIR="$app/Contents/Developer"
-              echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-              break
-            fi
-          done
           version=$(xcodebuild -version)
           printf '%s\n' "$version"
-          [[ "$version" == "Xcode 26."* ]]
+          [[ "$version" == "Xcode 27."* ]]
       - run: npm ci
       - name: Generate the Expo iOS project
         run: |
@@ -121,6 +114,11 @@ jobs:
           binary=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$info")
           test "$(lipo -archs "$app/$binary")" = arm64
           test -s "$app/main.jsbundle"
+          for library in avcodec avformat avutil swresample swscale avfilter dav1d zimg zvbi; do
+            test -f "$app/Frameworks/AetherLib${library}.framework/AetherLib${library}"
+          done
+          strings -a "$app/$binary" > "$RUNNER_TEMP/navigator-ios-executable-strings.txt"
+          grep -Fq NavigatorAether "$RUNNER_TEMP/navigator-ios-executable-strings.txt"
           test ! -e "$app/embedded.mobileprovision"
           output="$RUNNER_TEMP/navigator-ios-package"
           mkdir -p "$output/Payload"

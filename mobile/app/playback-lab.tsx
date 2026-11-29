@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { playbackFixtures } from '@/assets/playback/fixtures';
+import { labPlaybackEngine, type PlaybackEngine } from '@/lib/playback-engine';
 import { validPlaybackUrl, type PlaybackChapter } from '@/lib/playback-fixtures';
 import { Input } from '@/components/ui/input';
 import { requireOptionalNativeModule } from 'expo';
@@ -12,7 +13,8 @@ import { Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type Selection = { label: string; source: number | string; chapters?: PlaybackChapter[]; expectedDuration?: number };
-type Engine = 'expo' | 'aether';
+type Engine = PlaybackEngine;
+const ciFixtures = Constants.expoConfig?.extra?.playbackAdaptiveFixtures === true;
 const testClips: { id: string; selection: Selection }[] = playbackFixtures.map(fixture => ({
   id: fixture.id,
   selection: {
@@ -23,9 +25,10 @@ const testClips: { id: string; selection: Selection }[] = playbackFixtures.map(f
   },
 }));
 
-if (Constants.expoConfig?.extra?.playbackAdaptiveFixtures === true) {
+if (ciFixtures) {
   // CI uses the host loopback on iOS and ADB reverse on Android.
   testClips.push(
+    { id: 'remote-mkv-avc', selection: { label: 'Remote MKV · H.264 / AAC', source: 'http://127.0.0.1:8766/fixture.mkv', expectedDuration: 14 } },
     { id: 'adaptive-hls', selection: { label: 'HLS · H.264 / AAC', source: 'http://127.0.0.1:8765/hls/playlist.m3u8', expectedDuration: 14 } },
     { id: 'adaptive-dash', selection: { label: 'DASH · H.264 / AAC', source: 'http://127.0.0.1:8765/dash/manifest.mpd', expectedDuration: 14 } },
   );
@@ -64,6 +67,11 @@ function PlayerSession({ selection, engine }: { selection: Selection; engine: En
   return <PlaybackLabPlayer {...selection} source={uri} />;
 }
 
+function CatalogFixturePlayer({ title, uri, onClose }: { title: string; uri: string; onClose: () => void }) {
+  const { CatalogPlayer } = require('@/components/playback/catalog-player') as typeof import('@/components/playback/catalog-player');
+  return <CatalogPlayer title={title} source={{ uri }} onClose={onClose} />;
+}
+
 export default function PlaybackLabScreen() {
   const router = useRouter();
   const focused = useIsFocused();
@@ -74,7 +82,14 @@ export default function PlaybackLabScreen() {
   const [session, setSession] = useState(0);
   const [url, setUrl] = useState('');
   const [invalidUrl, setInvalidUrl] = useState(false);
-  const [engine, setEngine] = useState<Engine>(() => Platform.OS === 'ios' && params.engine === 'aether' ? 'aether' : 'expo');
+  const [engine, setEngine] = useState<Engine>(() => labPlaybackEngine(Platform.OS, Constants.expoConfig?.extra?.iosAetherEnabled !== false, params.engine));
+  const [catalog, setCatalog] = useState<{ title: string; uri: string }>();
+  const openCatalog = async (clip: Selection) => {
+    try {
+      const uri = typeof clip.source === 'string' ? clip.source : (await Asset.fromModule(clip.source).downloadAsync()).localUri;
+      if (uri) setCatalog({ title: clip.label, uri });
+    } catch { /* A missing fixture fails the CI assertion. */ }
+  };
   const open = (next: Selection) => { setSelection(next); setSession(value => value + 1); };
   const hasAether = Platform.OS === 'ios' && requireOptionalNativeModule('NavigatorAether') !== null;
   const engineName = engine === 'aether' ? 'AetherEngine' : Platform.OS === 'android' ? 'Media3 ExoPlayer' : 'AVPlayer';
@@ -94,7 +109,7 @@ export default function PlaybackLabScreen() {
           <Text>AetherEngine</Text>
         </Button>
       </View>}
-      {selection && focused && <PlayerSession key={`${session}-${engine}`} selection={selection} engine={engine} />}
+      {selection && focused && !catalog && <PlayerSession key={`${session}-${engine}`} selection={selection} engine={engine} />}
       <Text role="heading" className="text-xl font-nav-semibold">Test clips</Text>
       {testClips.map(clip => (
         <Button testID={`playback-fixture-${clip.id}`} key={clip.id} variant="outline" className="justify-start"
@@ -111,6 +126,11 @@ export default function PlaybackLabScreen() {
         if (!source) { setInvalidUrl(true); return; }
         open({ label: 'Direct video', source });
       }}><Text>Open video</Text></Button>
+      {ciFixtures && Platform.OS === 'ios' && <>
+        <Text role="heading" className="text-xl font-nav-semibold">Catalog player tests</Text>
+        {testClips.map(clip => <Button key={clip.id} testID={`playback-catalog-${clip.id}`} variant="outline" className="justify-start" onPress={() => void openCatalog(clip.selection)}><Text>{clip.selection.label}</Text></Button>)}
+      </>}
+      {catalog && <CatalogFixturePlayer title={catalog.title} uri={catalog.uri} onClose={() => setCatalog(undefined)} />}
       <Text variant="muted">This test screen does not connect to account add-ons or watch history.</Text>
     </ScrollView>
   );

@@ -45,3 +45,27 @@ appId: app.navigator.mobile
     timeout: 10000
 - assertNotVisible:
     id: playback-error
+# The local file fixtures each have one audio stream. Require native track
+# discovery/selection, not an unsupported implication about audible output.
+- runFlow:
+    when:
+      true: ${ENGINE == 'aether' && FIXTURE != 'adaptive-hls' && FIXTURE != 'adaptive-dash'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: playback-audio-select-first
+          direction: DOWN
+          timeout: 15000
+      - tapOn:
+          id: playback-audio-select-first
+      - scrollUntilVisible:
+          element:
+            id: playback-audio-active
+          direction: DOWN
+          timeout: 10000
+      - takeScreenshot: audio-track-selected
+      - scrollUntilVisible:
+          element:
+            id: playback-preview
+          direction: UP
+          timeout: 15000

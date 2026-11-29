@@ -1,0 +1,54 @@
+appId: app.navigator.mobile
+name: Play a fixture through the production catalog player
+---
+- runFlow: catalog-open.yaml
+- extendedWaitUntil:
+    visible:
+      id: catalog-player-first-frame
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: catalog-player-progress
+    timeout: 10000
+- assertNotVisible:
+    id: catalog-player-error
+- takeScreenshot: catalog-rendered
+- runFlow:
+    when:
+      true: ${FIXTURE == 'mkv-av1-subs'}
+    commands:
+      - tapOn: 'Audio & subtitles'
+      - scrollUntilVisible:
+          element:
+            id: playback-subtitle-select-first
+          direction: DOWN
+          timeout: 10000
+      - tapOn:
+          id: playback-subtitle-select-first
+      - scrollUntilVisible:
+          element:
+            id: playback-subtitle-active
+          direction: DOWN
+          timeout: 10000
+      - tapOn: 'Audio & subtitles'
+      # Seek to the second cue. The midpoint is 7s, and the cue starts at 8s.
+      - tapOn:
+          id: catalog-player-timeline
+      - runFlow:
+          when:
+            visible: 'Play|Replay'
+          commands:
+            - tapOn:
+                id: catalog-player-toggle
+      - extendedWaitUntil:
+          visible:
+            id: playback-subtitle-visible
+            text: 'Navigator test subtitle (one|two)'
+          timeout: 15000
+      - takeScreenshot: catalog-subtitle-rendered
+- tapOn:
+    id: catalog-player-close
+- extendedWaitUntil:
+    notVisible:
+      id: catalog-player
+    timeout: 10000

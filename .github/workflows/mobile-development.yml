@@ -132,7 +132,7 @@ jobs:
       cancel-in-progress: false
     needs: foundation
     if: github.event_name != 'pull_request'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     defaults:
       run:
@@ -210,7 +210,7 @@ jobs:
     concurrency:
       group: expo-mobile-preview-ipad-${{ github.ref_name }}
       cancel-in-progress: true
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 55
     defaults:
       run:

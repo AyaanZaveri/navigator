@@ -1,0 +1,28 @@
+appId: app.navigator.mobile
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    text: Wait
+    optional: true
+- extendedWaitUntil:
+    visible: Settings
+    timeout: 45000
+- tapOn: Settings
+- tapOn:
+    id: open-playback-lab
+- assertVisible:
+    id: playback-engine-aether
+- scrollUntilVisible:
+    element:
+      id: "playback-catalog-${FIXTURE}"
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: "playback-catalog-${FIXTURE}"
+- extendedWaitUntil:
+    visible:
+      id: catalog-player
+    timeout: 15000
+- assertVisible:
+    id: catalog-player-engine-aether

@@ -4,7 +4,7 @@
 
 Playback lab in Settings opens synthetic local clips or a user-supplied HTTPS video URL. It does not resolve catalog titles, add-ons, credentials or watch history. Those require the account and stream selection integration.
 
-The SDK 56-compatible `expo-video` 56.1.4 dependency supplies:
+The SDK 56-compatible `expo-video` 56.1.4 dependency supplies the Android player and the iOS comparison baseline:
 
 - Android: AndroidX Media3 ExoPlayer 1.9.0, with Media3 HLS, DASH and OkHttp data sources. The visible view uses SurfaceView instead of a composited texture. A player is released on unmount by the Expo hook.
 - iOS: AVFoundation AVPlayer. This is a comparison baseline, not a decision to replace VLC or AetherEngine for broad container and codec support.
@@ -23,11 +23,11 @@ References:
 
 ## AetherEngine on iOS
 
-The lab can switch between AVPlayer and AetherEngine in an iOS development client built with `NAVIGATOR_IOS_AETHER=1`. Generate the iOS project with that environment variable in a clean checkout, then build the custom development client with Xcode 27. The opt-in client requires iOS 18 or later. The normal iOS and Android builds keep the Expo Video baseline.
+AetherEngine is the default playback engine for iPhone and iPad, in both the catalog player and Playback lab. Generate the iOS project with Xcode 27. The native app requires iOS 18 or later. The device IPA and development client workflows use Xcode 27. Android continues to use Media3 ExoPlayer. An explicit `NAVIGATOR_IOS_AETHER=0` build is available for AVPlayer comparison tests only. The lab can still select AVPlayer in an Aether-enabled build. If an older native app lacks the Aether module, the catalog player reports that a new build is required instead of silently using AVPlayer.
 
-The opt-in build starts React Native from a UIKit scene and forwards scene events to Expo's app delegate. Xcode 27 builds require this lifecycle to launch on iOS 27. [Apple's UIKit migration guide](https://developer.apple.com/documentation/uikit/transitioning-to-the-uikit-scene-based-life-cycle) · [Expo's scene support guide](https://github.com/expo/fyi/blob/main/ios-scene-lifecycle.md)
+The Aether-enabled build starts React Native from a UIKit scene and forwards scene events to Expo's app delegate. Xcode 27 builds require this lifecycle to launch on iOS 27. [Apple's UIKit migration guide](https://developer.apple.com/documentation/uikit/transitioning-to-the-uikit-scene-based-life-cycle) · [Expo's scene support guide](https://github.com/expo/fyi/blob/main/ios-scene-lifecycle.md)
 
-The [Expo inline module](https://docs.expo.dev/modules/inline-modules-reference/) hosts AetherEngine’s UIKit player view and passes first-frame, native seek landing, clock, chapter and subtitle-track data to the shared lab controls. It stops the engine when the view leaves the window. Chapter times come from the source metadata. The build plugin links the same exact AetherEngine version as the desktop adapter, 7.76.0, with the default package traits. The hosted iOS job checks that the app embeds the dynamic FFmpeg frameworks. Review upstream redistribution requirements before shipping an Aether-enabled build.
+The [Expo inline module](https://docs.expo.dev/modules/inline-modules-reference/) hosts AetherEngine’s UIKit player view and passes first-frame, native seek landing, clock, chapter, audio and subtitle-track data to the shared player controls. The catalog passes the selected stream URL and request headers to Aether. The player displays active embedded text and bitmap subtitles and allows selection or disabling of tracks. It stops the engine when the view leaves the window. Chapter times come from the source metadata. The build plugin links the same exact AetherEngine version as the desktop adapter, 7.76.0, with the default package traits. The hosted iOS job checks that the app embeds the dynamic FFmpeg frameworks. Review upstream redistribution requirements before shipping an Aether-enabled build.
 
 Primary sources at the pinned revision:
 
@@ -51,7 +51,7 @@ Expo Video uses the known fixture timestamps for the chapter test. AetherEngine 
 
 ## Test coverage
 
-The fixture job fully decodes the synthetic audio and video. It also checks chapters and verifies the exact subtitle text and timing in the MKV AV1/FLAC/SubRip clip. The native matrix checks each engine’s first frame, advancing clock, duration, pause/resume, seek and rendered preview. AetherEngine also checks embedded chapter discovery and reports a discovered subtitle track. Subtitle rendering and audio output quality require separate checks.
+The fixture job fully decodes the synthetic audio and video. It also checks chapters and verifies the exact subtitle text and timing in the MKV AV1/FLAC/SubRip clip. The native matrix checks each engine’s first frame, advancing clock, duration, pause/resume, seek and rendered preview. The Aether suite runs on iPhone and iPad, using iOS 27 when the runner offers it. It requires playback of MKV and WebM through the normal catalog player as well as the lab, including a remote HTTP-range MKV fixture. It also checks embedded chapter discovery, audio-track selection, subtitle selection, an active subtitle cue displayed over the video, and disabling subtitles. Audio output quality and external add-on subtitles still require separate checks.
 
 The adaptive fixtures use synthetic H.264/AAC and a loopback HTTP origin that runs only for the CI matrix. HLS runs on all three adapters. DASH runs on Android and records a compatibility result on iOS. Normal builds keep HTTPS validation for manually entered video URLs.
 

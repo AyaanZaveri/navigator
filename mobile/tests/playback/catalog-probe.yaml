@@ -1,0 +1,28 @@
+appId: app.navigator.mobile
+name: Record catalog codec compatibility without requiring HEVC hardware
+---
+- runFlow: catalog-open.yaml
+- extendedWaitUntil:
+    visible:
+      id: 'catalog-player-(first-frame|error)'
+    timeout: 30000
+- runFlow:
+    when:
+      visible:
+        id: catalog-player-first-frame
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: catalog-player-progress
+          timeout: 10000
+      - takeScreenshot: catalog-rendered
+- runFlow:
+    when:
+      visible:
+        id: catalog-player-error
+    commands:
+      - assertNotVisible:
+          id: catalog-player-first-frame
+      - takeScreenshot: catalog-rejected
+- tapOn:
+    id: catalog-player-close

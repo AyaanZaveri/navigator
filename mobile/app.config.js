@@ -1,7 +1,10 @@
 module.exports = ({ config }) => {
   const watchedDirectories = ['native/predictive-back'];
   config.plugins = [...(config.plugins ?? []), './plugins/with-android-predictive-back'];
-  if (process.env.NAVIGATOR_IOS_AETHER === '1') {
+  // Aether is the normal iOS playback engine. CI may explicitly opt out for AVPlayer comparisons.
+  const aetherEnabled = process.env.NAVIGATOR_IOS_AETHER !== '0';
+  config.extra = { ...config.extra, iosAetherEnabled: aetherEnabled };
+  if (aetherEnabled) {
     config.ios = { ...config.ios, deploymentTarget: '18.0' };
     watchedDirectories.push('native/aether');
     config.plugins = [...(config.plugins ?? []), './plugins/with-aether-engine'];

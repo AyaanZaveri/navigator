@@ -1,8 +1,9 @@
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
+import { catalogPlaybackEngine } from '@/lib/playback-engine';
 import { androidButtonRipple } from '@/lib/interaction-policy';
-import { useEvent } from 'expo';
+import { requireOptionalNativeModule, useEvent } from 'expo';
 import { StatusBar } from 'expo-status-bar';
 import { useVideoPlayer, VideoView, type VideoSourceObject } from 'expo-video';
 import { X } from 'lucide-react-native';
@@ -41,6 +42,17 @@ function VideoSession({ source, onRetry }: { source: VideoSourceObject; onRetry:
   </View>;
 }
 
+function CatalogVideoSession({ source, onRetry }: { source: VideoSourceObject; onRetry: () => void }) {
+  if (catalogPlaybackEngine(Platform.OS) === 'expo') return <VideoSession source={source} onRetry={onRetry} />;
+  // Never silently fall back to AVPlayer for extensionless or unsupported sources.
+  if (!requireOptionalNativeModule('NavigatorAether')) return <View className="flex-1 items-center justify-center px-6">
+    <Text accessibilityRole="alert" className="text-center text-white">This iOS app does not include AetherEngine. Install an Aether-enabled build to play streams.</Text>
+  </View>;
+  if (!source.uri) return <Text accessibilityRole="alert" className="text-white">No video URL was provided.</Text>;
+  const { AetherCatalogPlayer } = require('./aether-catalog-player') as typeof import('./aether-catalog-player');
+  return <AetherCatalogPlayer source={source.uri} headers={source.headers} onRetry={onRetry} />;
+}
+
 export function CatalogPlayer({ title, source, onClose }: { title: string; source: VideoSourceObject; onClose: () => void }) {
   const [attempt, setAttempt] = useState(0);
   return <Modal visible onRequestClose={onClose} presentationStyle="fullScreen"
@@ -55,7 +67,7 @@ export function CatalogPlayer({ title, source, onClose }: { title: string; sourc
             <Icon as={X} color="#fff" size={24} />
           </Button>
         </View>
-        <VideoSession key={attempt} source={source} onRetry={() => setAttempt(value => value + 1)} />
+        <CatalogVideoSession key={attempt} source={source} onRetry={() => setAttempt(value => value + 1)} />
       </SafeAreaView>
     </SafeAreaProvider>
   </Modal>;

@@ -1,4 +1,5 @@
 import AetherEngine
+import AVFoundation
 import Combine
 internal import ExpoModulesCore
 import UIKit
@@ -12,6 +13,10 @@ final class NavigatorAether: Module {
 
       Prop("source") { (view, source: String) in
         MainActor.assumeIsolated { view.source = URL(string: source) }
+      }
+
+      Prop("headers") { (view, headers: [String: String]) in
+        MainActor.assumeIsolated { view.headers = headers }
       }
 
       Prop("loop") { (view, loop: Bool) in
@@ -29,6 +34,14 @@ final class NavigatorAether: Module {
       AsyncFunction("seek") { (view: NavigatorAetherView, time: Double) async in
         await view.seek(to: time)
       }
+
+      AsyncFunction("selectAudioTrack") { (view, id: Int) in
+        MainActor.assumeIsolated { view.selectAudioTrack(id) }
+      }.runOnQueue(.main)
+
+      AsyncFunction("selectSubtitleTrack") { (view, id: Int) in
+        MainActor.assumeIsolated { view.selectSubtitleTrack(id) }
+      }.runOnQueue(.main)
 
       AsyncFunction("thumbnail") { (view: NavigatorAetherView, time: Double) async -> NavigatorAetherThumbnail? in
         await view.thumbnail(at: time)
@@ -53,6 +66,26 @@ private final class NavigatorAetherThumbnail: SharedRef<UIImage>, @unchecked Sen
 
 @MainActor
 private final class NavigatorAetherView: ExpoView {
+  private struct Track: Equatable {
+    let id: Int
+    let name: String
+    let language: String?
+    let codec: String
+
+    init(_ track: TrackInfo) {
+      id = track.id
+      name = track.name
+      language = track.language
+      codec = track.codec
+    }
+
+    var payload: [String: Any] {
+      var result: [String: Any] = ["id": id, "name": name, "codec": codec]
+      if let language { result["language"] = language }
+      return result
+    }
+  }
+
   private struct Status: Equatable {
     var currentTime = 0.0
     var duration = 0.0
@@ -61,6 +94,14 @@ private final class NavigatorAetherView: ExpoView {
     var ended = false
     var failed = false
     var subtitleCount = 0
+    var audioTracks: [Track] = []
+    var subtitleTracks: [Track] = []
+    var activeAudioTrackId = -1
+    var activeSubtitleTrackId = -1
+    var subtitleText = ""
+    var isBuffering = false
+    var canSeek = false
+    var errorKind = ""
   }
 
   let onStatus = EventDispatcher()
@@ -68,11 +109,16 @@ private final class NavigatorAetherView: ExpoView {
   let onSeekLanded = EventDispatcher()
 
   var source: URL?
+  var headers: [String: String] = [:]
   var loop = false
 
   private let surface = AetherPlayerView(frame: .zero)
+  private let bitmapOverlay = UIView(frame: .zero)
+  private var bitmapIDs: [String] = []
+  private var bitmapPicture = CGRect.zero
   private var engine: AetherEngine?
   private var openedSource: URL?
+  private var openedHeaders: [String: String] = [:]
   private var loadTask: Task<Void, Never>?
   private var extractor: FrameExtractor?
   private var timer: Timer?
@@ -87,6 +133,11 @@ private final class NavigatorAetherView: ExpoView {
     surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     surface.frame = bounds
     addSubview(surface)
+    bitmapOverlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    bitmapOverlay.frame = bounds
+    bitmapOverlay.backgroundColor = .clear
+    bitmapOverlay.isUserInteractionEnabled = false
+    addSubview(bitmapOverlay)
   }
 
   override func didMoveToWindow() {
@@ -99,38 +150,49 @@ private final class NavigatorAetherView: ExpoView {
   }
 
   func updateSource() {
-    guard window != nil, source != openedSource else { return }
+    guard window != nil, source != openedSource || headers != openedHeaders else { return }
     close()
     guard let source else { return }
     openedSource = source
-    wantsPlayback = UIApplication.shared.applicationState == .active
+    openedHeaders = headers
+    // A scene can be foreground-inactive during startup. Only a background
+    // mount should begin paused; later AppState events own the pause intent.
+    wantsPlayback = UIApplication.shared.applicationState != .background
+    publishStatus()
     do {
       let engine = try AetherEngine()
       self.engine = engine
       engine.nativeAudioSessionActivationEnabled = true
       engine.deactivatesAudioSessionOnStop = true
+      engine.maximumSubtitleOffsetSeconds = 0
       engine.bind(view: surface)
       seekSubscription = engine.seekEvents.sink { [weak self] event in
         guard case .landed = event.outcome else { return }
         self?.onSeekLanded(["requestedTime": event.target])
       }
-      let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+      let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
         MainActor.assumeIsolated { self?.updateStatus() }
       }
       RunLoop.main.add(timer, forMode: .common)
       self.timer = timer
       load(engine, source: source)
     } catch {
-      status.failed = true
-      publishStatus()
+      publishFailure(error)
     }
   }
 
   private func load(_ engine: AetherEngine, source: URL, restore: Bool = false) {
     guard loadTask == nil else { return }
-    var options = LoadOptions()
+    clearBitmap()
+    var options = LoadOptions(httpHeaders: openedHeaders)
     options.autoplay = wantsPlayback
-    options.nativeRemoteHLS = !source.isFileURL && source.pathExtension.lowercased() == "m3u8"
+    if status.activeSubtitleTrackId >= 0 {
+      // The lab loops its local fixtures. Retain its selected subtitle track.
+      options.initialSubtitleTrackID = status.activeSubtitleTrackId
+    }
+    // AVFoundation's direct HLS route sends custom headers to every host in
+    // the playlist. Keep authenticated HLS on Aether's origin-scoped path.
+    options.nativeRemoteHLS = openedHeaders.isEmpty && !source.isFileURL && source.pathExtension.lowercased() == "m3u8"
     loadTask = Task { [weak self] in
       defer {
         if let self, self.engine === engine { self.loadTask = nil }
@@ -144,15 +206,14 @@ private final class NavigatorAetherView: ExpoView {
         guard let self, self.engine === engine, !Task.isCancelled else { return }
         if !self.wantsPlayback {
           engine.pause()
-        } else if restore {
+        } else if engine.state != .playing {
           engine.play()
         }
       } catch is CancellationError {
         // The native view was detached or given another source.
       } catch {
         guard let self, self.engine === engine else { return }
-        self.status.failed = true
-        self.publishStatus()
+        self.publishFailure(error)
       }
     }
   }
@@ -174,6 +235,23 @@ private final class NavigatorAetherView: ExpoView {
   func seek(to time: Double) async {
     guard let engine, engine.canSeek, time.isFinite else { return }
     await engine.seek(to: time, exact: true)
+  }
+
+  func selectAudioTrack(_ id: Int) {
+    guard let engine, engine.audioTracks.contains(where: { $0.id == id }) else { return }
+    engine.selectAudioTrack(index: id)
+  }
+
+  func selectSubtitleTrack(_ id: Int) {
+    guard let engine else { return }
+    if id == -1 {
+      engine.clearSubtitle()
+    } else {
+      guard engine.subtitleTracks.contains(where: { $0.id == id }) else { return }
+      engine.selectSubtitleTrack(index: id)
+    }
+    clearBitmap()
+    updateStatus()
   }
 
   func thumbnail(at time: Double) async -> NavigatorAetherThumbnail? {
@@ -212,6 +290,7 @@ private final class NavigatorAetherView: ExpoView {
 
     let failed: Bool
     if case .error = engine.state { failed = true } else { failed = status.failed }
+    let errorKind = engine.errorInfo.map { String(describing: $0.kind) } ?? status.errorKind
     let currentTime = engine.currentTime.isFinite ? engine.currentTime : 0
     let duration = engine.duration.isFinite && engine.duration > 0 ? engine.duration : status.duration
     let latest = Status(
@@ -221,9 +300,20 @@ private final class NavigatorAetherView: ExpoView {
       playing: engine.state == .playing || (engine.state == .seeking && wantsPlayback),
       ended: engine.state == .ended && !loop,
       failed: failed,
-      subtitleCount: engine.subtitleTracks.count
+      subtitleCount: engine.subtitleTracks.count,
+      audioTracks: engine.audioTracks.map(Track.init),
+      subtitleTracks: engine.subtitleTracks.map(Track.init),
+      activeAudioTrackId: engine.activeAudioTrackIndex ?? -1,
+      activeSubtitleTrackId: engine.activeSubtitleTrackIndex ?? -1,
+      subtitleText: renderSubtitles(engine),
+      isBuffering: engine.isBuffering,
+      canSeek: engine.canSeek,
+      errorKind: errorKind
     )
     if status != latest {
+      if latest.failed && !status.failed {
+        NSLog("NavigatorAether: playback failed (%@)", latest.errorKind)
+      }
       status = latest
       publishStatus()
     }
@@ -238,6 +328,88 @@ private final class NavigatorAetherView: ExpoView {
     }
   }
 
+  private func renderSubtitles(_ engine: AetherEngine) -> String {
+    // Aether's bound view draws video, not host-overlay subtitles. Direct
+    // HLS is the exception: AVPlayer draws the origin's native renditions.
+    let time = engine.sourceTime
+    let active = engine.videoRoute != .remoteBypass && engine.isSubtitleActive &&
+      engine.sourceTimeFollowsPicture && time.isFinite
+      ? engine.subtitleCues.filter { $0.startTime <= time && time < $0.endTime }
+      : []
+    let text = active.compactMap { cue -> String? in
+      switch cue.body {
+      case .text(let value): return value
+      case .richText(let runs): return runs.map(\.text).joined()
+      case .image: return nil
+      }
+    }.joined(separator: "\n")
+
+    // Keep picture subtitles in their authored positions in the video, not
+    // stretched over the letterboxed player surface. UIKit uses a top-left
+    // origin, as does SubtitleImage.position.
+    let images = active.compactMap { cue -> (String, SubtitleImage)? in
+      guard case .image(let image) = cue.body else { return nil }
+      return (String(describing: cue.id), image)
+    }
+    if images.isEmpty {
+      if !bitmapIDs.isEmpty { clearBitmap() }
+      return text
+    }
+    let ids = images.map { $0.0 }
+    let bounds = bitmapOverlay.bounds
+    var picture = bounds
+    let size = engine.softwareDisplaySize ?? CGSize(
+      width: CGFloat(engine.sourceVideoWidth) * CGFloat(engine.sourceVideoPixelAspectRatio),
+      height: CGFloat(engine.sourceVideoHeight))
+    if let videoRect = engine.nativePlayerLayer?.videoRect, !videoRect.isEmpty {
+      picture = videoRect
+    } else if size.width > 0, size.height > 0, engine.videoGravity != .resize {
+      let sx = bounds.width / size.width, sy = bounds.height / size.height
+      let scale = engine.videoGravity == .resizeAspectFill ? max(sx, sy) : min(sx, sy)
+      picture = CGRect(x: (bounds.width - size.width * scale) / 2,
+                       y: (bounds.height - size.height * scale) / 2,
+                       width: size.width * scale, height: size.height * scale)
+    }
+    if ids != bitmapIDs || picture != bitmapPicture {
+      clearBitmap()
+      bitmapIDs = ids
+      bitmapPicture = picture
+      for (_, image) in images {
+        let rect = image.position
+        // Subtitle composition canvases may include the bars removed by a
+        // cropped encode. Align the canvas width in coded video pixels, then
+        // map its height into the displayed picture (including anamorphic video).
+        var canvas = picture
+        if image.canvasSize.width > 0, image.canvasSize.height > 0,
+           engine.sourceVideoWidth > 0, engine.sourceVideoHeight > 0 {
+          let codedHeight = image.canvasSize.height * CGFloat(engine.sourceVideoWidth) / image.canvasSize.width
+          canvas.size.height = codedHeight / CGFloat(engine.sourceVideoHeight) * picture.height
+          canvas.origin.y = picture.midY - canvas.height / 2
+        }
+        let view = UIImageView(image: UIImage(cgImage: image.cgImage))
+        view.frame = CGRect(x: canvas.minX + rect.minX * canvas.width,
+                            y: canvas.minY + rect.minY * canvas.height,
+                            width: rect.width * canvas.width, height: rect.height * canvas.height)
+        view.contentMode = .scaleToFill
+        bitmapOverlay.addSubview(view)
+      }
+    }
+    return text
+  }
+
+  private func clearBitmap() {
+    bitmapIDs = []
+    bitmapOverlay.subviews.forEach { $0.removeFromSuperview() }
+  }
+
+  private func publishFailure(_ error: Error) {
+    // The localized error or source URL may contain stream credentials.
+    status.errorKind = engine?.errorInfo.map { String(describing: $0.kind) } ?? String(describing: type(of: error))
+    status.failed = true
+    NSLog("NavigatorAether: playback failed (%@)", status.errorKind)
+    publishStatus()
+  }
+
   private func publishStatus() {
     onStatus([
       "currentTime": status.currentTime,
@@ -246,7 +418,15 @@ private final class NavigatorAetherView: ExpoView {
       "isPlaying": status.playing,
       "ended": status.ended,
       "failed": status.failed,
-      "subtitleCount": status.subtitleCount
+      "subtitleCount": status.subtitleCount,
+      "audioTracks": status.audioTracks.map(\.payload),
+      "subtitleTracks": status.subtitleTracks.map(\.payload),
+      "activeAudioTrackId": status.activeAudioTrackId,
+      "activeSubtitleTrackId": status.activeSubtitleTrackId,
+      "subtitleText": status.subtitleText,
+      "isBuffering": status.isBuffering,
+      "canSeek": status.canSeek,
+      "errorKind": status.errorKind
     ])
   }
 
@@ -263,6 +443,8 @@ private final class NavigatorAetherView: ExpoView {
       self.extractor = nil
     }
     openedSource = nil
+    openedHeaders = [:]
+    clearBitmap()
     status = Status()
     lastChapters = []
   }

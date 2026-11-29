@@ -18,6 +18,7 @@ export type PlaybackImage = SharedRefType<'image'> & { width: number; height: nu
 
 type Props = Omit<PlaybackLabSource, 'source'> & {
   video: ReactNode;
+  trackControls?: ReactNode;
   currentTime: number;
   duration: number;
   firstFrame: boolean;
@@ -36,7 +37,7 @@ type PreviewResult = PlaybackPreview<PlaybackImage> & { request: number; cached:
 
 export function PlaybackLabControls({
   label, chapters = NO_CHAPTERS, expectedDuration, video, currentTime, duration,
-  firstFrame, isPlaying, ended, failed, subtitleCount, seekComplete, seek, toggle, extract,
+  firstFrame, isPlaying, ended, failed, subtitleCount, seekComplete, seek, toggle, extract, trackControls,
 }: Props) {
   const [progressed, setProgressed] = useState(false);
   const [preview, setPreview] = useState<PreviewResult | null>(null);
@@ -140,6 +141,7 @@ export function PlaybackLabControls({
         <Button testID="playback-seek" variant="outline" disabled={!available || midpoint === null} onPress={() => { if (midpoint !== null) seek(midpoint); }}><Text>Seek halfway</Text></Button>
         <Button testID="playback-preview" variant="outline" disabled={!available || midpoint === null} onPress={() => { if (midpoint !== null) generatePreview(midpoint); }}><Text>Preview frame</Text></Button>
       </View>
+      {trackControls}
       {previewState === 'loading' && <Text variant="muted">Generating preview…</Text>}
       {previewState === 'error' && <Text testID="playback-preview-error" variant="muted">Preview unavailable for this source</Text>}
       {preview && <PreviewImage key={preview.request} frame={preview.frame} id="playback-preview-ready"
