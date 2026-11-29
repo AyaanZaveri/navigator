@@ -38,15 +38,25 @@ test('the stream view respects safe-area gutters and caps tablet content width',
   assert.equal(phone.contentWidth, 358);
   assert.equal(phone.paddingLeft, 16);
   assert.ok(phone.artworkHeight > phone.toolbarHeight);
-  assert.equal(phone.toolbarPaddingTop, 52);
-  assert.equal(phone.toolbarPaddingBottom, 16);
+  assert.equal(phone.toolbarPaddingTop, 44);
+  assert.equal(phone.toolbarPaddingBottom, 24);
   assert.equal(phone.toolbarHeight, 116);
-  const tablet = streamScreenLayout(1024, { top: 24, left: 20, right: 12 }, true);
+  assert.equal(phone.backGutter, 16);
+  const tablet = streamScreenLayout(1024, { top: 24, left: 20, right: 12 }, true, 844, 1, true);
   assert.equal(tablet.contentWidth, 760);
+  assert.equal(tablet.gutter, 32);
+  assert.equal(tablet.backGutter, 16);
+  assert.equal(tablet.toolbarPaddingTop, 32);
+  assert.equal(tablet.toolbarPaddingBottom, 16);
   assert.equal(tablet.paddingLeft - tablet.paddingRight, 8);
   assert.equal(tablet.paddingLeft + tablet.contentWidth + tablet.paddingRight, 1024);
   const landscape = streamScreenLayout(844, { top: 0, left: 44, right: 44 }, true, 390);
   assert.ok(landscape.artworkHeight < 200);
+  assert.equal(landscape.toolbarPaddingTop, 4);
+  assert.equal(landscape.toolbarPaddingBottom, 20);
+  const splitView = streamScreenLayout(600, { top: 24, left: 0, right: 0 }, true, 844, 1, true);
+  assert.equal(splitView.backGutter, splitView.gutter);
+  assert.equal(splitView.toolbarPaddingTop, 32);
   assert.ok(streamScreenLayout(390, { top: 44, left: 0, right: 0 }, true, 844, 2).toolbarHeight > phone.toolbarHeight);
 });
 
@@ -171,7 +181,8 @@ test('stream results reuse native glass on supported Apple devices with shared a
 
 test('iPad streams use one fixed full-window artwork layer behind results and filters', () => {
   const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /const fullBackdrop = Platform.OS === 'ios' && Platform.isPad && hasArtwork/);
+  assert.match(screen, /const isPad = Platform.OS === 'ios' && Platform.isPad/);
+  assert.match(screen, /const fullBackdrop = isPad && hasArtwork/);
   const fixed = screen.indexOf('testID="stream-ipad-backdrop"');
   const scrolling = screen.indexOf('{filterPane ? <ScrollView');
   assert.ok(fixed >= 0 && fixed < scrolling, 'Artwork remains behind both panes');
@@ -203,6 +214,7 @@ test('interactive native glass owns press feedback while solid controls retain t
 
 test('detail and stream Back buttons use compact left chevrons with full touch targets', () => {
   const detail = readFileSync(new URL('../components/details/detail-actions.tsx', import.meta.url), 'utf8');
+  const detailScreen = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
   const button = readFileSync(new URL('../components/ui/button.tsx', import.meta.url), 'utf8');
   for (const [source, id] of [[detail, 'title-detail-back'], [screen, 'stream-selector-close']]) {
@@ -212,6 +224,9 @@ test('detail and stream Back buttons use compact left chevrons with full touch t
   assert.match(button, /'icon-compact': 'size-10'/);
   assert.match(button, /hitSlop=\{props.hitSlop \?\? \(compact \? 4 : undefined\)\}/);
   assert.match(button, /compactTarget: \{ minHeight: 48, minWidth: 48/);
+  assert.match(detailScreen, /artworkToolbarMetrics\(top, fontScale, gutter, isPad\)/);
+  assert.match(detailScreen, /left: left \+ toolbar.backGutter/);
+  assert.match(screen, /marginStart: backGutter - gutter, marginEnd: gutter - backGutter/);
 });
 
 test('Android Back draws a thin theme-aware outline over both surfaces without affecting the touch target', () => {

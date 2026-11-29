@@ -41,16 +41,16 @@ export function streamScreenIdentity(item: MediaItem | undefined, target: Stream
   };
 }
 
-export function streamScreenLayout(width: number, insets: { left: number; right: number; top: number }, artwork: boolean, height = 844, fontScale = 1) {
+export function streamScreenLayout(width: number, insets: { left: number; right: number; top: number }, artwork: boolean, height = 844, fontScale = 1, isPad = false) {
   const safeWidth = Math.max(1, width - insets.left - insets.right);
   const gutter = safeWidth >= 720 ? 32 : 16;
   const contentWidth = Math.min(760, Math.max(1, safeWidth - gutter * 2));
-  const { toolbarPaddingTop, toolbarPaddingBottom, toolbarHeight } = artworkToolbarMetrics(insets.top, fontScale);
+  const toolbar = artworkToolbarMetrics(insets.top, fontScale, gutter, isPad);
   return {
-    gutter, contentWidth, toolbarHeight, toolbarPaddingTop, toolbarPaddingBottom,
+    gutter, contentWidth, ...toolbar,
     paddingLeft: insets.left + (safeWidth - contentWidth) / 2,
     paddingRight: insets.right + (safeWidth - contentWidth) / 2,
-    artworkHeight: artwork ? Math.max(toolbarHeight + (height < 500 ? 80 : 120), Math.min(320, width * .62, height * .45)) : toolbarHeight + 96,
+    artworkHeight: artwork ? Math.max(toolbar.toolbarHeight + (height < 500 ? 80 : 120), Math.min(320, width * .62, height * .45)) : toolbar.toolbarHeight + 96,
   };
 }
 

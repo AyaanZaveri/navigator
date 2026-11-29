@@ -209,7 +209,8 @@ test('a falsely detected transparent margin cannot push logo artwork outside the
 
 test('wide iPad detail titles align beside Back while compact windows retain the centered logo', () => {
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
-  assert.match(detail, /const leadingCompact = Platform.OS === 'ios' && Platform.isPad && roomy/);
+  assert.match(detail, /const isPad = Platform.OS === 'ios' && Platform.isPad/);
+  assert.match(detail, /const leadingCompact = isPad && roomy/);
   assert.match(detail, /alignItems: leadingCompact \? 'flex-start' : 'center'/);
   assert.match(detail, /alignment=\{\{ x: leadingCompact \? I18nManager.isRTL \? 1 : 0 : 0.5, y: 0.5 \}\}/);
   assert.match(detail, /textAlign: leadingCompact \? I18nManager.isRTL \? 'right' : 'left' : 'center'/);
