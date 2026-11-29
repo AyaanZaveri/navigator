@@ -6,6 +6,7 @@ does not add work to the recorded frame interval. Selection timing uses one
 optional JS log at React commit; it is not a measurement of presented pixels.
 """
 import argparse
+import importlib.util
 import json
 import re
 import statistics
@@ -17,6 +18,13 @@ from pathlib import Path
 APP_ID = "app.navigator.mobile"
 MARKER = "NAVIGATOR_CAROUSEL_COMMIT"
 XML_PATH = "/data/local/tmp/navigator-carousel.xml"
+
+probe = None
+probe_path = Path(__file__).with_name('carousel-frame-probe.py')
+if probe_path.exists():
+    spec = importlib.util.spec_from_file_location('carousel_frame_probe', probe_path)
+    probe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(probe)
 
 
 def adb(*args, timeout=30):
@@ -80,6 +88,7 @@ def frame_metrics(raw):
         "p95_ms": integer("95th percentile"),
         "p99_ms": integer("99th percentile"),
         "missed_vsync": integer("Number Missed Vsync"),
+        "slow_bitmap_uploads": integer("Number Slow bitmap uploads"),
     }
     # Android's summary covers all app windows. Keep raw frame rows too,
     # using the native frame deadline when available instead of assuming 60 Hz.
@@ -112,11 +121,14 @@ def frame_metrics(raw):
             continue
     summary.update({
         "profile_frames": len(durations),
+        "profile_median_ms": round(statistics.median(durations), 2) if durations else None,
         "profile_max_ms": round(max(durations), 2) if durations else None,
         "profile_over_50ms": sum(duration > 50 for duration in durations),
         "profile_deadline_samples": deadline_samples,
         "profile_late_frames": late_frames,
     })
+    gpu_memory = re.search(r"Total GPU memory usage:\s*(\d+) bytes", raw)
+    summary['gpu_memory_mib'] = round(int(gpu_memory[1]) / 1048576, 2) if gpu_memory else None
     if not summary["total_frames"] or not durations:
         raise RuntimeError("Android did not report any rendered HWUI frames")
     return summary
@@ -144,10 +156,12 @@ def tap_trial(output, expected, x1, x2, y, duration):
     time.sleep(1.2)
     raw = adb("shell", "dumpsys", "gfxinfo", APP_ID, "framestats")
     (output / "gfxinfo.txt").write_text(raw)
-    log = adb("logcat", "-d", "-s", "ReactNativeJS:V")
-    (output / "react-native.log").write_text(log)
     check_start = time.monotonic()
     actual, _ = wait_selection(output / "selection.xml", expected)
+    # Read the commit only after confirming selection, so slow but correct
+    # transitions are measured even if they extend beyond the gfxinfo window.
+    log = adb("logcat", "-d", "-s", "ReactNativeJS:V")
+    (output / "react-native.log").write_text(log)
     observations = {
         "expected_slide": expected,
         "actual_slide": actual,
@@ -157,6 +171,10 @@ def tap_trial(output, expected, x1, x2, y, duration):
         **frame_metrics(raw),
         **commit_latency(log, expected, start_ms, end_ms),
     }
+    if probe:
+        matches = [row for row in probe.probes(log) if row['index'] == expected and row['startAt'] >= start_ms]
+        if matches:
+            observations.update(probe.metrics(matches[0], probe.react_commits(log)))
     (output / "metrics.json").write_text(json.dumps(observations, indent=2) + "\n")
     print(json.dumps(observations), flush=True)
     return observations
@@ -220,12 +238,21 @@ def main():
         total = sum(row["total_frames"] for row in rows)
         janky = sum(row["janky_frames"] or 0 for row in rows)
         commits = [row["commit_from_gesture_release_ms"] for row in rows if row["commit_from_gesture_release_ms"] is not None]
+        intervals = [value for row in rows for value in row.get('ui_frame_intervals', [])]
+        gpu = [row['gpu_memory_mib'] for row in rows if row['gpu_memory_mib'] is not None]
         summary[phase] = {
             "trials": len(rows), "frames": total, "janky_frames": janky,
             "jank_percent": round(100 * janky / total, 1),
             "median_release_to_commit_ms": statistics.median(commits) if commits else None,
             "commit_samples": len(commits),
             "worst_profile_frame_ms": max(row["profile_max_ms"] for row in rows),
+            "median_profile_frame_ms": statistics.median(row['profile_median_ms'] for row in rows),
+            "profile_over_50ms": sum(row['profile_over_50ms'] for row in rows),
+            "slow_bitmap_uploads": sum(row['slow_bitmap_uploads'] or 0 for row in rows),
+            "median_gpu_memory_mib": statistics.median(gpu) if gpu else None,
+            "ui_callback_samples": len(intervals),
+            "ui_callback_median_ms": statistics.median(intervals) if intervals else None,
+            "ui_callback_over_50ms": sum(value > 50 for value in intervals),
         }
     metrics["summary"] = summary
     (output / "results.json").write_text(json.dumps(metrics, indent=2) + "\n")
