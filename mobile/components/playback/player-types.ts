@@ -1,0 +1,53 @@
+import type { PlaybackChapter } from '@/lib/playback-fixtures';
+import type { PlayerMetadata, PlayerTrack, PlayerVideoFit } from '@/lib/player-presentation';
+import type { SharedRefType } from 'expo';
+import type { ReactNode } from 'react';
+
+export type PlayerThumbnail = (SharedRefType<'image'> & { width: number; height: number }) | { uri: string } | null;
+
+export type PlayerPanel = 'tracks' | 'chapters' | 'speed';
+
+export type PlayerCapabilities = {
+  playbackRate: boolean;
+  videoFit: boolean;
+  thumbnails: boolean;
+};
+
+export type PlayerController = {
+  engine: 'aether' | 'expo';
+  video: ReactNode;
+  currentTime: number;
+  duration: number;
+  bufferedPosition: number;
+  firstFrame: boolean;
+  isPlaying: boolean;
+  ended: boolean;
+  failed: boolean;
+  isBuffering: boolean;
+  canSeek: boolean;
+  audioTracks: PlayerTrack[];
+  subtitleTracks: PlayerTrack[];
+  activeAudioTrackId: string | null;
+  activeSubtitleTrackId: string | null;
+  subtitleText?: string;
+  chapters: PlaybackChapter[];
+  playbackRate: number;
+  videoFit: PlayerVideoFit;
+  capabilities: PlayerCapabilities;
+  toggle: () => void;
+  play: () => void;
+  pause: () => void;
+  seek: (time: number) => void;
+  selectAudio: (id: string) => void;
+  selectSubtitle: (id: string | null) => void;
+  setPlaybackRate?: (rate: number) => void;
+  setVideoFit?: (mode: PlayerVideoFit) => void;
+  extractThumbnail?: (time: number) => Promise<PlayerThumbnail>;
+};
+
+export type CatalogPlayerProps = {
+  title: string;
+  metadata?: PlayerMetadata;
+  source: import('expo-video').VideoSourceObject;
+  onClose: () => void;
+};

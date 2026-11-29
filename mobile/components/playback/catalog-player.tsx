@@ -1,23 +1,94 @@
-import { Button } from '@/components/ui/button';
+import { GlassAvailabilityProvider } from '@/components/effects/glass-surface';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { catalogPlaybackEngine } from '@/lib/playback-engine';
-import { androidButtonRipple } from '@/lib/interaction-policy';
-import { requireOptionalNativeModule, useEvent } from 'expo';
+import { formatTrackDisplay, type PlayerMetadata, type PlayerVideoFit } from '@/lib/player-presentation';
+import { requireOptionalNativeModule, useEvent, useEventListener } from 'expo';
 import { StatusBar } from 'expo-status-bar';
-import { useVideoPlayer, VideoView, type VideoSourceObject } from 'expo-video';
-import { X } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Modal, Platform, StyleSheet, View } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { useVideoPlayer, VideoView, type AudioTrack, type SubtitleTrack, type VideoSourceObject } from 'expo-video';
+import { ChevronLeft } from 'lucide-react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppState, Modal, Platform, StyleSheet, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PlayerChromeButton } from './player-chrome-button';
+import { PlayerOverlay } from './player-overlay';
+import type { CatalogPlayerProps, PlayerController, PlayerThumbnail } from './player-types';
 
-function VideoSession({ source, onRetry }: { source: VideoSourceObject; onRetry: () => void }) {
+const THUMBNAIL_SIZE = { maxWidth: 320, maxHeight: 180 };
+
+function expoTrackId(track: { id?: string; language: string; label: string; name?: string }, index: number) {
+  return track.id || `${track.language}:${track.name || track.label}:${index}`;
+}
+
+function sameExpoTrack(
+  candidate: AudioTrack | SubtitleTrack,
+  selected: AudioTrack | SubtitleTrack | null,
+) {
+  if (!selected) return false;
+  if (candidate.id && selected.id) return candidate.id === selected.id;
+  return candidate.language === selected.language && candidate.label === selected.label && candidate.name === selected.name;
+}
+
+function ExpoCatalogSession({
+  source,
+  metadata,
+  onClose,
+  onRetry,
+}: {
+  source: VideoSourceObject;
+  metadata: PlayerMetadata;
+  onClose: () => void;
+  onRetry: () => void;
+}) {
   const player = useVideoPlayer(source, instance => {
+    instance.timeUpdateEventInterval = 0.25;
     instance.staysActiveInBackground = false;
     instance.keepScreenOnWhilePlaying = true;
+    instance.preservesPitch = true;
     instance.play();
   });
+
   const { status } = useEvent(player, 'statusChange', { status: player.status });
+  const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
+  const { playbackRate } = useEvent(player, 'playbackRateChange', { playbackRate: player.playbackRate || 1 });
+  const { availableAudioTracks } = useEvent(player, 'availableAudioTracksChange', {
+    availableAudioTracks: player.availableAudioTracks,
+  });
+  const { audioTrack } = useEvent(player, 'audioTrackChange', { audioTrack: player.audioTrack });
+  const { availableSubtitleTracks } = useEvent(player, 'availableSubtitleTracksChange', {
+    availableSubtitleTracks: player.availableSubtitleTracks,
+  });
+  const { subtitleTrack } = useEvent(player, 'subtitleTrackChange', { subtitleTrack: player.subtitleTrack });
+
+  const [currentTime, setCurrentTime] = useState(0);
+  const [bufferedPosition, setBufferedPosition] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [firstFrame, setFirstFrame] = useState(false);
+  const [ended, setEnded] = useState(false);
+  const [videoFit, setVideoFit] = useState<PlayerVideoFit>('contain');
+
+  useEventListener(player, 'timeUpdate', event => {
+    if (Number.isFinite(event.currentTime)) setCurrentTime(event.currentTime);
+    if (Number.isFinite(event.bufferedPosition) && event.bufferedPosition >= 0) {
+      setBufferedPosition(event.bufferedPosition);
+    }
+  });
+
+  useEventListener(player, 'sourceLoad', event => {
+    if (Number.isFinite(event.duration) && event.duration > 0) setDuration(event.duration);
+  });
+
+  useEventListener(player, 'playToEnd', () => {
+    setEnded(true);
+  });
+
+  useEffect(() => {
+    if (status === 'readyToPlay') {
+      if (Number.isFinite(player.duration) && player.duration > 0) setDuration(player.duration);
+      setFirstFrame(true);
+    }
+  }, [player, status]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => {
@@ -26,53 +97,252 @@ function VideoSession({ source, onRetry }: { source: VideoSourceObject; onRetry:
     return () => subscription.remove();
   }, [player]);
 
-  if (status === 'error') {
-    return <View className="flex-1 items-center justify-center gap-4 px-6">
-      <Text accessibilityRole="alert" className="text-center text-white">Could not play this stream. Retry or close the player and choose another stream.</Text>
-      <Button variant="secondary" onPress={onRetry}><Text>Retry</Text></Button>
-    </View>;
+  const play = useCallback(() => {
+    setEnded(false);
+    player.play();
+  }, [player]);
+
+  const pause = useCallback(() => {
+    player.pause();
+  }, [player]);
+
+  const toggle = useCallback(() => {
+    if (isPlaying) {
+      player.pause();
+    } else if (ended) {
+      setEnded(false);
+      player.replay();
+    } else {
+      player.play();
+    }
+  }, [ended, isPlaying, player]);
+
+  const seek = useCallback((target: number) => {
+    setEnded(false);
+    player.currentTime = target;
+    setCurrentTime(target);
+  }, [player]);
+
+  const audioTrackEntries = useMemo(
+    () => availableAudioTracks.map((track, index) => ({
+      id: expoTrackId(track, index),
+      raw: track,
+      ...formatTrackDisplay({ name: track.name, label: track.label, language: track.language }, index),
+    })),
+    [availableAudioTracks],
+  );
+
+  const subtitleTrackEntries = useMemo(
+    () => availableSubtitleTracks.map((track, index) => ({
+      id: expoTrackId(track, index),
+      raw: track,
+      ...formatTrackDisplay({ name: track.name, label: track.label, language: track.language }, index),
+    })),
+    [availableSubtitleTracks],
+  );
+
+  const activeAudioTrackId = useMemo(() => {
+    const match = audioTrackEntries.find(entry => sameExpoTrack(entry.raw, audioTrack));
+    return match?.id ?? null;
+  }, [audioTrack, audioTrackEntries]);
+
+  const activeSubtitleTrackId = useMemo(() => {
+    const match = subtitleTrackEntries.find(entry => sameExpoTrack(entry.raw, subtitleTrack));
+    return match?.id ?? null;
+  }, [subtitleTrack, subtitleTrackEntries]);
+
+  const selectAudio = useCallback((id: string) => {
+    const match = audioTrackEntries.find(entry => entry.id === id);
+    if (match) player.audioTrack = match.raw;
+  }, [audioTrackEntries, player]);
+
+  const selectSubtitle = useCallback((id: string | null) => {
+    if (id === null) {
+      player.subtitleTrack = null;
+      return;
+    }
+    const match = subtitleTrackEntries.find(entry => entry.id === id);
+    if (match) player.subtitleTrack = match.raw;
+  }, [player, subtitleTrackEntries]);
+
+  const handleSetPlaybackRate = useCallback((rate: number) => {
+    if (!Number.isFinite(rate) || rate <= 0) return;
+    player.playbackRate = rate;
+  }, [player]);
+
+  const extractThumbnail = useCallback(async (time: number): Promise<PlayerThumbnail> => {
+    try {
+      const result = await player.generateThumbnailsAsync([time], THUMBNAIL_SIZE);
+      return result[0] ?? null;
+    } catch {
+      return null;
+    }
+  }, [player]);
+
+  const video = useMemo(() => (
+    <VideoView
+      testID="catalog-video"
+      player={player}
+      style={StyleSheet.absoluteFill}
+      nativeControls={false}
+      contentFit={videoFit}
+      surfaceType="surfaceView"
+      fullscreenOptions={{ enable: false }}
+      allowsVideoFrameAnalysis={false}
+      onFirstFrameRender={() => setFirstFrame(true)}
+    />
+  ), [player, videoFit]);
+
+  const controller = useMemo<PlayerController>(() => ({
+    engine: 'expo',
+    video,
+    currentTime,
+    duration,
+    bufferedPosition,
+    firstFrame,
+    isPlaying,
+    ended,
+    failed: status === 'error',
+    isBuffering: firstFrame && status === 'loading',
+    canSeek: duration > 0,
+    audioTracks: audioTrackEntries.map(({ id, label, detail }) => ({ id, label, detail })),
+    subtitleTracks: subtitleTrackEntries.map(({ id, label, detail }) => ({ id, label, detail })),
+    activeAudioTrackId,
+    activeSubtitleTrackId,
+    chapters: [],
+    playbackRate: playbackRate || 1,
+    videoFit,
+    capabilities: {
+      playbackRate: true,
+      videoFit: true,
+      thumbnails: true,
+    },
+    toggle,
+    play,
+    pause,
+    seek,
+    selectAudio,
+    selectSubtitle,
+    setPlaybackRate: handleSetPlaybackRate,
+    setVideoFit,
+    extractThumbnail,
+  }), [
+    activeAudioTrackId,
+    activeSubtitleTrackId,
+    audioTrackEntries,
+    bufferedPosition,
+    currentTime,
+    duration,
+    ended,
+    extractThumbnail,
+    firstFrame,
+    handleSetPlaybackRate,
+    isPlaying,
+    pause,
+    play,
+    playbackRate,
+    seek,
+    selectAudio,
+    selectSubtitle,
+    status,
+    subtitleTrackEntries,
+    toggle,
+    video,
+    videoFit,
+  ]);
+
+  return <PlayerOverlay controller={controller} metadata={metadata} onClose={onClose} onRetry={onRetry} />;
+}
+
+function UnavailablePlayerMessage({ message, onClose }: { message: string; onClose: () => void }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View testID="catalog-player" style={styles.unavailable}>
+      <StatusBar style="light" />
+      <View style={[styles.unavailableTop, { paddingTop: Math.max(insets.top + 12, 18), paddingLeft: insets.left + 16 }]}>
+        <PlayerChromeButton testID="catalog-player-close" accessibilityLabel="Close player" outlined visible onPress={onClose}>
+          <Icon as={ChevronLeft} size={22} color="#ffffff" />
+        </PlayerChromeButton>
+      </View>
+      <Text accessibilityRole="alert" style={styles.unavailableText}>{message}</Text>
+    </View>
+  );
+}
+
+function CatalogVideoSession({
+  source,
+  metadata,
+  onClose,
+  onRetry,
+}: {
+  source: VideoSourceObject;
+  metadata: PlayerMetadata;
+  onClose: () => void;
+  onRetry: () => void;
+}) {
+  if (catalogPlaybackEngine(Platform.OS) === 'expo') {
+    return <ExpoCatalogSession source={source} metadata={metadata} onClose={onClose} onRetry={onRetry} />;
   }
-
-  return <View className="flex-1">
-    <VideoView testID="catalog-video" player={player} style={{ flex: 1 }} nativeControls contentFit="contain"
-      fullscreenOptions={{ enable: false }} allowsVideoFrameAnalysis={false} />
-    {status !== 'readyToPlay' && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.loading]}>
-      <ActivityIndicator color="#fff" accessibilityLabel="Loading stream" />
-    </View>}
-  </View>;
-}
-
-function CatalogVideoSession({ source, onRetry }: { source: VideoSourceObject; onRetry: () => void }) {
-  if (catalogPlaybackEngine(Platform.OS) === 'expo') return <VideoSession source={source} onRetry={onRetry} />;
   // Never silently fall back to AVPlayer for extensionless or unsupported sources.
-  if (!requireOptionalNativeModule('NavigatorAether')) return <View className="flex-1 items-center justify-center px-6">
-    <Text accessibilityRole="alert" className="text-center text-white">This iOS app does not include AetherEngine. Install an Aether-enabled build to play streams.</Text>
-  </View>;
-  if (!source.uri) return <Text accessibilityRole="alert" className="text-white">No video URL was provided.</Text>;
+  if (!requireOptionalNativeModule('NavigatorAether')) {
+    return (
+      <UnavailablePlayerMessage
+        message="This iOS app does not include AetherEngine. Install an Aether-enabled build to play streams."
+        onClose={onClose}
+      />
+    );
+  }
+  if (!source.uri) {
+    return <UnavailablePlayerMessage message="No video URL was provided." onClose={onClose} />;
+  }
   const { AetherCatalogPlayer } = require('./aether-catalog-player') as typeof import('./aether-catalog-player');
-  return <AetherCatalogPlayer source={source.uri} headers={source.headers} onRetry={onRetry} />;
+  return (
+    <AetherCatalogPlayer
+      source={source.uri}
+      headers={source.headers}
+      metadata={metadata}
+      onClose={onClose}
+      onRetry={onRetry}
+    />
+  );
 }
 
-export function CatalogPlayer({ title, source, onClose }: { title: string; source: VideoSourceObject; onClose: () => void }) {
+export function CatalogPlayer({ title, metadata, source, onClose }: CatalogPlayerProps) {
   const [attempt, setAttempt] = useState(0);
-  return <Modal visible onRequestClose={onClose} presentationStyle="fullScreen"
-    supportedOrientations={['portrait', 'landscape']}>
-    <SafeAreaProvider>
-      <SafeAreaView testID="catalog-player" className="flex-1 bg-black">
-        <StatusBar style="light" />
-        <View className="flex-row items-center gap-2 px-4 py-1">
-          <Text accessibilityRole="header" numberOfLines={2} className="flex-1 font-nav-semibold text-white">{title}</Text>
-          <Button testID="catalog-player-close" variant="ghost" size="icon" className={Platform.OS === 'android' ? undefined : 'active:bg-white/15'} android_ripple={androidButtonRipple(Platform.OS, true)}
-            accessibilityLabel="Close player" onPress={onClose}>
-            <Icon as={X} color="#fff" size={24} />
-          </Button>
-        </View>
-        <CatalogVideoSession key={attempt} source={source} onRetry={() => setAttempt(value => value + 1)} />
-      </SafeAreaView>
-    </SafeAreaProvider>
-  </Modal>;
+  const resolvedMetadata = useMemo<PlayerMetadata>(
+    () => metadata ?? { title },
+    [metadata, title],
+  );
+
+  return (
+    <Modal
+      visible
+      onRequestClose={onClose}
+      presentationStyle="fullScreen"
+      statusBarTranslucent
+      navigationBarTranslucent
+      supportedOrientations={['portrait', 'portrait-upside-down', 'landscape']}
+    >
+      <GestureHandlerRootView style={styles.modalRoot}>
+        <SafeAreaProvider>
+          <GlassAvailabilityProvider>
+            <CatalogVideoSession
+              key={attempt}
+              source={source}
+              metadata={resolvedMetadata}
+              onClose={onClose}
+              onRetry={() => setAttempt(value => value + 1)}
+            />
+          </GlassAvailabilityProvider>
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
+    </Modal>
+  );
 }
 
 const styles = StyleSheet.create({
-  loading: { alignItems: 'center', justifyContent: 'center' },
+  modalRoot: { flex: 1, backgroundColor: '#000000' },
+  unavailable: { flex: 1, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
+  unavailableTop: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row' },
+  unavailableText: { color: '#ffffff', textAlign: 'center', fontSize: 15, lineHeight: 22 },
 });
