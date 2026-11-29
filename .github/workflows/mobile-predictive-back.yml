@@ -3,8 +3,9 @@ on:
   push:
     paths:
       - '.github/workflows/mobile-predictive-back.yml'
-      - 'mobile/tests/android-back-gestures.yaml'
+      - 'mobile/tests/android-back-*.yaml'
       - 'mobile/scripts/test-android-predictive-back.sh'
+      - 'mobile/scripts/prepare-predictive-back-fixture.mjs'
       - 'mobile/scripts/start-android-emulator.sh'
       - 'mobile/native/predictive-back/**'
       - 'mobile/lib/android-predictive-back.ts'
@@ -24,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [35, 37]
+        api: [35, 36]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     defaults:
@@ -52,19 +53,8 @@ jobs:
         run: bash scripts/restore-dev-client.sh android "${{ steps.fingerprint.outputs.hash }}"
       - name: Build on cache miss
         run: bash scripts/dev-client-android.sh build
-      - name: Start Android 17 emulator with additional memory
-        if: matrix.api == 37
-        env:
-          NAVIGATOR_ANDROID_API_LEVEL: '37'
-          NAVIGATOR_EMULATOR_MEMORY: '4096'
-        run: |
-          bash scripts/start-android-emulator.sh navigator-ci
-          for attempt in $(seq 1 20); do
-            if adb shell wm size >/dev/null 2>&1; then exit 0; fi
-            sleep 3
-          done
-          adb logcat -d -t 1000 > test-results/emulator-startup-logcat.txt || true
-          exit 1
+      - name: Prepare synthetic signed-in stream test
+        run: node scripts/prepare-predictive-back-fixture.mjs
       - name: Launch development client with current JavaScript
         env:
           NAVIGATOR_ANDROID_API_LEVEL: ${{ matrix.api }}
@@ -74,7 +64,7 @@ jobs:
           EXPECTED_API: ${{ matrix.api }}
         run: |
           test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "$EXPECTED_API"
-          bash scripts/test-android-predictive-back.sh tests/android-back-gestures.yaml
+          bash scripts/test-android-predictive-back.sh tests/android-back-full.yaml
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:

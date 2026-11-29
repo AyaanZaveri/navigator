@@ -38,7 +38,6 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
   const authRequest = useRef<AbortController | null>(null);
   const visible = useRef(false);
   const [open, setOpen] = useState(true);
-  useAndroidBackPreviewBlocked(open);
   const preferredPresentation = signInPresentation(width, insets);
   const [accountPresentation, setAccountPresentation] = useState<'sheet' | 'dialog'>(preferredPresentation);
   const [tabletClosing, setTabletClosing] = useState(false);
@@ -55,6 +54,7 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
   const accountDialog = accountPresentation === 'dialog' && snapshot.signedIn !== true && !visible.current;
   const ready = snapshot.signedIn !== null || snapshot.complete;
   const screenVisible = open && snapshot.signedIn === true;
+  useAndroidBackPreviewBlocked(open && !screenVisible);
   useLayoutEffect(() => {
     onScreenVisibilityChange(screenVisible);
     return () => onScreenVisibilityChange(false);
