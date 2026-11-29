@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inlineNativeSources } from './inline-native-fingerprint.mjs';
 
 const platform = process.argv[2];
 if (platform !== 'android' && platform !== 'ios') {
@@ -48,6 +49,7 @@ if (!devClient) throw new Error('expo-dev-client is not declared in mobile/packa
 
 const producerPaths = [
   'scripts/dev-client-fingerprint.mjs',
+  'scripts/inline-native-fingerprint.mjs',
   `scripts/dev-client-${platform}.sh`,
   ...(platform === 'android' ? ['scripts/configure-android-sdk.sh'] : []),
   'fingerprint.config.js',
@@ -71,6 +73,7 @@ const fingerprint = await createFingerprintAsync(project, {
   platforms: [platform],
   hashAlgorithm: 'sha256',
   silent: true,
+  extraSources: await inlineNativeSources(project, platform),
 });
 
 const toolchain = platform === 'ios' ? toolVersion('xcodebuild', ['-version']) : '';
