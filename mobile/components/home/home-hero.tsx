@@ -19,7 +19,7 @@ import { useColorScheme } from 'nativewind';
 import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { I18nManager, PixelRatio, Platform, Pressable, StyleSheet, Text as NativeText, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, { interpolateColor, processColor, ReduceMotion, useAnimatedProps, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { interpolateColor, ReduceMotion, useAnimatedProps, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Rect, type RectProps } from 'react-native-svg';
 
@@ -107,27 +107,23 @@ type SlideDotProps = { index: number; light: boolean; weights: SlideWeights };
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
-function adaptDotFill(props: Record<string, unknown>) {
-  'worklet';
-  if ('fill' in props) props.fill = { type: 0, payload: processColor(props.fill as string) };
-}
-
 // A fixed-size SVG canvas changes only its native drawing geometry, never
 // Yoga layout, while the Android indicator preserves its circular end caps.
 function AndroidSlideDot({ index, light, weights }: SlideDotProps) {
   const diameter = PixelRatio.roundToNearestPixel(6);
   const capsule = PixelRatio.roundToNearestPixel(16);
-  const inactive = light ? '#00000042' : '#ffffff70';
-  const active = light ? '#202020' : '#ffffff';
+  const inactiveOpacity = (light ? 66 : 112) / 255;
   const weight = useDerivedValue(() => weights.get()[index] ?? 0);
   const animatedProps = useAnimatedProps<RectProps>(() => {
     const fraction = weight.get();
     const width = diameter + (capsule - diameter) * fraction;
-    return { x: (capsule - width) / 2, width, fill: interpolateColor(fraction, [0, 1], [inactive, active]) };
-  }, undefined, adaptDotFill);
+    // Keep the fill static. Animate alpha as a number rather than supplying
+    // processed SVG brush objects to Reanimated's color converter.
+    return { x: (capsule - width) / 2, width, opacity: inactiveOpacity + (1 - inactiveOpacity) * fraction };
+  });
   return <View style={styles.dotButton}>
     <Svg width={capsule} height={diameter}>
-      <AnimatedRect y={0} height={diameter} rx={diameter / 2} animatedProps={animatedProps} />
+      <AnimatedRect y={0} height={diameter} rx={diameter / 2} fill={light ? '#202020' : '#ffffff'} animatedProps={animatedProps} />
     </Svg>
   </View>;
 }

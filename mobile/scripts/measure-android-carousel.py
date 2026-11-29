@@ -346,6 +346,7 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--instrument", type=Path)
     parser.add_argument("--instrument-catalog", type=Path)
+    parser.add_argument("--require-catalog-fixture", action="store_true")
     args = parser.parse_args()
     if args.instrument:
         instrument(args.instrument)
@@ -369,9 +370,16 @@ def main():
     initial = screen_position((output / "initial.xml").read_text())
     metrics = {"resolution": [width, height], "slide_count": len(dots), "trials": []}
     log = adb("logcat", "-d", "-s", "ReactNativeJS:V")
+    # Metro receives the marker even when Android's bounded logcat buffer
+    # has already dropped the startup line during cold image loading.
+    metro_log = Path('test-results/dev-client/metro.log')
+    if metro_log.exists():
+        log += '\n' + metro_log.read_text(errors='replace')
     fixture = re.findall(r"NAVIGATOR_CAROUSEL_CATALOG_ROWS\D+(\d+)", log)
     metrics["catalog_fixture"] = {"provider": "Cinemeta", "rows": int(fixture[-1]),
                                   "description": "live catalogs repeated with distinct keys"} if fixture else None
+    if args.require_catalog_fixture and (not metrics['catalog_fixture'] or metrics['catalog_fixture']['rows'] < 6):
+        raise RuntimeError('Expected six live-data catalog rows in the CI scroll fixture')
     # First traversal measures the cost of loading successive neighbors.
     # Reverse traversal uses slides that were already displayed. A final
     # alternating sequence measures short flicks around warmed slides.
