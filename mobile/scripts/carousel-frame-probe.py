@@ -77,9 +77,11 @@ export function useHeroCarousel(''')
         start = '      probe.set({ startAt: Date.now(), releaseAt: 0, lastFrame: -1, intervals: [] });'
         pan = replace_once(pan, start, start + '\n      scheduleOnRN(reportCarouselGestureStart, probe.get().startAt);')
         release = '      const advances = !!snap && readyArtwork.get().includes(next);'
+        if release not in pan:
+            release = '      const advances = !!snap && (ANDROID && swipePreviewActive.get() ? readyPreview.get() : readyArtwork.get()).includes(next);'
         pan = replace_once(pan, release, release + '''
       const sample = probe.get();
-      scheduleOnRN(reportCarouselGestureRelease, sample.startAt, sample.releaseAt, success, event.translationX, event.velocityX, snap, next, readyArtwork.get().includes(next));''')
+      scheduleOnRN(reportCarouselGestureRelease, sample.startAt, sample.releaseAt, success, event.translationX, event.velocityX, snap, next, advances);''')
     path.write_text(before + marker + pan)
 
 
