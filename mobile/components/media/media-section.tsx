@@ -2,13 +2,13 @@ import { MediaCard } from '@/components/media/media-card';
 import { Text } from '@/components/ui/text';
 import { mediaKey, type HomeSection, type MediaItem } from '@/lib/home-catalog';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useCallback } from 'react';
-import { FlatList, View, useWindowDimensions } from 'react-native';
+import { memo, useCallback } from 'react';
+import { FlatList, Platform, View, useWindowDimensions } from 'react-native';
 
 const GAP = 12;
 function Separator() { return <View style={{ width: GAP }} />; }
 
-export function MediaSection({ section, onOpen }: { section: HomeSection; onOpen: (item: MediaItem) => void }) {
+export const MediaSection = memo(function MediaSection({ section, onOpen }: { section: HomeSection; onOpen: (item: MediaItem) => void }) {
   const { width } = useWindowDimensions();
   const { left, right } = useSafeAreaInsets();
   const availableWidth = width - left - right;
@@ -21,8 +21,9 @@ export function MediaSection({ section, onOpen }: { section: HomeSection; onOpen
     <View className="gap-3" testID={`catalog-${section.key}`}>
       <Text role="heading" className={roomy ? "text-2xl font-nav-semibold tracking-tight" : "text-xl font-nav-semibold tracking-tight"} style={padding}>{section.sectionName}</Text>
       <FlatList horizontal showsHorizontalScrollIndicator={false} data={section.mediaItems} keyExtractor={mediaKey} renderItem={renderItem}
-        ItemSeparatorComponent={Separator} contentContainerStyle={{ ...padding, paddingBottom: 4 }} initialNumToRender={Math.ceil(availableWidth / (cardWidth + GAP)) + 1} windowSize={5}
+        ItemSeparatorComponent={Separator} contentContainerStyle={{ ...padding, paddingBottom: 4 }} initialNumToRender={Math.ceil(availableWidth / (cardWidth + GAP)) + 1}
+        windowSize={Platform.OS === 'android' ? 3 : 5} maxToRenderPerBatch={Platform.OS === 'android' ? 4 : undefined}
         getItemLayout={(_, index) => ({ length: cardWidth + GAP, offset: (cardWidth + GAP) * index, index })} />
     </View>
   );
-}
+});
