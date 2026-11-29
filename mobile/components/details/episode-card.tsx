@@ -28,7 +28,7 @@ export const EpisodeCard = memo(function EpisodeCard({ episode, layout, fallback
   const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
   const [measuredHeight, setMeasuredHeight] = useState(0);
   const source = artworkCandidates([episode.thumbnail, fallback], 'episode').find(uri => !failedArtwork.includes(uri));
-  const { data: sample = null } = useQuery({ ...episodeArtworkSampleQueryOptions(source), enabled: !!source && artworkActive });
+  const { data: sample = null, isPending: samplePending } = useQuery({ ...episodeArtworkSampleQueryOptions(source), enabled: !!source && artworkActive });
   const minimumHeight = layout.artworkHeight + layout.copyHeight;
   const height = Math.max(minimumHeight, measuredHeight);
   const contentStart = layout.artworkHeight / Math.max(1, height);
@@ -45,6 +45,7 @@ export const EpisodeCard = memo(function EpisodeCard({ episode, layout, fallback
       }}>
         {source ? <ProgressiveArtwork uri={source} backgroundColor={THEME.dark.card} quality="episode" episodeContentStart={contentStart}
           episodeImageHeight={layout.imageHeight} episodeImageEnd={layout.imageHeight / Math.max(1, height)} episodeBrightness={sample?.brightness} episodeDiffusionUri={sample?.diffusionUri}
+          episodeMaterialPending={samplePending && artworkActive}
           onError={() => setFailedArtwork(previous => previous.includes(source) ? previous : [...previous, source])} />
           : <View pointerEvents="none" style={[styles.placeholder, { height: layout.artworkHeight }]}><Icon as={Film} size={28} color="#a3a3a3" /></View>}
         <View style={{ height: layout.artworkHeight }} />
