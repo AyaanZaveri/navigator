@@ -52,8 +52,8 @@ const initialStatus: AetherStatus = {
 };
 
 // One native surface and command contract for both the lab and catalog player.
-export function useAetherPlayer({ source, headers = EMPTY_HEADERS, loop = false }: {
-  source: string; headers?: Record<string, string>; loop?: boolean;
+export function useAetherPlayer({ source, headers = EMPTY_HEADERS, loop = false, renderSubtitle = true }: {
+  source: string; headers?: Record<string, string>; loop?: boolean; renderSubtitle?: boolean;
 }) {
   const [status, setStatus] = useState(initialStatus);
   const [chapters, setChapters] = useState<PlaybackChapter[]>([]);
@@ -66,15 +66,17 @@ export function useAetherPlayer({ source, headers = EMPTY_HEADERS, loop = false 
     });
     return () => listener.remove();
   }, []);
-  const seek = (time: number) => {
+  const seek = useCallback((time: number) => {
     pendingSeek.current = time;
     setSeekComplete(false);
     void player.current?.seek(time).catch(() => {});
-  };
+  }, []);
   const extract = useCallback((time: number) => player.current?.thumbnail(time) ?? Promise.resolve(null), []);
-  const selectAudio = (id: number) => { void player.current?.selectAudioTrack(id).catch(() => {}); };
-  const selectSubtitle = (id: number) => { void player.current?.selectSubtitleTrack(id).catch(() => {}); };
-  const toggle = () => { void player.current?.setPlaying(!status.isPlaying).catch(() => {}); };
+  const selectAudio = useCallback((id: number) => { void player.current?.selectAudioTrack(id).catch(() => {}); }, []);
+  const selectSubtitle = useCallback((id: number) => { void player.current?.selectSubtitleTrack(id).catch(() => {}); }, []);
+  const play = useCallback(() => { void player.current?.setPlaying(true).catch(() => {}); }, []);
+  const pause = useCallback(() => { void player.current?.setPlaying(false).catch(() => {}); }, []);
+  const toggle = useCallback(() => { void player.current?.setPlaying(!status.isPlaying).catch(() => {}); }, [status.isPlaying]);
   const video = <View style={styles.video}>
     {status.isPlaying && <KeepDisplayAwake />}
     <NativePlayer ref={player} style={styles.video} source={source} headers={headers} loop={loop}
@@ -86,11 +88,11 @@ export function useAetherPlayer({ source, headers = EMPTY_HEADERS, loop = false 
         pendingSeek.current = null;
         setSeekComplete(true);
       }} />
-    {!!status.subtitleText && <View pointerEvents="none" style={styles.subtitlePosition}>
+    {renderSubtitle && !!status.subtitleText && <View pointerEvents="none" style={styles.subtitlePosition}>
       <Text testID="playback-subtitle-visible" style={styles.subtitle}>{status.subtitleText}</Text>
     </View>}
   </View>;
-  return { status, chapters, seekComplete, seek, extract, selectAudio, selectSubtitle, toggle, video };
+  return { status, chapters, seekComplete, seek, extract, selectAudio, selectSubtitle, play, pause, toggle, video };
 }
 
 const styles = StyleSheet.create({

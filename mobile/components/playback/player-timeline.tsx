@@ -1,0 +1,433 @@
+import { useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
+import { Text } from '@/components/ui/text';
+import { triggerHaptic } from '@/lib/haptics';
+import { formatPlaybackTime, seekTarget, type PlaybackChapter } from '@/lib/playback-fixtures';
+import { activeChapterIndex, PLAYER_SEEK_STEP_SECONDS, scrubTooltipOffset, seekByDelta } from '@/lib/player-presentation';
+import { GlassView } from 'expo-glass-effect';
+import { Image } from 'expo-image';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Platform, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { Easing, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import type { PlayerThumbnail } from './player-types';
+
+const SCRUB_EASE = Easing.bezier(0.23, 1, 0.32, 1);
+const REST_TRACK_HEIGHT = 6;
+const ACTIVE_TRACK_HEIGHT = 10;
+const THUMB_WIDTH_WITH_IMAGE = 152;
+const THUMB_WIDTH_TEXT_ONLY = 112;
+
+export function PlayerTimeline({
+  currentTime,
+  duration,
+  bufferedPosition,
+  canSeek,
+  visible,
+  chapters,
+  extractThumbnail,
+  onSeek,
+  onScrubStateChange,
+}: {
+  currentTime: number;
+  duration: number;
+  bufferedPosition: number;
+  canSeek: boolean;
+  visible: boolean;
+  chapters: readonly PlaybackChapter[];
+  extractThumbnail?: (time: number) => Promise<PlayerThumbnail>;
+  onSeek: (time: number) => void;
+  onScrubStateChange: (scrubbing: boolean, previewTime: number | null) => void;
+}) {
+  const nativeGlass = useLiquidGlassSurfaceAvailable();
+  const reduceMotion = useReducedMotion();
+  const android = Platform.OS === 'android';
+
+  const [trackWidth, setTrackWidth] = useState(0);
+  const [scrubbing, setScrubbing] = useState(false);
+  const [previewTime, setPreviewTime] = useState<number | null>(null);
+  const [previewImage, setPreviewImage] = useState<PlayerThumbnail>(null);
+  const [pendingTime, setPendingTime] = useState<number | null>(null);
+
+  const trackWidthSV = useSharedValue(0);
+  const isScrubbingSV = useSharedValue(0);
+  const scrubFractionSV = useSharedValue(0);
+  const lastReportedSecondSV = useSharedValue(-1);
+  const trackScaleY = useSharedValue(1);
+
+  const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const thumbTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const thumbRequestId = useRef(0);
+
+  const validDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  const effectiveTime = pendingTime ?? currentTime;
+  const playbackFraction = validDuration > 0 ? Math.max(0, Math.min(1, effectiveTime / validDuration)) : 0;
+  const bufferedFraction = validDuration > 0 && Number.isFinite(bufferedPosition) && bufferedPosition > 0
+    ? Math.max(0, Math.min(1, bufferedPosition / validDuration))
+    : 0;
+
+  useEffect(() => {
+    if (pendingTime === null) return;
+    if (Math.abs(currentTime - pendingTime) < 0.8) {
+      setPendingTime(null);
+      if (pendingTimer.current) {
+        clearTimeout(pendingTimer.current);
+        pendingTimer.current = null;
+      }
+    }
+  }, [currentTime, pendingTime]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingTimer.current) clearTimeout(pendingTimer.current);
+      if (thumbTimer.current) clearTimeout(thumbTimer.current);
+    };
+  }, []);
+
+  const commitSeek = useCallback((fraction: number) => {
+    const target = seekTarget(validDuration, fraction);
+    if (target === null) return;
+    triggerHaptic('selection');
+    setPendingTime(target);
+    if (pendingTimer.current) clearTimeout(pendingTimer.current);
+    pendingTimer.current = setTimeout(() => {
+      setPendingTime(null);
+      pendingTimer.current = null;
+    }, 1400);
+    onSeek(target);
+  }, [onSeek, validDuration]);
+
+  const requestThumbnail = useCallback((time: number) => {
+    if (!extractThumbnail) return;
+    if (thumbTimer.current) clearTimeout(thumbTimer.current);
+    const requestId = ++thumbRequestId.current;
+    thumbTimer.current = setTimeout(() => {
+      void extractThumbnail(time)
+        .then(image => {
+          if (thumbRequestId.current === requestId && image) setPreviewImage(image);
+        })
+        .catch(() => {});
+    }, 120);
+  }, [extractThumbnail]);
+
+  const handleScrubStart = useCallback((fraction: number) => {
+    const target = seekTarget(validDuration, fraction) ?? 0;
+    setScrubbing(true);
+    setPreviewTime(target);
+    onScrubStateChange(true, target);
+    triggerHaptic('selection');
+    requestThumbnail(target);
+  }, [onScrubStateChange, requestThumbnail, validDuration]);
+
+  const handleScrubSecondChange = useCallback((fraction: number) => {
+    const target = seekTarget(validDuration, fraction) ?? 0;
+    setPreviewTime(target);
+    onScrubStateChange(true, target);
+    requestThumbnail(target);
+  }, [onScrubStateChange, requestThumbnail, validDuration]);
+
+  const handleScrubEnd = useCallback((fraction: number, commit: boolean) => {
+    thumbRequestId.current += 1;
+    if (thumbTimer.current) {
+      clearTimeout(thumbTimer.current);
+      thumbTimer.current = null;
+    }
+    setScrubbing(false);
+    setPreviewTime(null);
+    setPreviewImage(null);
+    onScrubStateChange(false, null);
+    if (commit) commitSeek(fraction);
+  }, [commitSeek, onScrubStateChange]);
+
+  const onLayout = useCallback((event: LayoutChangeEvent) => {
+    const measured = event.nativeEvent.layout.width;
+    setTrackWidth(measured);
+    trackWidthSV.set(measured);
+  }, [trackWidthSV]);
+
+  const interactive = canSeek && validDuration > 0 && visible;
+  const activeScale = ACTIVE_TRACK_HEIGHT / REST_TRACK_HEIGHT;
+
+  const panGesture = useMemo(() => Gesture.Pan()
+    .enabled(interactive)
+    .minDistance(4)
+    .onStart(event => {
+      const width = trackWidthSV.get();
+      if (width <= 0) return;
+      const fraction = Math.max(0, Math.min(1, event.x / width));
+      isScrubbingSV.set(1);
+      scrubFractionSV.set(fraction);
+      lastReportedSecondSV.set(Math.floor(fraction * validDuration));
+      if (!reduceMotion) {
+        trackScaleY.set(withTiming(activeScale, { duration: 120, easing: SCRUB_EASE, reduceMotion: ReduceMotion.System }));
+      }
+      scheduleOnRN(handleScrubStart, fraction);
+    })
+    .onUpdate(event => {
+      const width = trackWidthSV.get();
+      if (width <= 0) return;
+      const fraction = Math.max(0, Math.min(1, event.x / width));
+      scrubFractionSV.set(fraction);
+      const second = Math.floor(fraction * validDuration);
+      if (second !== lastReportedSecondSV.get()) {
+        lastReportedSecondSV.set(second);
+        scheduleOnRN(handleScrubSecondChange, fraction);
+      }
+    })
+    .onEnd(event => {
+      const width = trackWidthSV.get();
+      const fraction = width > 0 ? Math.max(0, Math.min(1, event.x / width)) : scrubFractionSV.get();
+      isScrubbingSV.set(0);
+      lastReportedSecondSV.set(-1);
+      if (!reduceMotion) {
+        trackScaleY.set(withTiming(1, { duration: 160, easing: SCRUB_EASE, reduceMotion: ReduceMotion.System }));
+      }
+      scheduleOnRN(handleScrubEnd, fraction, true);
+    })
+    .onFinalize((_event, success) => {
+      if (isScrubbingSV.get() === 0) return;
+      isScrubbingSV.set(0);
+      lastReportedSecondSV.set(-1);
+      if (!reduceMotion) {
+        trackScaleY.set(withTiming(1, { duration: 160, easing: SCRUB_EASE, reduceMotion: ReduceMotion.System }));
+      }
+      scheduleOnRN(handleScrubEnd, scrubFractionSV.get(), success);
+    }), [activeScale, handleScrubEnd, handleScrubSecondChange, handleScrubStart, interactive, isScrubbingSV, lastReportedSecondSV, reduceMotion, scrubFractionSV, trackScaleY, trackWidthSV, validDuration]);
+
+  const tapGesture = useMemo(() => Gesture.Tap()
+    .enabled(interactive)
+    .maxDuration(250)
+    .onEnd((event, success) => {
+      if (!success) return;
+      const width = trackWidthSV.get();
+      if (width <= 0) return;
+      const fraction = Math.max(0, Math.min(1, event.x / width));
+      scheduleOnRN(commitSeek, fraction);
+    }), [commitSeek, interactive, trackWidthSV]);
+
+  const gesture = useMemo(() => Gesture.Race(panGesture, tapGesture), [panGesture, tapGesture]);
+
+  const playbackFractionSV = useSharedValue(playbackFraction);
+  useEffect(() => {
+    playbackFractionSV.set(playbackFraction);
+  }, [playbackFraction, playbackFractionSV]);
+
+  const tooltipWidth = previewImage ? THUMB_WIDTH_WITH_IMAGE : THUMB_WIDTH_TEXT_ONLY;
+
+  const trackTransformStyle = useAnimatedStyle(() => ({
+    transform: [{ scaleY: trackScaleY.get() }],
+  }));
+
+  const fillStyle = useAnimatedStyle(() => {
+    const fraction = isScrubbingSV.get() ? scrubFractionSV.get() : playbackFractionSV.get();
+    return { width: `${Math.max(0, Math.min(100, fraction * 100))}%` };
+  });
+
+  const thumbStyle = useAnimatedStyle(() => {
+    const width = trackWidthSV.get();
+    const fraction = isScrubbingSV.get() ? scrubFractionSV.get() : playbackFractionSV.get();
+    const active = isScrubbingSV.get() === 1;
+    const size = android ? (active ? 18 : 14) : 14;
+    const x = Math.max(0, Math.min(width, fraction * width)) - size / 2;
+    return {
+      opacity: android || active ? 1 : 0,
+      transform: [{ translateX: x }, { scale: active ? 1.1 : 1 }],
+    };
+  });
+
+  const tooltipPositionStyle = useAnimatedStyle(() => {
+    const width = trackWidthSV.get();
+    const fraction = scrubFractionSV.get();
+    const half = tooltipWidth / 2;
+    const rawCenter = fraction * width;
+    const clampedLeft = Math.max(half, Math.min(Math.max(half, width - half), rawCenter)) - half;
+    return { transform: [{ translateX: clampedLeft }] };
+  });
+
+  const chapterNotches = useMemo(() => {
+    if (!validDuration || chapters.length <= 1) return [];
+    return chapters
+      .map(chapter => chapter.time / validDuration)
+      .filter(ratio => ratio > 0.015 && ratio < 0.985);
+  }, [chapters, validDuration]);
+
+  const previewChapter = useMemo(() => {
+    if (previewTime === null || !chapters.length) return undefined;
+    const index = activeChapterIndex(chapters, previewTime);
+    return index >= 0 ? chapters[index].title : undefined;
+  }, [chapters, previewTime]);
+
+  const fallbackTooltipLeft = scrubTooltipOffset(
+    previewTime !== null && validDuration > 0 ? previewTime / validDuration : playbackFraction,
+    trackWidth,
+    tooltipWidth,
+  );
+
+  const previewCardContent = (
+    <View style={styles.tooltipInner}>
+      {previewImage && (
+        <Image
+          source={previewImage}
+          style={styles.tooltipImage}
+          contentFit="cover"
+          transition={0}
+        />
+      )}
+      <Text style={styles.tooltipTime}>{formatPlaybackTime(previewTime ?? effectiveTime)}</Text>
+      {!!previewChapter && (
+        <Text numberOfLines={1} style={styles.tooltipChapter}>{previewChapter}</Text>
+      )}
+    </View>
+  );
+
+  const maxAccessibility = Math.max(1, Math.round(validDuration));
+  const nowAccessibility = Math.max(0, Math.min(maxAccessibility, Math.round(effectiveTime)));
+
+  return (
+    <View style={styles.container}>
+      {scrubbing && previewTime !== null && trackWidth > 0 && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.tooltipAnchor,
+            { width: tooltipWidth, left: 0 },
+            trackWidth > 0 ? tooltipPositionStyle : { transform: [{ translateX: fallbackTooltipLeft }] },
+          ]}
+        >
+          {nativeGlass ? (
+            <GlassView colorScheme="dark" glassEffectStyle="clear" style={styles.tooltipGlass}>
+              {previewCardContent}
+            </GlassView>
+          ) : (
+            <View style={styles.tooltipFallback}>{previewCardContent}</View>
+          )}
+        </Animated.View>
+      )}
+
+      <GestureDetector gesture={gesture}>
+        <View
+          testID="catalog-player-timeline"
+          accessible={visible}
+          accessibilityRole="adjustable"
+          accessibilityLabel="Playback timeline"
+          accessibilityValue={{
+            min: 0,
+            max: maxAccessibility,
+            now: nowAccessibility,
+            text: `${formatPlaybackTime(effectiveTime)} of ${formatPlaybackTime(validDuration)}`,
+          }}
+          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+          accessibilityElementsHidden={!visible}
+          importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
+          onAccessibilityAction={({ nativeEvent }) => {
+            if (!canSeek || validDuration <= 0) return;
+            const delta = nativeEvent.actionName === 'increment' ? PLAYER_SEEK_STEP_SECONDS : -PLAYER_SEEK_STEP_SECONDS;
+            const target = seekByDelta(effectiveTime, delta, validDuration);
+            if (target !== null) onSeek(target);
+          }}
+          onLayout={onLayout}
+          style={styles.hitArea}
+        >
+          <Animated.View pointerEvents="none" style={[styles.track, trackTransformStyle]}>
+            {bufferedFraction > 0 && (
+              <View style={[styles.buffered, { width: `${Math.min(100, bufferedFraction * 100)}%` }]} />
+            )}
+            <Animated.View style={[styles.progress, fillStyle]} />
+            {chapterNotches.map((ratio, index) => (
+              <View key={index} style={[styles.chapterNotch, { left: `${ratio * 100}%` }]} />
+            ))}
+          </Animated.View>
+          <Animated.View pointerEvents="none" style={[styles.thumb, thumbStyle]} />
+        </View>
+      </GestureDetector>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { width: '100%', justifyContent: 'center', position: 'relative' },
+  hitArea: { height: 44, width: '100%', justifyContent: 'center' },
+  track: {
+    height: REST_TRACK_HEIGHT,
+    width: '100%',
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  buffered: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(255, 255, 255, 0.26)',
+    borderRadius: 999,
+  },
+  progress: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: '#ffffff',
+    borderRadius: 999,
+  },
+  chapterNotch: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 2,
+    marginLeft: -1,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+  },
+  thumb: {
+    position: 'absolute',
+    left: 0,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: '#ffffff',
+    boxShadow: '0 1px 6px rgba(0, 0, 0, 0.45)',
+  },
+  tooltipAnchor: {
+    position: 'absolute',
+    bottom: 48,
+    zIndex: 20,
+  },
+  tooltipGlass: {
+    borderRadius: 14,
+    borderCurve: 'continuous',
+    padding: 6,
+  },
+  tooltipFallback: {
+    borderRadius: 14,
+    borderCurve: 'continuous',
+    padding: 6,
+    backgroundColor: 'rgba(18, 18, 22, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)',
+  },
+  tooltipInner: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  tooltipImage: {
+    width: 140,
+    height: 78,
+    borderRadius: 9,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  tooltipTime: {
+    color: '#ffffff',
+    fontSize: 13,
+    lineHeight: 17,
+    fontFamily: 'SunghyunSans-SemiBold',
+    fontVariant: ['tabular-nums'],
+  },
+  tooltipChapter: {
+    color: 'rgba(255, 255, 255, 0.72)',
+    fontSize: 11,
+    lineHeight: 14,
+    maxWidth: 136,
+  },
+});

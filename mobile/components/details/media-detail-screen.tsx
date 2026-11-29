@@ -8,6 +8,7 @@ import { StreamSelector } from './stream-selector';
 import { streamScreenIdentity } from '@/lib/stream-screen';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { CatalogPlayer } from '@/components/playback/catalog-player';
+import { buildPlayerMetadata, type PlayerMetadata } from '@/lib/player-presentation';
 import { Button } from '@/components/ui/button';
 import { useAnchoredMenuHost } from '@/components/ui/anchored-menu';
 import { Icon } from '@/components/ui/icon';
@@ -175,7 +176,7 @@ export function MediaDetailScreen({ type, id, episode }: { type: MediaType; id: 
   useLayoutEffect(() => {
     if (Platform.OS === 'ios') navigation.setOptions({ gestureEnabled: !streamScreenVisible });
   }, [navigation, streamScreenVisible]);
-  const [playback, setPlayback] = useState<Extract<StreamPlayback, { kind: 'native' }> & { title: string }>();
+  const [playback, setPlayback] = useState<Extract<StreamPlayback, { kind: 'native' }> & { title: string; metadata: PlayerMetadata }>();
   const focused = useIsFocused();
   const cached = queryClient.getQueryData<MediaItem>(titleSummaryKey(type, id));
   const query = useTitleQuery(type, id, cached);
@@ -196,13 +197,22 @@ export function MediaDetailScreen({ type, id, episode }: { type: MediaType; id: 
     ? episodeCode({ season: streamRequest.target.season, number: streamRequest.target.episode }) : undefined;
   const streamIdentity = streamScreenIdentity(item, streamRequest?.target, episodes, rottenTomatoes);
   const playbackTitle = item && (requestLabel ? `${item.name} · ${requestLabel}` : item.name);
+  const playbackMetadata = useMemo(() => buildPlayerMetadata({
+    title: item?.name,
+    episodeTitle: streamIdentity.episodeTitle,
+    episodeCode: requestLabel,
+    releaseYear: item?.type === 'movie' ? item.year : undefined,
+    artwork: streamIdentity.artwork,
+    fallbackArtwork: streamIdentity.fallbackArtwork,
+    logo: streamIdentity.titleLogo,
+  }), [item?.name, item?.type, item?.year, requestLabel, streamIdentity.artwork, streamIdentity.episodeTitle, streamIdentity.fallbackArtwork, streamIdentity.titleLogo]);
   const playStream = useCallback((selection: StreamPlayback) => {
     if (selection.kind === 'native') {
-      setPlayback({ ...selection, title: playbackTitle ?? 'Playback' });
+      setPlayback({ ...selection, title: playbackTitle ?? 'Playback', metadata: playbackMetadata });
     } else {
       void Linking.openURL(selection.uri).catch(() => Alert.alert('Could not open the link'));
     }
-  }, [playbackTitle]);
+  }, [playbackMetadata, playbackTitle]);
   const openStreams = useCallback((target: StreamTarget) => {
     // Mount a fresh selector with the exact requested target even if it is the
     // same episode as the last request. Never present a stale ref after setState.
@@ -307,7 +317,7 @@ export function MediaDetailScreen({ type, id, episode }: { type: MediaType; id: 
       <PortalHost name={menuHost.name} />
       {item && streamRequest && <StreamSelector key={streamRequest.sequence} target={streamRequest.target}
         episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} />}
-      {playback && <CatalogPlayer title={playback.title} source={playback.source} onClose={() => setPlayback(undefined)} />}
+      {playback && <CatalogPlayer title={playback.title} metadata={playback.metadata} source={playback.source} onClose={() => setPlayback(undefined)} />}
     </View>
     </BottomSheetModalProvider>
   );

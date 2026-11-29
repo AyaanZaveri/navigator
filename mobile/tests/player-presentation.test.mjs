@@ -1,0 +1,199 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  activeChapterIndex,
+  buildPlayerMetadata,
+  clampSeekTime,
+  doubleTapSeekZone,
+  formatEndTime,
+  formatPlayerMetadataLine,
+  formatRemainingTime,
+  formatTrackDisplay,
+  nextVideoFitMode,
+  playerLayoutMetrics,
+  scrubTooltipOffset,
+  seekByDelta,
+  shouldAutoHideControls,
+} from '../lib/player-presentation.ts';
+
+test('video framing cycles through Fit, Fill, and Stretch', () => {
+  assert.equal(nextVideoFitMode('contain'), 'cover');
+  assert.equal(nextVideoFitMode('cover'), 'fill');
+  assert.equal(nextVideoFitMode('fill'), 'contain');
+});
+
+test('seek clamping and delta seek stay inside valid playback bounds', () => {
+  assert.equal(clampSeekTime(-5, 120), 0);
+  assert.equal(clampSeekTime(150, 120), 119.9);
+  assert.equal(clampSeekTime(40, 0), null);
+  assert.equal(seekByDelta(25, -10, 120), 15);
+  assert.equal(seekByDelta(5, -10, 120), 0);
+  assert.equal(seekByDelta(115, 10, 120), 119.9);
+  assert.equal(seekByDelta(NaN, 10, 120), null);
+});
+
+test('remaining time and end time handle hours, rates, and invalid durations', () => {
+  assert.equal(formatRemainingTime(65, 185), '-2:00');
+  assert.equal(formatRemainingTime(60, 3725), '-1:01:05');
+  assert.equal(formatRemainingTime(10, 0), '-0:00');
+
+  const base = Date.UTC(2026, 10, 29, 20, 0, 0);
+  const endNormal = formatEndTime(0, 3600, base, 1);
+  const endFast = formatEndTime(0, 3600, base, 2);
+  assert.ok(endNormal && endNormal.startsWith('Ends at '));
+  assert.ok(endFast && endFast.startsWith('Ends at '));
+  assert.notEqual(endNormal, endFast);
+  assert.equal(formatEndTime(0, 0, base, 1), null);
+  assert.equal(formatEndTime(-1, 100, base, 1), null);
+});
+
+test('active chapter tracks the latest chapter at or before playback time', () => {
+  const chapters = [
+    { title: 'Cold open', time: 0 },
+    { title: 'Act 1', time: 120 },
+    { title: 'Credits', time: 2400 },
+  ];
+  assert.equal(activeChapterIndex([], 10), -1);
+  assert.equal(activeChapterIndex(chapters, 0), 0);
+  assert.equal(activeChapterIndex(chapters, 119), 0);
+  assert.equal(activeChapterIndex(chapters, 120), 1);
+  assert.equal(activeChapterIndex(chapters, 2500), 2);
+});
+
+test('controls auto-hide only during uninterrupted active playback', () => {
+  const playing = {
+    firstFrame: true,
+    isPlaying: true,
+    ended: false,
+    failed: false,
+    isBuffering: false,
+    isScrubbing: false,
+    hasOpenPanel: false,
+    isSpeedBoost: false,
+  };
+  assert.equal(shouldAutoHideControls(playing), true);
+  assert.equal(shouldAutoHideControls({ ...playing, firstFrame: false }), false);
+  assert.equal(shouldAutoHideControls({ ...playing, isPlaying: false }), false);
+  assert.equal(shouldAutoHideControls({ ...playing, ended: true }), false);
+  assert.equal(shouldAutoHideControls({ ...playing, failed: true }), false);
+  assert.equal(shouldAutoHideControls({ ...playing, isBuffering: true }), false);
+  assert.equal(shouldAutoHideControls({ ...playing, isScrubbing: true }), false);
+  assert.equal(shouldAutoHideControls({ ...playing, hasOpenPanel: true }), false);
+  assert.equal(shouldAutoHideControls({ ...playing, isSpeedBoost: true }), false);
+});
+
+test('double-tap zones separate left rewind, center toggle, and right fast-forward', () => {
+  assert.equal(doubleTapSeekZone(80, 400), 'backward');
+  assert.equal(doubleTapSeekZone(200, 400), 'center');
+  assert.equal(doubleTapSeekZone(340, 400), 'forward');
+  assert.equal(doubleTapSeekZone(10, 0), 'center');
+});
+
+test('scrub tooltip clamps cleanly within the timeline edges', () => {
+  assert.equal(scrubTooltipOffset(0, 300, 120), 0);
+  assert.equal(scrubTooltipOffset(0.5, 300, 120), 90);
+  assert.equal(scrubTooltipOffset(1, 300, 120), 180);
+  assert.equal(scrubTooltipOffset(0.5, 0, 120), 0);
+});
+
+test('track labels format primary titles and technical details without duplication', () => {
+  assert.deepEqual(
+    formatTrackDisplay({ name: 'English', language: 'en', codec: 'eac3' }, 0),
+    { label: 'English', detail: 'EN · EAC3' },
+  );
+  assert.deepEqual(
+    formatTrackDisplay({ name: 'en', language: 'en', codec: 'aac' }, 1),
+    { label: 'en', detail: 'AAC' },
+  );
+  assert.deepEqual(formatTrackDisplay({}, 2), { label: 'Track 3', detail: undefined });
+});
+
+test('player metadata matches web title hierarchy for movies and episodes', () => {
+  const movie = buildPlayerMetadata({
+    title: 'Dune: Part Two',
+    releaseYear: 2024,
+    artwork: 'https://example.org/bg.jpg',
+    logo: 'https://example.org/logo.png',
+  });
+  assert.equal(movie.title, 'Dune: Part Two');
+  assert.equal(formatPlayerMetadataLine(movie), '2024');
+
+  const episode = buildPlayerMetadata({
+    title: 'Severance',
+    episodeTitle: 'Good News About Hell',
+    episodeCode: 'S1 E1',
+    artwork: 'https://example.org/still.jpg',
+  });
+  assert.equal(episode.title, 'Good News About Hell');
+  assert.equal(formatPlayerMetadataLine(episode), 'Severance · S1 E1');
+
+  const unnamedEpisode = buildPlayerMetadata({
+    title: 'Severance',
+    episodeCode: 'S1 E2',
+  });
+  assert.equal(unnamedEpisode.title, 'Severance');
+  assert.equal(formatPlayerMetadataLine(unnamedEpisode), 'S1 E2');
+});
+
+test('responsive layout adapts compact portrait phones, landscape phones, and tablets', () => {
+  const phonePortrait = playerLayoutMetrics(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, 1);
+  assert.equal(phonePortrait.landscape, false);
+  assert.equal(phonePortrait.tablet, false);
+  assert.equal(phonePortrait.compactToolbar, true);
+  assert.equal(phonePortrait.showEndTime, false);
+  assert.equal(phonePortrait.gutter, 16);
+
+  const phoneLandscape = playerLayoutMetrics(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, 1);
+  assert.equal(phoneLandscape.landscape, true);
+  assert.equal(phoneLandscape.compactToolbar, false);
+  assert.equal(phoneLandscape.showEndTime, true);
+  assert.equal(phoneLandscape.gutter, 24);
+  assert.equal(phoneLandscape.leftInset, 83);
+
+  const ipadLandscape = playerLayoutMetrics(1194, 834, { top: 24, bottom: 20, left: 0, right: 0 }, 1);
+  assert.equal(ipadLandscape.tablet, true);
+  assert.equal(ipadLandscape.gutter, 32);
+  assert.equal(ipadLandscape.titleFontSize, 28);
+  assert.equal(ipadLandscape.showEndTime, true);
+
+  const largeText = playerLayoutMetrics(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, 1.5);
+  assert.equal(largeText.compactToolbar, true);
+  assert.equal(largeText.showEndTime, false);
+});
+
+test('player uses iOS Liquid Glass clear controls, regular popovers, Android ripples, and preserves Maestro testIDs', () => {
+  const chromeButton = readFileSync(new URL('../components/playback/player-chrome-button.tsx', import.meta.url), 'utf8');
+  const popover = readFileSync(new URL('../components/playback/player-popover.tsx', import.meta.url), 'utf8');
+  const timeline = readFileSync(new URL('../components/playback/player-timeline.tsx', import.meta.url), 'utf8');
+  const overlay = readFileSync(new URL('../components/playback/player-overlay.tsx', import.meta.url), 'utf8');
+  const catalog = readFileSync(new URL('../components/playback/catalog-player.tsx', import.meta.url), 'utf8');
+
+  assert.match(chromeButton, /GlassContainer/);
+  assert.match(chromeButton, /style:\s*visible\s*\?\s*'clear'\s*:\s*'none'/);
+  assert.match(chromeButton, /isInteractive=\{!inert\}/);
+  assert.match(chromeButton, /androidButtonRipple/);
+
+  assert.match(popover, /style:\s*glassShown\s*\?\s*'regular'\s*:\s*'none'/);
+  assert.match(popover, /playback-audio-select-first/);
+  assert.match(popover, /playback-audio-active/);
+  assert.match(popover, /playback-subtitle-off/);
+  assert.match(popover, /playback-subtitle-select-first/);
+  assert.match(popover, /playback-subtitle-active/);
+
+  assert.match(timeline, /catalog-player-timeline/);
+  assert.match(timeline, /glassEffectStyle="clear"/);
+
+  assert.match(overlay, /catalog-player-engine-aether/);
+  assert.match(overlay, /catalog-player-first-frame/);
+  assert.match(overlay, /catalog-player-progress/);
+  assert.match(overlay, /catalog-player-toggle/);
+  assert.match(overlay, /catalog-player-close/);
+  assert.match(overlay, /catalog-player-error/);
+  assert.match(overlay, /playback-subtitle-visible/);
+  assert.match(overlay, /accessibilityLabel="Audio & subtitles"/);
+
+  assert.match(catalog, /GestureHandlerRootView/);
+  assert.match(catalog, /GlassAvailabilityProvider/);
+  assert.match(catalog, /nativeControls=\{false\}/);
+});
