@@ -43,6 +43,18 @@ jobs:
         run: bash scripts/configure-android-sdk.sh
       - name: Install Maestro
         run: bash scripts/install-maestro.sh
+      - name: Prepare controlled Home comparison on the baseline native runtime
+        env:
+          BASELINE_REF: ${{ inputs.baseline_ref || '1e9cecbb22316135a4b45ae97d3848c473499408' }}
+        run: |
+          [[ "$BASELINE_REF" =~ ^[a-f0-9]{40}$ ]] || { echo 'Use a full commit SHA'; exit 1; }
+          git merge-base --is-ancestor "$BASELINE_REF" "$GITHUB_SHA"
+          # Concurrent native work on the mobile branch must not change the
+          # runtime under a Home-only JavaScript performance comparison.
+          git diff --exit-code "$BASELINE_REF" "$GITHUB_SHA" -- package.json package-lock.json
+          cp scripts/measure-android-carousel.py "$RUNNER_TEMP/measure-android-carousel.py"
+          cp scripts/carousel-frame-probe.py "$RUNNER_TEMP/carousel-frame-probe.py"
+          git restore --source "$BASELINE_REF" --worktree -- .
       - name: Compute native fingerprint
         id: fingerprint
         run: echo "hash=$(node scripts/dev-client-fingerprint.mjs android)" >> "$GITHUB_OUTPUT"
@@ -53,9 +65,9 @@ jobs:
         run: |
           [[ "$BASELINE_REF" =~ ^[a-f0-9]{40}$ ]] || { echo 'Use a full commit SHA'; exit 1; }
           git merge-base --is-ancestor "$BASELINE_REF" "$GITHUB_SHA"
-          git restore --source "$BASELINE_REF" --worktree -- .
+          git restore --source "$GITHUB_SHA" --worktree -- 'app/(tabs)/index.tsx' components/home/home-hero.tsx components/home/use-hero-carousel.ts components/effects/progressive-artwork.tsx
           actual=$(node scripts/dev-client-fingerprint.mjs android)
-          git restore --source "$GITHUB_SHA" --worktree -- .
+          git restore --source "$BASELINE_REF" --worktree -- .
           if [ "$actual" != "$NATIVE_FINGERPRINT" ]; then
             echo 'Comparison requires identical native dependencies and build scripts.' >&2
             exit 1
@@ -82,9 +94,7 @@ jobs:
           [[ "$BASELINE_REF" =~ ^[a-f0-9]{40}$ ]] || { echo 'Use a full commit SHA'; exit 1; }
           git merge-base --is-ancestor "$BASELINE_REF" "$GITHUB_SHA"
           harness="$RUNNER_TEMP/measure-android-carousel.py"
-          cp scripts/measure-android-carousel.py "$harness"
           probe="$RUNNER_TEMP/carousel-frame-probe.py"
-          cp scripts/carousel-frame-probe.py "$probe"
           results="$PWD/test-results/carousel-performance"
           mkdir -p "$results"
           stop_metro() {
@@ -114,7 +124,11 @@ jobs:
             if [ "$variant" = baseline ]; then ref="$BASELINE_REF"; else ref="$GITHUB_SHA"; fi
             mkdir -p "$results/$variant"
             echo "$ref" > "$results/$variant/source-commit.txt"
-            git restore --source "$ref" --worktree -- .
+            git restore --source "$BASELINE_REF" --worktree -- .
+            if [ "$variant" = candidate ]; then
+              git restore --source "$ref" --worktree -- 'app/(tabs)/index.tsx' components/home/home-hero.tsx components/home/use-hero-carousel.ts components/effects/progressive-artwork.tsx
+            fi
+            echo "$BASELINE_REF" > "$results/$variant/native-runtime-commit.txt"
             python3 "$harness" --instrument components/home/home-hero.tsx
             python3 "$probe" components/home/use-hero-carousel.ts
             python3 "$harness" --instrument-catalog lib/home-api.ts
@@ -137,7 +151,7 @@ jobs:
           import json, pathlib, sys
           folder = pathlib.Path(sys.argv[1])
           print("## Android Home carousel comparison")
-          print("Measurements use the same API 35 emulator and debug APK. Jank is HWUI frame timing. UI callback cadence is comparable with the iOS probe, but is not presented-frame timing. Commit latency is React selection commit, not display latency. Vertical scrolling uses a controlled six-row catalog made from live Cinemeta items, not actual TMDB credentials.")
+          print("Both revisions use the baseline native runtime on the same API 35 emulator and debug APK. Candidate overlays only the changed Home and artwork JavaScript files. Jank is HWUI frame timing. UI callback cadence is comparable with the iOS probe, but is not presented-frame timing. Commit latency is React selection commit, not display latency. Vertical scrolling uses a controlled six-row catalog made from live Cinemeta items, not actual TMDB credentials.")
           print()
           print("| Revision | Phase | Swipes | Jank | Median frame | Worst frame | Median release to commit | Median UI callback | HWUI gaps >50 ms | Verified rail endpoints |")
           print("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|")
