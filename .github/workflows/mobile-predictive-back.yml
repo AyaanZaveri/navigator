@@ -3,6 +3,10 @@ on:
   push:
     paths:
       - '.github/workflows/mobile-predictive-back.yml'
+      - 'mobile/tests/android-back-gestures.yaml'
+      - 'mobile/scripts/test-android-predictive-back.sh'
+      - 'mobile/scripts/start-android-emulator.sh'
+      - 'mobile/native/predictive-back/**'
   workflow_dispatch:
 permissions:
   contents: read

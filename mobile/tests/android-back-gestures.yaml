@@ -5,6 +5,10 @@ appId: app.navigator.mobile
     visible: Settings
     timeout: 65000
 - tapOn: Settings
+- scrollUntilVisible:
+    element:
+      id: open-design-system
+    direction: DOWN
 - tapOn:
     id: open-design-system
 - assertVisible: Mobile foundation
