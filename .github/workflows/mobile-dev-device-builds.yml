@@ -1,14 +1,13 @@
 name: Navigator Android development APK
 on:
-  push:
-    paths:
-      - '.github/workflows/mobile-dev-device-builds.yml'
   workflow_dispatch:
 permissions:
   contents: read
 env:
   CI: '1'
   EXPO_NO_TELEMETRY: '1'
+  NODE_OPTIONS: '--dns-result-order=ipv4first'
+  NO_PROXY: 'localhost,127.0.0.1'
   MAESTRO_CLI_NO_ANALYTICS: 'true'
   NAVIGATOR_IOS_AETHER: '0'
   NAVIGATOR_ADAPTIVE_FIXTURES: '0'

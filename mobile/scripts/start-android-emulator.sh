@@ -13,12 +13,15 @@ case "$api" in
   35|36|37) ;;
   *) echo "Unsupported Android emulator API level: $api" >&2; exit 2 ;;
 esac
-image="system-images;android-$api;google_apis;x86_64"
+target="android-$api"
+# Android 17 images use the explicit major.minor SDK package name.
+if [[ "$api" == 37 ]]; then target=android-37.0; fi
+image="system-images;$target;google_apis;x86_64"
 sdkmanager --install "$image"
 echo no | avdmanager create avd --force --name "$name" --package "$image" --device pixel_6 --path "$ANDROID_AVD_HOME/$name.avd"
 # Some CLI versions write the ini into the default user directory.
 if [ ! -f "$ANDROID_AVD_HOME/$name.ini" ]; then
-  printf "path=%s\npath.rel=avd/%s.avd\ntarget=android-%s\n" "$ANDROID_AVD_HOME/$name.avd" "$name" "$api" > "$ANDROID_AVD_HOME/$name.ini"
+  printf "path=%s\npath.rel=avd/%s.avd\ntarget=%s\n" "$ANDROID_AVD_HOME/$name.avd" "$name" "$target" > "$ANDROID_AVD_HOME/$name.ini"
 fi
 test -f "$ANDROID_AVD_HOME/$name.avd/config.ini"
 emulator -list-avds | grep -Fx "$name"
