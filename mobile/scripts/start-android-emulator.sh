@@ -14,9 +14,11 @@ case "$api" in
   *) echo "Unsupported Android emulator API level: $api" >&2; exit 2 ;;
 esac
 target="android-$api"
-# Android 17 images use the explicit major.minor SDK package name.
-if [[ "$api" == 37 ]]; then target=android-37.0; fi
-image="system-images;$target;google_apis;x86_64"
+tag=google_apis
+# Use the official AOSP Android 17 image. It supports the same Back APIs
+# without the Google services that can exhaust this CI emulator's resources.
+if [[ "$api" == 37 ]]; then target=android-37.0; tag=default; fi
+image="system-images;$target;$tag;x86_64"
 sdkmanager --install "$image"
 echo no | avdmanager create avd --force --name "$name" --package "$image" --device pixel_6 --path "$ANDROID_AVD_HOME/$name.avd"
 # Some CLI versions write the ini into the default user directory.

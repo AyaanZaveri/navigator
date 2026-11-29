@@ -52,6 +52,19 @@ jobs:
         run: bash scripts/restore-dev-client.sh android "${{ steps.fingerprint.outputs.hash }}"
       - name: Build on cache miss
         run: bash scripts/dev-client-android.sh build
+      - name: Start Android 17 emulator with additional memory
+        if: matrix.api == 37
+        env:
+          NAVIGATOR_ANDROID_API_LEVEL: '37'
+          NAVIGATOR_EMULATOR_MEMORY: '4096'
+        run: |
+          bash scripts/start-android-emulator.sh navigator-ci
+          for attempt in $(seq 1 20); do
+            if adb shell wm size >/dev/null 2>&1; then exit 0; fi
+            sleep 3
+          done
+          adb logcat -d -t 1000 > test-results/emulator-startup-logcat.txt || true
+          exit 1
       - name: Launch development client with current JavaScript
         env:
           NAVIGATOR_ANDROID_API_LEVEL: ${{ matrix.api }}
@@ -69,6 +82,7 @@ jobs:
           path: |
             mobile/test-results/predictive-back/
             mobile/test-results/emulator.log
+            mobile/test-results/emulator-startup-logcat.txt
             mobile/test-results/dev-client/metro.log
             mobile/test-results/dev-client/android-ready-*/
             mobile/test-results/dev-client/android-build.log
