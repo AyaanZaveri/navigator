@@ -60,4 +60,39 @@ test('CI requires evidence of an actual outgoing screen transform, not only Back
   assert.equal(completedInteractiveBackCount(log('Back preview started', 'Back preview progressed', 'Back preview cancelled', 'Back preview committed')), 0);
   assert.equal(completedInteractiveBackCount(log('Back preview started', 'Back preview progressed', 'Back preview committed')), 1);
   assert.equal(completedInteractiveBackCount(log('Back preview started', 'Back preview progressed', 'Back invoked without an interactive preview')), 0);
+  const combined = log('Back preview started', 'Back preview progressed', 'Back preview committed',
+    'Back preview started (overlay)', 'Back preview progressed', 'Back preview committed (overlay)');
+  assert.equal(completedInteractiveBackCount(combined), 2);
+  assert.equal(completedInteractiveBackCount(combined, 'overlay'), 1);
+  assert.equal(completedInteractiveBackCount(combined, 'route'), 1);
+});
+
+
+test('root Home hands Back to Android while other tabs and overlays retain React handling', () => {
+  const source = readFileSync(new URL(`../${modulePath}`, import.meta.url), 'utf8');
+  const javascript = readFileSync(new URL('../lib/android-predictive-back.ts', import.meta.url), 'utf8');
+  assert.match(javascript, /setRootHome\?\.\(pathname === '\/'\)/);
+  assert.match(source, /Build\.VERSION\.SDK_INT < 36 \|\| activity\.applicationInfo\.targetSdkVersion < 36/);
+  assert.match(source, /allowSystemHomePreview\(resumed && !activity\.isDestroyed && rootHome\(\) &&\s*fragments\.backStackEntryCount == 0 && !sheetIsOpen\(\) && overlayTarget\(\) == null\)/);
+  assert.match(source, /getDeclaredField\("mBackPressedCallback"\)/);
+  assert.match(source, /originalRootBackEnabled\?\.let \{ callback\.isEnabled = it \}/);
+  assert.match(source, /allowSystemHomePreview\(false\)/);
+});
+
+test('stream preview targets the retained full-screen overlay and leaves the title fragment intact', () => {
+  const source = readFileSync(new URL(`../${modulePath}`, import.meta.url), 'utf8');
+  const javascript = readFileSync(new URL('../lib/android-predictive-back.ts', import.meta.url), 'utf8');
+  const selector = readFileSync(new URL('../components/details/stream-selector.tsx', import.meta.url), 'utf8');
+  const results = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
+  assert.match(selector, /useAndroidBackPreviewBlocked\(open && !screenVisible\)/);
+  assert.match(results, /useAndroidStreamBackPreview\(focused, filterPane\)/);
+  assert.match(results, /ref=\{backPreviewView\} collapsable=\{false\} testID="stream-selector"/);
+  assert.match(javascript, /filterPane \? 0 : findNodeHandle\(ref\.current\) \?\? 0/);
+  assert.match(javascript, /predictiveBack\.setSheetOpen\(id, tag !== null\)/);
+  assert.match(source, /activity\.findViewById<View>\(target\)/);
+  assert.match(source, /if \(ancestor !== view\) return/);
+  const overlayCommit = source.indexOf('if (active.overlayTag != null)');
+  const stackCommit = source.indexOf('fragments.popBackStackImmediate');
+  assert.ok(overlayCommit > 0 && overlayCommit < stackCommit);
+  assert.match(source.slice(overlayCommit, stackCommit), /dispatchBack\(toReact = true\)[\s\S]*return/);
 });

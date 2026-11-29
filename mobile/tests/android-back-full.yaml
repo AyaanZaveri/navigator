@@ -1,0 +1,4 @@
+appId: app.navigator.mobile
+---
+- runFlow: android-back-gestures.yaml
+- runFlow: android-back-streams.yaml

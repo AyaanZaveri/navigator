@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
-import { useEffect, useId } from 'react';
-import { Platform } from 'react-native';
+import { useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { findNodeHandle, Platform, View } from 'react-native';
+import { usePathname } from 'expo-router';
 
 // SDK 56's generated Android inline provider registers the Kotlin class
 // name, which takes precedence over the Name() in ModuleDefinition.
@@ -8,10 +9,16 @@ const predictiveBack = Platform.OS === 'android' && Number(Platform.Version) >= 
   ? requireOptionalNativeModule<{
     start(): Promise<void>;
     setSheetOpen(id: string, open: boolean): Promise<void>;
+    setRootHome?(eligible: boolean): Promise<void>;
+    setOverlayTarget?(id: string, tag: number | null): Promise<void>;
   }>('NavigatorPredictiveBackModule')
   : null;
 
 export function useAndroidPredictiveBack() {
+  const pathname = usePathname();
+  useLayoutEffect(() => {
+    void predictiveBack?.setRootHome?.(pathname === '/').catch(error => console.warn('Could not update root Android Back handling', error));
+  }, [pathname]);
   useEffect(() => {
     if (Platform.OS === 'android' && Number(Platform.Version) >= 34 && !predictiveBack) {
       // Expo Go and older development packages cannot load our inline module.
@@ -32,4 +39,24 @@ export function useAndroidBackPreviewBlocked(open: boolean) {
     setOpen(true);
     return () => setOpen(false);
   }, [id, open]);
+}
+
+/** Give same-window streams their own native preview instead of popping the title.
+ * A filter pane still owns Back, but has no retained destination view to reveal. */
+export function useAndroidStreamBackPreview(focused: boolean, filterPane: boolean) {
+  const id = useId();
+  const ref = useRef<View>(null);
+  useLayoutEffect(() => {
+    if (!predictiveBack) return;
+    // Older APKs can still close streams using their ordinary Back handling.
+    const setTarget = (tag: number | null) => {
+      const operation = predictiveBack.setOverlayTarget
+        ? predictiveBack.setOverlayTarget(id, tag)
+        : predictiveBack.setSheetOpen(id, tag !== null);
+      void operation.catch(error => console.warn('Could not update stream Back handling', error));
+    };
+    setTarget(focused ? (filterPane ? 0 : findNodeHandle(ref.current) ?? 0) : null);
+    return () => setTarget(null);
+  }, [id, focused, filterPane]);
+  return ref;
 }
