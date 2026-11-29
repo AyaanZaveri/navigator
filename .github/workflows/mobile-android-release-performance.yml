@@ -1,0 +1,237 @@
+name: Android production browsing performance
+on:
+  push:
+    paths:
+      - '.github/workflows/mobile-android-release-performance.yml'
+      - 'mobile/scripts/measure-android-release-performance.py'
+  workflow_dispatch:
+    inputs:
+      compare_development:
+        description: Also measure the same source in its development client
+        type: boolean
+        default: true
+permissions:
+  contents: read
+  actions: read
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+  NODE_OPTIONS: '--dns-result-order=ipv4first'
+  NO_PROXY: 'localhost,127.0.0.1'
+  MAESTRO_CLI_NO_ANALYTICS: 'true'
+  NAVIGATOR_IOS_AETHER: '0'
+  NAVIGATOR_ADAPTIVE_FIXTURES: '0'
+  BASELINE_SHA: '36322ff84faebbb20ff9e5385527ef2272c2cf89'
+  BASELINE_RUN: '46246564624'
+  BASELINE_ARTIFACT: '15304402952'
+  BASELINE_DIGEST: 'e5d662b8870493c568c5bb1ed1e912e2336439b05f431bf3b8a0d345ba78965d'
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    defaults:
+      run:
+        working-directory: mobile
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - name: Configure emulator and SDK
+        run: bash scripts/configure-android-sdk.sh
+      - name: Install Maestro for development readiness only
+        run: bash scripts/install-maestro.sh
+      - name: Verify original production artifact provenance and digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          results="$PWD/test-results/release-performance"
+          mkdir -p "$results"
+          git merge-base --is-ancestor "$BASELINE_SHA" "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASELINE_RUN" > "$results/baseline-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BASELINE_ARTIFACT" > "$results/baseline-artifact.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASELINE_RUN/jobs" > "$results/baseline-jobs.json"
+          python3 - "$results" <<'PY'
+          import json, os, pathlib, sys
+          folder = pathlib.Path(sys.argv[1])
+          run = json.loads((folder/'baseline-run.json').read_text())
+          art = json.loads((folder/'baseline-artifact.json').read_text())
+          jobs = json.loads((folder/'baseline-jobs.json').read_text())['jobs']
+          repo = int(os.environ['GITHUB_REPOSITORY_ID'])
+          sha = os.environ['BASELINE_SHA']
+          run_id = int(os.environ['BASELINE_RUN'])
+          assert run['id'] == run_id and run['head_sha'] == sha
+          assert run['repository']['id'] == repo and run['head_repository']['id'] == repo
+          assert run['path'] == '.github/workflows/mobile-expo.yml'
+          assert run['event'] == 'workflow_dispatch' and run['conclusion'] == 'success'
+          assert art['id'] == int(os.environ['BASELINE_ARTIFACT']) and not art['expired']
+          assert art['name'] == 'Navigator-Android.apk' and art['size_in_bytes'] == 53093789
+          assert art['digest'] == 'sha256:' + os.environ['BASELINE_DIGEST']
+          assert art['workflow_run']['id'] == run_id and art['workflow_run']['head_sha'] == sha
+          assert art['workflow_run']['repository_id'] == repo == art['workflow_run']['head_repository_id']
+          build = next(job for job in jobs if job['name'] == 'device_packages / Android APK')
+          assert build['conclusion'] == 'success'
+          assert any(s['name'] == 'Build standalone Android APK for arm64' and s['conclusion'] == 'success' for s in build['steps'])
+          assert any(s['name'] == 'Verify Android package' and s['conclusion'] == 'success' for s in build['steps'])
+          assert any(s['name'].startswith('Run actions/upload-artifact@') and s['conclusion'] == 'success' for s in build['steps'])
+          PY
+          # v7 upload used archive:false; the artifact bytes are the APK itself.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BASELINE_ARTIFACT/zip" > "$RUNNER_TEMP/baseline-original.apk"
+          printf '%s  %s\n' "$BASELINE_DIGEST" "$RUNNER_TEMP/baseline-original.apk" | sha256sum --check
+          unzip -tq "$RUNNER_TEMP/baseline-original.apk" >/dev/null
+      - name: Boot disposable emulator and select common APK architecture
+        run: |
+          set -euo pipefail
+          results="$PWD/test-results/release-performance"
+          NAVIGATOR_EMULATOR_MEMORY=3072 bash scripts/start-android-emulator.sh navigator-performance
+          adb shell wm size 720x1600
+          adb shell wm density 280
+          adb shell cmd uimode night yes
+          adb shell cmd overlay enable com.android.internal.systemui.navbar.gestural
+          { adb shell getprop ro.product.cpu.abilist; adb shell getprop ro.dalvik.vm.native.bridge; adb shell getprop ro.build.version.sdk; adb shell wm size; adb shell wm density; } > "$results/device.txt"
+          # The original APK only contains arm64. Google APIs x86 images may
+          # provide native translation; verify it on this actual runner rather
+          # than assume compatibility. Compare like ABIs in either case.
+          architecture=x86_64
+          original=false
+          if adb shell getprop ro.product.cpu.abilist | grep -q 'arm64-v8a'; then
+            if adb install "$RUNNER_TEMP/baseline-original.apk"; then
+              adb shell am start -W -n app.navigator.mobile/.MainActivity || true
+              sleep 5
+              if adb shell pidof app.navigator.mobile | grep -q '[0-9]'; then
+                architecture=arm64-v8a
+                original=true
+              fi
+              adb uninstall app.navigator.mobile || true
+            fi
+          fi
+          printf 'PERF_ABI=%s\nORIGINAL_APK=%s\n' "$architecture" "$original" >> "$GITHUB_ENV"
+          printf 'ABI=%s\nExact original production APK=%s\n' "$architecture" "$original" > "$results/architecture.txt"
+          cat "$results/architecture.txt"
+      - name: Use original release or rebuild exact baseline source for emulator ABI
+        run: |
+          set -euo pipefail
+          if [ "$ORIGINAL_APK" = true ]; then
+            cp "$RUNNER_TEMP/baseline-original.apk" "$RUNNER_TEMP/baseline-release.apk"
+          else
+            # Fresh isolated CI worktree only; do not mix candidate source or
+            # generated Gradle projects into the verified historical build.
+            git worktree add --detach "$RUNNER_TEMP/baseline-source" "$BASELINE_SHA"
+            (
+              cd "$RUNNER_TEMP/baseline-source/mobile"
+              npm ci
+              npx --no-install expo prebuild --clean --platform android --no-install
+              cd android
+              ./gradlew :app:assembleRelease -PreactNativeArchitectures="$PERF_ABI" --no-daemon
+            ) 2>&1 | tee test-results/release-performance/baseline-build.log
+            cp "$RUNNER_TEMP/baseline-source/mobile/android/app/build/outputs/apk/release/app-release.apk" "$RUNNER_TEMP/baseline-release.apk"
+          fi
+      - name: Restore current x86 development client when available
+        id: restore
+        if: env.PERF_ABI == 'x86_64' && (github.event_name != 'workflow_dispatch' || inputs.compare_development)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/restore-dev-client.sh android "$(node scripts/dev-client-fingerprint.mjs android)"
+      - name: Build current release and matching development APK if requested
+        env:
+          COMPARE_DEV: ${{ github.event_name != 'workflow_dispatch' || inputs.compare_development }}
+          DEV_CACHE_HIT: ${{ steps.restore.outputs.hit }}
+        run: |
+          set -euo pipefail
+          npx --no-install expo prebuild --clean --platform android --no-install
+          cd android
+          tasks=(:app:assembleRelease)
+          if [ "$COMPARE_DEV" = true ] && [ "$DEV_CACHE_HIT" != true ]; then tasks+=(:app:assembleDebug); fi
+          ./gradlew "${tasks[@]}" -PreactNativeArchitectures="$PERF_ABI" --no-daemon 2>&1 | tee ../test-results/release-performance/candidate-build.log
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/candidate-release.apk"
+          if [ "$COMPARE_DEV" = true ] && [ "$DEV_CACHE_HIT" != true ]; then
+            mkdir -p ../test-results/dev-client
+            cp app/build/outputs/apk/debug/app-debug.apk ../test-results/dev-client/android.apk
+          fi
+      - name: Verify both release APKs and ABI
+        run: |
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          for variant in baseline candidate; do
+            apk="$RUNNER_TEMP/$variant-release.apk"
+            "$tools/apksigner" verify --verbose "$apk"
+            "$tools/aapt" dump badging "$apk" > "test-results/release-performance/$variant-badging.txt"
+            grep -Fq "package: name='app.navigator.mobile'" "test-results/release-performance/$variant-badging.txt"
+            zipinfo -1 "$apk" > "$RUNNER_TEMP/$variant-files.txt"
+            grep -Fxq "lib/$PERF_ABI/libreactnative.so" "$RUNNER_TEMP/$variant-files.txt"
+            grep -Fxq 'assets/index.android.bundle' "$RUNNER_TEMP/$variant-files.txt"
+            sha256sum "$apk" >> test-results/release-performance/release-apk-sha256.txt
+          done
+      - name: Compare installed release browsing on the same emulator
+        id: release
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          status=0
+          for variant in baseline candidate; do
+            adb uninstall app.navigator.mobile || true
+            adb install "$RUNNER_TEMP/$variant-release.apk"
+            adb shell cmd uimode night yes
+            adb shell am start -W -n app.navigator.mobile/.MainActivity
+            mkdir -p "test-results/release-performance/$variant"
+            if [ "$variant" = baseline ]; then
+              printf '%s\n' "$BASELINE_SHA" > "test-results/release-performance/$variant/source-commit.txt"
+            else
+              printf '%s\n' "$GITHUB_SHA" > "test-results/release-performance/$variant/source-commit.txt"
+            fi
+            python3 scripts/measure-android-release-performance.py --output "test-results/release-performance/$variant" --variant "$variant-release" || status=1
+          done
+          exit "$status"
+      - name: Compare current development client with same source and ABI
+        id: development
+        if: (github.event_name != 'workflow_dispatch' || inputs.compare_development)
+        continue-on-error: true
+        run: |
+          adb uninstall app.navigator.mobile || true
+          bash scripts/dev-client-android.sh launch
+          mkdir -p test-results/release-performance/development
+          printf '%s\n' "$GITHUB_SHA" > test-results/release-performance/development/source-commit.txt
+          python3 scripts/measure-android-release-performance.py --output test-results/release-performance/development --variant candidate-development
+      - name: Summarize production and development browsing
+        if: always()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib
+          folder = pathlib.Path('test-results/release-performance')
+          print('## Android production browsing comparison')
+          if (folder/'architecture.txt').exists(): print((folder/'architecture.txt').read_text())
+          print('Same emulator, same ABI, no JS probe, live title data. Raw HWUI frame costs are not presented FPS; ARM translation is not representative of a physical phone.')
+          print('| Variant | Interaction | Verified | Median HWUI frame | Median rendered-frame gap | Jank | Gaps >50ms |')
+          print('|---|---|---:|---:|---:|---:|---:|')
+          for variant in ('baseline', 'candidate', 'development'):
+              path = folder/variant/'results.json'
+              if not path.exists(): continue
+              data = json.loads(path.read_text())
+              for phase, row in data.get('summary', {}).items():
+                  print(f"| {variant} | {phase} | {row['verified']}/{row['attempts']} | {row['median_hwui_frame_ms']} ms | {row['median_rendered_frame_gap_ms']} ms | {row['jank_percent']}% | {row['rendered_frame_gaps_over_50ms']}/{row['rendered_frame_gap_samples']} |")
+          PY
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: navigator-android-release-performance
+          path: |
+            mobile/test-results/release-performance/
+            mobile/test-results/emulator.log
+            mobile/test-results/dev-client/metro.log
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Require verified interactions
+        if: always()
+        env:
+          RELEASE_STATUS: ${{ steps.release.outcome }}
+          DEV_STATUS: ${{ steps.development.outcome }}
+        run: |
+          test "$RELEASE_STATUS" = success
+          if [ "$DEV_STATUS" != skipped ]; then test "$DEV_STATUS" = success; fi
