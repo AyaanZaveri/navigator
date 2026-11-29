@@ -1,29 +1,28 @@
-import { ArtworkTopScrim, ProgressiveArtwork } from '@/components/effects/progressive-artwork';
+import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { GlassSurface } from '@/components/effects/glass-surface';
 import { GlassButton } from '@/components/ui/glass-button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
-import { useHeroCarousel } from './use-hero-carousel';
-import { slideWeight } from '@/lib/hero-carousel';
-import { heroLayout, heroMetadataParts } from '@/lib/hero-presentation';
+import { HERO_DOT_STEP, HERO_RAIL_PADDING, useHeroCarousel } from './use-hero-carousel';
+import { artworkOpacity, copyOpacity } from '@/lib/hero-carousel';
+import { heroEdgeZoomScale, heroLayout, heroMetadataParts } from '@/lib/hero-presentation';
 import { mergeTitleDetails } from '@/lib/detail-presentation';
-import { mediaKey, resizeBackdrop, type MediaItem } from '@/lib/home-catalog';
-import { titleQueryOptions, useTitleLogo, useTitlePrefetch } from '@/lib/title-cache';
-import { useQuery } from '@tanstack/react-query';
+import { mediaKey, type MediaItem } from '@/lib/home-catalog';
+import { carouselArtworkCandidates } from '@/lib/artwork-quality';
+import { useTitleLogo, useTitlePrefetch, useTitleQuery } from '@/lib/title-cache';
 import { THEME } from '@/lib/theme';
-import { Image } from 'expo-image';
+import { TitleWordmark } from '@/components/media/title-wordmark';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused } from 'expo-router';
 import { ArrowRight } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { Fragment, useCallback, useLayoutEffect } from 'react';
-import { I18nManager, PixelRatio, Platform, Pressable, StyleSheet, Text as NativeText, View, useWindowDimensions } from 'react-native';
+import { Fragment, useCallback, useLayoutEffect, useState } from 'react';
+import { I18nManager, PixelRatio, Platform, Pressable, StyleSheet, Text as NativeText, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, { interpolateColor, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { interpolateColor, ReduceMotion, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { scheduleOnUI } from 'react-native-worklets';
 
-type BlendState = { base: SharedValue<number>; progress: SharedValue<number>; direct: SharedValue<number>; count: number };
+type SlideWeights = SharedValue<number[]>;
 const EMPTY: MediaItem[] = [];
 const leading = I18nManager.isRTL ? 'right' : 'left';
 
@@ -36,7 +35,7 @@ function Wordmark({ item, light, layout }: { item: MediaItem; light: boolean; la
   // Keep the same title slot while a cold logo decodes. The shared ImageRef
   // cache lets the detail route reuse this image without a second decode.
   return <View style={[styles.wordmark, { minHeight: wordmarkHeight, maxWidth: wordmarkWidth, alignItems: roomy ? 'flex-start' : 'center' }]}>
-    {logo ? <Image source={Platform.OS === 'ios' ? item.logo : logo.image} cachePolicy="memory-disk" transition={0} tintColor={Platform.OS === 'ios' && light ? '#272727' : undefined} accessibilityLabel={item.name} style={StyleSheet.absoluteFill} contentFit="contain" contentPosition={{ top: '100%', left: roomy ? I18nManager.isRTL ? '100%' : '0%' : '50%' }} /> : fallback}
+    {logo ? <TitleWordmark logo={logo} uri={item.logo} light={light} accessibilityLabel={item.name} slot={{ width: wordmarkWidth, height: wordmarkHeight * 0.92 }} canvasWidth={layout.copyWidth} alignment={{ y: 1, x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5 }} /> : fallback}
   </View>;
 }
 
@@ -53,50 +52,44 @@ function HeroMetadata({ item, light, roomy }: { item: MediaItem; light: boolean;
   );
 }
 
-function ArtworkLayer({ background, index, light, blend, onArtworkReady }: {
-  background: string | undefined; index: number; light: boolean; blend: BlendState;
+function ArtworkLayer({ background, index, current, light, weights, onArtworkReady, onArtworkError }: {
+  background: string | undefined; index: number; current: boolean; light: boolean; weights: SlideWeights;
   onArtworkReady: (index: number, ready: boolean) => void;
+  onArtworkError: (uri: string) => void;
 }) {
   const theme = THEME[light ? 'light' : 'dark'];
-  const { base, progress, direct, count } = blend;
   const reveal = useSharedValue(0);
   const onReady = useCallback(() => {
-    scheduleOnUI(() => {
-      'worklet';
-      reveal.set(base.get() === index ? withTiming(1, { duration: 300, reduceMotion: ReduceMotion.System }) : 1);
-    });
+    reveal.set(current ? withTiming(1, { duration: 300, reduceMotion: ReduceMotion.System }) : 1);
     onArtworkReady(index, true);
-  }, [base, index, onArtworkReady, reveal]);
+  }, [current, index, onArtworkReady, reveal]);
   useLayoutEffect(() => {
-    if (!background) onReady();
+    if (!background) {
+      reveal.set(1);
+      onArtworkReady(index, true);
+    }
     return () => onArtworkReady(index, false);
-  }, [background, index, onReady, onArtworkReady]);
-  const animated = useAnimatedStyle(() => {
-    // The outgoing image stays opaque underneath. The incoming opaque layer
-    // blends over it only after its entire progressive blur is ready.
-    const outgoing = index === base.get();
-    return {
-      opacity: reveal.get() * (outgoing ? 1 : slideWeight(index, base.get(), progress.get(), direct.get(), count)),
-      zIndex: outgoing ? 0 : 1,
-    };
-  });
+  }, [background, index, onArtworkReady, reveal]);
+  const opacity = useDerivedValue(() => reveal.get() * artworkOpacity(index, weights.get()));
+  const animated = useAnimatedStyle(() => ({ opacity: opacity.get() }));
   return (
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, animated]}>
-      {background && <ProgressiveArtwork uri={background} backgroundColor={theme.background} light={light} prominentLightScrim quality="carousel" onReady={onReady} />}
+      {background && <ProgressiveArtwork uri={background} backgroundColor={theme.background} light={light} prominentLightScrim quality="carousel" onReady={onReady} onError={() => onArtworkError(background)} />}
     </Animated.View>
   );
 }
 
-function CopyLayer({ item, index, current, light, blend, layout }: {
-  item: MediaItem; index: number; current: boolean; light: boolean; blend: BlendState; layout: HeroLayout;
+function CopyLayer({ summary, index, current, light, weights, offsets, layout, onHeight }: {
+  summary: MediaItem; index: number; current: boolean; light: boolean; weights: SlideWeights; offsets: SharedValue<number[]>; layout: HeroLayout;
+  onHeight: (index: number, height: number) => void;
 }) {
   const { roomy } = layout;
-  const { base, progress, direct, count } = blend;
-  const animated = useAnimatedStyle(() => ({
-    opacity: slideWeight(index, base.get(), progress.get(), direct.get(), count),
-  }));
+  const detail = useTitleQuery(summary.type, summary.id, summary, current);
+  const item = mergeTitleDetails(summary, detail.data) ?? summary;
+  const animated = useAnimatedStyle(() => ({ opacity: copyOpacity(weights.get()[index] ?? 0), transform: [{ translateX: offsets.get()[index] ?? 0 }] }));
   return <Animated.View testID={current ? `hero-current-${index}` : undefined} pointerEvents="none" importantForAccessibility={current ? 'auto' : 'no-hide-descendants'} accessibilityElementsHidden={!current}
-    style={[styles.copyPanel, roomy && styles.roomyCopyPanel, !current && styles.copyOverlay, animated]}>
+    onLayout={event => onHeight(index, event.nativeEvent.layout.height)}
+    style={[styles.copyPanel, roomy && styles.roomyCopyPanel, animated]}>
     <Wordmark key={mediaKey(item) + (item.logo ?? '')} item={item} light={light} layout={layout} />
     <View style={{ marginTop: layout.identityGap, width: '100%' }}><HeroMetadata item={item} light={light} roomy={roomy} /></View>
     {roomy && <View style={[styles.roomyDescription, { marginTop: layout.descriptionGap }]}>
@@ -105,96 +98,114 @@ function CopyLayer({ item, index, current, light, blend, layout }: {
   </Animated.View>;
 }
 
-function SlideDot({ item, index, selected, light, blend, onChoose }: {
-  item: MediaItem; index: number; selected: boolean; light: boolean; blend: BlendState; onChoose: (index: number) => void;
+function SlideDot({ index, light, weights }: {
+  index: number; light: boolean; weights: SlideWeights;
 }) {
   const diameter = PixelRatio.roundToNearestPixel(6);
   const capsule = PixelRatio.roundToNearestPixel(16);
-  const { base, progress, direct, count } = blend;
   const inactive = light ? '#00000042' : '#ffffff70';
   const active = light ? '#202020' : '#ffffff';
+  const weight = useDerivedValue(() => weights.get()[index] ?? 0);
   const animated = useAnimatedStyle(() => {
-    const weight = slideWeight(index, base.get(), progress.get(), direct.get(), count);
+    const fraction = weight.get();
     return {
-      width: diameter + (capsule - diameter) * weight,
-      backgroundColor: interpolateColor(weight, [0, 1], [inactive, active]),
+      width: diameter + (capsule - diameter) * fraction,
+      backgroundColor: interpolateColor(fraction, [0, 1], [inactive, active]),
     };
   });
-  return <Pressable accessibilityLabel={`Featured title ${index + 1}: ${item.name}`} accessibilityState={{ selected }} role="button" testID={`hero-slide-${index}`}
-    onPress={() => onChoose(index)} style={styles.dotButton}>
+  return <View style={styles.dotButton}>
     <Animated.View style={[{ position: 'absolute', height: diameter, borderRadius: diameter / 2 }, animated]} />
-  </Pressable>;
+  </View>;
 }
 
-export function HomeHero({ items, onOpen }: { items: MediaItem[]; onOpen: (item: MediaItem) => void }) {
+export function HomeHero({ items, onOpen, onArtworkChange, scrollY, edgeStretch }: { items: MediaItem[]; onOpen: (item: MediaItem) => void; onArtworkChange: (uri?: string) => void; scrollY: SharedValue<number>; edgeStretch: SharedValue<number> }) {
   const { width, height } = useWindowDimensions();
   const { top, left, right } = useSafeAreaInsets();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
   const light = colorScheme !== 'dark';
   const focused = useIsFocused();
-  const { selection, base, progress, direct, indices, choose, pan, onArtworkReady } = useHeroCarousel(items.length, width);
+  const { selection, artworkWeights, dotWeights, copyOffsets, nearby, warmRail, choose, pan, railPan, railScale, onArtworkReady } = useHeroCarousel(items.length, width, focused);
+  const railMotion = useAnimatedStyle(() => ({ transform: [{ scale: railScale.get() }] }));
   const entry = items[selection % Math.max(1, items.length)];
-  useTitlePrefetch(focused ? indices.map(index => items[index]).filter(Boolean) : EMPTY, 3);
-  const detail = useQuery({ ...titleQueryOptions(entry?.type ?? 'movie', entry?.id ?? ''), enabled: !!entry, placeholderData: entry });
-  const item = mergeTitleDetails(entry, detail.data);
+  const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
+  const onArtworkError = useCallback((uri: string) => setFailedArtwork(previous => previous.includes(uri) ? previous : [...previous, uri]), []);
+  const android = Platform.OS === 'android';
+  const activeArtwork = carouselArtworkCandidates(entry?.background, android).find(uri => !failedArtwork.includes(uri));
+  useLayoutEffect(() => { onArtworkChange(activeArtwork); }, [activeArtwork, onArtworkChange]);
+  useTitlePrefetch(focused ? nearby.map(index => items[index]).filter(Boolean) : EMPTY, 3);
+  const [copyHeights, setCopyHeights] = useState<Record<number, number>>({});
+  const onCopyHeight = useCallback((index: number, height: number) => {
+    setCopyHeights(previous => previous[index] === height ? previous : { ...previous, [index]: height });
+  }, []);
   const layout = heroLayout(width, height, left, right);
-  if (!item) return null;
-  const blend = { base, progress, direct, count: items.length };
-  const layers = indices.flatMap(index => {
-    // Metadata can be enriched by a title lookup after the snap. Its backdrop
-    // must not replace the catalog artwork that was already decoded mid-swipe.
-    const catalogItem = items[index];
-    const layer = index === selection ? item : catalogItem;
-    return layer && catalogItem ? [{ index, item: layer, catalogItem }] : [];
+  const artworkHeight = useSharedValue(layout.height - 4);
+  const reducedMotion = useReducedMotion();
+  const onArtworkLayout = useCallback((event: LayoutChangeEvent) => artworkHeight.set(event.nativeEvent.layout.height), [artworkHeight]);
+  const artworkScale = useDerivedValue(() => reducedMotion || !focused ? 1 : heroEdgeZoomScale(scrollY.get(), edgeStretch.get(), artworkHeight.get(), android));
+  const artworkMotion = useAnimatedStyle(() => ({ transform: [{ scale: artworkScale.get() }] }));
+  if (!entry) return null;
+  const minimumCopyHeight = layout.wordmarkHeight + layout.identityGap + 20 + (layout.roomy ? layout.descriptionGap + 44 : 0);
+  const copyHeight = Math.max(minimumCopyHeight, ...items.map((_, index) => copyHeights[index] ?? 0));
+  const slides = items.flatMap((item, index) => {
+    if (index !== selection && !(focused && (warmRail || nearby.includes(index)))) return [];
+    const uri = carouselArtworkCandidates(item.background, android).find(uri => !failedArtwork.includes(uri));
+    return [{ key: mediaKey(item) + ':' + (uri ?? ''), index, uri }];
   });
   return (
-    <GestureDetector gesture={pan}>
-      <View collapsable={false} testID="home-hero" style={{ minHeight: layout.height, paddingTop: top + 24, paddingBottom: layout.bottomGap, backgroundColor: theme.background, zIndex: Platform.OS === 'ios' ? 1 : undefined }} className="relative justify-end">
-        {/* Clip only the artwork. Native glass shadows must fall naturally
-            beyond the hero so they do not end in a visible horizontal seam. */}
-        <View pointerEvents="none" style={styles.artworkStage}>
-          {layers.filter(layer => focused || layer.index === selection).map(layer => {
-            const background = resizeBackdrop(layer.catalogItem.background, 1280);
-            return <ArtworkLayer key={mediaKey(layer.catalogItem) + ':' + (background ?? '')} background={background} index={layer.index} light={light} blend={blend} onArtworkReady={onArtworkReady} />;
-          })}
-          {layout.roomy && <LinearGradient style={[StyleSheet.absoluteFill, { zIndex: 2 }]} start={{ x: I18nManager.isRTL ? 1 : 0, y: 0.7 }} end={{ x: I18nManager.isRTL ? 0.2 : 0.8, y: 0.15 }}
-            colors={light ? ['rgba(255,255,255,0.38)', 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0)'] : ['rgba(10,10,10,0.44)', 'rgba(10,10,10,0.16)', 'rgba(10,10,10,0)']}
-            locations={[0, 0.42, 1]} />}
-          <LinearGradient style={[StyleSheet.absoluteFill, { zIndex: 2 }]} colors={['transparent', 'transparent', light ? 'rgba(255,255,255,0.04)' : 'rgba(10,10,10,0.16)', theme.background, theme.background]} locations={[0, 0.74, 0.89, 0.96, 1]} />
-          <ArtworkTopScrim light={light} topInset={top} artworkHeight={layout.height - 4} style={{ zIndex: 3 }} />
+    <View collapsable={false} testID="home-hero" style={{ minHeight: layout.height, paddingTop: top + 24, paddingBottom: layout.bottomGap, backgroundColor: theme.background, zIndex: Platform.OS === 'ios' ? 1 : undefined }} className="relative justify-end">
+      {/* Clip only the artwork. Native glass shadows must fall naturally
+          beyond the hero so they do not end in a visible horizontal seam. */}
+      <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[styles.artworkStage, artworkMotion]}>
+        {/* Keep the masks inside each slide's opacity group. Android must not
+            animate individual image planes inside a live shared mask. */}
+        {slides.map(({ key, index, uri }) => <ArtworkLayer key={key} background={uri} index={index} current={index === selection} light={light} weights={artworkWeights} onArtworkReady={onArtworkReady} onArtworkError={onArtworkError} />)}
+        {layout.roomy && <LinearGradient style={[StyleSheet.absoluteFill, { zIndex: 2 }]} start={{ x: I18nManager.isRTL ? 1 : 0, y: 0.7 }} end={{ x: I18nManager.isRTL ? 0.2 : 0.8, y: 0.15 }}
+          colors={light ? ['rgba(255,255,255,0.38)', 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0)'] : ['rgba(10,10,10,0.44)', 'rgba(10,10,10,0.16)', 'rgba(10,10,10,0)']}
+          locations={[0, 0.42, 1]} />}
+        {!light && <LinearGradient style={[StyleSheet.absoluteFill, { zIndex: 2 }]} colors={['transparent', 'transparent', 'rgba(10,10,10,0.16)', theme.background, theme.background]} locations={[0, 0.74, 0.89, 0.96, 1]} />}
+      </Animated.View>
+      <View pointerEvents="none" style={[styles.artworkEnd, { backgroundColor: theme.background }]} />
+      {/* The swipe receiver is a sibling of the interactive controls. Touches
+          that begin on View or the rail never enter the hero pan recognizer. */}
+      <GestureDetector gesture={pan}>
+        <View collapsable={false} accessible={false} importantForAccessibility="no" testID="hero-swipe-surface" style={StyleSheet.absoluteFill} />
+      </GestureDetector>
+      <View pointerEvents="box-none" className="justify-end" style={{ width: '100%', alignItems: layout.roomy ? 'flex-start' : 'center', paddingLeft: layout.leadingPadding, paddingRight: layout.trailingPadding }}>
+        <View pointerEvents="none" style={{ width: '100%', maxWidth: layout.roomy ? layout.copyWidth : undefined, minHeight: copyHeight }}>
+          {items.map((item, index) => <CopyLayer key={mediaKey(item)} summary={item} index={index} current={index === selection} light={light} weights={artworkWeights} offsets={copyOffsets} layout={layout} onHeight={onCopyHeight} />)}
         </View>
-        <View pointerEvents="none" style={[styles.artworkEnd, { backgroundColor: theme.background }]} />
-        <View className="justify-end" style={{ width: '100%', alignItems: layout.roomy ? 'flex-start' : 'center', paddingLeft: layout.leadingPadding, paddingRight: layout.trailingPadding }}>
-          <View style={{ width: '100%', maxWidth: layout.roomy ? layout.copyWidth : undefined }}>
-            {layers.map(layer => <CopyLayer key={mediaKey(layer.item)} item={layer.item} index={layer.index} current={layer.index === selection} light={light} blend={blend} layout={layout} />)}
-          </View>
-          <View style={{ marginTop: layout.actionGap }}>
-            <GlassButton testID="hero-primary" size="default" androidVariant="default" glassAppearance={light ? 'dark' : 'light'} glassTintColor={light ? '#0a0a0a' : '#ffffff'} haptic="impact" onPress={() => onOpen(item)} accessibilityLabel={`View ${item.name}`} className="rounded-full min-h-12 min-w-[128px] px-6">
-              <Text className="text-[17px] font-nav-semibold" style={{ color: theme.background }}>View</Text><Icon as={ArrowRight} color={theme.background} size={20} strokeWidth={2.25} />
-            </GlassButton>
-          </View>
-          {items.length > 1 && <View className="flex-row items-center justify-center px-1.5" style={[styles.carouselControls, { marginTop: layout.controlsGap }]} accessibilityLabel="Featured titles">
-            {Platform.OS === 'ios'
-              ? <GlassSurface pointerEvents="none" style={[styles.carouselPill, { padding: 0 }]} fallbackStyle={{ borderWidth: 0, backgroundColor: theme.secondary }} />
-              : <View pointerEvents="none" style={[styles.carouselPill, { backgroundColor: light ? '#0000000d' : '#ffffff0d' }]} />}
-            {items.map((entry, index) => <SlideDot key={mediaKey(entry)} item={entry} index={index} selected={index === selection} light={light} blend={blend} onChoose={choose} />)}
-          </View>}
+        <View style={{ marginTop: layout.actionGap }}>
+          <GlassButton testID="hero-primary" size="default" androidVariant="default" glassAppearance={light ? 'dark' : 'light'} glassTintColor={light ? '#0a0a0a' : '#ffffff'} haptic="impact" onPress={() => onOpen(entry)} accessibilityLabel={`View ${entry.name}`} className="rounded-full min-h-12 min-w-[128px] px-6">
+            <Text className="text-[17px] font-nav-semibold" style={{ color: theme.background }}>View</Text><Icon as={ArrowRight} color={theme.background} size={20} strokeWidth={2.25} />
+          </GlassButton>
         </View>
+        {items.length > 1 && <GestureDetector gesture={railPan}>
+          <View collapsable={false} style={[styles.carouselControls, { marginTop: layout.controlsGap }]} accessibilityLabel="Featured titles">
+            {/* Scale only the visual rail, not the touch or scrub coordinates. */}
+            <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.railVisuals, railMotion]}>
+              {Platform.OS === 'ios'
+                ? <GlassSurface pointerEvents="none" style={[styles.carouselPill, { padding: 0 }]} fallbackStyle={{ borderWidth: 0, backgroundColor: theme.secondary }} />
+                : <View pointerEvents="none" style={[styles.carouselPill, { backgroundColor: light ? '#0000000d' : '#ffffff0d' }]} />}
+              {items.map((entry, index) => <SlideDot key={mediaKey(entry)} index={index} light={light} weights={dotWeights} />)}
+            </Animated.View>
+            {items.map((entry, index) => <Pressable key={mediaKey(entry)} accessibilityLabel={`Featured title ${index + 1}: ${entry.name}`} accessibilityState={{ selected: index === selection }} role="button" testID={`hero-slide-${index}`} onPress={() => choose(index)} style={styles.dotButton} />)}
+          </View>
+        </GestureDetector>}
       </View>
-    </GestureDetector>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   wordmark: { width: '100%', justifyContent: 'flex-end' },
-  artworkStage: { position: 'absolute', top: 0, start: 0, end: 0, bottom: 4, overflow: 'hidden' },
+  artworkStage: { position: 'absolute', top: 0, start: 0, end: 0, bottom: 4, overflow: 'hidden', transformOrigin: 'center bottom' },
   artworkEnd: { position: 'absolute', start: 0, end: 0, bottom: 0, height: 5 },
-  copyPanel: { alignItems: 'center', justifyContent: 'flex-end', width: '100%' },
+  copyPanel: { position: 'absolute', bottom: 0, start: 0, end: 0, alignItems: 'center', justifyContent: 'flex-end' },
   roomyDescription: { minHeight: 44, width: '100%' },
   roomyCopyPanel: { alignItems: 'flex-start' },
-  copyOverlay: { position: 'absolute', bottom: 0, start: 0, end: 0 },
-  carouselControls: { minHeight: 44, alignSelf: 'center' },
+  carouselControls: { minHeight: 44, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', paddingHorizontal: HERO_RAIL_PADDING },
+  railVisuals: { ...StyleSheet.absoluteFill, flexDirection: 'row', alignItems: 'center', paddingHorizontal: HERO_RAIL_PADDING },
   carouselPill: { position: 'absolute', start: 0, end: 0, top: 6, bottom: 6, borderRadius: 999 },
-  dotButton: { minWidth: 24, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  dotButton: { width: HERO_DOT_STEP, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
 });
