@@ -1,5 +1,6 @@
 import { setHapticsEnabled, triggerHaptic, useHapticsPreference } from '@/lib/haptics';
 import { MetadataSettings } from '@/components/settings/metadata-settings';
+import { AccountSettings } from '@/components/settings/account-settings';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
@@ -43,6 +44,7 @@ export default function SettingsScreen() {
           {Platform.OS === 'ios' ? <NativeSwitch testID="settings-haptics" accessibilityLabel="Haptic feedback" value={hapticsEnabled} onValueChange={changeHaptics} trackColor={{ true: theme.primary }} /> :
             <Switch testID="settings-haptics" accessibilityLabel="Haptic feedback" checked={hapticsEnabled} onCheckedChange={changeHaptics} />}
         </View>
+        <AccountSettings />
         <MetadataSettings />
         <Text role="heading" className="text-lg font-nav-medium pt-4">About</Text>
         <Button testID="open-design-system" variant="outline" className="justify-between" onPress={() => router.push('/design-system')}><Text>Design system</Text><Icon as={ChevronRight} size={18} /></Button>

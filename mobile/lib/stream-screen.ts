@@ -16,6 +16,29 @@ export type StreamIdentity = {
   metadata?: { item: MediaItem; episode?: MediaEpisode; isEpisode: boolean; rottenTomatoes?: number | null };
 };
 
+/** Keep the last rendered results during a refresh. Add-on IDs belong to a
+ * single discovery run, so replace the prior snapshot only at completion. */
+export function presentStreamSnapshot(incoming: StreamSnapshot, previous?: StreamSnapshot): StreamSnapshot {
+  if (!previous || incoming.signedIn === false || (incoming.complete && (!incoming.error || incoming.streams.length > 0))) return incoming;
+  return { ...incoming, streams: previous.streams, addons: previous.addons, signedIn: previous.signedIn };
+}
+
+export function streamRetryMessage(error?: string) {
+  const detail = error?.replace(/\s*Try again\.?$/i, '').trim();
+  return detail ? `${detail} Use Refresh to try again.` : undefined;
+}
+
+/** This state is rendered only when the filtered result list has no rows. */
+export function streamEmptyState(snapshot: StreamSnapshot, hasFilters: boolean) {
+  if (!snapshot.complete && !snapshot.streams.length) return { kind: 'loading' as const };
+  if (!snapshot.complete) return { kind: 'pending' as const, title: 'Waiting for matching streams…', detail: 'More add-ons are still responding.' };
+  if (hasFilters) return { kind: 'filtered' as const, title: 'No matching streams', detail: 'Try a different filter.' };
+  const error = streamRetryMessage(snapshot.error);
+  if (error) return { kind: 'error' as const, title: 'Could not load streams', detail: error };
+  if (!snapshot.total) return { kind: 'empty' as const, title: 'No stream add-ons connected', detail: 'Install a stream add-on in Stremio, then refresh.' };
+  return { kind: 'empty' as const, title: 'No streams found', detail: 'Your add-ons returned no streams for this title.' };
+}
+
 /** Resolve the requested episode, not the currently visible detail route. */
 export function streamScreenIdentity(item: MediaItem | undefined, target: StreamTarget | undefined, seasonEpisodes: readonly MediaEpisode[], rottenTomatoes?: number | null): StreamIdentity {
   const matches = (row: MediaEpisode) => target?.type === 'series' && row.season === target.season && row.number === target.episode;

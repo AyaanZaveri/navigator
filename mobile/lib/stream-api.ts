@@ -176,6 +176,16 @@ export function createStreamClient(session: StreamSessionStore, fetcher: StreamF
     });
   }
 
+  // Settings only needs local session presence, never the saved session key.
+  async function hasSession(signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted) throw abortError();
+    await writes;
+    if (signal?.aborted) throw abortError();
+    const signedIn = Boolean(await session.read());
+    if (signal?.aborted) throw abortError();
+    return signedIn;
+  }
+
   async function loadHomeCatalogs(signal?: AbortSignal): Promise<HomeSection[]> {
     await writes;
     const authKey = await session.read();
@@ -303,5 +313,5 @@ export function createStreamClient(session: StreamSessionStore, fetcher: StreamF
     }
   }
 
-  return { startLink, finishLink, signIn, signOut, loadStreamSnapshot, loadHomeCatalogs };
+  return { startLink, finishLink, signIn, signOut, hasSession, loadStreamSnapshot, loadHomeCatalogs };
 }
