@@ -1,5 +1,6 @@
 import '@/global.css';
 
+import { useAndroidPredictiveBack } from '@/lib/android-predictive-back';
 import { NAV_THEME } from '@/lib/theme';
 import { ThemeProvider } from 'expo-router/react-navigation';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
@@ -21,6 +22,7 @@ const queryClient = new QueryClient();
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
+  useAndroidPredictiveBack();
   const { colorScheme } = useColorScheme();
   const [loaded, error] = useFonts({
     'SunghyunSans-Regular': require('../assets/fonts/SunghyunSans-Regular.otf'),
