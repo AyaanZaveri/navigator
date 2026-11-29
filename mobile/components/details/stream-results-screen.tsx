@@ -263,8 +263,8 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
         <View style={[body, { gap: 8, paddingBottom: 12 }]}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.pillScroll, Platform.OS === 'ios' && styles.glassPillScroll]}
             contentContainerStyle={[styles.pillRail, Platform.OS === 'ios' && styles.glassPillRail]}>
-            {/* Account for the icon target insets so Refresh, Filters and All have equal visible gaps. */}
-            <View style={[styles.toolbarActions, { gap: filters.length ? 4 : 0, marginEnd: filters.length ? 2 : -2 }]}>
+            {/* Each icon has a 4-point inset. Compensate for it so every visible gap is 8 points. */}
+            <View style={[styles.toolbarActions, { gap: filters.length ? 4 : 0, marginEnd: filters.length ? 0 : -4 }]}>
               <GlassButton testID="stream-refresh" size="icon-compact" androidVariant="secondary" className="rounded-full active:bg-secondary"
                 accessibilityLabel={snapshot.complete ? 'Refresh streams' : 'Loading streams. Refresh'} haptic="selection" onPress={onRetry}>
                 {snapshot.complete ? <Icon as={RefreshCw} size={18} color={theme.foreground} /> : <ActivityIndicator size="small" color={theme.foreground} />}
@@ -333,7 +333,7 @@ const styles = StyleSheet.create({
   centerTitle: { alignItems: 'center' },
   // Include the leading half of Refresh's larger touch target in the gutter.
   pillScroll: { marginStart: -4 },
-  pillRail: { gap: 6, alignItems: 'center' },
+  pillRail: { gap: 8, alignItems: 'center' },
   // Native glass grows outside its 40-point pill. Widen the clipped viewport
   // and add matching content padding so the resting alignment stays the same.
   glassPillScroll: { marginStart: -glassPressInset, marginEnd: -glassPressInset, marginVertical: -glassRailVerticalInset },
