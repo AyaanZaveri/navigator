@@ -86,7 +86,11 @@ function CopyLayer({ summary, index, current, light, weights, offsets, layout, o
   const { roomy } = layout;
   const detail = useTitleQuery(summary.type, summary.id, summary, current);
   const item = mergeTitleDetails(summary, detail.data) ?? summary;
-  const animated = useAnimatedStyle(() => ({ opacity: copyOpacity(weights.get()[index] ?? 0), transform: [{ translateX: offsets.get()[index] ?? 0 }] }));
+  const opacity = useDerivedValue(() => copyOpacity(weights.get()[index] ?? 0));
+  const translateX = useDerivedValue(() => opacity.get() > 0 ? offsets.get()[index] ?? 0 : 0);
+  // Scalar derived values keep hidden wordmarks from receiving a new Fabric
+  // transform object on every frame of somebody else's slide transition.
+  const animated = useAnimatedStyle(() => ({ opacity: opacity.get(), transform: [{ translateX: translateX.get() }] }));
   return <Animated.View testID={current ? `hero-current-${index}` : undefined} pointerEvents="none" importantForAccessibility={current ? 'auto' : 'no-hide-descendants'} accessibilityElementsHidden={!current}
     onLayout={event => onHeight(index, event.nativeEvent.layout.height)}
     style={[styles.copyPanel, roomy && styles.roomyCopyPanel, animated]}>

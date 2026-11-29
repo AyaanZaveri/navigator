@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { parseSync, transformFileSync } from '@babel/core';
 import { readFileSync } from 'node:fs';
-import { advanceCarouselProgress, blendCopyOffsets, blendWeights, carouselFrameStep, dragProgress, snapDirection, swipeSettleProgress, HERO_SWIPE_SETTLE_MS, visualDragProgress, readyDragProgress, carouselIndex, dominantSlide, magneticProgress, swipeDetentIndex } from '../lib/hero-carousel.ts';
+import { advanceCarouselProgress, blendCopyOffsets, blendWeights, carouselEaseOut, carouselFrameStep, dragProgress, snapDirection, swipeSettleProgress, HERO_SWIPE_SETTLE_MS, visualDragProgress, readyDragProgress, carouselIndex, dominantSlide, magneticProgress, swipeDetentIndex } from '../lib/hero-carousel.ts';
 import { heroEdgeDragStretch, heroEdgeReleaseVelocity, heroEdgeZoomScale, homeEdgeDragStretch, homeEdgeMomentumStretch } from '../lib/hero-presentation.ts';
 
 function compiledHeroWorklets() {
@@ -259,6 +259,49 @@ test('the serialized frame gives one haptic at the displayed midpoint and on an 
   move(-89);
   assert.equal(closure.swipeDetent.get(), 0);
   assert.equal(haptics, 2);
+});
+
+test('Android applies drag samples immediately without waiting for a frame callback', () => {
+  const update = updateWorklet();
+  const closure = {
+    ANDROID: true, direction: -1, swipeDistance: 200, visualDragProgress, readyDragProgress, magneticProgress, swipeDetentIndex,
+    blend: { get: () => ({ anchor: 0, backward: 2, forward: 1 }) },
+    readyArtwork: mutable([0, 1, 2]), swipeDetent: mutable(0), progress: mutable(0), motion: mutable({ kind: 'drag', target: 0 }),
+    scheduleOnRN: () => {},
+  };
+  update.call({ __closure: closure }, { translationX: -130 });
+  assert.equal(closure.progress.get(), magneticProgress(visualDragProgress(130, 200)));
+  assert.equal(closure.swipeDetent.get(), 1);
+  update.call({ __closure: closure }, { translationX: -20 });
+  assert.equal(closure.progress.get(), 0.1);
+  assert.equal(closure.swipeDetent.get(), 0);
+  closure.readyArtwork.set([0, 2]);
+  update.call({ __closure: closure }, { translationX: -130 });
+  assert.equal(closure.progress.get(), 0, 'do not reveal an undecoded destination');
+});
+
+test('Android uses native elapsed-time timing for the release and commits only on completion', () => {
+  const transition = transitionWorklet();
+  const finished = [];
+  let timing;
+  const closure = {
+    ANDROID: true, count: 3, reducedMotion: false, dominantSlide, HERO_SWIPE_SETTLE_MS, swipeSettleProgress, carouselEaseOut,
+    ReduceMotion: { System: 'system' }, readWeights: () => [0.5, 0.5, 0], readCopyOffsets: () => [-0.5, 0.5, 0],
+    stopMotion: () => {}, finishTransition: index => finished.push(index), blend: mutable(null), progress: mutable(0), motion: mutable(null),
+    withTiming: (target, config, callback) => { timing = { target, config, callback }; return target; },
+  };
+  transition.call({ __closure: closure }, 1, 'swipe', 0);
+  assert.equal(timing.target, 1);
+  assert.equal(timing.config.duration, HERO_SWIPE_SETTLE_MS);
+  for (const elapsed of [16, 33, 50, 100, 200, 330]) {
+    assert.equal(timing.config.easing(elapsed / timing.config.duration), swipeSettleProgress(elapsed, 0));
+  }
+  timing.callback(false);
+  assert.deepEqual(finished, []);
+  timing.callback(true);
+  assert.deepEqual(finished, [1]);
+  const source = readFileSync(new URL('../components/home/use-hero-carousel.ts', import.meta.url), 'utf8');
+  assert.match(source, /frameCallback\.setActive\(focused && !ANDROID\)/);
 });
 
 test('a burst of gesture events and a backwards frame timestamp cannot make release jump', () => {
