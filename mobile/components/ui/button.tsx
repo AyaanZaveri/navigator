@@ -62,13 +62,14 @@ type ButtonProps = Omit<React.ComponentProps<typeof Pressable>, 'style'> &
     containerClassName?: string;
     loading?: boolean;
     surface?: React.ReactNode;
+    wrapContent?: (content: React.ReactNode) => React.ReactNode;
     nativePressFeedback?: boolean;
     haptic?: HapticFeedback;
     androidFeedback?: AndroidPressFeedback;
   };
 
 function Button({
-  className, containerClassName, surface, nativePressFeedback = false, variant = 'default', size, style, loading = false, haptic = 'none', androidFeedback = 'ripple',
+  className, containerClassName, surface, wrapContent, nativePressFeedback = false, variant = 'default', size, style, loading = false, haptic = 'none', androidFeedback = 'ripple',
   disabled, children, onPress, onPressIn, onPressOut, accessibilityState, ...props
 }: ButtonProps) {
   const pressed = useSharedValue(1);
@@ -111,7 +112,10 @@ function Button({
           onPress?.(event);
         }}
       >
-        {surface ? (state => <>{surface}{loading ? <ActivityIndicator color={spinnerColor} /> : typeof children === 'function' ? children(state) : children}</>) : loading ? <ActivityIndicator color={spinnerColor} /> : children}
+        {surface || wrapContent ? (state => {
+          const content = loading ? <ActivityIndicator color={spinnerColor} /> : typeof children === 'function' ? children(state) : children;
+          return <>{surface}{wrapContent ? wrapContent(content) : content}</>;
+        }) : loading ? <ActivityIndicator color={spinnerColor} /> : children}
           </Pressable>
         </Animated.View>
       </View>

@@ -173,7 +173,7 @@ test('stream results reuse native glass on supported Apple devices with shared a
   assert.match(chips, /tintColor=\{selected \? theme.foreground : undefined\}/);
   assert.match(actions, /<GlassButton testID="stream-clear-filters"/);
   assert.match(button, /if \(Platform.OS !== 'ios'\) return <Button/);
-  assert.match(button, /surface=\{<GlassSurface/);
+  assert.match(button, /wrapContent=\{content => <GlassSurface/);
   assert.match(glass, /inherited !== undefined\) return/);
   assert.match(glass, /!reduceTransparency && isGlassEffectAPIAvailable\(\) && isLiquidGlassAvailable\(\)/);
 });
@@ -204,7 +204,11 @@ test('interactive native glass owns press feedback while solid controls retain t
   assert.equal((button.match(/if \(!nativeRipple && !nativePressFeedback\) pressed.set/g) ?? []).length, 2);
   assert.match(glass, /const nativeGlass = useLiquidGlassSurfaceAvailable\(\)/);
   assert.equal((glass.match(/nativePressFeedback=\{nativeGlass\}/g) ?? []).length, 2);
-  assert.match(glass, /surface=\{<GlassSurface pointerEvents=\{nativeGlass \? "auto" : "none"\}/);
+  assert.match(glass, /wrapContent=\{content => <GlassSurface pointerEvents=\{nativeGlass \? "auto" : "none"\}/);
+  assert.match(glass, /fallbackStyle=\{\{ backgroundColor: glassTintColor \?\? theme.secondary, borderWidth: 0 \}\}>\{content\}<\/GlassSurface>/);
+  assert.match(button, /wrapContent \? wrapContent\(content\) : content/);
+  assert.match(glass, /compactIcon: \{ width: 40, height: 40 \}/);
+  assert.match(glass, /compactPill: \{ paddingHorizontal: 12, paddingVertical: 8, gap: 6 \}/);
   assert.match(detail, /<GlassButton testID="title-detail-back" size="icon-compact"/);
   assert.match(card, /useCardPressMotion\(stream, 0.985, !nativeGlass\)/);
   assert.match(card, /if \(notice \|\| nativeGlass\) return card/);

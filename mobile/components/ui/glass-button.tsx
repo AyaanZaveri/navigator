@@ -17,15 +17,23 @@ export function GlassButton({ surfaceStyle, glassAppearance, glassTintColor, and
   if (Platform.OS !== 'ios') return <Button {...props} variant={androidVariant} className={className} />;
   if (props.size === 'compact' || props.size === 'icon-compact') {
     // Keep the 40-point material inside the shared 48-point touch target.
+    // The icon and label must be children of the native effect view so UIKit
+    // enlarges them with the glass, rather than leaving stationary siblings.
     return <Button {...props} variant="ghost" nativePressFeedback={nativeGlass} className={className}
-      style={[{ backgroundColor: 'transparent', borderWidth: 0 }, props.style]}
-      surface={<GlassSurface pointerEvents={nativeGlass ? "auto" : "none"} accessible={false} isInteractive={!props.disabled && !props.loading}
+      style={[{ backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 0, paddingVertical: 0 }, props.style]}
+      wrapContent={content => <GlassSurface pointerEvents={nativeGlass ? "auto" : "none"} accessible={false} isInteractive={!props.disabled && !props.loading}
         appearance={glassAppearance} tintColor={glassTintColor}
-        style={[StyleSheet.absoluteFill, { borderRadius: 999, padding: 0 }, surfaceStyle]}
-        fallbackStyle={{ backgroundColor: glassTintColor ?? theme.secondary, borderWidth: 0 }} />} />;
+        style={[styles.compactSurface, props.size === 'icon-compact' ? styles.compactIcon : styles.compactPill, surfaceStyle]}
+        fallbackStyle={{ backgroundColor: glassTintColor ?? theme.secondary, borderWidth: 0 }}>{content}</GlassSurface>} />;
   }
   return <GlassSurface isInteractive={!props.disabled && !props.loading} appearance={glassAppearance} tintColor={glassTintColor} style={[{ borderRadius: 999, padding: 0 }, surfaceStyle]}
     fallbackStyle={{ backgroundColor: theme.secondary, borderWidth: 0 }}>
     <Button {...props} variant="ghost" nativePressFeedback={nativeGlass} className={className} style={[{ backgroundColor: 'transparent', borderWidth: 0 }, props.style]} />
   </GlassSurface>;
 }
+
+const styles = StyleSheet.create({
+  compactSurface: { minHeight: 40, flexGrow: 1, alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: 999, padding: 0 },
+  compactIcon: { width: 40, height: 40 },
+  compactPill: { paddingHorizontal: 12, paddingVertical: 8, gap: 6 },
+});
