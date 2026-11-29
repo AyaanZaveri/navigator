@@ -1,9 +1,13 @@
 /** Common geometry for artwork-led navigation bars. */
-export function artworkToolbarMetrics(topInset: number, fontScale: number) {
-  const toolbarPaddingTop = topInset + 8;
-  const toolbarPaddingBottom = 16;
+export function artworkToolbarMetrics(topInset: number, fontScale: number, gutter: number, isPad = false) {
+  // Keep the same total toolbar height and safe-area clearance while moving
+  // the phone controls up and the iPad Back control toward the leading edge.
+  const topGap = isPad ? 8 : topInset > 0 ? 0 : 4;
+  const toolbarPaddingTop = topInset + topGap;
+  const toolbarPaddingBottom = 24 - topGap;
   const toolbarHeight = toolbarPaddingTop + Math.max(48, 42 * fontScale) + toolbarPaddingBottom;
-  return { toolbarPaddingTop, toolbarPaddingBottom, toolbarHeight };
+  const backGutter = isPad ? Math.min(gutter, 16) : gutter;
+  return { toolbarPaddingTop, toolbarPaddingBottom, toolbarHeight, backGutter };
 }
 
 /** The compact header follows the measured large title, not an arbitrary

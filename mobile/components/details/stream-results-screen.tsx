@@ -81,11 +81,12 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
   const artwork = artworkCandidates([identity.artwork, identity.fallbackArtwork], 'full').find(uri => !failedArtwork.includes(uri));
   const hasArtwork = !!artwork;
-  const fullBackdrop = Platform.OS === 'ios' && Platform.isPad && hasArtwork;
-  const { gutter, contentWidth: singleContentWidth, toolbarHeight, toolbarPaddingTop, toolbarPaddingBottom, artworkHeight, paddingLeft, paddingRight } = streamScreenLayout(width, { top, left, right }, hasArtwork, height, fontScale);
+  const isPad = Platform.OS === 'ios' && Platform.isPad;
+  const fullBackdrop = isPad && hasArtwork;
+  const { gutter, backGutter, contentWidth: singleContentWidth, toolbarHeight, toolbarPaddingTop, toolbarPaddingBottom, artworkHeight, paddingLeft, paddingRight } = streamScreenLayout(width, { top, left, right }, hasArtwork, height, fontScale, isPad);
   const movie = identity.type === 'movie';
   const safeWidth = width - left - right;
-  const tabletColumns = Platform.OS === 'ios' && Platform.isPad ? streamTabletColumns(safeWidth, fontScale) : null;
+  const tabletColumns = isPad ? streamTabletColumns(safeWidth, fontScale) : null;
   const contentWidth = tabletColumns?.rightWidth ?? singleContentWidth;
   const logoUri = tabletColumns ? identity.titleLogo ?? identity.movieLogo : movie ? identity.movieLogo : undefined;
   const logo = useTitleLogo(logoUri);
@@ -159,17 +160,19 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
     paddingLeft: left + gutter, paddingRight: right + gutter,
   }]}>
     {!tabletColumns && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: fullBackdrop ? (dark ? '#0a0a0ae0' : '#fffffff0') : theme.background }, surfaceStyle]} />}
-    {Platform.OS === 'ios' ? <GlassButton testID="stream-selector-close" size="icon-compact" androidVariant="ghost" className="rounded-full active:bg-transparent"
-      glassAppearance={contrastBack ? 'dark' : dark ? 'dark' : 'light'}
-      haptic="selection" accessibilityLabel={filterPane ? 'Back to streams' : 'Back to title'} onPress={back}>
-      <Icon as={ChevronLeft} size={22} color={contrastBack ? '#fff' : theme.foreground} />
-    </GlassButton> : <Button testID="stream-selector-close" size="icon-compact" variant="ghost" className="rounded-full active:bg-transparent"
-      style={{ backgroundColor: hasArtwork && !filterPane ? '#28282880' : collapsedBackFill, borderWidth: 0 }}
-      haptic="selection" accessibilityLabel={filterPane ? 'Back to streams' : 'Back to title'} onPress={back}>
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backSurface, { backgroundColor: collapsedBackFill }, surfaceStyle]} />
-      <AndroidBackOutline lightSurface={!contrastBack && !dark} />
-      <Icon as={ChevronLeft} size={22} color={contrastBack ? '#fff' : theme.foreground} />
-    </Button>}
+    <View pointerEvents="box-none" style={{ marginStart: backGutter - gutter, marginEnd: gutter - backGutter }}>
+      {Platform.OS === 'ios' ? <GlassButton testID="stream-selector-close" size="icon-compact" androidVariant="ghost" className="rounded-full active:bg-transparent"
+        glassAppearance={contrastBack ? 'dark' : dark ? 'dark' : 'light'}
+        haptic="selection" accessibilityLabel={filterPane ? 'Back to streams' : 'Back to title'} onPress={back}>
+        <Icon as={ChevronLeft} size={22} color={contrastBack ? '#fff' : theme.foreground} />
+      </GlassButton> : <Button testID="stream-selector-close" size="icon-compact" variant="ghost" className="rounded-full active:bg-transparent"
+        style={{ backgroundColor: hasArtwork && !filterPane ? '#28282880' : collapsedBackFill, borderWidth: 0 }}
+        haptic="selection" accessibilityLabel={filterPane ? 'Back to streams' : 'Back to title'} onPress={back}>
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backSurface, { backgroundColor: collapsedBackFill }, surfaceStyle]} />
+        <AndroidBackOutline lightSurface={!contrastBack && !dark} />
+        <Icon as={ChevronLeft} size={22} color={contrastBack ? '#fff' : theme.foreground} />
+      </Button>}
+    </View>
     {!tabletColumns && <Animated.View pointerEvents="none" accessibilityElementsHidden={!filterPane && !headerVisibility.title}
       accessible={centerMovie ? headerVisibility.title : undefined} accessibilityLabel={centerMovie ? identity.title : undefined}
       importantForAccessibility={filterPane || headerVisibility.title ? 'auto' : 'no-hide-descendants'}

@@ -35,7 +35,8 @@ test('wide iPads have more space between the title and results without shrinking
 
 test('the iPad identity remains independent of the virtualized results and filters', () => {
   const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /Platform.OS === 'ios' && Platform.isPad \? streamTabletColumns\(safeWidth, fontScale\)/);
+  assert.match(screen, /const isPad = Platform.OS === 'ios' && Platform.isPad/);
+  assert.match(screen, /isPad \? streamTabletColumns\(safeWidth, fontScale\)/);
   assert.match(screen, /testID="stream-tablet-identity"/);
   assert.match(screen, /tabletIdentity: \{ flexGrow: 1, justifyContent: 'center'/);
   assert.match(screen, /identity.titleLogo \?\? identity.movieLogo/);

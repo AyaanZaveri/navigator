@@ -152,14 +152,15 @@ export function MediaDetailScreen({ type, id, episode }: { type: MediaType; id: 
   const { width, height, fontScale } = useWindowDimensions();
   const availableWidth = width - left - right;
   const roomy = availableWidth >= 720;
-  const leadingCompact = Platform.OS === 'ios' && Platform.isPad && roomy;
+  const isPad = Platform.OS === 'ios' && Platform.isPad;
+  const leadingCompact = isPad && roomy;
   const gutter = roomy ? 32 : 16;
   const bodyWidth = Math.max(1, availableWidth - 2 * gutter);
   const castLayout = castRailLayout(fontScale, roomy);
   const artHeight = detailArtworkHeight(width, height, roomy, !!episode);
   const artworkOverlap = detailArtworkOverlap(roomy, height);
   const artworkHeight = artHeight + artworkOverlap - 4;
-  const toolbar = artworkToolbarMetrics(top, fontScale);
+  const toolbar = artworkToolbarMetrics(top, fontScale, gutter, isPad);
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
   const light = colorScheme !== 'dark';
@@ -292,7 +293,7 @@ export function MediaDetailScreen({ type, id, episode }: { type: MediaType; id: 
         importantForAccessibility={menuHost.isOpen || streamScreenVisible ? 'no-hide-descendants' : 'auto'}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, height: toolbar.toolbarHeight }}>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, header.surfaceStyle]} />
-        <View pointerEvents="box-none" style={{ position: 'absolute', ...(leadingCompact && I18nManager.isRTL ? { right: right + gutter } : { left: left + gutter }), top: toolbar.toolbarPaddingTop }}>
+        <View pointerEvents="box-none" style={{ position: 'absolute', ...(leadingCompact && I18nManager.isRTL ? { right: right + toolbar.backGutter } : { left: left + toolbar.backGutter }), top: toolbar.toolbarPaddingTop }}>
           <DetailBackControl onBack={goBack} blurTarget={blurTarget} collapsed={header.visibility.surface} collapsedSurfaceStyle={header.surfaceStyle} />
         </View>
         {item && <Animated.View testID="title-detail-compact-name" pointerEvents="none" accessible={header.visibility.title} accessibilityLabel={item.name}
