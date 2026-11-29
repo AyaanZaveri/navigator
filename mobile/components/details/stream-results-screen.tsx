@@ -12,7 +12,7 @@ import { heroEdgeContentTranslation, heroEdgeZoomScale } from '@/lib/hero-presen
 import { titleLogoBounds, useTitleLogo } from '@/lib/title-cache';
 import { filterStreams, getAvailableStreamFilterGroups, getStreamPlayback, retainAvailableStreamFilters, streamFilterLabels, type StreamChoice, type StreamPlayback, type StreamSnapshot } from '@/lib/stream-selection';
 import { THEME } from '@/lib/theme';
-import { groupStreamResults, streamAddonTabs, streamEmptyState, streamMovieWordmarkLayout, streamResultKeys, streamRetryMessage, streamScreenLayout, type StreamIdentity } from '@/lib/stream-screen';
+import { groupStreamResults, streamAddonTabs, streamEmptyState, streamMovieWordmarkLayout, streamResultKeys, streamScreenLayout, type StreamIdentity } from '@/lib/stream-screen';
 import { Image } from 'expo-image';
 import { BlurTargetView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -174,7 +174,6 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
     </Animated.View>}
   </View>;
   const emptyState = streamEmptyState(snapshot, hasFilters);
-  const streamError = streamRetryMessage(snapshot.error);
   const empty = emptyState.kind === 'loading' ? <>
     <View style={[body, styles.sectionHeading]}>
       <Text className="shrink text-base font-nav-bold text-muted-foreground" accessibilityLiveRegion="polite">Finding streams…</Text>
@@ -293,7 +292,6 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
               </GlassButton>;
             })}
           </ScrollView>
-          {snapshot.complete && streamError && !!snapshot.streams.length && <Text accessibilityRole="alert" variant="muted">{streamError}</Text>}
         </View>
       </>}
       renderSectionHeader={({ section }) => <View style={[body, styles.sectionHeading]}>
