@@ -6,11 +6,18 @@ on:
         description: Build only the Android release APK
         type: boolean
         default: false
+      source_ref:
+        description: Optional historical commit SHA for Android performance comparison
+        type: string
+        default: ''
   workflow_call:
     inputs:
       android_only:
         type: boolean
         default: false
+      source_ref:
+        type: string
+        default: ''
 permissions:
   contents: read
 env:
@@ -30,6 +37,18 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          ref: ${{ inputs.source_ref || github.sha }}
+      - name: Verify requested Android source revision
+        env:
+          SOURCE_REF: ${{ inputs.source_ref }}
+          ANDROID_ONLY: ${{ inputs.android_only }}
+        run: |
+          if [ -n "$SOURCE_REF" ]; then
+            [[ "$SOURCE_REF" =~ ^[0-9a-f]{40}$ ]]
+            test "$ANDROID_ONLY" = true
+            test "$(git rev-parse HEAD)" = "$SOURCE_REF"
+          fi
+          printf 'Android source commit: %s\n' "$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '22'
