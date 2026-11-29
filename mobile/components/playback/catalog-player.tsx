@@ -35,11 +35,15 @@ function sameExpoTrack(
 function ExpoCatalogSession({
   source,
   metadata,
+  resumePosition,
+  onProgress,
   onClose,
   onRetry,
 }: {
   source: VideoSourceObject;
   metadata: PlayerMetadata;
+  resumePosition?: number;
+  onProgress?: (position: number, duration: number, ended: boolean) => void;
   onClose: () => void;
   onRetry: () => void;
 }) {
@@ -253,7 +257,7 @@ function ExpoCatalogSession({
     videoFit,
   ]);
 
-  return <PlayerOverlay controller={controller} metadata={metadata} onClose={onClose} onRetry={onRetry} />;
+  return <PlayerOverlay controller={controller} metadata={metadata} resumePosition={resumePosition} onProgress={onProgress} onClose={onClose} onRetry={onRetry} />;
 }
 
 function UnavailablePlayerMessage({ message, onClose }: { message: string; onClose: () => void }) {
@@ -274,16 +278,20 @@ function UnavailablePlayerMessage({ message, onClose }: { message: string; onClo
 function CatalogVideoSession({
   source,
   metadata,
+  resumePosition,
+  onProgress,
   onClose,
   onRetry,
 }: {
   source: VideoSourceObject;
   metadata: PlayerMetadata;
+  resumePosition?: number;
+  onProgress?: (position: number, duration: number, ended: boolean) => void;
   onClose: () => void;
   onRetry: () => void;
 }) {
   if (catalogPlaybackEngine(Platform.OS) === 'expo') {
-    return <ExpoCatalogSession source={source} metadata={metadata} onClose={onClose} onRetry={onRetry} />;
+    return <ExpoCatalogSession source={source} metadata={metadata} resumePosition={resumePosition} onProgress={onProgress} onClose={onClose} onRetry={onRetry} />;
   }
   // Never silently fall back to AVPlayer for extensionless or unsupported sources.
   if (!requireOptionalNativeModule('NavigatorAether')) {
@@ -303,13 +311,15 @@ function CatalogVideoSession({
       source={source.uri}
       headers={source.headers}
       metadata={metadata}
+      resumePosition={resumePosition}
+      onProgress={onProgress}
       onClose={onClose}
       onRetry={onRetry}
     />
   );
 }
 
-export function CatalogPlayer({ title, metadata, source, onClose }: CatalogPlayerProps) {
+export function CatalogPlayer({ title, metadata, source, resumePosition, onProgress, onClose }: CatalogPlayerProps) {
   const navigation = useNavigation<{ setOptions?: (options: Record<string, unknown>) => void }>();
   const [attempt, setAttempt] = useState(0);
   const [closing, setClosing] = useState(false);
@@ -370,6 +380,8 @@ export function CatalogPlayer({ title, metadata, source, onClose }: CatalogPlaye
                 key={attempt}
                 source={source}
                 metadata={resolvedMetadata}
+                resumePosition={resumePosition}
+                onProgress={onProgress}
                 onClose={handleClose}
                 onRetry={() => setAttempt(value => value + 1)}
               />

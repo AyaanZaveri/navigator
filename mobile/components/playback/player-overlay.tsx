@@ -66,11 +66,15 @@ const OVERLAY_EASE = Easing.bezier(0.23, 1, 0.32, 1);
 export function PlayerOverlay({
   controller,
   metadata,
+  resumePosition,
+  onProgress,
   onClose,
   onRetry,
 }: {
   controller: PlayerController;
   metadata: PlayerMetadata;
+  resumePosition?: number;
+  onProgress?: (position: number, duration: number, ended: boolean) => void;
   onClose: () => void;
   onRetry: () => void;
 }) {
@@ -82,6 +86,32 @@ export function PlayerOverlay({
     () => playerLayoutMetrics(width, height, insets, fontScale),
     [fontScale, height, insets, width],
   );
+
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (resumed.current || !controller.canSeek || !controller.firstFrame || !resumePosition || !Number.isFinite(resumePosition) || resumePosition <= 0) return;
+    resumed.current = true;
+    if (resumePosition < controller.duration) controller.seek(resumePosition);
+  }, [controller, resumePosition]);
+
+  const lastProgress = useRef<{ position: number; duration: number; ended: boolean } | undefined>(undefined);
+  const progressCallback = useRef(onProgress);
+  const lastReport = useRef(0);
+  useEffect(() => { progressCallback.current = onProgress; }, [onProgress]);
+  useEffect(() => {
+    if (!onProgress || !controller.firstFrame || controller.currentTime <= 0 || controller.duration <= 0) return;
+    if (resumePosition && Math.abs(controller.currentTime - resumePosition) > 5 && !lastProgress.current && controller.currentTime < 5) return;
+    const newlyEnded = controller.ended && !lastProgress.current?.ended;
+    lastProgress.current = { position: controller.currentTime, duration: controller.duration, ended: controller.ended };
+    if (Date.now() - lastReport.current >= 15000 || newlyEnded) {
+      lastReport.current = Date.now();
+      onProgress(controller.currentTime, controller.duration, controller.ended);
+    }
+  }, [controller.currentTime, controller.duration, controller.firstFrame, controller.ended, onProgress, resumePosition]);
+  useEffect(() => () => {
+    const progress = lastProgress.current;
+    if (progress) progressCallback.current?.(progress.position, progress.duration, progress.ended);
+  }, []);
 
   const [chromeVisible, setChromeVisible] = useState(true);
   const [openDrawer, setOpenDrawer] = useState<PlayerDrawerPanel | null>(null);

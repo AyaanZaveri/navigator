@@ -1,0 +1,74 @@
+import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
+import { Text } from '@/components/ui/text';
+import { artworkCandidates } from '@/lib/artwork-quality';
+import { episodeArtworkSampleQueryOptions } from '@/lib/artwork-brightness-query';
+import { episodeCardLayout } from '@/lib/episode-card';
+import { type ResumeItem } from '@/lib/continue-watching';
+import { triggerHaptic } from '@/lib/haptics';
+import { THEME } from '@/lib/theme';
+import { useCardPressMotion } from '@/lib/use-card-press-motion';
+import { useQuery } from '@tanstack/react-query';
+import { Play } from 'lucide-react-native';
+import { memo, useState } from 'react';
+import { FlatList, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: ResumeItem; width: number; onOpen: (item: ResumeItem) => void }) {
+  const motion = useCardPressMotion(item.id, 0.985);
+  const [failed, setFailed] = useState<string[]>([]);
+  const [height, setHeight] = useState(0);
+  const imageHeight = Math.round(width * 9 / 16);
+  const artworkHeight = Math.round(width * 0.46);
+  const source = artworkCandidates([item.still, item.background, item.poster], 'episode').find(uri => !failed.includes(uri));
+  const { data: sample, isPending } = useQuery({ ...episodeArtworkSampleQueryOptions(source), enabled: !!source });
+  const progress = item.duration > 0 ? Math.min(1, item.position / item.duration) : 0;
+  const remaining = Math.max(0, Math.ceil((item.duration - item.position) / 60));
+  const totalHeight = height || artworkHeight + 90;
+  return <Pressable accessibilityRole="button" accessibilityLabel={`Resume ${item.name}, ${item.caption}${item.duration ? ', ' + remaining + ' minutes left' : ''}`}
+    onPressIn={motion.onPressIn} onPressOut={motion.onPressOut} onPress={() => { triggerHaptic('selection'); onOpen(item); }} style={{ width }}>
+    <Animated.View style={[styles.card, motion.style]} onLayout={event => setHeight(event.nativeEvent.layout.height)}>
+      {source && <ProgressiveArtwork uri={source} quality="episode" backgroundColor={THEME.dark.card}
+        episodeImageHeight={imageHeight} episodeContentStart={artworkHeight / totalHeight} episodeImageEnd={imageHeight / totalHeight}
+        episodeBrightness={sample?.brightness} episodeDiffusionUri={sample?.diffusionUri} episodeMaterialPending={isPending}
+        onError={() => setFailed(previous => [...previous, source])} />}
+      <View style={{ height: artworkHeight, justifyContent: 'center', alignItems: 'center' }}>
+        <View style={styles.play}><Play size={22} color="white" fill="white" /></View>
+      </View>
+      <View style={styles.copy}>
+        <Text className="font-nav-medium" style={styles.title} numberOfLines={2}>{item.name}</Text>
+        <Text style={styles.subtitle} numberOfLines={1}>{item.caption}</Text>
+        {item.duration > 0 && <><View style={styles.track}><View style={[styles.fill, { width: `${progress * 100}%` }]} /></View>
+          <Text style={styles.subtitle}>{remaining} min left</Text></>}
+      </View>
+      <View pointerEvents="none" style={styles.outline} />
+    </Animated.View>
+  </Pressable>;
+});
+
+export function ContinueWatching({ items, onOpen }: { items: ResumeItem[]; onOpen: (item: ResumeItem) => void }) {
+  const { width, fontScale } = useWindowDimensions();
+  const { left, right } = useSafeAreaInsets();
+  const available = width - left - right;
+  const gutter = available >= 1024 ? 32 : available >= 720 ? 24 : 16;
+  const cardWidth = episodeCardLayout(available, fontScale).width;
+  const padding = { paddingLeft: gutter + left, paddingRight: gutter + right };
+  if (!items.length) return null;
+  return <View className="gap-3" testID="continue-watching">
+    <Text role="heading" className={available >= 720 ? 'text-2xl font-nav-semibold tracking-tight' : 'text-xl font-nav-semibold tracking-tight'} style={padding}>Continue Watching</Text>
+    <FlatList horizontal data={items} keyExtractor={item => item.type + ':' + item.id}
+      showsHorizontalScrollIndicator={false} contentContainerStyle={{ ...padding, gap: 12, paddingBottom: 4 }}
+      initialNumToRender={Math.ceil(available / (cardWidth + 12)) + 1} windowSize={3}
+      renderItem={({ item }) => <ResumeCard item={item} width={cardWidth} onOpen={onOpen} />} />
+  </View>;
+}
+const styles = StyleSheet.create({
+  card: { borderRadius: 12, overflow: 'hidden', backgroundColor: THEME.dark.card },
+  outline: { ...StyleSheet.absoluteFill, borderRadius: 12, borderWidth: 1, borderColor: '#ffffff1f' },
+  play: { backgroundColor: '#00000066', borderRadius: 24, width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
+  copy: { gap: 4, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 10, minHeight: 90 },
+  title: { color: '#fff', fontSize: 16, lineHeight: 20 },
+  subtitle: { color: '#dedede', fontSize: 13, lineHeight: 18 },
+  track: { height: 3, borderRadius: 2, backgroundColor: '#ffffff40', overflow: 'hidden', marginTop: 3 },
+  fill: { height: 3, backgroundColor: '#fff', borderRadius: 2 },
+});
