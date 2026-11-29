@@ -15,6 +15,8 @@ import { FlatList, Pressable, StyleSheet, View, useWindowDimensions } from 'reac
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+const RESUME_INDICATOR_COLOR = '#dedede';
+
 const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: ResumeItem; width: number; onOpen: (item: ResumeItem) => void }) {
   const motion = useCardPressMotion(item.id, 0.985);
   const [failed, setFailed] = useState<string[]>([]);
@@ -42,7 +44,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
       </View>
       <View style={styles.metadata}>
         <View style={styles.resumeStatus}>
-          <Play size={12} color="#dedede" fill="#dedede" accessibilityElementsHidden importantForAccessibility="no" />
+          <Play size={12} color={RESUME_INDICATOR_COLOR} fill={RESUME_INDICATOR_COLOR} accessibilityElementsHidden importantForAccessibility="no" />
           {item.duration > 0 && <View style={styles.track}><View style={[styles.fill, { width: `${progress * 100}%` }]} /></View>}
           <Text style={styles.subtitle}>{item.caption}</Text>
         </View>
@@ -78,5 +80,5 @@ const styles = StyleSheet.create({
   subtitle: { color: '#dedede', fontSize: 13, lineHeight: 18 },
   remaining: { fontVariant: ['tabular-nums'], marginStart: 'auto' },
   track: { width: 36, height: 4, borderRadius: 2, backgroundColor: '#ffffff40', overflow: 'hidden' },
-  fill: { height: 4, backgroundColor: '#fff', borderRadius: 2 },
+  fill: { height: 4, backgroundColor: RESUME_INDICATOR_COLOR, borderRadius: 2 },
 });
