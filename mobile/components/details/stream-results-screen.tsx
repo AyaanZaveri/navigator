@@ -240,7 +240,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
       overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={hasArtwork}
       contentContainerStyle={{ paddingTop: tabletColumns ? glassRailVerticalInset : 0, paddingBottom: bottom + 20 }}
       ListHeaderComponent={<>
-        {!tabletColumns && <View style={[body, { minHeight: artworkHeight, paddingTop: toolbarHeight + 12, paddingBottom: 20, justifyContent: 'flex-end' }]}>
+        {!tabletColumns && <View style={[body, { minHeight: artworkHeight, paddingTop: toolbarHeight + 12, paddingBottom: 24, justifyContent: 'flex-end' }]}>
           {hasArtwork && !fullBackdrop && <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[styles.artworkStage, artworkMotion]}>
             <ProgressiveArtwork uri={artwork!} backgroundColor={theme.background} light={!dark} contentPosition="center" onError={() => setFailedArtwork(previous => [...previous, artwork!])} />
             <LinearGradient style={StyleSheet.absoluteFill} colors={['#000000a6', '#00000070', 'transparent', theme.background, theme.background]} locations={[0, .12, .46, .88, 1]} />
