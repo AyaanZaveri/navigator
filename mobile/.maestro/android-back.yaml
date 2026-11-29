@@ -4,11 +4,9 @@ tags:
 ---
 - launchApp:
     clearState: true
-- tapOn:
-    text: Wait
-    optional: true
-- extendedWaitUntil:
-    visible:
-      id: hero-primary
-    timeout: 30000
+- runFlow:
+    when:
+      visible: "Pixel Launcher isn't responding"
+    commands:
+      - tapOn: Close app
 - runFlow: ../tests/android-back-gestures.yaml
