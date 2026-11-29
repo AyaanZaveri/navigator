@@ -27,6 +27,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useComposedEventHandler, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { useCollapsibleHeader } from '@/lib/use-collapsible-header';
 import { StreamCard } from './stream-card';
+import { AndroidBackOutline } from './android-back-outline';
 import { StreamFilterChip } from './stream-filter-chip';
 import { StreamFilterActions } from './stream-filter-actions';
 import { TitleMetadataBadges } from './title-metadata-badges';
@@ -166,6 +167,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
       style={{ backgroundColor: hasArtwork && !filterPane ? '#28282880' : collapsedBackFill, borderWidth: 0 }}
       haptic="selection" accessibilityLabel={filterPane ? 'Back to streams' : 'Back to title'} onPress={back}>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backSurface, { backgroundColor: collapsedBackFill }, surfaceStyle]} />
+      <AndroidBackOutline lightSurface={!contrastBack && !dark} />
       <Icon as={ChevronLeft} size={22} color={contrastBack ? '#fff' : theme.foreground} />
     </Button>}
     {!tabletColumns && <Animated.View pointerEvents="none" accessibilityElementsHidden={!filterPane && !headerVisibility.title}

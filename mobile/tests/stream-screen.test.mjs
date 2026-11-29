@@ -214,6 +214,18 @@ test('detail and stream Back buttons use compact left chevrons with full touch t
   assert.match(button, /compactTarget: \{ minHeight: 48, minWidth: 48/);
 });
 
+test('Android Back draws a thin theme-aware outline over both surfaces without affecting the touch target', () => {
+  const detail = readFileSync(new URL('../components/details/detail-actions.tsx', import.meta.url), 'utf8');
+  const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
+  const outline = readFileSync(new URL('../components/details/android-back-outline.tsx', import.meta.url), 'utf8');
+  assert.match(outline, /if \(Platform.OS !== 'android'\) return null/);
+  assert.match(outline, /pointerEvents="none" accessible=\{false\}/);
+  assert.match(outline, /lightSurface \? '#00000012' : '#ffffff2e'/);
+  assert.match(outline, /\.\.\.StyleSheet.absoluteFill, borderRadius: 20, borderWidth: 1/);
+  assert.match(detail, /<AndroidBackOutline lightSurface=\{collapsed && colorScheme !== 'dark'\}/);
+  assert.match(screen, /<AndroidBackOutline lightSurface=\{!contrastBack && !dark\}/);
+});
+
 test('native glass can expand beyond its resting bounds without unclipping the scrolling viewport or filter reveal', () => {
   const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
   const glass = readFileSync(new URL('../components/effects/glass-surface.tsx', import.meta.url), 'utf8');
