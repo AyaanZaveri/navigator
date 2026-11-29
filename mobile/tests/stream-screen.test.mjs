@@ -201,6 +201,13 @@ test('interactive native glass owns press feedback while solid controls retain t
   assert.match(chip, /slotWidth.set\(withTiming\(selected \? checkSlotWidth : 0/);
 });
 
+test('detail and stream Back buttons use left chevrons', () => {
+  const detail = readFileSync(new URL('../components/details/detail-actions.tsx', import.meta.url), 'utf8');
+  const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
+  assert.match(detail, /testID="title-detail-back"[^>]*>\s*<Icon as=\{ChevronLeft\}/);
+  assert.equal((screen.match(/<Icon as=\{ChevronLeft\}/g) ?? []).length, 2, 'Both iOS and Android stream controls use a chevron');
+});
+
 test('native glass can expand beyond its resting bounds without unclipping the scrolling viewport or filter reveal', () => {
   const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
   const glass = readFileSync(new URL('../components/effects/glass-surface.tsx', import.meta.url), 'utf8');

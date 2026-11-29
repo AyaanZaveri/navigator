@@ -8,7 +8,7 @@ import { episodeCode } from './episode-rail';
 import type { MediaEpisode, MediaItem } from '@/lib/home-catalog';
 import { THEME } from '@/lib/theme';
 import { androidButtonRipple } from '@/lib/interaction-policy';
-import { ArrowLeft, Heart, Play, Shuffle } from 'lucide-react-native';
+import { ChevronLeft, Heart, Play, Shuffle } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View, type View as NativeView } from 'react-native';
@@ -24,7 +24,7 @@ export function DetailBackControl({ onBack, blurTarget, collapsed = false, colla
   const theme = THEME[colorScheme ?? 'light'];
   const nativeGlass = useLiquidGlassSurfaceAvailable();
   const button = <Button nativePressFeedback={nativeGlass} testID="title-detail-back" size="icon" variant="ghost" accessibilityLabel="Go back" className="rounded-full" android_ripple={androidButtonRipple(Platform.OS, !collapsed || colorScheme === 'dark')} haptic="selection" onPress={onBack}>
-    <Icon as={ArrowLeft} size={21} color={Platform.OS === 'android' && !collapsed ? '#fff' : theme.foreground} />
+    <Icon as={ChevronLeft} size={21} color={Platform.OS === 'android' && !collapsed ? '#fff' : theme.foreground} />
   </Button>;
   if (Platform.OS === 'ios') return <GlassSurface isInteractive style={styles.glass}>{button}</GlassSurface>;
   return <View style={styles.androidControl}>

@@ -7,7 +7,7 @@ import { isAIAskOpenAtom, isPlayerVisibleAtom } from "@/lib/atoms";
 import { NavigatorLauncher } from "@/components/navigator/launcher";
 import { preloadNavigator, preloadPlayer } from "@/lib/preload-tools";
 import { desktopBridge } from "@/lib/desktop/bridge";
-import { ArrowLeft } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 
 function PlayerPending() {
     const [playing, setPlaying] = useAtom(isPlayerVisibleAtom);
@@ -16,7 +16,7 @@ function PlayerPending() {
     // This is the player's black surface, with no separate opening interstitial.
     return <div data-player-shell="" aria-busy="true" className="fixed inset-0 z-[var(--layer-player)] bg-black">
         <button type="button" data-player-close="" aria-label="Back to browsing" className="fixed left-4 top-4 inline-flex size-9 items-center justify-center rounded-full text-white" onClick={() => setPlaying(false)} draggable={false}>
-            <ArrowLeft aria-hidden="true" className="size-5" />
+            <ChevronLeft aria-hidden="true" className="size-5" />
         </button>
     </div>;
 }

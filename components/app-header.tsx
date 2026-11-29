@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AdaptiveHeaderLogo } from "@/components/adaptive-header-logo";
 import { useTheme } from "next-themes";
-import { ArrowLeft, Home, LogIn, Puzzle, Settings } from "lucide-react";
+import { ChevronLeft, Home, LogIn, Puzzle, Settings } from "lucide-react";
 import { useAccountAccess } from "@/contexts/account-context";
 import { logout } from "@/app/actions";
 import { useIsPlayerVisible } from "@/contexts/MediaPlayerContext";
@@ -64,7 +64,7 @@ function DetailBackButton() {
     const router = useRouter();
     return <Button variant="ghost" size="icon" className={`${styles.detailBack} size-11 rounded-full`} aria-label="Go back"
         onClick={() => window.history.length > 1 ? router.back() : router.push("/")}>
-        <ArrowLeft aria-hidden="true" className="size-5" />
+        <ChevronLeft aria-hidden="true" className="size-5" />
     </Button>;
 }
 

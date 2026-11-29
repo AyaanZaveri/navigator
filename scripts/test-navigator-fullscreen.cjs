@@ -45,7 +45,7 @@ async function sequence(platform, playing) {
     '@/components/navigator/launcher': { NavigatorLauncher: 'Launcher' },
     '@/lib/preload-tools': { preloadPlayer() {}, preloadNavigator() {} },
     '@/lib/desktop/bridge': { desktopBridge: () => bridge },
-    'lucide-react': { ArrowLeft: 'ArrowLeft' },
+    'lucide-react': { ChevronLeft: 'ChevronLeft' },
   });
   const render = () => host.render(DeferredTools, { userId: 'fixture', navigatorEnabled: true, onToggleAIAsk: cold });
   const initial = render();
