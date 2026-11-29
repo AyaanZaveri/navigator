@@ -8,7 +8,7 @@ test('persisted disabled haptics suppress all dispatches', async () => {
   await store.hydrate();
   assert.equal(store.getSnapshot(), false);
   for (const platform of ['android', 'ios']) {
-    for (const feedback of ['selection', 'impact', 'carousel']) assert.equal(hapticAction(platform, feedback, store.getSnapshot()), null);
+    for (const feedback of ['selection', 'impact', 'carousel', 'rail-press', 'rail-dot']) assert.equal(hapticAction(platform, feedback, store.getSnapshot()), null);
   }
 });
 

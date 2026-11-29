@@ -21,6 +21,9 @@ export function triggerHaptic(feedback: HapticFeedback) {
     case 'android-carousel':
       void Haptics.performAndroidHapticsAsync(Number(Platform.Version) >= 34 ? Haptics.AndroidHaptics.Segment_Tick : Haptics.AndroidHaptics.Clock_Tick).catch(() => {});
       break;
+    case 'android-rail-dot':
+      void Haptics.performAndroidHapticsAsync(Number(Platform.Version) >= 34 ? Haptics.AndroidHaptics.Segment_Frequent_Tick : Haptics.AndroidHaptics.Clock_Tick).catch(() => {});
+      break;
     case 'android-selection':
       void Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Clock_Tick).catch(() => {});
       break;
@@ -29,6 +32,9 @@ export function triggerHaptic(feedback: HapticFeedback) {
       break;
     case 'ios-selection':
       void Haptics.selectionAsync().catch(() => {});
+      break;
+    case 'ios-soft-impact':
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft).catch(() => {});
       break;
     case 'ios-impact':
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
