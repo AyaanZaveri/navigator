@@ -1,5 +1,5 @@
 import { validEpisode, type StreamChoice, type StreamSnapshot, type StreamTarget } from './stream-selection';
-import { validMediaId } from './home-catalog';
+import { cinemetaPoster, parseCatalog, validMediaId, type HomeSection } from './home-catalog';
 export type { StreamChoice, StreamSnapshot, StreamTarget } from './stream-selection';
 
 const STREMIO_API = 'https://api.strem.io/api';
@@ -176,6 +176,59 @@ export function createStreamClient(session: StreamSessionStore, fetcher: StreamF
     });
   }
 
+  async function loadHomeCatalogs(signal?: AbortSignal): Promise<HomeSection[]> {
+    await writes;
+    const authKey = await session.read();
+    if (!authKey) return [];
+    const { response, body } = await stremioRequest('addonCollectionGet', { type: 'AddonCollectionGet', authKey, update: false }, signal);
+    if (response.status === 401 || record(body.error).code === 1) return [];
+    const installed = record(body.result).addons;
+    if (!response.ok || !Array.isArray(installed)) throw new Error('Could not load your add-ons.');
+    const seen = new Set<string>();
+    const label = (value: string) => value.split(/[-_ ]+/).filter(Boolean).map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(' ');
+    const entries = installed.flatMap(value => {
+      const addon = record(value);
+      const catalogs = record(addon.manifest).catalogs;
+      const transport = text(addon.transportUrl);
+      if (!transport || !Array.isArray(catalogs)) return [];
+      return catalogs.flatMap(raw => {
+        const catalog = record(raw);
+        const type = catalog.type === 'movie' ? 'movie' as const : catalog.type === 'series' ? 'series' as const : undefined;
+        const id = text(catalog.id);
+        if (!id || (type !== 'movie' && type !== 'series')) return [];
+        if (Array.isArray(catalog.extra) && catalog.extra.some(extra => record(extra).isRequired === true)) return [];
+        try {
+          const url = new URL(transport.replace(/^stremio:\/\//i, 'https://'));
+          if (url.protocol !== 'https:' || url.username || url.password || !url.pathname.endsWith('/manifest.json')) return [];
+          url.pathname = url.pathname.replace(/\/manifest\.json$/, `/catalog/${type}/${encodeURIComponent(id)}.json`);
+          url.hash = '';
+          const endpoint = url.toString();
+          if (seen.has(endpoint)) return [];
+          seen.add(endpoint);
+          const name = label(text(catalog.name) ?? id);
+          const typeLabel = label(type);
+          return [{ endpoint, type, key: `addon-catalog-${seen.size}`, sectionName: name.toLowerCase() === typeLabel.toLowerCase() ? typeLabel : `${name} • ${typeLabel}` }];
+        } catch { return []; }
+      });
+    });
+    const sections: (HomeSection | undefined)[] = Array(entries.length);
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(ADDON_CONCURRENCY, entries.length) }, async () => {
+      while (!signal?.aborted && next < entries.length) {
+        const index = next++;
+        const entry = entries[index];
+        try {
+          const { response, body } = await json(fetcher, entry.endpoint, { redirect: 'error' }, signal, 8000, 'the add-on');
+          if (!response.ok) continue;
+          const mediaItems = parseCatalog(body.metas, entry.type).slice(0, 12).map(item => ({ ...item, poster: item.poster ?? cinemetaPoster(item.id) }));
+          if (mediaItems.length) sections[index] = { key: entry.key, sectionName: entry.sectionName, mediaItems };
+        } catch { /* One unavailable catalog must not hide other catalogs. */ }
+      }
+    }));
+    if (signal?.aborted) throw abortError();
+    return sections.filter((section): section is HomeSection => !!section);
+  }
+
   async function loadStreamSnapshot(target: StreamTarget, signal?: AbortSignal, onSnapshot?: (snapshot: StreamSnapshot) => void): Promise<StreamSnapshot> {
     const base = emptyStreamSnapshot();
     const signedOut = { ...base, complete: true, signedIn: false };
@@ -250,5 +303,5 @@ export function createStreamClient(session: StreamSessionStore, fetcher: StreamF
     }
   }
 
-  return { startLink, finishLink, signIn, signOut, loadStreamSnapshot };
+  return { startLink, finishLink, signIn, signOut, loadStreamSnapshot, loadHomeCatalogs };
 }
