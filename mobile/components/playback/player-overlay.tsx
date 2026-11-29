@@ -1,4 +1,5 @@
 import { TitleWordmark } from '@/components/media/title-wordmark';
+import { useAnchoredMenuHost } from '@/components/ui/anchored-menu';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { artworkCandidates } from '@/lib/artwork-quality';
@@ -18,6 +19,8 @@ import {
   type PlayerMetadata,
 } from '@/lib/player-presentation';
 import { useTitleLogo } from '@/lib/title-cache';
+import { PortalHost } from '@rn-primitives/portal';
+import { BlurTargetView } from 'expo-blur';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
@@ -25,7 +28,6 @@ import {
   Captions,
   ChevronLeft,
   FastForward,
-  Gauge,
   ListVideo,
   Pause,
   Play,
@@ -53,10 +55,11 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import { PlayerChromeButton, PlayerGlassGroup, PlayerStatusPill } from './player-chrome-button';
+import { PlayerDrawer } from './player-drawer';
 import { Seek10Icon, VideoFitIcon } from './player-icons';
-import { PlayerPopover } from './player-popover';
+import { PlayerSpeedMenu } from './player-speed-menu';
 import { PlayerTimeline } from './player-timeline';
-import type { PlayerController, PlayerPanel } from './player-types';
+import type { PlayerController, PlayerDrawerPanel } from './player-types';
 
 const OVERLAY_EASE = Easing.bezier(0.23, 1, 0.32, 1);
 
@@ -74,13 +77,14 @@ export function PlayerOverlay({
   const { width, height, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
+  const menuHost = useAnchoredMenuHost();
   const layout = useMemo(
     () => playerLayoutMetrics(width, height, insets, fontScale),
     [fontScale, height, insets, width],
   );
 
   const [chromeVisible, setChromeVisible] = useState(true);
-  const [openPanel, setOpenPanel] = useState<PlayerPanel | null>(null);
+  const [openDrawer, setOpenDrawer] = useState<PlayerDrawerPanel | null>(null);
   const [showTotalDuration, setShowTotalDuration] = useState(false);
   const [scrubState, setScrubState] = useState<{ active: boolean; time: number | null }>({ active: false, time: null });
   const [progressed, setProgressed] = useState(false);
@@ -103,6 +107,8 @@ export function PlayerOverlay({
     setTimerTrigger(interactionNonce.current);
   }, []);
 
+  const hasOpenOverlay = openDrawer !== null || menuHost.isOpen;
+
   const canAutoHide = shouldAutoHideControls({
     firstFrame: controller.firstFrame,
     isPlaying: controller.isPlaying,
@@ -110,12 +116,13 @@ export function PlayerOverlay({
     failed: controller.failed,
     isBuffering: controller.isBuffering,
     isScrubbing: scrubState.active,
-    hasOpenPanel: openPanel !== null,
+    hasOpenPanel: hasOpenOverlay,
     isSpeedBoost: speedBoost,
   });
 
-  const controlsVisible = !controller.firstFrame || controller.failed || controller.ended || openPanel !== null || scrubState.active || chromeVisible;
-  const centerTransportVisible = controlsVisible && controller.firstFrame && !controller.failed && openPanel === null;
+  const controlsVisible = !controller.firstFrame || controller.failed || controller.ended || hasOpenOverlay || scrubState.active || chromeVisible;
+  const centerTransportVisible = controlsVisible && controller.firstFrame && !controller.failed && !hasOpenOverlay;
+  const androidBlurActive = controlsVisible && !controller.failed;
 
   useEffect(() => {
     if (hideTimer.current) {
@@ -143,8 +150,9 @@ export function PlayerOverlay({
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (openPanel !== null) {
-        setOpenPanel(null);
+      if (menuHost.isOpen) return false;
+      if (openDrawer !== null) {
+        setOpenDrawer(null);
         bumpAutoHide();
         return true;
       }
@@ -152,7 +160,7 @@ export function PlayerOverlay({
       return true;
     });
     return () => subscription.remove();
-  }, [bumpAutoHide, onClose, openPanel]);
+  }, [bumpAutoHide, menuHost.isOpen, onClose, openDrawer]);
 
   const chromeOpacity = useSharedValue(controlsVisible ? 1 : 0);
   const subtitleLift = useSharedValue(0);
@@ -205,8 +213,8 @@ export function PlayerOverlay({
   }, [bumpAutoHide, controller, flashSeekFeedback]);
 
   const handleSurfaceSingleTap = useCallback(() => {
-    if (openPanel !== null) {
-      setOpenPanel(null);
+    if (openDrawer !== null) {
+      setOpenDrawer(null);
       bumpAutoHide();
       return;
     }
@@ -216,12 +224,12 @@ export function PlayerOverlay({
       if (next) bumpAutoHide();
       return next;
     });
-  }, [bumpAutoHide, controller.failed, controller.firstFrame, openPanel]);
+  }, [bumpAutoHide, controller.failed, controller.firstFrame, openDrawer]);
 
   const handleSurfaceDoubleTap = useCallback((tapX: number) => {
     if (!controller.firstFrame || controller.failed) return;
-    if (openPanel !== null) {
-      setOpenPanel(null);
+    if (openDrawer !== null) {
+      setOpenDrawer(null);
       return;
     }
     const zone = doubleTapSeekZone(tapX, width);
@@ -237,7 +245,7 @@ export function PlayerOverlay({
       setChromeVisible(true);
       bumpAutoHide();
     }
-  }, [bumpAutoHide, controller, openPanel, performSeekBy, width]);
+  }, [bumpAutoHide, controller, openDrawer, performSeekBy, width]);
 
   const startSpeedBoost = useCallback(() => {
     if (!controller.capabilities.playbackRate || !controller.setPlaybackRate) return;
@@ -271,7 +279,7 @@ export function PlayerOverlay({
       });
 
     const longPress = Gesture.LongPress()
-      .enabled(controller.capabilities.playbackRate && controller.firstFrame && !controller.failed && !controller.ended && openPanel === null)
+      .enabled(controller.capabilities.playbackRate && controller.firstFrame && !controller.failed && !controller.ended && !hasOpenOverlay)
       .minDuration(380)
       .maxDistance(28)
       .onStart(() => {
@@ -289,14 +297,14 @@ export function PlayerOverlay({
     controller.firstFrame,
     handleSurfaceDoubleTap,
     handleSurfaceSingleTap,
-    openPanel,
+    hasOpenOverlay,
     startSpeedBoost,
     stopSpeedBoost,
   ]);
 
-  const togglePanel = useCallback((panel: PlayerPanel) => {
+  const toggleDrawer = useCallback((panel: PlayerDrawerPanel) => {
     setChromeVisible(true);
-    setOpenPanel(current => (current === panel ? null : panel));
+    setOpenDrawer(current => (current === panel ? null : panel));
     bumpAutoHide();
   }, [bumpAutoHide]);
 
@@ -355,20 +363,83 @@ export function PlayerOverlay({
   );
 
   return (
-    <View testID="catalog-player" style={styles.root}>
+    <View ref={menuHost.root} collapsable={false} testID="catalog-player" style={styles.root}>
       <StatusBar
         style="light"
         hidden={controller.firstFrame && !controller.failed && !controlsVisible}
         animated
       />
 
-      {/* Video layer */}
-      <View
-        testID={controller.engine === 'aether' ? 'catalog-player-engine-aether' : undefined}
-        style={StyleSheet.absoluteFill}
-      >
-        {controller.video}
-      </View>
+      {/* Video and loading backdrop live inside BlurTargetView so Android 12+ BlurView samples live pixels */}
+      <BlurTargetView ref={menuHost.blurTarget} style={StyleSheet.absoluteFill}>
+        <View
+          testID={controller.engine === 'aether' ? 'catalog-player-engine-aether' : undefined}
+          style={StyleSheet.absoluteFill}
+        >
+          {controller.video}
+        </View>
+
+        {!controller.firstFrame && !controller.failed && (
+          <View style={styles.loadingLayer}>
+            {loadingArtwork && (
+              <Image
+                source={loadingArtwork}
+                style={[StyleSheet.absoluteFill, styles.loadingArtwork]}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                onError={() => setFailedArtwork(previous => (previous.includes(loadingArtwork) ? previous : [...previous, loadingArtwork]))}
+              />
+            )}
+            <LinearGradient
+              pointerEvents="none"
+              colors={['rgba(0, 0, 0, 0.36)', 'rgba(0, 0, 0, 0.24)', 'rgba(0, 0, 0, 0.86)']}
+              locations={[0, 0.45, 1]}
+              style={StyleSheet.absoluteFill}
+            />
+            {loadingLogo && (
+              <View pointerEvents="none" style={styles.loadingWordmark}>
+                <TitleWordmark
+                  logo={loadingLogo}
+                  uri={metadata.logo}
+                  light={false}
+                  reveal={false}
+                  slot={{
+                    width: Math.min(width * 0.62, layout.tablet ? 380 : 280),
+                    height: layout.landscape ? 88 : 112,
+                  }}
+                />
+              </View>
+            )}
+            <View
+              style={[
+                styles.loadingCopy,
+                {
+                  left: layout.leftInset,
+                  right: layout.rightInset,
+                  bottom: layout.bottomPadding + 14,
+                },
+              ]}
+            >
+              {!!metadataLine && (
+                <Text numberOfLines={1} style={styles.metadataText}>{metadataLine}</Text>
+              )}
+              <Text
+                numberOfLines={2}
+                style={[
+                  styles.titleText,
+                  { fontSize: layout.titleFontSize, lineHeight: layout.titleLineHeight },
+                ]}
+              >
+                {metadata.title}
+              </Text>
+              <View style={styles.loadingStatusRow}>
+                <ActivityIndicator size="small" color="rgba(255, 255, 255, 0.78)" accessibilityLabel="Loading stream" />
+                <Text style={styles.loadingStatusText}>Loading stream…</Text>
+              </View>
+            </View>
+          </View>
+        )}
+      </BlurTargetView>
 
       {/* First-frame state marker for automated playback checks */}
       {controller.firstFrame && !controller.failed && (
@@ -436,6 +507,8 @@ export function PlayerOverlay({
               disabled={!controller.canSeek}
               visible={centerTransportVisible}
               size={56}
+              blurTarget={menuHost.blurTarget}
+              blurActive={centerTransportVisible}
               onPress={() => performSeekBy(-PLAYER_SEEK_STEP_SECONDS)}
             >
               <Seek10Icon direction="backward" size={28} color="#ffffff" />
@@ -447,6 +520,8 @@ export function PlayerOverlay({
               prominent
               visible={centerTransportVisible}
               size={72}
+              blurTarget={menuHost.blurTarget}
+              blurActive={centerTransportVisible}
               onPress={handleTogglePlay}
             >
               {controller.isPlaying ? (
@@ -463,6 +538,8 @@ export function PlayerOverlay({
               disabled={!controller.canSeek}
               visible={centerTransportVisible}
               size={56}
+              blurTarget={menuHost.blurTarget}
+              blurActive={centerTransportVisible}
               onPress={() => performSeekBy(PLAYER_SEEK_STEP_SECONDS)}
             >
               <Seek10Icon direction="forward" size={28} color="#ffffff" />
@@ -480,74 +557,12 @@ export function PlayerOverlay({
             seekFeedback.direction === 'backward' ? styles.seekFeedbackLeft : styles.seekFeedbackRight,
           ]}
         >
-          <PlayerStatusPill visible>
+          <PlayerStatusPill visible blurTarget={menuHost.blurTarget} blurActive>
             <Icon as={seekFeedback.direction === 'backward' ? RotateCcw : RotateCw} size={16} color="#ffffff" />
             <Text style={styles.statusPillText}>
               {seekFeedback.direction === 'backward' ? `-${seekFeedback.amount}s` : `+${seekFeedback.amount}s`}
             </Text>
           </PlayerStatusPill>
-        </View>
-      )}
-
-      {/* Loading overlay (web-aligned full-bleed backdrop, wordmark, and bottom-left status) */}
-      {!controller.firstFrame && !controller.failed && (
-        <View style={styles.loadingLayer}>
-          {loadingArtwork && (
-            <Image
-              source={loadingArtwork}
-              style={[StyleSheet.absoluteFill, styles.loadingArtwork]}
-              contentFit="cover"
-              cachePolicy="memory-disk"
-              onError={() => setFailedArtwork(previous => (previous.includes(loadingArtwork) ? previous : [...previous, loadingArtwork]))}
-            />
-          )}
-          <LinearGradient
-            pointerEvents="none"
-            colors={['rgba(0, 0, 0, 0.36)', 'rgba(0, 0, 0, 0.24)', 'rgba(0, 0, 0, 0.86)']}
-            locations={[0, 0.45, 1]}
-            style={StyleSheet.absoluteFill}
-          />
-          {loadingLogo && (
-            <View pointerEvents="none" style={styles.loadingWordmark}>
-              <TitleWordmark
-                logo={loadingLogo}
-                uri={metadata.logo}
-                light={false}
-                reveal={false}
-                slot={{
-                  width: Math.min(width * 0.62, layout.tablet ? 380 : 280),
-                  height: layout.landscape ? 88 : 112,
-                }}
-              />
-            </View>
-          )}
-          <View
-            style={[
-              styles.loadingCopy,
-              {
-                left: layout.leftInset,
-                right: layout.rightInset,
-                bottom: layout.bottomPadding + 8,
-              },
-            ]}
-          >
-            {!!metadataLine && (
-              <Text numberOfLines={1} style={styles.metadataText}>{metadataLine}</Text>
-            )}
-            <Text
-              numberOfLines={2}
-              style={[
-                styles.titleText,
-                { fontSize: layout.titleFontSize, lineHeight: layout.titleLineHeight },
-              ]}
-            >
-              {metadata.title}
-            </Text>
-            <View style={styles.loadingStatusRow}>
-              <ActivityIndicator size="small" color="rgba(255, 255, 255, 0.78)" accessibilityLabel="Loading stream" />
-              <Text style={styles.loadingStatusText}>Loading stream…</Text>
-            </View>
-          </View>
         </View>
       )}
 
@@ -564,7 +579,6 @@ export function PlayerOverlay({
             accessibilityLabel="Retry playback"
             shape="pill"
             prominent
-            outlined
             visible
             onPress={onRetry}
           >
@@ -574,7 +588,7 @@ export function PlayerOverlay({
         </View>
       )}
 
-      {/* Top chrome: Back button on leading edge, status pills centered */}
+      {/* Top chrome: Borderless Back button on leading edge, status pills centered */}
       <View
         pointerEvents="box-none"
         style={[
@@ -589,8 +603,9 @@ export function PlayerOverlay({
         <PlayerChromeButton
           testID="catalog-player-close"
           accessibilityLabel="Close player"
-          outlined
           visible={controlsVisible}
+          blurTarget={menuHost.blurTarget}
+          blurActive={androidBlurActive}
           onPress={onClose}
         >
           <Icon as={ChevronLeft} size={22} color="#ffffff" />
@@ -598,13 +613,13 @@ export function PlayerOverlay({
 
         <View pointerEvents="none" style={styles.topCenter}>
           {speedBoost && (
-            <PlayerStatusPill visible>
+            <PlayerStatusPill visible blurTarget={menuHost.blurTarget} blurActive>
               <Icon as={FastForward} size={15} color="#ffffff" />
               <Text style={styles.statusPillText}>2× speed</Text>
             </PlayerStatusPill>
           )}
           {!speedBoost && controller.firstFrame && controller.isBuffering && !controller.failed && (
-            <PlayerStatusPill visible>
+            <PlayerStatusPill visible blurTarget={menuHost.blurTarget} blurActive>
               <ActivityIndicator size="small" color="#ffffff" />
               <Text style={styles.statusPillText}>Buffering…</Text>
             </PlayerStatusPill>
@@ -627,44 +642,6 @@ export function PlayerOverlay({
             },
           ]}
         >
-          {/* Floating popover anchored directly above the trailing utility buttons */}
-          {openPanel !== null && (
-            <View style={styles.popoverAnchor}>
-              <PlayerPopover
-                panel={openPanel}
-                width={layout.popoverWidth}
-                maxHeight={layout.popoverMaxHeight}
-                audioTracks={controller.audioTracks}
-                subtitleTracks={controller.subtitleTracks}
-                activeAudioTrackId={controller.activeAudioTrackId}
-                activeSubtitleTrackId={controller.activeSubtitleTrackId}
-                chapters={controller.chapters}
-                currentTime={controller.currentTime}
-                playbackRate={controller.playbackRate}
-                onSelectAudio={id => {
-                  controller.selectAudio(id);
-                  bumpAutoHide();
-                }}
-                onSelectSubtitle={id => {
-                  controller.selectSubtitle(id);
-                  bumpAutoHide();
-                }}
-                onSelectChapter={time => {
-                  controller.seek(time);
-                  bumpAutoHide();
-                }}
-                onSelectSpeed={rate => {
-                  controller.setPlaybackRate?.(rate);
-                  bumpAutoHide();
-                }}
-                onClose={() => {
-                  setOpenPanel(null);
-                  bumpAutoHide();
-                }}
-              />
-            </View>
-          )}
-
           {/* Above-scrubber row: Title/metadata on the left, circular utility actions on the right */}
           <View pointerEvents={controlsVisible ? 'box-none' : 'none'} style={styles.aboveTimelineRow}>
             <Animated.View
@@ -693,10 +670,12 @@ export function PlayerOverlay({
                 {hasChapters && (
                   <PlayerChromeButton
                     accessibilityLabel="Chapters"
-                    accessibilityState={{ expanded: openPanel === 'chapters' }}
-                    active={openPanel === 'chapters'}
+                    accessibilityState={{ expanded: openDrawer === 'chapters' }}
+                    active={openDrawer === 'chapters'}
                     visible={controlsVisible}
-                    onPress={() => togglePanel('chapters')}
+                    blurTarget={menuHost.blurTarget}
+                    blurActive={androidBlurActive}
+                    onPress={() => toggleDrawer('chapters')}
                   >
                     <Icon as={ListVideo} size={19} color="#ffffff" />
                   </PlayerChromeButton>
@@ -707,6 +686,8 @@ export function PlayerOverlay({
                     accessibilityLabel={`Video framing: ${VIDEO_FIT_LABELS[controller.videoFit]}. Switch to ${VIDEO_FIT_LABELS[nextFit]}`}
                     active={controller.videoFit !== 'contain'}
                     visible={controlsVisible}
+                    blurTarget={menuHost.blurTarget}
+                    blurActive={androidBlurActive}
                     onPress={handleCycleVideoFit}
                   >
                     <VideoFitIcon mode={controller.videoFit} size={19} color="#ffffff" />
@@ -714,28 +695,28 @@ export function PlayerOverlay({
                 )}
 
                 {controller.capabilities.playbackRate && (
-                  <PlayerChromeButton
-                    accessibilityLabel={`Playback speed: ${controller.playbackRate}x`}
-                    accessibilityState={{ expanded: openPanel === 'speed' }}
-                    active={openPanel === 'speed' || Math.abs(controller.playbackRate - 1) > 0.01}
+                  <PlayerSpeedMenu
+                    playbackRate={controller.playbackRate}
                     visible={controlsVisible}
-                    onPress={() => togglePanel('speed')}
-                  >
-                    {Math.abs(controller.playbackRate - 1) > 0.01 ? (
-                      <Text style={styles.speedBadgeText}>{controller.playbackRate}×</Text>
-                    ) : (
-                      <Icon as={Gauge} size={19} color="#ffffff" />
-                    )}
-                  </PlayerChromeButton>
+                    overlayHost={menuHost}
+                    blurTarget={menuHost.blurTarget}
+                    blurActive={androidBlurActive}
+                    onSelectSpeed={rate => {
+                      controller.setPlaybackRate?.(rate);
+                      bumpAutoHide();
+                    }}
+                  />
                 )}
 
                 {hasTracks && (
                   <PlayerChromeButton
                     accessibilityLabel="Audio & subtitles"
-                    accessibilityState={{ expanded: openPanel === 'tracks' }}
-                    active={openPanel === 'tracks' || controller.activeSubtitleTrackId !== null}
+                    accessibilityState={{ expanded: openDrawer === 'tracks' }}
+                    active={openDrawer === 'tracks' || controller.activeSubtitleTrackId !== null}
                     visible={controlsVisible}
-                    onPress={() => togglePanel('tracks')}
+                    blurTarget={menuHost.blurTarget}
+                    blurActive={androidBlurActive}
+                    onPress={() => toggleDrawer('tracks')}
                   >
                     <Icon as={Captions} size={20} color="#ffffff" />
                   </PlayerChromeButton>
@@ -805,6 +786,42 @@ export function PlayerOverlay({
           </Animated.View>
         </View>
       )}
+
+      {/* Right-side slide-in drawer for Audio & Subtitles and Chapters */}
+      {openDrawer !== null && controller.firstFrame && !controller.failed && (
+        <PlayerDrawer
+          panel={openDrawer}
+          width={layout.drawerWidth}
+          topInset={layout.topPadding}
+          bottomInset={Math.max(insets.bottom + 8, 12)}
+          rightInset={Math.max(insets.right + 12, 12)}
+          blurTarget={menuHost.blurTarget}
+          audioTracks={controller.audioTracks}
+          subtitleTracks={controller.subtitleTracks}
+          activeAudioTrackId={controller.activeAudioTrackId}
+          activeSubtitleTrackId={controller.activeSubtitleTrackId}
+          chapters={controller.chapters}
+          currentTime={controller.currentTime}
+          onSelectAudio={id => {
+            controller.selectAudio(id);
+            bumpAutoHide();
+          }}
+          onSelectSubtitle={id => {
+            controller.selectSubtitle(id);
+            bumpAutoHide();
+          }}
+          onSelectChapter={time => {
+            controller.seek(time);
+            bumpAutoHide();
+          }}
+          onClose={() => {
+            setOpenDrawer(null);
+            bumpAutoHide();
+          }}
+        />
+      )}
+
+      <PortalHost name={menuHost.name} />
     </View>
   );
 }
@@ -944,24 +961,19 @@ const styles = StyleSheet.create({
     bottom: 0,
     zIndex: 20,
   },
-  popoverAnchor: {
-    alignSelf: 'flex-end',
-    marginBottom: 12,
-    zIndex: 35,
-  },
   aboveTimelineRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
     gap: 12,
-    marginBottom: 2,
+    marginBottom: -4,
     overflow: 'visible',
   },
   identityBlock: {
     flex: 1,
     minWidth: 0,
     gap: 2,
-    paddingBottom: 4,
+    paddingBottom: 6,
   },
   utilityGroup: {
     flexDirection: 'row',
@@ -1005,13 +1017,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 17,
     fontFamily: 'SunghyunSans-Medium',
-    fontVariant: ['tabular-nums'],
-  },
-  speedBadgeText: {
-    color: '#ffffff',
-    fontSize: 12,
-    lineHeight: 16,
-    fontFamily: 'SunghyunSans-SemiBold',
     fontVariant: ['tabular-nums'],
   },
 });

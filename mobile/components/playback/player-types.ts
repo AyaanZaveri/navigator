@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 
 export type PlayerThumbnail = (SharedRefType<'image'> & { width: number; height: number }) | { uri: string } | null;
 
-export type PlayerPanel = 'tracks' | 'chapters' | 'speed';
+export type PlayerDrawerPanel = 'tracks' | 'chapters';
 
 export type PlayerCapabilities = {
   playbackRate: boolean;

@@ -1,9 +1,19 @@
 import { useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
 import { triggerHaptic, type HapticFeedback } from '@/lib/haptics';
 import { androidButtonRipple } from '@/lib/interaction-policy';
+import { BlurView } from 'expo-blur';
 import { GlassContainer, GlassView } from 'expo-glass-effect';
-import { useEffect, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, View, type AccessibilityState, type StyleProp, type ViewStyle } from 'react-native';
+import { useEffect, type ReactNode, type RefObject } from 'react';
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+  type AccessibilityState,
+  type GestureResponderEvent,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 const CHROME_EASE = Easing.bezier(0.23, 1, 0.32, 1);
@@ -34,11 +44,12 @@ export function PlayerChromeButton({
   visible = true,
   active = false,
   prominent = false,
-  outlined = false,
   bare = false,
   size,
   shape = 'circle',
   haptic = 'selection',
+  blurTarget,
+  blurActive = false,
   style,
   children,
 }: {
@@ -46,22 +57,24 @@ export function PlayerChromeButton({
   accessibilityLabel: string;
   accessibilityHint?: string;
   accessibilityState?: AccessibilityState;
-  onPress?: () => void;
+  onPress?: (event: GestureResponderEvent) => void;
   disabled?: boolean;
   visible?: boolean;
   active?: boolean;
   prominent?: boolean;
-  outlined?: boolean;
   bare?: boolean;
   size?: number;
   shape?: 'circle' | 'pill';
   haptic?: HapticFeedback;
+  blurTarget?: RefObject<View | null>;
+  blurActive?: boolean;
   style?: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
   const nativeGlass = useLiquidGlassSurfaceAvailable();
   const reduceMotion = useReducedMotion();
   const android = Platform.OS === 'android';
+  const canAndroidBlur = android && !bare && Number(Platform.Version) >= 31 && !!blurTarget && blurActive;
 
   const contentOpacity = useSharedValue(visible ? 1 : 0);
   const pressScale = useSharedValue(1);
@@ -76,18 +89,19 @@ export function PlayerChromeButton({
 
   const circleSize = size ?? (prominent ? 44 : 40);
   const targetSize = Math.max(48, circleSize);
+  const surfaceRadius = shape === 'circle' ? circleSize / 2 : 999;
   const inert = disabled || !visible;
-  const handlePress = () => {
+  const handlePress = (event: GestureResponderEvent) => {
     if (inert || !onPress) return;
     triggerHaptic(haptic);
-    onPress();
+    onPress(event);
   };
 
   if (nativeGlass) {
-    // UIKit owns the Liquid Glass transition and interactive press bulge.
+    // iOS 26+: UIKit owns the Liquid Glass transition and interactive press bulge.
     // Never animate opacity on GlassView or any ancestor, and keep overflow visible.
     const glassSizeStyle = shape === 'circle'
-      ? { width: circleSize, height: circleSize, borderRadius: circleSize / 2 }
+      ? { width: circleSize, height: circleSize, borderRadius: surfaceRadius }
       : styles.glassPill;
     const tintColor = active
       ? 'rgba(255, 255, 255, 0.24)'
@@ -132,19 +146,18 @@ export function PlayerChromeButton({
 
   const fallbackFill = bare
     ? 'transparent'
-    : android
-      ? active
-        ? 'rgba(255, 255, 255, 0.24)'
-        : prominent
-          ? 'rgba(30, 30, 34, 0.74)'
-          : 'rgba(28, 28, 32, 0.70)'
-      : active
-        ? 'rgba(255, 255, 255, 0.24)'
-        : 'rgba(26, 26, 30, 0.80)';
+    : canAndroidBlur
+      ? 'transparent'
+      : android
+        ? active
+          ? 'rgba(255, 255, 255, 0.24)'
+          : 'rgba(28, 28, 32, 0.72)'
+        : active
+          ? 'rgba(255, 255, 255, 0.24)'
+          : 'rgba(26, 26, 30, 0.80)';
 
-  const showOutline = !bare && (outlined || active || !android);
   const fallbackSizeStyle = shape === 'circle'
-    ? { width: circleSize, height: circleSize, borderRadius: circleSize / 2 }
+    ? { width: circleSize, height: circleSize, borderRadius: surfaceRadius }
     : styles.fallbackPill;
 
   return (
@@ -175,23 +188,43 @@ export function PlayerChromeButton({
           styles.fallbackSurface,
           fallbackSizeStyle,
           { backgroundColor: fallbackFill },
-          showOutline && styles.outline,
           disabled && styles.disabledContent,
         ]}
       >
+        {canAndroidBlur && (
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.androidBlurSurface, { borderRadius: surfaceRadius }]}>
+            <BlurView
+              blurTarget={blurTarget}
+              blurMethod="dimezisBlurViewSdk31Plus"
+              tint="dark"
+              intensity={65}
+              style={StyleSheet.absoluteFill}
+            />
+            <View
+              style={[
+                StyleSheet.absoluteFill,
+                { backgroundColor: active ? 'rgba(255, 255, 255, 0.22)' : 'rgba(28, 28, 32, 0.42)' },
+              ]}
+            />
+          </View>
+        )}
         {children}
       </Pressable>
     </Animated.View>
   );
 }
 
-export function PlayerStatusPill({ visible = true, children, style }: {
+export function PlayerStatusPill({ visible = true, blurTarget, blurActive = false, children, style }: {
   visible?: boolean;
+  blurTarget?: RefObject<View | null>;
+  blurActive?: boolean;
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
   const nativeGlass = useLiquidGlassSurfaceAvailable();
   const reduceMotion = useReducedMotion();
+  const android = Platform.OS === 'android';
+  const canAndroidBlur = android && Number(Platform.Version) >= 31 && !!blurTarget && blurActive;
   const opacity = useSharedValue(visible ? 1 : 0);
 
   useEffect(() => {
@@ -219,7 +252,16 @@ export function PlayerStatusPill({ visible = true, children, style }: {
   }
 
   return (
-    <Animated.View pointerEvents="none" style={[styles.statusPill, styles.statusFallback, fadeStyle, style]}>
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.statusPill, !canAndroidBlur && styles.statusFallback, canAndroidBlur && styles.statusBlurClip, fadeStyle, style]}
+    >
+      {canAndroidBlur && (
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.androidBlurSurface, { borderRadius: 999 }]}>
+          <BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" tint="dark" intensity={60} style={StyleSheet.absoluteFill} />
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(20, 20, 24, 0.48)' }]} />
+        </View>
+      )}
       <View style={styles.statusInner}>{children}</View>
     </Animated.View>
   );
@@ -234,10 +276,11 @@ const styles = StyleSheet.create({
   pillInner: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14 },
   iconCenter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   disabledContent: { opacity: 0.45 },
-  fallbackSurface: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  fallbackSurface: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderWidth: 0 },
   fallbackPill: { minHeight: 40, borderRadius: 999, paddingHorizontal: 14, flexDirection: 'row', gap: 6 },
-  outline: { borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.12)' },
+  androidBlurSurface: { overflow: 'hidden' },
   statusPill: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, overflow: 'visible' },
-  statusFallback: { backgroundColor: 'rgba(18, 18, 22, 0.84)', borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.14)' },
+  statusBlurClip: { overflow: 'hidden' },
+  statusFallback: { backgroundColor: 'rgba(18, 18, 22, 0.84)' },
   statusInner: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 });
