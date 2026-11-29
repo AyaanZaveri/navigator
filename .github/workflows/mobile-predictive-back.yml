@@ -1,0 +1,49 @@
+name: Android predictive back
+on:
+  push:
+    paths:
+      - '.github/workflows/mobile-predictive-back.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+  MAESTRO_CLI_NO_ANALYTICS: 'true'
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: mobile
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - name: Configure Android SDK
+        run: bash scripts/configure-android-sdk.sh
+      - name: Install Maestro
+        run: bash scripts/install-maestro.sh
+      - name: Build standalone emulator APK
+        run: |
+          mkdir -p test-results
+          npx --no-install expo prebuild --platform android --no-install --clean
+          cd android
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon 2>&1 | tee ../test-results/android-build.log
+      - name: Start API 35 emulator
+        run: bash scripts/prepare-android-device.sh
+      - name: Verify predictive back gesture
+        run: bash scripts/test-android-predictive-back.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: android-predictive-back-results
+          path: mobile/test-results/
+          if-no-files-found: warn
+          retention-days: 7
