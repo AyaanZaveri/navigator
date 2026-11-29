@@ -1,4 +1,4 @@
-import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
+import { ArtworkScrim, ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { GlassSurface } from '@/components/effects/glass-surface';
 import { GlassButton } from '@/components/ui/glass-button';
 import { Icon } from '@/components/ui/icon';
@@ -14,6 +14,7 @@ import { THEME } from '@/lib/theme';
 import { TitleWordmark } from '@/components/media/title-wordmark';
 import { ARTWORK_REVEAL_TIMING } from '@/components/media/revealing-image';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Image } from 'expo-image';
 import { useIsFocused } from 'expo-router';
 import { ArrowRight } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
@@ -80,6 +81,25 @@ const ArtworkLayer = memo(function ArtworkLayer({ background, index, current, li
   );
 });
 
+/** One cached bitmap per title during Android rail scrubbing. A single
+ * shared scrim protects the wordmarks; full progressive masks return after
+ * the selected composition is ready. No MaskedView or hardware layer here. */
+const RailPreviewLayer = memo(function RailPreviewLayer({ background, index, weights, onReady, onError }: {
+  background: string | undefined; index: number; weights: SlideWeights;
+  onReady: (index: number, ready: boolean) => void; onError: (uri: string) => void;
+}) {
+  const opacity = useDerivedValue(() => artworkOpacity(index, weights.get()));
+  const animated = useAnimatedStyle(() => ({ opacity: opacity.get() }));
+  useLayoutEffect(() => {
+    if (!background) onReady(index, true);
+    return () => onReady(index, false);
+  }, [background, index, onReady]);
+  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, animated]}>
+    {background && <Image source={background} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" transition={0}
+        onDisplay={() => onReady(index, true)} onError={() => onError(background)} />}
+  </Animated.View>;
+});
+
 const CopyLayer = memo(function CopyLayer({ summary, index, current, light, weights, offsets, layout, onHeight }: {
   summary: MediaItem; index: number; current: boolean; light: boolean; weights: SlideWeights; offsets: SharedValue<number[]>; layout: HeroLayout;
   onHeight: (index: number, height: number) => void;
@@ -130,8 +150,11 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
   const theme = THEME[colorScheme ?? 'light'];
   const light = colorScheme !== 'dark';
   const focused = useIsFocused();
-  const { selection, artworkWeights, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady } = useHeroCarousel(items.length, width, focused, scrollY);
+  const { selection, artworkWeights, fullArtworkWeights, previewVisibility, previewMounted, onRailPreviewReady, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady } = useHeroCarousel(items.length, width, focused, scrollY);
   const railMotion = useAnimatedStyle(() => ({ transform: [{ scale: railScale.get() }] }));
+  const fullArtworkVisibility = useDerivedValue(() => previewVisibility.get() >= 1 ? 0 : 1);
+  const fullArtworkStyle = useAnimatedStyle(() => ({ opacity: fullArtworkVisibility.get() }));
+  const previewStyle = useAnimatedStyle(() => ({ opacity: previewVisibility.get() }));
   const entry = items[selection % Math.max(1, items.length)];
   const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
   const onArtworkError = useCallback((uri: string) => setFailedArtwork(previous => previous.includes(uri) ? previous : [...previous, uri]), []);
@@ -153,10 +176,11 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
   const minimumCopyHeight = layout.wordmarkHeight + layout.identityGap + 20 + (layout.roomy ? layout.descriptionGap + 44 : 0);
   const copyHeight = Math.max(minimumCopyHeight, ...items.map((_, index) => copyHeights[index] ?? 0));
   const slides = items.flatMap((item, index) => {
-    if (index !== selection && !(focused && (warmRail || nearby.includes(index) || extraArtwork.includes(index)))) return [];
+    if (index !== selection && !(focused && ((!android && warmRail) || nearby.includes(index) || extraArtwork.includes(index)))) return [];
     const uri = carouselArtworkCandidates(item.background, android).find(uri => !failedArtwork.includes(uri));
     return [{ key: mediaKey(item) + ':' + (uri ?? ''), index, uri }];
   });
+  const fullArtwork = slides.map(({ key, index, uri }) => <ArtworkLayer key={key} background={uri} index={index} current={index === selection} light={light} weights={fullArtworkWeights} cacheComposite={android && focused} onArtworkReady={onArtworkReady} onArtworkError={onArtworkError} />);
   return (
     <View collapsable={false} testID="home-hero" style={{ minHeight: layout.height, paddingTop: top + 24, paddingBottom: layout.bottomGap, backgroundColor: theme.background, zIndex: Platform.OS === 'ios' ? 1 : undefined }} className="relative justify-end">
       {/* Clip only the artwork. Native glass shadows must fall naturally
@@ -164,7 +188,14 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
       <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[styles.artworkStage, artworkMotion]}>
         {/* Keep the masks inside each slide's opacity group. Android must not
             animate individual image planes inside a live shared mask. */}
-        {slides.map(({ key, index, uri }) => <ArtworkLayer key={key} background={uri} index={index} current={index === selection} light={light} weights={artworkWeights} cacheComposite={android && focused} onArtworkReady={onArtworkReady} onArtworkError={onArtworkError} />)}
+        {android ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, fullArtworkStyle]}>{fullArtwork}</Animated.View> : fullArtwork}
+        {android && focused && previewMounted && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, previewStyle]}>
+          {items.map((item, index) => {
+            const uri = carouselArtworkCandidates(item.background, true).find(value => !failedArtwork.includes(value));
+            return <RailPreviewLayer key={mediaKey(item) + ':' + (uri ?? '')} background={uri} index={index} weights={artworkWeights} onReady={onRailPreviewReady} onError={onArtworkError} />;
+          })}
+          <ArtworkScrim light={light} prominentLightScrim />
+        </Animated.View>}
         {layout.roomy && <LinearGradient style={[StyleSheet.absoluteFill, { zIndex: 2 }]} start={{ x: I18nManager.isRTL ? 1 : 0, y: 0.7 }} end={{ x: I18nManager.isRTL ? 0.2 : 0.8, y: 0.15 }}
           colors={light ? ['rgba(255,255,255,0.38)', 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0)'] : ['rgba(10,10,10,0.44)', 'rgba(10,10,10,0.16)', 'rgba(10,10,10,0)']}
           locations={[0, 0.42, 1]} />}

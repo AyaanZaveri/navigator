@@ -134,13 +134,17 @@ test('Home uses the whole native scroll to detect its top-edge zoom without refr
   assert.match(edge, /if \(distance !== current\) stretch.set\(distance\)/);
 });
 
-test('Android Home keeps progressive blur inside individual slide opacity groups and warms distant slides only for interaction', () => {
+test('Android Home retains progressive blur for full slides and uses separate mask-free rail previews', () => {
   const hero = readFileSync(new URL('../components/home/home-hero.tsx', import.meta.url), 'utf8');
   const carousel = readFileSync(new URL('../components/home/use-hero-carousel.ts', import.meta.url), 'utf8');
   assert.match(hero, /function ArtworkLayer[\s\S]*?<Animated\.View[^>]*animated[^>]*>[\s\S]*?<ProgressiveArtwork[^>]*quality="carousel"/);
   assert.match(hero, /renderToHardwareTextureAndroid=\{cacheComposite\} needsOffscreenAlphaCompositing=\{cacheComposite\}/);
   assert.match(hero, /cacheComposite=\{android && focused\}/);
-  assert.match(hero, /warmRail \|\| nearby\.includes\(index\)/);
+  assert.match(hero, /\(!android && warmRail\) \|\| nearby\.includes\(index\)/);
+  assert.match(hero, /function RailPreviewLayer[\s\S]*?<Image source=\{background\}/);
+  assert.doesNotMatch(hero.split('const RailPreviewLayer')[1].split('const CopyLayer')[0], /<ProgressiveArtwork|<MaskedView/);
+  assert.match(hero, /previewVisibility\.get\(\) >= 1 \? 0 : 1/);
+  assert.match(carousel, /if \(ANDROID\) \{\s*scheduleOnRN\(warmPreviewArtwork\);\s*railPreviewOpacity\.set\(1\);\s*\} else scheduleOnRN\(warmRemainingArtwork\)/);
   assert.match(hero, /extraArtwork\.includes\(index\)/);
   assert.match(carousel, /if \(!ANDROID && ready && index === committed\.get\(\)\) scheduleOnRN\(warmRemainingArtwork\)/);
   assert.match(carousel, /else if \(!busy && previous === true\) scheduleOnRN\(scheduleArtworkRelease\)/);
@@ -226,22 +230,48 @@ test('the serialized swipe release commits a fast flick even without an update f
 test('rapid rail releases commit the final touch even when the last update is missing', () => {
   const release = serialized(code => code.includes('releasePosition') && code.includes('railCopyOffsets('));
   const transitions = [];
+  const commits = [];
   const requests = [];
   const closure = {
     ANDROID: true, count: 6, rtl: false, HERO_RAIL_PADDING: 6, HERO_DOT_STEP: 24,
     magneticRailPosition, railProgress, railWeights, railCopyOffsets, railDetentIndex, dominantSlide,
     railPosition: mutable(2.5), railDetent: mutable(2), committed: mutable(0), readyArtwork: mutable([0, 1, 2, 3, 4, 5]), pendingSelection: mutable(null),
-    transitionTo: (...args) => transitions.push(args), triggerHaptic: () => {},
+    transitionTo: (...args) => transitions.push(args), finishRailPreview: index => commits.push(index), triggerHaptic: () => {},
     warmRequestedArtwork: index => requests.push(index), scheduleOnRN: (callback, ...args) => callback(...args),
   };
   release.call({ __closure: closure }, { x: 6 + 24 * 5.5 }, true);
-  assert.equal(transitions[0][0], 5);
-  assert.deepEqual([...transitions[0][3]], [0, 0, 0.5, 0.5, 0, 0]);
+  assert.deepEqual(commits, [5]);
+  assert.deepEqual(transitions, []);
   closure.railPosition.set(2.5);
   closure.readyArtwork.set([0, 1, 2, 3]);
   release.call({ __closure: closure }, { x: 6 + 24 * 5.5 }, true);
   assert.equal(closure.pendingSelection.get().index, 5);
   assert.deepEqual(requests, [5]);
+  assert.equal(closure.railPosition.get(), 5, 'Hold the selected lightweight preview while its full image loads');
+  closure.ANDROID = false;
+  closure.railPosition.set(2.5);
+  closure.readyArtwork.set([0, 1, 2, 3, 4, 5]);
+  release.call({ __closure: closure }, { x: 6 + 24 * 5.5 }, true);
+  assert.equal(transitions[0][0], 5);
+  assert.deepEqual([...transitions[0][3]], [0, 0, 0.5, 0.5, 0, 0]);
+});
+
+test('the Android preview fades only after committing a ready full artwork', () => {
+  const finish = serialized(code => code.includes('readyPreview') && code.includes('finishTransition') && code.includes('duration:120'));
+  const commits = [];
+  const closure = {
+    railPosition: mutable(5), railPreviewOpacity: mutable(1), readyPreview: mutable([5]),
+    finishTransition: index => commits.push(index), reducedMotion: false,
+    withTiming: (value, options) => ({ value, options }), ReduceMotion: { System: 'system' },
+  };
+  finish.call({ __closure: closure }, 5);
+  assert.deepEqual(commits, [5]);
+  assert.equal(closure.railPosition.get(), -1);
+  assert.equal(closure.railPreviewOpacity.get().value, 0);
+  assert.equal(closure.railPreviewOpacity.get().options.duration, 120);
+  closure.reducedMotion = true;
+  finish.call({ __closure: closure }, 5);
+  assert.equal(closure.railPreviewOpacity.get(), 0);
 });
 
 test('a second flick starts from the unsettled destination without snapping visible content', () => {
