@@ -1,10 +1,14 @@
 import { ArtworkImage } from '@/components/media/artwork-image';
 import { Text } from '@/components/ui/text';
 import { triggerHaptic } from '@/lib/haptics';
-import { mediaKey, type MediaItem } from '@/lib/home-catalog';
-import { memo, useEffect } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
+import { cinemetaPoster, mediaKey, type MediaItem } from '@/lib/home-catalog';
+import { memo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { loadTMDBPoster } from '@/lib/metadata-api';
+import { useMetadataSettings } from '@/lib/metadata-settings';
+import { PixelRatio, Pressable, StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { useCardPressMotion } from '@/lib/use-card-press-motion';
 
 interface MediaCardProps {
   item: MediaItem;
@@ -14,31 +18,34 @@ interface MediaCardProps {
   showType?: boolean;
 }
 
-// Keep the spring on the UI thread, with the same tactile response on both OSes.
-const PRESS_SPRING = { duration: 120, dampingRatio: 1, reduceMotion: ReduceMotion.System };
-const RELEASE_SPRING = { duration: 300, dampingRatio: 0.8, reduceMotion: ReduceMotion.System };
-
 export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLines = 1, showType = false }: MediaCardProps) {
-  const scale = useSharedValue(1);
-  const reducedMotion = useReducedMotion();
-  const animated = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
   const year = item.year?.toString() ?? item.releaseInfo;
   const type = item.type === 'series' ? 'TV Series' : 'Movie';
   const subtitle = [year, showType ? type : undefined].filter(Boolean).join(' · ');
   const id = mediaKey(item);
-
-  // A virtualized grid can reuse this component for a different title.
-  useEffect(() => { scale.set(1); }, [id, scale]);
+  const motion = useCardPressMotion(id);
+  const canonicalPoster = cinemetaPoster(item.id);
+  const [failedCanonical, setFailedCanonical] = useState<string>();
+  const metadata = useMetadataSettings();
+  const token = metadata.provider === 'tmdb' ? metadata.tmdbToken : undefined;
+  const recoveredPoster = useQuery({
+    queryKey: ['tmdb-poster', metadata.titleRevision, item.type, item.id],
+    queryFn: async ({ signal }) => (await loadTMDBPoster(item.type, item.id, token!, signal)) ?? null,
+    enabled: !!token && failedCanonical === id,
+    staleTime: 60 * 60 * 1000,
+    retry: false,
+  }).data;
 
   return (
     <Pressable testID={`media-card-${id}`} role="button" accessibilityLabel={`${item.name}${subtitle ? `, ${subtitle}` : ''}`} accessibilityHint="Open title details" style={{ width }}
       pressRetentionOffset={16}
-      onPressIn={() => scale.set(withSpring(reducedMotion ? 1 : 0.97, PRESS_SPRING))}
-      onPressOut={() => scale.set(withSpring(1, RELEASE_SPRING))}
+      onPressIn={motion.onPressIn}
+      onPressOut={motion.onPressOut}
       onPress={() => { triggerHaptic('selection'); onOpen(item); }}>
-      <Animated.View style={animated}>
+      <Animated.View style={motion.style}>
         <View className="overflow-hidden rounded-lg bg-muted" style={styles.poster}>
-          <ArtworkImage uri={item.poster} fallback={item.background} recyclingKey={id} />
+          <ArtworkImage key={id} uri={item.poster} alternates={[canonicalPoster, recoveredPoster ?? undefined]} fallback={item.background} recyclingKey={id} pixelWidth={PixelRatio.getPixelSizeForLayoutSize(width)}
+            onSourceError={source => { if (source === canonicalPoster) setFailedCanonical(id); }} />
         </View>
         <View className="gap-0.5 pt-2">
           <Text className="text-sm font-nav-medium" numberOfLines={titleLines}>{item.name}</Text>
