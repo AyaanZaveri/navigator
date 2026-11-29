@@ -293,12 +293,17 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
         move(event);
       })
       .onUpdate(move)
-      .onEnd((_event, success) => {
+      .onEnd((event, success) => {
         const position = magneticRailPosition(railPosition.get());
         if (position < 0) return;
         const ready = readyArtwork.get();
+        // The last onUpdate can be skipped when the renderer is busy. Keep
+        // the displayed mix as the animation source, but choose the actual
+        // destination from the final touch coordinates, not stale progress.
+        const releasePosition = magneticRailPosition(railProgress(event.x, HERO_RAIL_PADDING, HERO_DOT_STEP, count, rtl));
         const from = railWeights(position, count, ready, committed.get());
-        const index = Math.round(position);
+        const index = Math.round(releasePosition);
+        if (success && railDetentIndex(releasePosition, railDetent.get()) !== railDetent.get()) scheduleOnRN(triggerHaptic, 'rail-dot');
         const preview = ready.includes(index) ? index : dominantSlide(from);
         railPosition.set(-1);
         if (ANDROID && success && preview !== index) {

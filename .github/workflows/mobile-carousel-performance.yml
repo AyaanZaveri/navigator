@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/mobile-carousel-performance.yml'
       - 'mobile/scripts/measure-android-carousel.py'
+      - 'mobile/components/home/use-hero-carousel.ts'
   workflow_dispatch:
     inputs:
       baseline_ref:
