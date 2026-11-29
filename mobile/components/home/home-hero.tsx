@@ -52,8 +52,8 @@ function HeroMetadata({ item, light, roomy }: { item: MediaItem; light: boolean;
   );
 }
 
-function ArtworkLayer({ background, index, current, light, weights, onArtworkReady, onArtworkError }: {
-  background: string | undefined; index: number; current: boolean; light: boolean; weights: SlideWeights;
+function ArtworkLayer({ background, index, current, light, weights, cacheComposite, onArtworkReady, onArtworkError }: {
+  background: string | undefined; index: number; current: boolean; light: boolean; weights: SlideWeights; cacheComposite: boolean;
   onArtworkReady: (index: number, ready: boolean) => void;
   onArtworkError: (uri: string) => void;
 }) {
@@ -73,7 +73,7 @@ function ArtworkLayer({ background, index, current, light, weights, onArtworkRea
   const opacity = useDerivedValue(() => reveal.get() * artworkOpacity(index, weights.get()));
   const animated = useAnimatedStyle(() => ({ opacity: opacity.get() }));
   return (
-    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, animated]}>
+    <Animated.View pointerEvents="none" collapsable={false} renderToHardwareTextureAndroid={cacheComposite} needsOffscreenAlphaCompositing={cacheComposite} style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, animated]}>
       {background && <ProgressiveArtwork uri={background} backgroundColor={theme.background} light={light} prominentLightScrim quality="carousel" onReady={onReady} onError={() => onArtworkError(background)} />}
     </Animated.View>
   );
@@ -129,7 +129,7 @@ export function HomeHero({ items, onOpen, onArtworkChange, scrollY, edgeStretch 
   const theme = THEME[colorScheme ?? 'light'];
   const light = colorScheme !== 'dark';
   const focused = useIsFocused();
-  const { selection, artworkWeights, dotWeights, copyOffsets, nearby, warmRail, choose, pan, railPan, railScale, onArtworkReady } = useHeroCarousel(items.length, width, focused);
+  const { selection, artworkWeights, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady } = useHeroCarousel(items.length, width, focused);
   const railMotion = useAnimatedStyle(() => ({ transform: [{ scale: railScale.get() }] }));
   const entry = items[selection % Math.max(1, items.length)];
   const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
@@ -152,7 +152,7 @@ export function HomeHero({ items, onOpen, onArtworkChange, scrollY, edgeStretch 
   const minimumCopyHeight = layout.wordmarkHeight + layout.identityGap + 20 + (layout.roomy ? layout.descriptionGap + 44 : 0);
   const copyHeight = Math.max(minimumCopyHeight, ...items.map((_, index) => copyHeights[index] ?? 0));
   const slides = items.flatMap((item, index) => {
-    if (index !== selection && !(focused && (warmRail || nearby.includes(index)))) return [];
+    if (index !== selection && !(focused && (warmRail || nearby.includes(index) || extraArtwork.includes(index)))) return [];
     const uri = carouselArtworkCandidates(item.background, android).find(uri => !failedArtwork.includes(uri));
     return [{ key: mediaKey(item) + ':' + (uri ?? ''), index, uri }];
   });
@@ -163,7 +163,7 @@ export function HomeHero({ items, onOpen, onArtworkChange, scrollY, edgeStretch 
       <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[styles.artworkStage, artworkMotion]}>
         {/* Keep the masks inside each slide's opacity group. Android must not
             animate individual image planes inside a live shared mask. */}
-        {slides.map(({ key, index, uri }) => <ArtworkLayer key={key} background={uri} index={index} current={index === selection} light={light} weights={artworkWeights} onArtworkReady={onArtworkReady} onArtworkError={onArtworkError} />)}
+        {slides.map(({ key, index, uri }) => <ArtworkLayer key={key} background={uri} index={index} current={index === selection} light={light} weights={artworkWeights} cacheComposite={android && focused} onArtworkReady={onArtworkReady} onArtworkError={onArtworkError} />)}
         {layout.roomy && <LinearGradient style={[StyleSheet.absoluteFill, { zIndex: 2 }]} start={{ x: I18nManager.isRTL ? 1 : 0, y: 0.7 }} end={{ x: I18nManager.isRTL ? 0.2 : 0.8, y: 0.15 }}
           colors={light ? ['rgba(255,255,255,0.38)', 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0)'] : ['rgba(10,10,10,0.44)', 'rgba(10,10,10,0.16)', 'rgba(10,10,10,0)']}
           locations={[0, 0.42, 1]} />}
