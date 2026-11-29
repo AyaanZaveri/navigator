@@ -7,7 +7,7 @@ import { TitleMetadataBadges } from './title-metadata-badges';
 import { StreamSelector } from './stream-selector';
 import { streamScreenIdentity } from '@/lib/stream-screen';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
-import { CatalogPlayer } from '@/components/playback/catalog-player';
+import type { CatalogPlayerProps } from '@/components/playback/player-types';
 import { buildPlayerMetadata, type PlayerMetadata } from '@/lib/player-presentation';
 import { Button } from '@/components/ui/button';
 import { useAnchoredMenuHost } from '@/components/ui/anchored-menu';
@@ -44,6 +44,13 @@ import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, Pre
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+
+/** Playback is optional while browsing. Do not initialize its native modules,
+ * gesture handlers and overlay code when a title route is first evaluated. */
+function ActiveCatalogPlayer(props: CatalogPlayerProps) {
+  const { CatalogPlayer } = require('@/components/playback/catalog-player') as typeof import('@/components/playback/catalog-player');
+  return <CatalogPlayer {...props} />;
+}
 
 function useSecondaryDetailReady() {
   // Native Stack and Android ExperimentalStack share this event contract.
@@ -317,7 +324,7 @@ export function MediaDetailScreen({ type, id, episode }: { type: MediaType; id: 
       <PortalHost name={menuHost.name} />
       {item && streamRequest && <StreamSelector key={streamRequest.sequence} target={streamRequest.target}
         episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} />}
-      {playback && <CatalogPlayer title={playback.title} metadata={playback.metadata} source={playback.source} onClose={() => setPlayback(undefined)} />}
+      {playback && <ActiveCatalogPlayer title={playback.title} metadata={playback.metadata} source={playback.source} onClose={() => setPlayback(undefined)} />}
     </View>
     </BottomSheetModalProvider>
   );

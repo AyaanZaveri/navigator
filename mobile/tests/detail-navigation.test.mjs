@@ -108,3 +108,11 @@ test('title details reuse Home edge movement with a fixed scroll-linked toolbar'
   assert.match(detail, /alwaysBounceVertical=\{!!art\}/);
   assert.match(detail, /android \? <GestureDetector gesture=\{scrollGesture\}>\{detailScroll\}<\/GestureDetector> : detailScroll/);
 });
+
+
+test('browsing titles does not initialize the native playback component graph', () => {
+  const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(detail, /import\s+\{\s*CatalogPlayer\s*\} from/);
+  assert.match(detail, /function ActiveCatalogPlayer\(props: CatalogPlayerProps\)[\s\S]*?require\('@\/components\/playback\/catalog-player'\)/);
+  assert.match(detail, /playback && <ActiveCatalogPlayer/);
+});
