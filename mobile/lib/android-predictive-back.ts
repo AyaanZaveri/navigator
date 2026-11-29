@@ -2,11 +2,13 @@ import { requireOptionalNativeModule } from 'expo';
 import { useEffect, useId } from 'react';
 import { Platform } from 'react-native';
 
+// SDK 56's generated Android inline provider registers the Kotlin class
+// name, which takes precedence over the Name() in ModuleDefinition.
 const predictiveBack = Platform.OS === 'android' && Number(Platform.Version) >= 34
   ? requireOptionalNativeModule<{
     start(): Promise<void>;
     setSheetOpen(id: string, open: boolean): Promise<void>;
-  }>('NavigatorPredictiveBack')
+  }>('NavigatorPredictiveBackModule')
   : null;
 
 export function useAndroidPredictiveBack() {

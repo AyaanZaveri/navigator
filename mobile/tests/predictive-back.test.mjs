@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
@@ -19,13 +21,25 @@ test('Android native development fingerprints include the actual inline Kotlin m
   assert.ok(fingerprint.sources.some(source => source.filePath === modulePath && source.hash), 'Kotlin contents must affect the APK cache key');
 });
 
-test('Expo discovers the native module and applies the predictive Back manifest setting', async () => {
+test('Expo discovers and registers the native module under the name JavaScript uses', async () => {
   const { getConfig } = require('expo/config');
   const { getMirrorStateObject } = require('expo-modules-autolinking/build/inlineModules/inlineModules');
   const { exp } = getConfig(project);
   assert.equal(exp.android.predictiveBackGestureEnabled, true);
   const mirror = await getMirrorStateObject({ appRoot: project, watchedDirectories: exp.experiments.inlineModules.watchedDirectories });
   assert.ok(mirror.kotlinClasses.includes('app.navigator.mobile.navigation.NavigatorPredictiveBackModule'));
+  const { generateInlineModulesListFile } = require('expo-modules-autolinking/build/inlineModules/androidInlineModules');
+  const directory = mkdtempSync(join(tmpdir(), 'navigator-inline-modules-'));
+  try {
+    await generateInlineModulesListFile(directory, mirror);
+    const provider = readFileSync(join(directory, 'ExpoInlineModulesList.java'), 'utf8');
+    const name = provider.match(/NavigatorPredictiveBackModule\.class, "([^"]+)"/)?.[1];
+    assert.equal(name, 'NavigatorPredictiveBackModule');
+    const javascript = readFileSync(new URL('../lib/android-predictive-back.ts', import.meta.url), 'utf8');
+    assert.ok(javascript.includes(`}>('${name}')`), 'JavaScript must request the generated native registration name');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('native Back owns window-level animation callbacks and retains ordinary Back fallback', () => {
