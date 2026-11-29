@@ -274,6 +274,19 @@ test('the Android preview fades only after committing a ready full artwork', () 
   assert.equal(closure.railPreviewOpacity.get(), 0);
 });
 
+test('an expired Android rail destination returns to the committed full artwork', () => {
+  const ready = serialized(code => code.includes('request.expiresAt') && code.includes('finishRailPreview'));
+  const commits = [];
+  const closure = {
+    ANDROID: true, pendingSelection: mutable({ index: 5, mode: 'release', expiresAt: 1 }),
+    railPosition: mutable(5), committed: mutable(2), finishRailPreview: index => commits.push(index),
+    triggerHaptic: () => {}, scheduleOnRN: () => {}, transitionTo: () => assert.fail('Expired selection must not transition'),
+  };
+  ready.call({ __closure: closure }, 5);
+  assert.deepEqual(commits, [2]);
+  assert.equal(closure.pendingSelection.get(), null);
+});
+
 test('a second flick starts from the unsettled destination without snapping visible content', () => {
   const source = workletCodes.find(code => code.includes('previous.settleSide') && code.includes('readCopyOffsets('));
   assert.ok(source);

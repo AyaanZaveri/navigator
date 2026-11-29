@@ -286,7 +286,10 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
       const request = pendingSelection.get();
       if (!request) return;
       pendingSelection.set(null);
-      if (Date.now() > request.expiresAt) return;
+      if (Date.now() > request.expiresAt) {
+        if (ANDROID && request.mode === 'release' && railPosition.get() >= 0) finishRailPreview(committed.get());
+        return;
+      }
       if (index !== committed.get()) scheduleOnRN(triggerHaptic, 'carousel');
       if (ANDROID && request.mode === 'release' && railPosition.get() >= 0) { finishRailPreview(index); return; }
       transitionTo(index, request.mode, request.velocity ?? 0, undefined, undefined, request.side);
