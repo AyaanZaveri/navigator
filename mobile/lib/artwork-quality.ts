@@ -1,0 +1,79 @@
+import { artworkUrl } from './home-catalog';
+
+export type ArtworkUsage = 'full' | 'episode' | 'poster' | 'portrait';
+
+/** Select a provider-supported resolution for the final display, never a
+ * smaller variant than the incoming image. Metadata retains its source URL. */
+export function displayArtworkUrl(value: string | undefined, usage: ArtworkUsage, pixelWidth = 500): string | undefined {
+  const uri = artworkUrl(value);
+  if (!uri) return undefined;
+  const posterSize = pixelWidth > 780 ? 'original' : pixelWidth > 500 ? 'w780' : 'w500';
+  const wanted = usage === 'full' || usage === 'portrait' ? 'original' : usage === 'episode' ? 'w1280' : posterSize;
+  const upgrade = (current: string) => {
+    if (current === 'original' || wanted === 'original') return 'original';
+    return Number(current.slice(1)) >= Number(wanted.slice(1)) ? current : wanted;
+  };
+  if (/^https:\/\/image\.tmdb\.org\/t\/p\//i.test(uri)) {
+    return uri.replace(/\/t\/p\/(w\d+|original)\//, (_, size: string) => `/t/p/${upgrade(size)}/`);
+  }
+  if (/^https:\/\/episodes\.metahub\.space\//i.test(uri)) {
+    return uri.replace(/\/(w\d+|original)(\.[a-z]+)$/i, (_, size: string, extension: string) => `/${upgrade(size)}${extension}`);
+  }
+  return uri.replace(/\/(poster|background|logo)\/(small|medium|large|original)\//, (match, kind: string, current: string) => {
+    if (kind === 'logo') return match;
+    const sizes = ['small', 'medium', 'large', 'original'];
+    // Metahub medium backdrops are already large; poster tiers are smaller.
+    const desired = wanted === 'original' ? 'original' : kind === 'background' ? 'medium' : wanted === 'w500' ? 'medium' : 'large';
+    const size = sizes[Math.max(sizes.indexOf(current), sizes.indexOf(desired))];
+    return `/${kind}/${size}/`;
+  });
+}
+
+/** Try the enhanced URL first, then the original provider URL before moving
+ * to the next image. This also preserves provider failure recovery. */
+export function artworkCandidates(values: readonly (string | undefined)[], usage: ArtworkUsage, pixelWidth?: number): string[] {
+  const sources = new Set<string>();
+  for (const value of values) {
+    const preferred = displayArtworkUrl(value, usage, pixelWidth);
+    const original = artworkUrl(value);
+    if (preferred) sources.add(preferred);
+    if (usage === 'full') {
+      const intermediate = displayArtworkUrl(value, 'episode');
+      if (intermediate) sources.add(intermediate);
+    }
+    if (original) sources.add(original);
+  }
+  return [...sources];
+}
+
+/** Android Home is a multi-slide, multi-plane surface. Prefer the previous
+ * bounded backdrop resolution instead of decoding original art for every
+ * retained slide. Detail screens still use the full-resolution policy. */
+export function carouselArtworkCandidates(value: string | undefined, android: boolean): string[] {
+  if (!android) return artworkCandidates([value], 'full');
+  const original = artworkUrl(value);
+  if (!original) return [];
+  const bounded = original
+    .replace(/(image\.tmdb\.org\/t\/p\/)(?:w\d+|original)\//i, '$1w1280/')
+    .replace(/(images\.metahub\.space\/background\/)(?:small|large|original)\//i, '$1medium/');
+  return [...new Set([bounded, original])];
+}
+
+/** Keep derivative image samples out of the original artwork cache namespace. */
+export function artworkSampleSource(uri: string, cachedPath?: string | null) {
+  return { uri: cachedPath ? (cachedPath.startsWith('file://') ? cachedPath : `file://${cachedPath}`) : uri, cacheKey: `artwork-sample-64:${uri}` };
+}
+
+/** Small, same-frame JPEG variant for color-accurate episode sampling. The
+ * full-resolution display image and its disk cache key are not changed. */
+export function episodeArtworkSampleUrl(value: string | undefined, sampleWidth: 92 | 185 = 185) {
+  const uri = artworkUrl(value);
+  if (!uri || !/\.jpe?g$/i.test(uri)) return undefined;
+  if (/^https:\/\/episodes\.metahub\.space\//i.test(uri)) {
+    return uri.replace(/\/(w\d+|original)(\.jpe?g)$/i, (_, _size, extension: string) => `/w${sampleWidth}${extension}`);
+  }
+  if (/^https:\/\/image\.tmdb\.org\/t\/p\//i.test(uri)) {
+    return uri.replace(/\/t\/p\/(w\d+|original)\//, `/t/p/w${sampleWidth}/`);
+  }
+  return undefined;
+}
