@@ -36,8 +36,7 @@ export type PlayerLayoutMetrics = {
   rightInset: number;
   landscape: boolean;
   tablet: boolean;
-  compactToolbar: boolean;
-  showEndTime: boolean;
+  inlineSideTimes: boolean;
   titleFontSize: number;
   titleLineHeight: number;
   titleMaxLines: number;
@@ -202,8 +201,9 @@ export function playerLayoutMetrics(
   const safeWidth = Math.max(1, width - insets.left - insets.right);
   const safeHeight = Math.max(1, height - insets.top - insets.bottom);
   const gutter = tablet ? 32 : landscape ? 24 : 16;
-  const compactToolbar = safeWidth < 460 || fontScale > 1.25;
-  const showEndTime = safeWidth >= 480 && fontScale <= 1.35;
+  // Apple TV places elapsed/remaining on the sides of the bar when width permits;
+  // narrow portrait phones follow Infuse and place them in the corners under the bar.
+  const inlineSideTimes = safeWidth >= 520 && fontScale <= 1.3;
   const titleFontSize = tablet ? 28 : landscape ? 24 : 22;
   const titleLineHeight = tablet ? 34 : landscape ? 30 : 28;
   const titleMaxLines = landscape && !tablet ? 1 : 2;
@@ -212,7 +212,7 @@ export function playerLayoutMetrics(
   const popoverWidth = Math.min(340, Math.max(220, safeWidth - gutter * 2));
   const popoverMaxHeight = Math.max(180, Math.min(360, Math.floor(safeHeight * (landscape ? 0.56 : 0.44))));
   const subtitleBaseBottom = Math.max(insets.bottom + (landscape ? 22 : 34), landscape ? 28 : 44);
-  const subtitleRaisedBottom = bottomPadding + (compactToolbar ? 196 : 168);
+  const subtitleRaisedBottom = bottomPadding + (inlineSideTimes ? 116 : 136);
   const subtitleFontSize = tablet ? 22 : landscape ? 19 : 17;
 
   return {
@@ -223,8 +223,7 @@ export function playerLayoutMetrics(
     rightInset: insets.right + gutter,
     landscape,
     tablet,
-    compactToolbar,
-    showEndTime,
+    inlineSideTimes,
     titleFontSize,
     titleLineHeight,
     titleMaxLines,

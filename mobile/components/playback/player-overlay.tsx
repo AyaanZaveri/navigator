@@ -6,7 +6,6 @@ import { triggerHaptic } from '@/lib/haptics';
 import { formatPlaybackTime } from '@/lib/playback-fixtures';
 import {
   doubleTapSeekZone,
-  formatEndTime,
   formatPlayerMetadataLine,
   formatRemainingTime,
   nextVideoFitMode,
@@ -17,7 +16,6 @@ import {
   shouldAutoHideControls,
   VIDEO_FIT_LABELS,
   type PlayerMetadata,
-  type PlayerVideoFit,
 } from '@/lib/player-presentation';
 import { useTitleLogo } from '@/lib/title-cache';
 import { Image } from 'expo-image';
@@ -26,16 +24,13 @@ import { StatusBar } from 'expo-status-bar';
 import {
   Captions,
   ChevronLeft,
-  Crop,
   FastForward,
   Gauge,
   ListVideo,
   Pause,
   Play,
-  RectangleHorizontal,
   RotateCcw,
   RotateCw,
-  Scan,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -58,17 +53,12 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import { PlayerChromeButton, PlayerGlassGroup, PlayerStatusPill } from './player-chrome-button';
+import { Seek10Icon, VideoFitIcon } from './player-icons';
 import { PlayerPopover } from './player-popover';
 import { PlayerTimeline } from './player-timeline';
 import type { PlayerController, PlayerPanel } from './player-types';
 
 const OVERLAY_EASE = Easing.bezier(0.23, 1, 0.32, 1);
-
-const FIT_ICONS: Record<PlayerVideoFit, typeof Scan> = {
-  contain: Scan,
-  cover: Crop,
-  fill: RectangleHorizontal,
-};
 
 export function PlayerOverlay({
   controller,
@@ -91,7 +81,7 @@ export function PlayerOverlay({
 
   const [chromeVisible, setChromeVisible] = useState(true);
   const [openPanel, setOpenPanel] = useState<PlayerPanel | null>(null);
-  const [showRemaining, setShowRemaining] = useState(false);
+  const [showTotalDuration, setShowTotalDuration] = useState(false);
   const [scrubState, setScrubState] = useState<{ active: boolean; time: number | null }>({ active: false, time: null });
   const [progressed, setProgressed] = useState(false);
   const [seekFeedback, setSeekFeedback] = useState<{ direction: 'backward' | 'forward'; amount: number } | null>(null);
@@ -125,6 +115,7 @@ export function PlayerOverlay({
   });
 
   const controlsVisible = !controller.firstFrame || controller.failed || controller.ended || openPanel !== null || scrubState.active || chromeVisible;
+  const centerTransportVisible = controlsVisible && controller.firstFrame && !controller.failed && openPanel === null;
 
   useEffect(() => {
     if (hideTimer.current) {
@@ -328,14 +319,12 @@ export function PlayerOverlay({
   }, [bumpAutoHide]);
 
   const displayedTime = scrubState.active && scrubState.time !== null ? scrubState.time : controller.currentTime;
-  const durationLabel = controller.duration > 0 ? formatPlaybackTime(controller.duration) : '--:--';
-  const timeLabel = showRemaining && controller.duration > 0
-    ? `${formatRemainingTime(displayedTime, controller.duration)} / ${durationLabel}`
-    : `${formatPlaybackTime(displayedTime)} / ${durationLabel}`;
-
-  const endTimeLabel = layout.showEndTime
-    ? formatEndTime(displayedTime, controller.duration, Date.now(), controller.playbackRate)
-    : null;
+  const elapsedLabel = formatPlaybackTime(displayedTime);
+  const trailingTimeLabel = controller.duration > 0
+    ? showTotalDuration
+      ? formatPlaybackTime(controller.duration)
+      : formatRemainingTime(displayedTime, controller.duration)
+    : '--:--';
 
   const metadataLine = formatPlayerMetadataLine(metadata);
   const loadingArtwork = artworkCandidates([metadata.artwork, metadata.fallbackArtwork], 'full')
@@ -344,29 +333,24 @@ export function PlayerOverlay({
 
   const hasTracks = controller.audioTracks.length > 0 || controller.subtitleTracks.length > 0;
   const hasChapters = controller.chapters.length > 0;
-  const FitIcon = FIT_ICONS[controller.videoFit];
   const nextFit = nextVideoFitMode(controller.videoFit);
+  const centerGap = layout.tablet ? 52 : layout.landscape ? 42 : 28;
 
-  const timeDisplay = (
+  const trailingTimeControl = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={showRemaining ? `Time remaining ${timeLabel}` : `Playback time ${timeLabel}`}
-      accessibilityHint="Double tap to switch between elapsed and remaining time"
+      accessibilityLabel={showTotalDuration ? `Total duration ${trailingTimeLabel}` : `Time remaining ${trailingTimeLabel}`}
+      accessibilityHint="Tap to switch between remaining time and total duration"
       hitSlop={8}
       onPress={() => {
         if (!controlsVisible) return;
         triggerHaptic('selection');
-        setShowRemaining(value => !value);
+        setShowTotalDuration(value => !value);
         bumpAutoHide();
       }}
-      style={styles.timeButton}
+      style={styles.timeHitArea}
     >
-      <Text
-        testID={progressed ? 'catalog-player-progress' : undefined}
-        style={styles.timeText}
-      >
-        {timeLabel}
-      </Text>
+      <Text style={styles.timeText}>{trailingTimeLabel}</Text>
     </Pressable>
   );
 
@@ -403,6 +387,18 @@ export function PlayerOverlay({
         </GestureDetector>
       )}
 
+      {/* Subtle full-screen dim + bottom legibility scrim (sibling behind glass controls, never an ancestor of GlassView) */}
+      {controller.firstFrame && !controller.failed && (
+        <Animated.View pointerEvents="none" style={[styles.scrimLayer, scrimFadeStyle]}>
+          <View style={styles.centerDimScrim} />
+          <LinearGradient
+            colors={['rgba(0, 0, 0, 0.34)', 'transparent', 'transparent', 'rgba(0, 0, 0, 0.44)', 'rgba(0, 0, 0, 0.84)']}
+            locations={[0, 0.22, 0.56, 0.78, 1]}
+            style={StyleSheet.absoluteFill}
+          />
+        </Animated.View>
+      )}
+
       {/* Subtitles (for custom-rendered Aether text cues, smoothly lifted when chrome is visible) */}
       {!!controller.subtitleText && controller.firstFrame && !controller.failed && (
         <Animated.View
@@ -429,6 +425,50 @@ export function PlayerOverlay({
             </Text>
           </View>
         </Animated.View>
+      )}
+
+      {/* Center transport controls: Rewind 10 | Play/Pause | Forward 10 (Apple TV circular clusters) */}
+      {controller.firstFrame && !controller.failed && (
+        <View pointerEvents="box-none" style={styles.centerTransportLayer}>
+          <PlayerGlassGroup spacing={24} style={{ gap: centerGap }}>
+            <PlayerChromeButton
+              accessibilityLabel={`Back ${PLAYER_SEEK_STEP_SECONDS} seconds`}
+              disabled={!controller.canSeek}
+              visible={centerTransportVisible}
+              size={56}
+              onPress={() => performSeekBy(-PLAYER_SEEK_STEP_SECONDS)}
+            >
+              <Seek10Icon direction="backward" size={28} color="#ffffff" />
+            </PlayerChromeButton>
+
+            <PlayerChromeButton
+              testID="catalog-player-toggle"
+              accessibilityLabel={controller.isPlaying ? 'Pause' : controller.ended ? 'Replay' : 'Play'}
+              prominent
+              visible={centerTransportVisible}
+              size={72}
+              onPress={handleTogglePlay}
+            >
+              {controller.isPlaying ? (
+                <Icon as={Pause} size={32} color="#ffffff" fill="#ffffff" />
+              ) : controller.ended ? (
+                <Icon as={RotateCcw} size={30} color="#ffffff" />
+              ) : (
+                <Icon as={Play} size={32} color="#ffffff" fill="#ffffff" style={styles.playOpticalOffset} />
+              )}
+            </PlayerChromeButton>
+
+            <PlayerChromeButton
+              accessibilityLabel={`Forward ${PLAYER_SEEK_STEP_SECONDS} seconds`}
+              disabled={!controller.canSeek}
+              visible={centerTransportVisible}
+              size={56}
+              onPress={() => performSeekBy(PLAYER_SEEK_STEP_SECONDS)}
+            >
+              <Seek10Icon direction="forward" size={28} color="#ffffff" />
+            </PlayerChromeButton>
+          </PlayerGlassGroup>
+        </View>
       )}
 
       {/* Double-tap seek feedback pill */}
@@ -574,18 +614,7 @@ export function PlayerOverlay({
         <View style={styles.topSpacer} />
       </View>
 
-      {/* Bottom legibility scrim (sibling behind glass controls, never an ancestor of GlassView) */}
-      {controller.firstFrame && !controller.failed && (
-        <Animated.View pointerEvents="none" style={[styles.bottomScrim, scrimFadeStyle]}>
-          <LinearGradient
-            colors={['transparent', 'rgba(0, 0, 0, 0.44)', 'rgba(0, 0, 0, 0.86)']}
-            locations={[0, 0.42, 1]}
-            style={StyleSheet.absoluteFill}
-          />
-        </Animated.View>
-      )}
-
-      {/* Bottom controls overlay (matching Navigator web PlayerControlBar layout) */}
+      {/* Bottom controls overlay (Apple TV layout: Title + Right Controls above the timeline) */}
       {controller.firstFrame && !controller.failed && (
         <View
           pointerEvents={controlsVisible ? 'box-none' : 'none'}
@@ -598,7 +627,7 @@ export function PlayerOverlay({
             },
           ]}
         >
-          {/* Floating popover anchored directly above the bottom controls */}
+          {/* Floating popover anchored directly above the trailing utility buttons */}
           {openPanel !== null && (
             <View style={styles.popoverAnchor}>
               <PlayerPopover
@@ -636,112 +665,30 @@ export function PlayerOverlay({
             </View>
           )}
 
-          {/* Identity block: metadata line + title + trailing Ends at clock */}
-          <Animated.View
-            pointerEvents={controlsVisible ? 'auto' : 'none'}
-            accessibilityElementsHidden={!controlsVisible}
-            importantForAccessibility={controlsVisible ? 'auto' : 'no-hide-descendants'}
-            style={[styles.identityBlock, scrimFadeStyle]}
-          >
-            {!!metadataLine && (
-              <Text numberOfLines={1} style={styles.metadataText}>{metadataLine}</Text>
-            )}
-            <View style={styles.headingRow}>
+          {/* Above-scrubber row: Title/metadata on the left, circular utility actions on the right */}
+          <View pointerEvents={controlsVisible ? 'box-none' : 'none'} style={styles.aboveTimelineRow}>
+            <Animated.View
+              pointerEvents={controlsVisible ? 'auto' : 'none'}
+              accessibilityElementsHidden={!controlsVisible}
+              importantForAccessibility={controlsVisible ? 'auto' : 'no-hide-descendants'}
+              style={[styles.identityBlock, scrimFadeStyle]}
+            >
+              {!!metadataLine && (
+                <Text numberOfLines={1} style={styles.metadataText}>{metadataLine}</Text>
+              )}
               <Text
                 accessibilityRole="header"
                 numberOfLines={layout.titleMaxLines}
                 style={[
                   styles.titleText,
-                  styles.headingTitle,
                   { fontSize: layout.titleFontSize, lineHeight: layout.titleLineHeight },
                 ]}
               >
                 {metadata.title}
               </Text>
-              {!!endTimeLabel && (
-                <Text style={styles.endTimeText}>{endTimeLabel}</Text>
-              )}
-            </View>
-          </Animated.View>
-
-          {/* Full-width interactive timeline */}
-          <Animated.View
-            pointerEvents={controlsVisible ? 'auto' : 'none'}
-            style={[styles.timelineRow, scrimFadeStyle]}
-          >
-            <PlayerTimeline
-              currentTime={controller.currentTime}
-              duration={controller.duration}
-              bufferedPosition={controller.bufferedPosition}
-              canSeek={controller.canSeek}
-              visible={controlsVisible}
-              chapters={controller.chapters}
-              extractThumbnail={controller.capabilities.thumbnails ? controller.extractThumbnail : undefined}
-              onSeek={time => {
-                controller.seek(time);
-                bumpAutoHide();
-              }}
-              onScrubStateChange={handleScrubStateChange}
-            />
-          </Animated.View>
-
-          {/* Compact portrait time readout above toolbar so buttons never crowd */}
-          {layout.compactToolbar && (
-            <Animated.View
-              pointerEvents={controlsVisible ? 'auto' : 'none'}
-              style={[styles.compactTimeRow, scrimFadeStyle]}
-            >
-              {timeDisplay}
             </Animated.View>
-          )}
 
-          {/* Bottom toolbar row: Leading transport + time, Trailing utilities */}
-          <View pointerEvents={controlsVisible ? 'box-none' : 'none'} style={styles.toolbarRow}>
-            <View pointerEvents={controlsVisible ? 'box-none' : 'none'} style={styles.toolbarLeading}>
-              <PlayerGlassGroup spacing={6}>
-                <PlayerChromeButton
-                  testID="catalog-player-toggle"
-                  accessibilityLabel={controller.isPlaying ? 'Pause' : controller.ended ? 'Replay' : 'Play'}
-                  prominent
-                  visible={controlsVisible}
-                  onPress={handleTogglePlay}
-                >
-                  {controller.isPlaying ? (
-                    <Icon as={Pause} size={20} color="#ffffff" fill="#ffffff" />
-                  ) : controller.ended ? (
-                    <Icon as={RotateCcw} size={20} color="#ffffff" />
-                  ) : (
-                    <Icon as={Play} size={20} color="#ffffff" fill="#ffffff" />
-                  )}
-                </PlayerChromeButton>
-
-                <PlayerChromeButton
-                  accessibilityLabel={`Back ${PLAYER_SEEK_STEP_SECONDS} seconds`}
-                  disabled={!controller.canSeek}
-                  visible={controlsVisible}
-                  onPress={() => performSeekBy(-PLAYER_SEEK_STEP_SECONDS)}
-                >
-                  <Icon as={RotateCcw} size={19} color="#ffffff" />
-                </PlayerChromeButton>
-
-                <PlayerChromeButton
-                  accessibilityLabel={`Forward ${PLAYER_SEEK_STEP_SECONDS} seconds`}
-                  disabled={!controller.canSeek}
-                  visible={controlsVisible}
-                  onPress={() => performSeekBy(PLAYER_SEEK_STEP_SECONDS)}
-                >
-                  <Icon as={RotateCw} size={19} color="#ffffff" />
-                </PlayerChromeButton>
-              </PlayerGlassGroup>
-
-              {!layout.compactToolbar && (
-                <Animated.View style={[styles.inlineTimeWrap, scrimFadeStyle]}>
-                  {timeDisplay}
-                </Animated.View>
-              )}
-            </View>
-
-            <View pointerEvents={controlsVisible ? 'box-none' : 'none'} style={styles.toolbarTrailing}>
+            <View pointerEvents={controlsVisible ? 'box-none' : 'none'} style={styles.utilityGroup}>
               <PlayerGlassGroup spacing={6}>
                 {hasChapters && (
                   <PlayerChromeButton
@@ -755,18 +702,6 @@ export function PlayerOverlay({
                   </PlayerChromeButton>
                 )}
 
-                {hasTracks && (
-                  <PlayerChromeButton
-                    accessibilityLabel="Audio & subtitles"
-                    accessibilityState={{ expanded: openPanel === 'tracks' }}
-                    active={openPanel === 'tracks' || controller.activeSubtitleTrackId !== null}
-                    visible={controlsVisible}
-                    onPress={() => togglePanel('tracks')}
-                  >
-                    <Icon as={Captions} size={20} color="#ffffff" />
-                  </PlayerChromeButton>
-                )}
-
                 {controller.capabilities.videoFit && (
                   <PlayerChromeButton
                     accessibilityLabel={`Video framing: ${VIDEO_FIT_LABELS[controller.videoFit]}. Switch to ${VIDEO_FIT_LABELS[nextFit]}`}
@@ -774,7 +709,7 @@ export function PlayerOverlay({
                     visible={controlsVisible}
                     onPress={handleCycleVideoFit}
                   >
-                    <Icon as={FitIcon} size={19} color="#ffffff" />
+                    <VideoFitIcon mode={controller.videoFit} size={19} color="#ffffff" />
                   </PlayerChromeButton>
                 )}
 
@@ -793,9 +728,81 @@ export function PlayerOverlay({
                     )}
                   </PlayerChromeButton>
                 )}
+
+                {hasTracks && (
+                  <PlayerChromeButton
+                    accessibilityLabel="Audio & subtitles"
+                    accessibilityState={{ expanded: openPanel === 'tracks' }}
+                    active={openPanel === 'tracks' || controller.activeSubtitleTrackId !== null}
+                    visible={controlsVisible}
+                    onPress={() => togglePanel('tracks')}
+                  >
+                    <Icon as={Captions} size={20} color="#ffffff" />
+                  </PlayerChromeButton>
+                )}
               </PlayerGlassGroup>
             </View>
           </View>
+
+          {/* Timeline row: inline side times on wide/landscape (Apple TV), corner times underneath on narrow portrait (Infuse) */}
+          <Animated.View
+            pointerEvents={controlsVisible ? 'auto' : 'none'}
+            style={[styles.timelineSection, scrimFadeStyle]}
+          >
+            {layout.inlineSideTimes ? (
+              <View style={styles.inlineTimelineRow}>
+                <Text
+                  testID={progressed ? 'catalog-player-progress' : undefined}
+                  style={[styles.timeText, styles.sideTimeLeft]}
+                >
+                  {elapsedLabel}
+                </Text>
+                <View style={styles.timelineFlex}>
+                  <PlayerTimeline
+                    currentTime={controller.currentTime}
+                    duration={controller.duration}
+                    bufferedPosition={controller.bufferedPosition}
+                    canSeek={controller.canSeek}
+                    visible={controlsVisible}
+                    chapters={controller.chapters}
+                    extractThumbnail={controller.capabilities.thumbnails ? controller.extractThumbnail : undefined}
+                    onSeek={time => {
+                      controller.seek(time);
+                      bumpAutoHide();
+                    }}
+                    onScrubStateChange={handleScrubStateChange}
+                  />
+                </View>
+                <View style={styles.sideTimeRight}>{trailingTimeControl}</View>
+              </View>
+            ) : (
+              <>
+                <PlayerTimeline
+                  currentTime={controller.currentTime}
+                  duration={controller.duration}
+                  bufferedPosition={controller.bufferedPosition}
+                  canSeek={controller.canSeek}
+                  visible={controlsVisible}
+                  chapters={controller.chapters}
+                  extractThumbnail={controller.capabilities.thumbnails ? controller.extractThumbnail : undefined}
+                  onSeek={time => {
+                    controller.seek(time);
+                    bumpAutoHide();
+                  }}
+                  onScrubStateChange={handleScrubStateChange}
+                />
+                <View style={styles.underTimelineTimes}>
+                  <Text
+                    testID={progressed ? 'catalog-player-progress' : undefined}
+                    style={styles.timeText}
+                  >
+                    {elapsedLabel}
+                  </Text>
+                  {trailingTimeControl}
+                </View>
+              </>
+            )}
+          </Animated.View>
         </View>
       )}
     </View>
@@ -805,6 +812,21 @@ export function PlayerOverlay({
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000000', position: 'relative' },
   firstFrameMarker: { position: 'absolute', top: 0, left: 0, width: 1, height: 1, opacity: 0.01 },
+  scrimLayer: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 10,
+  },
+  centerDimScrim: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0, 0, 0, 0.22)',
+  },
+  centerTransportLayer: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 18,
+  },
+  playOpticalOffset: { marginLeft: 3 },
   topBar: {
     position: 'absolute',
     top: 0,
@@ -910,19 +932,11 @@ const styles = StyleSheet.create({
   },
   seekFeedbackWrap: {
     position: 'absolute',
-    top: '44%',
-    zIndex: 18,
+    top: '28%',
+    zIndex: 19,
   },
   seekFeedbackLeft: { left: '14%' },
   seekFeedbackRight: { right: '14%' },
-  bottomScrim: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 260,
-    zIndex: 14,
-  },
   bottomContainer: {
     position: 'absolute',
     left: 0,
@@ -935,77 +949,61 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     zIndex: 35,
   },
+  aboveTimelineRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 2,
+    overflow: 'visible',
+  },
   identityBlock: {
+    flex: 1,
+    minWidth: 0,
     gap: 2,
-    marginBottom: 4,
+    paddingBottom: 4,
+  },
+  utilityGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 0,
+    overflow: 'visible',
   },
   metadataText: {
-    color: 'rgba(255, 255, 255, 0.66)',
+    color: 'rgba(255, 255, 255, 0.72)',
     fontSize: 13,
     lineHeight: 18,
     fontFamily: 'SunghyunSans-Medium',
   },
-  headingRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  headingTitle: { flex: 1, minWidth: 0 },
   titleText: {
     color: '#ffffff',
     fontFamily: 'SunghyunSans-SemiBold',
     letterSpacing: -0.3,
   },
-  endTimeText: {
-    color: 'rgba(255, 255, 255, 0.72)',
-    fontSize: 13,
-    lineHeight: 18,
-    fontFamily: 'SunghyunSans-Medium',
-    fontVariant: ['tabular-nums'],
-    flexShrink: 0,
+  timelineSection: { width: '100%' },
+  inlineTimelineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    width: '100%',
   },
-  timelineRow: { width: '100%' },
-  compactTimeRow: {
+  timelineFlex: { flex: 1, minWidth: 0 },
+  sideTimeLeft: { minWidth: 42, textAlign: 'left' },
+  sideTimeRight: { minWidth: 48, alignItems: 'flex-end' },
+  underTimelineTimes: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: -6,
-    marginBottom: 2,
   },
-  toolbarRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginTop: 2,
-    overflow: 'visible',
-  },
-  toolbarLeading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexShrink: 1,
-    minWidth: 0,
-    overflow: 'visible',
-  },
-  toolbarTrailing: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    flexShrink: 0,
-    overflow: 'visible',
-  },
-  inlineTimeWrap: { marginLeft: 4 },
-  timeButton: {
-    minHeight: 36,
+  timeHitArea: {
+    minHeight: 28,
     justifyContent: 'center',
-    paddingHorizontal: 4,
   },
   timeText: {
-    color: 'rgba(255, 255, 255, 0.86)',
+    color: 'rgba(255, 255, 255, 0.76)',
     fontSize: 13,
-    lineHeight: 18,
+    lineHeight: 17,
     fontFamily: 'SunghyunSans-Medium',
     fontVariant: ['tabular-nums'],
   },
