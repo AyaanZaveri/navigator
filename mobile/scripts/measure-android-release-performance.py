@@ -181,6 +181,19 @@ def main():
             expected = (selected+direction)%len(dots)
             gesture = swipe(anchors['home-hero'], 'horizontal', direction, duration=300, fraction=.66)
             record('carousel', lambda: send_swipe(gesture), lambda folder: selection(folder, expected))
+        # The first production release already supported rail scrubbing. Use
+        # real touch-target bounds so the same gesture is valid in every APK.
+        for start, end, repeats in [(0, len(dots)-1, 1), (len(dots)-1, 0, 1), (0, len(dots)-1, 3), (len(dots)-1, 0, 3)]:
+            xml, _ = wait_ids('home-hero', 'hero-primary')
+            centers = hwui.dot_centers(hwui.screen_position(xml), len(dots))
+            gestures = []
+            for _ in range(repeats):
+                gestures.append((*centers[start], *centers[end], 180))
+                start, end = end, start
+            def scrub():
+                commands = '; '.join('input swipe ' + ' '.join(map(str, gesture)) for gesture in gestures)
+                hwui.adb('shell', commands)
+            record('rail-burst' if repeats > 1 else 'rail-scrub', scrub, lambda folder: selection(folder, start))
         for direction in [1, -1, 1, -1]:
             scroll_trial('home-scroll', 'home-scroll', direction)
 
