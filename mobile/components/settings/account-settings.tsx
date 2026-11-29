@@ -1,3 +1,4 @@
+import { continueWatchingKey } from '@/lib/continue-watching';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { stremioStreams } from '@/lib/stream-session';
@@ -28,6 +29,8 @@ export function AccountSettings() {
       client.setQueryData(accountKey, false);
       await client.cancelQueries({ queryKey: catalogKey });
       client.setQueryData(catalogKey, []);
+      await client.cancelQueries({ queryKey: continueWatchingKey });
+      client.setQueryData(continueWatchingKey, []);
     },
   });
   return <View className="gap-2 pt-4">

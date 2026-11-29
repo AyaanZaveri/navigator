@@ -47,6 +47,8 @@ export type PlayerController = {
 
 export type CatalogPlayerProps = {
   title: string;
+  resumePosition?: number;
+  onProgress?: (position: number, duration: number, ended: boolean) => void;
   metadata?: PlayerMetadata;
   source: import('expo-video').VideoSourceObject;
   onClose: () => void;

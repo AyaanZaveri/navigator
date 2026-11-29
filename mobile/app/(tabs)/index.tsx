@@ -1,3 +1,5 @@
+import { ContinueWatching } from '@/components/home/continue-watching';
+import { continueWatchingKey, type ResumeItem } from '@/lib/continue-watching';
 import { HomeHero } from '@/components/home/home-hero';
 import { useHeroEdgeZoom } from '@/components/home/use-hero-edge-zoom';
 import { MediaSection } from '@/components/media/media-section';
@@ -58,9 +60,21 @@ export default function HomeScreen() {
       failed: results.some(result => result.isError),
     }),
   });
+  const accountQuery = useQuery({ queryKey: ['stremio-account-status'], queryFn: ({ signal }) => stremioStreams.hasSession(signal), enabled: focused, staleTime: 0, retry: false });
+  const resumeQuery = useQuery({ queryKey: continueWatchingKey, queryFn: ({ signal }) => stremioStreams.loadContinueWatching(signal), enabled: focused && accountQuery.data === true, staleTime: 0, retry: false });
+  const openResume = useCallback((item: ResumeItem) => {
+    rememberTitleSummary(queryClient, item);
+    if (item.target.type === 'series') router.push({ pathname: '/series/[id]/[season]/[episode]', params: { id: item.id, season: String(item.target.season), episode: String(item.target.episode), resume: String(item.position) } });
+    else router.push({ pathname: '/movie/[id]', params: { id: item.id, resume: String(item.position) } });
+  }, [queryClient, router]);
+  const resumeRail = accountQuery.data !== true ? null : resumeQuery.data?.length ? <View style={{ paddingTop: roomy ? 16 : 8, paddingBottom: 12 }}><ContinueWatching items={resumeQuery.data} onOpen={openResume} /></View> : resumeQuery.isError ? <View className="gap-2 px-4 py-3">
+    <Text role="heading" className="text-xl font-nav-semibold">Continue Watching</Text>
+    <Text variant="muted">Could not load Continue Watching.</Text>
+    <Button variant="secondary" className="self-start" onPress={() => void resumeQuery.refetch()}><Text>Try again</Text></Button>
+  </View> : null;
   const addonQuery = useQuery({ queryKey: ['home-addon-catalogs'], queryFn: ({ signal }) => stremioStreams.loadHomeCatalogs(signal), enabled: focused, staleTime: 0, retry: false });
   useEffect(() => {
-    if (focused) void queryClient.invalidateQueries({ queryKey: ['home-addon-catalogs'] });
+    if (focused) { void queryClient.invalidateQueries({ queryKey: ['stremio-account-status'] }); void queryClient.invalidateQueries({ queryKey: ['home-addon-catalogs'] }); void queryClient.invalidateQueries({ queryKey: continueWatchingKey }); }
   }, [focused, queryClient]);
   const discoverySections = tmdbToken && (tmdb.pending || tmdb.sections.length) ? tmdb.sections : query.data?.sections ?? [];
   const sections = useMemo(() => [...discoverySections, ...(addonQuery.data ?? [])], [discoverySections, addonQuery.data]);
@@ -113,7 +127,7 @@ export default function HomeScreen() {
   const keyForCatalog = useCallback((item: HomeSection) => item.key, []);
   const androidScroll = <Animated.FlatList<HomeSection> testID="home-scroll" data={sections} keyExtractor={keyForCatalog} renderItem={renderCatalog}
     style={{ flex: 1, backgroundColor: theme.background }}
-    ListHeaderComponent={<Animated.View testID="home-scroll-content" style={contentMotion}>{hero}</Animated.View>}
+    ListHeaderComponent={<Animated.View testID="home-scroll-content" style={contentMotion}>{hero}{resumeRail}</Animated.View>}
     ListFooterComponent={<Animated.View style={[{ gap: catalogGap, paddingTop: hasCatalogFooter && sections.length ? catalogGap : 0, paddingBottom: 8 }, contentMotion]}>{catalogFooter}</Animated.View>}
     initialNumToRender={3} maxToRenderPerBatch={3} windowSize={5} updateCellsBatchingPeriod={32}
     removeClippedSubviews={true}
@@ -133,6 +147,7 @@ export default function HomeScreen() {
             iOS already moves the entire content with native rubber-banding. */}
         <Animated.View testID="home-scroll-content" collapsable={false} style={contentMotion}>
           {hero}
+          {resumeRail}
           <View className="pb-2" style={{ gap: catalogGap, paddingTop: heroGap, backgroundColor: theme.background }}>
             {sections.map(section => <MediaSection key={section.key} section={section} onOpen={open} />)}
             {catalogFooter}

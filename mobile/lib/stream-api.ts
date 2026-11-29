@@ -1,5 +1,6 @@
+import { parseResumeItems } from './continue-watching';
 import { validEpisode, type StreamChoice, type StreamSnapshot, type StreamTarget } from './stream-selection';
-import { cinemetaPoster, parseCatalog, validMediaId, type HomeSection } from './home-catalog';
+import { cinemetaPoster, parseCatalog, validMediaId, type MediaItem, type HomeSection } from './home-catalog';
 export type { StreamChoice, StreamSnapshot, StreamTarget } from './stream-selection';
 
 const STREMIO_API = 'https://api.strem.io/api';
@@ -111,7 +112,7 @@ export function createStreamClient(session: StreamSessionStore, fetcher: StreamF
     return operation;
   }
 
-  function stremioRequest(method: 'login' | 'addonCollectionGet' | 'getUser', body: Record<string, unknown>, signal?: AbortSignal) {
+  function stremioRequest(method: 'login' | 'addonCollectionGet' | 'getUser' | 'datastoreGet' | 'datastorePut', body: Record<string, unknown>, signal?: AbortSignal) {
     return json(fetcher, `${STREMIO_API}/${method}`, {
       method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }, signal, 12_000, 'Stremio');
@@ -184,6 +185,44 @@ export function createStreamClient(session: StreamSessionStore, fetcher: StreamF
     const signedIn = Boolean(await session.read());
     if (signal?.aborted) throw abortError();
     return signedIn;
+  }
+
+  async function saveResumePosition(item: MediaItem, target: StreamTarget, position: number, duration: number, ended: boolean) {
+    if (!Number.isFinite(position) || position <= 0 || !Number.isFinite(duration) || duration <= 0 || item.id !== target.id) return;
+    const videoId = streamTargetId(target);
+    await mutateSession(async () => {
+      const authKey = await session.read();
+      if (!authKey) return;
+      const { response, body } = await stremioRequest('datastoreGet', { authKey, collection: 'libraryItem', ids: [item.id], all: false });
+      if (!response.ok || body.error || !Array.isArray(body.result)) throw new Error('Could not read playback progress.');
+      const existing = body.result.map(record).find(row => (row._id ?? row.id) === item.id && row.type === item.type) ?? {};
+      const state = record(existing.state);
+      const sameVideo = !state.video_id || state.video_id === videoId;
+      const now = new Date().toISOString();
+      const changes = [{
+        ...existing, _id: item.id, name: existing.name ?? item.name, type: item.type,
+        poster: existing.poster ?? item.poster ?? cinemetaPoster(item.id), posterShape: existing.posterShape ?? 'poster',
+        removed: existing.removed ?? true, temp: existing.removed === true ? true : existing.temp ?? true, _ctime: existing._ctime ?? now, _mtime: now,
+        state: { ...state, video_id: videoId, lastWatched: now, duration: Math.round(duration * 1000),
+          timeOffset: ended ? 0 : Math.round(Math.min(position, duration) * 1000),
+          timeWatched: sameVideo ? state.timeWatched ?? 0 : 0,
+          flaggedWatched: sameVideo ? state.flaggedWatched ?? 0 : 0,
+          overallTimeWatched: state.overallTimeWatched ?? 0, timesWatched: state.timesWatched ?? 0, noNotif: state.noNotif ?? false },
+      }];
+      const saved = await stremioRequest('datastorePut', { authKey, collection: 'libraryItem', changes });
+      if (!saved.response.ok || saved.body.error) throw new Error('Could not save playback progress.');
+    });
+  }
+
+  async function loadContinueWatching(signal?: AbortSignal) {
+    await writes;
+    const authKey = await session.read();
+    if (!authKey) return [];
+    const { response, body } = await stremioRequest('datastoreGet', { authKey, collection: 'libraryItem', ids: [], all: true }, signal);
+    if (signal?.aborted) throw abortError();
+    if (await session.read() !== authKey || response.status === 401 || record(body.error).code === 1) return [];
+    if (!response.ok || body.error || !Array.isArray(body.result)) throw new Error('Could not load Continue Watching.');
+    return parseResumeItems(body.result);
   }
 
   async function loadHomeCatalogs(signal?: AbortSignal): Promise<HomeSection[]> {
@@ -313,5 +352,5 @@ export function createStreamClient(session: StreamSessionStore, fetcher: StreamF
     }
   }
 
-  return { startLink, finishLink, signIn, signOut, hasSession, loadStreamSnapshot, loadHomeCatalogs };
+  return { startLink, finishLink, signIn, signOut, hasSession, loadStreamSnapshot, loadHomeCatalogs, loadContinueWatching, saveResumePosition };
 }

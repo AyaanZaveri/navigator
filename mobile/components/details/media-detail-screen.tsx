@@ -1,3 +1,5 @@
+import { continueWatchingKey } from '@/lib/continue-watching';
+import { stremioStreams } from '@/lib/stream-session';
 import { DetailActions } from './detail-actions';
 import { BackControl } from './back-control';
 import { EpisodeRail, episodeCode } from './episode-rail';
@@ -152,7 +154,7 @@ function Synopsis({ description }: { description: string }) {
   );
 }
 
-export function MediaDetailScreen({ type, id, episode }: { type: MediaType; id: string; episode?: { season: number; number: number } }) {
+export function MediaDetailScreen({ type, id, episode, resumePosition }: { type: MediaType; id: string; resumePosition?: number; episode?: { season: number; number: number } }) {
   const router = useRouter();
   const navigation = useNavigation();
   const secondaryReady = useSecondaryDetailReady();
@@ -176,14 +178,17 @@ export function MediaDetailScreen({ type, id, episode }: { type: MediaType; id: 
   const menuHost = useAnchoredMenuHost();
   const { blurTarget } = menuHost;
   const [chosenSeason, setChosenSeason] = useState<number | undefined>(episode?.season);
-  const [streamRequest, setStreamRequest] = useState<{ target: StreamTarget; sequence: number }>();
+  const [streamRequest, setStreamRequest] = useState<{ target: StreamTarget; sequence: number } | undefined>(() => {
+    const target = resumePosition && resumePosition > 0 && Number.isFinite(resumePosition) ? detailStreamTarget(type, id, episode) : null;
+    return target ? { target, sequence: 1 } : undefined;
+  });
   const [streamScreenVisible, setStreamScreenVisible] = useState(false);
   // The full-screen selector owns Back while it covers the detail route. Do
   // not let an iOS edge gesture pop the underlying title instead.
   useLayoutEffect(() => {
     if (Platform.OS === 'ios') navigation.setOptions({ gestureEnabled: !streamScreenVisible });
   }, [navigation, streamScreenVisible]);
-  const [playback, setPlayback] = useState<Extract<StreamPlayback, { kind: 'native' }> & { title: string; metadata: PlayerMetadata }>();
+  const [playback, setPlayback] = useState<Extract<StreamPlayback, { kind: 'native' }> & { title: string; metadata: PlayerMetadata; resumePosition?: number; target?: StreamTarget }>();
   const focused = useIsFocused();
   const cached = queryClient.getQueryData<MediaItem>(titleSummaryKey(type, id));
   const query = useTitleQuery(type, id, cached);
@@ -215,11 +220,17 @@ export function MediaDetailScreen({ type, id, episode }: { type: MediaType; id: 
   }), [item?.name, item?.type, item?.year, requestLabel, streamIdentity.artwork, streamIdentity.episodeTitle, streamIdentity.fallbackArtwork, streamIdentity.titleLogo]);
   const playStream = useCallback((selection: StreamPlayback) => {
     if (selection.kind === 'native') {
-      setPlayback({ ...selection, title: playbackTitle ?? 'Playback', metadata: playbackMetadata });
+      setPlayback({ ...selection, title: playbackTitle ?? 'Playback', metadata: playbackMetadata, target: streamRequest?.target, resumePosition: Number.isFinite(resumePosition) && resumePosition! > 0 && (streamRequest?.target.type === 'movie' || (streamRequest?.target.type === 'series' && streamRequest.target.season === episode?.season && streamRequest.target.episode === episode?.number)) ? resumePosition : undefined });
     } else {
       void Linking.openURL(selection.uri).catch(() => Alert.alert('Could not open the link'));
     }
-  }, [playbackMetadata, playbackTitle]);
+  }, [playbackMetadata, playbackTitle, resumePosition, streamRequest, episode]);
+  const reportProgress = useCallback((position: number, duration: number, ended: boolean) => {
+    if (!item || !playback?.target) return;
+    void stremioStreams.saveResumePosition(item, playback.target, position, duration, ended)
+      .then(() => queryClient.invalidateQueries({ queryKey: continueWatchingKey }))
+      .catch(() => {});
+  }, [item, playback?.target, queryClient]);
   const openStreams = useCallback((target: StreamTarget) => {
     // Mount a fresh selector with the exact requested target even if it is the
     // same episode as the last request. Never present a stale ref after setState.
@@ -324,7 +335,7 @@ export function MediaDetailScreen({ type, id, episode }: { type: MediaType; id: 
       <PortalHost name={menuHost.name} />
       {item && streamRequest && <StreamSelector key={streamRequest.sequence} target={streamRequest.target}
         episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} />}
-      {playback && <ActiveCatalogPlayer title={playback.title} metadata={playback.metadata} source={playback.source} onClose={() => setPlayback(undefined)} />}
+      {playback && <ActiveCatalogPlayer title={playback.title} metadata={playback.metadata} source={playback.source} resumePosition={playback.resumePosition} onProgress={reportProgress} onClose={() => setPlayback(undefined)} />}
     </View>
     </BottomSheetModalProvider>
   );

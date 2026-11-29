@@ -8,12 +8,16 @@ export function AetherCatalogPlayer({
   source,
   headers,
   metadata,
+  resumePosition,
+  onProgress,
   onClose,
   onRetry,
 }: {
   source: string;
   headers?: Record<string, string>;
   metadata: PlayerMetadata;
+  resumePosition?: number;
+  onProgress?: (position: number, duration: number, ended: boolean) => void;
   onClose: () => void;
   onRetry: () => void;
 }) {
@@ -110,5 +114,5 @@ export function AetherCatalogPlayer({
     video,
   ]);
 
-  return <PlayerOverlay controller={controller} metadata={metadata} onClose={onClose} onRetry={onRetry} />;
+  return <PlayerOverlay controller={controller} metadata={metadata} resumePosition={resumePosition} onProgress={onProgress} onClose={onClose} onRetry={onRetry} />;
 }
