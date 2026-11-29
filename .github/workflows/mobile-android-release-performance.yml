@@ -1,15 +1,19 @@
 name: Android production browsing performance
 on:
-  push:
-    paths:
-      - '.github/workflows/mobile-android-release-performance.yml'
-      - 'mobile/scripts/measure-android-release-performance.py'
   workflow_dispatch:
     inputs:
       compare_development:
         description: Also measure the same source in its development client
         type: boolean
         default: true
+      reuse_apks_run:
+        description: Optional previous performance run ID with verified APKs
+        type: string
+        default: ''
+      candidate_ref:
+        description: Exact source commit of reused APKs (required with reuse)
+        type: string
+        default: ''
 permissions:
   contents: read
   actions: read
@@ -21,8 +25,8 @@ env:
   MAESTRO_CLI_NO_ANALYTICS: 'true'
   NAVIGATOR_IOS_AETHER: '0'
   NAVIGATOR_ADAPTIVE_FIXTURES: '0'
-  NAVIGATOR_ANDROID_API_LEVEL: '37'
-  NAVIGATOR_EMULATOR_MEMORY: '3072'
+  NAVIGATOR_ANDROID_API_LEVEL: '35'
+  NAVIGATOR_EMULATOR_MEMORY: '4096'
   BASELINE_SHA: '36322ff84faebbb20ff9e5385527ef2272c2cf89'
   BASELINE_RUN: '46246564624'
   BASELINE_ARTIFACT: '15304402952'
@@ -39,6 +43,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           fetch-depth: 0
+          ref: ${{ inputs.candidate_ref || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
@@ -57,7 +62,7 @@ jobs:
           set -euo pipefail
           results="$PWD/test-results/release-performance"
           mkdir -p "$results"
-          git merge-base --is-ancestor "$BASELINE_SHA" "$GITHUB_SHA"
+          git merge-base --is-ancestor "$BASELINE_SHA" HEAD
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASELINE_RUN" > "$results/baseline-run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BASELINE_ARTIFACT" > "$results/baseline-artifact.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASELINE_RUN/jobs" > "$results/baseline-jobs.json"
@@ -97,6 +102,7 @@ jobs:
           printf 'PERF_ABI=x86_64\nORIGINAL_APK=false\n' >> "$GITHUB_ENV"
           printf 'ABI=x86_64\nExact original production APK=false\n' > test-results/release-performance/architecture.txt
       - name: Use original release or rebuild exact baseline source for emulator ABI
+        if: inputs.reuse_apks_run == ''
         run: |
           set -euo pipefail
           if [ "$ORIGINAL_APK" = true ]; then
@@ -116,11 +122,12 @@ jobs:
           fi
       - name: Restore current x86 development client when available
         id: restore
-        if: env.PERF_ABI == 'x86_64' && (github.event_name != 'workflow_dispatch' || inputs.compare_development)
+        if: inputs.reuse_apks_run == '' && env.PERF_ABI == 'x86_64' && inputs.compare_development
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/restore-dev-client.sh android "$(node scripts/dev-client-fingerprint.mjs android)"
       - name: Build current release and matching development APK if requested
+        if: inputs.reuse_apks_run == ''
         env:
           COMPARE_DEV: ${{ github.event_name != 'workflow_dispatch' || inputs.compare_development }}
           DEV_CACHE_HIT: ${{ steps.restore.outputs.hit }}
@@ -136,6 +143,32 @@ jobs:
             mkdir -p ../test-results/dev-client
             cp app/build/outputs/apk/debug/app-debug.apk ../test-results/dev-client/android.apk
           fi
+      - name: Reuse verified performance APKs from prior run
+        if: inputs.reuse_apks_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REUSE_RUN: ${{ inputs.reuse_apks_run }}
+          SOURCE_REF: ${{ inputs.candidate_ref }}
+        run: |
+          set -euo pipefail
+          [[ "$REUSE_RUN" =~ ^[0-9]+$ ]]
+          [[ "$SOURCE_REF" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SOURCE_REF"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN" > "$RUNNER_TEMP/reuse-run.json"
+          jq -e --arg ref "$SOURCE_REF" --argjson repo "$GITHUB_REPOSITORY_ID" '.head_sha == $ref and .repository.id == $repo and .head_repository.id == $repo and .path == ".github/workflows/mobile-android-release-performance.yml"' "$RUNNER_TEMP/reuse-run.json"
+          gh run download "$REUSE_RUN" -n navigator-performance-test-apks -D "$RUNNER_TEMP/reuse-apks"
+          gh run download "$REUSE_RUN" -n navigator-android-release-performance -D "$RUNNER_TEMP/reuse-results"
+          mkdir -p test-results/dev-client
+          for variant in baseline candidate; do
+            apk=$(find "$RUNNER_TEMP/reuse-apks" -type f -name "$variant-release.apk")
+            test -f "$apk"
+            cp "$apk" "$RUNNER_TEMP/$variant-release.apk"
+            digest=$(awk -v name="$variant-release.apk" '$2 ~ name"$" {print $1}' "$RUNNER_TEMP/reuse-results/release-performance/release-apk-sha256.txt")
+            printf '%s  %s\n' "$digest" "$RUNNER_TEMP/$variant-release.apk" | sha256sum --check
+          done
+          dev_apk=$(find "$RUNNER_TEMP/reuse-apks" -type f -name android.apk)
+          test -f "$dev_apk"
+          cp "$dev_apk" test-results/dev-client/android.apk
       - name: Verify both release APKs and ABI
         run: |
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
@@ -150,6 +183,7 @@ jobs:
             sha256sum "$apk" >> test-results/release-performance/release-apk-sha256.txt
           done
       - name: Stop Gradle daemons before measurement
+        if: inputs.reuse_apks_run == ''
         run: |
           (cd android && ./gradlew --stop)
           free -m
@@ -173,7 +207,7 @@ jobs:
             if [ "$variant" = baseline ]; then
               printf '%s\n' "$BASELINE_SHA" > "$folder/source-commit.txt"
             else
-              printf '%s\n' "$GITHUB_SHA" > "$folder/source-commit.txt"
+              git rev-parse HEAD > "$folder/source-commit.txt"
             fi
             if bash scripts/start-android-emulator.sh "navigator-performance-$variant"; then
               adb shell wm size 720x1600
@@ -181,6 +215,10 @@ jobs:
               adb shell cmd uimode night yes
               adb shell cmd overlay enable com.android.internal.systemui.navbar.gestural
               { adb shell getprop ro.product.cpu.abilist; adb shell getprop ro.build.version.sdk; adb shell wm size; adb shell wm density; } > "$folder/device.txt"
+              for attempt in $(seq 1 12); do
+                if timeout 5 adb shell service check package | grep -Fq 'found'; then break; fi
+                sleep 5
+              done
               if adb install "$RUNNER_TEMP/$variant-release.apk" && adb shell am start -W -n app.navigator.mobile/.MainActivity; then
                 python3 scripts/measure-android-release-performance.py --output "$folder" --variant "$variant-release" || status=1
               else
@@ -206,7 +244,7 @@ jobs:
           adb shell cmd uimode night yes
           bash scripts/dev-client-android.sh launch
           mkdir -p test-results/release-performance/development
-          printf '%s\n' "$GITHUB_SHA" > test-results/release-performance/development/source-commit.txt
+          git rev-parse HEAD > test-results/release-performance/development/source-commit.txt
           python3 scripts/measure-android-release-performance.py --output test-results/release-performance/development --variant candidate-development
       - name: Summarize production and development browsing
         if: always()
