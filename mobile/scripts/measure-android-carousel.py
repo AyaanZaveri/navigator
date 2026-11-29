@@ -87,8 +87,9 @@ def frame_metrics(raw):
     durations, late_frames = [], 0
     deadline_samples = 0
     for line in raw.splitlines():
-        if line.startswith("Flags,IntendedVsync,"):
-            fields = line.rstrip(",").split(",")
+        if line.startswith("Flags,"):
+            columns = line.rstrip(",").split(",")
+            fields = columns if {"IntendedVsync", "FrameCompleted"}.issubset(columns) else None
             continue
         if line.startswith("---PROFILEDATA---"):
             fields = None
