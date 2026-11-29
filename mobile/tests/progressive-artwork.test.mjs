@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { inflateSync } from 'node:zlib';
 import { encode } from 'jpeg-js';
-import { artworkBlurLayers, croppedArtworkMask, createArtworkLoadTracker, episodeArtworkDiffusionMask, episodeArtworkFade, episodeBlurMask, episodeScrimOpacity, lightArtworkAlpha, lightArtworkFade } from '../lib/progressive-artwork.ts';
+import { artworkBlurLayers, croppedArtworkMask, createArtworkLoadTracker, createArtworkRevealSequence, episodeArtworkDiffusionMask, episodeArtworkFade, episodeArtworkScrimStrength, episodeBlurMask, episodeScrimOpacity, lightArtworkAlpha, lightArtworkFade } from '../lib/progressive-artwork.ts';
 import { diffuseEpisodeArtwork, episodeDiffusionDataUri, episodeMaterialColor, sampleEpisodeJpeg } from '../lib/episode-artwork-diffusion.ts';
 import { artworkOpacity } from '../lib/hero-carousel.ts';
 import { artworkBrightness, artworkStatusBarStyle, episodeArtworkSample } from '../lib/artwork-status-bar.ts';
@@ -89,6 +89,53 @@ test('the sharp backdrop alone cannot reveal the composed artwork', () => {
   assert.equal(markReady(2), false);
 });
 
+test('episode material joins the initial reveal if decoded early, otherwise fades in once', () => {
+  // Simulate the three native base displays, with the independently loaded
+  // diffusion image arriving before, between, or after those displays.
+  for (let materialAt = 0; materialAt <= 3; materialAt++) {
+    const reveal = createArtworkRevealSequence(3);
+    for (let i = 0; i <= 3; i++) {
+      if (i === materialAt) {
+        assert.equal(reveal.materialDisplayed(), i === 3 ? 'fade' : 'together');
+        assert.equal(reveal.materialDisplayed(), 'ignore');
+      }
+      if (i < 3) {
+        assert.equal(reveal.settle(i), i === 2);
+        assert.equal(reveal.settle(i), false);
+      }
+    }
+  }
+  // Missing/failed material must not block the initial artwork.
+  const fallback = createArtworkRevealSequence(3);
+  assert.equal(fallback.settle(2), false);
+  assert.equal(fallback.settle(0), false);
+  assert.equal(fallback.settle(1), true);
+});
+
+test('the late material uses a continuously interpolated conservative scrim without changing the gradient', () => {
+  const alpha = color => color === 'transparent' ? 0 : Number(color.match(/,([0-9.]+)\)$/)[1]);
+  for (const value of [0.1, 0.3, 0.5, 0.8, 1]) {
+    const brightness = Array.from({ length: 16 }, () => [value, value, value]);
+    const fallback = episodeArtworkFade(0.46, undefined, 0.57);
+    const sampled = episodeArtworkFade(0.46, brightness, 0.57);
+    const strength = episodeArtworkScrimStrength(0.46, brightness, 0.57);
+    assert.deepEqual(fallback.locations, sampled.locations);
+    assert.ok(strength > 0 && strength <= 1);
+    for (let i = 0; i < fallback.colors.length; i++) {
+      const initial = alpha(fallback.colors[i]);
+      const final = alpha(sampled.colors[i]);
+      assert.ok(Math.abs(initial * strength - final) < 0.001);
+      let previous = initial;
+      for (let step = 1; step <= 100; step++) {
+        const current = initial * (1 + (strength - 1) * step / 100);
+        assert.ok(current <= previous + 1e-9);
+        assert.ok(previous - current < 0.01, 'no opacity jump at material arrival');
+        previous = current;
+      }
+    }
+  }
+});
+
 test('shared masks preserve the per-slide blend even during interrupted transitions', () => {
   const mix = (under, over, alpha) => under * (1 - alpha) + over * alpha;
   const slides = [[0.1, 0.35, 0.55], [0.75, 0.5, 0.25], [0.4, 0.65, 0.8]];
@@ -166,10 +213,10 @@ test('the episode blur blends into sampled lower colors without repeating or str
   assert.equal((artwork.match(/style=\{episodeFrame\}/g) ?? []).length, 2);
   assert.match(artwork, /episodeArtworkDiffusionMask\(episodeImageEnd \?\? episodeContentStart \+ 0.18\)/);
   assert.match(artwork, /<ArtworkMask start=\{wash.start\} end=\{wash.end\} soft>/);
-  assert.match(artwork, /source=\{\{ uri: episodeDiffusionUri \}\}/);
-  assert.ok(artwork.indexOf('episodeArtworkFade(episodeContentStart, episodeBrightness, episodeImageEnd)') < artwork.indexOf('<ArtworkMask start={wash.start}'), 'do not darken the already toned diffusion image a second time');
+  assert.match(artwork, /source=\{\{ uri: diffusionUri \}\}/);
+  assert.ok(artwork.indexOf('episodeArtworkFade(contentStart, undefined, imageEnd)') < artwork.indexOf('<ArtworkMask start={wash.start}'), 'do not darken the already toned diffusion image a second time');
   assert.doesNotMatch(artwork, /scaleY:|edgeExtension/);
-  assert.match(artwork, /createArtworkLoadTracker\(layers.length \+ 1\)/);
+  assert.match(artwork, /createArtworkRevealSequence\(layers.length \+ 1\)/);
 });
 
 test('episode material moderates saturation gradually and preserves a readable local background', () => {

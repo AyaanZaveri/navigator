@@ -28,22 +28,24 @@ export function croppedArtworkMask(start: number, end: number) {
   return { top: start, imageTop: -start / height, imageHeight: 1 / height, rampEnd: (end - start) / height };
 }
 
+const EPISODE_FALLBACK_SCRIM = 0.67;
+
 /** Use the sampled broad artwork colors to avoid crushing dark or mid-tone
  * stills. A conservative margin and a stronger fade on bright scenes keep
  * the copy readable. The unsampled fallback protects white artwork. */
 export function episodeScrimOpacity(brightness?: readonly (readonly number[])[] | null, contentStart = 0.48): number {
-  if (!brightness?.length) return 0.67;
+  if (!brightness?.length) return EPISODE_FALLBACK_SCRIM;
   const linear = (value: number) => value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
   const srgb = (value: number) => value <= 0.0031308 ? value * 12.92 : 1.055 * Math.pow(value, 1 / 2.4) - 0.055;
   const lowerRows = brightness.slice(Math.max(0, Math.floor((contentStart - 0.12) * brightness.length)));
   const peak = Math.max(...lowerRows.map(row => srgb(0.2126 * linear(row[0]) + 0.7152 * linear(row[1]) + 0.0722 * linear(row[2]))));
-  if (!Number.isFinite(peak)) return 0.67;
+  if (!Number.isFinite(peak)) return EPISODE_FALLBACK_SCRIM;
   const conservative = Math.min(1, peak + 0.08);
   const tint = 18 / 255;
   // Retain more of the actual artwork color, while keeping a conservative
   // ceiling for the softer secondary text on very bright stills.
   const target = 0.38;
-  return Math.min(0.67, Math.max(0.12, (conservative - target) / Math.max(0.01, conservative - tint)));
+  return Math.min(EPISODE_FALLBACK_SCRIM, Math.max(0.12, (conservative - target) / Math.max(0.01, conservative - tint)));
 }
 
 /** A sampled smoothstep ramp avoids the obvious edge of a linear mask. */
@@ -64,18 +66,26 @@ export function episodeBlurMask(start: number, end: number) {
   };
 }
 
+/** Scale the conservative gradient to the sampled artwork's contrast needs. */
+export function episodeArtworkScrimStrength(contentStart: number, brightness?: readonly (readonly number[])[] | null, imageEnd = 1) {
+  const start = Math.max(0.12, Math.min(0.70, contentStart));
+  // The brightness rows are normalized to the still, not the entire card.
+  return episodeScrimOpacity(brightness, Math.min(1, start / Math.max(0.12, imageEnd))) / EPISODE_FALLBACK_SCRIM;
+}
+
 /** Retain the blurred colors at the lower edge instead of fading to black. */
 export function episodeArtworkFade(contentStart: number, brightness?: readonly (readonly number[])[] | null, imageEnd = 1) {
   const start = Math.max(0.12, Math.min(0.70, contentStart));
   // Keep the actual still bright and let the blur do the early transition.
   // The neutral scrim reaches full strength before the first text line.
   const fadeStart = Math.max(0.01, start - 0.12);
-  // The brightness rows are normalized to the still, not the entire card.
-  // Do not let bright upper walls dictate a dark lower text area.
-  const alpha = episodeScrimOpacity(brightness, Math.min(1, start / Math.max(0.12, imageEnd)));
+  const strength = episodeArtworkScrimStrength(contentStart, brightness, imageEnd);
+  const alpha = EPISODE_FALLBACK_SCRIM * strength;
   const tint = (opacity: number) => `rgba(18,18,18,${opacity.toFixed(3)})`;
   return {
-    colors: ['transparent', 'transparent', ...SOFT_STOPS.map(t => tint(alpha * smoothstep(t))), tint(alpha), tint(Math.min(0.70, alpha + 0.025))] as [string, string, ...string[]],
+    // All stops scale together, so tint strength can animate as a single
+    // opacity without rebuilding the native gradient on every frame.
+    colors: ['transparent', 'transparent', ...SOFT_STOPS.map(t => tint(alpha * smoothstep(t))), tint(alpha), tint((EPISODE_FALLBACK_SCRIM + 0.025) * strength)] as [string, string, ...string[]],
     locations: [0, fadeStart, ...SOFT_STOPS.map(t => fadeStart + (start - fadeStart) * t), start, 1] as [number, number, ...number[]],
   };
 }
@@ -111,5 +121,26 @@ export function createArtworkLoadTracker(parts: number) {
     if (part < 0 || part >= parts || settled.has(part)) return false;
     settled.add(part);
     return settled.size === parts;
+  };
+}
+
+/** Reveal the base once all its planes settle, independently of the optional
+ * sampled material. A decoded material can join a still-hidden composite;
+ * if the base has already started revealing, it must crossfade instead. */
+export function createArtworkRevealSequence(parts: number) {
+  const settle = createArtworkLoadTracker(parts);
+  let baseReady = false;
+  let materialReady = false;
+  return {
+    settle(part: number) {
+      if (!settle(part)) return false;
+      baseReady = true;
+      return true;
+    },
+    materialDisplayed(): 'together' | 'fade' | 'ignore' {
+      if (materialReady) return 'ignore';
+      materialReady = true;
+      return baseReady ? 'fade' : 'together';
+    },
   };
 }
