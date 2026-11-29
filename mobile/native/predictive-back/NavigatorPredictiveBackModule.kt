@@ -12,6 +12,7 @@ import android.view.animation.PathInterpolator
 import android.window.BackEvent
 import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedDispatcher
+import androidx.activity.OnBackPressedCallback
 import androidx.annotation.RequiresApi
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
@@ -24,6 +25,9 @@ class NavigatorPredictiveBackModule : Module() {
   private val main = Handler(Looper.getMainLooper())
   private var started = false
   private val openSheets = mutableSetOf<String>()
+  // Null removes an overlay; zero blocks a preview while another pane owns Back.
+  private val overlayTargets = linkedMapOf<String, Int>()
+  private var rootHome = false
   private var back: PredictiveBack? = null
 
   override fun definition() = ModuleDefinition {
@@ -41,6 +45,20 @@ class NavigatorPredictiveBackModule : Module() {
       } else {
         openSheets.remove(id)
       }
+      back?.refresh()
+      Unit
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("setOverlayTarget") { id: String, tag: Int? ->
+      if (tag == null) overlayTargets.remove(id) else overlayTargets[id] = tag
+      back?.resetPreview()
+      back?.refresh()
+      Unit
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("setRootHome") { eligible: Boolean ->
+      rootHome = eligible
+      back?.refresh()
       Unit
     }.runOnQueue(Queues.MAIN)
 
@@ -56,7 +74,8 @@ class NavigatorPredictiveBackModule : Module() {
     if (activity.isDestroyed) return
     if (back?.activity !== activity) {
       detachFromActivity()
-      back = PredictiveBack(activity) { openSheets.isNotEmpty() }
+      back = PredictiveBack(activity, { openSheets.isNotEmpty() },
+        { overlayTargets.values.lastOrNull() }, { rootHome })
     }
     back?.resume()
   }
@@ -71,6 +90,8 @@ class NavigatorPredictiveBackModule : Module() {
 private class PredictiveBack(
   val activity: ReactActivity,
   private val sheetIsOpen: () -> Boolean,
+  private val overlayTarget: () -> Int?,
+  private val rootHome: () -> Boolean,
 ) : OnBackAnimationCallback, FragmentManager.OnBackStackChangedListener {
   private val main = Handler(Looper.getMainLooper())
   private val fragments = activity.supportFragmentManager
@@ -82,6 +103,32 @@ private class PredictiveBack(
   private var committing = false
   private var reportedProgress = false
   private val refreshRegistration = Runnable { updateRegistration() }
+  private val restoreOverlay = Runnable { resetPreview(); refresh() }
+  // RN 0.85's API 36 compatibility callback consumes Back before the system
+  // can preview the launcher. It is not a platform hidden API. Keep it enabled
+  // everywhere except the focused root Home, and fail safely if RN changes it.
+  private val reactBackCallback by lazy {
+    if (Build.VERSION.SDK_INT < 36 || activity.applicationInfo.targetSdkVersion < 36) null
+    else runCatching {
+      ReactActivity::class.java.getDeclaredField("mBackPressedCallback").apply { isAccessible = true }
+        .get(activity) as? OnBackPressedCallback
+    }.onFailure { Log.w(TAG, "React Native root Back callback unavailable", it) }.getOrNull()
+  }
+  private var originalRootBackEnabled: Boolean? = null
+
+  private fun allowSystemHomePreview(allow: Boolean) {
+    val callback = reactBackCallback ?: return
+    if (allow) {
+      if (originalRootBackEnabled == null) {
+        originalRootBackEnabled = callback.isEnabled
+        Log.d(TAG, "System Home preview enabled")
+      }
+      callback.isEnabled = false
+    } else {
+      originalRootBackEnabled?.let { callback.isEnabled = it }
+      originalRootBackEnabled = null
+    }
+  }
 
   init {
     fragments.addOnBackStackChangedListener(this)
@@ -96,8 +143,11 @@ private class PredictiveBack(
     resumed = false
     main.removeCallbacks(refreshRegistration)
     unregister()
+    allowSystemHomePreview(false)
     resetPreview()
   }
+
+  fun refresh() = scheduleRegistration()
 
   private fun scheduleRegistration() {
     main.removeCallbacks(refreshRegistration)
@@ -114,6 +164,8 @@ private class PredictiveBack(
     val canPreview = resumed && !activity.isDestroyed && fragments.backStackEntryCount > 0 &&
       top?.javaClass?.name == STACK_FRAGMENT
     unregister()
+    allowSystemHomePreview(resumed && !activity.isDestroyed && rootHome() &&
+      fragments.backStackEntryCount == 0 && !sheetIsOpen() && overlayTarget() == null)
     if (canPreview) {
       dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this)
       registered = true
@@ -151,6 +203,22 @@ private class PredictiveBack(
     val view = fragment.view ?: return
     val parent = view.parent ?: return
     if (!view.isAttachedToWindow || !view.isLaidOut) return
+    val entryId = fragments.getBackStackEntryAt(entryCount - 1).id
+    // Stream results are a full-screen native view above the retained title.
+    // Never shrink or pop the title fragment when that overlay owns Back.
+    val target = overlayTarget()
+    if (target != null) {
+      if (target <= 0) return
+      val overlay = activity.findViewById<View>(target) ?: return
+      if (!overlay.isAttachedToWindow || !overlay.isLaidOut || !overlay.isShown) return
+      var ancestor = overlay.parent
+      while (ancestor != null && ancestor !== view) ancestor = ancestor.parent
+      if (ancestor !== view) return
+      preview = BackPreview(fragment, null, overlay, entryId, backEvent.swipeEdge, target)
+      tracking = true
+      Log.d(TAG, "Back preview started (overlay)")
+      return
+    }
     // The native stack keeps earlier screens attached underneath the current screen.
     val previous = fragments.fragments.lastOrNull {
       it !== fragment && it.javaClass == fragment.javaClass && it.view?.parent === parent &&
@@ -159,7 +227,6 @@ private class PredictiveBack(
       Log.d(TAG, "Back preview unavailable: previous stack screen is not attached")
       return
     }
-    val entryId = fragments.getBackStackEntryAt(entryCount - 1).id
     preview = BackPreview(fragment, previous, view, entryId, backEvent.swipeEdge)
     tracking = true
     Log.d(TAG, "Back preview started")
@@ -187,10 +254,12 @@ private class PredictiveBack(
     if (committing) return
     val active = preview
     val sheetOpen = sheetIsOpen()
-    if (!tracking || active == null || sheetOpen) {
+    val target = overlayTarget()
+    val overlayOpen = sheetOpen || target != null
+    if (!tracking || active == null || sheetOpen || active.overlayTag != target) {
       resetPreview()
-      if (!sheetOpen) Log.d(TAG, "Back invoked without an interactive preview")
-      dispatchBack(toReact = sheetOpen)
+      if (!overlayOpen) Log.d(TAG, "Back invoked without an interactive preview")
+      dispatchBack(toReact = overlayOpen)
       return
     }
 
@@ -209,12 +278,23 @@ private class PredictiveBack(
       return
     }
 
+    // Overlay dismissal stays in React so filters, stream requests and the retained
+    // title scroll state keep their established lifecycle. Hold the completed
+    // visual transform until the overlay unmounts, with a bounded recovery.
+    if (active.overlayTag != null) {
+      if (overlayTarget() != active.overlayTag || sheetIsOpen()) { resetPreview(); return }
+      main.postDelayed(restoreOverlay, 600)
+      dispatchBack(toReact = true)
+      Log.d(TAG, "Back preview committed (overlay)")
+      return
+    }
+    val previous = active.previous ?: run { resetPreview(); return }
     // The preview has already animated the pop. Keep the native stack's dismissal
     // event, but skip its default slide for this transaction.
     val outgoing = active.fragment.returnTransition
-    val incoming = active.previous.reenterTransition
+    val incoming = previous.reenterTransition
     active.fragment.returnTransition = null
-    active.previous.reenterTransition = null
+    previous.reenterTransition = null
     try {
       if (fragments.popBackStackImmediate(active.entryId, FragmentManager.POP_BACK_STACK_INCLUSIVE)) {
         Log.d(TAG, "Back preview committed")
@@ -224,7 +304,7 @@ private class PredictiveBack(
       }
     } finally {
       active.fragment.returnTransition = outgoing
-      active.previous.reenterTransition = incoming
+      previous.reenterTransition = incoming
       resetPreview()
       scheduleRegistration()
     }
@@ -239,6 +319,7 @@ private class PredictiveBack(
   }
 
   fun resetPreview() {
+    main.removeCallbacks(restoreOverlay)
     val active = preview
     preview = null
     tracking = false
@@ -261,10 +342,11 @@ private class PredictiveBack(
 @RequiresApi(34)
 private class BackPreview(
   val fragment: Fragment,
-  val previous: Fragment,
+  val previous: Fragment?,
   private val view: View,
   val entryId: Int,
   edge: Int,
+  val overlayTag: Int? = null,
 ) {
   private val scaleX = view.scaleX
   private val scaleY = view.scaleY

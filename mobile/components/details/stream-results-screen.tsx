@@ -1,3 +1,4 @@
+import { useAndroidStreamBackPreview } from '@/lib/android-predictive-back';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { artworkCandidates } from '@/lib/artwork-quality';
 import { GlassAvailabilityProvider } from '@/components/effects/glass-surface';
@@ -95,6 +96,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   const compactLogo = detailCompactWordmarkLayout(safeWidth, gutter, roomy, aspect, bounds);
   const centerMovie = movie && !filterPane && !tabletColumns;
   const focused = useIsFocused();
+  const backPreviewView = useAndroidStreamBackPreview(focused, filterPane);
   const scrollY = useSharedValue(0);
   const { surfaceStyle, compactTitleStyle, largeTitleStyle, visibility: headerVisibility, onTitleLayout } = useCollapsibleHeader({
     scrollY, toolbarHeight, initialTitleBounds: { top: Math.max(0, artworkHeight - 100), height: 80 }, forceCollapsed: filterPane, enabled: !tabletColumns,
@@ -189,7 +191,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
     <Text variant="muted" className="text-center">{hasFilters ? 'Try a different filter.' : snapshot.error ?? (!snapshot.total ? 'Install a stream add-on in Stremio, then try again.' : 'Your add-ons returned no streams for this title.')}</Text>
     <GlassButton androidVariant="secondary" className="rounded-full" haptic="selection" onPress={hasFilters ? reset : onRetry}><Text className="text-[15px] font-nav-semibold">{hasFilters ? 'Clear filters' : 'Try again'}</Text></GlassButton>
   </View>;
-  return <GlassAvailabilityProvider><View testID="stream-selector" accessibilityViewIsModal onAccessibilityEscape={back} style={[StyleSheet.absoluteFill, { backgroundColor: theme.background, zIndex: 10 }]}>
+  return <GlassAvailabilityProvider><View ref={backPreviewView} collapsable={false} testID="stream-selector" accessibilityViewIsModal onAccessibilityEscape={back} style={[StyleSheet.absoluteFill, { backgroundColor: theme.background, zIndex: 10 }]}>
     {fullBackdrop && <Animated.View testID="stream-ipad-backdrop" pointerEvents="none" accessible={false}
       importantForAccessibility="no-hide-descendants" onLayout={onArtworkLayout} style={[styles.artworkStage, artworkMotion]}>
       <Image key={artwork} source={artwork} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition="center"

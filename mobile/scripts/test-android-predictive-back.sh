@@ -32,11 +32,35 @@ result=0
 flow=${1:-tests/android-back-gestures.yaml}
 maestro test --format junit --output "$out/report.xml" --test-output-dir "$out" --debug-output "$out" "$flow" || result=$?
 adb logcat -d -v brief -s NavigatorBack:D '*:S' | tee "$out/native-back.log"
-node --input-type=module - "$out/native-back.log" <<'JS' || result=$?
+node --input-type=module - "$out/native-back.log" "$flow" <<'JS' || result=$?
 import { readFileSync } from 'node:fs';
 import { completedInteractiveBackCount } from './scripts/verify-predictive-back-log.mjs';
-const count = completedInteractiveBackCount(readFileSync(process.argv[2], 'utf8'));
-console.log(`Completed interactive Back previews: ${count}`);
-if (count < 3) process.exitCode = 1;
+const log = readFileSync(process.argv[2], 'utf8');
+const count = completedInteractiveBackCount(log);
+const full = process.argv[3].endsWith('android-back-full.yaml');
+const overlays = completedInteractiveBackCount(log, 'overlay');
+console.log(`Completed interactive Back previews: ${count}; stream overlays: ${overlays}`);
+if (count < (full ? 5 : 3) || (full && overlays < 1)) process.exitCode = 1;
 JS
+# Root Home should leave the task via Android's own launcher preview.
+if [[ "$result" == 0 && "$flow" == *android-back-full.yaml ]]; then
+  launcher=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tr -d '\r' | tail -1 | cut -d/ -f1)
+  adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
+  adb shell am start -W -n "$app_id/.MainActivity"
+  sleep 3
+  adb logcat -d -v brief -s CoreBackPreview:D '*:S' > "$out/system-back-before.log"
+  adb shell input swipe 6 800 460 800 800
+  sleep 2
+  adb shell dumpsys window windows > "$out/root-back-window.txt"
+  adb logcat -d -v brief -s CoreBackPreview:D '*:S' > "$out/system-back-after.log"
+  grep -F 'mCurrentFocus' "$out/root-back-window.txt" | grep -F "$launcher" || result=1
+  # Only count new system events from this final swipe, not prior route gestures.
+  python3 - "$out/system-back-before.log" "$out/system-back-after.log" <<'PY' || result=1
+import pathlib, sys
+before, after = [pathlib.Path(p).read_text().splitlines() for p in sys.argv[1:]]
+new = after[len(before):] if after[:len(before)] == before else []
+assert any('backType=1' in line and 'triggerBack=true' in line for line in new), new[-20:]
+print('Verified Android system back-to-launcher preview')
+PY
+fi
 exit "$result"
