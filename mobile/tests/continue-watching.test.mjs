@@ -10,6 +10,7 @@ test('resume rows preserve exact episode, milliseconds and trusted artwork', () 
   const [a, b] = parseResumeItems([movie, series]);
   assert.equal(a.position, 60);
   assert.equal(a.duration, 120);
+  assert.equal(a.caption, undefined);
   assert.deepEqual(b.target, { type: 'series', id: 'tt456', season: 2, episode: 3 });
   assert.equal(b.caption, 'S2 • E3');
   assert.match(b.background, /background\/medium\/tt456/);

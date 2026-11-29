@@ -29,8 +29,9 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
   const { data: sample, isPending } = useQuery({ ...episodeArtworkSampleQueryOptions(source), enabled: !!source });
   const progress = item.duration > 0 ? Math.min(1, item.position / item.duration) : 0;
   const remaining = Math.max(0, Math.ceil((item.duration - item.position) / 60));
+  const caption = item.type === 'series' ? item.caption : undefined;
   const totalHeight = height || artworkHeight + 36;
-  return <Pressable accessibilityRole="button" accessibilityLabel={`Resume ${item.name}, ${item.caption}${item.duration ? ', ' + remaining + ' minutes left' : ''}`}
+  return <Pressable accessibilityRole="button" accessibilityLabel={[`Resume ${item.name}`, caption, item.duration ? `${remaining} minutes left` : undefined].filter(Boolean).join(', ')}
     onPressIn={motion.onPressIn} onPressOut={motion.onPressOut} onPress={() => { triggerHaptic('selection'); onOpen(item); }} style={{ width }}>
     <Animated.View style={[styles.card, motion.style]} onLayout={event => setHeight(event.nativeEvent.layout.height)}>
       {source && <ProgressiveArtwork uri={source} quality="episode" episodeBlurPlacement="lower" backgroundColor={THEME.dark.card}
@@ -46,7 +47,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
         <View style={styles.resumeStatus}>
           <Play size={12} color={RESUME_INDICATOR_COLOR} fill={RESUME_INDICATOR_COLOR} accessibilityElementsHidden importantForAccessibility="no" />
           {item.duration > 0 && <View style={styles.track}><View style={[styles.fill, { width: `${progress * 100}%` }]} /></View>}
-          <Text style={styles.subtitle}>{item.caption}</Text>
+          {caption && <Text style={styles.subtitle}>{caption}</Text>}
         </View>
         {item.duration > 0 && <Text style={[styles.subtitle, styles.remaining]}>{remaining} min left</Text>}
       </View>
