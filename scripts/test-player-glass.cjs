@@ -42,9 +42,15 @@ for (const button of backButtons) {
   assert.ok(attr(button, 'data-player-glass'), 'Every Back state uses the shared glass');
   assert.equal(attr(button, 'size').initializer.text, 'icon', 'Back is an icon-sized control in both player states');
   assert.match(attr(button, 'className').initializer.text, /rounded-full/, 'Back remains circular');
+  assert.ok(button.parent.children.some(child => ts.isJsxSelfClosingElement(child) && child.tagName.getText() === 'ChevronLeft'), 'Back uses a left chevron');
   const children = button.parent.children.filter(child => ts.isJsxText(child)).map(child => child.text.trim()).join('');
   assert.equal(children, '', 'Back must not render a visible text label');
 }
+for (const [file, label] of [['components/app-header.tsx', 'Go back'], ['components/deferred-tools.tsx', 'Back to browsing']]) {
+  const button = openings(file).nodes.find(node => attr(node, 'aria-label')?.initializer?.text === label);
+  assert.ok(button?.parent.children.some(child => ts.isJsxSelfClosingElement(child) && child.tagName.getText() === 'ChevronLeft'), `${file}: Back uses a left chevron`);
+}
+assert.match(fs.readFileSync('ios/Navigator/Playback/PlayerInteractions.swift', 'utf8'), /config\.image = UIImage\(systemName: "chevron\.left"\)/, 'Native iOS Back uses a left chevron');
 console.log('PASS: shared transparent 12px glass, prefixed blur, token sheen, dark portal theme and blur on the fading element itself');
 
 const mobileBack = rules.find(rule => rule.selector === '[data-player-close]' && rule.parent.type === 'atrule' && rule.parent.name === 'media');

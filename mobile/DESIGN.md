@@ -53,6 +53,7 @@ On Android, use a bounded native ripple only for ordinary action buttons, such a
 
 ## Native navigation
 
+- Use the left chevron icon for custom Back buttons on title and stream screens.
 - Home, Search and Settings are native bottom tabs. iOS 26 uses the system Liquid Glass tab bar. Android uses the native Material tab bar. Title pages open above the tabs on the root stack.
 - Match the current web phone detail layout: no separate poster block, full-bleed poster only as a fallback when backdrop art is missing.
 

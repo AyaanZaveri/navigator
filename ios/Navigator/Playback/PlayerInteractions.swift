@@ -80,7 +80,7 @@ import WebKit
     config.cornerStyle = .capsule
     config.contentInsets = .zero
     config.baseForegroundColor = .white
-    config.image = UIImage(systemName: "arrow.left")
+    config.image = UIImage(systemName: "chevron.left")
     config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
       pointSize: 20, weight: .regular)
     back.configuration = config

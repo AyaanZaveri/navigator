@@ -65,7 +65,7 @@ import { PlayerVideoFit } from "@/components/player-video-fit";
 import { NativePlayerGlass } from "@/components/native-player-glass";
 import { DesktopTracks } from "@/components/desktop/tracks";
 import type { MpvElementHandle } from "@/lib/desktop/mpv-element";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ChevronLeft, Loader2 } from "lucide-react";
 import { useMediaPlayer } from "@/contexts/MediaPlayerContext";
 import {
   reportPlaybackStart,
@@ -1125,7 +1125,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
               className="fixed left-4 top-4 z-10 rounded-full"
               onClick={() => handleClose()}
             >
-              <ArrowLeft className="size-5" />
+              <ChevronLeft className="size-5" />
             </Button>
 
             {loadingLogo && (
@@ -1222,7 +1222,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
             className="fixed left-4 top-4 z-50 rounded-full"
             onClick={() => handleClose()}
           >
-            <ArrowLeft className="size-5" />
+            <ChevronLeft className="size-5" />
           </Button>
         )}
 

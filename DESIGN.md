@@ -219,6 +219,8 @@ Navigator can be quietly playful in low-stakes moments. A light, dry joke is wel
 
 ## Components
 
+Use a left chevron for Back navigation. Keep arrow icons for keyboard key labels.
+
 | Use | Implementation |
 | --- | --- |
 | Buttons and links | Use `Button` from `@components/ui/button.tsx`: `primary` for the main action, `secondary` for a framed alternative, `ghost` for low-emphasis icon actions, and `danger` for destructive actions. Use `asChild` for navigation links and give icon-only buttons an accessible name. Use the existing media Play action for title routes. |

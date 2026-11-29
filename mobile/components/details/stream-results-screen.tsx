@@ -17,7 +17,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { ArrowLeft, RefreshCw, SearchX, SlidersHorizontal } from 'lucide-react-native';
+import { ChevronLeft, RefreshCw, SearchX, SlidersHorizontal } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { forwardRef, useCallback, useEffect, useMemo, useState, type ComponentProps } from 'react';
 import { ActivityIndicator, BackHandler, Platform, ScrollView, SectionList, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewProps } from 'react-native';
@@ -158,12 +158,12 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
     {Platform.OS === 'ios' ? <GlassButton testID="stream-selector-close" size="icon" androidVariant="ghost" className="rounded-full active:bg-transparent"
       glassAppearance={contrastBack ? 'dark' : dark ? 'dark' : 'light'}
       haptic="selection" accessibilityLabel={filterPane ? 'Back to streams' : 'Back to title'} onPress={back}>
-      <Icon as={ArrowLeft} size={22} color={contrastBack ? '#fff' : theme.foreground} />
+      <Icon as={ChevronLeft} size={22} color={contrastBack ? '#fff' : theme.foreground} />
     </GlassButton> : <Button testID="stream-selector-close" size="icon" variant="ghost" className="rounded-full active:bg-transparent"
       style={{ backgroundColor: hasArtwork && !filterPane ? '#00000065' : theme.muted }}
       haptic="selection" accessibilityLabel={filterPane ? 'Back to streams' : 'Back to title'} onPress={back}>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backSurface, { backgroundColor: theme.muted }, surfaceStyle]} />
-      <Icon as={ArrowLeft} size={22} color={contrastBack ? '#fff' : theme.foreground} />
+      <Icon as={ChevronLeft} size={22} color={contrastBack ? '#fff' : theme.foreground} />
     </Button>}
     {!tabletColumns && <Animated.View pointerEvents="none" accessibilityElementsHidden={!filterPane && !headerVisibility.title}
       accessible={centerMovie ? headerVisibility.title : undefined} accessibilityLabel={centerMovie ? identity.title : undefined}
