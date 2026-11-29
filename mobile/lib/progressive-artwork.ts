@@ -7,24 +7,94 @@ const BLUR_LAYERS = [
 ] as const;
 const COMPACT_LAYERS = [BLUR_LAYERS[0], BLUR_LAYERS[2]] as const;
 
-export type ArtworkQuality = 'full' | 'carousel';
+export type ArtworkQuality = 'full' | 'carousel' | 'episode';
 
-export function artworkBlurLayers(quality: ArtworkQuality, platform: string) {
+export function artworkBlurLayers(quality: ArtworkQuality, platform: string, contentStart = 0.48, imageEnd = contentStart + 0.18) {
+  if (quality === 'episode') {
+    const start = Math.max(0.12, Math.min(0.70, contentStart));
+    const end = Math.max(start + 0.025, Math.min(0.98, imageEnd));
+    return [
+      { radius: 7, start: Math.max(0.01, start - 0.19), end: start + (end - start) * 0.45 },
+      { radius: 34, start: Math.max(0.01, start - 0.12), end },
+    ];
+  }
   return quality === 'carousel' || platform === 'android' ? COMPACT_LAYERS : BLUR_LAYERS;
 }
 
-/** Protect dark system icons in light mode without whitening the full image. */
-export function lightArtworkTopScrim(topInset: number, artworkHeight: number) {
-  const protectedHeight = Math.max(24, topInset);
-  const height = protectedHeight + 72;
-  // Keep the transparent stop inside a full-height shader. Ending a short
-  // gradient at this point makes Android's clamped shader draw a bright row.
-  const extent = Math.max(height + 1, artworkHeight);
+/** Use the sampled broad artwork colors to avoid crushing dark or mid-tone
+ * stills. A conservative margin and a stronger fade on bright scenes keep
+ * the copy readable. The unsampled fallback protects white artwork. */
+export function episodeScrimOpacity(brightness?: readonly (readonly number[])[] | null, contentStart = 0.48): number {
+  if (!brightness?.length) return 0.67;
+  const linear = (value: number) => value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+  const srgb = (value: number) => value <= 0.0031308 ? value * 12.92 : 1.055 * Math.pow(value, 1 / 2.4) - 0.055;
+  const lowerRows = brightness.slice(Math.max(0, Math.floor((contentStart - 0.12) * brightness.length)));
+  const peak = Math.max(...lowerRows.map(row => srgb(0.2126 * linear(row[0]) + 0.7152 * linear(row[1]) + 0.0722 * linear(row[2]))));
+  if (!Number.isFinite(peak)) return 0.67;
+  const conservative = Math.min(1, peak + 0.08);
+  const tint = 18 / 255;
+  // Retain more of the actual artwork color, while keeping a conservative
+  // ceiling for the softer secondary text on very bright stills.
+  const target = 0.38;
+  return Math.min(0.67, Math.max(0.12, (conservative - target) / Math.max(0.01, conservative - tint)));
+}
+
+/** A sampled smoothstep ramp avoids the obvious edge of a linear mask. */
+const SOFT_STOPS = [0.2, 0.5, 0.8] as const;
+const smoothstep = (t: number) => t * t * (3 - 2 * t);
+
+/** Blend the diffused extension into the aligned frame before the frame ends. */
+export function episodeArtworkDiffusionMask(imageEnd: number) {
+  const end = Math.max(0.12, Math.min(0.98, Number.isFinite(imageEnd) ? imageEnd : 0.6));
+  return { start: end * 0.70, end };
+}
+
+export function episodeBlurMask(start: number, end: number) {
+  const locations = SOFT_STOPS.map(t => start + (end - start) * t);
   return {
-    height,
-    colors: ['rgba(255,255,255,0.68)', 'rgba(255,255,255,0.60)', 'rgba(255,255,255,0.24)', 'rgba(255,255,255,0)', 'rgba(255,255,255,0)'] as const,
-    locations: [0, protectedHeight / extent, (protectedHeight + 28) / extent, height / extent, 1] as const,
+    colors: ['transparent', 'transparent', ...SOFT_STOPS.map(t => `rgba(0,0,0,${smoothstep(t).toFixed(3)})`), '#000', '#000'] as [string, string, ...string[]],
+    locations: [0, start, ...locations, end, 1] as [number, number, ...number[]],
   };
+}
+
+/** Retain the blurred colors at the lower edge instead of fading to black. */
+export function episodeArtworkFade(contentStart: number, brightness?: readonly (readonly number[])[] | null, imageEnd = 1) {
+  const start = Math.max(0.12, Math.min(0.70, contentStart));
+  // Keep the actual still bright and let the blur do the early transition.
+  // The neutral scrim reaches full strength before the first text line.
+  const fadeStart = Math.max(0.01, start - 0.12);
+  // The brightness rows are normalized to the still, not the entire card.
+  // Do not let bright upper walls dictate a dark lower text area.
+  const alpha = episodeScrimOpacity(brightness, Math.min(1, start / Math.max(0.12, imageEnd)));
+  const tint = (opacity: number) => `rgba(18,18,18,${opacity.toFixed(3)})`;
+  return {
+    colors: ['transparent', 'transparent', ...SOFT_STOPS.map(t => tint(alpha * smoothstep(t))), tint(alpha), tint(Math.min(0.70, alpha + 0.025))] as [string, string, ...string[]],
+    locations: [0, fadeStart, ...SOFT_STOPS.map(t => fadeStart + (start - fadeStart) * t), start, 1] as [number, number, ...number[]],
+  };
+}
+
+const LIGHT_FADE_ALPHA = [0.12, 0.12, 0.29, 0.62, 0.86, 1, 1] as const;
+const HERO_FADE_STOPS = [0, 0.30, 0.44, 0.59, 0.84, 0.98, 1] as const;
+const DETAIL_FADE_STOPS = [0, 0.34, 0.49, 0.67, 0.90, 0.98, 1] as const;
+
+/** A gentle overall wash, then sufficient contrast behind the black wordmark. */
+export function lightArtworkFade(carousel: boolean) {
+  return {
+    colors: ['rgba(255,255,255,0.12)', 'rgba(255,255,255,0.12)', 'rgba(255,255,255,0.29)', 'rgba(255,255,255,0.62)', 'rgba(255,255,255,0.86)', '#ffffff', '#ffffff'] as const,
+    locations: carousel ? HERO_FADE_STOPS : DETAIL_FADE_STOPS,
+  };
+}
+
+export function lightArtworkAlpha(position: number, carousel: boolean): number {
+  'worklet';
+  const stops = carousel ? HERO_FADE_STOPS : DETAIL_FADE_STOPS;
+  for (let index = 1; index < stops.length; index++) {
+    if (position <= stops[index]) {
+      const t = Math.max(0, (position - stops[index - 1]) / (stops[index] - stops[index - 1]));
+      return LIGHT_FADE_ALPHA[index - 1] + (LIGHT_FADE_ALPHA[index] - LIGHT_FADE_ALPHA[index - 1]) * t;
+    }
+  }
+  return 1;
 }
 
 /** True only when the final unique native image layer has finished displaying. */
