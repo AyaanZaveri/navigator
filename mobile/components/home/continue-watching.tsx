@@ -9,6 +9,7 @@ import { triggerHaptic } from '@/lib/haptics';
 import { THEME } from '@/lib/theme';
 import { useCardPressMotion } from '@/lib/use-card-press-motion';
 import { useQuery } from '@tanstack/react-query';
+import { Play } from 'lucide-react-native';
 import { memo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -30,7 +31,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
   return <Pressable accessibilityRole="button" accessibilityLabel={`Resume ${item.name}, ${item.caption}${item.duration ? ', ' + remaining + ' minutes left' : ''}`}
     onPressIn={motion.onPressIn} onPressOut={motion.onPressOut} onPress={() => { triggerHaptic('selection'); onOpen(item); }} style={{ width }}>
     <Animated.View style={[styles.card, motion.style]} onLayout={event => setHeight(event.nativeEvent.layout.height)}>
-      {source && <ProgressiveArtwork uri={source} quality="episode" backgroundColor={THEME.dark.card}
+      {source && <ProgressiveArtwork uri={source} quality="episode" episodeBlurPlacement="lower" backgroundColor={THEME.dark.card}
         episodeImageHeight={imageHeight} episodeContentStart={artworkHeight / totalHeight} episodeImageEnd={imageHeight / totalHeight}
         episodeBrightness={sample?.brightness} episodeDiffusionUri={sample?.diffusionUri} episodeMaterialPending={isPending}
         onError={() => setFailed(previous => [...previous, source])} />}
@@ -41,6 +42,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
       </View>
       <View style={styles.metadata}>
         <View style={styles.resumeStatus}>
+          <Play size={12} color="#dedede" fill="#dedede" accessibilityElementsHidden importantForAccessibility="no" />
           {item.duration > 0 && <View style={styles.track}><View style={[styles.fill, { width: `${progress * 100}%` }]} /></View>}
           <Text style={styles.subtitle}>{item.caption}</Text>
         </View>
@@ -72,9 +74,9 @@ const styles = StyleSheet.create({
   outline: { ...StyleSheet.absoluteFill, borderRadius: 12, borderWidth: 1, borderColor: '#ffffff1f' },
   fallbackTitle: { color: '#fff', fontSize: 20, lineHeight: 24, textAlign: 'center', textShadowColor: '#000000b3', textShadowRadius: 5 },
   metadata: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 8, rowGap: 4, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 12 },
-  resumeStatus: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  resumeStatus: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   subtitle: { color: '#dedede', fontSize: 13, lineHeight: 18 },
   remaining: { fontVariant: ['tabular-nums'], marginStart: 'auto' },
-  track: { width: 36, height: 6, borderRadius: 3, backgroundColor: '#ffffff40', overflow: 'hidden' },
-  fill: { height: 6, backgroundColor: '#fff', borderRadius: 3 },
+  track: { width: 36, height: 4, borderRadius: 2, backgroundColor: '#ffffff40', overflow: 'hidden' },
+  fill: { height: 4, backgroundColor: '#fff', borderRadius: 2 },
 });

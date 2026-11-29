@@ -8,9 +8,21 @@ const BLUR_LAYERS = [
 const COMPACT_LAYERS = [BLUR_LAYERS[0], BLUR_LAYERS[2]] as const;
 
 export type ArtworkQuality = 'full' | 'carousel' | 'episode';
+export type EpisodeBlurPlacement = 'standard' | 'lower';
 
-export function artworkBlurLayers(quality: ArtworkQuality, platform: string, contentStart = 0.48, imageEnd = contentStart + 0.18) {
+function lowerArtworkEnd(imageEnd: number) {
+  return Math.max(0.12, Math.min(0.98, Number.isFinite(imageEnd) ? imageEnd : 0.6));
+}
+
+export function artworkBlurLayers(quality: ArtworkQuality, platform: string, contentStart = 0.48, imageEnd = contentStart + 0.18, placement: EpisodeBlurPlacement = 'standard') {
   if (quality === 'episode') {
+    if (placement === 'lower') {
+      const end = lowerArtworkEnd(imageEnd);
+      return [
+        { radius: 7, start: end * 0.78, end: end * 0.92 },
+        { radius: 34, start: end * 0.85, end },
+      ];
+    }
     const start = Math.max(0.12, Math.min(0.70, contentStart));
     const end = Math.max(start + 0.025, Math.min(0.98, imageEnd));
     return [
@@ -53,9 +65,9 @@ const SOFT_STOPS = [0.2, 0.5, 0.8] as const;
 const smoothstep = (t: number) => t * t * (3 - 2 * t);
 
 /** Blend the diffused extension into the aligned frame before the frame ends. */
-export function episodeArtworkDiffusionMask(imageEnd: number) {
-  const end = Math.max(0.12, Math.min(0.98, Number.isFinite(imageEnd) ? imageEnd : 0.6));
-  return { start: end * 0.70, end };
+export function episodeArtworkDiffusionMask(imageEnd: number, placement: EpisodeBlurPlacement = 'standard') {
+  const end = lowerArtworkEnd(imageEnd);
+  return { start: end * (placement === 'lower' ? 0.85 : 0.70), end };
 }
 
 export function episodeBlurMask(start: number, end: number) {
@@ -67,11 +79,14 @@ export function episodeBlurMask(start: number, end: number) {
 }
 
 /** Retain the blurred colors at the lower edge instead of fading to black. */
-export function episodeArtworkFade(contentStart: number, brightness?: readonly (readonly number[])[] | null, imageEnd = 1) {
-  const start = Math.max(0.12, Math.min(0.70, contentStart));
+export function episodeArtworkFade(contentStart: number, brightness?: readonly (readonly number[])[] | null, imageEnd = 1, placement: EpisodeBlurPlacement = 'standard') {
+  const end = lowerArtworkEnd(imageEnd);
+  const start = placement === 'lower'
+    ? Math.min(end * 0.98, Math.max(end * 0.87, contentStart))
+    : Math.max(0.12, Math.min(0.70, contentStart));
   // Keep the actual still bright and let the blur do the early transition.
   // The neutral scrim reaches full strength before the first text line.
-  const fadeStart = Math.max(0.01, start - 0.12);
+  const fadeStart = placement === 'lower' ? end * 0.80 : Math.max(0.01, start - 0.12);
   // The brightness rows are normalized to the still, not the entire card.
   const alpha = episodeScrimOpacity(brightness, Math.min(1, start / Math.max(0.12, imageEnd)));
   const tint = (opacity: number) => `rgba(18,18,18,${opacity.toFixed(3)})`;

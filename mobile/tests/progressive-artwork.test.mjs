@@ -216,10 +216,10 @@ test('the episode blur blends into sampled lower colors without repeating or str
   }
   const artwork = readFileSync(new URL('../components/effects/progressive-artwork.tsx', import.meta.url), 'utf8');
   assert.equal((artwork.match(/style=\{episodeFrame\}/g) ?? []).length, 2);
-  assert.match(artwork, /episodeArtworkDiffusionMask\(episodeImageEnd \?\? episodeContentStart \+ 0.18\)/);
+  assert.match(artwork, /episodeArtworkDiffusionMask\(episodeImageEnd \?\? episodeContentStart \+ 0.18, episodeBlurPlacement\)/);
   assert.match(artwork, /<ArtworkMask start=\{wash.start\} end=\{wash.end\} soft>/);
   assert.match(artwork, /source=\{\{ uri: selected.uri \}\}/);
-  assert.ok(artwork.indexOf('episodeArtworkFade(contentStart, selected?.brightness, imageEnd)') < artwork.indexOf('<ArtworkMask start={wash.start}'), 'do not darken the already toned diffusion image a second time');
+  assert.ok(artwork.indexOf('episodeArtworkFade(contentStart, selected?.brightness, imageEnd, placement)') < artwork.indexOf('<ArtworkMask start={wash.start}'), 'do not darken the already toned diffusion image a second time');
   assert.doesNotMatch(artwork, /scaleY:|edgeExtension/);
   assert.match(artwork, /createArtworkRevealSequence\(layers.length \+ 1, !!wash\)/);
 });
@@ -304,4 +304,19 @@ test('text scrim samples the corresponding lower part of the actual still', () =
   const actual = episodeArtworkFade(0.46, rows, 0.57);
   assert.notEqual(before.colors.at(-2), actual.colors.at(-2));
   assert.match(actual.colors.at(-2), /0\.120\)$/);
+});
+
+test('Continue Watching preserves the upper backdrop and limits every blur layer to the lower image edge', () => {
+  for (const [contentStart, imageEnd] of [[0.75, 0.86], [0.55, 0.63], [0.35, 0.4]]) {
+    const layers = artworkBlurLayers('episode', 'ios', contentStart, imageEnd, 'lower');
+    assert.deepEqual(layers, artworkBlurLayers('episode', 'android', contentStart, imageEnd, 'lower'));
+    assert.ok(layers[0].start >= imageEnd * 0.77);
+    assert.ok(layers[1].start > layers[0].start);
+    assert.equal(layers[1].end, imageEnd);
+    assert.equal(episodeArtworkDiffusionMask(imageEnd, 'lower').start, imageEnd * 0.85);
+    const fade = episodeArtworkFade(contentStart, null, imageEnd, 'lower');
+    assert.equal(fade.locations[1], imageEnd * 0.80);
+    assert.ok(fade.locations.every((value, index) => index === 0 || value > fade.locations[index - 1]));
+    assert.ok(fade.locations.at(-2) <= imageEnd);
+  }
 });
