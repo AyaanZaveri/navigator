@@ -1,7 +1,16 @@
 name: Expo mobile device packages
 on:
   workflow_dispatch:
+    inputs:
+      android_only:
+        description: Build only the Android release APK
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      android_only:
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
@@ -51,15 +60,15 @@ jobs:
           grep -Fxq 'assets/index.android.bundle' "$RUNNER_TEMP/navigator-apk-files.txt"
           install -m 644 "$apk" "$staging/Navigator-Android.apk"
           cd "$staging"
-          sha256sum Navigator-Android.apk > SHA256SUMS
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+          sha256sum Navigator-Android.apk | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: navigator-mobile-android
-          path: mobile/test-results/device-packages/android/
+          path: mobile/test-results/device-packages/android/Navigator-Android.apk
           if-no-files-found: error
-          compression-level: 0
+          archive: false
           retention-days: 7
   ios:
+    if: ${{ !inputs.android_only }}
     name: Unsigned iPhone IPA
     runs-on: macos-26
     timeout-minutes: 65
