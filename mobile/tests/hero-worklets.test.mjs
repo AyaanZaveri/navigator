@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { parseSync, transformFileSync } from '@babel/core';
 import { readFileSync } from 'node:fs';
-import { advanceCarouselProgress, blendCopyOffsets, blendWeights, carouselEaseOut, carouselFrameStep, dragProgress, snapDirection, swipeSettleProgress, HERO_SWIPE_SETTLE_MS, visualDragProgress, readyDragProgress, carouselIndex, dominantSlide, magneticProgress, swipeDetentIndex } from '../lib/hero-carousel.ts';
+import { advanceCarouselProgress, blendCopyOffsets, blendWeights, carouselEaseOut, carouselFrameStep, dragProgress, snapDirection, swipeSettleProgress, HERO_SWIPE_SETTLE_MS, visualDragProgress, readyDragProgress, carouselIndex, dominantSlide, magneticProgress, magneticRailPosition, railProgress, railWeights, railCopyOffsets, railDetentIndex, swipeDetentIndex } from '../lib/hero-carousel.ts';
 import { heroEdgeDragStretch, heroEdgeReleaseVelocity, heroEdgeZoomScale, homeEdgeDragStretch, homeEdgeMomentumStretch } from '../lib/hero-presentation.ts';
 
 function compiledHeroWorklets() {
@@ -205,6 +205,27 @@ test('the serialized swipe release commits a fast flick even without an update f
   closure.scheduleOnRN = (callback, ...args) => callback?.(...args);
   release.call({ __closure: closure }, { translationX: -160, velocityX: -900 }, true);
   assert.deepEqual(requested, [1]);
+});
+
+test('rapid rail releases commit the final touch even when the last update is missing', () => {
+  const release = serialized(code => code.includes('releasePosition') && code.includes('railCopyOffsets('));
+  const transitions = [];
+  const requests = [];
+  const closure = {
+    ANDROID: true, count: 6, rtl: false, HERO_RAIL_PADDING: 6, HERO_DOT_STEP: 24,
+    magneticRailPosition, railProgress, railWeights, railCopyOffsets, railDetentIndex, dominantSlide,
+    railPosition: mutable(2.5), railDetent: mutable(2), committed: mutable(0), readyArtwork: mutable([0, 1, 2, 3, 4, 5]), pendingSelection: mutable(null),
+    transitionTo: (...args) => transitions.push(args), triggerHaptic: () => {},
+    warmRequestedArtwork: index => requests.push(index), scheduleOnRN: (callback, ...args) => callback(...args),
+  };
+  release.call({ __closure: closure }, { x: 6 + 24 * 5.5 }, true);
+  assert.equal(transitions[0][0], 5);
+  assert.deepEqual([...transitions[0][3]], [0, 0, 0.5, 0.5, 0, 0]);
+  closure.railPosition.set(2.5);
+  closure.readyArtwork.set([0, 1, 2, 3]);
+  release.call({ __closure: closure }, { x: 6 + 24 * 5.5 }, true);
+  assert.equal(closure.pendingSelection.get().index, 5);
+  assert.deepEqual(requests, [5]);
 });
 
 test('a second flick starts from the unsettled destination without snapping visible content', () => {
