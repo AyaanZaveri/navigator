@@ -263,8 +263,8 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
         <View style={[body, { gap: 8, paddingBottom: 12 }]}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.pillScroll, Platform.OS === 'ios' && styles.glassPillScroll]}
             contentContainerStyle={[styles.pillRail, Platform.OS === 'ios' && styles.glassPillRail]}>
-            {/* Each icon has a 4-point inset. Compensate for it so every visible gap is 8 points. */}
-            <View style={[styles.toolbarActions, { gap: filters.length ? 4 : 0, marginEnd: filters.length ? 0 : -4 }]}>
+            {/* Account for icon touch insets: 8 points within groups, 12 between actions and providers. */}
+            <View style={[styles.toolbarActions, { gap: filters.length ? 4 : 0, marginEnd: filters.length ? 4 : 0 }]}>
               <GlassButton testID="stream-refresh" size="icon-compact" androidVariant="secondary" className="rounded-full active:bg-secondary"
                 accessibilityLabel={snapshot.complete ? 'Refresh streams' : 'Loading streams. Refresh'} haptic="selection" onPress={onRetry}>
                 {snapshot.complete ? <Icon as={RefreshCw} size={18} color={theme.foreground} /> : <ActivityIndicator size="small" color={theme.foreground} />}
