@@ -1,0 +1,74 @@
+import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
+import { Icon } from '@/components/ui/icon';
+import { Text } from '@/components/ui/text';
+import { MetadataLine } from '@/components/ui/metadata-line';
+import { metadataFactLabel } from '@/lib/metadata-facts';
+import { episodeCardLayout, episodeMetadataParts } from '@/lib/episode-card';
+import { triggerHaptic } from '@/lib/haptics';
+import { type MediaEpisode } from '@/lib/home-catalog';
+import { artworkCandidates } from '@/lib/artwork-quality';
+import { THEME } from '@/lib/theme';
+import { useCardPressMotion } from '@/lib/use-card-press-motion';
+import { episodeArtworkSampleQueryOptions } from '@/lib/artwork-brightness-query';
+import { useQuery } from '@tanstack/react-query';
+import { Film } from 'lucide-react-native';
+import { memo, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+
+export const episodeCode = (episode: Pick<MediaEpisode, 'season' | 'number'>) =>
+  `S${String(episode.season).padStart(2, '0')}E${String(episode.number).padStart(2, '0')}`;
+
+type Layout = ReturnType<typeof episodeCardLayout>;
+
+export const EpisodeCard = memo(function EpisodeCard({ episode, layout, fallback, onPress, artworkActive = true }: {
+  episode: MediaEpisode; layout: Layout; fallback?: string; onPress: (episode: MediaEpisode) => void; artworkActive?: boolean;
+}) {
+  const motion = useCardPressMotion(episode.id, 0.985);
+  const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
+  const [measuredHeight, setMeasuredHeight] = useState(0);
+  const source = artworkCandidates([episode.thumbnail, fallback], 'episode').find(uri => !failedArtwork.includes(uri));
+  const { data: sample = null } = useQuery({ ...episodeArtworkSampleQueryOptions(source), enabled: !!source && artworkActive });
+  const minimumHeight = layout.artworkHeight + layout.copyHeight;
+  const height = Math.max(minimumHeight, measuredHeight);
+  const contentStart = layout.artworkHeight / Math.max(1, height);
+  const facts = episodeMetadataParts(episode);
+  const label = [episodeCode(episode), episode.name, ...facts.map(metadataFactLabel), episode.description].filter(Boolean).join(', ');
+  return (
+    <Pressable testID={`episode-card-${episode.season}-${episode.number}`} style={{ width: layout.width }}
+      accessibilityRole="button" accessibilityLabel={label} accessibilityHint="Find streams for this episode"
+      onPressIn={motion.onPressIn} onPressOut={motion.onPressOut}
+      onPress={() => { triggerHaptic('selection'); onPress(episode); }}>
+      <Animated.View style={[styles.card, motion.style]} onLayout={event => {
+        const height = Math.round(event.nativeEvent.layout.height);
+        setMeasuredHeight(height > minimumHeight + 1 ? height : 0);
+      }}>
+        {source ? <ProgressiveArtwork uri={source} backgroundColor={THEME.dark.card} quality="episode" episodeContentStart={contentStart}
+          episodeImageHeight={layout.imageHeight} episodeImageEnd={layout.imageHeight / Math.max(1, height)} episodeBrightness={sample?.brightness} episodeDiffusionUri={sample?.diffusionUri}
+          onError={() => setFailedArtwork(previous => previous.includes(source) ? previous : [...previous, source])} />
+          : <View pointerEvents="none" style={[styles.placeholder, { height: layout.artworkHeight }]}><Icon as={Film} size={28} color="#a3a3a3" /></View>}
+        <View style={{ height: layout.artworkHeight }} />
+        <View style={[styles.copy, { minHeight: layout.copyHeight }]}>
+          <View style={styles.copyGroup}>
+            <Text className="font-nav-medium" style={styles.eyebrow} numberOfLines={1}>EPISODE {episode.number}</Text>
+            <Text className="font-nav-medium" style={styles.title} numberOfLines={layout.titleLines}>{episode.name}</Text>
+            {!!episode.description && <Text style={styles.description} numberOfLines={3}>{episode.description}</Text>}
+          </View>
+          <MetadataLine parts={facts} fontSize={13} color="#dedede" separatorColor="#c7c7c7" align="flex-start" accessible={false} />
+        </View>
+        <View pointerEvents="none" accessible={false} style={styles.outline} />
+      </Animated.View>
+    </Pressable>
+  );
+});
+
+const styles = StyleSheet.create({
+  card: { borderRadius: 12, overflow: 'hidden', backgroundColor: THEME.dark.card },
+  outline: { ...StyleSheet.absoluteFill, borderRadius: 12, borderWidth: 1, borderColor: '#ffffff1f' },
+  placeholder: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' },
+  copy: { paddingHorizontal: 12, paddingTop: 6, paddingBottom: 10, justifyContent: 'space-between', gap: 6 },
+  copyGroup: { gap: 2 },
+  eyebrow: { color: '#e5e5e5', textShadowColor: '#00000080', textShadowRadius: 3, fontSize: 12, lineHeight: 15, letterSpacing: 0.4 },
+  title: { color: '#ffffff', textShadowColor: '#00000080', textShadowRadius: 3, fontSize: 16, lineHeight: 20 },
+  description: { color: '#dedede', textShadowColor: '#00000080', textShadowRadius: 3, fontSize: 14, lineHeight: 18 },
+});
