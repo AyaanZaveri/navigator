@@ -10,7 +10,7 @@ on:
       baseline_ref:
         description: Baseline commit SHA from this branch (same native fingerprint)
         type: string
-        default: 'a698c4b0c4e29b9d3e748933d1c2c14a72688f52'
+        default: '1e9cecbb22316135a4b45ae97d3848c473499408'
 permissions:
   contents: read
   actions: read
@@ -47,7 +47,7 @@ jobs:
         run: echo "hash=$(node scripts/dev-client-fingerprint.mjs android)" >> "$GITHUB_OUTPUT"
       - name: Verify baseline native fingerprint before building
         env:
-          BASELINE_REF: ${{ inputs.baseline_ref || 'a698c4b0c4e29b9d3e748933d1c2c14a72688f52' }}
+          BASELINE_REF: ${{ inputs.baseline_ref || '1e9cecbb22316135a4b45ae97d3848c473499408' }}
           NATIVE_FINGERPRINT: ${{ steps.fingerprint.outputs.hash }}
         run: |
           [[ "$BASELINE_REF" =~ ^[a-f0-9]{40}$ ]] || { echo 'Use a full commit SHA'; exit 1; }
@@ -75,7 +75,7 @@ jobs:
           retention-days: 30
       - name: Compare prior and current Home carousel on the same emulator
         env:
-          BASELINE_REF: ${{ inputs.baseline_ref || 'a698c4b0c4e29b9d3e748933d1c2c14a72688f52' }}
+          BASELINE_REF: ${{ inputs.baseline_ref || '1e9cecbb22316135a4b45ae97d3848c473499408' }}
         run: |
           set -euo pipefail
           [[ "$BASELINE_REF" =~ ^[a-f0-9]{40}$ ]] || { echo 'Use a full commit SHA'; exit 1; }
@@ -116,6 +116,7 @@ jobs:
             git restore --source "$ref" --worktree -- .
             python3 "$harness" --instrument components/home/home-hero.tsx
             python3 "$probe" components/home/use-hero-carousel.ts
+            python3 "$harness" --instrument-catalog lib/home-api.ts
             if [ "$(timeout 5 adb get-state 2>/dev/null || true)" = device ]; then
               adb shell pm clear app.navigator.mobile
               adb shell cmd uimode night yes
@@ -135,10 +136,10 @@ jobs:
           import json, pathlib, sys
           folder = pathlib.Path(sys.argv[1])
           print("## Android Home carousel comparison")
-          print("Measurements use the same API 35 emulator and debug APK. Jank is HWUI frame timing. UI callback cadence is comparable with the iOS probe, but is not presented-frame timing. Commit latency is React selection commit, not display latency.")
+          print("Measurements use the same API 35 emulator and debug APK. Jank is HWUI frame timing. UI callback cadence is comparable with the iOS probe, but is not presented-frame timing. Commit latency is React selection commit, not display latency. Vertical scrolling uses a controlled six-row catalog made from live Cinemeta items, not actual TMDB credentials.")
           print()
-          print("| Revision | Phase | Swipes | Jank | Median frame | Worst frame | Median release to commit | Median UI callback |")
-          print("|---|---|---:|---:|---:|---:|---:|---:|")
+          print("| Revision | Phase | Swipes | Jank | Median frame | Worst frame | Median release to commit | Median UI callback | HWUI gaps >50 ms | Verified rail endpoints |")
+          print("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|")
           for revision in ["baseline", "candidate"]:
               path = folder / revision / "results.json"
               if not path.exists():
@@ -148,7 +149,8 @@ jobs:
               for phase, row in metrics.get("summary", {}).items():
                   delay = row["median_release_to_commit_ms"]
                   delay = f"{delay} ms ({row['commit_samples']} samples)" if delay is not None else "unavailable"
-                  print(f"| {revision} | {phase} | {row['trials']} | {row['jank_percent']}% | {row['median_profile_frame_ms']} ms | {row['worst_profile_frame_ms']} ms | {delay} | {row['ui_callback_median_ms']} ms |")
+                  endpoints = f"{row['endpoint_matches']}/{row['endpoint_trials']}" if row['endpoint_trials'] else "n/a"
+                  print(f"| {revision} | {phase} | {row['trials']} | {row['jank_percent']}% | {row['median_profile_frame_ms']} ms | {row['worst_profile_frame_ms']} ms | {delay} | {row['ui_callback_median_ms']} ms | {row['rendered_frame_gaps_over_50ms']}/{row['rendered_frame_gap_samples']} | {endpoints} |")
               if not metrics.get("summary"):
                   print(f"\n{revision}: incomplete traversal ({len(metrics['trials'])} successful swipes).\n")
           PY

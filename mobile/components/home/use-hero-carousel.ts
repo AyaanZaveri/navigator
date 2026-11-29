@@ -10,7 +10,7 @@ export const HERO_DOT_STEP = 24;
 export const HERO_RAIL_PADDING = 6;
 
 type Blend = { from: number[]; offsets: number[]; anchor: number; backward: number; forward: number; settleSide: number };
-type PendingSelection = { index: number; expiresAt: number; mode: 'tap' | 'swipe'; side?: number; velocity?: number };
+type PendingSelection = { index: number; expiresAt: number; mode: 'tap' | 'swipe' | 'release'; side?: number; velocity?: number };
 type Motion = { kind: 'drag'; target: number } | { kind: 'settle'; index: number; mode: 'tap' | 'swipe' | 'release'; elapsed: number; duration: number; velocity: number };
 
 const ANDROID = Platform.OS === 'android';
@@ -33,12 +33,14 @@ export function useHeroCarousel(count: number, width: number, focused: boolean) 
   const readyArtwork = useSharedValue<number[]>([]);
   const railPosition = useSharedValue(-1);
   const railDetent = useSharedValue(-1);
+  const railRequested = useSharedValue<number[]>([]);
   const railPressMask = useSharedValue(0);
   const railScale = useSharedValue(1);
   const reducedMotion = useReducedMotion();
   const pressedScale = reducedMotion ? 1 : 1.05;
   const pendingSelection = useSharedValue<PendingSelection | null>(null);
   const pendingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const releaseTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rtl = I18nManager.isRTL;
   const direction = rtl ? 1 : -1;
   const swipeDistance = width * (ANDROID ? 0.65 : 1);
@@ -152,15 +154,30 @@ export function useHeroCarousel(count: number, width: number, focused: boolean) 
       });
     }, 8100);
   }, [pendingSelection]);
-  useEffect(() => () => { if (pendingTimeout.current) clearTimeout(pendingTimeout.current); }, []);
-  const releaseRemainingArtwork = useCallback(() => { setWarmRail(false); setExtraArtwork(previous => previous.length ? [] : previous); }, []);
+  const cancelArtworkRelease = useCallback(() => {
+    if (releaseTimeout.current) clearTimeout(releaseTimeout.current);
+    releaseTimeout.current = null;
+  }, []);
+  useEffect(() => () => {
+    if (pendingTimeout.current) clearTimeout(pendingTimeout.current);
+    cancelArtworkRelease();
+  }, [cancelArtworkRelease]);
+  const releaseRemainingArtwork = useCallback(() => { cancelArtworkRelease(); setWarmRail(false); setExtraArtwork(previous => previous.length ? [] : previous); }, [cancelArtworkRelease]);
+  const scheduleArtworkRelease = useCallback(() => {
+    cancelArtworkRelease();
+    // Keep previously requested slides through a short burst of repeated
+    // scrubs rather than remounting their masks on every release.
+    releaseTimeout.current = setTimeout(releaseRemainingArtwork, 4000);
+  }, [cancelArtworkRelease, releaseRemainingArtwork]);
   useEffect(() => {
     if (ANDROID && !focused) releaseRemainingArtwork();
   }, [focused, releaseRemainingArtwork]);
   useAnimatedReaction(
     () => ANDROID && focused && (motion.get() !== null || railPosition.get() >= 0 || pendingSelection.get() !== null),
     (busy, previous) => {
-      if (ANDROID && !busy && previous === true) scheduleOnRN(releaseRemainingArtwork);
+      if (!ANDROID) return;
+      if (busy && previous !== true) scheduleOnRN(cancelArtworkRelease);
+      else if (!busy && previous === true) scheduleOnRN(scheduleArtworkRelease);
     },
   );
   const onArtworkReady = useCallback((index: number, ready: boolean) => {
@@ -244,6 +261,17 @@ export function useHeroCarousel(count: number, width: number, focused: boolean) 
       'worklet';
       const position = railProgress(event.x, HERO_RAIL_PADDING, HERO_DOT_STEP, count, rtl);
       railPosition.set(position);
+      if (ANDROID) {
+        const requested = railRequested.get();
+        const ready = readyArtwork.get();
+        // Prepare only the two titles under the finger. Never start decoding
+        // every distant backdrop on the same frame as a scrub begins.
+        const targets = [Math.floor(position), Math.ceil(position)].filter((index, offset, all) => all.indexOf(index) === offset && !ready.includes(index) && !requested.includes(index));
+        if (targets.length) {
+          railRequested.set([...requested, ...targets]);
+          for (const index of targets) scheduleOnRN(warmRequestedArtwork, index);
+        }
+      }
       const previous = railDetent.get();
       const index = railDetentIndex(position, previous);
       if (index !== previous) {
@@ -264,7 +292,8 @@ export function useHeroCarousel(count: number, width: number, focused: boolean) 
       .onStart(event => {
         pendingSelection.set(null);
         stopMotion();
-        scheduleOnRN(warmRemainingArtwork);
+        railRequested.set([]);
+        if (!ANDROID) scheduleOnRN(warmRemainingArtwork);
         railDetent.set(committed.get());
         move(event);
       })
@@ -277,13 +306,17 @@ export function useHeroCarousel(count: number, width: number, focused: boolean) 
         const index = Math.round(position);
         const preview = ready.includes(index) ? index : dominantSlide(from);
         railPosition.set(-1);
+        if (ANDROID && success && preview !== index) {
+          pendingSelection.set({ index, mode: 'release', expiresAt: Date.now() + 8000 });
+          scheduleOnRN(warmRequestedArtwork, index);
+        }
         transitionTo(success ? preview : committed.get(), 'release', 0, from, railCopyOffsets(position, from));
       })
       .onFinalize(() => {
         railPressMask.set(updateRailPressMask(railPressMask.get(), recognizer, false));
       });
     return Gesture.Race(scrub(1).activeOffsetX([-5, 5]), scrub(2).activateAfterLongPress(180));
-  }, [committed, count, focused, railPosition, railDetent, railPressMask, readyArtwork, rtl, pendingSelection, transitionTo, warmRemainingArtwork, stopMotion]);
+  }, [committed, count, focused, railPosition, railDetent, railPressMask, railRequested, readyArtwork, rtl, pendingSelection, transitionTo, warmRemainingArtwork, warmRequestedArtwork, stopMotion]);
 
   const pan = useMemo(() => Gesture.Pan()
     .enabled(focused && count > 1)
