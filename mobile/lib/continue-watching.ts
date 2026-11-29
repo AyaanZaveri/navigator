@@ -1,7 +1,8 @@
+import { artworkCandidates } from './artwork-quality';
 import { artworkUrl, validMediaId, type MediaItem } from './home-catalog';
 import { validEpisode, type StreamTarget } from './stream-selection';
 
-export type ResumeItem = MediaItem & { target: StreamTarget; position: number; duration: number; caption: string; still?: string };
+export type ResumeItem = MediaItem & { target: StreamTarget; position: number; duration: number; caption: string };
 const record = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {};
 const timestamp = (value: unknown) => typeof value === 'string' ? Date.parse(value) || 0 : 0;
 
@@ -26,19 +27,28 @@ export function parseResumeItems(values: unknown): ResumeItem[] {
     const type = row.type as 'movie' | 'series';
     let target: StreamTarget = { id, type: 'movie' };
     let caption = 'Movie';
-    let still: string | undefined;
     if (type === 'series') {
       const [videoId, s, e, ...rest] = String(state.video_id ?? state.videoId ?? '').split(':');
       const season = Number(s), episode = Number(e);
       if (videoId !== id || !s || !e || rest.length || !validEpisode(season, episode)) return [];
       target = { id, type, season, episode };
       caption = `S${season} • E${episode}`;
-      const episodeName = state.episodeTitle ?? state.episode_title;
-      if (typeof episodeName === 'string' && episodeName.trim()) caption += ' • ' + episodeName;
-      still = `https://episodes.metahub.space/${id}/${season}/${episode}/w780.jpg`;
     }
-    return [{ id, type, name: row.name, target, position, duration: Number.isFinite(duration) && duration > 0 ? duration : 0, caption, still,
-      background: artworkUrl(row.background) ?? `https://images.metahub.space/background/medium/${id}/img`, poster: artworkUrl(row.poster) }];
+    return [{ id, type, name: row.name, target, position, duration: Number.isFinite(duration) && duration > 0 ? duration : 0, caption,
+      background: artworkUrl(row.background) ?? `https://images.metahub.space/background/medium/${id}/img`, poster: artworkUrl(row.poster), logo: artworkUrl(row.logo) }];
   }).slice(0, 24);
 }
 export const continueWatchingKey = ['home-continue-watching'] as const;
+
+/** Prefer title-bearing show/movie art. A failed English backdrop falls
+ * back to the normal backdrop and independent wordmark, never an episode still. */
+export function resumeArtwork(item: ResumeItem, detail?: MediaItem, failed: readonly string[] = []) {
+  const branded = artworkCandidates([detail?.brandedBackdrop], 'episode');
+  const candidates = artworkCandidates([detail?.background, item.background, detail?.poster, item.poster], 'episode');
+  const source = [...branded, ...candidates].find(uri => !failed.includes(uri));
+  return {
+    source,
+    branded: !!source && branded.includes(source),
+    logo: detail?.logo ?? item.logo ?? `https://images.metahub.space/logo/medium/${item.id}/img`,
+  };
+}

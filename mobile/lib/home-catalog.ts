@@ -30,6 +30,7 @@ export interface MediaItem {
   tmdbId?: number;
   poster?: string;
   background?: string;
+  brandedBackdrop?: string;
   logo?: string;
   description?: string;
   year?: number;

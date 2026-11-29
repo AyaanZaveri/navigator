@@ -1,14 +1,14 @@
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { Text } from '@/components/ui/text';
-import { artworkCandidates } from '@/lib/artwork-quality';
+import { TitleWordmark } from '@/components/media/title-wordmark';
+import { useTitleLogo, useTitleQuery } from '@/lib/title-cache';
 import { episodeArtworkSampleQueryOptions } from '@/lib/artwork-brightness-query';
 import { episodeCardLayout } from '@/lib/episode-card';
-import { type ResumeItem } from '@/lib/continue-watching';
+import { resumeArtwork, type ResumeItem } from '@/lib/continue-watching';
 import { triggerHaptic } from '@/lib/haptics';
 import { THEME } from '@/lib/theme';
 import { useCardPressMotion } from '@/lib/use-card-press-motion';
 import { useQuery } from '@tanstack/react-query';
-import { Play } from 'lucide-react-native';
 import { memo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -19,12 +19,14 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
   const [failed, setFailed] = useState<string[]>([]);
   const [height, setHeight] = useState(0);
   const imageHeight = Math.round(width * 9 / 16);
-  const artworkHeight = Math.round(width * 0.46);
-  const source = artworkCandidates([item.still, item.background, item.poster], 'episode').find(uri => !failed.includes(uri));
+  const artworkHeight = Math.round(width * 0.50);
+  const { data: detail } = useTitleQuery(item.type, item.id);
+  const { source, branded, logo: logoUri } = resumeArtwork(item, detail, failed);
+  const logo = useTitleLogo(branded ? undefined : logoUri);
   const { data: sample, isPending } = useQuery({ ...episodeArtworkSampleQueryOptions(source), enabled: !!source });
   const progress = item.duration > 0 ? Math.min(1, item.position / item.duration) : 0;
   const remaining = Math.max(0, Math.ceil((item.duration - item.position) / 60));
-  const totalHeight = height || artworkHeight + 90;
+  const totalHeight = height || artworkHeight + 46;
   return <Pressable accessibilityRole="button" accessibilityLabel={`Resume ${item.name}, ${item.caption}${item.duration ? ', ' + remaining + ' minutes left' : ''}`}
     onPressIn={motion.onPressIn} onPressOut={motion.onPressOut} onPress={() => { triggerHaptic('selection'); onOpen(item); }} style={{ width }}>
     <Animated.View style={[styles.card, motion.style]} onLayout={event => setHeight(event.nativeEvent.layout.height)}>
@@ -32,14 +34,17 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
         episodeImageHeight={imageHeight} episodeContentStart={artworkHeight / totalHeight} episodeImageEnd={imageHeight / totalHeight}
         episodeBrightness={sample?.brightness} episodeDiffusionUri={sample?.diffusionUri} episodeMaterialPending={isPending}
         onError={() => setFailed(previous => [...previous, source])} />}
-      <View style={{ height: artworkHeight, justifyContent: 'center', alignItems: 'center' }}>
-        <View style={styles.play}><Play size={22} color="white" fill="white" /></View>
+      <View pointerEvents="none" style={{ height: artworkHeight, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16 }}>
+        {!branded && (logo
+          ? <TitleWordmark logo={logo} uri={logoUri} light={false} slot={{ width: width * 0.72, height: artworkHeight * 0.48 }} />
+          : <Text className="font-nav-semibold" style={styles.fallbackTitle} numberOfLines={2}>{item.name}</Text>)}
       </View>
       <View style={styles.copy}>
-        <Text className="font-nav-medium" style={styles.title} numberOfLines={2}>{item.name}</Text>
-        <Text style={styles.subtitle} numberOfLines={1}>{item.caption}</Text>
-        {item.duration > 0 && <><View style={styles.track}><View style={[styles.fill, { width: `${progress * 100}%` }]} /></View>
-          <Text style={styles.subtitle}>{remaining} min left</Text></>}
+        {item.duration > 0 && <View style={styles.track}><View style={[styles.fill, { width: `${progress * 100}%` }]} /></View>}
+        <View style={styles.metadata}>
+          <Text style={styles.subtitle} numberOfLines={1}>{item.caption}</Text>
+          {item.duration > 0 && <Text style={[styles.subtitle, styles.remaining]}>{remaining} min left</Text>}
+        </View>
       </View>
       <View pointerEvents="none" style={styles.outline} />
     </Animated.View>
@@ -65,10 +70,11 @@ export function ContinueWatching({ items, onOpen }: { items: ResumeItem[]; onOpe
 const styles = StyleSheet.create({
   card: { borderRadius: 12, overflow: 'hidden', backgroundColor: THEME.dark.card },
   outline: { ...StyleSheet.absoluteFill, borderRadius: 12, borderWidth: 1, borderColor: '#ffffff1f' },
-  play: { backgroundColor: '#00000066', borderRadius: 24, width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
-  copy: { gap: 4, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 10, minHeight: 90 },
-  title: { color: '#fff', fontSize: 16, lineHeight: 20 },
+  copy: { gap: 8, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 10 },
+  fallbackTitle: { color: '#fff', fontSize: 20, lineHeight: 24, textAlign: 'center', textShadowColor: '#000000b3', textShadowRadius: 5 },
+  metadata: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 8, rowGap: 2 },
   subtitle: { color: '#dedede', fontSize: 13, lineHeight: 18 },
-  track: { height: 3, borderRadius: 2, backgroundColor: '#ffffff40', overflow: 'hidden', marginTop: 3 },
-  fill: { height: 3, backgroundColor: '#fff', borderRadius: 2 },
+  remaining: { fontVariant: ['tabular-nums'], marginStart: 'auto' },
+  track: { height: 6, borderRadius: 3, backgroundColor: '#ffffff40', overflow: 'hidden' },
+  fill: { height: 6, backgroundColor: '#fff', borderRadius: 3 },
 });
