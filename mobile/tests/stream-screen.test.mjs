@@ -161,7 +161,8 @@ test('stream results reuse native glass on supported Apple devices with shared a
   const chips = readFileSync(new URL('../components/details/stream-filter-chip.tsx', import.meta.url), 'utf8');
   const actions = readFileSync(new URL('../components/details/stream-filter-actions.tsx', import.meta.url), 'utf8');
   assert.match(screen, /<GlassAvailabilityProvider>/);
-  for (const id of ['stream-selector-close', 'stream-refresh', 'stream-quality-filter']) {
+  assert.ok(screen.includes('<BackControl testID="stream-selector-close"'));
+  for (const id of ['stream-refresh', 'stream-quality-filter']) {
     assert.ok(screen.includes(`<GlassButton testID="${id}"`));
   }
   assert.match(screen, /<GlassButton key=\{row.id \?\? 'all'\}/);
@@ -196,7 +197,7 @@ test('iPad streams use one fixed full-window artwork layer behind results and fi
 test('interactive native glass owns press feedback while solid controls retain their established motion', () => {
   const button = readFileSync(new URL('../components/ui/button.tsx', import.meta.url), 'utf8');
   const glass = readFileSync(new URL('../components/ui/glass-button.tsx', import.meta.url), 'utf8');
-  const detail = readFileSync(new URL('../components/details/detail-actions.tsx', import.meta.url), 'utf8');
+  const back = readFileSync(new URL('../components/details/back-control.tsx', import.meta.url), 'utf8');
   const card = readFileSync(new URL('../components/details/stream-card.tsx', import.meta.url), 'utf8');
   const chip = readFileSync(new URL('../components/details/stream-filter-chip.tsx', import.meta.url), 'utf8');
   assert.match(button, /nativePressFeedback = false/);
@@ -209,7 +210,7 @@ test('interactive native glass owns press feedback while solid controls retain t
   assert.match(button, /wrapContent \? wrapContent\(content\) : content/);
   assert.match(glass, /compactIcon: \{ width: 40, height: 40 \}/);
   assert.match(glass, /compactPill: \{ paddingHorizontal: 12, paddingVertical: 8, gap: 6 \}/);
-  assert.match(detail, /<GlassButton testID="title-detail-back" size="icon-compact"/);
+  assert.match(back, /<GlassButton testID=\{testID\} size="icon-compact"/);
   assert.match(card, /useCardPressMotion\(stream, 0.985, !nativeGlass\)/);
   assert.match(card, /if \(notice \|\| nativeGlass\) return card/);
   assert.match(chip, /transform: nativeGlass \? undefined : \[\{ scale:/);
@@ -217,14 +218,17 @@ test('interactive native glass owns press feedback while solid controls retain t
 });
 
 test('detail and stream Back buttons use compact left chevrons with full touch targets', () => {
-  const detail = readFileSync(new URL('../components/details/detail-actions.tsx', import.meta.url), 'utf8');
+  const back = readFileSync(new URL('../components/details/back-control.tsx', import.meta.url), 'utf8');
   const detailScreen = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
   const button = readFileSync(new URL('../components/ui/button.tsx', import.meta.url), 'utf8');
-  for (const [source, id] of [[detail, 'title-detail-back'], [screen, 'stream-selector-close']]) {
-    assert.equal((source.match(new RegExp(`testID="${id}" size="icon-compact"`, 'g')) ?? []).length, 2, 'Both platforms use the smaller circle');
-    assert.equal((source.match(/<Icon as=\{ChevronLeft\}/g) ?? []).length, 2, 'Both platforms use a chevron');
+  for (const [source, id] of [[detailScreen, 'title-detail-back'], [screen, 'stream-selector-close']]) {
+    assert.ok(source.includes(`import { BackControl } from './back-control'`));
+    assert.ok(source.includes(`<BackControl testID="${id}"`), 'Both screens render the same control');
+    assert.doesNotMatch(source, /<Icon as=\{ChevronLeft\}/, 'Screens do not own a separate Back glyph');
   }
+  assert.equal((back.match(/testID=\{testID\} size="icon-compact"/g) ?? []).length, 2, 'Both platforms use the smaller circle');
+  assert.equal((back.match(/<Icon as=\{ChevronLeft\} size=\{21\}/g) ?? []).length, 2, 'Both platforms use the same chevron size');
   assert.match(button, /'icon-compact': 'size-10'/);
   assert.match(button, /hitSlop=\{props.hitSlop \?\? \(compact \? 4 : undefined\)\}/);
   assert.match(button, /compactTarget: \{ minHeight: 48, minWidth: 48/);
@@ -234,15 +238,19 @@ test('detail and stream Back buttons use compact left chevrons with full touch t
 });
 
 test('Android Back draws a thin theme-aware outline over both surfaces without affecting the touch target', () => {
-  const detail = readFileSync(new URL('../components/details/detail-actions.tsx', import.meta.url), 'utf8');
+  const back = readFileSync(new URL('../components/details/back-control.tsx', import.meta.url), 'utf8');
   const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
   const outline = readFileSync(new URL('../components/details/android-back-outline.tsx', import.meta.url), 'utf8');
   assert.match(outline, /if \(Platform.OS !== 'android'\) return null/);
   assert.match(outline, /pointerEvents="none" accessible=\{false\}/);
-  assert.match(outline, /lightSurface \? '#00000012' : '#ffffff2e'/);
+  assert.match(outline, /lightSurface \? '#0000000d' : '#ffffff1a'/);
   assert.match(outline, /\.\.\.StyleSheet.absoluteFill, borderRadius: 20, borderWidth: 1/);
-  assert.match(detail, /<AndroidBackOutline lightSurface=\{collapsed && colorScheme !== 'dark'\}/);
-  assert.match(screen, /<AndroidBackOutline lightSurface=\{!contrastBack && !dark\}/);
+  assert.match(back, /<AndroidBackOutline lightSurface=\{collapsed && colorScheme !== 'dark'\}/);
+  assert.match(back, /<BlurView blurTarget=\{blurTarget\} blurMethod="dimezisBlurViewSdk31Plus" tint="dark" intensity=\{65\}/);
+  assert.match(screen, /<BlurTargetView ref=\{blurTarget\}/);
+  assert.match(screen, /<\/BlurTargetView>\s*\{toolbar\}/, 'Back stays outside the stream content blur target');
+  assert.match(screen, /onBack=\{back\} blurTarget=\{blurTarget\} collapsed=\{!contrastBack\} collapsedSurfaceStyle=\{hasArtwork && !filterPane \? surfaceStyle : undefined\}/);
+  assert.match(back, /\(collapsed \|\| collapsedSurfaceStyle\) && <Animated.View/, 'Solid fill is available even without a scroll fade');
 });
 
 test('native glass can expand beyond its resting bounds without unclipping the scrolling viewport or filter reveal', () => {

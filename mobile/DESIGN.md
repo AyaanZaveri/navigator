@@ -53,7 +53,7 @@ On Android, use a bounded native ripple only for ordinary action buttons, such a
 
 ## Native navigation
 
-- Use the left chevron icon on a 40-point circular surface inside a 48-point touch target for custom Back buttons on title and stream screens. Keep the system Liquid Glass on supported iOS devices. Place compact button icons and labels inside the interactive glass view so native press feedback scales the content and material together. Use a softly tinted neutral surface on Android with a 1-point inset outline at 18% white on dark surfaces or 7% black on light surfaces.
+- Reuse `BackControl` on title and stream screens. Use the left chevron icon on a 40-point circular surface inside a 48-point touch target. Keep the system Liquid Glass on supported iOS devices. Place compact button icons and labels inside the interactive glass view so native press feedback scales the content and material together. Use the same softly tinted native blur on Android with a 1-point inset outline at 10% white on dark surfaces or 5% black on light surfaces. Keep the Back control outside the content blur target.
 - Home, Search and Settings are native bottom tabs. iOS 26 uses the system Liquid Glass tab bar. Android uses the native Material tab bar. Title pages open above the tabs on the root stack.
 - Match the current web phone detail layout: no separate poster block, full-bleed poster only as a fallback when backdrop art is missing.
 

@@ -1,4 +1,5 @@
-import { DetailActions, DetailBackControl } from './detail-actions';
+import { DetailActions } from './detail-actions';
+import { BackControl } from './back-control';
 import { EpisodeRail, episodeCode } from './episode-rail';
 import { DetailChip } from './detail-chip';
 import { NetworkCredits } from './network-credits';
@@ -294,7 +295,7 @@ export function MediaDetailScreen({ type, id, episode }: { type: MediaType; id: 
         style={{ position: 'absolute', top: 0, left: 0, right: 0, height: toolbar.toolbarHeight }}>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, header.surfaceStyle]} />
         <View pointerEvents="box-none" style={{ position: 'absolute', ...(leadingCompact && I18nManager.isRTL ? { right: right + toolbar.backGutter } : { left: left + toolbar.backGutter }), top: toolbar.toolbarPaddingTop }}>
-          <DetailBackControl onBack={goBack} blurTarget={blurTarget} collapsed={header.visibility.surface} collapsedSurfaceStyle={header.surfaceStyle} />
+          <BackControl testID="title-detail-back" onBack={goBack} blurTarget={blurTarget} collapsed={header.visibility.surface} collapsedSurfaceStyle={header.surfaceStyle} />
         </View>
         {item && <Animated.View testID="title-detail-compact-name" pointerEvents="none" accessible={header.visibility.title} accessibilityLabel={item.name}
           accessibilityElementsHidden={!header.visibility.title} importantForAccessibility={header.visibility.title ? 'auto' : 'no-hide-descendants'}

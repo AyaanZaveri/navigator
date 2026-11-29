@@ -3,7 +3,6 @@ import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { artworkCandidates } from '@/lib/artwork-quality';
 import { GlassAvailabilityProvider } from '@/components/effects/glass-surface';
 import { useHeroEdgeZoom } from '@/components/home/use-hero-edge-zoom';
-import { Button } from '@/components/ui/button';
 import { GlassButton } from '@/components/ui/glass-button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
@@ -15,19 +14,20 @@ import { filterStreams, getAvailableStreamFilterGroups, getStreamPlayback, retai
 import { THEME } from '@/lib/theme';
 import { groupStreamResults, streamAddonTabs, streamMovieWordmarkLayout, streamResultKeys, streamScreenLayout, type StreamIdentity } from '@/lib/stream-screen';
 import { Image } from 'expo-image';
+import { BlurTargetView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { ChevronLeft, RefreshCw, SearchX, SlidersHorizontal } from 'lucide-react-native';
+import { RefreshCw, SearchX, SlidersHorizontal } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { forwardRef, useCallback, useEffect, useMemo, useState, type ComponentProps } from 'react';
+import { forwardRef, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { ActivityIndicator, BackHandler, Platform, ScrollView, SectionList, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewProps } from 'react-native';
 import { Gesture, GestureDetector, type ComposedGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useComposedEventHandler, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { useCollapsibleHeader } from '@/lib/use-collapsible-header';
 import { StreamCard } from './stream-card';
-import { AndroidBackOutline } from './android-back-outline';
+import { BackControl } from './back-control';
 import { StreamFilterChip } from './stream-filter-chip';
 import { StreamFilterActions } from './stream-filter-actions';
 import { TitleMetadataBadges } from './title-metadata-badges';
@@ -99,6 +99,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   const centerMovie = movie && !filterPane && !tabletColumns;
   const focused = useIsFocused();
   const backPreviewView = useAndroidStreamBackPreview(focused, filterPane);
+  const blurTarget = useRef<View>(null);
   const scrollY = useSharedValue(0);
   const { surfaceStyle, compactTitleStyle, largeTitleStyle, visibility: headerVisibility, onTitleLayout } = useCollapsibleHeader({
     scrollY, toolbarHeight, initialTitleBounds: { top: Math.max(0, artworkHeight - 100), height: 80 }, forceCollapsed: filterPane, enabled: !tabletColumns,
@@ -152,7 +153,6 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   }, [filterPane, onClose, scrollY]);
   const reset = () => { setAddon(null); setFilters([]); };
   const contrastBack = hasArtwork && !fullBackdrop && !headerVisibility.surface && !filterPane;
-  const collapsedBackFill = dark ? '#303030' : theme.muted;
   const heading = identity.episodeTitle || identity.title;
   const titleSubtitle = identity.episodeTitle ? identity.title : undefined;
   const toolbar = <View pointerEvents="box-none" style={[styles.toolbar, {
@@ -161,17 +161,8 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   }]}>
     {!tabletColumns && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: fullBackdrop ? (dark ? '#0a0a0ae0' : '#fffffff0') : theme.background }, surfaceStyle]} />}
     <View pointerEvents="box-none" style={{ marginStart: backGutter - gutter, marginEnd: gutter - backGutter }}>
-      {Platform.OS === 'ios' ? <GlassButton testID="stream-selector-close" size="icon-compact" androidVariant="ghost" className="rounded-full active:bg-transparent"
-        glassAppearance={contrastBack ? 'dark' : dark ? 'dark' : 'light'}
-        haptic="selection" accessibilityLabel={filterPane ? 'Back to streams' : 'Back to title'} onPress={back}>
-        <Icon as={ChevronLeft} size={22} color={contrastBack ? '#fff' : theme.foreground} />
-      </GlassButton> : <Button testID="stream-selector-close" size="icon-compact" variant="ghost" className="rounded-full active:bg-transparent"
-        style={{ backgroundColor: hasArtwork && !filterPane ? '#28282880' : collapsedBackFill, borderWidth: 0 }}
-        haptic="selection" accessibilityLabel={filterPane ? 'Back to streams' : 'Back to title'} onPress={back}>
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backSurface, { backgroundColor: collapsedBackFill }, surfaceStyle]} />
-        <AndroidBackOutline lightSurface={!contrastBack && !dark} />
-        <Icon as={ChevronLeft} size={22} color={contrastBack ? '#fff' : theme.foreground} />
-      </Button>}
+      <BackControl testID="stream-selector-close" accessibilityLabel={filterPane ? 'Back to streams' : 'Back to title'}
+        onBack={back} blurTarget={blurTarget} collapsed={!contrastBack} collapsedSurfaceStyle={hasArtwork && !filterPane ? surfaceStyle : undefined} />
     </View>
     {!tabletColumns && <Animated.View pointerEvents="none" accessibilityElementsHidden={!filterPane && !headerVisibility.title}
       accessible={centerMovie ? headerVisibility.title : undefined} accessibilityLabel={centerMovie ? identity.title : undefined}
@@ -208,7 +199,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
         locations={[0, 0.35, 1]} />
     </Animated.View>}
     <StatusBar style={contrastBack || dark ? 'light' : 'dark'} />
-    <View style={tabletColumns ? [styles.columns, { paddingLeft: left + tabletColumns.inset, paddingRight: right + tabletColumns.inset, gap: tabletColumns.gap }] : styles.fill}>
+    <BlurTargetView ref={blurTarget} style={tabletColumns ? [styles.columns, { paddingLeft: left + tabletColumns.inset, paddingRight: right + tabletColumns.inset, gap: tabletColumns.gap }] : styles.fill}>
       {tabletColumns && <ScrollView testID="stream-tablet-identity" style={{ width: tabletColumns.leftWidth }}
         contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.tabletIdentity, { paddingTop: toolbarHeight, paddingBottom: bottom + 24 }]}>
@@ -321,7 +312,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
         <GlassButton androidVariant="ghost" className={android ? undefined : "rounded-full"} loading={authPending} onPress={onSignOut}><Text className="text-muted-foreground">Sign out</Text></GlassButton>
       </View> : null} />}
       </View>
-    </View>
+    </BlurTargetView>
     {toolbar}
   </View></GlassAvailabilityProvider>;
 }
@@ -338,7 +329,6 @@ const styles = StyleSheet.create({
   artworkStage: { ...StyleSheet.absoluteFill, overflow: 'hidden', transformOrigin: 'center bottom' },
   toolbar: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: 12 },
   toolbarTitle: { flex: 1, minWidth: 0 },
-  backSurface: { borderRadius: 999 },
   largeTitle: { gap: 4 },
   centerTitle: { alignItems: 'center' },
   // Include the leading half of Refresh's larger touch target in the gutter.
