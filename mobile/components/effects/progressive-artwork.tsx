@@ -1,4 +1,4 @@
-import { artworkBlurLayers, createArtworkLoadTracker, episodeArtworkDiffusionMask, episodeArtworkFade, episodeBlurMask, lightArtworkFade, type ArtworkQuality } from '@/lib/progressive-artwork';
+import { artworkBlurLayers, croppedArtworkMask, createArtworkLoadTracker, episodeArtworkDiffusionMask, episodeArtworkFade, episodeBlurMask, lightArtworkFade, type ArtworkQuality } from '@/lib/progressive-artwork';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { Image, type ImageProps } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -52,7 +52,7 @@ function ArtworkComposite({
           contentFit="cover" contentPosition={contentPosition} cachePolicy="memory-disk"
           transition={0} onDisplay={() => settle(0)} onError={() => { settle(0); onError?.(); }} />
         {layers.map(({ radius, start, end }, index) => (
-          <ArtworkMask key={radius} start={start} end={end} soft={quality === 'episode'}>
+          <ArtworkMask key={radius} start={start} end={end} soft={quality === 'episode'} cropTransparentTop={quality === 'carousel' && Platform.OS === 'android'}>
             {/* On a failed blur request, the masked theme color remains as a
                 safe fallback instead of revealing a sharp image behind it. */}
             <View style={[StyleSheet.absoluteFill, { backgroundColor }]}>
@@ -80,7 +80,17 @@ function ArtworkComposite({
   );
 }
 
-export function ArtworkMask({ start, end, children, soft = false }: { start: number; end: number; children: ReactNode; soft?: boolean }) {
+export function ArtworkMask({ start, end, children, soft = false, cropTransparentTop = false }: { start: number; end: number; children: ReactNode; soft?: boolean; cropTransparentTop?: boolean }) {
+  if (cropTransparentTop) {
+    // Android MaskedView allocates a bitmap at its native view size. Avoid
+    // allocating the completely transparent upper portion for every slide.
+    // Keep the full image frame inside so the sharp and blurred crops align.
+    const frame = croppedArtworkMask(start, end);
+    return <MaskedView style={[StyleSheet.absoluteFill, { top: `${frame.top * 100}%`, overflow: 'hidden' }]}
+      maskElement={<LinearGradient style={StyleSheet.absoluteFill} colors={['transparent', '#000', '#000']} locations={[0, frame.rampEnd, 1]} />}>
+      <View style={{ position: 'absolute', left: 0, right: 0, top: `${frame.imageTop * 100}%`, height: `${frame.imageHeight * 100}%` }}>{children}</View>
+    </MaskedView>;
+  }
   const gradient = soft ? episodeBlurMask(start, end) : {
     colors: ['transparent', 'transparent', '#000', '#000'] as const, locations: [0, start, end, 1] as const,
   };

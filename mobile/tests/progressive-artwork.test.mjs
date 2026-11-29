@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { inflateSync } from 'node:zlib';
 import { encode } from 'jpeg-js';
-import { artworkBlurLayers, createArtworkLoadTracker, episodeArtworkDiffusionMask, episodeArtworkFade, episodeBlurMask, episodeScrimOpacity, lightArtworkAlpha, lightArtworkFade } from '../lib/progressive-artwork.ts';
+import { artworkBlurLayers, croppedArtworkMask, createArtworkLoadTracker, episodeArtworkDiffusionMask, episodeArtworkFade, episodeBlurMask, episodeScrimOpacity, lightArtworkAlpha, lightArtworkFade } from '../lib/progressive-artwork.ts';
 import { diffuseEpisodeArtwork, episodeDiffusionDataUri, episodeMaterialColor, sampleEpisodeJpeg } from '../lib/episode-artwork-diffusion.ts';
 import { artworkOpacity } from '../lib/hero-carousel.ts';
 import { artworkBrightness, artworkStatusBarStyle, episodeArtworkSample } from '../lib/artwork-status-bar.ts';
@@ -53,6 +53,29 @@ test('carousel keeps a compact, progressive mask stack on both platforms', () =>
   assert.equal(artworkBlurLayers('full', 'ios').length, 3);
   assert.equal(artworkBlurLayers('full', 'android').length, 2);
   assert.equal(android, artworkBlurLayers('full', 'android'));
+});
+
+test('Android carousel masks cover only the visible lower artwork, with unchanged image alignment and fade', () => {
+  const layers = artworkBlurLayers('carousel', 'android');
+  let area = 0;
+  for (const { start, end } of layers) {
+    const geometry = croppedArtworkMask(start, end);
+    const height = 1 - geometry.top;
+    area += height;
+    assert.equal(geometry.top, start);
+    assert.ok(Math.abs(geometry.top + geometry.imageTop * height) < 1e-9);
+    assert.ok(Math.abs(geometry.imageHeight * height - 1) < 1e-9);
+    assert.ok(Math.abs(geometry.top + geometry.rampEnd * height - end) < 1e-9);
+    for (let i = 0; i <= 100; i++) {
+      const y = i / 100;
+      const original = Math.max(0, Math.min(1, (y - start) / (end - start)));
+      const cropped = y < geometry.top ? 0 : Math.min(1, (y - geometry.top) / height / geometry.rampEnd);
+      assert.ok(Math.abs(original - cropped) < 1e-9);
+    }
+  }
+  assert.ok(area / layers.length < 0.45, 'reduce mask bitmap area by more than 55%');
+  const artwork = readFileSync(new URL('../components/effects/progressive-artwork.tsx', import.meta.url), 'utf8');
+  assert.match(artwork, /cropTransparentTop=\{quality === 'carousel' && Platform.OS === 'android'\}/);
 });
 
 test('the sharp backdrop alone cannot reveal the composed artwork', () => {

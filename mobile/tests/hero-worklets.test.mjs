@@ -112,7 +112,9 @@ test('Home uses the whole native scroll to detect its top-edge zoom without refr
   assert.match(screen, /ListHeaderComponent=\{<Animated\.View[^>]*style=\{contentMotion\}>\{hero\}/);
   assert.match(screen, /ListFooterComponent=\{<Animated\.View[^>]*contentMotion\]\}/);
   assert.match(screen, /const renderCatalog = useCallback\([\s\S]*?<Animated\.View[^>]*contentMotion\]\}>\s*<MediaSection/);
-  assert.match(screen, /removeClippedSubviews=\{true\}/);
+  // Detaching the header invalidates its Android native mask bitmaps on reattachment.
+  assert.match(screen, /removeClippedSubviews=\{false\}/);
+  assert.match(screen, /windowSize=\{5\}/);
   // iOS keeps its original native scroll and content wrapper.
   const contentStart = screen.lastIndexOf('testID="home-scroll-content"');
   const contentEnd = screen.indexOf('</Animated.View>', contentStart);

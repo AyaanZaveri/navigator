@@ -116,7 +116,9 @@ export default function HomeScreen() {
     ListHeaderComponent={<Animated.View testID="home-scroll-content" style={contentMotion}>{hero}</Animated.View>}
     ListFooterComponent={<Animated.View style={[{ gap: catalogGap, paddingTop: hasCatalogFooter && sections.length ? catalogGap : 0, paddingBottom: 8 }, contentMotion]}>{catalogFooter}</Animated.View>}
     initialNumToRender={3} maxToRenderPerBatch={3} windowSize={5} updateCellsBatchingPeriod={32}
-    removeClippedSubviews={true}
+    // The list still virtualizes catalog cells. Keep the mounted header
+    // attached so MaskedView does not rebuild its bitmaps on re-entry.
+    removeClippedSubviews={false}
     onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
     contentInsetAdjustmentBehavior="automatic" overScrollMode={hasHero ? 'never' : 'auto'}
     contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }} />;

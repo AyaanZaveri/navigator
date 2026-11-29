@@ -21,6 +21,13 @@ export function artworkBlurLayers(quality: ArtworkQuality, platform: string, con
   return quality === 'carousel' || platform === 'android' ? COMPACT_LAYERS : BLUR_LAYERS;
 }
 
+/** Keep the native mask surface only where it can contribute pixels. The
+ * image inside it still occupies the original full artwork frame. */
+export function croppedArtworkMask(start: number, end: number) {
+  const height = 1 - start;
+  return { top: start, imageTop: -start / height, imageHeight: 1 / height, rampEnd: (end - start) / height };
+}
+
 /** Use the sampled broad artwork colors to avoid crushing dark or mid-tone
  * stills. A conservative margin and a stronger fade on bright scenes keep
  * the copy readable. The unsampled fallback protects white artwork. */
