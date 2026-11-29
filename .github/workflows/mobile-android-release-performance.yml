@@ -21,6 +21,8 @@ env:
   MAESTRO_CLI_NO_ANALYTICS: 'true'
   NAVIGATOR_IOS_AETHER: '0'
   NAVIGATOR_ADAPTIVE_FIXTURES: '0'
+  NAVIGATOR_ANDROID_API_LEVEL: '37'
+  NAVIGATOR_EMULATOR_MEMORY: '3072'
   BASELINE_SHA: '36322ff84faebbb20ff9e5385527ef2272c2cf89'
   BASELINE_RUN: '46246564624'
   BASELINE_ARTIFACT: '15304402952'
@@ -87,35 +89,13 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BASELINE_ARTIFACT/zip" > "$RUNNER_TEMP/baseline-original.apk"
           printf '%s  %s\n' "$BASELINE_DIGEST" "$RUNNER_TEMP/baseline-original.apk" | sha256sum --check
           unzip -tq "$RUNNER_TEMP/baseline-original.apk" >/dev/null
-      - name: Boot disposable emulator and select common APK architecture
+      - name: Select the verified common emulator architecture
         run: |
-          set -euo pipefail
-          results="$PWD/test-results/release-performance"
-          NAVIGATOR_EMULATOR_MEMORY=3072 bash scripts/start-android-emulator.sh navigator-performance
-          adb shell wm size 720x1600
-          adb shell wm density 280
-          adb shell cmd uimode night yes
-          adb shell cmd overlay enable com.android.internal.systemui.navbar.gestural
-          { adb shell getprop ro.product.cpu.abilist; adb shell getprop ro.dalvik.vm.native.bridge; adb shell getprop ro.build.version.sdk; adb shell wm size; adb shell wm density; } > "$results/device.txt"
-          # The original APK only contains arm64. Google APIs x86 images may
-          # provide native translation; verify it on this actual runner rather
-          # than assume compatibility. Compare like ABIs in either case.
-          architecture=x86_64
-          original=false
-          if adb shell getprop ro.product.cpu.abilist | grep -q 'arm64-v8a'; then
-            if adb install "$RUNNER_TEMP/baseline-original.apk"; then
-              adb shell am start -W -n app.navigator.mobile/.MainActivity || true
-              sleep 5
-              if adb shell pidof app.navigator.mobile | grep -q '[0-9]'; then
-                architecture=arm64-v8a
-                original=true
-              fi
-              adb uninstall app.navigator.mobile || true
-            fi
-          fi
-          printf 'PERF_ABI=%s\nORIGINAL_APK=%s\n' "$architecture" "$original" >> "$GITHUB_ENV"
-          printf 'ABI=%s\nExact original production APK=%s\n' "$architecture" "$original" > "$results/architecture.txt"
-          cat "$results/architecture.txt"
+          # The previous comparison verified that the original arm64-only APK
+          # cannot run on the x86_64 runner. Build the historical source for the
+          # common ABI, without keeping an emulator alive during compilation.
+          printf 'PERF_ABI=x86_64\nORIGINAL_APK=false\n' >> "$GITHUB_ENV"
+          printf 'ABI=x86_64\nExact original production APK=false\n' > test-results/release-performance/architecture.txt
       - name: Use original release or rebuild exact baseline source for emulator ABI
         run: |
           set -euo pipefail
@@ -169,24 +149,52 @@ jobs:
             grep -Fxq 'assets/index.android.bundle' "$RUNNER_TEMP/$variant-files.txt"
             sha256sum "$apk" >> test-results/release-performance/release-apk-sha256.txt
           done
-      - name: Compare installed release browsing on the same emulator
+      - name: Stop Gradle daemons before measurement
+        run: |
+          (cd android && ./gradlew --stop)
+          free -m
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: navigator-performance-test-apks
+          path: |
+            ${{ runner.temp }}/baseline-release.apk
+            ${{ runner.temp }}/candidate-release.apk
+            mobile/test-results/dev-client/android.apk
+          retention-days: 7
+      - name: Compare installed releases using fresh identical emulator boots
         id: release
         continue-on-error: true
         run: |
           set -euo pipefail
           status=0
           for variant in baseline candidate; do
-            adb uninstall app.navigator.mobile || true
-            adb install "$RUNNER_TEMP/$variant-release.apk"
-            adb shell cmd uimode night yes
-            adb shell am start -W -n app.navigator.mobile/.MainActivity
-            mkdir -p "test-results/release-performance/$variant"
+            folder="test-results/release-performance/$variant"
+            mkdir -p "$folder"
             if [ "$variant" = baseline ]; then
-              printf '%s\n' "$BASELINE_SHA" > "test-results/release-performance/$variant/source-commit.txt"
+              printf '%s\n' "$BASELINE_SHA" > "$folder/source-commit.txt"
             else
-              printf '%s\n' "$GITHUB_SHA" > "test-results/release-performance/$variant/source-commit.txt"
+              printf '%s\n' "$GITHUB_SHA" > "$folder/source-commit.txt"
             fi
-            python3 scripts/measure-android-release-performance.py --output "test-results/release-performance/$variant" --variant "$variant-release" || status=1
+            if bash scripts/start-android-emulator.sh "navigator-performance-$variant"; then
+              adb shell wm size 720x1600
+              adb shell wm density 280
+              adb shell cmd uimode night yes
+              adb shell cmd overlay enable com.android.internal.systemui.navbar.gestural
+              { adb shell getprop ro.product.cpu.abilist; adb shell getprop ro.build.version.sdk; adb shell wm size; adb shell wm density; } > "$folder/device.txt"
+              if adb install "$RUNNER_TEMP/$variant-release.apk" && adb shell am start -W -n app.navigator.mobile/.MainActivity; then
+                python3 scripts/measure-android-release-performance.py --output "$folder" --variant "$variant-release" || status=1
+              else
+                status=1
+              fi
+            else
+              status=1
+            fi
+            timeout 10 adb emu kill || true
+            if [ -f test-results/emulator.pid ]; then
+              kill "$(cat test-results/emulator.pid)" 2>/dev/null || true
+            fi
+            cp test-results/emulator.log "$folder/emulator.log" || true
+            sleep 5
           done
           exit "$status"
       - name: Compare current development client with same source and ABI
@@ -194,7 +202,8 @@ jobs:
         if: (github.event_name != 'workflow_dispatch' || inputs.compare_development)
         continue-on-error: true
         run: |
-          adb uninstall app.navigator.mobile || true
+          bash scripts/start-android-emulator.sh navigator-performance-development
+          adb shell cmd uimode night yes
           bash scripts/dev-client-android.sh launch
           mkdir -p test-results/release-performance/development
           printf '%s\n' "$GITHUB_SHA" > test-results/release-performance/development/source-commit.txt
@@ -207,7 +216,7 @@ jobs:
           folder = pathlib.Path('test-results/release-performance')
           print('## Android production browsing comparison')
           if (folder/'architecture.txt').exists(): print((folder/'architecture.txt').read_text())
-          print('Same emulator, same ABI, no JS probe, live title data. Raw HWUI frame costs are not presented FPS; ARM translation is not representative of a physical phone.')
+          print('Same runner and emulator configuration, fresh boot per variant, same ABI, no JS probe, live title data. Raw HWUI frame costs are not presented FPS; ARM translation is not representative of a physical phone.')
           print('| Variant | Interaction | Verified | Median HWUI frame | Median rendered-frame gap | Jank | Gaps >50ms |')
           print('|---|---|---:|---:|---:|---:|---:|')
           for variant in ('baseline', 'candidate', 'development'):
