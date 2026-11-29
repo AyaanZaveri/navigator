@@ -114,6 +114,7 @@ def main():
     parser.add_argument('--variant', required=True)
     parser.add_argument('--home-only', action='store_true', help='Measure only Home; useful on a physical device')
     parser.add_argument('--tap-only-rail', action='store_true', help='Historical APKs have tap-only carousel dots')
+    parser.add_argument('--rapid-swipes', action='store_true', help='Also verify interrupted same-direction swipe bursts after rail scrubbing')
     args = parser.parse_args()
     output = args.output
     output.mkdir(parents=True, exist_ok=True)
@@ -202,6 +203,14 @@ def main():
                     commands = '; '.join('input swipe ' + ' '.join(map(str, gesture)) for gesture in gestures)
                     hwui.adb('shell', commands)
                 record('rail-burst' if repeats > 1 else 'rail-scrub', scrub, lambda folder: selection(folder, start))
+        if args.rapid_swipes:
+            for direction in [1, -1, 1]:
+                xml, anchors = wait_ids('home-hero', 'hero-primary')
+                selected, dots = hwui.selected_slide(xml)
+                expected = (selected + 3 * direction) % len(dots)
+                gesture = swipe(anchors['home-hero'], 'horizontal', direction, duration=160, fraction=.66)
+                command = '; '.join(['input swipe ' + ' '.join(map(str, gesture))] * 3)
+                record('swipe-burst', lambda: hwui.adb('shell', command), lambda folder: selection(folder, expected))
         for direction in [1, -1, 1, -1]:
             scroll_trial('home-scroll', 'home-scroll', direction)
 
