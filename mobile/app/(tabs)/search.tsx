@@ -63,7 +63,7 @@ export default function SearchScreen() {
     router.push({ pathname: item.type === 'movie' ? '/movie/[id]' : '/series/[id]', params: { id: item.id } });
   }, [client, router]);
   const renderItem = useCallback(({ item }: { item: MediaItem }) =>
-    <MediaCard item={item} width={cardWidth} onOpen={open} titleLines={2} showType={cardWidth >= 132} />, [cardWidth, open]);
+    <MediaCard item={item} width={cardWidth} onOpen={open} titleLines={2} showType={cardWidth >= 132} revealArtwork="new" />, [cardWidth, open]);
   const browse = () => { Keyboard.dismiss(); router.navigate('/(tabs)'); };
 
   return (

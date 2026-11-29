@@ -1,11 +1,12 @@
 import { artworkBlurLayers, croppedArtworkMask, createArtworkLoadTracker, episodeArtworkDiffusionMask, episodeArtworkFade, episodeBlurMask, lightArtworkFade, type ArtworkQuality } from '@/lib/progressive-artwork';
 import MaskedView from '@react-native-masked-view/masked-view';
+import { ARTWORK_REVEAL_TIMING } from '@/components/media/revealing-image';
 import { Image, type ImageProps } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRef, type ReactNode } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
-import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 interface ProgressiveArtworkProps {
   uri: string;
@@ -41,12 +42,12 @@ function ArtworkComposite({
     if (!trackLoad.current(part)) return;
     // Do not reveal just the sharp backdrop. Both masks and the underlying
     // image are decoded first. The parent carousel controls the slide fade.
-    reveal.set(onReady || quality === 'episode' ? 1 : withTiming(1, { duration: 300, reduceMotion: ReduceMotion.System }));
+    reveal.set(onReady ? 1 : withTiming(1, ARTWORK_REVEAL_TIMING));
     onReady?.();
   };
   return (
     <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill, { backgroundColor }]}>
-      <Animated.View style={[StyleSheet.absoluteFill, opacity]}>
+      <Animated.View needsOffscreenAlphaCompositing={quality !== 'carousel'} style={[StyleSheet.absoluteFill, opacity]}>
         <Image source={uri}
           style={episodeFrame}
           contentFit="cover" contentPosition={contentPosition} cachePolicy="memory-disk"

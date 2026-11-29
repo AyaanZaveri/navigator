@@ -12,6 +12,7 @@ import { carouselArtworkCandidates } from '@/lib/artwork-quality';
 import { useTitleLogo, useTitlePrefetch, useTitleQuery } from '@/lib/title-cache';
 import { THEME } from '@/lib/theme';
 import { TitleWordmark } from '@/components/media/title-wordmark';
+import { ARTWORK_REVEAL_TIMING } from '@/components/media/revealing-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused } from 'expo-router';
 import { ArrowRight } from 'lucide-react-native';
@@ -19,7 +20,7 @@ import { useColorScheme } from 'nativewind';
 import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { I18nManager, PixelRatio, Platform, Pressable, StyleSheet, Text as NativeText, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, { interpolateColor, ReduceMotion, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { interpolateColor, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type SlideWeights = SharedValue<number[]>;
@@ -60,7 +61,7 @@ const ArtworkLayer = memo(function ArtworkLayer({ background, index, current, li
   const theme = THEME[light ? 'light' : 'dark'];
   const reveal = useSharedValue(0);
   const onReady = useCallback(() => {
-    reveal.set(current ? withTiming(1, { duration: 300, reduceMotion: ReduceMotion.System }) : 1);
+    reveal.set(current ? withTiming(1, ARTWORK_REVEAL_TIMING) : 1);
     onArtworkReady(index, true);
   }, [current, index, onArtworkReady, reveal]);
   useLayoutEffect(() => {
