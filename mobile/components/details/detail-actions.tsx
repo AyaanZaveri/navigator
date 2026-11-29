@@ -1,42 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Button, type ButtonProps } from '@/components/ui/button';
+import type { ButtonProps } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { GlassButton } from '@/components/ui/glass-button';
-import { AndroidBackOutline } from './android-back-outline';
 import { episodeCode } from './episode-rail';
 import type { MediaEpisode, MediaItem } from '@/lib/home-catalog';
 import { THEME } from '@/lib/theme';
-import { androidButtonRipple } from '@/lib/interaction-policy';
-import { ChevronLeft, Heart, Play, Shuffle } from 'lucide-react-native';
+import { Heart, Play, Shuffle } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { useEffect, useState } from 'react';
-import { Platform, StyleSheet, View, type View as NativeView } from 'react-native';
-import { BlurView } from 'expo-blur';
-import type { RefObject } from 'react';
-import Animated from 'react-native-reanimated';
-import type { useCollapsibleHeader } from '@/lib/use-collapsible-header';
-
-export function DetailBackControl({ onBack, blurTarget, collapsed = false, collapsedSurfaceStyle }: {
-  onBack: () => void; blurTarget: RefObject<NativeView | null>; collapsed?: boolean; collapsedSurfaceStyle?: ReturnType<typeof useCollapsibleHeader>['surfaceStyle'];
-}) {
-  const { colorScheme } = useColorScheme();
-  const theme = THEME[colorScheme ?? 'light'];
-  if (Platform.OS === 'ios') return <GlassButton testID="title-detail-back" size="icon-compact" androidVariant="ghost" accessibilityLabel="Go back" className="rounded-full" haptic="selection" onPress={onBack}>
-    <Icon as={ChevronLeft} size={21} color={theme.foreground} />
-  </GlassButton>;
-  const collapsedFill = colorScheme === 'dark' ? '#303030' : theme.muted;
-  return <Button testID="title-detail-back" size="icon-compact" variant="ghost" accessibilityLabel="Go back" className="rounded-full" style={{ borderWidth: 0 }}
-    android_ripple={androidButtonRipple(Platform.OS, !collapsed || colorScheme === 'dark')} haptic="selection" onPress={onBack}
-    surface={<View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.androidBackSurface]}>
-      <BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" tint="dark" intensity={65} style={StyleSheet.absoluteFill} />
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: '#28282855' }]} />
-      {collapsedSurfaceStyle && <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: collapsedFill }, collapsedSurfaceStyle]} />}
-      <AndroidBackOutline lightSurface={collapsed && colorScheme !== 'dark'} />
-    </View>}>
-    <Icon as={ChevronLeft} size={21} color={!collapsed ? '#fff' : theme.foreground} />
-  </Button>;
-}
+import { StyleSheet, View } from 'react-native';
 
 function SecondaryDetailAction(props: ButtonProps) {
   return <GlassButton {...props} surfaceStyle={styles.glass} size="icon" className="rounded-full" />;
@@ -97,5 +70,4 @@ export function DetailActions({ item, episode, episodes, onShuffle, onPlay }: {
 }
 const styles = StyleSheet.create({
   glass: { width: 48, height: 48, padding: 0, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
-  androidBackSurface: { borderRadius: 20, overflow: 'hidden', backgroundColor: '#28282844' },
 });
