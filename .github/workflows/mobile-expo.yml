@@ -6,6 +6,11 @@ on:
       - 'mobile/**'
       - '.github/workflows/mobile-expo.yml'
   workflow_dispatch:
+    inputs:
+      device_packages:
+        description: Build the test APK and unsigned IPA
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -17,7 +22,11 @@ env:
   MAESTRO_CLI_NO_ANALYTICS: 'true'
   COCOAPODS_DISABLE_STATS: 'true'
 jobs:
+  device_packages:
+    if: github.event_name == 'workflow_dispatch' && inputs.device_packages
+    uses: ./.github/workflows/mobile-device-packages.yml
   foundation:
+    if: github.event_name != 'workflow_dispatch' || !inputs.device_packages
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -87,9 +96,21 @@ jobs:
         run: |
           mkdir -p test-results/phone test-results/large-text
           result=0
-          maestro test --format junit --output test-results/phone/report.xml --test-output-dir test-results/phone --debug-output test-results/phone .maestro || result=$?
+          run_interaction_tests() {
+            local folder="$1"
+            local back_log="test-results/predictive-back-${folder##*/}.log"
+            # Capture only the native callback evidence while the suite runs.
+            # A route change without a transform update must fail validation.
+            adb logcat -v brief -T 1 -s NavigatorBack:D '*:S' > "$back_log" &
+            local log_pid=$!
+            maestro test --format junit --output "$folder/report.xml" --test-output-dir "$folder" --debug-output "$folder" .maestro || result=$?
+            kill "$log_pid" 2>/dev/null || true
+            wait "$log_pid" 2>/dev/null || true
+            node scripts/verify-predictive-back-log.mjs "$back_log" || result=$?
+          }
+          run_interaction_tests test-results/phone
           adb shell settings put system font_scale 1.2
-          maestro test --format junit --output test-results/large-text/report.xml --test-output-dir test-results/large-text --debug-output test-results/large-text .maestro || result=$?
+          run_interaction_tests test-results/large-text
           exit "$result"
       - name: Collect Android diagnostics
         if: always()
