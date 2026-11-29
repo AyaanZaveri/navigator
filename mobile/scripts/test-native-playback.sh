@@ -15,7 +15,16 @@ run_case() {
   if [[ "$flow" = catalog-* ]]; then destination="$folder/catalog-$fixture"; fi
   mkdir -p "$destination"
   echo "Testing $fixture: $flow"
-  if ! maestro test --device "$device" -e FIXTURE="$fixture" -e ENGINE="$engine" \
+  if [ "$platform" = ios ]; then
+    # A cold deep link bypasses the floating tab bar and does not erase the
+    # simulator's system permissions between cases.
+    xcrun simctl terminate "$device" app.navigator.mobile 2>/dev/null || true
+    if ! xcrun simctl openurl "$device" 'navigator-mobile:///playback-lab'; then
+      result=1
+      return
+    fi
+  fi
+  if ! maestro test --device "$device" -e FIXTURE="$fixture" -e ENGINE="$engine" -e PLATFORM="$platform" \
     --format junit --output "$destination/report.xml" \
     --test-output-dir "$destination" --debug-output "$destination" \
     "tests/playback/$flow.yaml" | tee "$destination/maestro.log"; then

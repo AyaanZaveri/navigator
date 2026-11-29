@@ -1,26 +1,42 @@
 appId: app.navigator.mobile
 ---
-# Navigate within the app so iOS never opens a system confirmation dialog.
-- launchApp:
-    clearState: true
-- tapOn:
-    text: Wait
-    optional: true
+- runFlow:
+    when:
+      true: ${PLATFORM == 'android'}
+    commands:
+      - launchApp:
+          clearState: true
+      - tapOn:
+          text: Wait
+          optional: true
+      - extendedWaitUntil:
+          visible: Settings
+          timeout: 45000
+      - tapOn: Settings
+      - scrollUntilVisible:
+          element:
+            id: open-playback-lab
+          direction: DOWN
+          timeout: 20000
+      - tapOn:
+          id: open-playback-lab
+- runFlow:
+    when:
+      true: ${PLATFORM == 'ios'}
+    commands:
+      - tapOn:
+          text: Open
+          optional: true
 - extendedWaitUntil:
-    visible: Settings
+    visible:
+      id: playback-lab
     timeout: 45000
-- tapOn: Settings
-- scrollUntilVisible:
-    element:
-      id: open-playback-lab
-    direction: DOWN
-    timeout: 20000
-- tapOn:
-    id: open-playback-lab
 # Aether-enabled builds must use Aether by default. Never switch the engine
 # here: doing that could hide an AVPlayer default-policy regression.
-- assertVisible:
-    id: "playback-engine-${ENGINE}"
+- extendedWaitUntil:
+    visible:
+      id: "playback-engine-${ENGINE}"
+    timeout: 15000
 - scrollUntilVisible:
     element:
       id: "playback-fixture-${FIXTURE}"
