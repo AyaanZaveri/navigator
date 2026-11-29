@@ -1,10 +1,28 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { QueryClient } from '@tanstack/react-query';
 import { createPrefetchScheduler, rememberTitleSummary, selectPrefetchTitles, titleQueryOptions, titleSummaryKey } from '../lib/title-cache-core.ts';
 
 const title = (id, type = 'movie', fields = {}) => ({ id, type, name: id, ...fields });
 const turn = () => new Promise(resolve => setImmediate(resolve));
+
+test('title wordmarks retain original artwork and share their decoded cache across themes', () => {
+  const cache = readFileSync(new URL('../lib/title-cache.ts', import.meta.url), 'utf8');
+  assert.match(cache, /queryKey: \[\.\.\.LOGO_KEY, uri\] as const/);
+  assert.doesNotMatch(cache, /tintColor/);
+  assert.match(cache, /return \{ image, thumbhash, bounds: estimateWordmarkBounds\(thumbhash\) \}/);
+  for (const path of ['../components/home/home-hero.tsx', '../components/details/media-detail-screen.tsx']) {
+    const screen = readFileSync(new URL(path, import.meta.url), 'utf8');
+    const wordmark = screen.match(/logo \? <TitleWordmark[^\n]+/);
+    assert.ok(wordmark, path);
+    assert.match(wordmark[0], /light=\{light\}/, path);
+  }
+  const renderer = readFileSync(new URL('../components/media/title-wordmark.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(renderer, /tintColor/);
+  assert.match(renderer, /fitWordmarkInSlot\(slot.width, slot.height, logo.image.width \/ logo.image.height, titleLogoBounds\(logo\)/);
+  assert.match(renderer, /source=\{Platform.OS === 'ios' \? uri : logo.image\}/);
+});
 
 test('prefetch selects only a bounded number of unique valid identities in priority order', () => {
   const a = title('tt1');
@@ -48,6 +66,51 @@ test('one canonical title key deduplicates prefetch with an overlapping detail l
     globalThis.fetch = originalFetch;
     client.clear();
   }
+});
+
+test('switching metadata sources refreshes details and keeps Cinemeta episode data', async t => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const id = 'tt123';
+  const token = 'test-read-token';
+  t.mock.method(globalThis, 'fetch', async (input, options) => {
+    const url = new URL(input);
+    let body;
+    if (url.hostname === 'v3-cinemeta.strem.io') {
+      assert.equal(new Headers(options.headers).has('Authorization'), false);
+      body = { meta: title(id, 'series', {
+        name: 'Cinemeta title', imdbRating: '7.8', videos: [{ season: 1, episode: 2, title: 'Second episode' }],
+      }) };
+    } else {
+      assert.equal(url.hostname, 'api.themoviedb.org');
+      assert.equal(new Headers(options.headers).get('Authorization'), `Bearer ${token}`);
+      body = url.pathname.startsWith('/3/find/')
+        ? { tv_results: [{ id: 456 }] }
+        : { id: 456, name: 'TMDB title', overview: 'TMDB description' };
+    }
+    return Response.json(body);
+  });
+  const cinemeta = titleQueryOptions('series', id);
+  const tmdb = titleQueryOptions('series', id, { titleRevision: 1, tmdbToken: token });
+  assert.equal((await client.fetchQuery(cinemeta)).name, 'Cinemeta title');
+  const detail = await client.fetchQuery(tmdb);
+  assert.equal(detail.name, 'TMDB title');
+  assert.equal(detail.description, 'TMDB description');
+  assert.equal(detail.imdbRating, '7.8');
+  assert.equal(detail.episodes[0].id, `${id}:1:2`);
+  assert.equal((await client.fetchQuery(titleQueryOptions('series', id, { titleRevision: 2 }))).name, 'Cinemeta title');
+  assert.equal(JSON.stringify(tmdb.queryKey).includes(token), false);
+});
+
+test('title lookup falls back to Cinemeta when TMDB is unavailable', async t => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  t.mock.method(globalThis, 'fetch', async input => {
+    if (new URL(input).hostname === 'api.themoviedb.org') return new Response(null, { status: 503 });
+    return Response.json({ meta: title('tt123', 'movie', { name: 'Cinemeta fallback' }) });
+  });
+  const detail = await client.fetchQuery(titleQueryOptions('movie', 'tt123', { titleRevision: 1, tmdbToken: 'test-token' }));
+  assert.equal(detail.name, 'Cinemeta fallback');
 });
 
 test('prefetch queue bounds running work, shares overlapping requests and removes obsolete pending items', async () => {
