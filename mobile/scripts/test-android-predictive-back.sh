@@ -19,7 +19,8 @@ cleanup() {
 }
 trap cleanup EXIT
 result=0
-maestro test --format junit --output "$out/report.xml" --test-output-dir "$out" --debug-output "$out" .maestro/android-back.yaml || result=$?
+flow=${1:-.maestro/android-back.yaml}
+maestro test --format junit --output "$out/report.xml" --test-output-dir "$out" --debug-output "$out" "$flow" || result=$?
 adb logcat -d -v brief -s NavigatorBack:D '*:S' | tee "$out/native-back.log"
 node --input-type=module - "$out/native-back.log" <<'JS' || result=$?
 import { readFileSync } from 'node:fs';

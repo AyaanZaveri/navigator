@@ -11,30 +11,4 @@ tags:
     visible:
       id: hero-primary
     timeout: 30000
-- tapOn:
-    id: hero-primary
-- assertVisible:
-    id: title-detail-page
-- swipe:
-    start: '1%, 50%'
-    end: '64%, 50%'
-    duration: 700
-- assertVisible:
-    id: hero-primary
-- takeScreenshot: android-after-left-edge-back
-- tapOn:
-    id: hero-primary
-- assertVisible:
-    id: title-detail-page
-- swipe:
-    start: '99%, 50%'
-    end: '36%, 50%'
-    duration: 700
-- assertVisible:
-    id: hero-primary
-- takeScreenshot: android-after-right-edge-back
-- tapOn:
-    id: hero-primary
-- pressKey: Back
-- assertVisible:
-    id: hero-primary
+- runFlow: ../tests/android-back-gestures.yaml
