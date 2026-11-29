@@ -122,7 +122,7 @@ function SlideDot({ index, light, weights }: {
   </View>;
 }
 
-export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange, scrollY }: { items: MediaItem[]; onOpen: (item: MediaItem) => void; onArtworkChange: (uri?: string) => void; scrollY: SharedValue<number> }) {
+export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange, scrollY, edgeStretch }: { items: MediaItem[]; onOpen: (item: MediaItem) => void; onArtworkChange: (uri?: string) => void; scrollY: SharedValue<number>; edgeStretch: SharedValue<number> }) {
   const { width, height } = useWindowDimensions();
   const { top, left, right } = useSafeAreaInsets();
   const { colorScheme } = useColorScheme();
@@ -146,7 +146,7 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
   const artworkHeight = useSharedValue(layout.height - 4);
   const reducedMotion = useReducedMotion();
   const onArtworkLayout = useCallback((event: LayoutChangeEvent) => artworkHeight.set(event.nativeEvent.layout.height), [artworkHeight]);
-  const artworkScale = useDerivedValue(() => android || reducedMotion || !focused ? 1 : heroEdgeZoomScale(scrollY.get(), 0, artworkHeight.get(), false));
+  const artworkScale = useDerivedValue(() => reducedMotion || !focused ? 1 : heroEdgeZoomScale(scrollY.get(), edgeStretch.get(), artworkHeight.get(), android));
   const artworkMotion = useAnimatedStyle(() => ({ transform: [{ scale: artworkScale.get() }] }));
   if (!entry) return null;
   const minimumCopyHeight = layout.wordmarkHeight + layout.identityGap + 20 + (layout.roomy ? layout.descriptionGap + 44 : 0);
@@ -160,7 +160,7 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
     <View collapsable={false} testID="home-hero" style={{ minHeight: layout.height, paddingTop: top + 24, paddingBottom: layout.bottomGap, backgroundColor: theme.background, zIndex: Platform.OS === 'ios' ? 1 : undefined }} className="relative justify-end">
       {/* Clip only the artwork. Native glass shadows must fall naturally
           beyond the hero so they do not end in a visible horizontal seam. */}
-      <Animated.View pointerEvents="none" onLayout={android ? undefined : onArtworkLayout} style={[styles.artworkStage, !android && artworkMotion]}>
+      <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[styles.artworkStage, artworkMotion]}>
         {/* Keep the masks inside each slide's opacity group. Android must not
             animate individual image planes inside a live shared mask. */}
         {slides.map(({ key, index, uri }) => <ArtworkLayer key={key} background={uri} index={index} current={index === selection} light={light} weights={artworkWeights} cacheComposite={android && focused} onArtworkReady={onArtworkReady} onArtworkError={onArtworkError} />)}

@@ -42,7 +42,7 @@ import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useComposedEventHandler, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 
 function useSecondaryDetailReady() {
   // Native Stack and Android ExperimentalStack share this event contract.
@@ -226,9 +226,8 @@ export function MediaDetailScreen({ type, id, episode }: { type: MediaType; id: 
   const contentMotion = useAnimatedStyle(() => ({
     transform: [{ translateY: heroEdgeContentTranslation(edgeStretch.get(), android && edgeActive && !reducedMotion) }],
   }));
-  const artworkMotion = useAnimatedStyle(() => ({
-    transform: [{ scale: edgeActive && !reducedMotion ? heroEdgeZoomScale(scrollY.get(), edgeStretch.get(), measuredArtworkHeight.get(), android) : 1 }],
-  }));
+  const artworkScale = useDerivedValue(() => edgeActive && !reducedMotion ? heroEdgeZoomScale(scrollY.get(), edgeStretch.get(), measuredArtworkHeight.get(), android) : 1);
+  const artworkMotion = useAnimatedStyle(() => ({ transform: [{ scale: artworkScale.get() }] }));
   const scrollHandler = useComposedEventHandler([onScroll, onEdgeScroll]);
   const scrollGesture = useMemo(() => Gesture.Simultaneous(Gesture.Native(), edgeGesture), [edgeGesture]);
   const goBack = () => { if (router.canGoBack()) router.back(); else router.replace('/'); };
@@ -295,7 +294,7 @@ export function MediaDetailScreen({ type, id, episode }: { type: MediaType; id: 
         style={{ position: 'absolute', top: 0, left: 0, right: 0, height: toolbar.toolbarHeight }}>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, header.surfaceStyle]} />
         <View pointerEvents="box-none" style={{ position: 'absolute', ...(leadingCompact && I18nManager.isRTL ? { right: right + toolbar.backGutter } : { left: left + toolbar.backGutter }), top: toolbar.toolbarPaddingTop }}>
-          <BackControl testID="title-detail-back" onBack={goBack} blurTarget={blurTarget} collapsed={header.visibility.surface} collapsedSurfaceStyle={header.surfaceStyle} />
+          <BackControl testID="title-detail-back" onBack={goBack} blurTarget={blurTarget} blurActive={focused && !streamScreenVisible && !playback && !header.visibility.surfaceOpaque} collapsed={header.visibility.surface} collapsedSurfaceStyle={header.surfaceStyle} />
         </View>
         {item && <Animated.View testID="title-detail-compact-name" pointerEvents="none" accessible={header.visibility.title} accessibilityLabel={item.name}
           accessibilityElementsHidden={!header.visibility.title} importantForAccessibility={header.visibility.title ? 'auto' : 'no-hide-descendants'}

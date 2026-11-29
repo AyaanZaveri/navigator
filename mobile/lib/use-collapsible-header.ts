@@ -19,18 +19,22 @@ export function useCollapsibleHeader({ scrollY, toolbarHeight, initialTitleBound
     const bounds = titleBounds.get();
     return collapsibleHeaderProgress(scrollY.get(), bounds.top, bounds.height, toolbarHeight);
   });
-  const surfaceStyle = useAnimatedStyle(() => ({ opacity: progress.get().surface }));
+  // Once a header is fully expanded or collapsed, a scroll event must not
+  // keep committing identical transform objects into the native hierarchy.
+  const surfaceProgress = useDerivedValue(() => progress.get().surface);
+  const titleProgress = useDerivedValue(() => progress.get().title);
+  const surfaceStyle = useAnimatedStyle(() => ({ opacity: surfaceProgress.get() }));
   const compactTitleStyle = useAnimatedStyle(() => {
-    const title = progress.get().title;
+    const title = titleProgress.get();
     return { opacity: title, transform: [{ translateY: reducedMotion ? 0 : 4 * (1 - title) }] };
   });
-  const largeTitleStyle = useAnimatedStyle(() => ({ opacity: 1 - progress.get().title }));
-  const [visibility, setVisibility] = useState({ surface: false, title: false });
+  const largeTitleStyle = useAnimatedStyle(() => ({ opacity: 1 - titleProgress.get() }));
+  const [visibility, setVisibility] = useState({ surface: false, title: false, surfaceOpaque: false });
   // Only semantic accessibility/status-bar changes cross to React. Visual
   // fades run directly from the native scroll position, including flings.
-  useAnimatedReaction(() => ({ surface: progress.get().surface >= .5, title: progress.get().title >= .5 }),
+  useAnimatedReaction(() => ({ surface: surfaceProgress.get() >= .5, title: titleProgress.get() >= .5, surfaceOpaque: surfaceProgress.get() >= 1 }),
     (next, previous) => {
-      if (next.surface !== previous?.surface || next.title !== previous?.title) scheduleOnRN(setVisibility, next);
+      if (next.surface !== previous?.surface || next.title !== previous?.title || next.surfaceOpaque !== previous?.surfaceOpaque) scheduleOnRN(setVisibility, next);
     });
   const onTitleLayout = useCallback((event: LayoutChangeEvent) => {
     const { y, height } = event.nativeEvent.layout;

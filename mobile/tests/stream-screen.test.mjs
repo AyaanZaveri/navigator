@@ -128,7 +128,10 @@ test('stream loading uses the resolved card frame, layout and badges without fak
   assert.match(card, /const notice = !action/);
   assert.match(screen, /emptyState.kind === 'loading'/);
   assert.match(screen, /\[body, styles.streamRow\]\}><StreamCardSkeleton/);
-  assert.match(screen, /\[body, styles.streamRow\]\}><StreamCard stream=\{item\}/);
+  assert.match(screen, /\[body, styles.streamRow\]\}><StreamCard stream=\{stream\}/);
+  assert.match(screen, /const StreamResultRow = memo\(function StreamResultRow/);
+  assert.match(screen, /renderItem=\{renderStream\}/);
+  assert.match(selector, /const select = useCallback/);
   assert.match(screen, /loading=\{!snapshot.complete\} accessibilityLabel=\{snapshot.complete \? 'Refresh streams' : 'Finding streams'\}/);
   assert.doesNotMatch(screen, /streamRetryMessage\(snapshot.error\)|streamError/, 'Do not show partial provider errors alongside available streams');
   assert.doesNotMatch(screen, /Sign out|Retry add-ons|onSignOut|ListFooterComponent/);
@@ -305,10 +308,9 @@ test('Android Back draws a thin theme-aware outline over both surfaces without a
   assert.match(outline, /lightSurface \? '#0000000d' : '#ffffff1a'/);
   assert.match(outline, /\.\.\.StyleSheet.absoluteFill, borderRadius: 20, borderWidth: 1/);
   assert.match(back, /<AndroidBackOutline lightSurface=\{collapsed && colorScheme !== 'dark'\}/);
-  assert.match(back, /<BlurView blurTarget=\{blurTarget\} blurMethod="dimezisBlurViewSdk31Plus" tint="dark" intensity=\{65\}/);
-  assert.match(screen, /<BlurTargetView ref=\{blurTarget\}/);
-  assert.match(screen, /<\/BlurTargetView>\s*\{toolbar\}/, 'Back stays outside the stream content blur target');
-  assert.match(screen, /onBack=\{back\} blurTarget=\{blurTarget\} collapsed=\{!contrastBack\} collapsedSurfaceStyle=\{hasArtwork && !filterPane \? surfaceStyle : undefined\}/);
+  assert.match(back, /blurTarget && blurActive && <BlurView blurTarget=\{blurTarget\} blurMethod="dimezisBlurViewSdk31Plus" tint="dark" intensity=\{65\}/);
+  assert.doesNotMatch(screen, /BlurTargetView|blurTarget=/, 'Stream results do not sample the entire list for a live Back blur');
+  assert.match(screen, /onBack=\{back\} collapsed=\{!contrastBack\} collapsedSurfaceStyle=\{hasArtwork && !filterPane \? surfaceStyle : undefined\}/);
   assert.match(back, /\(collapsed \|\| collapsedSurfaceStyle\) && <Animated.View/, 'Solid fill is available even without a scroll fade');
 });
 
