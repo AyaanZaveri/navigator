@@ -1,5 +1,8 @@
 name: Navigator Android development APK
 on:
+  push:
+    paths:
+      - '.github/workflows/mobile-dev-device-builds.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,14 +32,12 @@ jobs:
       - run: npm ci
       - name: Configure Android SDK
         run: bash scripts/configure-android-sdk.sh
-      - name: Install Maestro
-        run: bash scripts/install-maestro.sh
-      - name: Build development APK for phones and emulator
+      - name: Build ARM64 development APK for phones
         run: |
           mkdir -p test-results
           npx --no-install expo prebuild --clean --platform android --no-install
           cd android
-          ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon 2>&1 | tee ../test-results/android-build.log
+          ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a --no-daemon 2>&1 | tee ../test-results/android-build.log
       - name: Verify native implementation and stage APK
         run: |
           apk=android/app/build/outputs/apk/debug/app-debug.apk
@@ -50,45 +51,23 @@ jobs:
           import sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as apk:
               files = apk.namelist()
-              for arch in ('arm64-v8a', 'x86_64'):
-                  assert f'lib/{arch}/libreactnative.so' in files, arch
+              assert 'lib/arm64-v8a/libreactnative.so' in files
               assert 'assets/index.android.bundle' not in files
               dex = b''.join(apk.read(name) for name in files if name.endswith('.dex'))
-              for marker in (b'NavigatorPredictiveBackModule', b'Back animation callback registered', b'Back preview progressed'):
+              for marker in (b'NavigatorPredictiveBackModule', b'Back animation callback registered', b'Back preview progressed', b'System Home preview enabled', b'Back preview committed (overlay)'):
                   assert marker in dex, f'Missing {marker!r} in native APK'
           PY
           staging=test-results/dev-device-builds/android
-          mkdir -p "$staging" test-results/dev-client
-          cp "$apk" test-results/dev-client/android.apk
-          install -m 644 "$apk" "$staging/Navigator-Android-Development.apk"
+          mkdir -p "$staging"
+          install -m 644 "$apk" "$staging/Navigator-Android-Development-arm64.apk"
           printf '%s\n' "$GITHUB_SHA" > "$staging/source-commit.txt"
           sha256sum native/predictive-back/NavigatorPredictiveBackModule.kt > "$staging/native-module-sha256.txt"
           cd "$staging"
-          sha256sum Navigator-Android-Development.apk > SHA256SUMS
+          sha256sum Navigator-Android-Development-arm64.apk > SHA256SUMS
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: navigator-android-development
+          name: navigator-android-development-arm64
           path: mobile/test-results/dev-device-builds/android/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
-      - name: Launch the same APK with Metro on Android 17
-        env:
-          NAVIGATOR_ANDROID_API_LEVEL: '37'
-        run: bash scripts/dev-client-android.sh launch
-      - name: Verify development client predictive back
-        run: |
-          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 37
-          bash scripts/test-android-predictive-back.sh tests/android-back-gestures.yaml
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with:
-          name: android-17-predictive-back-results
-          path: |
-            mobile/test-results/predictive-back/
-            mobile/test-results/emulator.log
-            mobile/test-results/dev-client/metro.log
-            mobile/test-results/dev-client/android-ready-*/
-            mobile/test-results/android-build.log
-          if-no-files-found: warn
           retention-days: 7

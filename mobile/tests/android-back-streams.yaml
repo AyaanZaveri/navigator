@@ -1,0 +1,44 @@
+appId: app.navigator.mobile
+---
+- tapOn:
+    id: hero-primary
+- assertVisible:
+    id: title-detail-page
+- tapOn:
+    id: detail-play
+- extendedWaitUntil:
+    visible:
+      id: stream-selector
+    timeout: 30000
+# Back from filters returns to the stream list, not the title or Home.
+- scrollUntilVisible:
+    element:
+      id: stream-quality-filter
+    direction: DOWN
+- tapOn:
+    id: stream-quality-filter
+- assertVisible: Filters
+- swipe:
+    start: '1%, 50%'
+    end: '64%, 50%'
+    duration: 700
+- assertVisible:
+    id: stream-selector
+- assertVisible:
+    id: stream-quality-filter
+# Back from results previews the retained title page and dismisses only results.
+- swipe:
+    start: '99%, 50%'
+    end: '36%, 50%'
+    duration: 700
+- assertNotVisible:
+    id: stream-selector
+- assertVisible:
+    id: title-detail-page
+- takeScreenshot: android-after-stream-back
+- swipe:
+    start: '1%, 50%'
+    end: '64%, 50%'
+    duration: 700
+- assertVisible:
+    id: hero-primary
