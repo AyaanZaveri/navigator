@@ -1,6 +1,6 @@
 import { fitWordmarkInSlot, wordmarkOutlineOpacity } from '@/lib/detail-presentation';
 import { titleLogoBounds, type TitleLogo } from '@/lib/title-cache';
-import { Image } from 'expo-image';
+import { RevealingImage } from '@/components/media/revealing-image';
 import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 
 type TitleWordmarkProps = {
@@ -11,10 +11,11 @@ type TitleWordmarkProps = {
   alignment?: { x: number; y: number };
   canvasWidth?: number;
   accessibilityLabel?: string;
+  reveal?: boolean;
 };
 
 /** Fit the visible mark, not the transparent image canvas. Keep the original pixels. */
-export function TitleWordmark({ logo, uri, light, slot, alignment, canvasWidth, accessibilityLabel }: TitleWordmarkProps) {
+export function TitleWordmark({ logo, uri, light, slot, alignment, canvasWidth, accessibilityLabel, reveal = true }: TitleWordmarkProps) {
   const frame = fitWordmarkInSlot(slot.width, slot.height, logo.image.width / logo.image.height, titleLogoBounds(logo), alignment, canvasWidth);
   const opacity = wordmarkOutlineOpacity(logo.thumbhash, light);
   const outline: ViewStyle | undefined = opacity > 0
@@ -30,17 +31,17 @@ export function TitleWordmark({ logo, uri, light, slot, alignment, canvasWidth, 
     <View style={slot}>
       {/* Transparent margins can extend vertically beyond the optical slot.
           Constrain the entire image horizontally to the reserved content area. */}
-      <View collapsable={false} style={[styles.imageFrame, effectFrame, outline]}>
-        <Image
-          source={Platform.OS === 'ios' ? uri : logo.image}
-          cachePolicy="memory-disk"
-          transition={0}
-          accessibilityLabel={accessibilityLabel}
-          style={outline ? styles.insetImage : StyleSheet.absoluteFill}
-          contentFit="contain"
-          contentPosition="center"
-        />
-      </View>
+      <RevealingImage
+        key={uri}
+        source={Platform.OS === 'ios' ? uri : logo.image}
+        cachePolicy="memory-disk"
+        reveal={reveal}
+        accessibilityLabel={accessibilityLabel}
+        style={[styles.imageFrame, effectFrame, outline]}
+        imageStyle={outline ? styles.insetImage : StyleSheet.absoluteFill}
+        contentFit="contain"
+        contentPosition="center"
+      />
     </View>
   );
 }

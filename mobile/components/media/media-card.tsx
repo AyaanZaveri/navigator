@@ -1,4 +1,5 @@
 import { ArtworkImage } from '@/components/media/artwork-image';
+import type { ArtworkReveal } from '@/components/media/revealing-image';
 import { Text } from '@/components/ui/text';
 import { triggerHaptic } from '@/lib/haptics';
 import { cinemetaPoster, mediaKey, type MediaItem } from '@/lib/home-catalog';
@@ -16,9 +17,10 @@ interface MediaCardProps {
   onOpen: (item: MediaItem) => void;
   titleLines?: 1 | 2;
   showType?: boolean;
+  revealArtwork?: ArtworkReveal;
 }
 
-export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLines = 1, showType = false }: MediaCardProps) {
+export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLines = 1, showType = false, revealArtwork = true }: MediaCardProps) {
   const year = item.year?.toString() ?? item.releaseInfo;
   const type = item.type === 'series' ? 'TV Series' : 'Movie';
   const subtitle = [year, showType ? type : undefined].filter(Boolean).join(' · ');
@@ -45,7 +47,7 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
       <Animated.View style={motion.style}>
         <View className="overflow-hidden rounded-lg bg-muted" style={styles.poster}>
           <ArtworkImage key={id} uri={item.poster} alternates={[canonicalPoster, recoveredPoster ?? undefined]} fallback={item.background} recyclingKey={id} pixelWidth={PixelRatio.getPixelSizeForLayoutSize(width)}
-            onSourceError={source => { if (source === canonicalPoster) setFailedCanonical(id); }} />
+            reveal={revealArtwork} onSourceError={source => { if (source === canonicalPoster) setFailedCanonical(id); }} />
         </View>
         <View className="gap-0.5 pt-2">
           <Text className="text-sm font-nav-medium" numberOfLines={titleLines}>{item.name}</Text>

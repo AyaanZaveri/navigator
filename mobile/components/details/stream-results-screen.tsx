@@ -7,6 +7,7 @@ import { GlassButton } from '@/components/ui/glass-button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { TitleWordmark } from '@/components/media/title-wordmark';
+import { RevealingImage } from '@/components/media/revealing-image';
 import { detailCompactWordmarkLayout, detailIdentityGap } from '@/lib/detail-presentation';
 import { heroEdgeContentTranslation, heroEdgeZoomScale } from '@/lib/hero-presentation';
 import { titleLogoBounds, useTitleLogo } from '@/lib/title-cache';
@@ -174,7 +175,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
       importantForAccessibility={filterPane || headerVisibility.title ? 'auto' : 'no-hide-descendants'}
       style={[centerMovie ? { position: 'absolute', top: toolbarPaddingTop, bottom: toolbarPaddingBottom,
         left: left + compactLogo.inset, right: right + compactLogo.inset, alignItems: 'center', justifyContent: 'center' } : styles.toolbarTitle, compactTitleStyle]}>
-      {centerMovie && logo ? <TitleWordmark logo={logo} uri={identity.movieLogo} light={!dark}
+      {centerMovie && logo ? <TitleWordmark logo={logo} uri={identity.movieLogo} light={!dark} reveal={false}
         slot={{ width: compactLogo.width, height: compactLogo.height }} />
         : <Text role="heading" className={centerMovie ? 'text-base leading-5 font-nav-semibold text-center' : 'text-lg font-nav-semibold'}
           numberOfLines={centerMovie ? 2 : 1}>{filterPane ? 'Filters' : heading}</Text>}
@@ -196,8 +197,8 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   return <GlassAvailabilityProvider><View ref={backPreviewView} collapsable={false} testID="stream-selector" accessibilityViewIsModal onAccessibilityEscape={back} style={[StyleSheet.absoluteFill, { backgroundColor: theme.background, zIndex: 10 }]}>
     {fullBackdrop && <Animated.View testID="stream-ipad-backdrop" pointerEvents="none" accessible={false}
       importantForAccessibility="no-hide-descendants" onLayout={onArtworkLayout} style={[styles.artworkStage, artworkMotion]}>
-      <Image key={artwork} source={artwork} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition="center"
-        cachePolicy="memory-disk" transition={0} onError={() => setFailedArtwork(previous => [...previous, artwork!])} />
+      <RevealingImage key={artwork} source={artwork} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition="center"
+        cachePolicy="memory-disk" onError={() => setFailedArtwork(previous => [...previous, artwork!])} />
       <LinearGradient style={StyleSheet.absoluteFill}
         start={tabletColumns ? { x: 0, y: 0.5 } : undefined} end={tabletColumns ? { x: 1, y: 0.5 } : undefined}
         colors={dark ? ['#000000a8', '#000000c4', '#000000c4'] : ['#ffffffd2', '#ffffffd9', '#ffffffd9']}

@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { useAnchoredMenuHost } from '@/components/ui/anchored-menu';
 import { Icon } from '@/components/ui/icon';
 import { TitleWordmark } from '@/components/media/title-wordmark';
+import { RevealingImage } from '@/components/media/revealing-image';
 import { Text } from '@/components/ui/text';
 import { validMediaId, type MediaCastMember, type MediaEpisode, type MediaItem, type MediaType } from '@/lib/home-catalog';
 import { artworkCandidates } from '@/lib/artwork-quality';
@@ -31,7 +32,6 @@ import { heroEdgeContentTranslation, heroEdgeZoomScale } from '@/lib/hero-presen
 import { useQueryClient } from '@tanstack/react-query';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { PortalHost } from '@rn-primitives/portal';
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused, useNavigation, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -112,8 +112,8 @@ function CastAvatar({ name, image, size }: { name: string; image?: string; size:
   const source = artworkCandidates([image], 'portrait').find(uri => !failed.includes(uri));
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('');
   return <View className="overflow-hidden rounded-full bg-muted items-center justify-center" style={{ width: size, height: size }}>
-    <Text className="text-xl font-nav-medium text-muted-foreground">{initials}</Text>
-    {source && <Image source={source} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" onError={() => setFailed(previous => [...previous, source])} />}
+    {source ? <RevealingImage key={source} source={source} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" onError={() => setFailed(previous => [...previous, source])} />
+      : <Text className="text-xl font-nav-medium text-muted-foreground">{initials}</Text>}
   </View>;
 }
 
@@ -300,7 +300,7 @@ export function MediaDetailScreen({ type, id, episode }: { type: MediaType; id: 
           accessibilityElementsHidden={!header.visibility.title} importantForAccessibility={header.visibility.title ? 'auto' : 'no-hide-descendants'}
           style={[{ position: 'absolute', top: toolbar.toolbarPaddingTop, bottom: toolbar.toolbarPaddingBottom,
             left: left + compactLogo.inset, right: right + compactLogo.inset, alignItems: leadingCompact ? 'flex-start' : 'center', justifyContent: 'center' }, header.compactTitleStyle]}>
-          {logo ? <TitleWordmark logo={logo} uri={item.logo} light={light} slot={{ width: compactLogo.width, height: compactLogo.height }} alignment={{ x: leadingCompact ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 0.5 }} />
+          {logo ? <TitleWordmark logo={logo} uri={item.logo} light={light} reveal={false} slot={{ width: compactLogo.width, height: compactLogo.height }} alignment={{ x: leadingCompact ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 0.5 }} />
             : <Text role="heading" className="text-base leading-5 font-nav-semibold" style={{ textAlign: leadingCompact ? I18nManager.isRTL ? 'right' : 'left' : 'center' }} numberOfLines={2}>{item.name}</Text>}
         </Animated.View>}
       </View>
