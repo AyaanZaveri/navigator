@@ -11,7 +11,7 @@ const hash = 'a'.repeat(64);
 const sha = 'b'.repeat(40);
 const artifact = `navigator-dev-android-${hash}`;
 
-function fixture(t, producerEvent = 'push', corruptDigest = false) {
+function fixture(t, producerEvent = 'push', corruptDigest = false, producerPath = '.github/workflows/mobile-development.yml') {
   const dir = mkdtempSync(join(tmpdir(), 'navigator-dev-cache-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'scripts'));
@@ -30,8 +30,8 @@ with zipfile.ZipFile(p / 'artifact.zip', 'w') as z:
 digest = hashlib.sha256((p / 'artifact.zip').read_bytes()).hexdigest()
 if sys.argv[2] == 'true': digest = '0' * 64
 (p / 'artifacts.json').write_text(json.dumps({'artifacts':[{'id':11,'name':sys.argv[3],'size_in_bytes':10000,'expired':False,'created_at':'2026-11-27','digest':'sha256:'+digest,'workflow_run':{'id':22,'repository_id':123,'head_repository_id':123,'head_branch':'mobile','head_sha':sys.argv[4]}}]}))
-(p / 'run.json').write_text(json.dumps({'path':'.github/workflows/mobile-development.yml','event':sys.argv[5],'repository':{'id':123},'head_repository':{'id':123},'head_branch':'mobile','head_sha':sys.argv[4],'status':'completed','conclusion':'success'}))
-`, dir, String(corruptDigest), artifact, sha, producerEvent], { encoding: 'utf8' });
+(p / 'run.json').write_text(json.dumps({'path':sys.argv[6],'event':sys.argv[5],'repository':{'id':123},'head_repository':{'id':123},'head_branch':'mobile','head_sha':sys.argv[4],'status':'completed','conclusion':'success'}))
+`, dir, String(corruptDigest), artifact, sha, producerEvent, producerPath], { encoding: 'utf8' });
   assert.equal(python.status, 0, python.stderr);
   const gh = join(dir, 'bin', 'gh');
   writeFileSync(gh, `#!/usr/bin/env bash
@@ -71,6 +71,14 @@ test('trusted same-branch development build is restored after digest validation'
 
 test('artifact from pull request producer is never restored', t => {
   assert.deepEqual(fixture(t, 'pull_request').restore(), { hit: 'hit=false', binary: false });
+});
+
+test('Android carousel workflow may restore a trusted development artifact', t => {
+  assert.deepEqual(fixture(t, 'push', false, '.github/workflows/mobile-carousel-performance.yml').restore(), { hit: 'hit=true', binary: true });
+});
+
+test('artifacts from other workflows are rejected', t => {
+  assert.deepEqual(fixture(t, 'push', false, '.github/workflows/unknown.yml').restore(), { hit: 'hit=false', binary: false });
 });
 
 test('pull request consumer does not attempt a cache restore', t => {

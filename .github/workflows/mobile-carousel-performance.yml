@@ -60,11 +60,19 @@ jobs:
             exit 1
           fi
       - name: Restore matching development client
+        id: restore
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/restore-dev-client.sh android "${{ steps.fingerprint.outputs.hash }}"
       - name: Build development client on cache miss
         run: bash scripts/dev-client-android.sh build
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: steps.restore.outputs.hit != 'true'
+        with:
+          name: navigator-dev-android-${{ steps.fingerprint.outputs.hash }}
+          path: mobile/test-results/dev-client/android.apk
+          if-no-files-found: error
+          retention-days: 30
       - name: Compare prior and current Home carousel on the same emulator
         env:
           BASELINE_REF: ${{ inputs.baseline_ref || 'b9cb939acdf1991b145e52277329de4295d038b8' }}
@@ -88,6 +96,9 @@ jobs:
               fi
               rm -f test-results/dev-client/metro.pid
             fi
+            # npm can spawn a grandchild which owns the listening socket.
+            # This disposable runner starts no other service on this port.
+            fuser -k -TERM 8081/tcp 2>/dev/null || true
             for _ in $(seq 1 30); do
               if ! curl -fsS --max-time 2 http://127.0.0.1:8081/status >/dev/null 2>&1; then return; fi
               sleep 1

@@ -93,14 +93,17 @@ then miss 'invalid artifact metadata'; fi
 while IFS=$'\t' read -r artifact producer head digest; do
   [ -n "$artifact" ] || continue
   if ! gh api "repos/$repo/actions/runs/$producer" > "$tmp/run.json" 2>/dev/null; then continue; fi
-  if ! python3 - "$tmp/run.json" "$repo_id" "$branch" "$head" <<'PY'
+  if ! python3 - "$tmp/run.json" "$repo_id" "$branch" "$head" "$platform" <<'PY'
 import json, sys
-path, repo, branch, head = sys.argv[1:]
+path, repo, branch, head, platform = sys.argv[1:]
 run = json.load(open(path))
 # A binary is published immediately after a successful native build. A later
 # UI-test failure does not make that native binary incompatible.
+trusted_paths = {'.github/workflows/mobile-development.yml'}
+if platform == 'android':
+    trusted_paths.add('.github/workflows/mobile-carousel-performance.yml')
 ok = (
-    run.get('path') == '.github/workflows/mobile-development.yml'
+    run.get('path') in trusted_paths
     and run.get('event') in ('push', 'workflow_dispatch')
     and str((run.get('repository') or {}).get('id')) == repo
     and str((run.get('head_repository') or {}).get('id')) == repo
