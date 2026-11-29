@@ -1,43 +1,87 @@
 import { DetailActions, DetailBackControl } from './detail-actions';
 import { EpisodeRail, episodeCode } from './episode-rail';
-import { MediaRatingBadge } from './media-rating-badge';
 import { DetailChip } from './detail-chip';
-import { StreamSelector, type StreamSelectorHandle } from './stream-selector';
-import { ArtworkTopScrim, ProgressiveArtwork } from '@/components/effects/progressive-artwork';
+import { NetworkCredits } from './network-credits';
+import { TitleMetadataBadges } from './title-metadata-badges';
+import { StreamSelector } from './stream-selector';
+import { streamScreenIdentity } from '@/lib/stream-screen';
+import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
+import { CatalogPlayer } from '@/components/playback/catalog-player';
 import { Button } from '@/components/ui/button';
+import { useAnchoredMenuHost } from '@/components/ui/anchored-menu';
 import { Icon } from '@/components/ui/icon';
+import { TitleWordmark } from '@/components/media/title-wordmark';
 import { Text } from '@/components/ui/text';
-import { formatReleaseDate, resizeBackdrop, validMediaId, type MediaEpisode, type MediaItem, type MediaType } from '@/lib/home-catalog';
-import { creditLabelWidth, detailIdentityGap, detailWordmarkSize, estimateWordmarkPadding, mergeTitleDetails } from '@/lib/detail-presentation';
+import { validMediaId, type MediaCastMember, type MediaEpisode, type MediaItem, type MediaType } from '@/lib/home-catalog';
+import { artworkCandidates } from '@/lib/artwork-quality';
+import { creditLabelWidth, detailArtworkHeight, detailArtworkOverlap, detailCompactWordmarkLayout, detailIdentityGap, detailWordmarkSize, mergeTitleDetails } from '@/lib/detail-presentation';
+import { mergeEpisodeFacts } from '@/lib/episode-card';
+import { castRailLayout, castRoleLineLimit, mergeCastCredits } from '@/lib/cast-credits';
+import { useEpisodeArtworkPrefetch } from '@/lib/episode-artwork-prefetch';
+import { waitForDetailTransition } from '@/lib/detail-navigation';
 import { THEME } from '@/lib/theme';
-import { detailStreamTarget } from '@/lib/stream-selection';
-import { streamTargetId } from '@/lib/stream-api';
-import { titleQueryOptions, titleSummaryKey, useTitleLogo } from '@/lib/title-cache';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { detailStreamTarget, type StreamPlayback, type StreamTarget } from '@/lib/stream-selection';
+import { titleLogoBounds, titleSummaryKey, useEpisodeSeasonFacts, useRottenTomatoesRating, useSeriesCast, useTitleLogo, useTitleQuery, type TitleLogo } from '@/lib/title-cache';
+import { useArtworkStatusBar } from '@/lib/use-artwork-status-bar';
+import { artworkToolbarMetrics } from '@/lib/collapsible-header';
+import { useCollapsibleHeader } from '@/lib/use-collapsible-header';
+import { useHeroEdgeZoom } from '@/components/home/use-hero-edge-zoom';
+import { heroEdgeContentTranslation, heroEdgeZoomScale } from '@/lib/hero-presentation';
+import { useQueryClient } from '@tanstack/react-query';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
+import { PortalHost } from '@rn-primitives/portal';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { useIsFocused, useNavigation, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { BlurTargetView } from 'expo-blur';
 import { useColorScheme } from 'nativewind';
-import { useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useComposedEventHandler, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 
-function TitleIdentity({ item, width, roomy, left, right, light }: { item: MediaItem; width: number; roomy: boolean; left: number; right: number; light: boolean }) {
-  const logo = useTitleLogo(item.logo);
-  const padding = useMemo(() => estimateWordmarkPadding(logo?.thumbhash), [logo?.thumbhash]);
-  const size = detailWordmarkSize(width, roomy, logo && logo.image.width / logo.image.height, padding);
+function useSecondaryDetailReady() {
+  // Native Stack and Android ExperimentalStack share this event contract.
+  const navigation = useNavigation<{
+    canGoBack(): boolean;
+    addListener(name: 'transitionEnd', listener: (event: { data: { closing: boolean } }) => void): () => void;
+  }>();
+  const reducedMotion = useReducedMotion();
+  const [ready, setReady] = useState(() => Platform.OS === 'web' || reducedMotion || !navigation.canGoBack());
+  useLayoutEffect(() => {
+    if (ready) return;
+    return waitForDetailTransition(
+      listener => navigation.addListener('transitionEnd', listener),
+      callback => {
+        const timer = setTimeout(callback, 500);
+        return () => clearTimeout(timer);
+      },
+      () => setReady(true),
+    );
+  }, [navigation, ready]);
+  return ready;
+}
+
+function TitleIdentity({ item, logo, width, roomy, left, right, light, hidden, animatedStyle, onLayout }: {
+  item: MediaItem; logo?: TitleLogo; width: number; roomy: boolean; left: number; right: number; light: boolean;
+  hidden: boolean; animatedStyle: ReturnType<typeof useCollapsibleHeader>['largeTitleStyle']; onLayout: (event: LayoutChangeEvent) => void;
+}) {
+  const size = detailWordmarkSize(width, roomy, logo && logo.image.width / logo.image.height, titleLogoBounds(logo));
   return (
-    <View
-      accessible
+    <Animated.View
+      accessible={!hidden}
+      accessibilityElementsHidden={hidden}
+      importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
       accessibilityLabel={item.name}
       testID="title-detail-name"
-      style={{ width, alignSelf: 'center', alignItems: roomy ? 'flex-start' : 'center', justifyContent: 'flex-end', marginLeft: left, marginRight: right }}>
-      {logo ? <Image source={Platform.OS === 'ios' ? item.logo : logo.image} cachePolicy="memory-disk" transition={0} tintColor={Platform.OS === 'ios' && light ? '#272727' : undefined} style={{ width: size.width, height: size.height, marginBottom: -size.bottomOffset }} contentFit="contain" contentPosition="bottom" />
+      onLayout={onLayout}
+      style={[{ width, alignSelf: 'center', alignItems: roomy ? 'flex-start' : 'center', justifyContent: 'flex-end', marginLeft: left, marginRight: right }, animatedStyle]}>
+      {logo ? <TitleWordmark logo={logo} uri={item.logo} light={light} slot={size} canvasWidth={Math.min(width * 0.96, roomy ? 520 : width)} alignment={{ x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 1 }} />
         : <Text className="text-[32px] font-nav-semibold tracking-tight leading-[37px]" style={{ textAlign: roomy ? 'auto' : 'center' }} role="heading">{item.name}</Text>}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -62,12 +106,28 @@ function TitleCredits({ item, fontScale, width }: { item: MediaItem; fontScale: 
   );
 }
 
-function CastAvatar({ name, image }: { name: string; image?: string }) {
-  const [failed, setFailed] = useState(false);
+function CastAvatar({ name, image, size }: { name: string; image?: string; size: number }) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const source = artworkCandidates([image], 'portrait').find(uri => !failed.includes(uri));
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('');
-  return <View className="size-20 overflow-hidden rounded-full bg-muted items-center justify-center">
+  return <View className="overflow-hidden rounded-full bg-muted items-center justify-center" style={{ width: size, height: size }}>
     <Text className="text-xl font-nav-medium text-muted-foreground">{initials}</Text>
-    {image && !failed && <Image source={image} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" onError={() => setFailed(true)} />}
+    {source && <Image source={source} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" onError={() => setFailed(previous => [...previous, source])} />}
+  </View>;
+}
+
+function CastCreditCard({ person, layout }: { person: MediaCastMember; layout: ReturnType<typeof castRailLayout> }) {
+  // Until text is measured, reserve one role line rather than briefly showing four lines.
+  const [nameLines, setNameLines] = useState(2);
+  const textStyle = { width: '100%' as const, lineHeight: layout.lineHeight, includeFontPadding: false };
+  return <View accessible accessibilityLabel={[person.name, person.role].filter(Boolean).join(', ')}
+    style={{ width: layout.width, height: layout.height, alignItems: 'center', gap: layout.avatarGap }}>
+    <CastAvatar name={person.name} image={person.image} size={layout.avatarSize} />
+    <View style={{ width: '100%', height: layout.copyHeight, gap: layout.textGap, overflow: 'hidden' }}>
+      <Text className="text-center text-[15px] font-nav-semibold" style={textStyle} numberOfLines={person.role ? 2 : 3}
+        onTextLayout={event => setNameLines(Math.max(1, Math.min(2, event.nativeEvent.lines.length)))}>{person.name}</Text>
+      {!!person.role && <Text variant="muted" className="text-center" style={textStyle} numberOfLines={castRoleLineLimit(nameLines)}>{person.role}</Text>}
+    </View>
   </View>;
 }
 
@@ -85,97 +145,168 @@ function Synopsis({ description }: { description: string }) {
 
 export function MediaDetailScreen({ type, id, episode }: { type: MediaType; id: string; episode?: { season: number; number: number } }) {
   const router = useRouter();
+  const navigation = useNavigation();
+  const secondaryReady = useSecondaryDetailReady();
   const queryClient = useQueryClient();
   const { top, bottom, left, right } = useSafeAreaInsets();
   const { width, height, fontScale } = useWindowDimensions();
   const availableWidth = width - left - right;
   const roomy = availableWidth >= 720;
+  const leadingCompact = Platform.OS === 'ios' && Platform.isPad && roomy;
   const gutter = roomy ? 32 : 16;
   const bodyWidth = Math.max(1, availableWidth - 2 * gutter);
-  const artHeight = roomy ? Math.min(520, Math.max(260, Math.min(height * 0.55, width * 0.52))) : Math.min(400, Math.max(288, width * 0.96));
+  const castLayout = castRailLayout(fontScale, roomy);
+  const artHeight = detailArtworkHeight(width, height, roomy, !!episode);
+  const artworkOverlap = detailArtworkOverlap(roomy, height);
+  const artworkHeight = artHeight + artworkOverlap - 4;
+  const toolbar = artworkToolbarMetrics(top, fontScale);
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
   const light = colorScheme !== 'dark';
-  const blurTarget = useRef<View>(null);
-  const streamSelector = useRef<StreamSelectorHandle>(null);
+  const menuHost = useAnchoredMenuHost();
+  const { blurTarget } = menuHost;
   const [chosenSeason, setChosenSeason] = useState<number | undefined>(episode?.season);
-  const [selectedId, setSelectedId] = useState<string>();
+  const [streamRequest, setStreamRequest] = useState<{ target: StreamTarget; sequence: number }>();
+  const [streamScreenVisible, setStreamScreenVisible] = useState(false);
+  // The full-screen selector owns Back while it covers the detail route. Do
+  // not let an iOS edge gesture pop the underlying title instead.
+  useLayoutEffect(() => {
+    if (Platform.OS === 'ios') navigation.setOptions({ gestureEnabled: !streamScreenVisible });
+  }, [navigation, streamScreenVisible]);
+  const [playback, setPlayback] = useState<Extract<StreamPlayback, { kind: 'native' }> & { title: string }>();
+  const focused = useIsFocused();
   const cached = queryClient.getQueryData<MediaItem>(titleSummaryKey(type, id));
-  const query = useQuery({ ...titleQueryOptions(type, id), enabled: validMediaId(id), placeholderData: cached });
-  const item = mergeTitleDetails(cached, query.data);
+  const query = useTitleQuery(type, id, cached);
+  const rottenTomatoes = useRottenTomatoesRating(type, id);
+  const item = useMemo(() => mergeTitleDetails(cached, query.data), [cached, query.data]);
+  const logo = useTitleLogo(item?.logo);
+  const compactLogo = detailCompactWordmarkLayout(availableWidth, gutter, roomy, logo && logo.image.width / logo.image.height, titleLogoBounds(logo), leadingCompact);
   const season = chosenSeason ?? item?.seasons?.find(row => row.number > 0)?.number ?? item?.seasons?.[0]?.number ?? 1;
-  const episodes = item?.episodes?.filter(row => row.season === season) ?? [];
-  const currentEpisode = episode ? item?.episodes?.find(row => row.season === episode.season && row.number === episode.number) : undefined;
-  const selectedEpisode = (currentEpisode?.season === season ? currentEpisode : undefined) ?? episodes.find(row => row.id === selectedId) ?? episodes[0];
-  const playEpisode = episode ?? selectedEpisode;
-  const streamTarget = detailStreamTarget(type, id, episode, selectedEpisode);
-  const openEpisode = (entry: MediaEpisode) => {
-    setSelectedId(entry.id);
-    router.push({ pathname: '/series/[id]/[season]/[episode]', params: { id, season: String(entry.season), episode: String(entry.number) } });
-  };
-  const art = currentEpisode?.thumbnail ?? resizeBackdrop(item?.background, 1280) ?? item?.poster;
+  const seasonFacts = useEpisodeSeasonFacts(item, season, secondaryReady);
+  const episodes = useMemo(() => mergeEpisodeFacts(item?.episodes?.filter(row => row.season === season) ?? [], seasonFacts), [item, season, seasonFacts]);
+  useEpisodeArtworkPrefetch(episodes, item?.background, focused && !streamScreenVisible && !playback);
+  const firstEpisode = episodes[0];
+  const playEpisode = episode ?? firstEpisode;
+  // An episode card is a direct playback action, not a new page or a persistent selection.
+  const currentEpisode = episode ? (episode.season === season ? episodes : item?.episodes)?.find(row => row.season === episode.season && row.number === episode.number) : undefined;
+  const streamTarget = detailStreamTarget(type, id, episode, firstEpisode);
+  const requestLabel = streamRequest?.target.type === 'series'
+    ? episodeCode({ season: streamRequest.target.season, number: streamRequest.target.episode }) : undefined;
+  const streamIdentity = streamScreenIdentity(item, streamRequest?.target, episodes, rottenTomatoes);
+  const playbackTitle = item && (requestLabel ? `${item.name} · ${requestLabel}` : item.name);
+  const playStream = useCallback((selection: StreamPlayback) => {
+    if (selection.kind === 'native') {
+      setPlayback({ ...selection, title: playbackTitle ?? 'Playback' });
+    } else {
+      void Linking.openURL(selection.uri).catch(() => Alert.alert('Could not open the link'));
+    }
+  }, [playbackTitle]);
+  const openStreams = useCallback((target: StreamTarget) => {
+    // Mount a fresh selector with the exact requested target even if it is the
+    // same episode as the last request. Never present a stale ref after setState.
+    setStreamRequest(previous => ({ target, sequence: (previous?.sequence ?? 0) + 1 }));
+  }, []);
+  const openEpisodeStreams = useCallback((entry: MediaEpisode) => {
+    const target = detailStreamTarget('series', id, undefined, entry);
+    if (target) openStreams(target);
+  }, [id, openStreams]);
+  const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
+  const art = artworkCandidates([currentEpisode?.thumbnail, item?.background, item?.poster], 'full').find(uri => !failedArtwork.includes(uri));
+  const { style: statusStyle, onScroll, scrollY } = useArtworkStatusBar(art, light, focused && !playback && !streamScreenVisible, top, artworkHeight, false);
+  const header = useCollapsibleHeader({ scrollY, toolbarHeight: toolbar.toolbarHeight, enabled: !!item,
+    initialTitleBounds: { top: Math.max(0, artHeight - 130 - detailIdentityGap(roomy)), height: 130 } });
+  const android = Platform.OS === 'android';
+  const reducedMotion = useReducedMotion();
+  const edgeActive = focused && !!art && !streamScreenVisible && !playback && !menuHost.isOpen;
+  const { edgeGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, edgeActive, artworkHeight);
+  const measuredArtworkHeight = useSharedValue(artworkHeight);
+  const onArtworkLayout = useCallback((event: LayoutChangeEvent) => measuredArtworkHeight.set(event.nativeEvent.layout.height), [measuredArtworkHeight]);
+  const contentMotion = useAnimatedStyle(() => ({
+    transform: [{ translateY: heroEdgeContentTranslation(edgeStretch.get(), android && edgeActive && !reducedMotion) }],
+  }));
+  const artworkMotion = useAnimatedStyle(() => ({
+    transform: [{ scale: edgeActive && !reducedMotion ? heroEdgeZoomScale(scrollY.get(), edgeStretch.get(), measuredArtworkHeight.get(), android) : 1 }],
+  }));
+  const scrollHandler = useComposedEventHandler([onScroll, onEdgeScroll]);
+  const scrollGesture = useMemo(() => Gesture.Simultaneous(Gesture.Native(), edgeGesture), [edgeGesture]);
   const goBack = () => { if (router.canGoBack()) router.back(); else router.replace('/'); };
-  const seasonCount = item?.seasons?.filter(row => row.number > 0).length ?? 0;
-  const releaseDate = formatReleaseDate(currentEpisode?.released ?? item?.released ?? item?.releaseInfo, item?.year);
-  const credits = item?.castMembers?.length ? item.castMembers : item?.cast?.map(name => ({ id: name, name, image: undefined, role: undefined }));
-  return (
-    // Keep sheet portals in this native stack screen's accessibility tree.
-    <BottomSheetModalProvider>
-    <View testID="title-detail-page" className="flex-1 bg-background">
-      <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ paddingBottom: bottom + 24 }} className="flex-1" showsVerticalScrollIndicator={false}>
+  const aggregateCast = useSeriesCast(item, secondaryReady && focused);
+  const credits = useMemo(() => mergeCastCredits(aggregateCast, item?.castMembers, item?.cast), [aggregateCast, item?.castMembers, item?.cast]);
+  const detailScroll = (
+      <Animated.ScrollView testID="title-detail-scroll" contentContainerStyle={{ paddingBottom: bottom + 24 }} style={{ flex: 1, backgroundColor: theme.background }}
+        showsVerticalScrollIndicator={false} onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
+        contentInsetAdjustmentBehavior="never" overScrollMode={art ? 'never' : 'auto'} alwaysBounceVertical={!!art}>
+        <Animated.View testID="title-detail-scroll-content" collapsable={false} style={contentMotion}>
         {item ? <>
           <View className="relative justify-end" style={{ minHeight: art ? artHeight : top + 112, paddingTop: top + 48, paddingBottom: detailIdentityGap(roomy) }}>
-            {art && <View pointerEvents="none" style={{ position: 'absolute', top: 0, start: 0, end: 0, bottom: 4, overflow: 'hidden' }}>
-              <ProgressiveArtwork key={art} uri={art} backgroundColor={theme.background} light={light} contentPosition={{ top: '38%', left: '50%' }} />
-              <LinearGradient style={StyleSheet.absoluteFill} colors={[light ? 'transparent' : 'rgba(0,0,0,0.44)', 'transparent', 'transparent', theme.background, theme.background]} locations={[0, 0.32, 0.62, 0.96, 1]} />
-              <ArtworkTopScrim light={light} topInset={top} artworkHeight={artHeight - 4} />
-            </View>}
-            {art && <View pointerEvents="none" style={{ position: 'absolute', start: 0, end: 0, bottom: 0, height: 5, backgroundColor: theme.background }} />}
-            <TitleIdentity item={item} light={light} width={bodyWidth} roomy={roomy} left={left} right={right} />
+            {art && <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[{ position: 'absolute', top: 0, start: 0, end: 0, bottom: 4 - artworkOverlap, overflow: 'hidden', transformOrigin: 'center bottom' }, artworkMotion]}>
+              <ProgressiveArtwork key={art} uri={art} backgroundColor={theme.background} light={light} contentPosition={{ top: '38%', left: '50%' }}
+                onError={() => setFailedArtwork(previous => previous.includes(art) ? previous : [...previous, art])} />
+              {!light && <LinearGradient style={StyleSheet.absoluteFill} colors={['rgba(0,0,0,0.44)', 'transparent', 'transparent', theme.background, theme.background]} locations={[0, 0.32, 0.62, 0.96, 1]} />}
+            </Animated.View>}
+            {art && <View pointerEvents="none" style={{ position: 'absolute', start: 0, end: 0, bottom: -artworkOverlap, height: 5, backgroundColor: theme.background }} />}
+            <TitleIdentity item={item} logo={logo} light={light} width={bodyWidth} roomy={roomy} left={left} right={right}
+              hidden={header.visibility.title} animatedStyle={header.largeTitleStyle} onLayout={header.onTitleLayout} />
           </View>
           <View style={{ paddingLeft: left, paddingRight: right }}>
             <View className="self-center" style={{ width: bodyWidth, gap: roomy ? 32 : 20 }}>
               <View testID="title-detail-content" style={{ width: '100%', gap: 20, maxWidth: roomy ? 680 : undefined, alignSelf: roomy ? 'flex-start' : 'center' }}>
                   {currentEpisode && <Text testID="episode-detail-name" className="text-xl font-nav-semibold" style={{ textAlign: roomy ? 'auto' : 'center' }}>{episodeCode(currentEpisode)} · {currentEpisode.name}</Text>}
-                  <View className="flex-row flex-wrap items-center gap-2" style={{ justifyContent: roomy ? 'flex-start' : 'center' }}>
-                    {releaseDate && <DetailChip><Text>{releaseDate}</Text></DetailChip>}
-                    {type === 'series' && seasonCount > 0 && !episode && <DetailChip><Text>{seasonCount} {seasonCount === 1 ? 'Season' : 'Seasons'}</Text></DetailChip>}
-                    {(type === 'movie' || episode) && (currentEpisode?.runtime || item.runtime) && <DetailChip><Text>{currentEpisode?.runtime || item.runtime}</Text></DetailChip>}
-                    <MediaRatingBadge item={item} light={light} />
-                    {item.contentRating && <DetailChip><Text>{item.contentRating}</Text></DetailChip>}
-                  </View>
-                  <View style={{ width: '100%', maxWidth: roomy ? 360 : undefined, alignSelf: roomy ? 'flex-start' : 'center' }}>
-                    <DetailActions item={item} episode={playEpisode} episodes={episodes} onShuffle={openEpisode}
-                      onPlay={streamTarget ? () => streamSelector.current?.present() : undefined} />
+                  <TitleMetadataBadges item={item} episode={currentEpisode} isEpisode={!!episode} rottenTomatoes={rottenTomatoes} centered={!roomy} />
+                  <View style={{ width: '100%', maxWidth: roomy ? 460 : undefined, alignSelf: roomy ? 'flex-start' : 'center' }}>
+                    <DetailActions item={item} episode={playEpisode} episodes={episodes} onShuffle={openEpisodeStreams}
+                      onPlay={streamTarget ? () => openStreams(streamTarget) : undefined} />
                   </View>
                   <Synopsis key={currentEpisode?.id ?? item.id} description={currentEpisode?.description || item.description || 'No description is available.'} />
                   {!!(item.genres?.length || item.director?.length || item.writer?.length) && <TitleCredits item={item} fontScale={fontScale} width={roomy ? Math.min(bodyWidth, 680) : bodyWidth} />}
               </View>
-              {!!item.seasons?.length && <EpisodeRail blurTarget={blurTarget} item={item} season={season} onSeason={value => { setChosenSeason(value); setSelectedId(undefined); }} episodes={episodes} selected={selectedEpisode?.id} onOpen={openEpisode} loading={query.isFetching && !episodes.length} />}
-              {!!credits?.length && <View className="gap-3">
+              {secondaryReady && !!item.seasons?.length && <EpisodeRail item={item} season={season} onSeason={setChosenSeason} episodes={episodes} onPressEpisode={openEpisodeStreams} loading={query.isFetching && !episodes.length} artworkActive={focused && !streamScreenVisible && !playback}
+                overlayHost={menuHost} />}
+              {secondaryReady && !!credits?.length && <View className="gap-3">
                 <Text role="heading" className="text-xl font-nav-semibold">Cast</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 16 }}>
-                  {credits.map(person => <View key={person.id} className="w-24 items-center gap-1.5">
-                    <CastAvatar name={person.name} image={person.image} />
-                    <Text className="text-center text-sm font-nav-semibold" numberOfLines={2}>{person.name}</Text>
-                    {person.role && <Text variant="muted" className="text-center" numberOfLines={2}>{person.role}</Text>}
-                  </View>)}
-                </ScrollView>
+                <FlatList horizontal showsHorizontalScrollIndicator={false} data={credits} keyExtractor={person => person.id}
+                  style={{ height: castLayout.height }} initialNumToRender={Math.ceil(bodyWidth / castLayout.itemExtent) + 1} windowSize={3}
+                  contentContainerStyle={{ gap: castLayout.itemGap, alignItems: 'flex-start' }}
+                  getItemLayout={(_, index) => ({ length: castLayout.itemExtent, offset: castLayout.itemExtent * index, index })}
+                  renderItem={({ item: person }) => <CastCreditCard person={person} layout={castLayout} />} />
               </View>}
+              {secondaryReady && item.type === 'series' && <NetworkCredits networks={item.networks} />}
               {query.isError && cached && <Text variant="muted">Showing cached title information.</Text>}
             </View>
           </View>
         </> : <View className="items-center justify-center gap-4 px-6" style={{ paddingTop: top + 120 }}>
           {query.isPending && validMediaId(id) ? <ActivityIndicator color={theme.foreground} /> : <><Text className="text-xl font-nav-semibold">Title unavailable</Text><Button onPress={goBack}><Text>Go home</Text></Button></>}
         </View>}
-      </ScrollView>
+        </Animated.View>
+      </Animated.ScrollView>
+  );
+  return (
+    // Keep sheet portals in this native stack screen's accessibility tree.
+    <BottomSheetModalProvider>
+    {focused && !playback && !streamScreenVisible && <StatusBar style={header.visibility.surface ? (light ? 'dark' : 'light') : statusStyle} />}
+    <View ref={menuHost.root} collapsable={false} testID="title-detail-page" className="flex-1 bg-background">
+      <BlurTargetView ref={blurTarget} style={{ flex: 1 }} accessibilityElementsHidden={streamScreenVisible} importantForAccessibility={menuHost.isOpen || streamScreenVisible ? 'no-hide-descendants' : 'auto'}>
+      {android ? <GestureDetector gesture={scrollGesture}>{detailScroll}</GestureDetector> : detailScroll}
       </BlurTargetView>
-      <View pointerEvents="box-none" className="absolute" style={{ left: left + gutter, top: top + 8 }}>
-        <DetailBackControl onBack={goBack} blurTarget={blurTarget} />
+      <View pointerEvents="box-none" accessibilityElementsHidden={streamScreenVisible}
+        importantForAccessibility={menuHost.isOpen || streamScreenVisible ? 'no-hide-descendants' : 'auto'}
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: toolbar.toolbarHeight }}>
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, header.surfaceStyle]} />
+        <View pointerEvents="box-none" style={{ position: 'absolute', ...(leadingCompact && I18nManager.isRTL ? { right: right + gutter } : { left: left + gutter }), top: toolbar.toolbarPaddingTop }}>
+          <DetailBackControl onBack={goBack} blurTarget={blurTarget} collapsed={header.visibility.surface} collapsedSurfaceStyle={header.surfaceStyle} />
+        </View>
+        {item && <Animated.View testID="title-detail-compact-name" pointerEvents="none" accessible={header.visibility.title} accessibilityLabel={item.name}
+          accessibilityElementsHidden={!header.visibility.title} importantForAccessibility={header.visibility.title ? 'auto' : 'no-hide-descendants'}
+          style={[{ position: 'absolute', top: toolbar.toolbarPaddingTop, bottom: toolbar.toolbarPaddingBottom,
+            left: left + compactLogo.inset, right: right + compactLogo.inset, alignItems: leadingCompact ? 'flex-start' : 'center', justifyContent: 'center' }, header.compactTitleStyle]}>
+          {logo ? <TitleWordmark logo={logo} uri={item.logo} light={light} slot={{ width: compactLogo.width, height: compactLogo.height }} alignment={{ x: leadingCompact ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 0.5 }} />
+            : <Text role="heading" className="text-base leading-5 font-nav-semibold" style={{ textAlign: leadingCompact ? I18nManager.isRTL ? 'right' : 'left' : 'center' }} numberOfLines={2}>{item.name}</Text>}
+        </Animated.View>}
       </View>
-      {item && streamTarget && <StreamSelector key={streamTargetId(streamTarget)} ref={streamSelector} target={streamTarget}
-        title={playEpisode ? `${item.name} · ${episodeCode(playEpisode)}` : item.name} blurTarget={blurTarget} />}
+      <PortalHost name={menuHost.name} />
+      {item && streamRequest && <StreamSelector key={streamRequest.sequence} target={streamRequest.target}
+        episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} />}
+      {playback && <CatalogPlayer title={playback.title} source={playback.source} onClose={() => setPlayback(undefined)} />}
     </View>
     </BottomSheetModalProvider>
   );
