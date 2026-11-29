@@ -82,6 +82,9 @@ export function useHeroEdgeZoom(scrollY: SharedValue<number>, focused: boolean, 
       const y = scrollY.get();
       const end = maxScroll.get();
       const current = stretch.get();
+      // Native scrolling owns the interior. The elastic gesture has no
+      // visual work until an edge is reached or an existing stretch decays.
+      if (current === 0 && y > 1 && y < end - 1) return;
       // When reversing out of the stretch, preserve the remaining offset
       // rather than dropping the whole translated page in one frame.
       const distance = current > 0 && y > 1
@@ -90,7 +93,7 @@ export function useHeroEdgeZoom(scrollY: SharedValue<number>, focused: boolean, 
           ? Math.max(current, Math.min(0, homeEdgeDragStretch(event.translationY, startScroll.get(), end, end, artworkHeight, initialStretch.get())))
           : homeEdgeDragStretch(event.translationY, startScroll.get(), y, end, artworkHeight, initialStretch.get());
       if (distance !== 0) impulseEdge.set(Math.sign(distance));
-      stretch.set(distance);
+      if (distance !== current) stretch.set(distance);
     })
     .onEnd((event, success) => {
       dragging.set(false);
@@ -105,7 +108,7 @@ export function useHeroEdgeZoom(scrollY: SharedValue<number>, focused: boolean, 
     if (!enabled) return;
     const y = Math.max(0, event.contentOffset.y);
     const end = Math.max(0, event.contentSize.height - event.layoutMeasurement.height);
-    maxScroll.set(end);
+    if (end !== maxScroll.get()) maxScroll.set(end);
     // RN Android onScroll velocity is in dp/ms, measured from native offsets.
     const velocity = event.velocity?.y ?? 0;
     const momentum = y <= 1 ? Math.min(0, velocity, previousVelocity.get()) : velocity;

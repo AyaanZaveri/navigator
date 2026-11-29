@@ -98,24 +98,40 @@ test('the hero swipe recognizer is a sibling of the View button and rail', () =>
   assert.equal(descendants(hero, node => gesture(node, 'railPan')).length, 1);
 });
 
-test('Android Home uses native vertical gestures while iOS retains artwork edge zoom', () => {
+test('Home uses the whole native scroll to detect its top-edge zoom without refreshing', () => {
   const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
   const hero = readFileSync(new URL('../components/home/home-hero.tsx', import.meta.url), 'utf8');
-  assert.doesNotMatch(screen, /RefreshControl|refreshControl=|useHeroEdgeZoom|GestureDetector|contentMotion|useComposedEventHandler/);
+  assert.doesNotMatch(screen, /RefreshControl|refreshControl=/);
+  assert.match(screen, /Gesture\.Simultaneous\(Gesture\.Native\(\), edgeGesture\)/);
+  assert.match(screen, /useComposedEventHandler\(\[onScroll, onEdgeScroll\]\)/);
   assert.match(screen, /scrollY=\{scrollY\}/);
+  assert.match(screen, /heroEdgeContentTranslation\(edgeStretch\.get\(\), android && focused && hasHero && !reducedMotion\)/);
+  // Android virtualizes the catalog but every mounted cell, the header and
+  // the footer must use the same displacement to preserve elastic scrolling.
   assert.match(screen, /<Animated\.FlatList<HomeSection>[^>]*renderItem=\{renderCatalog\}/);
-  assert.match(screen, /ListHeaderComponent=\{<View[^>]*>\{hero\}/);
-  assert.match(screen, /ListFooterComponent=\{<View/);
-  assert.match(screen, /const renderCatalog = useCallback\([\s\S]*?<View[^>]*>\s*<MediaSection/);
-  assert.match(screen, /removeClippedSubviews=\{false\}/);
+  assert.match(screen, /ListHeaderComponent=\{<Animated\.View[^>]*style=\{contentMotion\}>\{hero\}/);
+  assert.match(screen, /ListFooterComponent=\{<Animated\.View[^>]*contentMotion\]\}/);
+  assert.match(screen, /const renderCatalog = useCallback\([\s\S]*?<Animated\.View[^>]*contentMotion\]\}>\s*<MediaSection/);
+  // Match the native clipping policy from the first production APK.
+  assert.match(screen, /removeClippedSubviews=\{true\}/);
   assert.match(screen, /windowSize=\{5\}/);
-  assert.match(screen, /overScrollMode="auto"/);
-  assert.match(screen, /onScroll=\{onScroll\} scrollEventThrottle=\{32\}/);
-  assert.match(screen, /<Animated\.ScrollView[^>]*alwaysBounceVertical=\{hasHero\}/);
-  assert.match(hero, /android \|\| reducedMotion \|\| !focused \? 1 : heroEdgeZoomScale\(scrollY\.get\(\), 0, artworkHeight\.get\(\), false\)/);
+  // iOS keeps its original native scroll and content wrapper.
+  const contentStart = screen.lastIndexOf('testID="home-scroll-content"');
+  const contentEnd = screen.indexOf('</Animated.View>', contentStart);
+  assert.ok(contentStart >= 0 && contentEnd > contentStart);
+  const content = screen.slice(contentStart, contentEnd);
+  assert.match(content, /\{hero\}/);
+  assert.match(content, /<MediaSection/);
+  assert.match(hero, /heroEdgeZoomScale\(scrollY\.get\(\), edgeStretch\.get\(\), artworkHeight\.get\(\), android\)/);
   assert.match(hero, /transformOrigin: 'center bottom'/);
-  assert.match(hero, /style=\{\[styles\.artworkStage, !android && artworkMotion\]\}/);
+  assert.match(hero, /style=\{\[styles\.artworkStage, artworkMotion\]\}/);
+  assert.match(hero, /scale: artworkScale\.get\(\)/);
+  // Only the individual artwork layer may retain a hardware texture, not
+  // the expanding stage, title copy, or complete scroll content.
   assert.equal((hero.match(/renderToHardwareTextureAndroid/g) ?? []).length, 1);
+  const edge = readFileSync(new URL('../components/home/use-hero-edge-zoom.ts', import.meta.url), 'utf8');
+  assert.match(edge, /if \(current === 0 && y > 1 && y < end - 1\) return;/);
+  assert.match(edge, /if \(distance !== current\) stretch.set\(distance\)/);
 });
 
 test('Android Home keeps progressive blur inside individual slide opacity groups and warms distant slides only for interaction', () => {

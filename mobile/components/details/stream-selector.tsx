@@ -127,11 +127,11 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     return () => sub.remove();
   }, [open, screenVisible, close]);
 
-  const select = (playback: StreamPlayback) => {
+  const select = useCallback((playback: StreamPlayback) => {
     if (pendingPlayback.current || !open) return;
     pendingPlayback.current = playback;
     close();
-  };
+  }, [open, close]);
   const tabletProps = { visible: open && ready, closing: tabletClosing, width, onClose: close, onDismiss: dismissed };
 
   if (!open) return null;

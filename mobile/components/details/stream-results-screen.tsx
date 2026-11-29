@@ -14,17 +14,16 @@ import { filterStreams, getAvailableStreamFilterGroups, getStreamPlayback, retai
 import { THEME } from '@/lib/theme';
 import { groupStreamResults, streamAddonTabs, streamEmptyState, streamMovieWordmarkLayout, streamResultKeys, streamScreenLayout, type StreamIdentity } from '@/lib/stream-screen';
 import { Image } from 'expo-image';
-import { BlurTargetView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { RefreshCw, SearchX, SlidersHorizontal } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { forwardRef, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { BackHandler, Platform, ScrollView, SectionList, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewProps } from 'react-native';
 import { Gesture, GestureDetector, type ComposedGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useComposedEventHandler, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { useCollapsibleHeader } from '@/lib/use-collapsible-header';
 import { StreamCard, StreamCardSkeleton } from './stream-card';
 import { BackControl } from './back-control';
@@ -58,6 +57,16 @@ function AddonLogo({ uri }: { uri?: string }) {
   return <Image source={uri} style={{ width: 16, height: 16, borderRadius: 4 }} contentFit="contain"
     cachePolicy="memory-disk" accessible={false} onError={() => setFailed(uri)} />;
 }
+
+const StreamResultRow = memo(function StreamResultRow({ stream, body, onSelect }: {
+  stream: StreamChoice;
+  body: { paddingLeft: number; paddingRight: number };
+  onSelect: (playback: StreamPlayback) => void;
+}) {
+  const playback = useMemo(() => getStreamPlayback(stream), [stream]);
+  const select = useCallback(() => { if (playback) onSelect(playback); }, [playback, onSelect]);
+  return <View style={[body, styles.streamRow]}><StreamCard stream={stream} action={playback?.kind} onSelect={select} /></View>;
+});
 
 export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose, onSelect, onRetry }: {
   identity: StreamIdentity;
@@ -96,7 +105,6 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   const centerMovie = movie && !filterPane && !tabletColumns;
   const focused = useIsFocused();
   const backPreviewView = useAndroidStreamBackPreview(focused, filterPane);
-  const blurTarget = useRef<View>(null);
   const scrollY = useSharedValue(0);
   const { surfaceStyle, compactTitleStyle, largeTitleStyle, visibility: headerVisibility, onTitleLayout } = useCollapsibleHeader({
     scrollY, toolbarHeight, initialTitleBounds: { top: Math.max(0, artworkHeight - 100), height: 80 }, forceCollapsed: filterPane, enabled: !tabletColumns,
@@ -108,9 +116,8 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   const reducedMotion = useReducedMotion();
   const measuredArtworkHeight = useSharedValue(artworkHeight);
   const onArtworkLayout = useCallback((event: LayoutChangeEvent) => measuredArtworkHeight.set(event.nativeEvent.layout.height), [measuredArtworkHeight]);
-  const artworkMotion = useAnimatedStyle(() => ({
-    transform: [{ scale: reducedMotion || !edgeActive ? 1 : heroEdgeZoomScale(scrollY.get(), edgeStretch.get(), measuredArtworkHeight.get(), android) }],
-  }));
+  const artworkScale = useDerivedValue(() => reducedMotion || !edgeActive ? 1 : heroEdgeZoomScale(scrollY.get(), edgeStretch.get(), measuredArtworkHeight.get(), android));
+  const artworkMotion = useAnimatedStyle(() => ({ transform: [{ scale: artworkScale.get() }] }));
   const contentMotion = useAnimatedStyle(() => ({
     transform: [{ translateY: heroEdgeContentTranslation(edgeStretch.get(), android && edgeActive && !reducedMotion) }],
   }));
@@ -119,7 +126,8 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   const renderScrollComponent = useCallback((props: ScrollViewProps) => (
     <ElasticStreamScroll {...props} gesture={scrollGesture} contentMotion={contentMotion} />
   ), [scrollGesture, contentMotion]);
-  const body = tabletColumns ? { paddingLeft: glassPressInset, paddingRight: glassPressInset } : { paddingLeft, paddingRight };
+  const body = useMemo(() => tabletColumns ? { paddingLeft: glassPressInset, paddingRight: glassPressInset } : { paddingLeft, paddingRight }, [!!tabletColumns, paddingLeft, paddingRight]);
+  const renderStream = useCallback(({ item }: { item: StreamChoice }) => <StreamResultRow stream={item} body={body} onSelect={onSelect} />, [body, onSelect]);
   const availableAddons = useMemo(() => streamAddonTabs(snapshot), [snapshot.addons, snapshot.streams]);
   const availableFilterGroups = useMemo(() => getAvailableStreamFilterGroups(snapshot.streams, addon), [snapshot.streams, addon]);
   const hasFilters = addon !== null || filters.length > 0;
@@ -159,7 +167,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
     {!tabletColumns && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: fullBackdrop ? (dark ? '#0a0a0ae0' : '#fffffff0') : theme.background }, surfaceStyle]} />}
     <View pointerEvents="box-none" style={{ marginStart: backGutter - gutter, marginEnd: gutter - backGutter }}>
       <BackControl testID="stream-selector-close" accessibilityLabel={filterPane ? 'Back to streams' : 'Back to title'}
-        onBack={back} blurTarget={blurTarget} collapsed={!contrastBack} collapsedSurfaceStyle={hasArtwork && !filterPane ? surfaceStyle : undefined} />
+        onBack={back} collapsed={!contrastBack} collapsedSurfaceStyle={hasArtwork && !filterPane ? surfaceStyle : undefined} />
     </View>
     {!tabletColumns && <Animated.View pointerEvents="none" accessibilityElementsHidden={!filterPane && !headerVisibility.title}
       accessible={centerMovie ? headerVisibility.title : undefined} accessibilityLabel={centerMovie ? identity.title : undefined}
@@ -196,7 +204,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
         locations={[0, 0.35, 1]} />
     </Animated.View>}
     <StatusBar style={contrastBack || dark ? 'light' : 'dark'} />
-    <BlurTargetView ref={blurTarget} style={tabletColumns ? [styles.columns, { paddingLeft: left + tabletColumns.inset, paddingRight: right + tabletColumns.inset, gap: tabletColumns.gap }] : styles.fill}>
+    <View style={tabletColumns ? [styles.columns, { paddingLeft: left + tabletColumns.inset, paddingRight: right + tabletColumns.inset, gap: tabletColumns.gap }] : styles.fill}>
       {tabletColumns && <ScrollView testID="stream-tablet-identity" style={{ width: tabletColumns.leftWidth }}
         contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.tabletIdentity, { paddingTop: toolbarHeight, paddingBottom: bottom + 24 }]}>
@@ -298,13 +306,10 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
         <Text role="heading" className="shrink text-base font-nav-bold">{section.title}</Text>
         <AddonLogo uri={section.data[0]?.addonLogo} />
       </View>}
-      renderItem={({ item }) => {
-        const playback = getStreamPlayback(item);
-        return <View style={[body, styles.streamRow]}><StreamCard stream={item} action={playback?.kind} onSelect={() => { if (playback) onSelect(playback); }} /></View>;
-      }}
+      renderItem={renderStream}
       ListEmptyComponent={empty} />}
       </View>
-    </BlurTargetView>
+    </View>
     {toolbar}
   </View></GlassAvailabilityProvider>;
 }
