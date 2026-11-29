@@ -1,4 +1,6 @@
-import { parseCatalog, parseMedia, validMediaId, type HomeSection, type MediaItem, type MediaType } from './home-catalog';
+import { parseCatalog, parseMedia, selectCinemetaFeatured, validMediaId, type HomeSection, type MediaItem, type MediaType } from './home-catalog';
+import { mergeTitleDetails } from './detail-presentation';
+import { loadTMDBTitle } from './metadata-api';
 
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const CATALOGS = 'https://cinemeta-catalogs.strem.io/top';
@@ -19,22 +21,22 @@ async function requestJson(url: string, parent?: AbortSignal): Promise<unknown> 
   }
 }
 
-async function catalog(type: MediaType, search?: string, signal?: AbortSignal): Promise<MediaItem[]> {
+async function catalog(type: MediaType, search?: string, signal?: AbortSignal, limit = 20): Promise<MediaItem[]> {
   const path = `/catalog/${type}/top${search ? `/search=${encodeURIComponent(search)}` : ''}.json`;
   let response: { metas?: unknown };
   try {
-    response = await requestJson(`${CINEMETA}${path}`, signal) as { metas?: unknown };
+    response = await requestJson(`${search ? CINEMETA : CATALOGS}${path}`, signal) as { metas?: unknown };
   } catch (error) {
     if (search || signal?.aborted) throw error;
-    response = await requestJson(`${CATALOGS}${path}`, signal) as { metas?: unknown };
+    response = await requestJson(`${CINEMETA}${path}`, signal) as { metas?: unknown };
   }
   if (!Array.isArray(response?.metas)) throw new Error('Catalog unavailable');
-  return parseCatalog(response.metas, type);
+  return parseCatalog(response.metas, type, limit);
 }
 
-export async function loadHome(signal?: AbortSignal): Promise<{ sections: HomeSection[] }> {
+export async function loadHome(signal?: AbortSignal, today = new Date().toISOString().slice(0, 10)): Promise<{ sections: HomeSection[]; featured: MediaItem[] }> {
   const types = ['movie', 'series'] as const;
-  const results = await Promise.allSettled(types.map(type => catalog(type, undefined, signal)));
+  const results = await Promise.allSettled(types.map(type => catalog(type, undefined, signal, Infinity)));
   if (signal?.aborted) throw new Error('Catalog request cancelled');
   const sections = results.flatMap((result, index) => result.status === 'fulfilled' && result.value.length ? [{
     key: `cinemeta-${types[index]}`,
@@ -42,15 +44,29 @@ export async function loadHome(signal?: AbortSignal): Promise<{ sections: HomeSe
     mediaItems: result.value,
   }] : []);
   if (!sections.length) throw new Error('No catalogs are available. Try again.');
-  return { sections };
+  return { featured: selectCinemetaFeatured(sections, today), sections: sections.map(section => ({ ...section, mediaItems: section.mediaItems.slice(0, 20) })) };
 }
 
-export async function loadTitle(type: MediaType, id: string, signal?: AbortSignal): Promise<MediaItem> {
-  if (!validMediaId(id)) throw new Error('Invalid title.');
+async function loadCinemetaTitle(type: MediaType, id: string, signal?: AbortSignal): Promise<MediaItem> {
   const response = await requestJson(`${CINEMETA}/meta/${type}/${id}.json`, signal) as { meta?: unknown } | null;
   const item = parseMedia(response?.meta, type);
   if (!item || item.id !== id) throw new Error('Title metadata is unavailable.');
   return item;
+}
+
+export async function loadTitle(type: MediaType, id: string, signal?: AbortSignal, tmdbToken?: string): Promise<MediaItem> {
+  if (!validMediaId(id)) throw new Error('Invalid title.');
+  if (!tmdbToken) return loadCinemetaTitle(type, id, signal);
+  const [cinemeta, tmdb] = await Promise.allSettled([
+    loadCinemetaTitle(type, id, signal),
+    loadTMDBTitle(type, id, tmdbToken, signal),
+  ]);
+  if (signal?.aborted) throw new Error('Title request cancelled.');
+  const cinemetaItem = cinemeta.status === 'fulfilled' ? cinemeta.value : undefined;
+  const item = mergeTitleDetails(cinemetaItem, tmdb.status === 'fulfilled' ? tmdb.value : undefined);
+  if (!item) throw new Error('Title metadata is unavailable.');
+  const cast = [...new Set([...(item.cast ?? []), ...(cinemetaItem?.cast ?? [])])];
+  return cast.length ? { ...item, cast } : item;
 }
 
 export async function searchTitles(query: string, signal?: AbortSignal): Promise<MediaItem[]> {
