@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { artworkCandidates, artworkSampleSource, carouselArtworkCandidates, displayArtworkUrl, episodeArtworkSampleUrl } from '../lib/artwork-quality.ts';
+import { artworkUrl } from '../lib/home-catalog.ts';
+
+const still = 'https://episodes.metahub.space/tt2085059/1/1/w780.jpg';
+const backdrop = 'https://images.metahub.space/background/medium/tt2085059/img';
+const poster = 'https://images.metahub.space/poster/small/tt2085059/img';
+const tmdb = 'https://image.tmdb.org/t/p/w1280/backdrop.jpg';
+
+test('episode cards request larger stills, while full-screen surfaces request original artwork', () => {
+  assert.equal(displayArtworkUrl(still, 'episode'), still.replace('w780.jpg', 'w1280.jpg'));
+  assert.equal(displayArtworkUrl(still, 'full'), still.replace('w780.jpg', 'original.jpg'));
+  assert.equal(artworkUrl(still.replace('w780.jpg', 'original.jpg')), still.replace('w780.jpg', 'original.jpg'));
+  assert.equal(displayArtworkUrl(tmdb, 'full'), tmdb.replace('/w1280/', '/original/'));
+  assert.equal(displayArtworkUrl(backdrop, 'full'), backdrop.replace('/medium/', '/original/'));
+  assert.equal(displayArtworkUrl(poster, 'full'), poster.replace('/small/', '/original/'));
+  assert.deepEqual(artworkCandidates([still, backdrop], 'full'), [still.replace('w780.jpg', 'original.jpg'), still.replace('w780.jpg', 'w1280.jpg'), still, backdrop.replace('/medium/', '/original/'), backdrop]);
+});
+
+test('poster rails request a resolution suitable for the physical pixel width and preserve higher-quality input', () => {
+  assert.equal(displayArtworkUrl(poster, 'poster', 432), poster.replace('/small/', '/medium/'));
+  assert.equal(displayArtworkUrl(poster, 'poster', 600), poster.replace('/small/', '/large/'));
+  assert.equal(displayArtworkUrl(poster, 'poster', 800), poster.replace('/small/', '/original/'));
+  const tmdbPoster = 'https://image.tmdb.org/t/p/w185/poster.jpg';
+  assert.equal(displayArtworkUrl(tmdbPoster, 'poster', 432), tmdbPoster.replace('/w185/', '/w500/'));
+  assert.equal(displayArtworkUrl(tmdbPoster, 'poster', 600), tmdbPoster.replace('/w185/', '/w780/'));
+  assert.equal(displayArtworkUrl(tmdb, 'poster', 300), tmdb);
+  assert.equal(displayArtworkUrl(tmdbPoster, 'portrait'), tmdbPoster.replace('/w185/', '/original/'));
+});
+
+test('Android carousel prefers bounded variants while other full artwork retains original quality', () => {
+  const original = tmdb.replace('/w1280/', '/original/');
+  assert.deepEqual(carouselArtworkCandidates(original, true), [tmdb, original]);
+  assert.deepEqual(carouselArtworkCandidates(tmdb, true), [tmdb]);
+  assert.deepEqual(carouselArtworkCandidates(tmdb, false), [original, tmdb]);
+  assert.deepEqual(carouselArtworkCandidates(backdrop.replace('/medium/', '/original/'), true), [backdrop, backdrop.replace('/medium/', '/original/')]);
+  assert.deepEqual(carouselArtworkCandidates('https://example.com/secret.jpg', true), []);
+});
+
+test('the resolution policy never forwards untrusted URLs or duplicates fallback candidates', () => {
+  assert.deepEqual(artworkCandidates(['https://example.com/secret.jpg', undefined, still, still], 'episode'), [still.replace('w780.jpg', 'w1280.jpg'), still]);
+  assert.equal(displayArtworkUrl('http://image.tmdb.org/t/p/w185/a.jpg', 'full'), undefined);
+  assert.equal(displayArtworkUrl('https://images.metahub.space/logo/medium/tt2085059/img', 'full'), 'https://images.metahub.space/logo/medium/tt2085059/img');
+});
+
+test('brightness samples use an isolated cache key and can read the cached original without a second download', () => {
+  const remote = artworkSampleSource(still);
+  const cached = artworkSampleSource(still, '/data/cache/art.jpg');
+  assert.equal(remote.uri, still);
+  assert.equal(cached.uri, 'file:///data/cache/art.jpg');
+  assert.notEqual(remote.cacheKey, still);
+  assert.equal(cached.cacheKey, remote.cacheKey);
+  const query = readFileSync(new URL('../lib/artwork-brightness-query.ts', import.meta.url), 'utf8');
+  assert.match(query, /Image\.getCachePathAsync\(uri\)/);
+  assert.match(query, /Image\.loadAsync\(artworkSampleSource\(uri, cached\), options\)/);
+  assert.doesNotMatch(query, /Image\.loadAsync\(uri, /);
+});
+
+test('episode color sampling requests only a small trusted JPEG of the same artwork', () => {
+  assert.equal(episodeArtworkSampleUrl(still), still.replace('w780.jpg', 'w185.jpg'));
+  assert.equal(episodeArtworkSampleUrl(tmdb), tmdb.replace('/w1280/', '/w185/'));
+  assert.equal(episodeArtworkSampleUrl(still, 92), still.replace('w780.jpg', 'w92.jpg'));
+  assert.equal(episodeArtworkSampleUrl(tmdb, 92), tmdb.replace('/w1280/', '/w92/'));
+  assert.equal(episodeArtworkSampleUrl(backdrop), undefined);
+  assert.equal(episodeArtworkSampleUrl('https://example.com/secret.jpg'), undefined);
+  assert.equal(episodeArtworkSampleUrl(tmdb.replace('.jpg', '.png')), undefined);
+  const query = readFileSync(new URL('../lib/artwork-brightness-query.ts', import.meta.url), 'utf8');
+  assert.match(query, /new Uint8Array\(await response.arrayBuffer\(\)\)/);
+  assert.match(query, /runArtworkIdle\(\(\) => sampleEpisodeJpeg\(bytes\), signal\)/);
+});
+
+test('all display surfaces and prefetch paths select artwork through the shared policy', () => {
+  const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  assert.match(read('components/home/home-hero.tsx'), /carouselArtworkCandidates\(item\.background, android\)/);
+  assert.match(read('components/details/media-detail-screen.tsx'), /artworkCandidates\(\[currentEpisode\?\.thumbnail, item\?\.background, item\?\.poster\], 'full'\)/);
+  assert.match(read('components/details/stream-results-screen.tsx'), /artworkCandidates\(\[identity\.artwork, identity\.fallbackArtwork\], 'full'\)/);
+  assert.match(read('components/details/episode-card.tsx'), /artworkCandidates\(\[episode\.thumbnail, fallback\], 'episode'\)/);
+  assert.match(read('lib/episode-card.ts'), /displayArtworkUrl\(episode\.thumbnail, 'episode'\)/);
+  assert.match(read('lib/title-cache.ts'), /artworkCandidates\(\[item\.background, item\.poster\], 'full'\)/);
+  assert.match(read('components/media/artwork-image.tsx'), /artworkCandidates\(\[uri, \.\.\.\(alternates \?\? \[\]\)\], 'poster', pixelWidth\)/);
+});
