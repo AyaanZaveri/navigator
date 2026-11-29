@@ -1,0 +1,152 @@
+name: Android carousel performance
+on:
+  # The mobile branch may not yet contain this workflow on the default branch.
+  # Trigger once when the workflow is introduced, without running on all edits.
+  push:
+    paths:
+      - '.github/workflows/mobile-carousel-performance.yml'
+  workflow_dispatch:
+    inputs:
+      baseline_ref:
+        description: Baseline commit SHA from this branch (same native fingerprint)
+        type: string
+        default: 'b9cb939acdf1991b145e52277329de4295d038b8'
+permissions:
+  contents: read
+  actions: read
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+  NODE_OPTIONS: '--dns-result-order=ipv4first'
+  NO_PROXY: 'localhost,127.0.0.1'
+  MAESTRO_CLI_NO_ANALYTICS: 'true'
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    defaults:
+      run:
+        working-directory: mobile
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - name: Configure Android SDK
+        run: bash scripts/configure-android-sdk.sh
+      - name: Install Maestro
+        run: bash scripts/install-maestro.sh
+      - name: Compute native fingerprint
+        id: fingerprint
+        run: echo "hash=$(node scripts/dev-client-fingerprint.mjs android)" >> "$GITHUB_OUTPUT"
+      - name: Verify baseline native fingerprint before building
+        env:
+          BASELINE_REF: ${{ inputs.baseline_ref || 'b9cb939acdf1991b145e52277329de4295d038b8' }}
+          NATIVE_FINGERPRINT: ${{ steps.fingerprint.outputs.hash }}
+        run: |
+          [[ "$BASELINE_REF" =~ ^[a-f0-9]{40}$ ]] || { echo 'Use a full commit SHA'; exit 1; }
+          git merge-base --is-ancestor "$BASELINE_REF" "$GITHUB_SHA"
+          git restore --source "$BASELINE_REF" --worktree -- .
+          actual=$(node scripts/dev-client-fingerprint.mjs android)
+          git restore --source "$GITHUB_SHA" --worktree -- .
+          if [ "$actual" != "$NATIVE_FINGERPRINT" ]; then
+            echo 'Comparison requires identical native dependencies and build scripts.' >&2
+            exit 1
+          fi
+      - name: Restore matching development client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/restore-dev-client.sh android "${{ steps.fingerprint.outputs.hash }}"
+      - name: Build development client on cache miss
+        run: bash scripts/dev-client-android.sh build
+      - name: Compare prior and current Home carousel on the same emulator
+        env:
+          BASELINE_REF: ${{ inputs.baseline_ref || 'b9cb939acdf1991b145e52277329de4295d038b8' }}
+        run: |
+          set -euo pipefail
+          [[ "$BASELINE_REF" =~ ^[a-f0-9]{40}$ ]] || { echo 'Use a full commit SHA'; exit 1; }
+          git merge-base --is-ancestor "$BASELINE_REF" "$GITHUB_SHA"
+          harness="$RUNNER_TEMP/measure-android-carousel.py"
+          cp scripts/measure-android-carousel.py "$harness"
+          results="$PWD/test-results/carousel-performance"
+          mkdir -p "$results"
+          stop_metro() {
+            local pid
+            adb shell am force-stop app.navigator.mobile || true
+            if [ -f test-results/dev-client/metro.pid ]; then
+              pid=$(cat test-results/dev-client/metro.pid)
+              if [[ "$pid" =~ ^[0-9]+$ ]]; then
+                # The wrapper can leave a Node child holding the Metro port.
+                pkill -TERM -P "$pid" || true
+                kill "$pid" 2>/dev/null || true
+              fi
+              rm -f test-results/dev-client/metro.pid
+            fi
+            for _ in $(seq 1 30); do
+              if ! curl -fsS --max-time 2 http://127.0.0.1:8081/status >/dev/null 2>&1; then return; fi
+              sleep 1
+            done
+            echo 'Previous Metro process did not exit' >&2
+            return 1
+          }
+          status=0
+          for variant in baseline candidate; do
+            if [ "$variant" = baseline ]; then ref="$BASELINE_REF"; else ref="$GITHUB_SHA"; fi
+            mkdir -p "$results/$variant"
+            echo "$ref" > "$results/$variant/source-commit.txt"
+            git restore --source "$ref" --worktree -- .
+            python3 "$harness" --instrument components/home/home-hero.tsx
+            if [ "$(timeout 5 adb get-state 2>/dev/null || true)" = device ]; then
+              adb shell pm clear app.navigator.mobile
+              adb shell cmd uimode night yes
+            fi
+            if ! bash scripts/dev-client-android.sh launch; then
+              status=1
+            elif ! python3 "$harness" --output "$results/$variant"; then
+              status=1
+            fi
+            cp test-results/dev-client/metro.log "$results/$variant/metro.log" || true
+            timeout 15 adb logcat -d -t 3000 > "$results/$variant/logcat.txt" || true
+            timeout 15 adb exec-out screencap -p > "$results/$variant/final-screen.png" || true
+            stop_metro
+          done
+          git restore --source "$GITHUB_SHA" --worktree -- .
+          python3 - "$results" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, pathlib, sys
+          folder = pathlib.Path(sys.argv[1])
+          print("## Android Home carousel comparison")
+          print("Measurements use the same API 35 emulator and debug APK. Jank is HWUI frame timing, and commit latency is React selection commit, not display latency.")
+          print()
+          print("| Revision | Phase | Swipes | Frame count | Jank | Median release to commit | Worst frame |")
+          print("|---|---|---:|---:|---:|---:|---:|")
+          for revision in ["baseline", "candidate"]:
+              path = folder / revision / "results.json"
+              if not path.exists():
+                  print(f"\n{revision}: measurements unavailable.\n")
+                  continue
+              metrics = json.loads(path.read_text())
+              for phase, row in metrics.get("summary", {}).items():
+                  delay = row["median_release_to_commit_ms"]
+                  delay = f"{delay} ms ({row['commit_samples']} samples)" if delay is not None else "unavailable"
+                  print(f"| {revision} | {phase} | {row['trials']} | {row['frames']} | {row['jank_percent']}% | {delay} | {row['worst_profile_frame_ms']} ms |")
+              if not metrics.get("summary"):
+                  print(f"\n{revision}: incomplete traversal ({len(metrics['trials'])} successful swipes).\n")
+          PY
+          exit "$status"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: navigator-android-carousel-performance
+          path: |
+            mobile/test-results/carousel-performance/
+            mobile/test-results/emulator.log
+            mobile/test-results/dev-client/android-ready-*/
+            mobile/test-results/dev-client/android-build.log
+          if-no-files-found: warn
+          retention-days: 7
