@@ -22,7 +22,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: expo-mobile-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.sha }}
+  group: expo-mobile-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.sha }}-${{ inputs.source_ref || 'current' }}
   cancel-in-progress: true
 env:
   CI: '1'
