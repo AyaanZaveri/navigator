@@ -1,0 +1,308 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import { parseSync, transformFileSync } from '@babel/core';
+import { readFileSync } from 'node:fs';
+import { advanceCarouselProgress, blendCopyOffsets, blendWeights, carouselFrameStep, dragProgress, snapDirection, swipeSettleProgress, HERO_SWIPE_SETTLE_MS, visualDragProgress, readyDragProgress, carouselIndex, dominantSlide, magneticProgress, swipeDetentIndex } from '../lib/hero-carousel.ts';
+import { heroEdgeDragStretch, heroEdgeReleaseVelocity, heroEdgeZoomScale, homeEdgeDragStretch, homeEdgeMomentumStretch } from '../lib/hero-presentation.ts';
+
+function compiledHeroWorklets() {
+  const filename = fileURLToPath(new URL('../components/home/use-hero-carousel.ts', import.meta.url));
+  const { ast } = transformFileSync(filename, {
+    cwd: fileURLToPath(new URL('..', import.meta.url)),
+    caller: { name: 'metro', platform: 'android', isDev: true },
+    ast: true,
+    code: false,
+  });
+  return ast.program.body
+    .filter(node => node.type === 'VariableDeclaration')
+    .flatMap(node => node.declarations)
+    .filter(node => node.init?.type === 'ObjectExpression')
+    .flatMap(node => node.init.properties)
+    .filter(node => node.type === 'ObjectProperty' && node.key.name === 'code' && node.value.type === 'StringLiteral')
+    .map(node => node.value.value);
+}
+
+const workletCodes = compiledHeroWorklets();
+const mutable = (initial) => {
+  let value = initial;
+  return { get: () => value, set: next => { value = next; } };
+};
+const serialized = predicate => {
+  const source = workletCodes.find(predicate);
+  assert.ok(source, 'Expected the compiled UI-runtime worklet');
+  return runInNewContext(`(${source})`, { global: { Error } });
+};
+const transitionWorklet = () => serialized(code => code.includes('readWeights(') && code.includes('settleSide') && code.includes('HERO_SWIPE_SETTLE_MS'));
+const frameWorklet = () => serialized(code => code.includes('carouselFrameStep(') && code.includes('swipeSettleProgress('));
+const updateWorklet = () => serialized(code => code.includes('visualDragProgress(') && code.includes('magneticProgress('));
+
+function compileEdgeWorklets() {
+  const filename = fileURLToPath(new URL('../lib/hero-presentation.ts', import.meta.url));
+  const { code } = transformFileSync(filename, {
+    cwd: fileURLToPath(new URL('..', import.meta.url)),
+    caller: { name: 'metro', platform: 'android', isDev: true },
+  });
+  const exports = {};
+  runInNewContext(code, { exports, global: { Error } });
+  return exports;
+}
+
+// Use Babel's actual closure values, including recursively captured helpers.
+// Supplying the TypeScript imports directly would hide module-order bugs in
+// worklets: the compiler captures referenced values at module initialization.
+function unpackWorklet(compiled) {
+  assert.ok(compiled?.__initData?.code, 'Expected a captured UI-runtime worklet');
+  const closure = Object.fromEntries(Object.entries(compiled.__closure).map(([key, value]) =>
+    [key, typeof value === 'function' ? unpackWorklet(value) : value]));
+  return runInNewContext(`(${compiled.__initData.code})`, { global: { Error } }).bind({ __closure: closure });
+}
+
+test('serialized edge worklets keep their nested helper captures on the UI runtime', () => {
+  const compiled = compileEdgeWorklets();
+  const scenarios = [
+    [heroEdgeDragStretch, [120, 0, 0, 480]],
+    [homeEdgeDragStretch, [120, 0, 0, 1500, 480, 0]],
+    [homeEdgeDragStretch, [0, 0, 0, 1500, 480, 48]],
+    [homeEdgeDragStretch, [-120, 1500, 1500, 1500, 480, 0]],
+    [homeEdgeDragStretch, [-120, 1300, 1420, 1500, 480, 0]],
+    [homeEdgeMomentumStretch, [30, 0, -2.5, 480]],
+    [heroEdgeReleaseVelocity, [-10000, 48]],
+    [heroEdgeZoomScale, [0, 48, 480, true]],
+  ];
+  for (const [reference, args] of scenarios) {
+    const worklet = unpackWorklet(compiled[reference.name]);
+    assert.equal(worklet(...args), reference(...args), reference.name);
+  }
+});
+
+test('the hero swipe recognizer is a sibling of the View button and rail', () => {
+  const source = readFileSync(new URL('../components/home/home-hero.tsx', import.meta.url), 'utf8');
+  const tree = parseSync(source, { configFile: false, babelrc: false, parserOpts: { plugins: ['typescript', 'jsx'] } });
+  const descendants = (node, predicate) => {
+    if (!node || typeof node !== 'object') return [];
+    if (Array.isArray(node)) return node.flatMap(value => descendants(value, predicate));
+    return [...(predicate(node) ? [node] : []), ...Object.values(node).flatMap(value => descendants(value, predicate))];
+  };
+  const attribute = (node, name) => node.openingElement?.attributes.find(attr => attr.type === 'JSXAttribute' && attr.name.name === name)?.value;
+  const gesture = (node, name) => node.type === 'JSXElement' && node.openingElement.name.name === 'GestureDetector' && attribute(node, 'gesture')?.expression?.name === name;
+  const hasTestID = (node, id) => node.type === 'JSXElement' && attribute(node, 'testID')?.value === id;
+  const [hero] = descendants(tree, node => hasTestID(node, 'home-hero'));
+  assert.ok(hero);
+  const [pan] = descendants(hero, node => gesture(node, 'pan'));
+  assert.ok(pan && hero.children.includes(pan), 'Pan must be attached to a separate sibling surface');
+  assert.equal(descendants(pan, node => hasTestID(node, 'hero-swipe-surface')).length, 1);
+  assert.equal(descendants(pan, node => hasTestID(node, 'hero-primary') || gesture(node, 'railPan')).length, 0);
+  assert.equal(descendants(hero, node => hasTestID(node, 'hero-primary')).length, 1);
+  assert.equal(descendants(hero, node => gesture(node, 'railPan')).length, 1);
+});
+
+test('Home uses the whole native scroll to detect its top-edge zoom without refreshing', () => {
+  const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  const hero = readFileSync(new URL('../components/home/home-hero.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(screen, /RefreshControl|refreshControl=/);
+  assert.match(screen, /Gesture\.Simultaneous\(Gesture\.Native\(\), edgeGesture\)/);
+  assert.match(screen, /useComposedEventHandler\(\[onScroll, onEdgeScroll\]\)/);
+  assert.match(screen, /scrollY=\{scrollY\}/);
+  assert.match(screen, /heroEdgeContentTranslation\(edgeStretch\.get\(\), android && focused && hasHero && !reducedMotion\)/);
+  // Android virtualizes the catalog but every mounted cell, the header and
+  // the footer must use the same displacement to preserve elastic scrolling.
+  assert.match(screen, /<Animated\.FlatList<HomeSection>[^>]*renderItem=\{renderCatalog\}/);
+  assert.match(screen, /ListHeaderComponent=\{<Animated\.View[^>]*style=\{contentMotion\}>\{hero\}/);
+  assert.match(screen, /ListFooterComponent=\{<Animated\.View[^>]*contentMotion\]\}/);
+  assert.match(screen, /const renderCatalog = useCallback\([\s\S]*?<Animated\.View[^>]*contentMotion\]\}>\s*<MediaSection/);
+  assert.match(screen, /removeClippedSubviews=\{true\}/);
+  // iOS keeps its original native scroll and content wrapper.
+  const contentStart = screen.lastIndexOf('testID="home-scroll-content"');
+  const contentEnd = screen.indexOf('</Animated.View>', contentStart);
+  assert.ok(contentStart >= 0 && contentEnd > contentStart);
+  const content = screen.slice(contentStart, contentEnd);
+  assert.match(content, /\{hero\}/);
+  assert.match(content, /<MediaSection/);
+  assert.match(hero, /heroEdgeZoomScale\(scrollY\.get\(\), edgeStretch\.get\(\), artworkHeight\.get\(\), android\)/);
+  assert.match(hero, /transformOrigin: 'center bottom'/);
+  assert.match(hero, /style=\{\[styles\.artworkStage, artworkMotion\]\}/);
+  assert.match(hero, /scale: artworkScale\.get\(\)/);
+  assert.doesNotMatch(hero, /renderToHardwareTextureAndroid|AndroidCarouselArtwork/);
+});
+
+test('Android Home keeps progressive blur inside individual slide opacity groups and warms distant slides only for interaction', () => {
+  const hero = readFileSync(new URL('../components/home/home-hero.tsx', import.meta.url), 'utf8');
+  const carousel = readFileSync(new URL('../components/home/use-hero-carousel.ts', import.meta.url), 'utf8');
+  assert.match(hero, /function ArtworkLayer[\s\S]*?<Animated\.View[^>]*animated[^>]*>[\s\S]*?<ProgressiveArtwork[^>]*quality="carousel"/);
+  assert.match(hero, /warmRail \|\| nearby\.includes\(index\)/);
+  assert.match(carousel, /if \(!ANDROID && ready && index === committed\.get\(\)\) scheduleOnRN\(warmRemainingArtwork\)/);
+  assert.match(carousel, /if \(ANDROID && !busy && previous === true\) scheduleOnRN\(releaseRemainingArtwork\)/);
+});
+
+test('serialized hero transition can read captured weights when swiping or tapping', () => {
+  // Execute only the serialized UI-runtime function, without its surrounding React scope.
+  const transition = transitionWorklet();
+  const current = [0.5, 0.5, 0];
+  const rail = [0, 0.25, 0.75];
+  let readCount = 0;
+  let blend;
+  const closure = {
+    readWeights: () => { readCount++; return current; },
+    readCopyOffsets: () => [-0.5, 0.5, 0],
+    dominantSlide: weights => weights.indexOf(Math.max(...weights)),
+    count: 3,
+    stopMotion: () => {},
+    progress: { set: () => {} },
+    blend: { set: value => { blend = value; } },
+    motion: mutable(null),
+    HERO_SWIPE_SETTLE_MS,
+    reducedMotion: false,
+  };
+  transition.call({ __closure: closure }, 1, 'swipe', 0.5);
+  assert.equal(blend.from, current);
+  transition.call({ __closure: closure }, 2, 'tap');
+  assert.equal(blend.from, current);
+  transition.call({ __closure: closure }, 2, 'release', 0, rail, [0, -0.75, 0.25]);
+  assert.equal(blend.from, rail);
+  assert.deepEqual(blend.offsets, [0, -0.75, 0.25]);
+  assert.equal(readCount, 2);
+});
+
+test('the serialized swipe release commits a fast flick even without an update frame', () => {
+  const source = workletCodes.find(code => code.includes('snapDirection(') && code.includes('transitionTo('));
+  assert.ok(source);
+  const release = runInNewContext(`(${source})`, { global: { Error } });
+  const transitions = [];
+  const pending = [];
+  let haptics = 0;
+  const closure = {
+    direction: -1, swipeDistance: 260, dragProgress, snapDirection,
+    progress: { get: () => 0 },
+    blend: { get: () => ({ anchor: 0, backward: 2, forward: 1 }) },
+    readyArtwork: { get: () => [0, 1, 2] },
+    committed: { get: () => 0 },
+    swipeDetent: { get: () => 0 },
+    pendingSelection: { set: request => pending.push(request) },
+    transitionTo: (...args) => transitions.push(args),
+    triggerHaptic: () => {},
+    scheduleOnRN: callback => { if (callback === closure.triggerHaptic) haptics++; },
+  };
+  // The last update was missed and end velocity is already low. Distance
+  // alone must still advance, animating from the last displayed state.
+  release.call({ __closure: closure }, { translationX: -160, velocityX: 0 }, true);
+  assert.equal(transitions[0][0], 1);
+  assert.equal(transitions[0][1], 'swipe');
+  assert.equal(transitions[0][5], 1);
+  assert.equal(haptics, 1);
+  closure.swipeDetent.get = () => 1;
+  release.call({ __closure: closure }, { translationX: -160, velocityX: 0 }, true);
+  assert.equal(transitions[1][0], 1);
+  assert.equal(haptics, 1, 'Do not tick again after a midpoint haptic');
+  closure.readyArtwork.get = () => [0, 2];
+  release.call({ __closure: closure }, { translationX: -160, velocityX: -900 }, true);
+  assert.equal(transitions[2][0], 0);
+  assert.equal(pending[0].index, 1);
+  assert.equal(pending[0].mode, 'swipe');
+});
+
+test('a second flick starts from the unsettled destination without snapping visible content', () => {
+  const source = workletCodes.find(code => code.includes('previous.settleSide') && code.includes('readCopyOffsets('));
+  assert.ok(source);
+  const start = runInNewContext(`(${source})`, { global: { Error } });
+  const from = [0.75, 0.25, 0];
+  const offsets = [-0.25, 0.75, 0];
+  let nextBlend;
+  let startProgress;
+  const closure = {
+    pendingSelection: { set: () => {} }, readWeights: () => from, readCopyOffsets: () => offsets,
+    blend: { get: () => ({ settleSide: 1, anchor: 1 }), set: value => { nextBlend = value; } },
+    stopMotion: () => {}, progress: { set: value => { startProgress = value; } }, dominantSlide, carouselIndex, count: 3,
+    readyDragProgress, visualDragProgress, direction: -1, swipeDistance: 260,
+    readyArtwork: { get: () => [0, 1, 2] },
+    swipeDetent: { set: () => {} },
+    motion: mutable(null),
+  };
+  start.call({ __closure: closure }, { translationX: -10 });
+  assert.equal(nextBlend.anchor, 1);
+  assert.equal(nextBlend.forward, 2);
+  assert.equal(nextBlend.from, from);
+  assert.equal(nextBlend.offsets, offsets);
+  assert.equal(startProgress, 0);
+});
+
+test('the serialized frame gives one haptic at the displayed midpoint and on an intentional reversal', () => {
+  const update = updateWorklet();
+  const frame = frameWorklet();
+  let timestamp = 1000;
+  let haptics = 0;
+  const closure = {
+    direction: -1, swipeDistance: 200, visualDragProgress, readyDragProgress, magneticProgress, swipeDetentIndex,
+    carouselFrameStep, advanceCarouselProgress, swipeSettleProgress,
+    blend: { get: () => ({ anchor: 0, backward: 2, forward: 1 }) },
+    readyArtwork: { get: () => [0, 1, 2] },
+    swipeDetent: mutable(0),
+    progress: mutable(0),
+    motion: mutable({ kind: 'drag', target: 0 }),
+    motionTimestamp: mutable(-1),
+    scheduleOnRN: () => { haptics++; },
+  };
+  const move = translationX => {
+    update.call({ __closure: closure }, { translationX });
+    for (let index = 0; index < 6; index++) frame.call({ __closure: closure }, { timestamp: timestamp += 16 });
+  };
+  move(-98);
+  assert.equal(haptics, 0);
+  move(-102);
+  assert.ok(closure.progress.get() > 0.51);
+  assert.equal(haptics, 1);
+  move(-98);
+  assert.equal(haptics, 1);
+  move(-89);
+  assert.equal(closure.swipeDetent.get(), 0);
+  assert.equal(haptics, 2);
+});
+
+test('a burst of gesture events and a backwards frame timestamp cannot make release jump', () => {
+  const update = updateWorklet();
+  const frame = frameWorklet();
+  const transition = transitionWorklet();
+  const motion = mutable({ kind: 'drag', target: 0 });
+  const motionTimestamp = mutable(-1);
+  const progress = mutable(0);
+  const blend = mutable({ from: [1, 0, 0], offsets: [0, 0, 0], anchor: 0, backward: 2, forward: 1, settleSide: 0 });
+  const stopMotion = () => { motion.set(null); motionTimestamp.set(-1); };
+  let finished = null;
+  const closure = {
+    direction: -1, swipeDistance: 200, visualDragProgress, readyDragProgress, magneticProgress, swipeDetentIndex,
+    carouselFrameStep, advanceCarouselProgress, swipeSettleProgress, HERO_SWIPE_SETTLE_MS,
+    blend, readyArtwork: { get: () => [0, 1, 2] }, swipeDetent: mutable(0), progress, motion, motionTimestamp,
+    stopMotion, count: 3, reducedMotion: false, dominantSlide,
+    readWeights: () => blendWeights(blend.get().from, 1, progress.get()),
+    readCopyOffsets: () => blendCopyOffsets(blend.get().from, blend.get().offsets, 1, progress.get(), 1),
+    finishTransition: index => { finished = index; stopMotion(); },
+    scheduleOnRN: () => {},
+  };
+  const tick = timestamp => frame.call({ __closure: closure }, { timestamp });
+  tick(1000);
+  for (const translationX of [-30, -90, -200, -400, -1000]) {
+    update.call({ __closure: closure }, { translationX });
+    tick(1000); // gesture events flushed on the same timestamp
+  }
+  assert.equal(progress.get(), 0, 'No presentation step for a same-frame burst');
+  tick(1016);
+  assert.ok(progress.get() > 0 && progress.get() <= 0.145);
+  const presented = progress.get();
+  transition.call({ __closure: closure }, 1, 'swipe', 20);
+  assert.equal(blend.get().from[1], presented, 'Release uses the presented state, not the gesture target');
+  tick(1016);
+  tick(1014); // Reanimated's actual spring could snap to 1 on this frame
+  tick(1016);
+  assert.equal(progress.get(), 0);
+  assert.equal(finished, null);
+  tick(1150); // a long frame gap must not catch up all of the animation
+  assert.ok(progress.get() > 0 && progress.get() < 0.15);
+  assert.equal(finished, null);
+  for (let time = 1166; time < 1700 && finished === null; time += 16) {
+    const before = progress.get();
+    tick(time);
+    assert.ok(progress.get() >= before && progress.get() - before <= 0.145);
+  }
+  assert.equal(finished, 1);
+});

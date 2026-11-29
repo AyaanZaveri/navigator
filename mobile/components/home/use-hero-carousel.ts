@@ -1,153 +1,323 @@
-import { carouselIndex, dragProgress, incomingIndex, readySlideProgress, snapDirection } from '@/lib/hero-carousel';
+import { advanceCarouselProgress, blendCopyOffsets, blendWeights, carouselEaseOut, carouselFrameStep, carouselIndex, dominantSlide, dragProgress, HERO_SWIPE_SETTLE_MS, magneticProgress, magneticRailPosition, railCopyOffsets, railDetentIndex, railProgress, railWeights, readyDragProgress, restingWeights, snapDirection, swipeDetentIndex, swipeSettleProgress, updateRailPressMask, visualDragProgress } from '@/lib/hero-carousel';
 import { triggerHaptic } from '@/lib/haptics';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { I18nManager } from 'react-native';
-import { Gesture } from 'react-native-gesture-handler';
-import { cancelAnimation, Easing, ReduceMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { I18nManager, Platform } from 'react-native';
+import { Gesture, type GestureUpdateEvent, type PanGestureHandlerEventPayload } from 'react-native-gesture-handler';
+import { Easing, ReduceMotion, useAnimatedReaction, useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withTiming, type FrameInfo } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
-export function useHeroCarousel(count: number, width: number) {
-  const [selection, setSelection] = useState(0);
-  const [tapTarget, setTapTarget] = useState<number | null>(null);
-  const [readyIndices, setReadyIndices] = useState<ReadonlySet<number>>(() => new Set());
-  const selectedRef = useRef(0);
-  const base = useSharedValue(0);
-  const progress = useSharedValue(0);
-  const direct = useSharedValue(-1);
-  const readyArtwork = useSharedValue<number[]>([]);
-  const start = useSharedValue(0);
-  const dragging = useSharedValue(false);
-  const settling = useSharedValue(false);
-  const direction = I18nManager.isRTL ? 1 : -1;
+export const HERO_DOT_STEP = 24;
+export const HERO_RAIL_PADDING = 6;
 
+type Blend = { from: number[]; offsets: number[]; anchor: number; backward: number; forward: number; settleSide: number };
+type PendingSelection = { index: number; expiresAt: number; mode: 'tap' | 'swipe'; side?: number; velocity?: number };
+type Motion = { kind: 'drag'; target: number } | { kind: 'settle'; index: number; mode: 'tap' | 'swipe' | 'release'; elapsed: number; duration: number; velocity: number };
+
+const ANDROID = Platform.OS === 'android';
+
+function rest(index: number, count: number): Blend {
+  'worklet';
+  return { from: restingWeights(index, count), offsets: Array.from({ length: count }, () => 0), anchor: index, backward: index, forward: index, settleSide: 0 };
+}
+
+export function useHeroCarousel(count: number, width: number, focused: boolean) {
+  const [selection, setSelection] = useState(0);
+  const [warmRail, setWarmRail] = useState(false);
+  const committed = useSharedValue(0);
+  const blend = useSharedValue(rest(0, count));
+  const progress = useSharedValue(0);
+  const motion = useSharedValue<Motion | null>(null);
+  const motionTimestamp = useSharedValue(-1);
+  const swipeDetent = useSharedValue(-1);
+  const readyArtwork = useSharedValue<number[]>([]);
+  const railPosition = useSharedValue(-1);
+  const railDetent = useSharedValue(-1);
+  const railPressMask = useSharedValue(0);
+  const railScale = useSharedValue(1);
+  const reducedMotion = useReducedMotion();
+  const pressedScale = reducedMotion ? 1 : 1.05;
+  const pendingSelection = useSharedValue<PendingSelection | null>(null);
+  const rtl = I18nManager.isRTL;
+  const direction = rtl ? 1 : -1;
+  const swipeDistance = width * (ANDROID ? 0.65 : 1);
+
+  const stopMotion = useCallback(() => {
+    'worklet';
+    motion.set(null);
+    motionTimestamp.set(-1);
+  }, [motion, motionTimestamp]);
+
+  const finishTransition = useCallback((index: number) => {
+    'worklet';
+    stopMotion();
+    blend.set(rest(index, count));
+    progress.set(0);
+    if (index !== committed.get()) {
+      committed.set(index);
+      scheduleOnRN(setSelection, index);
+    }
+  }, [blend, committed, count, progress, stopMotion]);
+
+  // The UI renderer observes only presentation progress. Gesture events may
+  // update the target many times before a native frame or with an older clock.
+  // Neither case can skip the visible transition or complete a spring early.
+  const frame = useCallback(({ timestamp }: FrameInfo) => {
+    'worklet';
+    const state = motion.get();
+    if (!state) return;
+    const previousTimestamp = motionTimestamp.get();
+    const step = carouselFrameStep(previousTimestamp, timestamp);
+    if (step.timestamp !== previousTimestamp) motionTimestamp.set(step.timestamp);
+    if (step.delta === 0) return;
+    const current = progress.get();
+    if (state.kind === 'drag') {
+      const presented = advanceCarouselProgress(current, state.target, step.delta);
+      if (presented === current) return;
+      progress.set(presented);
+      const { anchor, backward, forward } = blend.get();
+      const previous = swipeDetent.get();
+      const detent = swipeDetentIndex(presented, anchor, backward, forward, previous);
+      if (detent !== previous) {
+        swipeDetent.set(detent);
+        scheduleOnRN(triggerHaptic, 'carousel');
+      }
+      return;
+    }
+    const elapsed = Math.min(state.duration, state.elapsed + step.delta);
+    const target = state.mode === 'swipe' ? swipeSettleProgress(elapsed, state.velocity) : carouselEaseOut(elapsed / state.duration);
+    const presented = advanceCarouselProgress(current, target, step.delta);
+    if (presented !== current) progress.set(presented);
+    if (elapsed >= state.duration && presented >= 1) finishTransition(state.index);
+    else motion.set({ ...state, elapsed });
+  }, [blend, finishTransition, motion, motionTimestamp, progress, swipeDetent]);
+  const frameCallback = useFrameCallback(frame, false);
+  useEffect(() => {
+    frameCallback.setActive(focused);
+    return () => frameCallback.setActive(false);
+  }, [focused, frameCallback]);
+
+  const readWeights = useCallback(() => {
+    'worklet';
+    const { from, backward, forward } = blend.get();
+    const position = progress.get();
+    return blendWeights(from, position < 0 ? backward : forward, position);
+  }, [blend, progress]);
+  const readCopyOffsets = useCallback(() => {
+    'worklet';
+    const { from, offsets, backward, forward, settleSide } = blend.get();
+    const position = progress.get();
+    const side = settleSide || (position < 0 ? -1 : 1);
+    return blendCopyOffsets(from, offsets, position < 0 ? backward : forward, position, side);
+  }, [blend, progress]);
+  const weights = useDerivedValue(readWeights);
+  const artworkWeights = useDerivedValue(() => {
+    const position = magneticRailPosition(railPosition.get());
+    return position < 0 ? weights.get() : railWeights(position, count, readyArtwork.get(), committed.get());
+  });
+  const dotWeights = useDerivedValue(() => {
+    const position = magneticRailPosition(railPosition.get());
+    return position < 0 ? weights.get() : railWeights(position, count);
+  });
+  const copyOffsets = useDerivedValue(() => {
+    if (reducedMotion) return Array.from({ length: count }, () => 0);
+    const position = magneticRailPosition(railPosition.get());
+    const offsets = position < 0 ? readCopyOffsets() : railCopyOffsets(position, artworkWeights.get());
+    const distance = Math.min(160, width * 0.32) * (rtl ? -1 : 1);
+    return offsets.map(offset => offset * distance);
+  });
+
+  useAnimatedReaction(() => railPressMask.get() !== 0, (pressed, previous) => {
+    if (pressed === previous) return;
+    railScale.set(withTiming(pressed ? pressedScale : 1, {
+      duration: pressed ? 110 : 150,
+      easing: Easing.bezier(0.23, 1, 0.32, 1),
+      reduceMotion: ReduceMotion.System,
+    }));
+  });
+
+  const warmRemainingArtwork = useCallback(() => setWarmRail(true), []);
+  const releaseRemainingArtwork = useCallback(() => setWarmRail(false), []);
+  useEffect(() => {
+    if (ANDROID && !focused) releaseRemainingArtwork();
+  }, [focused, releaseRemainingArtwork]);
+  useAnimatedReaction(
+    () => ANDROID && focused && (motion.get() !== null || railPosition.get() >= 0 || pendingSelection.get() !== null),
+    (busy, previous) => {
+      if (ANDROID && !busy && previous === true) scheduleOnRN(releaseRemainingArtwork);
+    },
+  );
   const onArtworkReady = useCallback((index: number, ready: boolean) => {
     scheduleOnUI(() => {
       'worklet';
       const previous = readyArtwork.get();
-      if (previous.includes(index) === ready) return;
-      readyArtwork.set(ready ? [...previous, index] : previous.filter(value => value !== index));
+      if (previous.includes(index) !== ready) {
+        readyArtwork.set(ready ? [...previous, index] : previous.filter(value => value !== index));
+      }
+      // On Android, retain only the current slide and its neighbors at rest.
+      // Direct navigation and rail scrubbing can temporarily warm the rest.
+      if (!ANDROID && ready && index === committed.get()) scheduleOnRN(warmRemainingArtwork);
     });
-    setReadyIndices(previous => {
-      if (previous.has(index) === ready) return previous;
-      const next = new Set(previous);
-      if (ready) next.add(index);
-      else next.delete(index);
-      return next;
-    });
-  }, [readyArtwork]);
+  }, [committed, readyArtwork, warmRemainingArtwork]);
 
-  const commit = useCallback((index: number) => {
-    if (index !== selectedRef.current) {
-      selectedRef.current = index;
-      triggerHaptic('carousel');
-      setSelection(index);
-    }
-    setTapTarget(null);
-  }, []);
-
-  // Keep the current and incoming keyed layers visible until React has adopted
-  // the new selection. Reset the UI-runtime state together before the next frame.
   useLayoutEffect(() => {
-    const next = carouselIndex(selection, count);
-    if (next !== selection) {
-      selectedRef.current = next;
-      setSelection(next);
-    }
     scheduleOnUI(() => {
       'worklet';
-      base.set(next);
+      if (focused && blend.get().from.length === count) return;
+      const next = carouselIndex(committed.get(), count);
+      stopMotion();
+      pendingSelection.set(null);
+      railPosition.set(-1);
+      railPressMask.set(0);
+      swipeDetent.set(-1);
+      blend.set(rest(next, count));
       progress.set(0);
-      direct.set(-1);
-      settling.set(false);
+      committed.set(next);
+      scheduleOnRN(setSelection, next);
     });
-  }, [selection, count, base, progress, direct, settling]);
+  }, [blend, committed, count, focused, progress, railPosition, railPressMask, pendingSelection, swipeDetent, stopMotion]);
 
-  const clearTap = useCallback(() => setTapTarget(null), []);
+  const transitionTo = useCallback((index: number, mode: 'tap' | 'swipe' | 'release', velocity = 0, sourceWeights?: number[], sourceOffsets?: number[], sideHint?: number) => {
+    'worklet';
+    if (index < 0 || index >= count) return;
+    // Worklet closures are restored inside the body, after default parameters run.
+    const from = sourceWeights ?? readWeights();
+    const offsets = sourceOffsets ?? readCopyOffsets();
+    const settleSide = sideHint || (from[index] > 0 ? Math.sign(offsets[index]) : 0) || (index < dominantSlide(from) ? -1 : 1);
+    stopMotion();
+    if (reducedMotion || (from[index] === 1 && offsets[index] === 0)) {
+      finishTransition(index);
+      return;
+    }
+    blend.set({ from, offsets, anchor: index, backward: index, forward: index, settleSide });
+    progress.set(0);
+    motion.set({ kind: 'settle', index, mode, elapsed: 0, duration: mode === 'swipe' ? HERO_SWIPE_SETTLE_MS : mode === 'release' ? 150 : 220,
+      velocity: Math.min(2.5, Math.max(0, velocity / Math.max(0.25, 1 - from[index]))) });
+  }, [blend, count, finishTransition, motion, progress, readWeights, readCopyOffsets, reducedMotion, stopMotion]);
+
+  useAnimatedReaction(
+    () => {
+      const index = pendingSelection.get()?.index ?? -1;
+      return index >= 0 && readyArtwork.get().includes(index) ? index : -1;
+    },
+    index => {
+      if (index < 0) return;
+      const request = pendingSelection.get();
+      if (!request) return;
+      pendingSelection.set(null);
+      if (Date.now() > request.expiresAt) return;
+      if (index !== committed.get()) scheduleOnRN(triggerHaptic, 'carousel');
+      transitionTo(index, request.mode, request.velocity ?? 0, undefined, undefined, request.side);
+    },
+  );
+
+  const railPan = useMemo(() => {
+    const move = (event: GestureUpdateEvent<PanGestureHandlerEventPayload>) => {
+      'worklet';
+      const position = railProgress(event.x, HERO_RAIL_PADDING, HERO_DOT_STEP, count, rtl);
+      railPosition.set(position);
+      const previous = railDetent.get();
+      const index = railDetentIndex(position, previous);
+      if (index !== previous) {
+        railDetent.set(index);
+        scheduleOnRN(triggerHaptic, 'rail-dot');
+      }
+    };
+    const scrub = (recognizer: 1 | 2) => Gesture.Pan()
+      .enabled(focused && count > 1)
+      .failOffsetY([-8, 8])
+      .maxPointers(1)
+      .shouldCancelWhenOutside(false)
+      .onBegin(() => {
+        const previous = railPressMask.get();
+        railPressMask.set(updateRailPressMask(previous, recognizer, true));
+        if (previous === 0) scheduleOnRN(triggerHaptic, 'rail-press');
+      })
+      .onStart(event => {
+        pendingSelection.set(null);
+        stopMotion();
+        scheduleOnRN(warmRemainingArtwork);
+        railDetent.set(committed.get());
+        move(event);
+      })
+      .onUpdate(move)
+      .onEnd((_event, success) => {
+        const position = magneticRailPosition(railPosition.get());
+        if (position < 0) return;
+        const ready = readyArtwork.get();
+        const from = railWeights(position, count, ready, committed.get());
+        const index = Math.round(position);
+        const preview = ready.includes(index) ? index : dominantSlide(from);
+        railPosition.set(-1);
+        transitionTo(success ? preview : committed.get(), 'release', 0, from, railCopyOffsets(position, from));
+      })
+      .onFinalize(() => {
+        railPressMask.set(updateRailPressMask(railPressMask.get(), recognizer, false));
+      });
+    return Gesture.Race(scrub(1).activeOffsetX([-5, 5]), scrub(2).activateAfterLongPress(180));
+  }, [committed, count, focused, railPosition, railDetent, railPressMask, readyArtwork, rtl, pendingSelection, transitionTo, warmRemainingArtwork, stopMotion]);
+
   const pan = useMemo(() => Gesture.Pan()
-    .enabled(count > 1)
+    .enabled(focused && count > 1)
     .activeOffsetX([-10, 10])
     .failOffsetY([-12, 12])
+    .maxPointers(1)
     .onStart(() => {
-      cancelAnimation(progress);
-      start.set(progress.get());
-      dragging.set(true);
-      settling.set(false);
+      pendingSelection.set(null);
+      const from = readWeights();
+      const offsets = readCopyOffsets();
+      const previous = blend.get();
+      stopMotion();
+      // A second flick advances from the previous committed destination even
+      // when its spring has not finished. Preserve the current visual mix.
+      const anchor = previous.settleSide ? previous.anchor : dominantSlide(from);
+      const backward = carouselIndex(anchor - 1, count);
+      const forward = carouselIndex(anchor + 1, count);
+      blend.set({ from, offsets, anchor, backward, forward, settleSide: 0 });
+      swipeDetent.set(anchor);
+      // Keep the presentation unchanged until a real update arrives. A flick
+      // that activates and releases between frames then animates from here.
+      progress.set(0);
+      motion.set({ kind: 'drag', target: 0 });
     })
     .onUpdate(event => {
-      const next = dragProgress(start.get(), event.translationX * direction, width);
-      progress.set(readySlideProgress(next, base.get(), direct.get(), count, readyArtwork.get()));
+      const next = visualDragProgress(event.translationX * direction, swipeDistance);
+      const { backward, forward } = blend.get();
+      const direct = readyDragProgress(next, backward, forward, readyArtwork.get());
+      if (motion.get()?.kind === 'drag') motion.set({ kind: 'drag', target: magneticProgress(direct) });
     })
     .onEnd((event, success) => {
-      dragging.set(false);
       const velocity = event.velocityX * direction;
-      const proposedSnap = success ? snapDirection(progress.get(), velocity, width) : 0;
-      const snap = readySlideProgress(proposedSnap, base.get(), direct.get(), count, readyArtwork.get());
-      const next = snap ? incomingIndex(base.get(), snap, direct.get(), count) : base.get();
-      settling.set(true);
-      progress.set(withSpring(snap, {
-        duration: 300, dampingRatio: 1, velocity: velocity / Math.max(width, 1),
-        overshootClamping: true, reduceMotion: ReduceMotion.System,
-      }, finished => {
-        if (!finished) return;
-        if (snap && next !== base.get()) scheduleOnRN(commit, next);
-        else {
-          direct.set(-1);
-          settling.set(false);
-          scheduleOnRN(clearTap);
-        }
-      }));
-    })
-    .onFinalize(() => {
-      if (!dragging.get()) return;
-      dragging.set(false);
-      progress.set(withSpring(0, { duration: 300, dampingRatio: 1, overshootClamping: true, reduceMotion: ReduceMotion.System }, finished => {
-        if (finished) {
-          direct.set(-1);
-          settling.set(false);
-          scheduleOnRN(clearTap);
-        }
-      }));
-    }), [count, width, direction, base, progress, start, direct, readyArtwork, dragging, settling, commit, clearTap]);
+      // Very short flicks may have no final onUpdate before onEnd. Project
+      // from the actual gesture, not the last displayed animation progress.
+      const snap = success ? snapDirection(dragProgress(event.translationX * direction, swipeDistance), velocity, swipeDistance) : 0;
+      const { anchor, backward, forward } = blend.get();
+      const next = snap < 0 ? backward : forward;
+      const advances = !!snap && readyArtwork.get().includes(next);
+      if (advances && next !== swipeDetent.get()) scheduleOnRN(triggerHaptic, 'carousel');
+      if (snap && !advances) {
+        // Keep the decoded artwork on screen. Complete the flick as soon as
+        // its destination is ready rather than silently discarding the input.
+        pendingSelection.set({ index: next, mode: 'swipe', side: snap, velocity: velocity * snap / Math.max(1, swipeDistance), expiresAt: Date.now() + 8000 });
+        scheduleOnRN(warmRemainingArtwork);
+      }
+      const side = advances ? snap : -Math.sign(progress.get());
+      transitionTo(advances ? next : anchor, 'swipe', velocity * side / Math.max(1, swipeDistance), undefined, undefined, side);
+  }), [blend, count, direction, focused, motion, progress, readWeights, readCopyOffsets, readyArtwork, swipeDistance, swipeDetent, pendingSelection, transitionTo, warmRemainingArtwork, stopMotion]);
 
   const choose = useCallback((index: number) => {
-    if (index === selectedRef.current) return;
-    setTapTarget(index);
-  }, []);
-
-  const tapReady = tapTarget !== null && readyIndices.has(tapTarget);
-  useEffect(() => {
-    if (tapTarget === null || tapReady) return;
-    // Image errors count as settled. A network stall should not leave a stale
-    // dot request queued to surprise the viewer after they resume browsing.
-    const timeout = setTimeout(() => setTapTarget(previous => previous === tapTarget ? null : previous), 8000);
-    return () => clearTimeout(timeout);
-  }, [tapTarget, tapReady]);
-  useEffect(() => {
-    // Non-adjacent dot taps first mount the target artwork. Wait until the
-    // entire blur composite is ready, rather than fading into a placeholder.
-    if (tapTarget === null || tapTarget === selection || !tapReady) return;
-    const target = tapTarget;
-    // A dot tap is a short crossfade, not a swipe through all intermediate titles.
+    if (!ANDROID) warmRemainingArtwork();
     scheduleOnUI(() => {
       'worklet';
-      cancelAnimation(progress);
-      const priorTarget = incomingIndex(base.get(), progress.get(), direct.get(), count);
-      const initial = priorTarget === target ? Math.abs(progress.get()) : 0;
-      direct.set(target);
-      progress.set(initial);
-      settling.set(true);
-      progress.set(withTiming(1, {
-        duration: 200, easing: Easing.bezier(0.23, 1, 0.32, 1), reduceMotion: ReduceMotion.System,
-      }, finished => { if (finished) scheduleOnRN(commit, target); }));
+      if (railPosition.get() >= 0) return;
+      if (ANDROID && index === committed.get() && motion.get() === null) {
+        pendingSelection.set(null);
+        return;
+      }
+      pendingSelection.set({ index, mode: 'tap', expiresAt: Date.now() + 8000 });
+      if (ANDROID && !readyArtwork.get().includes(index)) scheduleOnRN(warmRemainingArtwork);
     });
-  }, [tapTarget, tapReady, selection, count, base, direct, progress, settling, commit]);
+  }, [railPosition, pendingSelection, committed, motion, readyArtwork, warmRemainingArtwork]);
 
-  const indices = useMemo(() => Array.from(new Set([
-    carouselIndex(selection, count),
-    carouselIndex(selection - 1, count),
-    carouselIndex(selection + 1, count),
-    ...(tapTarget === null ? [] : [tapTarget]),
-  ])).filter(index => index < count), [selection, count, tapTarget]);
-
-  return { selection, base, progress, direct, indices, choose, pan, onArtworkReady };
+  const nearby = [selection, carouselIndex(selection - 1, count), carouselIndex(selection + 1, count)];
+  return { selection, artworkWeights, dotWeights, copyOffsets, nearby, warmRail, choose, pan, railPan, railScale, onArtworkReady, readyArtwork };
 }
