@@ -36,14 +36,23 @@ jobs:
         id: fingerprint
         run: echo "hash=$(node scripts/dev-client-fingerprint.mjs ios)" >> "$GITHUB_OUTPUT"
       - name: Restore matching development client
+        id: restore
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/restore-dev-client.sh ios "${{ steps.fingerprint.outputs.hash }}"
       - name: Build development client on cache miss
         run: bash scripts/dev-client-ios.sh build
+      - name: Upload iOS development client
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: steps.restore.outputs.hit != 'true'
+        with:
+          name: navigator-dev-ios-${{ steps.fingerprint.outputs.hash }}
+          path: mobile/test-results/dev-client/ios-app.tar.gz
+          if-no-files-found: error
+          retention-days: 30
       - name: Add CI-only gesture and UI-runtime timing probes
         run: |
-          python3 scripts/carousel-frame-probe.py components/home/use-hero-carousel.ts
+          python3 scripts/carousel-frame-probe.py --diagnostics components/home/use-hero-carousel.ts
           python3 scripts/measure-ios-carousel.py --instrument components/home/home-hero.tsx
           npm run typecheck
       - name: Warm iOS Metro bundle
@@ -69,12 +78,13 @@ jobs:
               print('\nMeasurements unavailable.')
           else:
               data = json.loads(path.read_text())
-              print('\n| Phase | Swipes | UI callback samples | Median interval | Intervals >25 ms | Intervals >50 ms | Worst callback gap | Median release to React commit |')
-              print('|---|---:|---:|---:|---:|---:|---:|---:|')
+              print('\n| Phase | Verified / attempted | Timing samples | UI callback samples | Median interval | Intervals >25 ms | Intervals >50 ms | Worst callback gap | Median release to React commit |')
+              print('|---|---:|---:|---:|---:|---:|---:|---:|---:|')
+              ms = lambda value: f'{value} ms' if value is not None else 'unavailable'
               for phase, row in data.get('summary', {}).items():
-                  print(f"| {phase} | {row['trials']} | {row['ui_callback_samples']} | {row['median_ui_callback_interval_ms']} ms | {row['ui_callback_over_25ms']} | {row['ui_callback_over_50ms']} | {row['max_ui_callback_interval_ms']} ms | {row['median_release_to_react_commit_ms']} ms |")
+                  print(f"| {phase} | {row['selection_verified']} / {row['trials']} | {row['timing_samples']} | {row['ui_callback_samples']} | {ms(row['median_ui_callback_interval_ms'])} | {row['ui_callback_over_25ms']} | {row['ui_callback_over_50ms']} | {ms(row['max_ui_callback_interval_ms'])} | {ms(row['median_release_to_react_commit_ms'])} |")
               if not data.get('summary'):
-                  print(f"\nIncomplete traversal ({len(data['trials'])} verified swipes).")
+                  print(f"\nIncomplete traversal ({len(data['trials'])} attempted swipes).")
           PY
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()

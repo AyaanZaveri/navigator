@@ -23,10 +23,20 @@ def replace_once(text, source, target):
     return text.replace(source, target, 1)
 
 
-def instrument_hook(path):
+def instrument_hook(path, diagnostics=False):
     source = path.read_text()
     source = replace_once(source, 'export function useHeroCarousel(', '''function reportCarouselUIProbe(index: number, startAt: number, releaseAt: number, finishAt: number, intervals: number[]) {
   console.log('NAVIGATOR_CAROUSEL_UI_PROBE ' + JSON.stringify({ index, startAt, releaseAt, finishAt, intervals }));
+}
+
+export function useHeroCarousel(''')
+    if diagnostics:
+        source = replace_once(source, 'export function useHeroCarousel(', '''function reportCarouselGestureStart(startAt: number) {
+  console.log('NAVIGATOR_CAROUSEL_GESTURE_START ' + startAt);
+}
+
+function reportCarouselGestureRelease(startAt: number, releaseAt: number, success: boolean, translation: number, velocity: number, snap: number, next: number, ready: boolean) {
+  console.log('NAVIGATOR_CAROUSEL_GESTURE_RELEASE ' + JSON.stringify({ startAt, releaseAt, success, translation, velocity, snap, next, ready }));
 }
 
 export function useHeroCarousel(''')
@@ -37,7 +47,7 @@ export function useHeroCarousel(''')
     'worklet';
     if (probe.get().startAt === 0) return;
     probe.modify(value => {
-      if (value.lastFrame >= 0 && timestamp > value.lastFrame) {
+      if (value.lastFrame >= 0 && timestamp > value.lastFrame && value.intervals.length < 1200) {
         value.intervals.push(timestamp - value.lastFrame);
       }
       if (timestamp > value.lastFrame) value.lastFrame = timestamp;
@@ -63,6 +73,13 @@ export function useHeroCarousel(''')
       probe.set({ startAt: Date.now(), releaseAt: 0, lastFrame: -1, intervals: [] });''')
     pan = replace_once(pan, '    .onEnd((event, success) => {', '''    .onEnd((event, success) => {
       probe.modify(value => { value.releaseAt = Date.now(); return value; });''')
+    if diagnostics:
+        start = '      probe.set({ startAt: Date.now(), releaseAt: 0, lastFrame: -1, intervals: [] });'
+        pan = replace_once(pan, start, start + '\n      scheduleOnRN(reportCarouselGestureStart, probe.get().startAt);')
+        release = '      const advances = !!snap && readyArtwork.get().includes(next);'
+        pan = replace_once(pan, release, release + '''
+      const sample = probe.get();
+      scheduleOnRN(reportCarouselGestureRelease, sample.startAt, sample.releaseAt, success, event.translationX, event.velocityX, snap, next, readyArtwork.get().includes(next));''')
     path.write_text(before + marker + pan)
 
 
@@ -104,5 +121,6 @@ def metrics(row, commits):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('hook', type=Path, help='use-hero-carousel.ts in CI checkout')
+    parser.add_argument('--diagnostics', action='store_true', help='Log pan start/release even if no slide commit follows')
     args = parser.parse_args()
-    instrument_hook(args.hook)
+    instrument_hook(args.hook, args.diagnostics)
