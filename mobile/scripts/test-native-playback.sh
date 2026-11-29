@@ -6,12 +6,13 @@ device=${2:?Specify the installed app device}
 case "$platform" in android|ios) ;; *) exit 2 ;; esac
 engine=${3:-expo}
 case "$platform:$engine" in android:expo|ios:expo|ios:aether) ;; *) exit 2 ;; esac
-folder="test-results/playback"
+folder="${NAVIGATOR_PLAYBACK_RESULTS:-test-results/playback}"
 mkdir -p "$folder"
 result=0
 run_case() {
   local fixture=$1 flow=$2
   local destination="$folder/$fixture"
+  if [[ "$flow" = catalog-* ]]; then destination="$folder/catalog-$fixture"; fi
   mkdir -p "$destination"
   echo "Testing $fixture: $flow"
   if ! maestro test --device "$device" -e FIXTURE="$fixture" -e ENGINE="$engine" \
@@ -26,7 +27,15 @@ run_case() {
     supported) evidence='preview-displayed.png' ;;
     cache) evidence='preview-cache-comparison.png' ;;
     chapters) evidence='chapter-images-displayed.png' ;;
-    subtitles) evidence='subtitle-track-discovered.png' ;;
+    subtitles) evidence='subtitle-rendered.png' ;;
+    catalog-supported) evidence='catalog-rendered.png' ;;
+    catalog-probe)
+      if [ -n "$(find "$destination" -name 'catalog-rejected.png' -print -quit)" ]; then
+        evidence='catalog-rejected.png'
+      else
+        evidence='catalog-rendered.png'
+      fi
+      ;;
     adaptive) evidence='adaptive-rendered.png' ;;
     adaptive-probe)
       if [ -n "$(find "$destination" -name 'adaptive-rejected.png' -print -quit)" ]; then
@@ -48,6 +57,20 @@ run_case() {
   if [ -z "$(find "$destination" -name "$evidence" -print -quit)" ]; then
     echo "Missing playback evidence: $destination/$evidence" >&2
     result=1
+  fi
+  if [ "$flow" = subtitles ] && [ -z "$(find "$destination" -name 'subtitle-disabled.png' -print -quit)" ]; then
+    echo "Missing subtitle-disable evidence: $destination" >&2
+    result=1
+  fi
+  if [ "$fixture:$flow" = mkv-av1-subs:catalog-supported ] && [ -z "$(find "$destination" -name 'catalog-subtitle-rendered.png' -print -quit)" ]; then
+    echo "Missing catalog subtitle evidence: $destination" >&2
+    result=1
+  fi
+  if [ "$engine" = aether ] && [[ "$flow" = cache || "$flow" = chapters || "$flow" = supported || "$flow" = subtitles || ( "$flow" = probe && "$evidence" = preview-displayed.png ) ]]; then
+    if [ -z "$(find "$destination" -name 'audio-track-selected.png' -print -quit)" ]; then
+      echo "Missing audio track selection evidence: $destination" >&2
+      result=1
+    fi
   fi
 }
 
@@ -71,6 +94,14 @@ fi
 # HEVC decoder availability is device/OS dependent. Require a native frame and
 # preview, or an explicit unsupported error, and preserve which was observed.
 run_case mp4-hevc probe
+if [ "$engine" = aether ]; then
+  # Exercise the actual catalog player, not only the lab adapter, with each
+  # bundled source and the same native engine routing as normal streams.
+  for fixture in mp4-avc mkv-avc webm-vp9 mkv-av1-subs mp4-chapters; do
+    run_case "$fixture" catalog-supported
+  done
+  run_case mp4-hevc catalog-probe
+fi
 if [ "${NAVIGATOR_ADAPTIVE_FIXTURES:-0}" = 1 ]; then
   if [ "$platform" = android ]; then
     adb -s "$device" reverse tcp:8765 tcp:8765
@@ -78,7 +109,8 @@ if [ "${NAVIGATOR_ADAPTIVE_FIXTURES:-0}" = 1 ]; then
   python3 scripts/prepare-adaptive-playback-fixtures.py --serve 8765 --directory "${RUNNER_TEMP:?}/navigator-adaptive-fixtures" \
     > "$folder/adaptive-origin.log" 2>&1 &
   origin_pid=$!
-  trap 'kill "$origin_pid" 2>/dev/null || true' EXIT
+  range_origin_pid=''
+  trap 'kill "$origin_pid" 2>/dev/null || true; if [ -n "$range_origin_pid" ]; then kill "$range_origin_pid" 2>/dev/null || true; fi' EXIT
   for attempt in {1..15}; do
     if curl -fsS -o /dev/null http://127.0.0.1:8765/hls/playlist.m3u8; then break; fi
     if ! kill -0 "$origin_pid" 2>/dev/null; then break; fi
@@ -87,6 +119,21 @@ if [ "${NAVIGATOR_ADAPTIVE_FIXTURES:-0}" = 1 ]; then
   curl -fsS -o /dev/null http://127.0.0.1:8765/dash/manifest.mpd
   run_case adaptive-hls adaptive
   if [ "$platform" = android ]; then run_case adaptive-dash adaptive; else run_case adaptive-dash adaptive-probe; fi
+  if [ "$engine" = aether ]; then
+    # Reuse the existing byte-range test server for a remote catalog MKV.
+    range_dir="${RUNNER_TEMP:?}/navigator-remote-fixture"
+    mkdir -p "$range_dir"
+    cp assets/playback/mkv-avc.mkv "$range_dir/fixture.mkv"
+    python3 ../scripts/aether-fixture-server.py "$range_dir" 8766 > "$folder/range-origin.log" 2>&1 &
+    range_origin_pid=$!
+    for attempt in {1..15}; do
+      if curl -fsS -o /dev/null http://127.0.0.1:8766/fixture.mkv; then break; fi
+      if ! kill -0 "$range_origin_pid" 2>/dev/null; then break; fi
+      sleep 1
+    done
+    test "$(curl -fsS -o /dev/null -w '%{http_code}' -H 'Range: bytes=0-31' http://127.0.0.1:8766/fixture.mkv)" = 206
+    run_case remote-mkv-avc catalog-supported
+  fi
 fi
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
@@ -98,12 +145,18 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       name=$(basename "$dest")
       dest="$folder/$name"
       expected='Playback and preview'
-      if [ "$name" = mp4-avc ]; then
+      if [ "$name" = catalog-mp4-hevc ]; then
+        expected='Catalog compatibility probe (HEVC)'
+      elif [ "$name" = catalog-mkv-av1-subs ]; then
+        expected='Catalog playback and display embedded subtitles'
+      elif [[ "$name" = catalog-* ]]; then
+        expected='Catalog playback and advancing clock (AetherEngine)'
+      elif [ "$name" = mp4-avc ]; then
         expected='Playback and uncached/cached previews'
       elif [ "$name" = mp4-chapters ]; then
         expected='Playback, preview and chapter images'
       elif [ "$name" = mkv-av1-subs ] && [ "$engine" = aether ]; then
-        expected='Playback, preview and embedded subtitle track'
+        expected='Playback, preview and display/disable embedded subtitles'
       elif [ "$name" = adaptive-hls ] || { [ "$name" = adaptive-dash ] && [ "$platform" = android ]; }; then
         expected='Playback and seek'
       elif [ "$name" = adaptive-dash ]; then
@@ -124,7 +177,7 @@ cases = list(root.iter("testcase"))
 sys.exit(0 if cases and not any(case.find("failure") is not None or case.find("error") is not None or case.find("skipped") is not None for case in cases) else 1)
 PY
       then
-        if [ -n "$(find "$dest" \( -name 'codec-rejected.png' -o -name 'adaptive-rejected.png' \) -print -quit)" ]; then
+        if [ -n "$(find "$dest" \( -name 'codec-rejected.png' -o -name 'adaptive-rejected.png' -o -name 'catalog-rejected.png' \) -print -quit)" ]; then
           observed='Rejected (not playable)'
         elif [ -n "$(find "$dest" -name 'unsupported-source.png' -print -quit)" ]; then
           observed='Expected rejection (not playable)'
@@ -132,8 +185,12 @@ PY
           observed='Rendered and sought in adaptive media'
         elif [ -n "$(find "$dest" -name 'preview-cache-comparison.png' -print -quit)" ]; then
           observed='Rendered and displayed uncached/cached previews'
-        elif [ -n "$(find "$dest" -name 'subtitle-track-discovered.png' -print -quit)" ]; then
-          observed='Rendered, extracted preview and found embedded subtitle track'
+        elif [ -n "$(find "$dest" -name 'subtitle-rendered.png' -print -quit)" ] && [ -n "$(find "$dest" -name 'subtitle-disabled.png' -print -quit)" ]; then
+          observed='Rendered, extracted preview, displayed and disabled embedded subtitles'
+        elif [ -n "$(find "$dest" -name 'catalog-subtitle-rendered.png' -print -quit)" ]; then
+          observed='Catalog playback rendered, clock advanced and subtitles displayed'
+        elif [ -n "$(find "$dest" -name 'catalog-rendered.png' -print -quit)" ]; then
+          observed='Catalog playback rendered and clock advanced'
         elif [ -n "$(find "$dest" -name 'preview-displayed.png' -print -quit)" ]; then
           observed='Rendered and extracted preview'
           if [ "$name" = mp4-chapters ]; then observed='Rendered and extracted chapter images'; fi
@@ -142,6 +199,10 @@ PY
       echo "| $name | $expected | $observed |"
     done
     echo
+    if [ "$engine" = aether ]; then
+      echo 'Supported local lab clips require native audio track discovery and selection. The AV1 clip also requires the exact embedded subtitle cue in the lab and catalog player.'
+      echo
+    fi
     echo 'Preview timings are request-to-display samples on this runner. Simulator evidence does not establish audio output quality, HDR, hardware decoding, or device-wide codec support.'
   } >> "$GITHUB_STEP_SUMMARY"
 fi

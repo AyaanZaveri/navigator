@@ -1,5 +1,5 @@
 appId: app.navigator.mobile
-name: Discover a real embedded subtitle track
+name: Select, display and disable a real embedded subtitle track
 ---
 - runFlow: open.yaml
 - runFlow: transport.yaml
@@ -11,4 +11,59 @@ name: Discover a real embedded subtitle track
     timeout: 15000
 - assertVisible:
     text: 1 subtitle track
-- takeScreenshot: subtitle-track-discovered
+- scrollUntilVisible:
+    element:
+      id: playback-subtitle-select-first
+    direction: UP
+    timeout: 15000
+- tapOn:
+    id: playback-subtitle-select-first
+- extendedWaitUntil:
+    visible:
+      id: playback-subtitle-active
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: playback-seek
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: playback-seek
+- extendedWaitUntil:
+    visible:
+      id: playback-seek-complete
+    timeout: 10000
+- tapOn:
+    id: playback-toggle
+# The 14-second fixture has its second cue from 8s to 11s. Playback resumes
+# at 7s and loops; require an actual displayed subtitle rather than a track count.
+- scrollUntilVisible:
+    element:
+      id: playback-first-frame
+    direction: UP
+    timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: playback-subtitle-visible
+      text: 'Navigator test subtitle (one|two)'
+    timeout: 20000
+- takeScreenshot: subtitle-rendered
+- scrollUntilVisible:
+    element:
+      id: playback-subtitle-off
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: playback-subtitle-off
+- extendedWaitUntil:
+    notVisible:
+      id: playback-subtitle-active
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: playback-first-frame
+    direction: UP
+    timeout: 10000
+- assertNotVisible:
+    id: playback-subtitle-visible
+- takeScreenshot: subtitle-disabled

@@ -1,6 +1,11 @@
 name: Expo native playback checks
 on:
   workflow_dispatch:
+    inputs:
+      ios_only:
+        description: Run only the iOS simulator playback tests
+        type: boolean
+        default: false
   push:
     paths:
       - 'mobile/app/playback-lab.tsx'
@@ -61,6 +66,7 @@ jobs:
       - run: npm test
       - run: npx expo install --check
   android:
+    if: ${{ !inputs.ios_only }}
     needs: fixtures
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -129,7 +135,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       NAVIGATOR_IOS_AETHER: ${{ matrix.enable_aether }}
-    timeout-minutes: 65
+    timeout-minutes: 100
     defaults:
       run:
         working-directory: mobile
@@ -167,33 +173,65 @@ jobs:
             test -f "$binary"
             xcrun vtool -show-build "$binary" | tee -a test-results/aether-frameworks.log
           done
-      - name: Boot iPhone and install app
-        run: |
-          app=$(find "$RUNNER_TEMP/navigator-playback-ios/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)
-          test -n "$app"
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; groups=json.load(sys.stdin)["devices"]; print(next(item["udid"] for devices in reversed(list(groups.values())) for item in devices if item["name"].startswith("iPhone")))')
-          echo "PLAYBACK_IOS_DEVICE=$device" >> "$GITHUB_ENV"
-          xcrun simctl boot "$device" || true
-          xcrun simctl bootstatus "$device" -b
-          xcrun simctl install "$device" "$app"
       - name: Download adaptive fixtures from this run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name mobile-adaptive-playback-fixtures --dir "$RUNNER_TEMP/navigator-adaptive-fixtures"
-      - name: Test native playback and extracted images
-        run: bash scripts/test-native-playback.sh ios "$PLAYBACK_IOS_DEVICE" "${{ matrix.engine }}"
-      - name: Collect iOS diagnostics
-        if: always()
-        continue-on-error: true
+      - name: Test native playback on latest available iPhone and iPad
         run: |
-          mkdir -p test-results
-          if [ -n "${PLAYBACK_IOS_DEVICE:-}" ]; then
-            xcrun simctl io "$PLAYBACK_IOS_DEVICE" screenshot test-results/final-screen.png || true
-            xcrun simctl spawn "$PLAYBACK_IOS_DEVICE" log show --last 10m --predicate 'process == "Navigator"' > test-results/simulator.log || true
-            xcrun simctl shutdown "$PLAYBACK_IOS_DEVICE" || true
-          fi
+          app=$(find "$RUNNER_TEMP/navigator-playback-ios/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)
+          test -n "$app"
+          xcodebuild -version | tee test-results/xcode-version.txt
+          xcrun simctl list runtimes | tee test-results/simulator-runtimes.txt
+          xcrun simctl list devices available -j > test-results/available-devices.json
+          families=(iPhone)
+          if [ "${{ matrix.engine }}" = aether ]; then families+=(iPad); fi
+          result=0
+          for family in "${families[@]}"; do
+            directory="test-results/$family"
+            mkdir -p "$directory"
+            # Prefer iOS 27 when installed, otherwise use the latest available
+            # runtime for this device family. Record the actual OS and device.
+            python3 - "$family" > "$directory/device.json" <<'PY'
+          import json, re, sys
+          groups = json.load(open("test-results/available-devices.json"))["devices"]
+          candidates = []
+          for runtime, devices in groups.items():
+              match = re.search(r"\.iOS-(\d+(?:-\d+)*)$", runtime)
+              if not match:
+                  continue
+              version = tuple(map(int, match.group(1).split("-")))
+              for device in devices:
+                  if device["name"].startswith(sys.argv[1]):
+                      candidates.append((version[0] == 27, version, device, runtime))
+          if not candidates:
+              raise SystemExit(f"No available iOS simulator for {sys.argv[1]}")
+          _, version, device, runtime = max(candidates, key=lambda entry: entry[:2])
+          print(json.dumps({"runtime": runtime, "version": ".".join(map(str, version)), **device}, indent=2))
+          PY
+            cat "$directory/device.json"
+            device=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["udid"])' "$directory/device.json")
+            label=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["name"] + " / iOS " + d["version"])' "$directory/device.json")
+            {
+              echo "## $label (${{ matrix.engine }})"
+              echo
+            } >> "$GITHUB_STEP_SUMMARY"
+            xcrun simctl boot "$device" || true
+            if xcrun simctl bootstatus "$device" -b && xcrun simctl install "$device" "$app"; then
+              if ! NAVIGATOR_PLAYBACK_RESULTS="$directory/playback" bash scripts/test-native-playback.sh ios "$device" "${{ matrix.engine }}"; then
+                result=1
+              fi
+              xcrun simctl io "$device" screenshot "$directory/final-screen.png" || true
+              xcrun simctl spawn "$device" log show --last 30m --predicate 'process == "Navigator"' > "$directory/simulator.log" || true
+            else
+              echo "Could not boot or install Navigator on $label" >&2
+              result=1
+            fi
+            xcrun simctl shutdown "$device" || true
+          done
+          exit "$result"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:

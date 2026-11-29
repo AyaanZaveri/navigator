@@ -23,3 +23,14 @@ test('playback clock formats invalid values and durations over an hour', () => {
   assert.equal(formatPlaybackTime(3661), '1:01:01');
   for (const invalid of [-1, Infinity, NaN]) assert.equal(formatPlaybackTime(invalid), '0:00');
 });
+
+test('iOS catalog and normal lab use Aether regardless of media extension', async () => {
+  const { catalogPlaybackEngine, labPlaybackEngine } = await import('../lib/playback-engine.ts');
+  assert.equal(catalogPlaybackEngine('ios'), 'aether');
+  assert.equal(labPlaybackEngine('ios', true), 'aether');
+  assert.equal(labPlaybackEngine('ios', true, 'expo'), 'expo');
+  assert.equal(labPlaybackEngine('ios', false), 'expo');
+  assert.equal(labPlaybackEngine('ios', false, 'aether'), 'aether');
+  assert.equal(catalogPlaybackEngine('android'), 'expo');
+  assert.equal(labPlaybackEngine('android', true, 'aether'), 'expo');
+});

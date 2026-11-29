@@ -12,12 +12,8 @@ appId: app.navigator.mobile
 - tapOn: Settings
 - tapOn:
     id: open-playback-lab
-- runFlow:
-    when:
-      true: ${ENGINE == 'aether'}
-    commands:
-      - tapOn:
-          id: select-playback-engine-aether
+# Aether-enabled builds must use Aether by default. Never switch the engine
+# here: doing that could hide an AVPlayer default-policy regression.
 - assertVisible:
     id: "playback-engine-${ENGINE}"
 - scrollUntilVisible:
