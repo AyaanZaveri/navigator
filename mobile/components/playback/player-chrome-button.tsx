@@ -35,6 +35,8 @@ export function PlayerChromeButton({
   active = false,
   prominent = false,
   outlined = false,
+  bare = false,
+  size,
   shape = 'circle',
   haptic = 'selection',
   style,
@@ -50,6 +52,8 @@ export function PlayerChromeButton({
   active?: boolean;
   prominent?: boolean;
   outlined?: boolean;
+  bare?: boolean;
+  size?: number;
   shape?: 'circle' | 'pill';
   haptic?: HapticFeedback;
   style?: StyleProp<ViewStyle>;
@@ -70,7 +74,8 @@ export function PlayerChromeButton({
   const fadeStyle = useAnimatedStyle(() => ({ opacity: contentOpacity.get() }));
   const scaleStyle = useAnimatedStyle(() => ({ transform: [{ scale: pressScale.get() }] }));
 
-  const circleSize = prominent ? 44 : 40;
+  const circleSize = size ?? (prominent ? 44 : 40);
+  const targetSize = Math.max(48, circleSize);
   const inert = disabled || !visible;
   const handlePress = () => {
     if (inert || !onPress) return;
@@ -91,7 +96,7 @@ export function PlayerChromeButton({
         : undefined;
 
     return (
-      <View pointerEvents={visible ? 'box-none' : 'none'} style={[styles.target, style]}>
+      <View pointerEvents={visible ? 'box-none' : 'none'} style={[styles.target, { minWidth: targetSize, minHeight: targetSize }, style]}>
         <GlassView
           colorScheme="dark"
           isInteractive={!inert}
@@ -106,7 +111,7 @@ export function PlayerChromeButton({
           <Pressable
             testID={testID}
             disabled={inert}
-            hitSlop={shape === 'circle' ? Math.max(4, Math.ceil((48 - circleSize) / 2)) : 4}
+            hitSlop={shape === 'circle' ? Math.max(4, Math.ceil((targetSize - circleSize) / 2)) : 4}
             accessibilityRole="button"
             accessibilityLabel={accessibilityLabel}
             accessibilityHint={accessibilityHint}
@@ -125,29 +130,29 @@ export function PlayerChromeButton({
     );
   }
 
-  const fallbackFill = android
-    ? active
-      ? 'rgba(255, 255, 255, 0.22)'
-      : outlined
-        ? 'rgba(20, 20, 24, 0.72)'
+  const fallbackFill = bare
+    ? 'transparent'
+    : android
+      ? active
+        ? 'rgba(255, 255, 255, 0.24)'
         : prominent
-          ? 'rgba(255, 255, 255, 0.16)'
-          : 'transparent'
-    : active
-      ? 'rgba(255, 255, 255, 0.24)'
-      : 'rgba(22, 22, 26, 0.82)';
+          ? 'rgba(30, 30, 34, 0.74)'
+          : 'rgba(28, 28, 32, 0.70)'
+      : active
+        ? 'rgba(255, 255, 255, 0.24)'
+        : 'rgba(26, 26, 30, 0.80)';
 
-  const showOutline = android ? (outlined || prominent || active) : true;
+  const showOutline = !bare && (outlined || active || !android);
   const fallbackSizeStyle = shape === 'circle'
     ? { width: circleSize, height: circleSize, borderRadius: circleSize / 2 }
     : styles.fallbackPill;
 
   return (
-    <Animated.View pointerEvents={visible ? 'box-none' : 'none'} style={[styles.target, fadeStyle, !android && scaleStyle, style]}>
+    <Animated.View pointerEvents={visible ? 'box-none' : 'none'} style={[styles.target, { minWidth: targetSize, minHeight: targetSize }, fadeStyle, !android && scaleStyle, style]}>
       <Pressable
         testID={testID}
         disabled={inert}
-        hitSlop={shape === 'circle' ? Math.max(4, Math.ceil((48 - circleSize) / 2)) : 4}
+        hitSlop={shape === 'circle' ? Math.max(4, Math.ceil((targetSize - circleSize) / 2)) : 4}
         android_ripple={android ? androidButtonRipple(Platform.OS, true) : undefined}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}

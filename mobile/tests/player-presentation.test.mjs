@@ -140,14 +140,12 @@ test('responsive layout adapts compact portrait phones, landscape phones, and ta
   const phonePortrait = playerLayoutMetrics(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, 1);
   assert.equal(phonePortrait.landscape, false);
   assert.equal(phonePortrait.tablet, false);
-  assert.equal(phonePortrait.compactToolbar, true);
-  assert.equal(phonePortrait.showEndTime, false);
+  assert.equal(phonePortrait.inlineSideTimes, false);
   assert.equal(phonePortrait.gutter, 16);
 
   const phoneLandscape = playerLayoutMetrics(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, 1);
   assert.equal(phoneLandscape.landscape, true);
-  assert.equal(phoneLandscape.compactToolbar, false);
-  assert.equal(phoneLandscape.showEndTime, true);
+  assert.equal(phoneLandscape.inlineSideTimes, true);
   assert.equal(phoneLandscape.gutter, 24);
   assert.equal(phoneLandscape.leftInset, 83);
 
@@ -155,11 +153,10 @@ test('responsive layout adapts compact portrait phones, landscape phones, and ta
   assert.equal(ipadLandscape.tablet, true);
   assert.equal(ipadLandscape.gutter, 32);
   assert.equal(ipadLandscape.titleFontSize, 28);
-  assert.equal(ipadLandscape.showEndTime, true);
+  assert.equal(ipadLandscape.inlineSideTimes, true);
 
   const largeText = playerLayoutMetrics(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, 1.5);
-  assert.equal(largeText.compactToolbar, true);
-  assert.equal(largeText.showEndTime, false);
+  assert.equal(largeText.inlineSideTimes, false);
 });
 
 test('player uses iOS Liquid Glass clear controls, regular popovers, Android ripples, and preserves Maestro testIDs', () => {
@@ -167,6 +164,7 @@ test('player uses iOS Liquid Glass clear controls, regular popovers, Android rip
   const popover = readFileSync(new URL('../components/playback/player-popover.tsx', import.meta.url), 'utf8');
   const timeline = readFileSync(new URL('../components/playback/player-timeline.tsx', import.meta.url), 'utf8');
   const overlay = readFileSync(new URL('../components/playback/player-overlay.tsx', import.meta.url), 'utf8');
+  const icons = readFileSync(new URL('../components/playback/player-icons.tsx', import.meta.url), 'utf8');
   const catalog = readFileSync(new URL('../components/playback/catalog-player.tsx', import.meta.url), 'utf8');
 
   assert.match(chromeButton, /GlassContainer/);
@@ -183,6 +181,13 @@ test('player uses iOS Liquid Glass clear controls, regular popovers, Android rip
 
   assert.match(timeline, /catalog-player-timeline/);
   assert.match(timeline, /glassEffectStyle="clear"/);
+  assert.match(timeline, /onBegin/);
+  assert.doesNotMatch(timeline, /styles\.thumb/);
+
+  assert.match(icons, /fit-contain/);
+  assert.match(icons, /fit-cover/);
+  assert.match(icons, /fit-fill/);
+  assert.match(icons, /Seek10Icon/);
 
   assert.match(overlay, /catalog-player-engine-aether/);
   assert.match(overlay, /catalog-player-first-frame/);
@@ -192,6 +197,8 @@ test('player uses iOS Liquid Glass clear controls, regular popovers, Android rip
   assert.match(overlay, /catalog-player-error/);
   assert.match(overlay, /playback-subtitle-visible/);
   assert.match(overlay, /accessibilityLabel="Audio & subtitles"/);
+  assert.match(overlay, /centerTransportLayer/);
+  assert.match(overlay, /aboveTimelineRow/);
 
   assert.match(catalog, /GestureHandlerRootView/);
   assert.match(catalog, /GlassAvailabilityProvider/);

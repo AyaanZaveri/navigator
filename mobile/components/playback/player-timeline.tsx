@@ -6,13 +6,14 @@ import { activeChapterIndex, PLAYER_SEEK_STEP_SECONDS, scrubTooltipOffset, seekB
 import { GlassView } from 'expo-glass-effect';
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import type { PlayerThumbnail } from './player-types';
 
 const SCRUB_EASE = Easing.bezier(0.23, 1, 0.32, 1);
+const HIT_AREA_HEIGHT = 44;
 const REST_TRACK_HEIGHT = 6;
 const ACTIVE_TRACK_HEIGHT = 10;
 const THUMB_WIDTH_WITH_IMAGE = 152;
@@ -41,7 +42,6 @@ export function PlayerTimeline({
 }) {
   const nativeGlass = useLiquidGlassSurfaceAvailable();
   const reduceMotion = useReducedMotion();
-  const android = Platform.OS === 'android';
 
   const [trackWidth, setTrackWidth] = useState(0);
   const [scrubbing, setScrubbing] = useState(false);
@@ -50,14 +50,15 @@ export function PlayerTimeline({
   const [pendingTime, setPendingTime] = useState<number | null>(null);
 
   const trackWidthSV = useSharedValue(0);
-  const isScrubbingSV = useSharedValue(0);
+  const isHoldingSV = useSharedValue(0);
   const scrubFractionSV = useSharedValue(0);
   const lastReportedSecondSV = useSharedValue(-1);
-  const trackScaleY = useSharedValue(1);
+  const trackHeightSV = useSharedValue(REST_TRACK_HEIGHT);
 
   const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const thumbTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const thumbRequestId = useRef(0);
+  const hapticFiredOnHold = useRef(false);
 
   const validDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
   const effectiveTime = pendingTime ?? currentTime;
@@ -84,10 +85,10 @@ export function PlayerTimeline({
     };
   }, []);
 
-  const commitSeek = useCallback((fraction: number) => {
+  const commitSeek = useCallback((fraction: number, withHaptic: boolean) => {
     const target = seekTarget(validDuration, fraction);
     if (target === null) return;
-    triggerHaptic('selection');
+    if (withHaptic) triggerHaptic('selection');
     setPendingTime(target);
     if (pendingTimer.current) clearTimeout(pendingTimer.current);
     pendingTimer.current = setTimeout(() => {
@@ -110,12 +111,13 @@ export function PlayerTimeline({
     }, 120);
   }, [extractThumbnail]);
 
-  const handleScrubStart = useCallback((fraction: number) => {
+  const handleHoldBegin = useCallback((fraction: number) => {
     const target = seekTarget(validDuration, fraction) ?? 0;
+    hapticFiredOnHold.current = true;
+    triggerHaptic('selection');
     setScrubbing(true);
     setPreviewTime(target);
     onScrubStateChange(true, target);
-    triggerHaptic('selection');
     requestThumbnail(target);
   }, [onScrubStateChange, requestThumbnail, validDuration]);
 
@@ -126,17 +128,19 @@ export function PlayerTimeline({
     requestThumbnail(target);
   }, [onScrubStateChange, requestThumbnail, validDuration]);
 
-  const handleScrubEnd = useCallback((fraction: number, commit: boolean) => {
+  const handleHoldEnd = useCallback((fraction: number, commit: boolean) => {
     thumbRequestId.current += 1;
     if (thumbTimer.current) {
       clearTimeout(thumbTimer.current);
       thumbTimer.current = null;
     }
+    const alreadyHapticked = hapticFiredOnHold.current;
+    hapticFiredOnHold.current = false;
     setScrubbing(false);
     setPreviewTime(null);
     setPreviewImage(null);
     onScrubStateChange(false, null);
-    if (commit) commitSeek(fraction);
+    if (commit) commitSeek(fraction, !alreadyHapticked);
   }, [commitSeek, onScrubStateChange]);
 
   const onLayout = useCallback((event: LayoutChangeEvent) => {
@@ -146,22 +150,23 @@ export function PlayerTimeline({
   }, [trackWidthSV]);
 
   const interactive = canSeek && validDuration > 0 && visible;
-  const activeScale = ACTIVE_TRACK_HEIGHT / REST_TRACK_HEIGHT;
 
   const panGesture = useMemo(() => Gesture.Pan()
     .enabled(interactive)
-    .minDistance(4)
-    .onStart(event => {
+    .minDistance(2)
+    .onBegin(event => {
       const width = trackWidthSV.get();
       if (width <= 0) return;
       const fraction = Math.max(0, Math.min(1, event.x / width));
-      isScrubbingSV.set(1);
+      isHoldingSV.set(1);
       scrubFractionSV.set(fraction);
       lastReportedSecondSV.set(Math.floor(fraction * validDuration));
-      if (!reduceMotion) {
-        trackScaleY.set(withTiming(activeScale, { duration: 120, easing: SCRUB_EASE, reduceMotion: ReduceMotion.System }));
-      }
-      scheduleOnRN(handleScrubStart, fraction);
+      trackHeightSV.set(
+        reduceMotion
+          ? ACTIVE_TRACK_HEIGHT
+          : withTiming(ACTIVE_TRACK_HEIGHT, { duration: 110, easing: SCRUB_EASE, reduceMotion: ReduceMotion.System }),
+      );
+      scheduleOnRN(handleHoldBegin, fraction);
     })
     .onUpdate(event => {
       const width = trackWidthSV.get();
@@ -177,22 +182,26 @@ export function PlayerTimeline({
     .onEnd(event => {
       const width = trackWidthSV.get();
       const fraction = width > 0 ? Math.max(0, Math.min(1, event.x / width)) : scrubFractionSV.get();
-      isScrubbingSV.set(0);
+      isHoldingSV.set(0);
       lastReportedSecondSV.set(-1);
-      if (!reduceMotion) {
-        trackScaleY.set(withTiming(1, { duration: 160, easing: SCRUB_EASE, reduceMotion: ReduceMotion.System }));
-      }
-      scheduleOnRN(handleScrubEnd, fraction, true);
+      trackHeightSV.set(
+        reduceMotion
+          ? REST_TRACK_HEIGHT
+          : withTiming(REST_TRACK_HEIGHT, { duration: 150, easing: SCRUB_EASE, reduceMotion: ReduceMotion.System }),
+      );
+      scheduleOnRN(handleHoldEnd, fraction, true);
     })
     .onFinalize((_event, success) => {
-      if (isScrubbingSV.get() === 0) return;
-      isScrubbingSV.set(0);
+      if (isHoldingSV.get() === 0) return;
+      isHoldingSV.set(0);
       lastReportedSecondSV.set(-1);
-      if (!reduceMotion) {
-        trackScaleY.set(withTiming(1, { duration: 160, easing: SCRUB_EASE, reduceMotion: ReduceMotion.System }));
-      }
-      scheduleOnRN(handleScrubEnd, scrubFractionSV.get(), success);
-    }), [activeScale, handleScrubEnd, handleScrubSecondChange, handleScrubStart, interactive, isScrubbingSV, lastReportedSecondSV, reduceMotion, scrubFractionSV, trackScaleY, trackWidthSV, validDuration]);
+      trackHeightSV.set(
+        reduceMotion
+          ? REST_TRACK_HEIGHT
+          : withTiming(REST_TRACK_HEIGHT, { duration: 150, easing: SCRUB_EASE, reduceMotion: ReduceMotion.System }),
+      );
+      scheduleOnRN(handleHoldEnd, scrubFractionSV.get(), success);
+    }), [handleHoldBegin, handleHoldEnd, handleScrubSecondChange, interactive, isHoldingSV, lastReportedSecondSV, reduceMotion, scrubFractionSV, trackHeightSV, trackWidthSV, validDuration]);
 
   const tapGesture = useMemo(() => Gesture.Tap()
     .enabled(interactive)
@@ -202,8 +211,15 @@ export function PlayerTimeline({
       const width = trackWidthSV.get();
       if (width <= 0) return;
       const fraction = Math.max(0, Math.min(1, event.x / width));
-      scheduleOnRN(commitSeek, fraction);
-    }), [commitSeek, interactive, trackWidthSV]);
+      isHoldingSV.set(0);
+      lastReportedSecondSV.set(-1);
+      trackHeightSV.set(
+        reduceMotion
+          ? REST_TRACK_HEIGHT
+          : withTiming(REST_TRACK_HEIGHT, { duration: 150, easing: SCRUB_EASE, reduceMotion: ReduceMotion.System }),
+      );
+      scheduleOnRN(handleHoldEnd, fraction, true);
+    }), [handleHoldEnd, interactive, isHoldingSV, lastReportedSecondSV, reduceMotion, trackHeightSV, trackWidthSV]);
 
   const gesture = useMemo(() => Gesture.Race(panGesture, tapGesture), [panGesture, tapGesture]);
 
@@ -214,25 +230,18 @@ export function PlayerTimeline({
 
   const tooltipWidth = previewImage ? THUMB_WIDTH_WITH_IMAGE : THUMB_WIDTH_TEXT_ONLY;
 
-  const trackTransformStyle = useAnimatedStyle(() => ({
-    transform: [{ scaleY: trackScaleY.get() }],
-  }));
-
-  const fillStyle = useAnimatedStyle(() => {
-    const fraction = isScrubbingSV.get() ? scrubFractionSV.get() : playbackFractionSV.get();
-    return { width: `${Math.max(0, Math.min(100, fraction * 100))}%` };
+  // Out-of-flow absolute pill keeps perfectly round end caps as height grows from 6 to 10.
+  const trackStyle = useAnimatedStyle(() => {
+    const height = trackHeightSV.get();
+    return {
+      height,
+      top: (HIT_AREA_HEIGHT - height) / 2,
+    };
   });
 
-  const thumbStyle = useAnimatedStyle(() => {
-    const width = trackWidthSV.get();
-    const fraction = isScrubbingSV.get() ? scrubFractionSV.get() : playbackFractionSV.get();
-    const active = isScrubbingSV.get() === 1;
-    const size = android ? (active ? 18 : 14) : 14;
-    const x = Math.max(0, Math.min(width, fraction * width)) - size / 2;
-    return {
-      opacity: android || active ? 1 : 0,
-      transform: [{ translateX: x }, { scale: active ? 1.1 : 1 }],
-    };
+  const fillStyle = useAnimatedStyle(() => {
+    const fraction = isHoldingSV.get() ? scrubFractionSV.get() : playbackFractionSV.get();
+    return { width: `${Math.max(0, Math.min(100, fraction * 100))}%` };
   });
 
   const tooltipPositionStyle = useAnimatedStyle(() => {
@@ -328,7 +337,7 @@ export function PlayerTimeline({
           onLayout={onLayout}
           style={styles.hitArea}
         >
-          <Animated.View pointerEvents="none" style={[styles.track, trackTransformStyle]}>
+          <Animated.View pointerEvents="none" style={[styles.track, trackStyle]}>
             {bufferedFraction > 0 && (
               <View style={[styles.buffered, { width: `${Math.min(100, bufferedFraction * 100)}%` }]} />
             )}
@@ -337,7 +346,6 @@ export function PlayerTimeline({
               <View key={index} style={[styles.chapterNotch, { left: `${ratio * 100}%` }]} />
             ))}
           </Animated.View>
-          <Animated.View pointerEvents="none" style={[styles.thumb, thumbStyle]} />
         </View>
       </GestureDetector>
     </View>
@@ -346,21 +354,21 @@ export function PlayerTimeline({
 
 const styles = StyleSheet.create({
   container: { width: '100%', justifyContent: 'center', position: 'relative' },
-  hitArea: { height: 44, width: '100%', justifyContent: 'center' },
+  hitArea: { height: HIT_AREA_HEIGHT, width: '100%', position: 'relative' },
   track: {
-    height: REST_TRACK_HEIGHT,
-    width: '100%',
+    position: 'absolute',
+    left: 0,
+    right: 0,
     borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    backgroundColor: 'rgba(255, 255, 255, 0.24)',
     overflow: 'hidden',
-    position: 'relative',
   },
   buffered: {
     position: 'absolute',
     top: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(255, 255, 255, 0.26)',
+    backgroundColor: 'rgba(255, 255, 255, 0.28)',
     borderRadius: 999,
   },
   progress: {
@@ -378,15 +386,6 @@ const styles = StyleSheet.create({
     width: 2,
     marginLeft: -1,
     backgroundColor: 'rgba(0, 0, 0, 0.55)',
-  },
-  thumb: {
-    position: 'absolute',
-    left: 0,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: '#ffffff',
-    boxShadow: '0 1px 6px rgba(0, 0, 0, 0.45)',
   },
   tooltipAnchor: {
     position: 'absolute',
