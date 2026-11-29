@@ -30,7 +30,7 @@ test('hero interleaves unique movie and series titles with backdrop artwork', ()
 
 test('Home loads both live Cinemeta catalogs without a token', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url) => {
-    assert.ok(url.startsWith('https://v3-cinemeta.strem.io/catalog/'));
+    assert.ok(url.startsWith('https://cinemeta-catalogs.strem.io/top/catalog/'));
     const type = url.includes('/series/') ? 'series' : 'movie';
     return json({metas: [item(type === 'movie' ? 'tt123' : 'tt124', type)]});
   });
@@ -40,12 +40,34 @@ test('Home loads both live Cinemeta catalogs without a token', async (t) => {
 
 test('Home uses the alternate Cinemeta catalog endpoint on failure', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url) => {
-    if (url.includes('v3-cinemeta')) return new Response('Unavailable', {status: 503});
-    assert.ok(url.startsWith('https://cinemeta-catalogs.strem.io/top/catalog/'));
+    if (url.includes('cinemeta-catalogs')) return new Response('Unavailable', {status: 503});
+    assert.ok(url.startsWith('https://v3-cinemeta.strem.io/catalog/'));
     const type = url.includes('/series/') ? 'series' : 'movie';
     return json({metas: [item(type === 'movie' ? 'tt123' : 'tt124', type)]});
   });
   assert.equal((await loadHome()).sections.length, 2);
+});
+
+test('Cinemeta featured titles use the full web top catalog, not the first twenty displayed posters', async t => {
+  const today = '2026-11-28';
+  const eligible = (id, type) => ({ ...item(id, type), released: '2026-11-28T12:00:00Z' });
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.ok(url.startsWith('https://cinemeta-catalogs.strem.io/top/catalog/'));
+    const type = url.includes('/series/') ? 'series' : 'movie';
+    if (type === 'series') return json({ metas: [eligible('tt4', type), { ...eligible('tt5', type), imdbRating: '0' }, eligible('tt6', type)] });
+    return json({ metas: [
+      ...Array.from({ length: 20 }, (_, i) => item(`tt${100 + i}`, type)), // year-only releases
+      { ...eligible('tt7', type), released: '2026-11-29' },
+      { ...eligible('tt8', type), released: '2026-02-30' },
+      { ...eligible('tt9', type), background: undefined },
+      { ...eligible('tt10', type), imdbRating: '11' },
+      eligible('tt1', type), eligible('tt2', type), eligible('tt3', type), eligible('tt11', type),
+    ] });
+  });
+  const result = await loadHome(undefined, today);
+  assert.equal(result.sections[0].mediaItems.length, 20);
+  assert.deepEqual(result.featured.map(item => item.id), ['tt1', 'tt4', 'tt2', 'tt6', 'tt3', 'tt11']);
+  assert.equal(result.featured[0].logo, 'https://images.metahub.space/logo/medium/tt1/img');
 });
 
 test('a malformed response on both sources returns a retriable error', async (t) => {
@@ -133,4 +155,31 @@ test('live series episode records preserve title, coordinates, date and artwork'
   assert.equal(rows[1].thumbnail, 'https://episodes.metahub.space/tt123/2/1/w780.jpg');
   assert.equal(formatReleaseDate(rows[1].released), 'Feb 1, 2026');
   assert.equal(parseCatalog([{...item('tt123','series'), year:'2023–', contentRating:{value:'TV-PG',region:'US'}}])[0].contentRating,'TV-PG');
+});
+
+
+test('Cinemeta episode ratings preserve their source without treating an unlabeled rating as IMDb', () => {
+  const [episode] = parseEpisodes([{ season: 1, episode: 1, rating: '7.7', runtime: 42 }], 'tt123');
+  assert.equal(episode.rating, '7.7');
+  assert.equal(episode.ratingSource, 'Cinemeta');
+  assert.equal(episode.imdbRating, undefined);
+  assert.equal(episode.runtime, '42 min');
+  const [imdbEpisode] = parseEpisodes([{ season: 1, episode: 2, imdbRating: 8.9, rating: '11' }], 'tt123');
+  assert.equal(imdbEpisode.imdbRating, '8.9');
+  assert.equal(imdbEpisode.rating, undefined);
+});
+
+
+test('network credits keep real names, omit duplicates and reject untrusted logos', () => {
+  const [show] = parseCatalog([{ ...item('tt1', 'series'), networks: [
+    'First Network', { id: 42, name: 'Second Network', logo: 'https://image.tmdb.org/t/p/w300/network.png' },
+    { id: 43, name: 'Second Network' }, { id: 44, name: 'Third Network', logo: 'https://example.com/private.jpg' }, { id: 45 },
+  ], productionCompanies: [{ id: 7, name: 'Studio' }] }]);
+  assert.deepEqual(show.networks, [
+    { id: 'name:first network', name: 'First Network', logo: undefined },
+    { id: '42', name: 'Second Network', logo: 'https://image.tmdb.org/t/p/w300/network.png' },
+    { id: '44', name: 'Third Network', logo: undefined },
+  ]);
+  assert.equal(show.productionCompanies, undefined);
+  assert.equal(parseCatalog([item('tt2')])[0].productionCompanies, undefined);
 });

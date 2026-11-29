@@ -8,11 +8,26 @@ export interface MediaEpisode {
   thumbnail?: string;
   released?: string;
   runtime?: string;
+  imdbRating?: string;
+  rating?: string;
+  ratingSource?: 'Cinemeta' | 'TMDB';
+}
+export interface MediaNetwork {
+  id: string;
+  name: string;
+  logo?: string;
+}
+export interface MediaCastMember {
+  id: string;
+  name: string;
+  role?: string;
+  image?: string;
 }
 export interface MediaItem {
   id: string;
   type: MediaType;
   name: string;
+  tmdbId?: number;
   poster?: string;
   background?: string;
   logo?: string;
@@ -27,7 +42,8 @@ export interface MediaItem {
   cast?: string[];
   director?: string[];
   writer?: string[];
-  castMembers?: { id: string; name: string; role?: string; image?: string }[];
+  networks?: MediaNetwork[];
+  castMembers?: MediaCastMember[];
   seasons?: { number: number; name: string; episodeCount: number }[];
   episodes?: MediaEpisode[];
 }
@@ -40,11 +56,17 @@ export interface HomeSection {
 export const mediaKey = (item: MediaItem) => `${item.type}:${item.id}`;
 
 const TMDB_IMAGE = /^https:\/\/image\.tmdb\.org\/t\/p\/(?:w\d+|original)\/[\w.-]+\.(?:jpg|jpeg|png|webp|svg)$/i;
-const CINEMETA_EPISODE = /^https:\/\/episodes\.metahub\.space\/tt\d+\/\d+\/\d+\/w\d+\.(?:jpg|jpeg|png|webp)$/i;
+const CINEMETA_EPISODE = /^https:\/\/episodes\.metahub\.space\/tt\d+\/\d+\/\d+\/(?:w\d+|original)\.(?:jpg|jpeg|png|webp)$/i;
 const CINEMETA_IMAGE = /^https:\/\/images\.metahub\.space\/(?:poster|background|logo)\/(?:small|medium|large|original)\/tt\d+\/img$/i;
 
 export function artworkUrl(value: unknown): string | undefined {
   return typeof value === 'string' && (TMDB_IMAGE.test(value) || CINEMETA_IMAGE.test(value) || CINEMETA_EPISODE.test(value)) ? value : undefined;
+}
+
+/** Use the public Cinemeta poster for an IMDb title when an add-on supplies
+ * no trusted poster. Never forward private add-on artwork URLs. */
+export function cinemetaPoster(id: string): string | undefined {
+  return validMediaId(id) ? `https://images.metahub.space/poster/small/${id}/img` : undefined;
 }
 
 export function resizeBackdrop(url: string | undefined, width: 780 | 1280 = 780): string | undefined {
@@ -101,9 +123,12 @@ export function parseEpisodes(values: unknown, seriesId: string): MediaEpisode[]
     const id = `${seriesId}:${season}:${number}`;
     if (seen.has(id)) return [];
     seen.add(id);
+    const rating = normalizeRating(row.rating);
+    const imdbRating = normalizeRating(row.imdbRating);
     return [{ id, season, number, name: text(row.title) ?? text(row.name) ?? `Episode ${number}`,
       description: text(row.description) ?? text(row.overview), thumbnail: artworkUrl(row.thumbnail), released: text(row.released),
-      runtime: text(row.runtime) ?? (typeof row.runtime === 'number' && row.runtime > 0 ? `${row.runtime} min` : undefined) }];
+      runtime: text(row.runtime) ?? (typeof row.runtime === 'number' && row.runtime > 0 ? `${row.runtime} min` : undefined),
+      imdbRating, rating, ratingSource: rating ? 'Cinemeta' as const : undefined }];
   }).sort((a, b) => a.season - b.season || a.number - b.number);
 }
 
@@ -113,6 +138,26 @@ export function formatReleaseDate(value?: string, year?: number): string | undef
     if (!Number.isNaN(date.valueOf())) return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(date);
   }
   return year?.toString();
+}
+
+/** Accept provider-supplied names and public logos only, preserving order. */
+export function parseNetworks(values: unknown): MediaNetwork[] | undefined {
+  if (!Array.isArray(values)) return undefined;
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  const networks = values.flatMap(value => {
+    const row = value && typeof value === 'object' ? value as Record<string, unknown> : undefined;
+    const name = text(typeof value === 'string' ? value : row?.name);
+    if (!name) return [];
+    const nameKey = name.toLowerCase();
+    const id = typeof row?.id === 'number' && Number.isSafeInteger(row.id) && row.id > 0
+      ? String(row.id) : text(row?.id) ?? `name:${nameKey}`;
+    if (seenIds.has(id) || seenNames.has(nameKey)) return [];
+    seenIds.add(id);
+    seenNames.add(nameKey);
+    return [{ id, name, logo: artworkUrl(row?.logo) }];
+  }).slice(0, 30);
+  return networks.length ? networks : undefined;
 }
 
 export function parseMedia(value: unknown, expected?: MediaType): MediaItem | null {
@@ -127,24 +172,25 @@ export function parseMedia(value: unknown, expected?: MediaType): MediaItem | nu
     poster: artworkUrl(item.poster), background: artworkUrl(item.background), logo: artworkUrl(item.logo),
     description: text(item.description), year: releaseYear(item), releaseInfo: text(item.releaseInfo), released: text(item.released),
     contentRating: text(item.contentRating) ?? (item.contentRating && typeof item.contentRating === "object" ? text((item.contentRating as Record<string, unknown>).value) : undefined) ?? text(item.certification),
-    imdbRating: text(item.imdbRating),
+    imdbRating: normalizeRating(item.imdbRating),
     genres: Array.isArray(item.genres) ? item.genres.flatMap(value => text(value) ?? []).slice(0, 4) : undefined,
     runtime: text(item.runtime),
-    cast: Array.isArray(item.cast) ? item.cast.flatMap(value => text(value) ?? []).slice(0, 30) : undefined,
+    cast: Array.isArray(item.cast) ? item.cast.flatMap(value => text(value) ?? []) : undefined,
     director: Array.isArray(item.director) ? item.director.flatMap(value => text(value) ?? []) : undefined,
     writer: Array.isArray(item.writer) ? item.writer.flatMap(value => text(value) ?? []) : undefined,
+    networks: item.type === 'series' ? parseNetworks(item.networks) : undefined,
     castMembers: Array.isArray(item.castMembers) ? item.castMembers.flatMap(value => {
       if (!value || typeof value !== 'object') return [];
       const member = value as Record<string, unknown>;
       const id = text(member.id), name = text(member.name);
       return id && name ? [{ id, name, role: text(member.role), image: artworkUrl(member.image) }] : [];
-    }).slice(0, 30) : undefined,
+    }) : undefined,
     seasons: item.type === 'series' ? parseSeasons(item.seasons, item.videos) : undefined,
     episodes: item.type === 'series' ? parseEpisodes(item.videos ?? item.episodes, id) : undefined,
   };
 }
 
-export function parseCatalog(values: unknown, type?: MediaType): MediaItem[] {
+export function parseCatalog(values: unknown, type?: MediaType, limit = 20): MediaItem[] {
   if (!Array.isArray(values)) return [];
   const seen = new Set<string>();
   return values.flatMap(value => {
@@ -152,28 +198,59 @@ export function parseCatalog(values: unknown, type?: MediaType): MediaItem[] {
     if (!item || seen.has(mediaKey(item))) return [];
     seen.add(mediaKey(item));
     return [item];
-  }).slice(0, 20);
+  }).slice(0, limit);
 }
 
-export function selectFeatured(sections: HomeSection[], limit = 6): MediaItem[] {
-  const queues = sections.slice(0, 2).map(section => section.mediaItems.filter(item => !!item.background));
+/** The web hero requires a real premiere date, not just a release year. */
+export function hasPremiered(item: Pick<MediaItem, 'released' | 'releaseInfo'>, today: string): boolean {
+  const date = (item.released || item.releaseInfo)?.slice(0, 10);
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const timestamp = Date.parse(date);
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === date && date <= today;
+}
+
+export const HOME_HERO_ITEM_LIMIT = 6;
+
+/** Match the web's round-robin selection, skipping duplicates within each
+ * source before advancing to the next source. */
+export function selectFeatured(sections: Pick<HomeSection, 'mediaItems'>[], limit = HOME_HERO_ITEM_LIMIT): MediaItem[] {
+  const queues = sections.map(section => ({
+    items: section.mediaItems.filter(item => item.name.trim() && artworkUrl(item.background)),
+    cursor: 0,
+  }));
   const selected: MediaItem[] = [];
   const seen = new Set<string>();
-  let index = 0;
-  while (selected.length < limit && queues.some(queue => index < queue.length)) {
+  while (selected.length < limit) {
+    let added = false;
     for (const queue of queues) {
-      const item = queue[index];
-      if (item && !seen.has(mediaKey(item)) && selected.length < limit) {
-        seen.add(mediaKey(item));
+      while (queue.cursor < queue.items.length) {
+        const item = queue.items[queue.cursor++];
+        const key = mediaKey(item);
+        if (seen.has(key)) continue;
+        seen.add(key);
         selected.push(item);
+        added = true;
+        break;
       }
+      if (selected.length >= limit) break;
     }
-    index++;
+    if (!added) break;
   }
   return selected;
 }
 
-export function ratingLabel(item: MediaItem): string | undefined {
-  const score = Number(item.imdbRating);
+export function selectCinemetaFeatured(sections: Pick<HomeSection, 'mediaItems'>[], today: string): MediaItem[] {
+  return selectFeatured(sections.map(section => ({
+    mediaItems: section.mediaItems.filter(item => hasPremiered(item, today) && !!ratingLabel(item)),
+  }))).map(item => ({ ...item, logo: item.logo ?? `https://images.metahub.space/logo/medium/${item.id}/img` }));
+}
+
+export function normalizeRating(value: unknown): string | undefined {
+  if (typeof value !== 'number' && typeof value !== 'string') return undefined;
+  const score = Number(value);
   return Number.isFinite(score) && score > 0 && score <= 10 ? score.toFixed(1) : undefined;
+}
+
+export function ratingLabel(item: Pick<MediaItem, 'imdbRating'>): string | undefined {
+  return normalizeRating(item.imdbRating);
 }
