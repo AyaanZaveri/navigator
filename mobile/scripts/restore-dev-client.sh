@@ -93,7 +93,7 @@ then miss 'invalid artifact metadata'; fi
 while IFS=$'\t' read -r artifact producer head digest; do
   [ -n "$artifact" ] || continue
   if ! gh api "repos/$repo/actions/runs/$producer" > "$tmp/run.json" 2>/dev/null; then continue; fi
-  if ! python3 - "$tmp/run.json" "$repo_id" "$branch" "$head" "$platform" <<'PY'
+  if ! verdict=$(python3 - "$tmp/run.json" "$repo_id" "$branch" "$head" "$platform" <<'PY'
 import json, sys
 path, repo, branch, head, platform = sys.argv[1:]
 run = json.load(open(path))
@@ -102,6 +102,9 @@ run = json.load(open(path))
 trusted_paths = {'.github/workflows/mobile-development.yml'}
 if platform == 'android':
     trusted_paths.add('.github/workflows/mobile-carousel-performance.yml')
+else:
+    trusted_paths.add('.github/workflows/mobile-ios-carousel-performance.yml')
+cancelled_ios = platform == 'ios' and run.get('status') == 'completed' and run.get('conclusion') == 'cancelled'
 ok = (
     run.get('path') in trusted_paths
     and run.get('event') in ('push', 'workflow_dispatch')
@@ -110,11 +113,46 @@ ok = (
     and run.get('head_branch') == branch
     and run.get('head_sha') == head
     and run.get('status') in ('in_progress', 'completed')
-    and run.get('conclusion') not in ('cancelled', 'skipped', 'action_required')
+    and (cancelled_ios or run.get('conclusion') not in ('cancelled', 'skipped', 'action_required'))
 )
+if ok:
+    print('prove-ios-job' if cancelled_ios else 'ok')
 raise SystemExit(0 if ok else 1)
 PY
-  then continue; fi
+  ); then continue; fi
+  if [ "$verdict" = 'prove-ios-job' ]; then
+    # A cancelled multi-platform workflow may contain a completed iOS job.
+    # Accept only a successful native build AND its immediate artifact
+    # upload, never a cancelled job or an upload from a later preview step.
+    if ! gh api --method GET "repos/$repo/actions/runs/$producer/jobs" -F per_page=100 > "$tmp/jobs.json" 2>/dev/null; then continue; fi
+    if ! python3 - "$tmp/jobs.json" "$producer" "$head" <<'PY'
+import json, sys
+path, producer, head = sys.argv[1:]
+jobs = json.load(open(path)).get('jobs', [])
+upload_names = {
+    'Run actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f',
+    'Upload iOS development client',
+}
+for job in jobs:
+    if (job.get('name') != 'ios' or str(job.get('run_id')) != producer
+            or job.get('head_sha') != head or job.get('status') != 'completed'
+            or job.get('conclusion') not in ('success', 'failure')):
+        continue
+    steps = job.get('steps', [])
+    for build in steps:
+        if (build.get('name') != 'Build development client on cache miss'
+                or build.get('status') != 'completed' or build.get('conclusion') != 'success'
+                or not isinstance(build.get('number'), int)):
+            continue
+        if any(step.get('number') == build['number'] + 1
+                and step.get('name') in upload_names
+                and step.get('status') == 'completed'
+                and step.get('conclusion') == 'success' for step in steps):
+            raise SystemExit(0)
+raise SystemExit(1)
+PY
+    then continue; fi
+  fi
   # Reject artifacts from a discarded branch history (e.g. after force-push).
   if [ "$head" != "$sha" ]; then
     comparison=$(gh api --method GET "repos/$repo/compare/$head...$sha" \
