@@ -10,10 +10,12 @@ export function titleSummaryKey(type: MediaType, id: string) {
   return ['title-summary', type, id] as const;
 }
 
-export function titleQueryOptions(type: MediaType, id: string) {
+export type TitleMetadataSource = { titleRevision: number; tmdbToken?: string };
+
+export function titleQueryOptions(type: MediaType, id: string, source?: TitleMetadataSource) {
   return queryOptions({
-    queryKey: ['title', type, id] as const,
-    queryFn: ({ signal }) => loadTitle(type, id, signal),
+    queryKey: ['title', type, id, source?.titleRevision ?? 0] as const,
+    queryFn: ({ signal }) => loadTitle(type, id, signal, source?.tmdbToken),
     staleTime: 5 * MINUTE,
     gcTime: 15 * MINUTE,
     retry: false,

@@ -1,11 +1,14 @@
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Image, type ImageRef } from 'expo-image';
-import { useColorScheme } from 'nativewind';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
-import { artworkUrl, mediaKey, resizeBackdrop, type MediaItem } from './home-catalog';
-import { mergeTitleDetails } from './detail-presentation';
-import { createPrefetchScheduler, rememberTitleSummary, selectPrefetchTitles, titleQueryOptions } from './title-cache-core';
+import { artworkUrl, mediaKey, validMediaId, type MediaItem, type MediaType } from './home-catalog';
+import { artworkCandidates } from './artwork-quality';
+import { estimateWordmarkBounds, mergeTitleDetails, type WordmarkBounds } from './detail-presentation';
+import { useMetadataSettings } from './metadata-settings';
+import { loadRottenTomatoesRating, loadTMDBSeasonFacts, loadTMDBSeriesCast } from './metadata-api';
+import { createPrefetchScheduler, rememberTitleSummary, selectPrefetchTitles, titleQueryOptions, type TitleMetadataSource } from './title-cache-core';
+import { warmArtworkSource } from './artwork-prefetch';
 
 export { rememberTitleSummary, titleQueryOptions, titleSummaryKey } from './title-cache-core';
 
@@ -13,30 +16,82 @@ const MINUTE = 60 * 1000;
 const MAX_INACTIVE_LOGOS = 12;
 const LOGO_KEY = ['title-logo'] as const;
 
+function useTitleMetadataSource() {
+  const { status, provider, titleRevision, tmdbToken } = useMetadataSettings();
+  return { ready: status !== 'loading', titleRevision, tmdbToken: provider === 'tmdb' ? tmdbToken : undefined };
+}
+
+export function useTitleQuery(type: MediaType, id: string, placeholderData?: MediaItem, enabled = true) {
+  const source = useTitleMetadataSource();
+  return useQuery({ ...titleQueryOptions(type, id, source), enabled: enabled && source.ready && validMediaId(id), placeholderData });
+}
+
+export function useSeriesCast(item: MediaItem | undefined, enabled: boolean) {
+  const source = useTitleMetadataSource();
+  const tmdbId = item?.tmdbId;
+  const configured = item?.type === 'series' && !!tmdbId && !!source.tmdbToken;
+  const query = useQuery({
+    queryKey: ['series-aggregate-cast', tmdbId, source.titleRevision],
+    queryFn: ({ signal }) => loadTMDBSeriesCast(tmdbId!, source.tmdbToken!, signal),
+    enabled: enabled && configured,
+    staleTime: 15 * MINUTE,
+    retry: false,
+  });
+  return configured ? query.data : undefined;
+}
+
+export function useEpisodeSeasonFacts(item: MediaItem | undefined, season: number, enabled: boolean) {
+  const source = useTitleMetadataSource();
+  const tmdbId = item?.tmdbId;
+  return useQuery({
+    queryKey: ['episode-season-facts', tmdbId, season, source.titleRevision],
+    queryFn: ({ signal }) => loadTMDBSeasonFacts(tmdbId!, season, source.tmdbToken!, signal),
+    enabled: enabled && item?.type === 'series' && !!tmdbId && !!source.tmdbToken,
+    staleTime: 15 * MINUTE,
+    retry: false,
+  }).data;
+}
+
+export function useRottenTomatoesRating(type: MediaType, id: string) {
+  const { mdbListKey, ratingsRevision } = useMetadataSettings();
+  return useQuery({
+    queryKey: ['rotten-tomatoes', type, id, ratingsRevision],
+    queryFn: async ({ signal }) => mdbListKey ? (await loadRottenTomatoesRating(type, id, mdbListKey, signal)) ?? null : null,
+    enabled: !!mdbListKey && validMediaId(id),
+    staleTime: 60 * MINUTE,
+    retry: false,
+  }).data;
+}
+
 export interface TitleLogo {
   image: ImageRef;
   /** Embedded alpha information for optical layout. No second image request. */
   thumbhash?: string;
+  bounds?: WordmarkBounds;
 }
 
-function logoQueryOptions(uri: string | undefined, light: boolean) {
+export function titleLogoBounds(logo?: TitleLogo): WordmarkBounds {
+  // Existing live query entries may predate cached optical bounds.
+  return logo?.bounds ?? estimateWordmarkBounds(logo?.thumbhash);
+}
+
+function logoQueryOptions(uri: string | undefined) {
   return queryOptions({
-    queryKey: [...LOGO_KEY, uri, light ? 'light' : 'dark'] as const,
+    queryKey: [...LOGO_KEY, uri] as const,
     queryFn: async (): Promise<TitleLogo | null> => {
       if (!uri) return null;
       try {
         // The native image loader preserves the aspect ratio and uses its disk
         // cache. ImageRef is immediately renderable by Expo Image on navigation.
-        // Tint the native ref during decoding. On iOS, assigning tintColor on
-        // the consuming view can occur after a SharedRef is already rendered.
-        // The iOS SharedRef setter renders before some view props and can
+        // Keep the original pixels and alpha in both themes. The iOS
+        // SharedRef setter renders before some view props and can
         // crop a wordmark when the view is resized. Warm the ordinary URI
         // cache too, then render that cached URI on iOS for correct layout.
         if (Platform.OS === 'ios') await Image.prefetch(uri, 'memory-disk');
-        const image = await Image.loadAsync(uri, { maxWidth: 1000, maxHeight: 500, tintColor: light ? '#272727' : undefined });
+        const image = await Image.loadAsync(uri, { maxWidth: 1000, maxHeight: 500 });
         if (!image || !image.width || !image.height) return null;
         const thumbhash = await Image.generateThumbhashAsync(image).catch(() => undefined);
-        return { image, thumbhash };
+        return { image, thumbhash, bounds: estimateWordmarkBounds(thumbhash) };
       } catch {
         return null;
       }
@@ -62,28 +117,27 @@ function pruneInactiveLogos(client: QueryClient) {
 
 export function useTitleLogo(uri: string | undefined): TitleLogo | undefined {
   const client = useQueryClient();
-  const { colorScheme } = useColorScheme();
   const validUri = artworkUrl(uri);
-  const query = useQuery({ ...logoQueryOptions(validUri, colorScheme !== 'dark'), enabled: !!validUri });
+  const query = useQuery({ ...logoQueryOptions(validUri), enabled: !!validUri });
   useEffect(() => { if (query.data) pruneInactiveLogos(client); }, [client, query.data]);
   return query.data ?? undefined;
 }
 
-async function warmLogo(client: QueryClient, uri: string | undefined, light: boolean) {
+async function warmLogo(client: QueryClient, uri: string | undefined) {
   if (!artworkUrl(uri)) return;
-  await client.fetchQuery(logoQueryOptions(uri, light));
+  await client.fetchQuery(logoQueryOptions(uri));
   pruneInactiveLogos(client);
 }
 
 async function warmBackdrop(client: QueryClient, item: MediaItem) {
-  const uri = resizeBackdrop(item.background, 1280) ?? item.poster;
+  const uri = artworkCandidates([item.background, item.poster], 'full')[0];
   if (!uri) return;
   // Backdrops are much larger than wordmarks, so prefetch to disk only. The
   // actual artwork view chooses the right decoded resolution when it mounts.
   await client.prefetchQuery({
     queryKey: ['title-backdrop', uri],
     queryFn: async () => {
-      if (!(await Image.prefetch(uri, 'disk'))) throw new Error('Artwork unavailable');
+      if (!(await warmArtworkSource(uri))) throw new Error('Artwork unavailable');
       return true;
     },
     staleTime: 15 * MINUTE,
@@ -92,41 +146,41 @@ async function warmBackdrop(client: QueryClient, item: MediaItem) {
   });
 }
 
-async function warmTitle(client: QueryClient, summary: MediaItem, light: boolean) {
+async function warmTitle(client: QueryClient, summary: MediaItem, source: TitleMetadataSource) {
   // Catalog logos can already be available before full metadata resolves.
   const [result] = await Promise.allSettled([
-    client.fetchQuery(titleQueryOptions(summary.type, summary.id)),
-    warmLogo(client, summary.logo, light),
+    client.fetchQuery(titleQueryOptions(summary.type, summary.id, source)),
+    warmLogo(client, summary.logo),
   ]);
   const detail = result.status === 'fulfilled' ? result.value : undefined;
   const item = mergeTitleDetails(summary, detail) ?? summary;
   await Promise.allSettled([
-    item.logo !== summary.logo ? warmLogo(client, item.logo, light) : Promise.resolve(),
+    item.logo !== summary.logo ? warmLogo(client, item.logo) : Promise.resolve(),
     warmBackdrop(client, item),
   ]);
 }
 
-type PrefetchEntry = { item: MediaItem; light: boolean };
+type PrefetchEntry = { item: MediaItem; source: TitleMetadataSource };
 const queues = new WeakMap<QueryClient, ReturnType<typeof createPrefetchScheduler<PrefetchEntry>>>();
 
-export function prefetchTitles(client: QueryClient, items: readonly MediaItem[], limit = 3, light = true): () => void {
-  const selected = selectPrefetchTitles(items, limit);
-  for (const item of selected) rememberTitleSummary(client, item);
+function prefetchTitles(client: QueryClient, items: readonly MediaItem[], source: TitleMetadataSource): () => void {
+  for (const item of items) rememberTitleSummary(client, item);
   let queue = queues.get(client);
   if (!queue) {
-    queue = createPrefetchScheduler(entry => `${mediaKey(entry.item)}:${entry.light}`, entry => warmTitle(client, entry.item, entry.light));
+    queue = createPrefetchScheduler(entry => `${mediaKey(entry.item)}:${entry.source.titleRevision}`, entry => warmTitle(client, entry.item, entry.source));
     queues.set(client, queue);
   }
-  return queue(selected.map(item => ({ item, light })));
+  return queue(items.map(item => ({ item, source })));
 }
 
 export function useTitlePrefetch(items: readonly MediaItem[], limit = 3) {
   const client = useQueryClient();
-  const { colorScheme } = useColorScheme();
-  const light = colorScheme !== 'dark';
+  const { ready, titleRevision, tmdbToken } = useTitleMetadataSource();
   const selected = selectPrefetchTitles(items, limit);
   // The visible hero can rerender per state update; only a changed selection or
   // image URL should schedule new work. Most effects settle long before a tap.
   const signature = JSON.stringify(selected.map(item => [mediaKey(item), item.logo, item.background, item.poster]));
-  useEffect(() => prefetchTitles(client, selected, limit, light), [client, signature, light]);
+  useEffect(() => {
+    if (ready) return prefetchTitles(client, selected, { titleRevision, tmdbToken });
+  }, [client, signature, ready, titleRevision, tmdbToken]);
 }
