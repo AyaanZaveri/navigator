@@ -11,6 +11,7 @@
     "dev:client": "expo start --dev-client"
   },
   "dependencies": {
+    "@expo/ui": "~56.0.26",
     "@gorhom/bottom-sheet": "^5.2.14",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-masked-view/masked-view": "0.3.2",
@@ -39,6 +40,7 @@
     "expo-status-bar": "~56.0.4",
     "expo-system-ui": "~56.0.5",
     "expo-video": "~56.1.4",
+    "jpeg-js": "0.4.4",
     "lucide-react-native": "^1.21.0",
     "nativewind": "^4.2.6",
     "react": "19.2.3",
