@@ -8,12 +8,17 @@ unset ANDROID_SDK_HOME
 mkdir -p "$ANDROID_AVD_HOME"
 mkdir -p test-results
 sudo chmod 666 /dev/kvm
-image='system-images;android-35;google_apis;x86_64'
+api=${NAVIGATOR_ANDROID_API_LEVEL:-35}
+case "$api" in
+  35|36|37) ;;
+  *) echo "Unsupported Android emulator API level: $api" >&2; exit 2 ;;
+esac
+image="system-images;android-$api;google_apis;x86_64"
 sdkmanager --install "$image"
 echo no | avdmanager create avd --force --name "$name" --package "$image" --device pixel_6 --path "$ANDROID_AVD_HOME/$name.avd"
 # Some CLI versions write the ini into the default user directory.
 if [ ! -f "$ANDROID_AVD_HOME/$name.ini" ]; then
-  printf "path=%s\npath.rel=avd/%s.avd\ntarget=android-35\n" "$ANDROID_AVD_HOME/$name.avd" "$name" > "$ANDROID_AVD_HOME/$name.ini"
+  printf "path=%s\npath.rel=avd/%s.avd\ntarget=android-%s\n" "$ANDROID_AVD_HOME/$name.avd" "$name" "$api" > "$ANDROID_AVD_HOME/$name.ini"
 fi
 test -f "$ANDROID_AVD_HOME/$name.avd/config.ini"
 emulator -list-avds | grep -Fx "$name"
