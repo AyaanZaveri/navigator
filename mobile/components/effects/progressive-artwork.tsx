@@ -1,10 +1,10 @@
-import { artworkBlurLayers, croppedArtworkMask, createArtworkRevealSequence, episodeArtworkDiffusionMask, episodeArtworkFade, episodeArtworkScrimStrength, episodeBlurMask, lightArtworkFade, type ArtworkQuality } from '@/lib/progressive-artwork';
+import { artworkBlurLayers, croppedArtworkMask, createArtworkRevealSequence, EPISODE_MATERIAL_WAIT_MS, episodeArtworkDiffusionMask, episodeArtworkFade, episodeBlurMask, lightArtworkFade, reduceEpisodeArtworkMaterial, selectEpisodeArtworkMaterial, type ArtworkQuality } from '@/lib/progressive-artwork';
 import { EPISODE_ARTWORK_REVEAL_CURVE, EPISODE_ARTWORK_REVEAL_MS } from '@/lib/artwork-reveal';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { ARTWORK_REVEAL_TIMING } from '@/components/media/revealing-image';
 import { Image, type ImageProps } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -29,11 +29,12 @@ interface ProgressiveArtworkProps {
   episodeImageEnd?: number;
   episodeBrightness?: readonly (readonly number[])[] | null;
   episodeDiffusionUri?: string;
+  episodeMaterialPending?: boolean;
 }
 
 function ArtworkComposite({
   uri, backgroundColor, light = false, prominentLightScrim = false,
-  quality = 'full', contentPosition = 'center', onReady, onError, episodeContentStart = 0.48, episodeImageHeight, episodeImageEnd, episodeBrightness, episodeDiffusionUri, focused,
+  quality = 'full', contentPosition = 'center', onReady, onError, episodeContentStart = 0.48, episodeImageHeight, episodeImageEnd, episodeBrightness, episodeDiffusionUri, episodeMaterialPending = false, focused,
 }: ProgressiveArtworkProps & { focused: boolean }) {
   const layers = focused || quality === 'carousel' ? artworkBlurLayers(quality, Platform.OS, episodeContentStart, episodeImageEnd) : [];
   // Every episode layer uses the same widescreen frame. Diffuse the lower
@@ -42,16 +43,21 @@ function ArtworkComposite({
     ? { position: 'absolute' as const, top: 0, left: 0, right: 0, height: episodeImageHeight }
     : StyleSheet.absoluteFill;
   const wash = quality === 'episode' ? episodeArtworkDiffusionMask(episodeImageEnd ?? episodeContentStart + 0.18) : null;
-  const trackLoad = useRef(createArtworkRevealSequence(layers.length + 1));
+  const trackLoad = useRef(createArtworkRevealSequence(layers.length + 1, !!wash));
+  const [baseReady, setBaseReady] = useState(false);
   const reveal = useSharedValue(0);
   const opacity = useAnimatedStyle(() => ({ opacity: reveal.get() }));
-  const settle = (part: number) => {
-    if (!trackLoad.current.settle(part)) return;
-    // Do not reveal just the sharp backdrop. Both masks and the underlying
-    // image are decoded first. The parent carousel controls the slide fade.
+  const revealComposite = () => {
+    // All layers are ready. Only the complete artwork group animates.
+    // The parent carousel controls its own slide fade.
     const timing = quality === 'episode' ? EPISODE_ARTWORK_REVEAL_TIMING : ARTWORK_REVEAL_TIMING;
     reveal.set(onReady ? 1 : withTiming(1, timing));
     onReady?.();
+  };
+  const settle = (part: number) => {
+    const ready = trackLoad.current.settle(part);
+    if (wash && trackLoad.current.baseReady) setBaseReady(true);
+    if (ready) revealComposite();
   };
   return (
     <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill, { backgroundColor }]}>
@@ -74,44 +80,47 @@ function ArtworkComposite({
         {wash
           ? <EpisodeArtworkMaterial backgroundColor={backgroundColor} wash={wash} contentStart={episodeContentStart}
               imageEnd={episodeImageEnd} brightness={episodeBrightness} diffusionUri={episodeDiffusionUri}
-              onMaterialDisplayed={() => trackLoad.current.materialDisplayed()} />
+              pending={episodeMaterialPending} baseReady={baseReady}
+              onSettled={() => { if (trackLoad.current.materialSettled()) revealComposite(); }} />
           : <ArtworkScrim light={light} prominentLightScrim={prominentLightScrim} />}
       </Animated.View>
     </View>
   );
 }
 
-function EpisodeArtworkMaterial({ backgroundColor, wash, contentStart, imageEnd, brightness, diffusionUri, onMaterialDisplayed }: {
+function EpisodeArtworkMaterial({ backgroundColor, wash, contentStart, imageEnd, brightness, diffusionUri, pending, baseReady, onSettled }: {
   backgroundColor: string;
   wash: ReturnType<typeof episodeArtworkDiffusionMask>;
   contentStart: number;
   imageEnd?: number;
   brightness?: readonly (readonly number[])[] | null;
   diffusionUri?: string;
-  onMaterialDisplayed: () => 'together' | 'fade' | 'ignore';
+  pending: boolean;
+  baseReady: boolean;
+  onSettled: () => void;
 }) {
-  const progress = useSharedValue(0);
-  const strength = episodeArtworkScrimStrength(contentStart, brightness, imageEnd);
-  const materialOpacity = useAnimatedStyle(() => ({ opacity: progress.get() }));
-  const scrimOpacity = useAnimatedStyle(() => ({ opacity: 1 + (strength - 1) * progress.get() }));
+  const [material, dispatch] = useReducer(reduceEpisodeArtworkMaterial, { pending, uri: diffusionUri, brightness }, selectEpisodeArtworkMaterial);
+  const settled = material.status === 'ready' || material.status === 'fallback';
+  useEffect(() => {
+    dispatch({ type: 'sample', pending, uri: diffusionUri, brightness });
+  }, [pending, diffusionUri, brightness]);
+  useEffect(() => {
+    if (!baseReady || settled) return;
+    const timer = setTimeout(() => dispatch({ type: 'unavailable' }), EPISODE_MATERIAL_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [baseReady, settled]);
+  // Notify after the chosen material and scrim commit, including the stable
+  // fallback on error or timeout. No individual layer animates.
+  useEffect(() => { if (settled) onSettled(); }, [settled, onSettled]);
+  const selected = material.status === 'loading' || material.status === 'ready' ? material : undefined;
   return <>
-    {/* Keep the conservative scrim and neutral material until the sampled
-        pixels can paint. Animate both with one progress value so a delayed
-        sample never abruptly changes the blur or the text contrast. */}
-    <Animated.View style={[StyleSheet.absoluteFill, scrimOpacity]}>
-      <LinearGradient style={StyleSheet.absoluteFill} {...episodeArtworkFade(contentStart, undefined, imageEnd)} />
-    </Animated.View>
+    <LinearGradient style={StyleSheet.absoluteFill} {...episodeArtworkFade(contentStart, selected?.brightness, imageEnd)} />
     <ArtworkMask start={wash.start} end={wash.end} soft>
       <View style={[StyleSheet.absoluteFill, { backgroundColor }]}>
-        {diffusionUri && <Animated.View style={[StyleSheet.absoluteFill, materialOpacity]}>
-          <Image source={{ uri: diffusionUri }}
+        {selected && <Image source={{ uri: selected.uri }}
             style={[StyleSheet.absoluteFill, { top: `${wash.start * 100}%` }]} contentFit="fill" cachePolicy="memory" transition={0}
-            onDisplay={() => {
-              const action = onMaterialDisplayed();
-              if (action === 'ignore') return;
-              progress.set(action === 'fade' ? withTiming(1, EPISODE_ARTWORK_REVEAL_TIMING) : 1);
-            }} />
-        </Animated.View>}
+            onDisplay={() => dispatch({ type: 'displayed', uri: selected.uri })}
+            onError={() => dispatch({ type: 'unavailable' })} />}
       </View>
     </ArtworkMask>
   </>;

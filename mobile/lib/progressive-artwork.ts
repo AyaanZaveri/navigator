@@ -66,26 +66,17 @@ export function episodeBlurMask(start: number, end: number) {
   };
 }
 
-/** Scale the conservative gradient to the sampled artwork's contrast needs. */
-export function episodeArtworkScrimStrength(contentStart: number, brightness?: readonly (readonly number[])[] | null, imageEnd = 1) {
-  const start = Math.max(0.12, Math.min(0.70, contentStart));
-  // The brightness rows are normalized to the still, not the entire card.
-  return episodeScrimOpacity(brightness, Math.min(1, start / Math.max(0.12, imageEnd))) / EPISODE_FALLBACK_SCRIM;
-}
-
 /** Retain the blurred colors at the lower edge instead of fading to black. */
 export function episodeArtworkFade(contentStart: number, brightness?: readonly (readonly number[])[] | null, imageEnd = 1) {
   const start = Math.max(0.12, Math.min(0.70, contentStart));
   // Keep the actual still bright and let the blur do the early transition.
   // The neutral scrim reaches full strength before the first text line.
   const fadeStart = Math.max(0.01, start - 0.12);
-  const strength = episodeArtworkScrimStrength(contentStart, brightness, imageEnd);
-  const alpha = EPISODE_FALLBACK_SCRIM * strength;
+  // The brightness rows are normalized to the still, not the entire card.
+  const alpha = episodeScrimOpacity(brightness, Math.min(1, start / Math.max(0.12, imageEnd)));
   const tint = (opacity: number) => `rgba(18,18,18,${opacity.toFixed(3)})`;
   return {
-    // All stops scale together, so tint strength can animate as a single
-    // opacity without rebuilding the native gradient on every frame.
-    colors: ['transparent', 'transparent', ...SOFT_STOPS.map(t => tint(alpha * smoothstep(t))), tint(alpha), tint((EPISODE_FALLBACK_SCRIM + 0.025) * strength)] as [string, string, ...string[]],
+    colors: ['transparent', 'transparent', ...SOFT_STOPS.map(t => tint(alpha * smoothstep(t))), tint(alpha), tint(Math.min(0.70, alpha + 0.025))] as [string, string, ...string[]],
     locations: [0, fadeStart, ...SOFT_STOPS.map(t => fadeStart + (start - fadeStart) * t), start, 1] as [number, number, ...number[]],
   };
 }
@@ -124,23 +115,65 @@ export function createArtworkLoadTracker(parts: number) {
   };
 }
 
-/** Reveal the base once all its planes settle, independently of the optional
- * sampled material. A decoded material can join a still-hidden composite;
- * if the base has already started revealing, it must crossfade instead. */
-export function createArtworkRevealSequence(parts: number) {
+/** Reveal only once, when every base plane and any required material settle. */
+export function createArtworkRevealSequence(parts: number, waitForMaterial = false) {
   const settle = createArtworkLoadTracker(parts);
   let baseReady = false;
-  let materialReady = false;
+  let materialReady = !waitForMaterial;
+  let revealed = false;
+  const finish = () => {
+    if (!baseReady || !materialReady || revealed) return false;
+    revealed = true;
+    return true;
+  };
   return {
+    get baseReady() { return baseReady; },
     settle(part: number) {
       if (!settle(part)) return false;
       baseReady = true;
-      return true;
+      return finish();
     },
-    materialDisplayed(): 'together' | 'fade' | 'ignore' {
-      if (materialReady) return 'ignore';
+    materialSettled() {
+      if (materialReady) return false;
       materialReady = true;
-      return baseReady ? 'fade' : 'together';
+      return finish();
     },
   };
+}
+
+// Give the sampled colors time to catch up once the base planes are decoded.
+// A missing or stalled sample must not leave a card blank indefinitely.
+export const EPISODE_MATERIAL_WAIT_MS = 2000;
+
+type EpisodeMaterialInput = {
+  pending: boolean;
+  uri?: string;
+  brightness?: readonly (readonly number[])[] | null;
+};
+type EpisodeMaterialState =
+  | { status: 'pending' }
+  | { status: 'loading' | 'ready'; uri: string; brightness?: EpisodeMaterialInput['brightness'] }
+  | { status: 'fallback' };
+type EpisodeMaterialAction =
+  | ({ type: 'sample' } & EpisodeMaterialInput)
+  | { type: 'displayed'; uri: string }
+  | { type: 'unavailable' };
+
+export function selectEpisodeArtworkMaterial({ pending, uri, brightness }: EpisodeMaterialInput): EpisodeMaterialState {
+  if (uri) return { status: 'loading', uri, brightness };
+  return pending ? { status: 'pending' } : { status: 'fallback' };
+}
+
+/** Once selected, keep the result for this mounted source. Late samples must
+ * never replace the visible fallback or restart the artwork reveal. */
+export function reduceEpisodeArtworkMaterial(state: EpisodeMaterialState, action: EpisodeMaterialAction): EpisodeMaterialState {
+  if (state.status === 'ready' || state.status === 'fallback') return state;
+  if (action.type === 'unavailable') return { status: 'fallback' };
+  if (action.type === 'sample' && state.status === 'pending') {
+    return action.pending && !action.uri ? state : selectEpisodeArtworkMaterial(action);
+  }
+  if (action.type === 'displayed' && state.status === 'loading' && action.uri === state.uri) {
+    return { ...state, status: 'ready' };
+  }
+  return state;
 }

@@ -48,6 +48,7 @@ test('detail starts all-season artwork warming independently of virtualized epis
   assert.match(prefetch, /warmArtworkSource\(uri\)/);
   assert.match(prefetch, /prefetchQuery\(episodeArtworkSampleQueryOptions\(uri\)\)/);
   assert.match(card, /useQuery\(\{ \.\.\.episodeArtworkSampleQueryOptions\(source\), enabled: !!source && artworkActive \}\)/);
+  assert.match(card, /episodeMaterialPending=\{samplePending && artworkActive\}/);
   assert.match(artwork, /reveal.set\(onReady \? 1 : withTiming\(1, timing\)\)/);
 });
 
