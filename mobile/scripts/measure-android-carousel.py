@@ -347,6 +347,7 @@ def main():
     parser.add_argument("--instrument", type=Path)
     parser.add_argument("--instrument-catalog", type=Path)
     parser.add_argument("--require-catalog-fixture", action="store_true")
+    parser.add_argument("--focus-rail-scroll", action="store_true", help="Measure rail and vertical interactions without the previously measured full swipe traversal")
     args = parser.parse_args()
     if args.instrument:
         instrument(args.instrument)
@@ -393,6 +394,8 @@ def main():
     trials = ([("forward", 1, 300)] * len(dots)
               + [("reverse", -1, 300)] * len(dots)
               + [("flick", direction, 120) for direction in [1, -1, 1, -1]])
+    if args.focus_rail_scroll:
+        trials = [("forward", 1, 300), ("reverse", -1, 300)]
     for index, (phase, direction, duration) in enumerate(trials, 1):
         folder = output / f"{index:02d}-{phase}"
         folder.mkdir(exist_ok=True)

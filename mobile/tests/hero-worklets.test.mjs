@@ -128,11 +128,10 @@ test('Android Home keeps progressive blur inside individual slide opacity groups
   assert.match(hero, /extraArtwork\.includes\(index\)/);
   assert.match(carousel, /if \(!ANDROID && ready && index === committed\.get\(\)\) scheduleOnRN\(warmRemainingArtwork\)/);
   assert.match(carousel, /else if \(!busy && previous === true\) scheduleOnRN\(scheduleArtworkRelease\)/);
-  assert.match(carousel, /if \(!ANDROID\) scheduleOnRN\(warmRemainingArtwork\)/);
-  assert.match(carousel, /\[Math\.floor\(position\), Math\.ceil\(position\)\]/);
+  assert.match(carousel, /scheduleOnRN\(warmRemainingArtwork\)/);
+  assert.match(carousel, /setTimeout\(releaseRemainingArtwork, 10000\)/);
+  assert.match(carousel, /ANDROID && scrollY\.get\(\) > 24/);
   assert.match(carousel, /mode: 'release', expiresAt:/);
-  assert.match(hero, /<Svg width=\{capsule\} height=\{diameter\}>/);
-  assert.match(hero, /<AnimatedRect[^>]*animatedProps=\{animatedProps\}/);
 });
 
 test('serialized hero transition can read captured weights when swiping or tapping', () => {

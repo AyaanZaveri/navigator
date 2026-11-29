@@ -19,9 +19,8 @@ import { useColorScheme } from 'nativewind';
 import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { I18nManager, PixelRatio, Platform, Pressable, StyleSheet, Text as NativeText, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, { interpolateColor, ReduceMotion, useAnimatedProps, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { interpolateColor, ReduceMotion, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Rect, type RectProps } from 'react-native-svg';
 
 type SlideWeights = SharedValue<number[]>;
 const EMPTY: MediaItem[] = [];
@@ -103,31 +102,6 @@ const CopyLayer = memo(function CopyLayer({ summary, index, current, light, weig
   </Animated.View>;
 });
 
-type SlideDotProps = { index: number; light: boolean; weights: SlideWeights };
-
-const AnimatedRect = Animated.createAnimatedComponent(Rect);
-
-// A fixed-size SVG canvas changes only its native drawing geometry, never
-// Yoga layout, while the Android indicator preserves its circular end caps.
-function AndroidSlideDot({ index, light, weights }: SlideDotProps) {
-  const diameter = PixelRatio.roundToNearestPixel(6);
-  const capsule = PixelRatio.roundToNearestPixel(16);
-  const inactiveOpacity = (light ? 66 : 112) / 255;
-  const weight = useDerivedValue(() => weights.get()[index] ?? 0);
-  const animatedProps = useAnimatedProps<RectProps>(() => {
-    const fraction = weight.get();
-    const width = diameter + (capsule - diameter) * fraction;
-    // Keep the fill static. Animate alpha as a number rather than supplying
-    // processed SVG brush objects to Reanimated's color converter.
-    return { x: (capsule - width) / 2, width, opacity: inactiveOpacity + (1 - inactiveOpacity) * fraction };
-  });
-  return <View style={styles.dotButton}>
-    <Svg width={capsule} height={diameter}>
-      <AnimatedRect y={0} height={diameter} rx={diameter / 2} fill={light ? '#202020' : '#ffffff'} animatedProps={animatedProps} />
-    </Svg>
-  </View>;
-}
-
 function SlideDot({ index, light, weights }: {
   index: number; light: boolean; weights: SlideWeights;
 }) {
@@ -155,7 +129,7 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
   const theme = THEME[colorScheme ?? 'light'];
   const light = colorScheme !== 'dark';
   const focused = useIsFocused();
-  const { selection, artworkWeights, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady } = useHeroCarousel(items.length, width, focused);
+  const { selection, artworkWeights, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady } = useHeroCarousel(items.length, width, focused, scrollY);
   const railMotion = useAnimatedStyle(() => ({ transform: [{ scale: railScale.get() }] }));
   const entry = items[selection % Math.max(1, items.length)];
   const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
@@ -217,9 +191,7 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
               {Platform.OS === 'ios'
                 ? <GlassSurface pointerEvents="none" style={[styles.carouselPill, { padding: 0 }]} fallbackStyle={{ borderWidth: 0, backgroundColor: theme.secondary }} />
                 : <View pointerEvents="none" style={[styles.carouselPill, { backgroundColor: light ? '#0000000d' : '#ffffff0d' }]} />}
-              {items.map((entry, index) => Platform.OS === 'android'
-                ? <AndroidSlideDot key={mediaKey(entry)} index={index} light={light} weights={dotWeights} />
-                : <SlideDot key={mediaKey(entry)} index={index} light={light} weights={dotWeights} />)}
+              {items.map((entry, index) => <SlideDot key={mediaKey(entry)} index={index} light={light} weights={dotWeights} />)}
             </Animated.View>
             {items.map((entry, index) => <Pressable key={mediaKey(entry)} accessibilityLabel={`Featured title ${index + 1}: ${entry.name}`} accessibilityState={{ selected: index === selection }} role="button" testID={`hero-slide-${index}`} onPress={() => choose(index)} style={styles.dotButton} />)}
           </View>
