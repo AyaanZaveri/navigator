@@ -1,6 +1,7 @@
 import { GlassSurface, useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
 import { Button, type ButtonProps } from '@/components/ui/button';
 import { THEME } from '@/lib/theme';
+import { cn } from '@/lib/utils';
 import { useColorScheme } from 'nativewind';
 import { Platform, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 
@@ -19,8 +20,10 @@ export function GlassButton({ surfaceStyle, glassAppearance, glassTintColor, and
     // Keep the 40-point material inside the shared 48-point touch target.
     // The icon and label must be children of the native effect view so UIKit
     // enlarges them with the glass, rather than leaving stationary siblings.
-    return <Button {...props} variant="ghost" nativePressFeedback={nativeGlass} className={className}
-      style={[{ backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 0, paddingVertical: 0 }, props.style]}
+    // Remove the Button variant's px/py utilities rather than overriding
+    // padding shorthand: NativeWind can emit individual edge properties.
+    return <Button {...props} variant="ghost" nativePressFeedback={nativeGlass} className={cn(className, 'p-0')}
+      style={[{ backgroundColor: 'transparent', borderWidth: 0 }, props.style]}
       wrapContent={content => <GlassSurface pointerEvents={nativeGlass ? "auto" : "none"} accessible={false} isInteractive={!props.disabled && !props.loading}
         appearance={glassAppearance} tintColor={glassTintColor}
         style={[styles.compactSurface, props.size === 'icon-compact' ? styles.compactIcon : styles.compactPill, surfaceStyle]}

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { cn } from '../lib/utils.ts';
 import { groupStreamResults, streamAddonTabs, streamHeaderProgress, streamFilterActionLayout, streamMovieWordmarkLayout, streamResultKeys, streamScreenIdentity, streamScreenLayout } from '../lib/stream-screen.ts';
 
 const episodes = [
@@ -268,6 +269,23 @@ test('native glass can expand beyond its resting bounds without unclipping the s
   assert.match(screen, /glassPillScroll: \{ marginStart: -glassPressInset, marginEnd: -glassPressInset, marginVertical: -glassRailVerticalInset \}/);
   assert.match(screen, /glassPillRail: \{ paddingStart: glassPressInset - 4, paddingEnd: glassPressInset, paddingVertical: glassRailVerticalInset \}/);
   assert.match(actions, /overflow: nativeGlass && extent.get\(\) >= 1 \? 'visible' : 'hidden'/);
+});
+
+test('compact glass owns its padding so provider controls have equal visible gaps', () => {
+  const glass = readFileSync(new URL('../components/ui/glass-button.tsx', import.meta.url), 'utf8');
+  const button = readFileSync(new URL('../components/ui/button.tsx', import.meta.url), 'utf8');
+  const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
+  assert.match(glass, /className=\{cn\(className, 'p-0'\)\}/);
+  assert.match(button, /compact: 'min-h-10 px-3 py-2 gap-1\.5'/);
+  assert.equal(cn('min-h-10 px-3 py-2 gap-1.5', cn('rounded-full min-w-12', 'p-0')), 'min-h-10 gap-1.5 rounded-full min-w-12 p-0');
+  const [, railGap] = screen.match(/pillRail: \{ gap: (\d+), alignItems: 'center' \}/);
+  const [, selectedGap, iconGap, selectedMargin, iconMargin] = screen.match(/gap: filters.length \? (\d+) : (\d+), marginEnd: filters.length \? (-?\d+) : (-?\d+)/);
+  const iconInset = (48 - 40) / 2;
+  assert.equal(Number(iconGap) + iconInset * 2, 8, 'Refresh to Filters, no active filters');
+  assert.equal(Number(selectedGap) + iconInset, 8, 'Refresh to Filters, active filters');
+  assert.equal(Number(railGap) + Number(iconMargin) + iconInset, 8, 'Filters icon to All');
+  assert.equal(Number(railGap) + Number(selectedMargin), 8, 'Filters pill to All');
+  assert.equal(Number(railGap), 8, 'All to provider pills');
 });
 
 test('stream cards align file size in the wrapping quality header before the stars and filename', () => {
