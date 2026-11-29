@@ -1,0 +1,90 @@
+name: iOS carousel performance
+on:
+  push:
+    paths:
+      - '.github/workflows/mobile-ios-carousel-performance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+  NODE_OPTIONS: '--dns-result-order=ipv4first'
+  NO_PROXY: 'localhost,127.0.0.1'
+  MAESTRO_CLI_NO_ANALYTICS: 'true'
+  COCOAPODS_DISABLE_STATS: 'true'
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - name: Install Maestro
+        run: bash scripts/install-maestro.sh
+      - name: Compute native fingerprint
+        id: fingerprint
+        run: echo "hash=$(node scripts/dev-client-fingerprint.mjs ios)" >> "$GITHUB_OUTPUT"
+      - name: Restore matching development client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/restore-dev-client.sh ios "${{ steps.fingerprint.outputs.hash }}"
+      - name: Build development client on cache miss
+        run: bash scripts/dev-client-ios.sh build
+      - name: Add CI-only gesture and UI-runtime timing probes
+        run: |
+          python3 scripts/carousel-frame-probe.py components/home/use-hero-carousel.ts
+          python3 scripts/measure-ios-carousel.py --instrument components/home/home-hero.tsx
+          npm run typecheck
+      - name: Warm iOS Metro bundle
+        run: bash scripts/warm-ios-metro.sh
+      - name: Launch current JavaScript in the native client
+        run: bash scripts/dev-client-ios.sh launch iPhone
+      - name: Measure and verify Home carousel swipes
+        run: |
+          results="$PWD/test-results/ios-carousel-performance"
+          mkdir -p "$results"
+          printf '%s\n' "$GITHUB_SHA" > "$results/source-commit.txt"
+          xcrun simctl list devices -j > "$results/simulator.json"
+          python3 scripts/measure-ios-carousel.py --device "$DEV_CLIENT_IOS_DEVICE" --output "$results" --metro-log test-results/dev-client/ios-metro.log
+      - name: Summarize iOS carousel measurements
+        if: always()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib
+          path = pathlib.Path('test-results/ios-carousel-performance/results.json')
+          print('## iOS Home carousel performance')
+          print('iPhone simulator, Debug development client. UI frame callback intervals measure Reanimated callback delivery, not compositor frame presentation. They must not be compared directly with Android HWUI jank. Cross-platform simulator numbers also depend on different CI hardware.')
+          if not path.exists():
+              print('\nMeasurements unavailable.')
+          else:
+              data = json.loads(path.read_text())
+              print('\n| Phase | Swipes | UI callback samples | Median interval | Intervals >25 ms | Intervals >50 ms | Worst callback gap | Median release to React commit |')
+              print('|---|---:|---:|---:|---:|---:|---:|---:|')
+              for phase, row in data.get('summary', {}).items():
+                  print(f"| {phase} | {row['trials']} | {row['ui_callback_samples']} | {row['median_ui_callback_interval_ms']} ms | {row['ui_callback_over_25ms']} | {row['ui_callback_over_50ms']} | {row['max_ui_callback_interval_ms']} ms | {row['median_release_to_react_commit_ms']} ms |")
+              if not data.get('summary'):
+                  print(f"\nIncomplete traversal ({len(data['trials'])} verified swipes).")
+          PY
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: navigator-ios-carousel-performance
+          path: |
+            mobile/test-results/ios-carousel-performance/
+            mobile/test-results/dev-client/ios-metro.log
+            mobile/test-results/dev-client/ios-ready-*/
+            mobile/test-results/dev-client/ios-failed-ready.png
+            mobile/test-results/dev-client/ios-dev-build.log
+          if-no-files-found: warn
+          retention-days: 7
