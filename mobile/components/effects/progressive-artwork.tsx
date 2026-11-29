@@ -1,8 +1,8 @@
-import { artworkBlurLayers, createArtworkLoadTracker, lightArtworkTopScrim, type ArtworkQuality } from '@/lib/progressive-artwork';
+import { artworkBlurLayers, createArtworkLoadTracker, episodeArtworkDiffusionMask, episodeArtworkFade, episodeBlurMask, lightArtworkFade, type ArtworkQuality } from '@/lib/progressive-artwork';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { Image, type ImageProps } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -15,13 +15,25 @@ interface ProgressiveArtworkProps {
   quality?: ArtworkQuality;
   contentPosition?: ImageProps['contentPosition'];
   onReady?: () => void;
+  onError?: () => void;
+  episodeContentStart?: number;
+  episodeImageHeight?: number;
+  episodeImageEnd?: number;
+  episodeBrightness?: readonly (readonly number[])[] | null;
+  episodeDiffusionUri?: string;
 }
 
 function ArtworkComposite({
   uri, backgroundColor, light = false, prominentLightScrim = false,
-  quality = 'full', contentPosition = 'center', onReady, focused,
+  quality = 'full', contentPosition = 'center', onReady, onError, episodeContentStart = 0.48, episodeImageHeight, episodeImageEnd, episodeBrightness, episodeDiffusionUri, focused,
 }: ProgressiveArtworkProps & { focused: boolean }) {
-  const layers = focused || quality === 'carousel' ? artworkBlurLayers(quality, Platform.OS) : [];
+  const layers = focused || quality === 'carousel' ? artworkBlurLayers(quality, Platform.OS, episodeContentStart, episodeImageEnd) : [];
+  // Every episode layer uses the same widescreen frame. Diffuse the lower
+  // colors into the copy area without repeating or stretching the image.
+  const episodeFrame = quality === 'episode' && episodeImageHeight
+    ? { position: 'absolute' as const, top: 0, left: 0, right: 0, height: episodeImageHeight }
+    : StyleSheet.absoluteFill;
+  const wash = quality === 'episode' ? episodeArtworkDiffusionMask(episodeImageEnd ?? episodeContentStart + 0.18) : null;
   const trackLoad = useRef(createArtworkLoadTracker(layers.length + 1));
   const reveal = useSharedValue(0);
   const opacity = useAnimatedStyle(() => ({ opacity: reveal.get() }));
@@ -29,47 +41,61 @@ function ArtworkComposite({
     if (!trackLoad.current(part)) return;
     // Do not reveal just the sharp backdrop. Both masks and the underlying
     // image are decoded first. The parent carousel controls the slide fade.
-    reveal.set(onReady ? 1 : withTiming(1, { duration: 300, reduceMotion: ReduceMotion.System }));
+    reveal.set(onReady || quality === 'episode' ? 1 : withTiming(1, { duration: 300, reduceMotion: ReduceMotion.System }));
     onReady?.();
   };
   return (
     <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill, { backgroundColor }]}>
       <Animated.View style={[StyleSheet.absoluteFill, opacity]}>
         <Image source={uri}
-          style={[StyleSheet.absoluteFill, light && { opacity: 0.88 }]}
+          style={episodeFrame}
           contentFit="cover" contentPosition={contentPosition} cachePolicy="memory-disk"
-          transition={0} onDisplay={() => settle(0)} onError={() => settle(0)} />
+          transition={0} onDisplay={() => settle(0)} onError={() => { settle(0); onError?.(); }} />
         {layers.map(({ radius, start, end }, index) => (
-          <MaskedView key={radius} style={StyleSheet.absoluteFill}
-            maskElement={<LinearGradient style={StyleSheet.absoluteFill} colors={['transparent', 'transparent', '#000', '#000']} locations={[0, start, end, 1]} />}>
+          <ArtworkMask key={radius} start={start} end={end} soft={quality === 'episode'}>
             {/* On a failed blur request, the masked theme color remains as a
                 safe fallback instead of revealing a sharp image behind it. */}
             <View style={[StyleSheet.absoluteFill, { backgroundColor }]}>
-              <Image source={uri} style={StyleSheet.absoluteFill} contentFit="cover"
+              <Image source={uri} style={episodeFrame} contentFit="cover"
                 contentPosition={contentPosition} cachePolicy="disk" blurRadius={radius}
                 transition={0} onDisplay={() => settle(index + 1)} onError={() => settle(index + 1)} />
             </View>
-          </MaskedView>
+          </ArtworkMask>
         ))}
-        <LinearGradient style={StyleSheet.absoluteFill} colors={light
-          ? prominentLightScrim
-            ? ['transparent', 'transparent', 'rgba(255,255,255,0.72)', 'rgba(255,255,255,0.98)']
-            : ['transparent', 'transparent', 'rgba(255,255,255,0.32)', 'rgba(255,255,255,0.94)']
-          : ['rgba(6,10,12,0.5)', 'transparent', 'rgba(6,10,12,0.65)', 'rgba(6,10,12,0.85)']} locations={light && prominentLightScrim ? [0, 0.26, 0.55, 0.89] : [0, 0.26, 0.60, 0.89]} />
+        {wash
+          ? <>
+              {/* Keep the text scrim on the still. The diffusion image already
+                  has its own material tone and per-region contrast limit. */}
+              <LinearGradient style={StyleSheet.absoluteFill} {...episodeArtworkFade(episodeContentStart, episodeBrightness, episodeImageEnd)} />
+              <ArtworkMask start={wash.start} end={wash.end} soft>
+                <View style={[StyleSheet.absoluteFill, { backgroundColor }]}>
+                  {episodeDiffusionUri && <Image source={{ uri: episodeDiffusionUri }}
+                    style={[StyleSheet.absoluteFill, { top: `${wash.start * 100}%` }]} contentFit="fill" cachePolicy="memory" transition={0} />}
+                </View>
+              </ArtworkMask>
+            </>
+          : <ArtworkScrim light={light} prominentLightScrim={prominentLightScrim} />}
       </Animated.View>
     </View>
   );
 }
 
-/** One stationary overlay above the hero crossfade or detail artwork. */
-export function ArtworkTopScrim({ light, topInset, artworkHeight, style }: { light: boolean; topInset: number; artworkHeight: number; style?: { zIndex?: number } }) {
-  if (!light) return null;
-  const { colors, locations } = lightArtworkTopScrim(topInset, artworkHeight);
-  // Use the full-height shader with a transparent tail, not a shortened
-  // gradient endpoint. This avoids the Android endpoint clamp artifact.
-  return <LinearGradient pointerEvents="none" accessible={false} colors={colors} locations={locations}
-    start={{ x: 0.5, y: 0 }} end={{ x: 0.5, y: 1 }}
-    style={[StyleSheet.absoluteFill, style]} />;
+export function ArtworkMask({ start, end, children, soft = false }: { start: number; end: number; children: ReactNode; soft?: boolean }) {
+  const gradient = soft ? episodeBlurMask(start, end) : {
+    colors: ['transparent', 'transparent', '#000', '#000'] as const, locations: [0, start, end, 1] as const,
+  };
+  return <MaskedView style={StyleSheet.absoluteFill}
+    maskElement={<LinearGradient style={StyleSheet.absoluteFill} {...gradient} />}>
+    {children}
+  </MaskedView>;
+}
+
+export function ArtworkScrim({ light, prominentLightScrim = false }: { light: boolean; prominentLightScrim?: boolean }) {
+  const gradient = light ? lightArtworkFade(prominentLightScrim) : {
+    colors: ['rgba(6,10,12,0.5)', 'transparent', 'rgba(6,10,12,0.65)', 'rgba(6,10,12,0.85)'] as const,
+    locations: [0, 0.26, 0.60, 0.89] as const,
+  };
+  return <LinearGradient style={StyleSheet.absoluteFill} {...gradient} />;
 }
 
 export function ProgressiveArtwork(props: ProgressiveArtworkProps) {
