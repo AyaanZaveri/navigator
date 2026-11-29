@@ -48,7 +48,7 @@ test('detail starts all-season artwork warming independently of virtualized epis
   assert.match(prefetch, /warmArtworkSource\(uri\)/);
   assert.match(prefetch, /prefetchQuery\(episodeArtworkSampleQueryOptions\(uri\)\)/);
   assert.match(card, /useQuery\(\{ \.\.\.episodeArtworkSampleQueryOptions\(source\), enabled: !!source && artworkActive \}\)/);
-  assert.match(artwork, /reveal.set\(onReady \? 1 : withTiming\(1, ARTWORK_REVEAL_TIMING\)\)/);
+  assert.match(artwork, /reveal.set\(onReady \? 1 : withTiming\(1, timing\)\)/);
 });
 
 test('episode cards show a next-card preview and scale the copy area with system text size', () => {
