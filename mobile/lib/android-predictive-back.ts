@@ -1,5 +1,5 @@
 import { requireOptionalNativeModule } from 'expo';
-import { useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { findNodeHandle, Platform, View } from 'react-native';
 import { usePathname } from 'expo-router';
 
@@ -46,17 +46,18 @@ export function useAndroidBackPreviewBlocked(open: boolean) {
 export function useAndroidStreamBackPreview(focused: boolean, filterPane: boolean) {
   const id = useId();
   const ref = useRef<View>(null);
-  useLayoutEffect(() => {
+  const setTarget = useCallback((tag: number | null) => {
     if (!predictiveBack) return;
     // Older APKs can still close streams using their ordinary Back handling.
-    const setTarget = (tag: number | null) => {
-      const operation = predictiveBack.setOverlayTarget
-        ? predictiveBack.setOverlayTarget(id, tag)
-        : predictiveBack.setSheetOpen(id, tag !== null);
-      void operation.catch(error => console.warn('Could not update stream Back handling', error));
-    };
+    const operation = predictiveBack.setOverlayTarget
+      ? predictiveBack.setOverlayTarget(id, tag)
+      : predictiveBack.setSheetOpen(id, tag !== null);
+    void operation.catch(error => console.warn('Could not update stream Back handling', error));
+  }, [id]);
+  useLayoutEffect(() => {
     setTarget(focused ? (filterPane ? 0 : findNodeHandle(ref.current) ?? 0) : null);
-    return () => setTarget(null);
-  }, [id, focused, filterPane]);
+  }, [focused, filterPane, setTarget]);
+  // Changing panes updates the registration atomically. Only unmount releases it.
+  useLayoutEffect(() => () => setTarget(null), [setTarget]);
   return ref;
 }

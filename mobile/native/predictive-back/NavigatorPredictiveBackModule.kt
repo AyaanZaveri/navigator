@@ -50,9 +50,9 @@ class NavigatorPredictiveBackModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("setOverlayTarget") { id: String, tag: Int? ->
+      val previousTag = overlayTargets[id]
       if (tag == null) overlayTargets.remove(id) else overlayTargets[id] = tag
-      back?.resetPreview()
-      back?.refresh()
+      back?.onOverlayTargetChanged(previousTag, tag)
       Unit
     }.runOnQueue(Queues.MAIN)
 
@@ -99,6 +99,7 @@ private class PredictiveBack(
   private var resumed = false
   private var registered = false
   private var preview: BackPreview? = null
+  private val dismissedOverlays = mutableMapOf<Int, BackPreview>()
   private var tracking = false
   private var committing = false
   private var reportedProgress = false
@@ -318,18 +319,43 @@ private class PredictiveBack(
     if (toReact) activity.onBackPressed() else activity.onBackPressedDispatcher.onBackPressed()
   }
 
-  fun resetPreview() {
+  fun onOverlayTargetChanged(previousTag: Int?, tag: Int?) {
+    if (tag != null && tag > 0) dismissedOverlays.remove(tag)?.restore()
+    if (previousTag == tag) return
+    val active = preview
+    // React layout-effect cleanup can precede Fabric's native removeView.
+    // Acknowledging a committed dismissal must not make that outgoing view
+    // visible again while it is still on screen.
+    if (previousTag != null && committing && active != null && active.overlayTag == previousTag && tag == null) {
+      resetPreview(holdDismissedOverlay = true)
+    } else {
+      resetPreview()
+    }
+    refresh()
+  }
+
+  fun resetPreview(holdDismissedOverlay: Boolean = false) {
     main.removeCallbacks(restoreOverlay)
     val active = preview
     preview = null
     tracking = false
     committing = false
     reportedProgress = false
-    active?.restore()
+    if (holdDismissedOverlay && active?.overlayTag != null) {
+      val tag = active.overlayTag
+      dismissedOverlays[tag] = active
+      active.restoreAfterDetach {
+        if (dismissedOverlays[tag] === active) dismissedOverlays.remove(tag)
+      }
+    } else {
+      active?.restore()
+    }
   }
 
   fun dispose() {
     pause()
+    // Pending dismissed views still restore themselves when detached.
+    dismissedOverlays.clear()
     fragments.removeOnBackStackChangedListener(this)
   }
 
@@ -362,6 +388,7 @@ private class BackPreview(
   }
   private val shift = (view.width * 0.05f - 8 * density).coerceAtLeast(0f) * direction
   private val settle = PathInterpolator(0.1f, 0.1f, 0f, 1f)
+  private var detachListener: View.OnAttachStateChangeListener? = null
 
   init {
     view.outlineProvider = object : ViewOutlineProvider() {
@@ -392,7 +419,31 @@ private class BackPreview(
       .setDuration(120).setInterpolator(settle).withEndAction { end() }.start()
   }
 
+  fun restoreAfterDetach(onRestored: () -> Unit) {
+    if (!view.isAttachedToWindow) {
+      restore()
+      onRestored()
+      return
+    }
+    view.animate().cancel()
+    view.alpha = 0f
+    val listener = object : View.OnAttachStateChangeListener {
+      override fun onViewAttachedToWindow(attached: View) = Unit
+
+      override fun onViewDetachedFromWindow(detached: View) {
+        detached.removeOnAttachStateChangeListener(this)
+        detachListener = null
+        restore()
+        onRestored()
+      }
+    }
+    detachListener = listener
+    view.addOnAttachStateChangeListener(listener)
+  }
+
   fun restore() {
+    detachListener?.let { view.removeOnAttachStateChangeListener(it) }
+    detachListener = null
     view.animate().cancel()
     view.scaleX = scaleX
     view.scaleY = scaleY

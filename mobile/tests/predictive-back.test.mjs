@@ -96,3 +96,26 @@ test('stream preview targets the retained full-screen overlay and leaves the tit
   assert.ok(overlayCommit > 0 && overlayCommit < stackCommit);
   assert.match(source.slice(overlayCommit, stackCommit), /dispatchBack\(toReact = true\)[\s\S]*return/);
 });
+
+test('committed stream dismissal acknowledges registration cleanup without restoring a still-mounted overlay', () => {
+  const source = readFileSync(new URL(`../${modulePath}`, import.meta.url), 'utf8');
+  const update = source.slice(source.indexOf('AsyncFunction("setOverlayTarget")'), source.indexOf('AsyncFunction("setRootHome")'));
+  assert.match(update, /val previousTag = overlayTargets\[id\]/);
+  assert.match(update, /back\?\.onOverlayTargetChanged\(previousTag, tag\)/);
+  assert.doesNotMatch(update, /back\?\.resetPreview\(\)/);
+  const change = source.slice(source.indexOf('fun onOverlayTargetChanged('), source.indexOf('fun resetPreview('));
+  assert.match(change, /committing && active != null && active\.overlayTag == previousTag && tag == null/);
+  assert.match(change, /resetPreview\(holdDismissedOverlay = true\)/);
+  const reset = source.slice(source.indexOf('fun resetPreview('), source.indexOf('fun dispose('));
+  assert.match(reset, /if \(holdDismissedOverlay && active\?\.overlayTag != null\)/);
+  assert.match(reset, /active\.restoreAfterDetach\s*\{/);
+  const release = source.slice(source.indexOf('fun restoreAfterDetach('), source.indexOf('fun restore()'));
+  assert.match(release, /if \(!view\.isAttachedToWindow\)/);
+  assert.match(release, /view\.alpha = 0f/);
+  assert.match(release, /override fun onViewDetachedFromWindow\(detached: View\)/);
+  assert.match(release, /detached\.removeOnAttachStateChangeListener\(this\)/);
+  assert.match(release, /restore\(\)/);
+  assert.match(change, /dismissedOverlays\.remove\(tag\)\?\.restore\(\)/);
+  const hook = readFileSync(new URL('../lib/android-predictive-back.ts', import.meta.url), 'utf8');
+  assert.match(hook, /useLayoutEffect\(\(\) => \(\) => setTarget\(null\), \[setTarget\]\)/);
+});
