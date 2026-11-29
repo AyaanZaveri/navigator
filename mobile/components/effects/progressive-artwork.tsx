@@ -1,4 +1,4 @@
-import { artworkBlurLayers, croppedArtworkMask, createArtworkRevealSequence, EPISODE_MATERIAL_WAIT_MS, episodeArtworkDiffusionMask, episodeArtworkFade, episodeBlurMask, lightArtworkFade, reduceEpisodeArtworkMaterial, selectEpisodeArtworkMaterial, type ArtworkQuality } from '@/lib/progressive-artwork';
+import { artworkBlurLayers, croppedArtworkMask, createArtworkRevealSequence, EPISODE_MATERIAL_WAIT_MS, episodeArtworkDiffusionMask, episodeArtworkFade, episodeBlurMask, lightArtworkFade, reduceEpisodeArtworkMaterial, selectEpisodeArtworkMaterial, type ArtworkQuality, type EpisodeBlurPlacement } from '@/lib/progressive-artwork';
 import { EPISODE_ARTWORK_REVEAL_CURVE, EPISODE_ARTWORK_REVEAL_MS } from '@/lib/artwork-reveal';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { ARTWORK_REVEAL_TIMING } from '@/components/media/revealing-image';
@@ -25,6 +25,7 @@ interface ProgressiveArtworkProps {
   onReady?: () => void;
   onError?: () => void;
   episodeContentStart?: number;
+  episodeBlurPlacement?: EpisodeBlurPlacement;
   episodeImageHeight?: number;
   episodeImageEnd?: number;
   episodeBrightness?: readonly (readonly number[])[] | null;
@@ -34,15 +35,15 @@ interface ProgressiveArtworkProps {
 
 function ArtworkComposite({
   uri, backgroundColor, light = false, prominentLightScrim = false,
-  quality = 'full', contentPosition = 'center', onReady, onError, episodeContentStart = 0.48, episodeImageHeight, episodeImageEnd, episodeBrightness, episodeDiffusionUri, episodeMaterialPending = false, focused,
+  quality = 'full', contentPosition = 'center', onReady, onError, episodeContentStart = 0.48, episodeBlurPlacement = 'standard', episodeImageHeight, episodeImageEnd, episodeBrightness, episodeDiffusionUri, episodeMaterialPending = false, focused,
 }: ProgressiveArtworkProps & { focused: boolean }) {
-  const layers = focused || quality === 'carousel' ? artworkBlurLayers(quality, Platform.OS, episodeContentStart, episodeImageEnd) : [];
+  const layers = focused || quality === 'carousel' ? artworkBlurLayers(quality, Platform.OS, episodeContentStart, episodeImageEnd, episodeBlurPlacement) : [];
   // Every episode layer uses the same widescreen frame. Diffuse the lower
   // colors into the copy area without repeating or stretching the image.
   const episodeFrame = quality === 'episode' && episodeImageHeight
     ? { position: 'absolute' as const, top: 0, left: 0, right: 0, height: episodeImageHeight }
     : StyleSheet.absoluteFill;
-  const wash = quality === 'episode' ? episodeArtworkDiffusionMask(episodeImageEnd ?? episodeContentStart + 0.18) : null;
+  const wash = quality === 'episode' ? episodeArtworkDiffusionMask(episodeImageEnd ?? episodeContentStart + 0.18, episodeBlurPlacement) : null;
   const trackLoad = useRef(createArtworkRevealSequence(layers.length + 1, !!wash));
   const [baseReady, setBaseReady] = useState(false);
   const reveal = useSharedValue(0);
@@ -79,7 +80,7 @@ function ArtworkComposite({
         ))}
         {wash
           ? <EpisodeArtworkMaterial backgroundColor={backgroundColor} wash={wash} contentStart={episodeContentStart}
-              imageEnd={episodeImageEnd} brightness={episodeBrightness} diffusionUri={episodeDiffusionUri}
+              imageEnd={episodeImageEnd} placement={episodeBlurPlacement} brightness={episodeBrightness} diffusionUri={episodeDiffusionUri}
               pending={episodeMaterialPending} baseReady={baseReady}
               onSettled={() => { if (trackLoad.current.materialSettled()) revealComposite(); }} />
           : <ArtworkScrim light={light} prominentLightScrim={prominentLightScrim} />}
@@ -88,11 +89,12 @@ function ArtworkComposite({
   );
 }
 
-function EpisodeArtworkMaterial({ backgroundColor, wash, contentStart, imageEnd, brightness, diffusionUri, pending, baseReady, onSettled }: {
+function EpisodeArtworkMaterial({ backgroundColor, wash, contentStart, imageEnd, placement, brightness, diffusionUri, pending, baseReady, onSettled }: {
   backgroundColor: string;
   wash: ReturnType<typeof episodeArtworkDiffusionMask>;
   contentStart: number;
   imageEnd?: number;
+  placement: EpisodeBlurPlacement;
   brightness?: readonly (readonly number[])[] | null;
   diffusionUri?: string;
   pending: boolean;
@@ -114,7 +116,7 @@ function EpisodeArtworkMaterial({ backgroundColor, wash, contentStart, imageEnd,
   useEffect(() => { if (settled) onSettled(); }, [settled, onSettled]);
   const selected = material.status === 'loading' || material.status === 'ready' ? material : undefined;
   return <>
-    <LinearGradient style={StyleSheet.absoluteFill} {...episodeArtworkFade(contentStart, selected?.brightness, imageEnd)} />
+    <LinearGradient style={StyleSheet.absoluteFill} {...episodeArtworkFade(contentStart, selected?.brightness, imageEnd, placement)} />
     <ArtworkMask start={wash.start} end={wash.end} soft>
       <View style={[StyleSheet.absoluteFill, { backgroundColor }]}>
         {selected && <Image source={{ uri: selected.uri }}

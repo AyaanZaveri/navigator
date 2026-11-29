@@ -56,7 +56,7 @@ test('source changes reset the reveal while carousel compositing stays coordinat
 test('episode material gates the one composite reveal and never animates separately', () => {
   const composite = read('../components/effects/progressive-artwork.tsx');
   assert.match(composite, /function EpisodeArtworkMaterial/);
-  assert.match(composite, /episodeArtworkFade\(contentStart, selected\?\.brightness, imageEnd\)/);
+  assert.match(composite, /episodeArtworkFade\(contentStart, selected\?\.brightness, imageEnd, placement\)/);
   assert.match(composite, /onDisplay=\{\(\) => dispatch\(\{ type: 'displayed', uri: selected.uri \}\)\}/);
   assert.match(composite, /onSettled=\{\(\) => \{ if \(trackLoad.current.materialSettled\(\)\) revealComposite\(\); \}\}/);
   assert.match(composite, /if \(!baseReady \|\| settled\) return;/);
