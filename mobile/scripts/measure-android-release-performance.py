@@ -112,6 +112,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--variant', required=True)
+    parser.add_argument('--home-only', action='store_true', help='Measure only Home; useful on a physical device')
+    parser.add_argument('--tap-only-rail', action='store_true', help='Historical APKs have tap-only carousel dots')
     args = parser.parse_args()
     output = args.output
     output.mkdir(parents=True, exist_ok=True)
@@ -181,19 +183,25 @@ def main():
             expected = (selected+direction)%len(dots)
             gesture = swipe(anchors['home-hero'], 'horizontal', direction, duration=300, fraction=.66)
             record('carousel', lambda: send_swipe(gesture), lambda folder: selection(folder, expected))
-        # The first production release already supported rail scrubbing. Use
-        # real touch-target bounds so the same gesture is valid in every APK.
-        for start, end, repeats in [(0, len(dots)-1, 1), (len(dots)-1, 0, 1), (0, len(dots)-1, 3), (len(dots)-1, 0, 3)]:
+        # Direct taps are supported by both historical and current releases.
+        for expected in [len(dots)-1, 0]:
             xml, _ = wait_ids('home-hero', 'hero-primary')
             centers = hwui.dot_centers(hwui.screen_position(xml), len(dots))
-            gestures = []
-            for _ in range(repeats):
-                gestures.append((*centers[start], *centers[end], 180))
-                start, end = end, start
-            def scrub():
-                commands = '; '.join('input swipe ' + ' '.join(map(str, gesture)) for gesture in gestures)
-                hwui.adb('shell', commands)
-            record('rail-burst' if repeats > 1 else 'rail-scrub', scrub, lambda folder: selection(folder, start))
+            record('rail-tap', lambda: hwui.adb('shell', 'input', 'tap', *map(str, centers[expected])), lambda folder: selection(folder, expected))
+        if not args.tap_only_rail:
+            # Current releases also support physical drag scrubbing. Use real
+            # touch-target bounds and verify the final selected detent.
+            for start, end, repeats in [(0, len(dots)-1, 1), (len(dots)-1, 0, 1), (0, len(dots)-1, 3), (len(dots)-1, 0, 3)]:
+                xml, _ = wait_ids('home-hero', 'hero-primary')
+                centers = hwui.dot_centers(hwui.screen_position(xml), len(dots))
+                gestures = []
+                for _ in range(repeats):
+                    gestures.append((*centers[start], *centers[end], 180))
+                    start, end = end, start
+                def scrub():
+                    commands = '; '.join('input swipe ' + ' '.join(map(str, gesture)) for gesture in gestures)
+                    hwui.adb('shell', commands)
+                record('rail-burst' if repeats > 1 else 'rail-scrub', scrub, lambda folder: selection(folder, start))
         for direction in [1, -1, 1, -1]:
             scroll_trial('home-scroll', 'home-scroll', direction)
 
@@ -211,8 +219,9 @@ def main():
 
     try:
         home()
-        detail('movie', 'tt1375666', 'movie', 'Inception')
-        detail('series', 'tt7631058', 'series', 'The Rings of Power')
+        if not args.home_only:
+            detail('movie', 'tt1375666', 'movie', 'Inception')
+            detail('series', 'tt7631058', 'series', 'The Rings of Power')
     finally:
         summaries = {}
         for phase in dict.fromkeys(trial['phase'] for trial in results['trials']):
