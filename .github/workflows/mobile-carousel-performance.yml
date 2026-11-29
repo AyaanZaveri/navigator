@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - '.github/workflows/mobile-carousel-performance.yml'
+      - 'mobile/scripts/measure-android-carousel.py'
   workflow_dispatch:
     inputs:
       baseline_ref:
@@ -123,7 +124,7 @@ jobs:
             fi
             if ! bash scripts/dev-client-android.sh launch; then
               status=1
-            elif ! python3 "$harness" --output "$results/$variant"; then
+            elif ! python3 "$harness" --output "$results/$variant" --require-catalog-fixture; then
               status=1
             fi
             cp test-results/dev-client/metro.log "$results/$variant/metro.log" || true
