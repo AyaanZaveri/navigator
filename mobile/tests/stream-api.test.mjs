@@ -207,3 +207,26 @@ test('saved session is reported before the add-on collection request starts', as
   assert.equal(result.complete, true);
   assert.equal(result.error, undefined);
 });
+
+test('Home loads installed movie and series catalogs in manifest order without sharing session credentials', async () => {
+  const calls = [];
+  const client = createStreamClient(testSession(fixtureKey), async (url, options) => {
+    calls.push({ url, options });
+    if (url === `${api}/addonCollectionGet`) return collection(installed('provider', { catalogs: [
+      { id: 'trending', type: 'movie', name: 'Trending' },
+      { id: 'popular', type: 'series', name: 'Popular' },
+      { id: 'search', type: 'movie', extra: [{ name: 'search', isRequired: true }] },
+      { id: 'trending', type: 'movie', name: 'Duplicate' },
+      { id: 'broken', type: 'movie' },
+    ] }));
+    if (url.includes('/broken.json')) return Response.json({}, { status: 503 });
+    return Response.json({ metas: [{ id: 'tt123', type: url.includes('/series/') ? 'series' : 'movie', name: 'Title', poster: 'https://provider.example.test/private/poster.jpg' }] });
+  });
+  const sections = await client.loadHomeCatalogs();
+  assert.deepEqual(sections.map(row => row.sectionName), ['Trending • Movie', 'Popular • Series']);
+  assert.ok(sections.every(row => row.mediaItems[0].poster === 'https://images.metahub.space/poster/small/tt123/img'));
+  assert.equal(calls.length, 4);
+  assert.ok(calls.slice(1).every(call => call.options.body === undefined && call.options.credentials === 'omit'));
+  await client.signOut();
+  assert.deepEqual(await client.loadHomeCatalogs(), []);
+});
