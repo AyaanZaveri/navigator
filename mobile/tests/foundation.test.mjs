@@ -1,16 +1,33 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hapticAction, pressScale } from '../lib/interaction-policy.ts';
+import { androidButtonRipple, hapticAction, pressScale } from '../lib/interaction-policy.ts';
 
 const css = readFileSync(new URL('../global.css', import.meta.url), 'utf8');
 const theme = readFileSync(new URL('../lib/theme.ts', import.meta.url), 'utf8');
 
-test('native press motion is disabled with reduced motion', () => {
-  assert.equal(pressScale('android', false), 0.95);
+test('mobile Tomatometer artwork matches the web SVG assets', () => {
+  for (const name of ['tomatometer-fresh.svg', 'tomatometer-rotten.svg']) {
+    const mobile = readFileSync(new URL(`../assets/images/${name}`, import.meta.url));
+    const web = readFileSync(new URL(`../../public/logo/${name}`, import.meta.url));
+    assert.deepEqual(mobile, web);
+  }
+});
+
+test('Android action buttons stay at full size while selection controls retain press motion', () => {
+  assert.equal(pressScale('android', false), 1);
+  assert.equal(pressScale('android', false, 'scale'), 0.95);
+  assert.equal(pressScale('android', true, 'scale'), 1);
   assert.equal(pressScale('ios', false), 0.97);
   assert.equal(pressScale('android', true), 1);
   assert.equal(pressScale('ios', true), 1);
+});
+
+test('Android buttons use a bounded native ripple with contrast for the surface', () => {
+  assert.deepEqual(androidButtonRipple('android', true), { color: '#ffffff1f', foreground: true, borderless: false });
+  assert.deepEqual(androidButtonRipple('android', false), { color: '#0000001f', foreground: true, borderless: false });
+  assert.equal(androidButtonRipple('ios', true), undefined);
+  assert.equal(androidButtonRipple('web', false), undefined);
 });
 
 test('system haptic dispatch policy is platform-specific and opt-in', () => {
@@ -38,4 +55,13 @@ test('native navigation and NativeWind palettes remain synchronized', () => {
       assert.ok(themeBlock.includes(`${camel}: 'hsl(${h}, ${s}, ${l})'`), `${mode}.${key}`);
     }
   }
+});
+
+test('rail press and dot crossings use distinct native feedback', () => {
+  assert.equal(hapticAction('ios', 'rail-press'), 'ios-soft-impact');
+  assert.equal(hapticAction('ios', 'rail-dot'), 'ios-selection');
+  assert.equal(hapticAction('android', 'rail-press'), 'android-carousel');
+  assert.equal(hapticAction('android', 'rail-dot'), 'android-rail-dot');
+  assert.equal(hapticAction('web', 'rail-press'), null);
+  assert.equal(hapticAction('web', 'rail-dot'), null);
 });

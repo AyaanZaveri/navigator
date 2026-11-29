@@ -1,4 +1,5 @@
 import { Badge } from '@/components/ui/badge';
+import { AnchoredMenu, useAnchoredMenuHost } from '@/components/ui/anchored-menu';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { GlassSurface } from '@/components/effects/glass-surface';
@@ -8,6 +9,8 @@ import { Separator } from '@/components/ui/separator';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
 import { triggerHaptic } from '@/lib/haptics';
+import { PortalHost } from '@rn-primitives/portal';
+import { BlurTargetView } from 'expo-blur';
 import { Check, Moon, Search, Sun } from 'lucide-react-native';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -21,10 +24,13 @@ export default function FoundationScreen() {
   const [sample, setSample] = useState('');
   const [haptics, setHaptics] = useState(true);
   const [confirmed, setConfirmed] = useState(false);
+  const [sort, setSort] = useState('newest');
+  const menuHost = useAnchoredMenuHost();
   const insets = useSafeAreaInsets();
 
   return (
-    <>
+    <View ref={menuHost.root} collapsable={false} className="flex-1 bg-background">
+      <BlurTargetView ref={menuHost.blurTarget} style={{ flex: 1 }} importantForAccessibility={menuHost.isOpen ? 'no-hide-descendants' : 'auto'}>
       <ScrollView className="flex-1 bg-background" contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: insets.bottom + 24 }}>
         <View className="mx-auto w-full max-w-lg gap-6">
@@ -37,7 +43,7 @@ export default function FoundationScreen() {
             <Text className="text-xl font-nav-semibold" role="heading">Appearance</Text>
             <View className="flex-row gap-2">
               {(['light', 'dark', 'system'] as const).map((mode) => (
-                <Button key={mode} testID={`appearance-${mode}`} variant="outline" containerClassName="flex-1" haptic={haptics ? 'selection' : 'none'}
+                <Button key={mode} testID={`appearance-${mode}`} variant="outline" containerClassName="flex-1" androidFeedback="scale" haptic={haptics ? 'selection' : 'none'}
                   onPress={() => { setAppearance(mode); setColorScheme(mode); }} accessibilityLabel={`${mode} appearance`} accessibilityState={{ selected: appearance === mode }}>
                   {mode === appearance && <Icon as={Check} size={14} />}
                   <Text>{mode[0].toUpperCase() + mode.slice(1)}</Text>
@@ -61,6 +67,13 @@ export default function FoundationScreen() {
                 <Button testID="preview-disabled" variant="destructive" containerClassName="flex-1" disabled><Text>Disabled</Text></Button>
               </View>
               <Separator />
+              <View className="gap-1">
+                <Text className="text-sm font-nav-medium">Anchored menu</Text>
+                <AnchoredMenu options={[{ value: 'newest', label: 'Newest first' }, { value: 'oldest', label: 'Oldest first' }, { value: 'title', label: 'Title' }]}
+                  value={sort} onValueChange={setSort} overlayHost={menuHost} accessibilityLabel="Choose sort order"
+                  testIDs={{ trigger: 'preview-menu-trigger', menu: 'preview-menu', option: value => `preview-menu-${value}` }} />
+              </View>
+              <Separator />
               <View className="min-h-12 flex-row items-center justify-between gap-4">
                 <View className="flex-1 gap-1"><Text className="font-nav-medium">Haptic feedback</Text><Text variant="muted">Try selection and action feedback.</Text></View>
                 <Switch testID="preview-haptics" checked={haptics} onCheckedChange={(next) => { if (next) triggerHaptic('selection'); setHaptics(next); }} accessibilityLabel="Haptic feedback" />
@@ -79,6 +92,8 @@ export default function FoundationScreen() {
           </View>
         </View>
       </ScrollView>
-    </>
+      </BlurTargetView>
+      <PortalHost name={menuHost.name} />
+    </View>
   );
 }
