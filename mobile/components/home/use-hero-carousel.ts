@@ -34,6 +34,8 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
   const readyArtwork = useSharedValue<number[]>([]);
   const readyPreview = useSharedValue<number[]>([]);
   const railPreviewOpacity = useSharedValue(0);
+  const swipePreviewActive = useSharedValue(false);
+  const previewTarget = useSharedValue(-1);
   const railPosition = useSharedValue(-1);
   const railDetent = useSharedValue(-1);
   const railPressMask = useSharedValue(0);
@@ -63,18 +65,36 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
       committed.set(index);
       scheduleOnRN(setSelection, index);
     }
-  }, [blend, committed, count, progress, stopMotion]);
+    if (ANDROID && swipePreviewActive.get()) {
+      swipePreviewActive.set(false);
+      previewTarget.set(index);
+    }
+  }, [blend, committed, count, progress, swipePreviewActive, previewTarget, stopMotion]);
 
   // The Android rail uses one sharp, cached image per title instead of
   // compositing the full masked backdrop at every detent. Commit the full
   // target only once it is ready, then dissolve the temporary preview.
+  const fadePreview = useCallback((index: number) => {
+    'worklet';
+    if (reducedMotion || !readyPreview.get().includes(index)) railPreviewOpacity.set(0);
+    else railPreviewOpacity.set(withTiming(0, { duration: 120, reduceMotion: ReduceMotion.System }));
+  }, [railPreviewOpacity, readyPreview, reducedMotion]);
   const finishRailPreview = useCallback((index: number) => {
     'worklet';
     railPosition.set(-1);
     finishTransition(index);
-    if (reducedMotion || !readyPreview.get().includes(index)) railPreviewOpacity.set(0);
-    else railPreviewOpacity.set(withTiming(0, { duration: 120, reduceMotion: ReduceMotion.System }));
-  }, [finishTransition, railPosition, railPreviewOpacity, readyPreview, reducedMotion]);
+    fadePreview(index);
+  }, [finishTransition, railPosition, fadePreview]);
+  // A swipe can commit a cached preview immediately. The newly committed
+  // title mounts its full artwork on RN; do not wait for that decode on UI.
+  useAnimatedReaction(() => {
+    const index = previewTarget.get();
+    return ANDROID && index >= 0 && readyArtwork.get().includes(index) ? index : -1;
+  }, index => {
+    if (index < 0) return;
+    previewTarget.set(-1);
+    fadePreview(index);
+  });
 
   // On iOS the UI renderer observes only presentation progress. Gesture events may
   // update the target many times before a native frame or with an older clock.
@@ -237,6 +257,8 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
       pendingSelection.set(null);
       railPosition.set(-1);
       railPreviewOpacity.set(0);
+      swipePreviewActive.set(false);
+      previewTarget.set(-1);
       railPressMask.set(0);
       swipeDetent.set(-1);
       blend.set(rest(next, count));
@@ -244,7 +266,7 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
       committed.set(next);
       scheduleOnRN(setSelection, next);
     });
-  }, [blend, committed, count, focused, progress, railPosition, railPreviewOpacity, railPressMask, pendingSelection, swipeDetent, stopMotion]);
+  }, [blend, committed, count, focused, progress, railPosition, railPreviewOpacity, swipePreviewActive, previewTarget, railPressMask, pendingSelection, swipeDetent, stopMotion]);
 
   const transitionTo = useCallback((index: number, mode: 'tap' | 'swipe' | 'release', velocity = 0, sourceWeights?: number[], sourceOffsets?: number[], sideHint?: number) => {
     'worklet';
@@ -324,6 +346,8 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
         // Android preloads cheap previews independently of the full masks.
         // Do not mount six expensive artwork compositions on touch-down.
         if (ANDROID) {
+          swipePreviewActive.set(false);
+          previewTarget.set(-1);
           scheduleOnRN(warmPreviewArtwork);
           railPreviewOpacity.set(1);
         } else scheduleOnRN(warmRemainingArtwork);
@@ -362,23 +386,32 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
         railPressMask.set(updateRailPressMask(railPressMask.get(), recognizer, false));
       });
     return Gesture.Race(scrub(1).activeOffsetX([-5, 5]), scrub(2).activateAfterLongPress(180));
-  }, [committed, count, focused, railPosition, railDetent, railPressMask, readyArtwork, rtl, pendingSelection, transitionTo, warmRemainingArtwork, warmRequestedArtwork, warmPreviewArtwork, railPreviewOpacity, finishRailPreview, stopMotion]);
+  }, [committed, count, focused, railPosition, railDetent, railPressMask, readyArtwork, rtl, pendingSelection, transitionTo, warmRemainingArtwork, warmRequestedArtwork, warmPreviewArtwork, railPreviewOpacity, swipePreviewActive, previewTarget, finishRailPreview, stopMotion]);
 
   const pan = useMemo(() => Gesture.Pan()
     .enabled(focused && count > 1)
-    .activeOffsetX([-10, 10])
+    .activeOffsetX(ANDROID ? [-6, 6] : [-10, 10])
     .failOffsetY([-12, 12])
     .maxPointers(1)
     .onStart(() => {
       pendingSelection.set(null);
-      if (ANDROID) { railPosition.set(-1); railPreviewOpacity.set(0); }
-      const from = readWeights();
-      const offsets = readCopyOffsets();
+      const rail = ANDROID ? magneticRailPosition(railPosition.get()) : -1;
+      const from = rail >= 0 ? railWeights(rail, count, readyPreview.get(), committed.get()) : readWeights();
+      const offsets = rail >= 0 ? railCopyOffsets(rail, from) : readCopyOffsets();
       const previous = blend.get();
+      if (ANDROID) {
+        const continuePreview = railPreviewOpacity.get() > 0 || motion.get()?.kind === 'settle';
+        railPosition.set(-1);
+        previewTarget.set(-1);
+        const ready = readyPreview.get();
+        const available = continuePreview && from.every((weight, index) => !weight || ready.includes(index));
+        swipePreviewActive.set(available);
+        railPreviewOpacity.set(available ? 1 : 0);
+      }
       stopMotion();
       // A second flick advances from the previous committed destination even
       // when its spring has not finished. Preserve the current visual mix.
-      const anchor = previous.settleSide ? previous.anchor : dominantSlide(from);
+      const anchor = rail >= 0 ? dominantSlide(from) : previous.settleSide ? previous.anchor : dominantSlide(from);
       const backward = carouselIndex(anchor - 1, count);
       const forward = carouselIndex(anchor + 1, count);
       blend.set({ from, offsets, anchor, backward, forward, settleSide: 0 });
@@ -390,9 +423,17 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
     })
     .onUpdate(event => {
       const next = visualDragProgress(event.translationX * direction, swipeDistance);
-      const { backward, forward } = blend.get();
-      const direct = readyDragProgress(next, backward, forward, readyArtwork.get());
+      const { backward, forward, from } = blend.get();
       if (motion.get()?.kind !== 'drag') return;
+      const destination = next < 0 ? backward : forward;
+      if (ANDROID && !swipePreviewActive.get() && !readyArtwork.get().includes(destination)) {
+        const ready = readyPreview.get();
+        if (ready.includes(destination) && from.every((weight, index) => !weight || ready.includes(index))) {
+          swipePreviewActive.set(true);
+          railPreviewOpacity.set(1);
+        }
+      }
+      const direct = readyDragProgress(next, backward, forward, ANDROID && swipePreviewActive.get() ? readyPreview.get() : readyArtwork.get());
       const target = magneticProgress(direct);
       if (ANDROID) {
         // Apply the latest touch sample directly on the UI runtime. Do not
@@ -411,9 +452,19 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
       // Very short flicks may have no final onUpdate before onEnd. Project
       // from the actual gesture, not the last displayed animation progress.
       const snap = success ? snapDirection(dragProgress(event.translationX * direction, swipeDistance), velocity, swipeDistance) : 0;
-      const { anchor, backward, forward } = blend.get();
+      const { anchor, backward, forward, from } = blend.get();
       const next = snap < 0 ? backward : forward;
-      const advances = !!snap && readyArtwork.get().includes(next);
+      // The finger can release before the first update arrives. Make the
+      // same preview decision here so a cold full composite never delays a
+      // valid flick whose cached preview is already available.
+      if (ANDROID && snap && !swipePreviewActive.get() && !readyArtwork.get().includes(next)) {
+        const ready = readyPreview.get();
+        if (ready.includes(next) && from.every((weight, index) => !weight || ready.includes(index))) {
+          swipePreviewActive.set(true);
+          railPreviewOpacity.set(1);
+        }
+      }
+      const advances = !!snap && (ANDROID && swipePreviewActive.get() ? readyPreview.get() : readyArtwork.get()).includes(next);
       if (advances && next !== swipeDetent.get()) scheduleOnRN(triggerHaptic, 'carousel');
       if (snap && !advances) {
         // Keep the decoded artwork on screen. Complete the flick as soon as
@@ -424,7 +475,7 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
       }
       const side = advances ? snap : -Math.sign(progress.get());
       transitionTo(advances ? next : anchor, 'swipe', velocity * side / Math.max(1, swipeDistance), undefined, undefined, side);
-  }), [blend, count, direction, focused, motion, progress, readWeights, readCopyOffsets, readyArtwork, swipeDistance, swipeDetent, pendingSelection, transitionTo, warmRemainingArtwork, warmRequestedArtwork, railPosition, railPreviewOpacity, stopMotion]);
+  }), [blend, count, direction, focused, motion, progress, readWeights, readCopyOffsets, readyArtwork, swipeDistance, swipeDetent, pendingSelection, transitionTo, warmRemainingArtwork, warmRequestedArtwork, railPosition, railPreviewOpacity, swipePreviewActive, previewTarget, readyPreview, committed, stopMotion]);
 
   const choose = useCallback((index: number) => {
     if (!ANDROID) warmRemainingArtwork();
@@ -435,6 +486,10 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
         railPosition.set(-1);
         railPreviewOpacity.set(0);
       }
+      if (ANDROID && index !== committed.get()) {
+        previewTarget.set(-1);
+        if (railPreviewOpacity.get() > 0) swipePreviewActive.set(true);
+      }
       if (ANDROID && index === committed.get() && motion.get() === null) {
         pendingSelection.set(null);
         return;
@@ -442,7 +497,7 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
       pendingSelection.set({ index, mode: 'tap', expiresAt: Date.now() + 8000 });
       if (ANDROID && !readyArtwork.get().includes(index)) scheduleOnRN(warmRequestedArtwork, index);
     });
-  }, [railPosition, railPreviewOpacity, pendingSelection, committed, motion, readyArtwork, warmRemainingArtwork, warmRequestedArtwork]);
+  }, [railPosition, railPreviewOpacity, swipePreviewActive, previewTarget, pendingSelection, committed, motion, readyArtwork, warmRemainingArtwork, warmRequestedArtwork]);
 
   const nearby = [selection, carouselIndex(selection - 1, count), carouselIndex(selection + 1, count)];
   return { selection, artworkWeights, fullArtworkWeights: ANDROID ? weights : artworkWeights, previewVisibility, previewMounted, onRailPreviewReady, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady, readyArtwork };

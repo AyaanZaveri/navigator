@@ -144,7 +144,7 @@ test('Android Home retains progressive blur for full slides and uses separate ma
   assert.match(hero, /function RailPreviewLayer[\s\S]*?<Image source=\{background\}/);
   assert.doesNotMatch(hero.split('const RailPreviewLayer')[1].split('const CopyLayer')[0], /<ProgressiveArtwork|<MaskedView/);
   assert.match(hero, /previewVisibility\.get\(\) >= 1 \? 0 : 1/);
-  assert.match(carousel, /if \(ANDROID\) \{\s*scheduleOnRN\(warmPreviewArtwork\);\s*railPreviewOpacity\.set\(1\);\s*\} else scheduleOnRN\(warmRemainingArtwork\)/);
+  assert.match(carousel, /if \(ANDROID\) \{[\s\S]*?scheduleOnRN\(warmPreviewArtwork\);\s*railPreviewOpacity\.set\(1\);\s*\} else scheduleOnRN\(warmRemainingArtwork\)/);
   assert.match(hero, /extraArtwork\.includes\(index\)/);
   assert.match(carousel, /if \(!ANDROID && ready && index === committed\.get\(\)\) scheduleOnRN\(warmRemainingArtwork\)/);
   assert.match(carousel, /else if \(!busy && previous === true\) scheduleOnRN\(scheduleArtworkRelease\)/);
@@ -193,8 +193,8 @@ test('the serialized swipe release commits a fast flick even without an update f
   const closure = {
     direction: -1, swipeDistance: 260, dragProgress, snapDirection,
     progress: { get: () => 0 },
-    blend: { get: () => ({ anchor: 0, backward: 2, forward: 1 }) },
-    readyArtwork: { get: () => [0, 1, 2] },
+    blend: { get: () => ({ anchor: 0, backward: 2, forward: 1, from: [1, 0, 0] }) },
+    readyArtwork: { get: () => [0, 1, 2] }, swipePreviewActive: mutable(false), readyPreview: mutable([]), railPreviewOpacity: mutable(0),
     committed: { get: () => 0 },
     swipeDetent: { get: () => 0 },
     pendingSelection: { set: request => pending.push(request) },
@@ -225,6 +225,14 @@ test('the serialized swipe release commits a fast flick even without an update f
   closure.scheduleOnRN = (callback, ...args) => callback?.(...args);
   release.call({ __closure: closure }, { translationX: -160, velocityX: -900 }, true);
   assert.deepEqual(requested, [1]);
+  // A cold full composition is no longer required when the image preview is
+  // already ready. The swipe advances immediately, not back to its anchor.
+  closure.readyPreview.set([0, 1, 2]);
+  release.call({ __closure: closure }, { translationX: -160, velocityX: -900 }, true);
+  assert.equal(transitions.at(-1)[0], 1);
+  assert.equal(closure.swipePreviewActive.get(), true);
+  assert.equal(closure.railPreviewOpacity.get(), 1);
+  assert.deepEqual(requested, [1], 'Do not queue a second decode-dependent transition');
 });
 
 test('rapid rail releases commit the final touch even when the last update is missing', () => {
@@ -257,12 +265,14 @@ test('rapid rail releases commit the final touch even when the last update is mi
 });
 
 test('the Android preview fades only after committing a ready full artwork', () => {
-  const finish = serialized(code => code.includes('readyPreview') && code.includes('finishTransition') && code.includes('duration:120'));
+  const finish = serialized(code => code.includes('finishTransition') && code.includes('fadePreview') && code.includes('railPosition'));
+  const fade = serialized(code => code.includes('readyPreview') && code.includes('duration:120') && code.includes('railPreviewOpacity'));
   const commits = [];
   const closure = {
     railPosition: mutable(5), railPreviewOpacity: mutable(1), readyPreview: mutable([5]),
     finishTransition: index => commits.push(index), reducedMotion: false,
     withTiming: (value, options) => ({ value, options }), ReduceMotion: { System: 'system' },
+    fadePreview: index => fade.call({ __closure: closure }, index),
   };
   finish.call({ __closure: closure }, 5);
   assert.deepEqual(commits, [5]);
@@ -272,6 +282,21 @@ test('the Android preview fades only after committing a ready full artwork', () 
   closure.reducedMotion = true;
   finish.call({ __closure: closure }, 5);
   assert.equal(closure.railPreviewOpacity.get(), 0);
+});
+
+test('an Android swipe can commit its preview while the full artwork is still cold', () => {
+  const finish = serialized(code => code.includes('previewTarget.set(index)') && code.includes('committed.set(index)'));
+  const selection = [];
+  const closure = {
+    ANDROID: true, count: 3, blend: mutable(null), progress: mutable(0.5), committed: mutable(0),
+    swipePreviewActive: mutable(true), previewTarget: mutable(-1), stopMotion: () => {},
+    rest: index => ({ anchor: index }), setSelection: index => selection.push(index),
+    scheduleOnRN: (callback, ...args) => callback(...args),
+  };
+  finish.call({ __closure: closure }, 1);
+  assert.deepEqual(selection, [1]);
+  assert.equal(closure.previewTarget.get(), 1);
+  assert.equal(closure.swipePreviewActive.get(), false);
 });
 
 test('an expired Android rail destination returns to the committed full artwork', () => {
@@ -320,8 +345,8 @@ test('the serialized frame gives one haptic at the displayed midpoint and on an 
   const closure = {
     direction: -1, swipeDistance: 200, visualDragProgress, readyDragProgress, magneticProgress, swipeDetentIndex,
     carouselFrameStep, advanceCarouselProgress, swipeSettleProgress,
-    blend: { get: () => ({ anchor: 0, backward: 2, forward: 1 }) },
-    readyArtwork: { get: () => [0, 1, 2] },
+    blend: { get: () => ({ anchor: 0, backward: 2, forward: 1, from: [1, 0, 0] }) },
+    readyArtwork: { get: () => [0, 1, 2] }, swipePreviewActive: mutable(false), readyPreview: mutable([]), railPreviewOpacity: mutable(0),
     swipeDetent: mutable(0),
     progress: mutable(0),
     motion: mutable({ kind: 'drag', target: 0 }),
@@ -348,8 +373,9 @@ test('Android applies drag samples immediately without waiting for a frame callb
   const update = updateWorklet();
   const closure = {
     ANDROID: true, direction: -1, swipeDistance: 200, visualDragProgress, readyDragProgress, magneticProgress, swipeDetentIndex,
-    blend: { get: () => ({ anchor: 0, backward: 2, forward: 1 }) },
-    readyArtwork: mutable([0, 1, 2]), swipeDetent: mutable(0), progress: mutable(0), motion: mutable({ kind: 'drag', target: 0 }),
+    blend: { get: () => ({ anchor: 0, backward: 2, forward: 1, from: [1, 0, 0] }) },
+    readyArtwork: mutable([0, 1, 2]), swipePreviewActive: mutable(false), readyPreview: mutable([]), railPreviewOpacity: mutable(0),
+    swipeDetent: mutable(0), progress: mutable(0), motion: mutable({ kind: 'drag', target: 0 }),
     scheduleOnRN: () => {},
   };
   update.call({ __closure: closure }, { translationX: -130 });
@@ -361,6 +387,11 @@ test('Android applies drag samples immediately without waiting for a frame callb
   closure.readyArtwork.set([0, 2]);
   update.call({ __closure: closure }, { translationX: -130 });
   assert.equal(closure.progress.get(), 0, 'do not reveal an undecoded destination');
+  closure.readyPreview.set([0, 1, 2]);
+  update.call({ __closure: closure }, { translationX: -130 });
+  assert.equal(closure.progress.get(), magneticProgress(visualDragProgress(130, 200)));
+  assert.equal(closure.swipePreviewActive.get(), true);
+  assert.equal(closure.railPreviewOpacity.get(), 1);
 });
 
 test('Android uses native elapsed-time timing for the release and commits only on completion', () => {
