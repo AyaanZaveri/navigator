@@ -1,0 +1,32 @@
+import { Text } from '@/components/ui/text';
+import { formatReleaseDate, type MediaEpisode, type MediaItem } from '@/lib/home-catalog';
+import { useColorScheme } from 'nativewind';
+import { View } from 'react-native';
+import { ContentRatingBadge } from './content-rating-badge';
+import { DetailChip } from './detail-chip';
+import { MediaRatingBadge } from './media-rating-badge';
+import { RottenTomatoesRatingBadge } from './rotten-tomatoes-rating-badge';
+
+/** Shared title facts for the details screen and iPad stream selector. */
+export function TitleMetadataBadges({ item, episode, isEpisode = !!episode, rottenTomatoes, centered = false }: {
+  item: MediaItem;
+  episode?: MediaEpisode;
+  isEpisode?: boolean;
+  rottenTomatoes?: number | null;
+  centered?: boolean;
+}) {
+  const { colorScheme } = useColorScheme();
+  const seasonCount = item.seasons?.filter(row => row.number > 0).length ?? 0;
+  const releaseDate = formatReleaseDate(episode?.released ?? item.released ?? item.releaseInfo, item.year);
+  const runtime = episode?.runtime || item.runtime;
+  return (
+    <View className="flex-row flex-wrap items-center gap-2" style={{ justifyContent: centered ? 'center' : 'flex-start', maxWidth: '100%' }}>
+      {releaseDate && <DetailChip><Text>{releaseDate}</Text></DetailChip>}
+      {item.type === 'series' && seasonCount > 0 && !isEpisode && <DetailChip><Text>{seasonCount} {seasonCount === 1 ? 'Season' : 'Seasons'}</Text></DetailChip>}
+      {(item.type === 'movie' || isEpisode) && runtime && <DetailChip><Text>{runtime}</Text></DetailChip>}
+      <MediaRatingBadge item={item} light={colorScheme !== 'dark'} />
+      <RottenTomatoesRatingBadge score={rottenTomatoes} />
+      <ContentRatingBadge rating={item.contentRating} />
+    </View>
+  );
+}
