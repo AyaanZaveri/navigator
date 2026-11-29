@@ -2,14 +2,14 @@ import { SignInDialog } from './sign-in-dialog';
 import { StreamSignIn } from './stream-sign-in';
 import { StreamTabletSheet } from './stream-tablet-sheet';
 import { StreamResultsScreen } from './stream-results-screen';
-import type { StreamIdentity } from '@/lib/stream-screen';
+import { presentStreamSnapshot, type StreamIdentity } from '@/lib/stream-screen';
 import { Button } from '@/components/ui/button';
 import { FloatingSheet } from '@/components/ui/floating-sheet';
 import { Text } from '@/components/ui/text';
 import { useAndroidBackPreviewBlocked } from '@/lib/android-predictive-back';
 import { emptyStreamSnapshot } from '@/lib/stream-api';
 import { stremioStreams } from '@/lib/stream-session';
-import type { StreamPlayback, StreamTarget } from '@/lib/stream-selection';
+import type { StreamPlayback, StreamSnapshot, StreamTarget } from '@/lib/stream-selection';
 import { signInPresentation, signInSheetLayout } from '@/lib/stream-sheet';
 import { THEME } from '@/lib/theme';
 import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
@@ -35,7 +35,7 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
   const insets = useSafeAreaInsets();
   const sheet = useRef<BottomSheetModal>(null);
   const discoveryRequest = useRef<AbortController | null>(null);
-  const authRequest = useRef<AbortController | null>(null);
+  const refreshBaseline = useRef<StreamSnapshot | undefined>(undefined);
   const visible = useRef(false);
   const [open, setOpen] = useState(true);
   const preferredPresentation = signInPresentation(width, insets);
@@ -44,8 +44,6 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
   const [snapshot, setSnapshot] = useState(emptyStreamSnapshot);
   const [retry, setRetry] = useState(0);
   const pendingPlayback = useRef<StreamPlayback | null>(null);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [authPending, setAuthPending] = useState(false);
   const targetId = target.id;
   const targetType = target.type;
   const targetSeason = target.type === 'series' ? target.season : undefined;
@@ -62,13 +60,13 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
 
   const reload = useCallback(() => {
     discoveryRequest.current?.abort();
-    setSnapshot(previous => ({ ...emptyStreamSnapshot(), signedIn: previous.signedIn }));
+    refreshBaseline.current = snapshot.signedIn === true && snapshot.streams.length ? snapshot : undefined;
+    setSnapshot(previous => ({ ...previous, complete: false, error: undefined }));
     setRetry(value => value + 1);
-  }, []);
+  }, [snapshot]);
   const cancelRequests = useCallback(() => {
     discoveryRequest.current?.abort();
-    authRequest.current?.abort();
-    authRequest.current = null;
+    refreshBaseline.current = undefined;
   }, []);
   const dismissed = useCallback(() => {
     visible.current = false;
@@ -77,8 +75,6 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     setOpen(false);
     setAccountPresentation('sheet');
     setTabletClosing(false);
-    setAuthPending(false);
-    setAuthError(null);
     setSnapshot(emptyStreamSnapshot());
     const playback = pendingPlayback.current;
     pendingPlayback.current = null;
@@ -100,9 +96,13 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     const requestTarget: StreamTarget = targetType === 'series'
       ? { id: targetId, type: targetType, season: targetSeason!, episode: targetEpisode! }
       : { id: targetId, type: targetType };
-    void stremioStreams.loadStreamSnapshot(requestTarget, controller.signal,
-      result => { if (!controller.signal.aborted) setSnapshot(result); }).catch(() => {
-      if (!controller.signal.aborted) setSnapshot({ ...emptyStreamSnapshot(), complete: true, error: 'Could not load streams. Try again.' });
+    const publish = (result: StreamSnapshot) => {
+      if (controller.signal.aborted) return;
+      setSnapshot(presentStreamSnapshot(result, refreshBaseline.current));
+      if (result.complete) refreshBaseline.current = undefined;
+    };
+    void stremioStreams.loadStreamSnapshot(requestTarget, controller.signal, publish).catch(() => {
+      publish({ ...emptyStreamSnapshot(), complete: true, error: 'Could not load streams.' });
     });
     return () => {
       controller.abort();
@@ -126,26 +126,6 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     });
     return () => sub.remove();
   }, [open, screenVisible, close]);
-
-  const signOut = async () => {
-    if (authRequest.current) return;
-    const controller = new AbortController();
-    authRequest.current = controller;
-    setAuthPending(true);
-    setAuthError(null);
-    Keyboard.dismiss();
-    try {
-      await stremioStreams.signOut(controller.signal);
-      if (!controller.signal.aborted) close();
-    } catch (error) {
-      if (!controller.signal.aborted) setAuthError(error instanceof Error ? error.message : 'Could not update your account. Try again.');
-    } finally {
-      if (authRequest.current === controller) {
-        authRequest.current = null;
-        setAuthPending(false);
-      }
-    }
-  };
 
   const select = (playback: StreamPlayback) => {
     if (pendingPlayback.current || !open) return;
@@ -177,8 +157,7 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
   }
 
   return <StreamResultsScreen identity={identity} episodeLabel={episodeLabel} snapshot={snapshot}
-    onClose={close} onSelect={select} onRetry={reload} onSignOut={() => void signOut()}
-    authPending={authPending} authError={authError} />;
+    onClose={close} onSelect={select} onRetry={reload} />;
 }
 
 const styles = StyleSheet.create({

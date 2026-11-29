@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { cn } from '../lib/utils.ts';
-import { groupStreamResults, streamAddonTabs, streamHeaderProgress, streamFilterActionLayout, streamMovieWordmarkLayout, streamResultKeys, streamScreenIdentity, streamScreenLayout } from '../lib/stream-screen.ts';
+import { groupStreamResults, presentStreamSnapshot, streamAddonTabs, streamEmptyState, streamHeaderProgress, streamFilterActionLayout, streamMovieWordmarkLayout, streamResultKeys, streamRetryMessage, streamScreenIdentity, streamScreenLayout } from '../lib/stream-screen.ts';
 
 const episodes = [
   { id: 'tt123:1:1', season: 1, number: 1, name: 'First', thumbnail: 'first-still' },
@@ -92,6 +92,64 @@ test('provider groups preserve order and keys survive an earlier provider arrivi
   assert.equal(before.get(third), after.get(third));
   assert.deepEqual(groupStreamResults([first, second, third]).map(group => group.data), [[first], [second, third]]);
   assert.deepEqual(groupStreamResults([]), []);
+});
+
+test('initial results arrive progressively, refresh keeps existing rows until the new run resolves', () => {
+  const addons = [{ id: 'addon-1', name: 'Provider' }];
+  const old = { addonId: 'addon-1', addonName: 'Provider', name: 'old' };
+  const next = { ...old, name: 'new' };
+  const previous = { signedIn: true, streams: [old], addons, pending: 0, total: 1, complete: true };
+  const pending = { signedIn: true, streams: [], addons: [], pending: 1, total: 1, complete: false };
+  const partial = { ...pending, streams: [next], addons };
+  assert.equal(presentStreamSnapshot(partial), partial, 'Initial provider results are shown as they arrive');
+  assert.deepEqual(presentStreamSnapshot(pending, previous), { ...pending, streams: [old], addons });
+  assert.deepEqual(presentStreamSnapshot(partial, previous).streams, [old], 'Do not mix add-on IDs from two runs');
+  const complete = { ...partial, pending: 0, complete: true };
+  assert.equal(presentStreamSnapshot(complete, previous), complete);
+  const failure = { ...pending, pending: 0, complete: true, error: 'Could not load streams.' };
+  assert.deepEqual(presentStreamSnapshot(failure, previous), { ...failure, streams: [old], addons });
+  const signedOut = { ...failure, signedIn: false };
+  assert.equal(presentStreamSnapshot(signedOut, previous), signedOut, 'Never show cached account results after sign-out');
+  const empty = { ...failure, error: undefined };
+  assert.equal(presentStreamSnapshot(empty, previous), empty, 'A successful empty refresh clears stale results');
+});
+
+test('stream loading uses the resolved card frame, layout and badges without fake interactive rows', () => {
+  const card = readFileSync(new URL('../components/details/stream-card.tsx', import.meta.url), 'utf8');
+  const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
+  const selector = readFileSync(new URL('../components/details/stream-selector.tsx', import.meta.url), 'utf8');
+  const skeleton = card.slice(card.indexOf('export const StreamCardSkeleton'), card.indexOf('const styles = StyleSheet.create'));
+  assert.match(skeleton, /pointerEvents="none" accessible=\{false\} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"/);
+  assert.match(skeleton, /<StreamCardFrame>/);
+  assert.match(skeleton, /<StreamCardLayout/);
+  assert.match(skeleton, /<StreamCardBadge/);
+  assert.doesNotMatch(skeleton, /Pressable|onSelect|accessibilityLabel=|withTiming|withRepeat/);
+  assert.match(card, /<StreamCardFrame stream=\{stream\} action=\{action\}/);
+  assert.match(card, /const notice = !action/);
+  assert.match(screen, /emptyState.kind === 'loading'/);
+  assert.match(screen, /\[body, styles.streamRow\]\}><StreamCardSkeleton/);
+  assert.match(screen, /\[body, styles.streamRow\]\}><StreamCard stream=\{item\}/);
+  assert.match(screen, /loading=\{!snapshot.complete\} accessibilityLabel=\{snapshot.complete \? 'Refresh streams' : 'Finding streams'\}/);
+  assert.match(screen, /streamRetryMessage\(snapshot.error\)/);
+  assert.doesNotMatch(screen, /Sign out|Retry add-ons|onSignOut|ListFooterComponent/);
+  assert.doesNotMatch(selector, /onSignOut|authPending|authError|\.signOut\(/);
+  assert.match(selector, /presentStreamSnapshot\(result, refreshBaseline.current\)/);
+  const settings = readFileSync(new URL('../app/(tabs)/settings.tsx', import.meta.url), 'utf8');
+  const account = readFileSync(new URL('../components/settings/account-settings.tsx', import.meta.url), 'utf8');
+  assert.match(settings, /<AccountSettings\s*\/>/);
+  assert.match(account, /testID="settings-sign-out"/);
+});
+
+test('stream results distinguish initial loading, pending filters, failures and resolved empty states', () => {
+  const empty = { streams: [], addons: [], signedIn: true, complete: false, pending: 1, total: 1 };
+  assert.deepEqual(streamEmptyState(empty, false), { kind: 'loading' });
+  assert.equal(streamEmptyState({ ...empty, streams: [{}] }, true).kind, 'pending');
+  assert.equal(streamEmptyState({ ...empty, complete: true }, true).kind, 'filtered');
+  assert.equal(streamEmptyState({ ...empty, complete: true }, false).title, 'No streams found');
+  assert.equal(streamEmptyState({ ...empty, complete: true, total: 0 }, false).title, 'No stream add-ons connected');
+  const failure = streamEmptyState({ ...empty, complete: true, error: 'Could not load your add-ons. Try again.' }, false);
+  assert.deepEqual(failure, { kind: 'error', title: 'Could not load streams', detail: 'Could not load your add-ons. Use Refresh to try again.' });
+  assert.equal(streamRetryMessage(undefined), undefined);
 });
 
 

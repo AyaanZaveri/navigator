@@ -29,6 +29,26 @@ test('signed-out discovery does not make a network request', async t => {
   assert.equal(result.complete, true);
 });
 
+test('Settings reads only a local account status and waits for pending sign-out', async () => {
+  let finishClear;
+  let key = fixtureKey;
+  const client = createStreamClient({
+    read: async () => key,
+    write: async value => { key = value; },
+    clear: () => new Promise(resolve => { finishClear = () => { key = null; resolve(); }; }),
+  }, async () => { throw new Error('Unexpected network call'); });
+  assert.equal(await client.hasSession(), true);
+  const signOut = client.signOut();
+  await Promise.resolve();
+  const status = client.hasSession();
+  finishClear();
+  await signOut;
+  assert.equal(await status, false);
+  const aborted = new AbortController();
+  aborted.abort();
+  await assert.rejects(client.hasSession(aborted.signal), { name: 'AbortError' });
+});
+
 test('only Stremio receives the email, password or session key', async t => {
   const session = testSession();
   const client = createStreamClient(session);

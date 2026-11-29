@@ -12,7 +12,7 @@ import { heroEdgeContentTranslation, heroEdgeZoomScale } from '@/lib/hero-presen
 import { titleLogoBounds, useTitleLogo } from '@/lib/title-cache';
 import { filterStreams, getAvailableStreamFilterGroups, getStreamPlayback, retainAvailableStreamFilters, streamFilterLabels, type StreamChoice, type StreamPlayback, type StreamSnapshot } from '@/lib/stream-selection';
 import { THEME } from '@/lib/theme';
-import { groupStreamResults, streamAddonTabs, streamMovieWordmarkLayout, streamResultKeys, streamScreenLayout, type StreamIdentity } from '@/lib/stream-screen';
+import { groupStreamResults, streamAddonTabs, streamEmptyState, streamMovieWordmarkLayout, streamResultKeys, streamRetryMessage, streamScreenLayout, type StreamIdentity } from '@/lib/stream-screen';
 import { Image } from 'expo-image';
 import { BlurTargetView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -21,12 +21,12 @@ import { StatusBar } from 'expo-status-bar';
 import { RefreshCw, SearchX, SlidersHorizontal } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
-import { ActivityIndicator, BackHandler, Platform, ScrollView, SectionList, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewProps } from 'react-native';
+import { BackHandler, Platform, ScrollView, SectionList, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewProps } from 'react-native';
 import { Gesture, GestureDetector, type ComposedGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useComposedEventHandler, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { useCollapsibleHeader } from '@/lib/use-collapsible-header';
-import { StreamCard } from './stream-card';
+import { StreamCard, StreamCardSkeleton } from './stream-card';
 import { BackControl } from './back-control';
 import { StreamFilterChip } from './stream-filter-chip';
 import { StreamFilterActions } from './stream-filter-actions';
@@ -59,16 +59,13 @@ function AddonLogo({ uri }: { uri?: string }) {
     cachePolicy="memory-disk" accessible={false} onError={() => setFailed(uri)} />;
 }
 
-export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose, onSelect, onRetry, onSignOut, authPending, authError }: {
+export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose, onSelect, onRetry }: {
   identity: StreamIdentity;
   episodeLabel?: string;
   snapshot: StreamSnapshot;
   onClose: () => void;
   onSelect: (playback: StreamPlayback) => void;
   onRetry: () => void;
-  onSignOut: () => void;
-  authPending: boolean;
-  authError: string | null;
 }) {
   const { colorScheme } = useColorScheme();
   const dark = colorScheme === 'dark';
@@ -176,17 +173,18 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
       {!filterPane && !movie && (titleSubtitle || episodeLabel) && <Text variant="muted" numberOfLines={1}>{titleSubtitle ?? episodeLabel}</Text>}
     </Animated.View>}
   </View>;
-  const empty = !snapshot.complete && !snapshot.streams.length ? <View style={[body, { gap: 10, paddingTop: 12 }]}>
-    {Array.from({ length: 3 }, (_, index) => <View key={index} accessible={false} style={[styles.skeleton, { backgroundColor: dark ? theme.card : theme.muted }]}>
-      <View style={{ width: 92, height: 18, borderRadius: 5, backgroundColor: theme.secondary }} />
-      <View style={{ width: '85%', height: 14, borderRadius: 5, backgroundColor: theme.secondary }} />
-      <View style={{ width: '55%', height: 14, borderRadius: 5, backgroundColor: theme.secondary }} />
-    </View>)}
-  </View> : <View style={[body, { alignItems: 'center', gap: 10, paddingTop: 32, paddingBottom: 24 }]}>
-    <Icon as={SearchX} size={30} color={theme.mutedForeground} />
-    <Text className="text-lg font-nav-semibold text-center">{hasFilters ? snapshot.complete ? 'No matching streams' : 'No matching streams yet' : snapshot.error ? 'Could not load streams' : !snapshot.total ? 'No stream add-ons connected' : 'No streams found'}</Text>
-    <Text variant="muted" className="text-center">{hasFilters ? 'Try a different filter.' : snapshot.error ?? (!snapshot.total ? 'Install a stream add-on in Stremio, then try again.' : 'Your add-ons returned no streams for this title.')}</Text>
-    <GlassButton androidVariant="secondary" className="rounded-full" haptic="selection" onPress={hasFilters ? reset : onRetry}><Text className="text-[15px] font-nav-semibold">{hasFilters ? 'Clear filters' : 'Try again'}</Text></GlassButton>
+  const emptyState = streamEmptyState(snapshot, hasFilters);
+  const streamError = streamRetryMessage(snapshot.error);
+  const empty = emptyState.kind === 'loading' ? <>
+    <View style={[body, styles.sectionHeading]}>
+      <Text className="shrink text-base font-nav-bold text-muted-foreground" accessibilityLiveRegion="polite">Finding streams…</Text>
+    </View>
+    {Array.from({ length: tabletColumns ? 3 : 2 }, (_, index) => <View key={index} style={[body, styles.streamRow]}><StreamCardSkeleton /></View>)}
+  </> : <View style={[body, { alignItems: 'center', gap: 10, paddingTop: 32, paddingBottom: 24 }]}>
+    {snapshot.complete && <Icon as={SearchX} size={30} color={theme.mutedForeground} />}
+    <Text className="text-lg font-nav-semibold text-center" accessibilityLiveRegion="polite">{emptyState.title}</Text>
+    <Text variant="muted" className="text-center">{emptyState.detail}</Text>
+    {hasFilters && <GlassButton androidVariant="secondary" className="rounded-full" haptic="selection" onPress={reset}><Text className="text-[15px] font-nav-semibold">Clear filters</Text></GlassButton>}
   </View>;
   return <GlassAvailabilityProvider><View ref={backPreviewView} collapsable={false} testID="stream-selector" accessibilityViewIsModal onAccessibilityEscape={back} style={[StyleSheet.absoluteFill, { backgroundColor: theme.background, zIndex: 10 }]}>
     {fullBackdrop && <Animated.View testID="stream-ipad-backdrop" pointerEvents="none" accessible={false}
@@ -266,8 +264,8 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
             {/* Account for icon touch insets: 8 points within groups, 12 between actions and providers. */}
             <View style={[styles.toolbarActions, { gap: filters.length ? 4 : 0, marginEnd: filters.length ? 4 : 0 }]}>
               <GlassButton testID="stream-refresh" size="icon-compact" androidVariant="secondary" className="rounded-full active:bg-secondary"
-                accessibilityLabel={snapshot.complete ? 'Refresh streams' : 'Loading streams. Refresh'} haptic="selection" onPress={onRetry}>
-                {snapshot.complete ? <Icon as={RefreshCw} size={18} color={theme.foreground} /> : <ActivityIndicator size="small" color={theme.foreground} />}
+                loading={!snapshot.complete} accessibilityLabel={snapshot.complete ? 'Refresh streams' : 'Finding streams'} haptic="selection" onPress={onRetry}>
+                <Icon as={RefreshCw} size={18} color={theme.foreground} />
               </GlassButton>
               <GlassButton testID="stream-quality-filter" size={filters.length ? 'compact' : 'icon-compact'} androidVariant={filters.length ? 'default' : 'secondary'}
                 glassAppearance={filters.length ? dark ? 'light' : 'dark' : undefined}
@@ -295,7 +293,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
               </GlassButton>;
             })}
           </ScrollView>
-          {authError && <Text accessibilityRole="alert" className="text-sm text-destructive">{authError}</Text>}
+          {snapshot.complete && streamError && !!snapshot.streams.length && <Text accessibilityRole="alert" variant="muted">{streamError}</Text>}
         </View>
       </>}
       renderSectionHeader={({ section }) => <View style={[body, styles.sectionHeading]}>
@@ -304,13 +302,9 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
       </View>}
       renderItem={({ item }) => {
         const playback = getStreamPlayback(item);
-        return <View style={[body, { paddingBottom: 12 }]}><StreamCard stream={item} action={playback?.kind} onSelect={() => { if (playback) onSelect(playback); }} /></View>;
+        return <View style={[body, styles.streamRow]}><StreamCard stream={item} action={playback?.kind} onSelect={() => { if (playback) onSelect(playback); }} /></View>;
       }}
-      ListEmptyComponent={empty}
-      ListFooterComponent={snapshot.complete ? <View style={[body, { gap: 8, paddingTop: 12 }]}>
-        {snapshot.error && !!snapshot.streams.length && <GlassButton androidVariant="secondary" className={android ? undefined : "rounded-full"} onPress={onRetry}><Text>Retry add-ons</Text></GlassButton>}
-        <GlassButton androidVariant="ghost" className={android ? undefined : "rounded-full"} loading={authPending} onPress={onSignOut}><Text className="text-muted-foreground">Sign out</Text></GlassButton>
-      </View> : null} />}
+      ListEmptyComponent={empty} />}
       </View>
     </BlurTargetView>
     {toolbar}
@@ -340,5 +334,5 @@ const styles = StyleSheet.create({
   glassPillRail: { paddingStart: glassPressInset - 4, paddingEnd: glassPressInset, paddingVertical: glassRailVerticalInset },
   toolbarActions: { flexDirection: 'row', alignItems: 'center' },
   sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 8, paddingBottom: 8 },
-  skeleton: { minHeight: 104, borderRadius: 16, padding: 14, gap: 10 },
+  streamRow: { paddingBottom: 12 },
 });
