@@ -148,6 +148,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   }, [filterPane, onClose, scrollY]);
   const reset = () => { setAddon(null); setFilters([]); };
   const contrastBack = hasArtwork && !fullBackdrop && !headerVisibility.surface && !filterPane;
+  const collapsedBackFill = dark ? '#303030' : theme.muted;
   const heading = identity.episodeTitle || identity.title;
   const titleSubtitle = identity.episodeTitle ? identity.title : undefined;
   const toolbar = <View pointerEvents="box-none" style={[styles.toolbar, {
@@ -155,14 +156,14 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
     paddingLeft: left + gutter, paddingRight: right + gutter,
   }]}>
     {!tabletColumns && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: fullBackdrop ? (dark ? '#0a0a0ae0' : '#fffffff0') : theme.background }, surfaceStyle]} />}
-    {Platform.OS === 'ios' ? <GlassButton testID="stream-selector-close" size="icon" androidVariant="ghost" className="rounded-full active:bg-transparent"
+    {Platform.OS === 'ios' ? <GlassButton testID="stream-selector-close" size="icon-compact" androidVariant="ghost" className="rounded-full active:bg-transparent"
       glassAppearance={contrastBack ? 'dark' : dark ? 'dark' : 'light'}
       haptic="selection" accessibilityLabel={filterPane ? 'Back to streams' : 'Back to title'} onPress={back}>
       <Icon as={ChevronLeft} size={22} color={contrastBack ? '#fff' : theme.foreground} />
-    </GlassButton> : <Button testID="stream-selector-close" size="icon" variant="ghost" className="rounded-full active:bg-transparent"
-      style={{ backgroundColor: hasArtwork && !filterPane ? '#00000065' : theme.muted }}
+    </GlassButton> : <Button testID="stream-selector-close" size="icon-compact" variant="ghost" className="rounded-full active:bg-transparent"
+      style={{ backgroundColor: hasArtwork && !filterPane ? '#28282880' : collapsedBackFill, borderWidth: 0 }}
       haptic="selection" accessibilityLabel={filterPane ? 'Back to streams' : 'Back to title'} onPress={back}>
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backSurface, { backgroundColor: theme.muted }, surfaceStyle]} />
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backSurface, { backgroundColor: collapsedBackFill }, surfaceStyle]} />
       <Icon as={ChevronLeft} size={22} color={contrastBack ? '#fff' : theme.foreground} />
     </Button>}
     {!tabletColumns && <Animated.View pointerEvents="none" accessibilityElementsHidden={!filterPane && !headerVisibility.title}

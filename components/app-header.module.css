@@ -135,6 +135,20 @@
         -webkit-backdrop-filter: blur(12px);
         backdrop-filter: blur(12px);
     }
+    .header .detailBack {
+        width: 40px;
+        height: 40px;
+    }
+    /* Keep the compact Back circle's original 44px hit area. */
+    .header .detailBack::before {
+        content: "";
+        position: absolute;
+        inset: -2px;
+        border-radius: 50%;
+    }
+    :global(.dark) .header .detailBack {
+        background: color-mix(in oklab, color-mix(in oklab, var(--background) 94%, var(--foreground) 6%) 70%, transparent);
+    }
     .header :is(.detailBack svg, .guestAccount svg, [data-slot="expanding-search-icon"]) {
         width: 20px;
         height: 20px;
@@ -154,6 +168,7 @@
 }
 @media (width < 48rem) and (hover: hover) and (pointer: fine) {
     .header :is(.detailBack, .guestAccount):hover { background: var(--muted); }
+    :global(.dark) .header .detailBack:hover { background: var(--muted); }
 }
 @media (width < 48rem) and (prefers-reduced-transparency: reduce) {
     .header :is(.detailBack, .guestAccount, [data-slot="expanding-search-shell"]) {
@@ -161,4 +176,5 @@
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
     }
+    :global(.dark) .header .detailBack { background: var(--background); }
 }

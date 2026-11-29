@@ -62,7 +62,7 @@ function HeaderSearch() {
 
 function DetailBackButton() {
     const router = useRouter();
-    return <Button variant="ghost" size="icon" className={`${styles.detailBack} size-11 rounded-full`} aria-label="Go back"
+    return <Button variant="ghost" size="icon" className={`${styles.detailBack} size-10 rounded-full`} aria-label="Go back"
         onClick={() => window.history.length > 1 ? router.back() : router.push("/")}>
         <ChevronLeft aria-hidden="true" className="size-5" />
     </Button>;

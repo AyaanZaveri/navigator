@@ -41,7 +41,7 @@ import WebKit
   private unowned let playback: PlaybackAdapter
   private let overlay = PlayerPanelBase()
   private let back = PlayerBackButton(type: .system)
-  private let backMaterial = PlayerMaterial(radius: 22, interactive: true)
+  private let backMaterial = PlayerMaterial(radius: 20, interactive: true)
   private let preview = PlayerMaterial(radius: 22)
   private let panel = PlayerSidePanel()
   private let brightness = PlaybackBrightness()
@@ -79,6 +79,9 @@ import WebKit
     if #available(iOS 26.0, *) { config = .glass() } else { config = .plain() }
     config.cornerStyle = .capsule
     config.contentInsets = .zero
+    // Keep the 44-point touch area while making the material 40 points wide.
+    config.background.backgroundInsets = NSDirectionalEdgeInsets(
+      top: 2, leading: 2, bottom: 2, trailing: 2)
     config.baseForegroundColor = .white
     config.image = UIImage(systemName: "chevron.left")
     config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
@@ -214,7 +217,7 @@ import WebKit
     }
     if let rect = layout.close, !layout.blocked {
       back.frame = CGRect(x: rect.midX - 22, y: rect.midY - 22, width: 44, height: 44)
-      backMaterial.frame = back.frame
+      backMaterial.frame = back.frame.insetBy(dx: 2, dy: 2)
     }
     let showBack = layout.close != nil && !layout.blocked
     back.isHidden = !showBack
