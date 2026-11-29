@@ -148,6 +148,7 @@ test('responsive layout adapts compact portrait phones, landscape phones, and ta
   assert.equal(phoneLandscape.inlineSideTimes, true);
   assert.equal(phoneLandscape.gutter, 24);
   assert.equal(phoneLandscape.leftInset, 83);
+  assert.ok(phoneLandscape.bottomPadding <= 16, 'landscape controls stay close to the bottom safe area');
 
   const ipadLandscape = playerLayoutMetrics(1194, 834, { top: 24, bottom: 20, left: 0, right: 0 }, 1);
   assert.equal(ipadLandscape.tablet, true);
@@ -159,9 +160,10 @@ test('responsive layout adapts compact portrait phones, landscape phones, and ta
   assert.equal(largeText.inlineSideTimes, false);
 });
 
-test('player uses iOS Liquid Glass clear controls, regular popovers, Android ripples, and preserves Maestro testIDs', () => {
+test('player uses iOS Liquid Glass, Android button blur, landscape launch, native speed menu, right drawer, and Maestro testIDs', () => {
   const chromeButton = readFileSync(new URL('../components/playback/player-chrome-button.tsx', import.meta.url), 'utf8');
-  const popover = readFileSync(new URL('../components/playback/player-popover.tsx', import.meta.url), 'utf8');
+  const drawer = readFileSync(new URL('../components/playback/player-drawer.tsx', import.meta.url), 'utf8');
+  const speedMenu = readFileSync(new URL('../components/playback/player-speed-menu.tsx', import.meta.url), 'utf8');
   const timeline = readFileSync(new URL('../components/playback/player-timeline.tsx', import.meta.url), 'utf8');
   const overlay = readFileSync(new URL('../components/playback/player-overlay.tsx', import.meta.url), 'utf8');
   const icons = readFileSync(new URL('../components/playback/player-icons.tsx', import.meta.url), 'utf8');
@@ -171,24 +173,37 @@ test('player uses iOS Liquid Glass clear controls, regular popovers, Android rip
   assert.match(chromeButton, /style:\s*visible\s*\?\s*'clear'\s*:\s*'none'/);
   assert.match(chromeButton, /isInteractive=\{!inert\}/);
   assert.match(chromeButton, /androidButtonRipple/);
+  assert.match(chromeButton, /dimezisBlurViewSdk31Plus/);
+  assert.match(chromeButton, /borderWidth:\s*0/);
 
-  assert.match(popover, /style:\s*glassShown\s*\?\s*'regular'\s*:\s*'none'/);
-  assert.match(popover, /playback-audio-select-first/);
-  assert.match(popover, /playback-audio-active/);
-  assert.match(popover, /playback-subtitle-off/);
-  assert.match(popover, /playback-subtitle-select-first/);
-  assert.match(popover, /playback-subtitle-active/);
+  assert.match(drawer, /style:\s*glassShown\s*\?\s*'regular'\s*:\s*'none'/);
+  assert.match(drawer, /dimezisBlurViewSdk31Plus/);
+  assert.match(drawer, /Gesture\.Pan\(\)/);
+  assert.doesNotMatch(drawer, /style=\{\(\{\s*pressed\s*\}\)/, 'drawer rows keep static Pressable styles');
+  assert.match(drawer, /playback-audio-select-first/);
+  assert.match(drawer, /playback-audio-active/);
+  assert.match(drawer, /playback-subtitle-off/);
+  assert.match(drawer, /playback-subtitle-select-first/);
+  assert.match(drawer, /playback-subtitle-active/);
+
+  assert.match(speedMenu, /@expo\/ui\/swift-ui/);
+  assert.match(speedMenu, /AnchoredMenu/);
+  assert.doesNotMatch(speedMenu, /Normal/);
 
   assert.match(timeline, /catalog-player-timeline/);
   assert.match(timeline, /glassEffectStyle="clear"/);
   assert.match(timeline, /onBegin/);
   assert.doesNotMatch(timeline, /styles\.thumb/);
 
-  assert.match(icons, /fit-contain/);
-  assert.match(icons, /fit-cover/);
-  assert.match(icons, /fit-fill/);
+  assert.match(icons, /contain:\s*Scan/);
+  assert.match(icons, /cover:\s*Crop/);
+  assert.match(icons, /fill:\s*MoveHorizontal/);
+  assert.match(icons, /key=\{`fit-\$\{mode\}`\}/);
   assert.match(icons, /Seek10Icon/);
 
+  assert.match(overlay, /BlurTargetView/);
+  assert.match(overlay, /PlayerSpeedMenu/);
+  assert.match(overlay, /PlayerDrawer/);
   assert.match(overlay, /catalog-player-engine-aether/);
   assert.match(overlay, /catalog-player-first-frame/);
   assert.match(overlay, /catalog-player-progress/);
@@ -203,4 +218,7 @@ test('player uses iOS Liquid Glass clear controls, regular popovers, Android rip
   assert.match(catalog, /GestureHandlerRootView/);
   assert.match(catalog, /GlassAvailabilityProvider/);
   assert.match(catalog, /nativeControls=\{false\}/);
+  assert.match(catalog, /surfaceType="textureView"/);
+  assert.match(catalog, /orientation:\s*'landscape'/);
+  assert.match(catalog, /screenOrientation=\{closing \? 'default' : 'landscape'\}/);
 });

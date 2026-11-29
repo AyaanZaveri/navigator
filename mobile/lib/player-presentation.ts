@@ -40,8 +40,7 @@ export type PlayerLayoutMetrics = {
   titleFontSize: number;
   titleLineHeight: number;
   titleMaxLines: number;
-  popoverWidth: number;
-  popoverMaxHeight: number;
+  drawerWidth: number;
   subtitleBaseBottom: number;
   subtitleRaisedBottom: number;
   subtitleFontSize: number;
@@ -199,7 +198,6 @@ export function playerLayoutMetrics(
   const landscape = width > height;
   const tablet = Math.min(width, height) >= 600;
   const safeWidth = Math.max(1, width - insets.left - insets.right);
-  const safeHeight = Math.max(1, height - insets.top - insets.bottom);
   const gutter = tablet ? 32 : landscape ? 24 : 16;
   // Apple TV places elapsed/remaining on the sides of the bar when width permits;
   // narrow portrait phones follow Infuse and place them in the corners under the bar.
@@ -207,12 +205,13 @@ export function playerLayoutMetrics(
   const titleFontSize = tablet ? 28 : landscape ? 24 : 22;
   const titleLineHeight = tablet ? 34 : landscape ? 30 : 28;
   const titleMaxLines = landscape && !tablet ? 1 : 2;
-  const topPadding = Math.max(insets.top + (landscape ? 10 : 12), landscape ? 16 : 18);
-  const bottomPadding = Math.max(insets.bottom + (landscape ? 10 : 14), landscape ? 16 : 20);
-  const popoverWidth = Math.min(340, Math.max(220, safeWidth - gutter * 2));
-  const popoverMaxHeight = Math.max(180, Math.min(360, Math.floor(safeHeight * (landscape ? 0.56 : 0.44))));
-  const subtitleBaseBottom = Math.max(insets.bottom + (landscape ? 22 : 34), landscape ? 28 : 44);
-  const subtitleRaisedBottom = bottomPadding + (inlineSideTimes ? 116 : 136);
+  // Keep top and bottom chrome tight to the real safe area. The timeline hit
+  // area already carries 19pt of vertical breathing room below its 6pt track.
+  const topPadding = landscape ? Math.max(insets.top + 2, 10) : Math.max(insets.top + 6, 14);
+  const bottomPadding = landscape ? Math.max(insets.bottom - 8, 4) : Math.max(insets.bottom + 2, 10);
+  const drawerWidth = Math.min(340, Math.max(260, Math.round(safeWidth * (landscape ? 0.44 : 0.86))));
+  const subtitleBaseBottom = Math.max(insets.bottom + (landscape ? 16 : 28), landscape ? 20 : 36);
+  const subtitleRaisedBottom = bottomPadding + (inlineSideTimes ? 104 : 124);
   const subtitleFontSize = tablet ? 22 : landscape ? 19 : 17;
 
   return {
@@ -227,8 +226,7 @@ export function playerLayoutMetrics(
     titleFontSize,
     titleLineHeight,
     titleMaxLines,
-    popoverWidth,
-    popoverMaxHeight,
+    drawerWidth,
     subtitleBaseBottom,
     subtitleRaisedBottom,
     subtitleFontSize,

@@ -11,7 +11,7 @@ import { BlurView } from 'expo-blur';
 import { GlassView } from 'expo-glass-effect';
 import { Check, ChevronsUpDown } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { BackHandler, I18nManager, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -39,8 +39,17 @@ export function useAnchoredMenuHost() {
 
 export type AnchoredMenuOption<Value extends string | number> = { value: Value; label: string };
 
+export type AnchoredMenuTriggerRenderProps = {
+  ref: RefObject<View | null>;
+  onPress: (event: GestureResponderEvent) => void;
+  open: boolean;
+  label: string;
+  accessibilityLabel: string;
+  testID?: string;
+};
+
 /** Adaptive, single-choice heading dropdown. Options and selection are owned by the caller. */
-export function AnchoredMenu<Value extends string | number>({ options, value, onValueChange, overlayHost, triggerLabel, accessibilityLabel = 'Choose option', dismissLabel = 'Dismiss options', staticWhenSingle = false, testIDs }: {
+export function AnchoredMenu<Value extends string | number>({ options, value, onValueChange, overlayHost, triggerLabel, accessibilityLabel = 'Choose option', dismissLabel = 'Dismiss options', staticWhenSingle = false, appearanceOverride, renderTrigger, testIDs }: {
   options: readonly AnchoredMenuOption<Value>[];
   value: Value;
   onValueChange: (value: Value) => void;
@@ -49,10 +58,12 @@ export function AnchoredMenu<Value extends string | number>({ options, value, on
   accessibilityLabel?: string;
   dismissLabel?: string;
   staticWhenSingle?: boolean;
+  appearanceOverride?: 'light' | 'dark';
+  renderTrigger?: (props: AnchoredMenuTriggerRenderProps) => ReactNode;
   testIDs?: { trigger?: string; heading?: string; menu?: string; option?: (value: Value) => string };
 }) {
   const { colorScheme } = useColorScheme();
-  const appearance = colorScheme ?? 'light';
+  const appearance = appearanceOverride ?? colorScheme ?? 'light';
   const theme = THEME[appearance];
   const android = Platform.OS === 'android';
   const androidSelectedFill = appearance === 'dark' ? '#ffffff1a' : '#0000000f';
@@ -180,8 +191,8 @@ export function AnchoredMenu<Value extends string | number>({ options, value, on
                 android_ripple={androidButtonRipple(Platform.OS, appearance === 'dark')}
                 className={android ? undefined : 'active:bg-secondary'}
                 style={[styles.row, android && styles.androidRow, { minHeight: layout.rowHeight }, android && row.value === value && { backgroundColor: androidSelectedFill }]}>
-                <Text className="flex-1" style={android ? styles.androidLabel : undefined}>{row.label}</Text>
-                <View style={styles.check}>{row.value === value && <Icon as={Check} size={android ? 16 : 18} />}</View>
+                <Text className="flex-1" style={[android ? styles.androidLabel : undefined, appearanceOverride === 'dark' && styles.forcedDarkText]}>{row.label}</Text>
+                <View style={styles.check}>{row.value === value && <Icon as={Check} size={android ? 16 : 18} color={appearanceOverride === 'dark' ? '#ffffff' : undefined} />}</View>
               </Pressable>)}
             </ScrollView>
             {!nativeGlass && <View pointerEvents="none" style={[styles.solidOutline, { borderColor: theme.border, borderRadius: android ? androidMenuRadius : 28 }]} />}
@@ -189,14 +200,23 @@ export function AnchoredMenu<Value extends string | number>({ options, value, on
         </View>}
       </View>;
   return <>
-    <Pressable ref={trigger} testID={testIDs?.trigger} accessibilityRole="button"
-      accessibilityLabel={`${accessibilityLabel}, ${name}`} accessibilityState={{ expanded: open }}
-      className="active:opacity-70" style={styles.heading} onPress={show}>
-      <View pointerEvents="none" style={styles.headingContent}>
-        <Text className="text-xl font-nav-semibold shrink">{name}</Text>
-        <Icon as={ChevronsUpDown} size={20} strokeWidth={2.25} className="text-muted-foreground" />
-      </View>
-    </Pressable>
+    {renderTrigger ? renderTrigger({
+      ref: trigger,
+      onPress: show,
+      open,
+      label: name,
+      accessibilityLabel: `${accessibilityLabel}, ${name}`,
+      testID: testIDs?.trigger,
+    }) : (
+      <Pressable ref={trigger} testID={testIDs?.trigger} accessibilityRole="button"
+        accessibilityLabel={`${accessibilityLabel}, ${name}`} accessibilityState={{ expanded: open }}
+        className="active:opacity-70" style={styles.heading} onPress={show}>
+        <View pointerEvents="none" style={styles.headingContent}>
+          <Text className="text-xl font-nav-semibold shrink">{name}</Text>
+          <Icon as={ChevronsUpDown} size={20} strokeWidth={2.25} className="text-muted-foreground" />
+        </View>
+      </Pressable>
+    )}
     {android ? (open && <Portal hostName={overlayHost.name} name={portalName}>{menuContent}</Portal>) :
       <Modal visible={open} transparent animationType="none" presentationStyle="overFullScreen"
         supportedOrientations={['portrait', 'portrait-upside-down', 'landscape']}
@@ -221,5 +241,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14, borderRadius: 18, borderCurve: 'continuous' },
   androidRow: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: androidRowRadius, overflow: 'hidden' },
   androidLabel: { fontSize: 15, lineHeight: 20 },
+  forcedDarkText: { color: '#ffffff' },
   check: { width: 18, flexShrink: 0, alignItems: 'center' },
 });

@@ -10,7 +10,6 @@ import { useColorScheme } from 'nativewind';
 import type { RefObject } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { AndroidBackOutline } from './android-back-outline';
 
 /** Shared Back control for artwork-led navigation headers. */
 export function BackControl({ testID, accessibilityLabel = 'Go back', onBack, blurTarget, blurActive = true, collapsed = false, collapsedSurfaceStyle }: {
@@ -38,7 +37,6 @@ export function BackControl({ testID, accessibilityLabel = 'Go back', onBack, bl
         <View style={[StyleSheet.absoluteFill, { backgroundColor: blurTarget && blurActive ? '#28282855' : '#28282888' }]} />
       </>}
       {(collapsed || collapsedSurfaceStyle) && <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: collapsedFill }, collapsedSurfaceStyle]} />}
-      <AndroidBackOutline lightSurface={collapsed && colorScheme !== 'dark'} />
     </View>}>
     <Icon as={ChevronLeft} size={21} color={!collapsed ? '#fff' : theme.foreground} />
   </Button>;

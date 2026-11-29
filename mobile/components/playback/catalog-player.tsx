@@ -4,13 +4,15 @@ import { Text } from '@/components/ui/text';
 import { catalogPlaybackEngine } from '@/lib/playback-engine';
 import { formatTrackDisplay, type PlayerMetadata, type PlayerVideoFit } from '@/lib/player-presentation';
 import { requireOptionalNativeModule, useEvent, useEventListener } from 'expo';
+import { useNavigation } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useVideoPlayer, VideoView, type AudioTrack, type SubtitleTrack, type VideoSourceObject } from 'expo-video';
 import { ChevronLeft } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Modal, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Screen, ScreenContainer } from 'react-native-screens';
 import { PlayerChromeButton } from './player-chrome-button';
 import { PlayerOverlay } from './player-overlay';
 import type { CatalogPlayerProps, PlayerController, PlayerThumbnail } from './player-types';
@@ -186,7 +188,7 @@ function ExpoCatalogSession({
       style={StyleSheet.absoluteFill}
       nativeControls={false}
       contentFit={videoFit}
-      surfaceType="surfaceView"
+      surfaceType="textureView"
       fullscreenOptions={{ enable: false }}
       allowsVideoFrameAnalysis={false}
       onFirstFrameRender={() => setFirstFrame(true)}
@@ -259,8 +261,8 @@ function UnavailablePlayerMessage({ message, onClose }: { message: string; onClo
   return (
     <View testID="catalog-player" style={styles.unavailable}>
       <StatusBar style="light" />
-      <View style={[styles.unavailableTop, { paddingTop: Math.max(insets.top + 12, 18), paddingLeft: insets.left + 16 }]}>
-        <PlayerChromeButton testID="catalog-player-close" accessibilityLabel="Close player" outlined visible onPress={onClose}>
+      <View style={[styles.unavailableTop, { paddingTop: Math.max(insets.top + 8, 14), paddingLeft: insets.left + 16 }]}>
+        <PlayerChromeButton testID="catalog-player-close" accessibilityLabel="Close player" visible onPress={onClose}>
           <Icon as={ChevronLeft} size={22} color="#ffffff" />
         </PlayerChromeButton>
       </View>
@@ -308,39 +310,79 @@ function CatalogVideoSession({
 }
 
 export function CatalogPlayer({ title, metadata, source, onClose }: CatalogPlayerProps) {
+  const navigation = useNavigation<{ setOptions?: (options: Record<string, unknown>) => void }>();
   const [attempt, setAttempt] = useState(0);
+  const [closing, setClosing] = useState(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resolvedMetadata = useMemo<PlayerMetadata>(
     () => metadata ?? { title },
     [metadata, title],
   );
 
+  // Start playback in landscape on iOS via the native stack screen orientation.
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    navigation.setOptions?.({ orientation: 'landscape' });
+    return () => {
+      navigation.setOptions?.({ orientation: 'default' });
+    };
+  }, [navigation]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimer.current) clearTimeout(closeTimer.current);
+    };
+  }, []);
+
+  const handleClose = useCallback(() => {
+    if (Platform.OS !== 'android') {
+      onClose();
+      return;
+    }
+    if (closing) return;
+    // Flip the Android screen orientation bridge back to default before unmounting.
+    setClosing(true);
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null;
+      onClose();
+    }, 32);
+  }, [closing, onClose]);
+
   return (
-    <Modal
-      visible
-      onRequestClose={onClose}
-      presentationStyle="fullScreen"
-      statusBarTranslucent
-      navigationBarTranslucent
-      supportedOrientations={['portrait', 'portrait-upside-down', 'landscape']}
-    >
-      <GestureHandlerRootView style={styles.modalRoot}>
-        <SafeAreaProvider>
-          <GlassAvailabilityProvider>
-            <CatalogVideoSession
-              key={attempt}
-              source={source}
-              metadata={resolvedMetadata}
-              onClose={onClose}
-              onRetry={() => setAttempt(value => value + 1)}
-            />
-          </GlassAvailabilityProvider>
-        </SafeAreaProvider>
-      </GestureHandlerRootView>
-    </Modal>
+    <>
+      {Platform.OS === 'android' && (
+        <ScreenContainer pointerEvents="none" style={styles.orientationBridge}>
+          <Screen activityState={2} screenOrientation={closing ? 'default' : 'landscape'} />
+        </ScreenContainer>
+      )}
+      <Modal
+        visible
+        onRequestClose={handleClose}
+        presentationStyle="fullScreen"
+        statusBarTranslucent
+        navigationBarTranslucent
+        supportedOrientations={['landscape', 'landscape-left', 'landscape-right']}
+      >
+        <GestureHandlerRootView style={styles.modalRoot}>
+          <SafeAreaProvider>
+            <GlassAvailabilityProvider>
+              <CatalogVideoSession
+                key={attempt}
+                source={source}
+                metadata={resolvedMetadata}
+                onClose={handleClose}
+                onRetry={() => setAttempt(value => value + 1)}
+              />
+            </GlassAvailabilityProvider>
+          </SafeAreaProvider>
+        </GestureHandlerRootView>
+      </Modal>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
+  orientationBridge: { position: 'absolute', width: 0, height: 0, opacity: 0 },
   modalRoot: { flex: 1, backgroundColor: '#000000' },
   unavailable: { flex: 1, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
   unavailableTop: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row' },

@@ -299,15 +299,11 @@ test('detail and stream Back buttons use compact left chevrons with full touch t
   assert.match(screen, /marginStart: backGutter - gutter, marginEnd: gutter - backGutter/);
 });
 
-test('Android Back draws a thin theme-aware outline over both surfaces without affecting the touch target', () => {
+test('Android Back uses borderless native blur on details and static tint on stream results', () => {
   const back = readFileSync(new URL('../components/details/back-control.tsx', import.meta.url), 'utf8');
   const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
-  const outline = readFileSync(new URL('../components/details/android-back-outline.tsx', import.meta.url), 'utf8');
-  assert.match(outline, /if \(Platform.OS !== 'android'\) return null/);
-  assert.match(outline, /pointerEvents="none" accessible=\{false\}/);
-  assert.match(outline, /lightSurface \? '#0000000d' : '#ffffff1a'/);
-  assert.match(outline, /\.\.\.StyleSheet.absoluteFill, borderRadius: 20, borderWidth: 1/);
-  assert.match(back, /<AndroidBackOutline lightSurface=\{collapsed && colorScheme !== 'dark'\}/);
+  assert.doesNotMatch(back, /AndroidBackOutline/, 'Back button stays borderless globally');
+  assert.match(back, /style=\{\{ borderWidth: 0 \}\}/);
   assert.match(back, /blurTarget && blurActive && <BlurView blurTarget=\{blurTarget\} blurMethod="dimezisBlurViewSdk31Plus" tint="dark" intensity=\{65\}/);
   assert.doesNotMatch(screen, /BlurTargetView|blurTarget=/, 'Stream results do not sample the entire list for a live Back blur');
   assert.match(screen, /onBack=\{back\} collapsed=\{!contrastBack\} collapsedSurfaceStyle=\{hasArtwork && !filterPane \? surfaceStyle : undefined\}/);
