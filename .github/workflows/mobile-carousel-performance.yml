@@ -12,6 +12,10 @@ on:
         description: Baseline commit SHA from this branch (same native fingerprint)
         type: string
         default: '1e9cecbb22316135a4b45ae97d3848c473499408'
+      full_swipe_suite:
+        description: Include the full horizontal swipe traversal in addition to rail and scrolling tests
+        type: boolean
+        default: true
 permissions:
   contents: read
   actions: read
@@ -89,6 +93,7 @@ jobs:
       - name: Compare prior and current Home carousel on the same emulator
         env:
           BASELINE_REF: ${{ inputs.baseline_ref || '1e9cecbb22316135a4b45ae97d3848c473499408' }}
+          FULL_SWIPE_SUITE: ${{ inputs.full_swipe_suite || false }}
         run: |
           set -euo pipefail
           [[ "$BASELINE_REF" =~ ^[a-f0-9]{40}$ ]] || { echo 'Use a full commit SHA'; exit 1; }
@@ -97,6 +102,8 @@ jobs:
           probe="$RUNNER_TEMP/carousel-frame-probe.py"
           results="$PWD/test-results/carousel-performance"
           mkdir -p "$results"
+          measurement_args=(--require-catalog-fixture)
+          if [ "$FULL_SWIPE_SUITE" != true ]; then measurement_args+=(--focus-rail-scroll); fi
           stop_metro() {
             local pid
             adb shell am force-stop app.navigator.mobile || true
@@ -138,7 +145,7 @@ jobs:
             fi
             if ! bash scripts/dev-client-android.sh launch; then
               status=1
-            elif ! python3 "$harness" --output "$results/$variant" --require-catalog-fixture; then
+            elif ! python3 "$harness" --output "$results/$variant" "${measurement_args[@]}"; then
               status=1
             fi
             cp test-results/dev-client/metro.log "$results/$variant/metro.log" || true
