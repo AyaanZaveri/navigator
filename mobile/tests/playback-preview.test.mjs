@@ -118,3 +118,30 @@ test('disposed source resolves pending work and ignores late native completions'
   assert.equal(await p.requestScrub(5), null);
   assert.equal(await p.requestChapter(40), null);
 });
+
+test('onScrubFrame streams completed frames during continuous drag and stops after cancel', async () => {
+  const decoder = deferredExtractor();
+  const seen = [];
+  const p = createPlaybackPreviewPipeline({
+    duration: 120,
+    extract: decoder.extract,
+    onScrubFrame: preview => seen.push(preview),
+  });
+  void p.requestScrub(10);
+  void p.requestScrub(25);
+  await decoder.complete('frame-10');
+  assert.deepEqual(seen, [{ time: 10, frame: 'frame-10' }]);
+  assert.deepEqual(decoder.calls, [10, 25]);
+  await decoder.complete('frame-25');
+  assert.deepEqual(seen, [
+    { time: 10, frame: 'frame-10' },
+    { time: 25, frame: 'frame-25' },
+  ]);
+  void p.requestScrub(10);
+  assert.equal(seen.length, 3);
+  assert.deepEqual(seen[2], { time: 10, frame: 'frame-10' });
+  void p.requestScrub(40);
+  p.cancelScrub();
+  await decoder.complete('frame-40');
+  assert.equal(seen.length, 3);
+});

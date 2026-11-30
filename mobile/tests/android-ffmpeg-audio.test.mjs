@@ -15,7 +15,76 @@ const gradle = `dependencies {
 const player = `  private var renderersFactory = DefaultRenderersFactory(context)
     .forceEnableMediaCodecAsynchronousQueueing()
     .setEnableDecoderFallback(true)
-  private val listeners = listOf<Any>()`;
+  private val listeners = listOf<Any>()
+
+  override fun close() {
+    uncommittedSource = null
+    commitedSource = null
+  }
+
+  fun prepare() {
+    availableVideoTracks = listOf()
+    currentVideoTrack = null
+  }
+
+  fun toMetadataRetriever(): MediaMetadataRetriever {
+    val source = uncommittedSource ?: commitedSource
+    val uri = source?.uri ?: throw IllegalStateException("Video source is not set")
+    val stringUri = uri.toString()
+
+    val mediaMetadataRetriever = MediaMetadataRetriever()
+    if (URLUtil.isFileUrl(stringUri)) {
+      mediaMetadataRetriever.setDataSource(stringUri.replace("file://", ""))
+    } else if (URLUtil.isContentUrl(stringUri)) {
+      context.contentResolver.openFileDescriptor(uri, "r")?.use { parcelFileDescriptor ->
+        FileInputStream(parcelFileDescriptor.fileDescriptor).use { inputStream ->
+          mediaMetadataRetriever.setDataSource(inputStream.fd)
+        }
+      }
+    } else {
+      mediaMetadataRetriever.setDataSource(stringUri, source.headers ?: emptyMap())
+    }
+    return mediaMetadataRetriever
+  }`;
+
+const videoModule = `      AsyncFunction("generateThumbnailsAsync") Coroutine { ref: VideoPlayer, times: List<Duration>, options: VideoThumbnailOptions? ->
+        return@Coroutine ref.toMetadataRetriever().safeUse {
+          val bitmaps = times.map { time ->
+            appContext.backgroundCoroutineScope.async {
+              generateThumbnailAtTime(time, options)
+            }
+          }
+
+          bitmaps.awaitAll()
+        }
+      }`;
+
+const retriever = `fun MediaMetadataRetriever.generateThumbnailAtTime(
+  requestedTime: Duration,
+  options: VideoThumbnailOptions? = null
+): VideoThumbnail {
+  val sizeLimit = options?.toNativeSizeLimit()
+
+  val bitmap = if (sizeLimit != null) {
+    val (maxWidth, maxHeight) = sizeLimit
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      getScaledFrameAtTime(
+        requestedTime.inWholeMicroseconds,
+        MediaMetadataRetriever.OPTION_CLOSEST,
+        maxWidth,
+        maxHeight
+      )
+    } else {
+      getFrameAtTime(requestedTime.inWholeMicroseconds, MediaMetadataRetriever.OPTION_CLOSEST)
+        ?.constrainToDimensions(maxWidth, maxHeight)
+    }
+  } else {
+    getFrameAtTime(requestedTime.inWholeMicroseconds, MediaMetadataRetriever.OPTION_CLOSEST)
+  } ?: throw IllegalStateException("Failed to generate thumbnail")
+
+  val actualTime = calculateActualFrameTime(this, requestedTime)
+  return VideoThumbnail(bitmap, requestedTime, actualTime)
+}`;
 
 const subtitle = `package expo.modules.video.utils
 
@@ -61,6 +130,8 @@ function fixture(t, {
   version = expoVideoVersion,
   gradleSource = gradle,
   playerSource = player,
+  moduleSource = videoModule,
+  retrieverSource = retriever,
   subtitleSource = subtitle,
   viewSource = view,
   fullscreenSource = fullscreen,
@@ -73,18 +144,22 @@ function fixture(t, {
   mkdirSync(join(videoDirectory, 'utils'), { recursive: true });
   const gradlePath = join(root, 'android', 'build.gradle');
   const playerPath = join(playerDirectory, 'VideoPlayer.kt');
+  const modulePath = join(videoDirectory, 'VideoModule.kt');
+  const retrieverPath = join(videoDirectory, 'MediaMetadataRetriever.kt');
   const subtitlePath = join(videoDirectory, 'utils', 'SubtitleUtils.kt');
   const viewPath = join(videoDirectory, 'VideoView.kt');
   const fullscreenPath = join(videoDirectory, 'FullscreenPlayerActivity.kt');
   writeFileSync(join(root, 'package.json'), JSON.stringify({ version }));
-  const paths = [gradlePath, playerPath, subtitlePath, viewPath, fullscreenPath];
-  for (const [index, source] of [gradleSource, playerSource, subtitleSource, viewSource, fullscreenSource].entries()) {
+  const paths = [gradlePath, playerPath, modulePath, retrieverPath, subtitlePath, viewPath, fullscreenPath];
+  for (const [index, source] of [gradleSource, playerSource, moduleSource, retrieverSource, subtitleSource, viewSource, fullscreenSource].entries()) {
     writeFileSync(paths[index], source);
   }
   return {
     root,
     readGradle: () => readFileSync(gradlePath, 'utf8'),
     readPlayer: () => readFileSync(playerPath, 'utf8'),
+    readModule: () => readFileSync(modulePath, 'utf8'),
+    readRetriever: () => readFileSync(retrieverPath, 'utf8'),
     readSubtitle: () => readFileSync(subtitlePath, 'utf8'),
     readView: () => readFileSync(viewPath, 'utf8'),
     readFullscreen: () => readFileSync(fullscreenPath, 'utf8'),
@@ -159,6 +234,23 @@ test('Android subtitle patch rejects changed native sources without partially ap
     assert.throws(() => patchExpoVideoAndroid(f.root), expected);
     assert.deepEqual(f.readAll(), before);
   }
+});
+
+test('Android thumbnail patch reuses a cached retriever on Dispatchers.IO and prefers keyframe lookup', t => {
+  const f = fixture(t);
+  patchExpoVideoAndroid(f.root);
+  const patchedPlayer = f.readPlayer();
+  const patchedModule = f.readModule();
+  const patchedRetriever = f.readRetriever();
+  assert.match(patchedPlayer, /fun <T> withMetadataRetriever/);
+  assert.match(patchedPlayer, /Util\.getUserAgent\(context, "Navigator"\)/);
+  assert.match(patchedPlayer, /uri\.path \?: stringUri\.replace\("file:\/\/", ""\)/);
+  assert.match(patchedModule, /Dispatchers\.IO/);
+  assert.match(patchedModule, /ref\.withMetadataRetriever/);
+  assert.match(patchedRetriever, /OPTION_CLOSEST_SYNC[\s\S]*OPTION_PREVIOUS_SYNC[\s\S]*OPTION_CLOSEST/);
+  const patched = f.readAll();
+  patchExpoVideoAndroid(f.root);
+  assert.deepEqual(f.readAll(), patched);
 });
 
 test('mobile installs apply the patch and Android native cache fingerprints include it', () => {

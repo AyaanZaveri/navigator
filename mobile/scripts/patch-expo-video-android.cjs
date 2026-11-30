@@ -22,11 +22,15 @@ function patchExpoVideoAndroid(packageRoot) {
   const gradlePath = join(packageRoot, 'android', 'build.gradle');
   const videoRoot = join(packageRoot, 'android', 'src', 'main', 'java', 'expo', 'modules', 'video');
   const playerPath = join(videoRoot, 'player', 'VideoPlayer.kt');
+  const modulePath = join(videoRoot, 'VideoModule.kt');
+  const retrieverPath = join(videoRoot, 'MediaMetadataRetriever.kt');
   const subtitlePath = join(videoRoot, 'utils', 'SubtitleUtils.kt');
   const viewPath = join(videoRoot, 'VideoView.kt');
   const fullscreenPath = join(videoRoot, 'FullscreenPlayerActivity.kt');
   const gradle = readFileSync(gradlePath, 'utf8');
   const player = readFileSync(playerPath, 'utf8');
+  const videoModule = readFileSync(modulePath, 'utf8');
+  const retriever = readFileSync(retrieverPath, 'utf8');
   if (!gradle.includes(`def androidxMedia3Version = "${media3Version}"`)) {
     throw new Error(`Expo Video Android patch expects Media3 ${media3Version}.`);
   }
@@ -41,7 +45,7 @@ function patchExpoVideoAndroid(packageRoot) {
   // decoders claim DTS support but silently produce no audio. Allow the
   // platform renderer to run first when the output accepts surround bitstreams.
   const rendererAnchor = '    .forceEnableMediaCodecAsynchronousQueueing()\n    .setEnableDecoderFallback(true)';
-  const nextPlayer = replaceOnce(player, rendererAnchor, `${rendererAnchor}
+  let nextPlayer = replaceOnce(player, rendererAnchor, `${rendererAnchor}
     .setExtensionRendererMode(run {
       val audioCapabilities = androidx.media3.exoplayer.audio.AudioCapabilities.getCapabilities(
         context, androidx.media3.common.AudioAttributes.DEFAULT, null
@@ -55,6 +59,183 @@ function patchExpoVideoAndroid(packageRoot) {
       if (bitstreamCapable) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
       else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
     })`, 'renderer factory');
+
+  // Reuse one MediaMetadataRetriever per source on Dispatchers.IO and decode
+  // keyframes first. Upstream opens and closes a new retriever on every scrub
+  // call with OPTION_CLOSEST, which re-parses remote headers and decodes full
+  // GOPs (often timing out or returning null on remote MKV/MP4 streams).
+  const playerCloseAnchor = `    uncommittedSource = null
+    commitedSource = null
+  }`;
+  nextPlayer = replaceOnce(nextPlayer, playerCloseAnchor, `    metadataRetrieverClosed = true
+    cachedMetadataKey = null
+    GlobalScope.launch(Dispatchers.IO) { releaseMetadataRetriever() }
+    uncommittedSource = null
+    commitedSource = null
+  }`, 'player close metadata release');
+
+  const playerPrepareAnchor = `  fun prepare() {
+    availableVideoTracks = listOf()
+    currentVideoTrack = null`;
+  nextPlayer = replaceOnce(nextPlayer, playerPrepareAnchor, `  fun prepare() {
+    cachedMetadataKey = null
+    availableVideoTracks = listOf()
+    currentVideoTrack = null`, 'player prepare metadata release');
+
+  const playerRetrieverAnchor = `  fun toMetadataRetriever(): MediaMetadataRetriever {
+    val source = uncommittedSource ?: commitedSource
+    val uri = source?.uri ?: throw IllegalStateException("Video source is not set")
+    val stringUri = uri.toString()
+
+    val mediaMetadataRetriever = MediaMetadataRetriever()
+    if (URLUtil.isFileUrl(stringUri)) {
+      mediaMetadataRetriever.setDataSource(stringUri.replace("file://", ""))
+    } else if (URLUtil.isContentUrl(stringUri)) {
+      context.contentResolver.openFileDescriptor(uri, "r")?.use { parcelFileDescriptor ->
+        FileInputStream(parcelFileDescriptor.fileDescriptor).use { inputStream ->
+          mediaMetadataRetriever.setDataSource(inputStream.fd)
+        }
+      }
+    } else {
+      mediaMetadataRetriever.setDataSource(stringUri, source.headers ?: emptyMap())
+    }
+    return mediaMetadataRetriever
+  }`;
+  nextPlayer = replaceOnce(nextPlayer, playerRetrieverAnchor, `  private val metadataRetrieverLock = Any()
+  private var cachedMetadataRetriever: MediaMetadataRetriever? = null
+  @Volatile private var cachedMetadataKey: String? = null
+  @Volatile private var metadataRetrieverClosed = false
+
+  private fun releaseMetadataRetriever() {
+    synchronized(metadataRetrieverLock) {
+      runCatching { cachedMetadataRetriever?.release() }
+      cachedMetadataRetriever = null
+      cachedMetadataKey = null
+    }
+  }
+
+  fun <T> withMetadataRetriever(block: (MediaMetadataRetriever) -> T): T {
+    synchronized(metadataRetrieverLock) {
+      if (metadataRetrieverClosed) {
+        throw IllegalStateException("Video player is closed")
+      }
+      val source = uncommittedSource ?: commitedSource
+      val uri = source?.uri ?: throw IllegalStateException("Video source is not set")
+      val key = "\$uri|\${source.headers.orEmpty()}"
+      for (attempt in 0..1) {
+        val retriever = if (cachedMetadataRetriever != null && cachedMetadataKey == key) {
+          cachedMetadataRetriever!!
+        } else {
+          runCatching { cachedMetadataRetriever?.release() }
+          cachedMetadataRetriever = null
+          cachedMetadataKey = null
+          toMetadataRetriever().also {
+            cachedMetadataRetriever = it
+            cachedMetadataKey = key
+          }
+        }
+        try {
+          return block(retriever)
+        } catch (error: Throwable) {
+          runCatching { cachedMetadataRetriever?.release() }
+          cachedMetadataRetriever = null
+          cachedMetadataKey = null
+          if (attempt == 1 || metadataRetrieverClosed) throw error
+        }
+      }
+      throw IllegalStateException("Failed to generate thumbnail")
+    }
+  }
+
+  fun toMetadataRetriever(): MediaMetadataRetriever {
+    val source = uncommittedSource ?: commitedSource
+    val uri = source?.uri ?: throw IllegalStateException("Video source is not set")
+    val stringUri = uri.toString()
+
+    val mediaMetadataRetriever = MediaMetadataRetriever()
+    try {
+      if (URLUtil.isFileUrl(stringUri)) {
+        mediaMetadataRetriever.setDataSource(uri.path ?: stringUri.replace("file://", ""))
+      } else if (URLUtil.isContentUrl(stringUri)) {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { parcelFileDescriptor ->
+          FileInputStream(parcelFileDescriptor.fileDescriptor).use { inputStream ->
+            mediaMetadataRetriever.setDataSource(inputStream.fd)
+          }
+        }
+      } else {
+        val headers = LinkedHashMap<String, String>(source.headers ?: emptyMap())
+        if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+          headers["User-Agent"] = androidx.media3.common.util.Util.getUserAgent(context, "Navigator")
+        }
+        mediaMetadataRetriever.setDataSource(stringUri, headers)
+      }
+      return mediaMetadataRetriever
+    } catch (error: Throwable) {
+      runCatching { mediaMetadataRetriever.release() }
+      throw error
+    }
+  }`, 'metadata retriever');
+
+  const moduleThumbnailsAnchor = `      AsyncFunction("generateThumbnailsAsync") Coroutine { ref: VideoPlayer, times: List<Duration>, options: VideoThumbnailOptions? ->
+        return@Coroutine ref.toMetadataRetriever().safeUse {
+          val bitmaps = times.map { time ->
+            appContext.backgroundCoroutineScope.async {
+              generateThumbnailAtTime(time, options)
+            }
+          }
+
+          bitmaps.awaitAll()
+        }
+      }`;
+  const nextVideoModule = replaceOnce(videoModule, moduleThumbnailsAnchor, `      AsyncFunction("generateThumbnailsAsync") Coroutine { ref: VideoPlayer, times: List<Duration>, options: VideoThumbnailOptions? ->
+        return@Coroutine kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+          ref.withMetadataRetriever { retriever ->
+            times.map { time ->
+              retriever.generateThumbnailAtTime(time, options)
+            }
+          }
+        }
+      }`, 'thumbnail async function');
+
+  const retrieverFrameAnchor = `  val bitmap = if (sizeLimit != null) {
+    val (maxWidth, maxHeight) = sizeLimit
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      getScaledFrameAtTime(
+        requestedTime.inWholeMicroseconds,
+        MediaMetadataRetriever.OPTION_CLOSEST,
+        maxWidth,
+        maxHeight
+      )
+    } else {
+      getFrameAtTime(requestedTime.inWholeMicroseconds, MediaMetadataRetriever.OPTION_CLOSEST)
+        ?.constrainToDimensions(maxWidth, maxHeight)
+    }
+  } else {
+    getFrameAtTime(requestedTime.inWholeMicroseconds, MediaMetadataRetriever.OPTION_CLOSEST)
+  } ?: throw IllegalStateException("Failed to generate thumbnail")`;
+  const nextRetriever = replaceOnce(retriever, retrieverFrameAnchor, `  val bitmap = run {
+    val optionsOrder = intArrayOf(
+      MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+      MediaMetadataRetriever.OPTION_PREVIOUS_SYNC,
+      MediaMetadataRetriever.OPTION_CLOSEST
+    )
+    var decoded: Bitmap? = null
+    for (option in optionsOrder) {
+      decoded = if (sizeLimit != null) {
+        val (maxWidth, maxHeight) = sizeLimit
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+          getScaledFrameAtTime(requestedTime.inWholeMicroseconds, option, maxWidth, maxHeight)
+        } else {
+          getFrameAtTime(requestedTime.inWholeMicroseconds, option)
+            ?.constrainToDimensions(maxWidth, maxHeight)
+        }
+      } else {
+        getFrameAtTime(requestedTime.inWholeMicroseconds, option)
+      }
+      if (decoded != null) break
+    }
+    decoded
+  } ?: throw IllegalStateException("Failed to generate thumbnail")`, 'thumbnail frame lookup');
 
   const subtitle = readFileSync(subtitlePath, 'utf8');
   const view = readFileSync(viewPath, 'utf8');
@@ -131,6 +312,8 @@ import com.facebook.react.common.assets.ReactFontManager`;
   for (const [path, current, next] of [
     [gradlePath, gradle, nextGradle],
     [playerPath, player, nextPlayer],
+    [modulePath, videoModule, nextVideoModule],
+    [retrieverPath, retriever, nextRetriever],
     [subtitlePath, subtitle, nextSubtitle],
     [viewPath, view, nextView],
     [fullscreenPath, fullscreen, nextFullscreen],
@@ -141,7 +324,7 @@ import com.facebook.react.common.assets.ReactFontManager`;
 
 if (require.main === module) {
   patchExpoVideoAndroid(dirname(require.resolve('expo-video/package.json')));
-  console.log(`Expo Video Android: FFmpeg audio decoder ${media3Version}+1 and Navigator subtitle styling enabled.`);
+  console.log(`Expo Video Android: FFmpeg audio decoder ${media3Version}+1, keyframe thumbnails, and Navigator subtitle styling enabled.`);
 }
 
 module.exports = { patchExpoVideoAndroid, expoVideoVersion, media3Version, decoder };
