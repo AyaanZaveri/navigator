@@ -150,6 +150,15 @@ export function doubleTapSeekZone(tapX: number, width: number): 'backward' | 'fo
   return 'center';
 }
 
+// Fit the actual extracted frame inside a responsive preview envelope.
+export function scrubPreviewSize(trackWidth: number, windowHeight: number, frameWidth: number, frameHeight: number) {
+  const ratio = frameWidth > 0 && frameHeight > 0 ? frameWidth / frameHeight : 16 / 9;
+  const maxWidth = Math.max(0, Math.min(trackWidth, Math.max(208, Math.min(320, trackWidth * 0.4))));
+  const maxHeight = Math.max(0, windowHeight / 3);
+  const width = Math.min(maxWidth, maxHeight * ratio);
+  return { width, height: width / ratio };
+}
+
 export function scrubTooltipOffset(fraction: number, trackWidth: number, tooltipWidth: number): number {
   if (!Number.isFinite(trackWidth) || trackWidth <= 0) return 0;
   const clampedFraction = Math.max(0, Math.min(1, Number.isFinite(fraction) ? fraction : 0));

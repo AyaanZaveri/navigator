@@ -15,6 +15,7 @@ import {
   playerLayoutMetrics,
   playerTimeColumnWidth,
   scrubTooltipOffset,
+  scrubPreviewSize,
   seekByDelta,
   shouldAutoHideControls,
 } from '../lib/player-presentation.ts';
@@ -90,6 +91,13 @@ test('double-tap zones separate left rewind, center toggle, and right fast-forwa
   assert.equal(doubleTapSeekZone(200, 400), 'center');
   assert.equal(doubleTapSeekZone(340, 400), 'forward');
   assert.equal(doubleTapSeekZone(10, 0), 'center');
+});
+
+test('seek preview fits the actual frame and available space', () => {
+  assert.deepEqual(scrubPreviewSize(1000, 800, 16, 9), { width: 320, height: 180 });
+  assert.deepEqual(scrubPreviewSize(1000, 800, 4, 3), { width: 320, height: 240 });
+  assert.deepEqual(scrubPreviewSize(600, 360, 4, 3), { width: 160, height: 120 });
+  assert.deepEqual(scrubPreviewSize(100, 800, 2, 1), { width: 100, height: 50 });
 });
 
 test('scrub tooltip clamps cleanly within the timeline edges', () => {
@@ -245,7 +253,9 @@ test('player uses iOS Liquid Glass and inexpensive Android chrome, landscape lau
   assert.match(timeline, /catalog-player-scrub-thumbnail-verified/);
   assert.match(timeline, /createPlaybackPreviewPipeline/);
   assert.match(timeline, /onScrubFrame/);
-  assert.match(timeline, /glassEffectStyle="clear"/);
+  assert.doesNotMatch(timeline, /GlassView|tooltipFallback|tooltipTime|tooltipChapter|tooltipPendingTint/);
+  assert.match(timeline, /contentFit="contain"/);
+  assert.match(timeline, /bottom: PREVIEW_BOTTOM/);
   assert.match(timeline, /onBegin/);
   assert.doesNotMatch(timeline, /styles\.thumb/);
 
@@ -365,7 +375,7 @@ test('scrubbing translates a fixed fill and coalesces React clock and thumbnail 
   const overlay = readFileSync(new URL('../components/playback/player-overlay.tsx', import.meta.url), 'utf8');
   assert.match(timeline, /const fillStyle = useAnimatedStyle\(\(\) => \{[\s\S]*?transform: \[\{ translateX: offset \}\]/);
   assert.match(timeline, /progress: \{[\s\S]*?left: 0,\s*right: 0,/);
-  assert.match(timeline, /const dispatchScrubTarget = useCallback[\s\S]*?setPreviewTime\(time\);\s*onScrubStateChange\(true, time\)/);
+  assert.match(timeline, /const dispatchScrubTarget = useCallback[\s\S]*?lastDispatchAtRef.current = Date.now\(\);\s*onScrubStateChange\(true, time\)/);
   const update = timeline.slice(timeline.indexOf('const handleScrubSecondChange'), timeline.indexOf('const handleHoldEnd'));
   assert.match(update, /requestThumbnail\(target\)/);
   assert.doesNotMatch(update, /setPreviewTime|onScrubStateChange/);

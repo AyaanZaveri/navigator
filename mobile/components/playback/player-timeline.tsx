@@ -1,13 +1,10 @@
-import { useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
-import { Text } from '@/components/ui/text';
 import { triggerHaptic } from '@/lib/haptics';
 import { formatPlaybackTime, seekTarget, type PlaybackChapter } from '@/lib/playback-fixtures';
 import { createPlaybackPreviewPipeline, previewScrubStep } from '@/lib/playback-preview';
-import { activeChapterIndex, PLAYER_SEEK_STEP_SECONDS, scrubTooltipOffset, seekByDelta } from '@/lib/player-presentation';
-import { GlassView } from 'expo-glass-effect';
+import { PLAYER_SEEK_STEP_SECONDS, scrubPreviewSize, seekByDelta } from '@/lib/player-presentation';
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -17,15 +14,14 @@ const SCRUB_EASE = Easing.bezier(0.23, 1, 0.32, 1);
 const HIT_AREA_HEIGHT = 44;
 const REST_TRACK_HEIGHT = 7;
 const ACTIVE_TRACK_HEIGHT = 11;
-const THUMB_WIDTH_WITH_IMAGE = 172;
-const THUMB_WIDTH_TEXT_ONLY = 112;
+const PREVIEW_BOTTOM = 88;
 const SCRUB_COALESCE_MS = 60;
 const WARM_DELAY_MS = 800;
 
 type NonNullThumbnail = Exclude<PlayerThumbnail, null>;
 
 function thumbnailBytes(frame: NonNullThumbnail): number {
-  if ('width' in frame && 'height' in frame && frame.width > 0 && frame.height > 0) {
+  if (frame.width > 0 && frame.height > 0) {
     return frame.width * frame.height * 4;
   }
   return 320 * 180 * 4;
@@ -52,15 +48,12 @@ export function PlayerTimeline({
   onSeek: (time: number) => void;
   onScrubStateChange: (scrubbing: boolean, previewTime: number | null) => void;
 }) {
-  const nativeGlass = useLiquidGlassSurfaceAvailable();
+  const { height: windowHeight } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
 
   const [trackWidth, setTrackWidth] = useState(0);
   const [scrubbing, setScrubbing] = useState(false);
-  const [previewTime, setPreviewTime] = useState<number | null>(null);
   const [previewImage, setPreviewImage] = useState<PlayerThumbnail>(null);
-  const [previewPending, setPreviewPending] = useState(false);
-  const [previewUnavailable, setPreviewUnavailable] = useState(false);
   const [previewDisplayed, setPreviewDisplayed] = useState(false);
   const [thumbnailVerified, setThumbnailVerified] = useState(false);
   const [pendingTime, setPendingTime] = useState<number | null>(null);
@@ -70,7 +63,7 @@ export function PlayerTimeline({
   const scrubFractionSV = useSharedValue(0);
   const lastReportedSecondSV = useSharedValue(-1);
   const trackHeightSV = useSharedValue(REST_TRACK_HEIGHT);
-  const tooltipWidthSV = useSharedValue(THUMB_WIDTH_TEXT_ONLY);
+  const tooltipWidthSV = useSharedValue(0);
 
   const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrubCoalesceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -91,7 +84,6 @@ export function PlayerTimeline({
     : 0;
 
   useEffect(() => {
-    setPreviewUnavailable(false);
     if (!extractThumbnail || pipelineDuration <= 0) {
       pipelineRef.current?.dispose();
       pipelineRef.current = null;
@@ -107,8 +99,6 @@ export function PlayerTimeline({
       onScrubFrame: preview => {
         if (!scrubbingRef.current) return;
         setPreviewImage(preview.frame);
-        setPreviewPending(false);
-        setPreviewUnavailable(false);
       },
     });
     pipelineRef.current = owner;
@@ -144,11 +134,16 @@ export function PlayerTimeline({
     };
   }, []);
 
-  const showPreviewSlot = !!previewImage || (!!extractThumbnail && !previewUnavailable);
+  const previewSize = scrubPreviewSize(
+    trackWidth,
+    windowHeight,
+    previewImage?.width ?? 16,
+    previewImage?.height ?? 9,
+  );
 
   useEffect(() => {
-    tooltipWidthSV.set(showPreviewSlot ? THUMB_WIDTH_WITH_IMAGE : THUMB_WIDTH_TEXT_ONLY);
-  }, [showPreviewSlot, tooltipWidthSV]);
+    tooltipWidthSV.set(previewSize.width);
+  }, [previewSize.width, tooltipWidthSV]);
 
   const commitSeek = useCallback((fraction: number, withHaptic: boolean) => {
     const target = seekTarget(validDuration, fraction);
@@ -166,7 +161,6 @@ export function PlayerTimeline({
   const dispatchScrubTarget = useCallback((time: number) => {
     if (!scrubbingRef.current) return;
     lastDispatchAtRef.current = Date.now();
-    setPreviewTime(time);
     onScrubStateChange(true, time);
     const owner = pipelineRef.current;
     if (!owner) return;
@@ -174,28 +168,18 @@ export function PlayerTimeline({
     const exact = owner.getCached(time);
     if (exact) {
       setPreviewImage(exact.frame);
-      setPreviewPending(false);
-      setPreviewUnavailable(false);
       return;
     }
     const nearby = owner.getNearestCached(time, Math.max(10, scrubStep * 3));
     if (nearby) {
       setPreviewImage(nearby.frame);
-      setPreviewUnavailable(false);
     }
-    setPreviewPending(true);
+
     void owner.requestScrub(time).then(result => {
       if (!scrubbingRef.current || pipelineRef.current !== owner || scrubRequestIdRef.current !== requestId) return;
-      if (result) {
-        setPreviewImage(result.frame);
-        setPreviewPending(false);
-        setPreviewUnavailable(false);
-      } else if (queuedScrubTimeRef.current === null && owner.getNearestCached(time, validDuration) === null) {
-        setPreviewPending(false);
-        setPreviewUnavailable(true);
-      }
+      if (result) setPreviewImage(result.frame);
     });
-  }, [onScrubStateChange, scrubStep, validDuration]);
+  }, [onScrubStateChange, scrubStep]);
 
   const requestThumbnail = useCallback((time: number) => {
     // Coalesce time-label and image updates together, including cache hits.
@@ -227,8 +211,6 @@ export function PlayerTimeline({
     lastDispatchAtRef.current = 0;
     triggerHaptic('selection');
     setScrubbing(true);
-    setPreviewTime(target);
-    setPreviewUnavailable(false);
     onScrubStateChange(true, target);
     requestThumbnail(target);
   }, [onScrubStateChange, requestThumbnail, validDuration]);
@@ -250,9 +232,7 @@ export function PlayerTimeline({
     const alreadyHapticked = hapticFiredOnHold.current;
     hapticFiredOnHold.current = false;
     setScrubbing(false);
-    setPreviewTime(null);
     setPreviewImage(null);
-    setPreviewPending(false);
     setPreviewDisplayed(false);
     onScrubStateChange(false, null);
     if (commit) commitSeek(fraction, !alreadyHapticked);
@@ -344,8 +324,6 @@ export function PlayerTimeline({
     playbackFractionSV.set(playbackFraction);
   }, [playbackFraction, playbackFractionSV]);
 
-  const tooltipWidth = showPreviewSlot ? THUMB_WIDTH_WITH_IMAGE : THUMB_WIDTH_TEXT_ONLY;
-
   // Out-of-flow absolute pill keeps perfectly round end caps as height grows from 7 to 11.
   const trackStyle = useAnimatedStyle(() => {
     const height = trackHeightSV.get();
@@ -380,50 +358,10 @@ export function PlayerTimeline({
       .filter(ratio => ratio > 0.015 && ratio < 0.985);
   }, [chapters, validDuration]);
 
-  const previewChapter = useMemo(() => {
-    if (previewTime === null || !chapters.length) return undefined;
-    const index = activeChapterIndex(chapters, previewTime);
-    return index >= 0 ? chapters[index].title : undefined;
-  }, [chapters, previewTime]);
-
-  const fallbackTooltipLeft = scrubTooltipOffset(
-    previewTime !== null && validDuration > 0 ? previewTime / validDuration : playbackFraction,
-    trackWidth,
-    tooltipWidth,
-  );
-
   const onPreviewDisplayed = useCallback(() => {
     setPreviewDisplayed(true);
     setThumbnailVerified(true);
   }, []);
-
-  const previewCardContent = (
-    <View style={styles.tooltipInner}>
-      {showPreviewSlot && (
-        <View
-          testID={previewDisplayed && previewImage ? 'catalog-player-scrub-thumbnail' : undefined}
-          style={styles.tooltipImageFrame}
-        >
-          {previewImage && (
-            <Image
-              source={previewImage}
-              style={styles.tooltipImage}
-              contentFit="cover"
-              transition={0}
-              onDisplay={onPreviewDisplayed}
-            />
-          )}
-          {previewPending && (
-            <View pointerEvents="none" style={styles.tooltipPendingTint} />
-          )}
-        </View>
-      )}
-      <Text style={styles.tooltipTime}>{formatPlaybackTime(previewTime ?? effectiveTime)}</Text>
-      {!!previewChapter && (
-        <Text numberOfLines={1} style={styles.tooltipChapter}>{previewChapter}</Text>
-      )}
-    </View>
-  );
 
   const maxAccessibility = Math.max(1, Math.round(validDuration));
   const nowAccessibility = Math.max(0, Math.min(maxAccessibility, Math.round(effectiveTime)));
@@ -439,23 +377,24 @@ export function PlayerTimeline({
           style={styles.verifiedMarker}
         />
       )}
-      {scrubbing && previewTime !== null && trackWidth > 0 && (
+      {scrubbing && previewImage && trackWidth > 0 && (
         <Animated.View
           testID="catalog-player-scrub-preview"
           pointerEvents="none"
           style={[
             styles.tooltipAnchor,
-            { width: tooltipWidth, left: 0 },
-            trackWidth > 0 ? tooltipPositionStyle : { transform: [{ translateX: fallbackTooltipLeft }] },
+            previewSize,
+            tooltipPositionStyle,
           ]}
         >
-          {nativeGlass ? (
-            <GlassView colorScheme="dark" glassEffectStyle="clear" style={styles.tooltipGlass}>
-              {previewCardContent}
-            </GlassView>
-          ) : (
-            <View style={styles.tooltipFallback}>{previewCardContent}</View>
-          )}
+          <Image
+            testID={previewDisplayed ? 'catalog-player-scrub-thumbnail' : undefined}
+            source={previewImage}
+            style={styles.previewImage}
+            contentFit="contain"
+            transition={0}
+            onDisplay={onPreviewDisplayed}
+          />
         </Animated.View>
       )}
 
@@ -546,54 +485,14 @@ const styles = StyleSheet.create({
   },
   tooltipAnchor: {
     position: 'absolute',
-    bottom: 52,
+    left: 0,
+    bottom: PREVIEW_BOTTOM,
     zIndex: 30,
-    elevation: 8,
   },
-  tooltipGlass: {
-    borderRadius: 14,
-    borderCurve: 'continuous',
-    padding: 6,
-  },
-  tooltipFallback: {
-    borderRadius: 14,
-    borderCurve: 'continuous',
-    padding: 6,
-    backgroundColor: 'rgba(18, 18, 22, 0.92)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)',
-  },
-  tooltipInner: {
-    alignItems: 'center',
-    gap: 4,
-  },
-  tooltipImageFrame: {
-    width: 160,
-    height: 90,
-    borderRadius: 9,
-    overflow: 'hidden',
-    backgroundColor: 'rgba(255, 255, 255, 0.10)',
-  },
-  tooltipImage: {
+  previewImage: {
     width: '100%',
     height: '100%',
-  },
-  tooltipPendingTint: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.14)',
-  },
-  tooltipTime: {
-    color: '#ffffff',
-    fontSize: 13,
-    lineHeight: 17,
-    fontFamily: 'SunghyunSans-SemiBold',
-    fontVariant: ['tabular-nums'],
-  },
-  tooltipChapter: {
-    color: 'rgba(255, 255, 255, 0.72)',
-    fontSize: 11,
-    lineHeight: 14,
-    maxWidth: 136,
+    borderRadius: 12,
+    overflow: 'hidden',
   },
 });
