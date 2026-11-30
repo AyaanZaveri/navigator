@@ -89,6 +89,13 @@ jobs:
           npx expo prebuild --platform android --no-install
           cd android
           ./gradlew assembleRelease --no-daemon | tee ../test-results/android-build.log
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: github.event_name == 'workflow_dispatch' && inputs.benchmark_only
+        with:
+          name: navigator-artwork-android-release-apk
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
       - name: Start API 35 emulator
         if: github.event_name != 'workflow_dispatch' || !inputs.benchmark_only
         run: bash scripts/prepare-android-device.sh
