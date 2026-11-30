@@ -39,6 +39,7 @@ export function parseResumeItems(values: unknown): ResumeItem[] {
   }).slice(0, 24);
 }
 export const continueWatchingKey = ['home-continue-watching'] as const;
+export const CONTINUE_WATCHING_STALE_MS = 60_000;
 
 /** Prefer title-bearing show/movie art. A failed English backdrop falls
  * back to the normal backdrop and independent wordmark, never an episode still. */

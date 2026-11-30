@@ -3,6 +3,7 @@ package app.navigator.mobile.navigation
 import android.animation.ValueAnimator
 import android.graphics.Outline
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -17,9 +18,12 @@ import androidx.annotation.RequiresApi
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import com.facebook.react.ReactActivity
+import com.google.android.material.transition.MaterialSharedAxis
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+
+private const val STACK_FRAGMENT = "com.swmansion.rnscreens.gamma.stack.screen.StackScreenFragment"
 
 class NavigatorPredictiveBackModule : Module() {
   private val main = Handler(Looper.getMainLooper())
@@ -29,6 +33,7 @@ class NavigatorPredictiveBackModule : Module() {
   private val overlayTargets = linkedMapOf<String, Int>()
   private var rootHome = false
   private var back: PredictiveBack? = null
+  private var pageTransitions: PageTransitions? = null
 
   override fun definition() = ModuleDefinition {
     Name("NavigatorPredictiveBack")
@@ -69,11 +74,16 @@ class NavigatorPredictiveBackModule : Module() {
   }
 
   private fun attachToActivity() {
-    if (!started || Build.VERSION.SDK_INT < 34) return
+    if (!started) return
     val activity = appContext.currentActivity as? ReactActivity ?: return
     if (activity.isDestroyed) return
-    if (back?.activity !== activity) {
+    if (pageTransitions?.activity !== activity) {
       detachFromActivity()
+      pageTransitions = PageTransitions(activity)
+    }
+    // Page motion is available before Android 14; only predictive Back needs API 34.
+    if (Build.VERSION.SDK_INT < 34) return
+    if (back?.activity !== activity) {
       back = PredictiveBack(activity, { openSheets.isNotEmpty() },
         { overlayTargets.values.lastOrNull() }, { rootHome })
     }
@@ -83,7 +93,65 @@ class NavigatorPredictiveBackModule : Module() {
   private fun detachFromActivity() {
     back?.dispose()
     back = null
+    pageTransitions?.detach()
+    pageTransitions = null
   }
+}
+
+// SDK 56's ExperimentalStack hardcodes slide transitions. Its fragments are
+// otherwise standard AndroidX fragments. Apply Material's shared z-axis motion
+// via the public lifecycle callback, before special effects are dispatched.
+// Keep Expo's navigation transactions and all predictive Back callbacks intact.
+private class PageTransitions(val activity: ReactActivity) : FragmentManager.FragmentLifecycleCallbacks() {
+  private val fragments = activity.supportFragmentManager
+  private val previous = mutableMapOf<Fragment, PreviousTransitions>()
+
+  init {
+    fragments.registerFragmentLifecycleCallbacks(this, false)
+    // Home may already have mounted before the JS startup hook runs.
+    fragments.fragments.forEach { fragment -> fragment.view?.let { configure(fragment, it) } }
+  }
+
+  override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, savedInstanceState: Bundle?) {
+    configure(f, v)
+  }
+
+  private fun configure(fragment: Fragment, view: View) {
+    if (fragment.javaClass.name != STACK_FRAGMENT || previous.containsKey(fragment)) return
+    // Target the entire native screen, not each of its child views. Material
+    // uses platform property animators, including the system animator scale.
+    previous[fragment] = PreviousTransitions(fragment.enterTransition, fragment.exitTransition,
+      fragment.returnTransition, fragment.reenterTransition)
+    fragment.enterTransition = sharedAxis(view, true)
+    fragment.exitTransition = sharedAxis(view, true)
+    fragment.returnTransition = sharedAxis(view, false)
+    fragment.reenterTransition = sharedAxis(view, false)
+  }
+
+  private fun sharedAxis(view: View, forward: Boolean) =
+    MaterialSharedAxis(MaterialSharedAxis.Z, forward).apply {
+      duration = 280L
+      addTarget(view)
+    }
+
+  override fun onFragmentViewDestroyed(fm: FragmentManager, f: Fragment) {
+    restore(f)
+  }
+
+  private fun restore(fragment: Fragment) {
+    val saved = previous.remove(fragment) ?: return
+    fragment.enterTransition = saved.enter
+    fragment.exitTransition = saved.exit
+    fragment.returnTransition = saved.returning
+    fragment.reenterTransition = saved.reenter
+  }
+
+  fun detach() {
+    fragments.unregisterFragmentLifecycleCallbacks(this)
+    previous.keys.toList().forEach(::restore)
+  }
+
+  private data class PreviousTransitions(val enter: Any?, val exit: Any?, val returning: Any?, val reenter: Any?)
 }
 
 @RequiresApi(34)
@@ -291,7 +359,7 @@ private class PredictiveBack(
     }
     val previous = active.previous ?: run { resetPreview(); return }
     // The preview has already animated the pop. Keep the native stack's dismissal
-    // event, but skip its default slide for this transaction.
+    // event, but skip its default transition for this transaction.
     val outgoing = active.fragment.returnTransition
     val incoming = previous.reenterTransition
     active.fragment.returnTransition = null
@@ -361,7 +429,6 @@ private class PredictiveBack(
 
   companion object {
     private const val TAG = "NavigatorBack"
-    private const val STACK_FRAGMENT = "com.swmansion.rnscreens.gamma.stack.screen.StackScreenFragment"
   }
 }
 

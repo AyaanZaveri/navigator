@@ -119,3 +119,30 @@ test('committed stream dismissal acknowledges registration cleanup without resto
   const hook = readFileSync(new URL('../lib/android-predictive-back.ts', import.meta.url), 'utf8');
   assert.match(hook, /useLayoutEffect\(\(\) => \(\) => setTarget\(null\), \[setTarget\]\)/);
 });
+
+test('native Android page transitions target only the gamma stack and retain predictive Back', () => {
+  const source = readFileSync(new URL(`../${modulePath}`, import.meta.url), 'utf8');
+  const javascript = readFileSync(new URL('../lib/android-predictive-back.ts', import.meta.url), 'utf8');
+  const plugin = readFileSync(new URL('../plugins/with-android-predictive-back.js', import.meta.url), 'utf8');
+  const page = source.slice(source.indexOf('private class PageTransitions('), source.indexOf('@RequiresApi(34)'));
+  assert.match(source, /if \(!started\) return/);
+  assert.match(source, /pageTransitions = PageTransitions\(activity\)/);
+  assert.match(source, /if \(Build\.VERSION\.SDK_INT < 34\) return/);
+  assert.match(page, /registerFragmentLifecycleCallbacks\(this, false\)/);
+  assert.match(page, /override fun onFragmentViewCreated/);
+  assert.match(page, /if \(fragment\.javaClass\.name != STACK_FRAGMENT/);
+  assert.match(page, /fragment\.enterTransition = sharedAxis\(view, true\)/);
+  assert.match(page, /fragment\.exitTransition = sharedAxis\(view, true\)/);
+  assert.match(page, /fragment\.returnTransition = sharedAxis\(view, false\)/);
+  assert.match(page, /fragment\.reenterTransition = sharedAxis\(view, false\)/);
+  assert.match(page, /MaterialSharedAxis\(MaterialSharedAxis\.Z, forward\)/);
+  assert.match(page, /addTarget\(view\)/);
+  assert.match(page, /override fun onFragmentViewDestroyed/);
+  assert.match(page, /unregisterFragmentLifecycleCallbacks\(this\)/);
+  assert.match(source, /active\.fragment\.returnTransition = null\s*previous\.reenterTransition = null/);
+  assert.match(source, /active\.fragment\.returnTransition = outgoing\s*previous\.reenterTransition = incoming/);
+  assert.match(source, /ValueAnimator\.areAnimatorsEnabled\(\)/);
+  assert.match(javascript, /const navigationModule = Platform\.OS === 'android'/);
+  assert.match(javascript, /void navigationModule\?\.start\(\)/);
+  assert.match(plugin, /com\.google\.android\.material:material:1\.13\.0/);
+});

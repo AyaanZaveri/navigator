@@ -25,7 +25,6 @@ import Animated, { interpolateColor, useAnimatedStyle, useDerivedValue, useReduc
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type SlideWeights = SharedValue<number[]>;
-const EMPTY: MediaItem[] = [];
 const leading = I18nManager.isRTL ? 'right' : 'left';
 
 type HeroLayout = ReturnType<typeof heroLayout>;
@@ -161,7 +160,7 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
   const android = Platform.OS === 'android';
   const activeArtwork = carouselArtworkCandidates(entry?.background, android).find(uri => !failedArtwork.includes(uri));
   useLayoutEffect(() => { onArtworkChange(activeArtwork); }, [activeArtwork, onArtworkChange]);
-  useTitlePrefetch(focused ? nearby.map(index => items[index]).filter(Boolean) : EMPTY, 3);
+  useTitlePrefetch(items, items.length, 'carousel');
   const [copyHeights, setCopyHeights] = useState<Record<number, number>>({});
   const onCopyHeight = useCallback((index: number, height: number) => {
     setCopyHeights(previous => previous[index] === height ? previous : { ...previous, [index]: height });

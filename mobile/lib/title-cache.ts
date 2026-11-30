@@ -3,7 +3,7 @@ import { Image, type ImageRef } from 'expo-image';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { artworkUrl, mediaKey, validMediaId, type MediaItem, type MediaType } from './home-catalog';
-import { artworkCandidates } from './artwork-quality';
+import { artworkCandidates, carouselArtworkCandidates } from './artwork-quality';
 import { estimateWordmarkBounds, mergeTitleDetails, type WordmarkBounds } from './detail-presentation';
 import { useMetadataSettings } from './metadata-settings';
 import { loadRottenTomatoesRating, loadTMDBSeasonFacts, loadTMDBSeriesCast } from './metadata-api';
@@ -129,25 +129,34 @@ async function warmLogo(client: QueryClient, uri: string | undefined) {
   pruneInactiveLogos(client);
 }
 
-async function warmBackdrop(client: QueryClient, item: MediaItem) {
-  const uri = artworkCandidates([item.background, item.poster], 'full')[0];
-  if (!uri) return;
-  // Backdrops are much larger than wordmarks, so prefetch to disk only. The
-  // actual artwork view chooses the right decoded resolution when it mounts.
-  await client.prefetchQuery({
-    queryKey: ['title-backdrop', uri],
-    queryFn: async () => {
-      if (!(await warmArtworkSource(uri))) throw new Error('Artwork unavailable');
-      return true;
-    },
-    staleTime: 15 * MINUTE,
-    gcTime: 15 * MINUTE,
-    retry: false,
-  });
+async function warmBackdrop(client: QueryClient, candidates: readonly string[]) {
+  // Warm the exact source used by the screen. Android's carousel uses bounded
+  // variants, while detail pages request full-resolution artwork.
+  for (const uri of candidates) {
+    try {
+      await client.fetchQuery({
+        queryKey: ['title-backdrop', uri],
+        queryFn: async () => {
+          if (!(await warmArtworkSource(uri))) throw new Error('Artwork unavailable');
+          return true;
+        },
+        staleTime: 15 * MINUTE,
+        gcTime: 15 * MINUTE,
+        retry: false,
+      });
+      return;
+    } catch { /* Try the next provider-supported variant. */ }
+  }
 }
 
-async function warmTitle(client: QueryClient, summary: MediaItem, source: TitleMetadataSource) {
-  // Catalog logos can already be available before full metadata resolves.
+type PrefetchUsage = 'detail' | 'carousel';
+
+async function warmTitle(client: QueryClient, summary: MediaItem, source: TitleMetadataSource, usage: PrefetchUsage) {
+  // Start warming the known carousel backdrop before the title metadata arrives.
+  // All six heroes can use the same bounded queue without mounting six blur layers.
+  const carouselBackdrop = usage === 'carousel'
+    ? warmBackdrop(client, carouselArtworkCandidates(summary.background, Platform.OS === 'android'))
+    : Promise.resolve();
   const [result] = await Promise.allSettled([
     client.fetchQuery(titleQueryOptions(summary.type, summary.id, source)),
     warmLogo(client, summary.logo),
@@ -156,24 +165,24 @@ async function warmTitle(client: QueryClient, summary: MediaItem, source: TitleM
   const item = mergeTitleDetails(summary, detail) ?? summary;
   await Promise.allSettled([
     item.logo !== summary.logo ? warmLogo(client, item.logo) : Promise.resolve(),
-    warmBackdrop(client, item),
+    usage === 'carousel' ? carouselBackdrop : warmBackdrop(client, artworkCandidates([item.background, item.poster], 'full')),
   ]);
 }
 
-type PrefetchEntry = { item: MediaItem; source: TitleMetadataSource };
+type PrefetchEntry = { item: MediaItem; source: TitleMetadataSource; usage: PrefetchUsage };
 const queues = new WeakMap<QueryClient, ReturnType<typeof createPrefetchScheduler<PrefetchEntry>>>();
 
-function prefetchTitles(client: QueryClient, items: readonly MediaItem[], source: TitleMetadataSource): () => void {
+function prefetchTitles(client: QueryClient, items: readonly MediaItem[], source: TitleMetadataSource, usage: PrefetchUsage): () => void {
   for (const item of items) rememberTitleSummary(client, item);
   let queue = queues.get(client);
   if (!queue) {
-    queue = createPrefetchScheduler(entry => `${mediaKey(entry.item)}:${entry.source.titleRevision}`, entry => warmTitle(client, entry.item, entry.source));
+    queue = createPrefetchScheduler(entry => `${mediaKey(entry.item)}:${entry.source.titleRevision}:${entry.usage}`, entry => warmTitle(client, entry.item, entry.source, entry.usage), 2, entry => entry.usage === 'carousel' ? 1 : 0);
     queues.set(client, queue);
   }
-  return queue(items.map(item => ({ item, source })));
+  return queue(items.map(item => ({ item, source, usage })));
 }
 
-export function useTitlePrefetch(items: readonly MediaItem[], limit = 3) {
+export function useTitlePrefetch(items: readonly MediaItem[], limit = 3, usage: PrefetchUsage = 'detail') {
   const client = useQueryClient();
   const { ready, titleRevision, tmdbToken } = useTitleMetadataSource();
   const selected = selectPrefetchTitles(items, limit);
@@ -181,6 +190,6 @@ export function useTitlePrefetch(items: readonly MediaItem[], limit = 3) {
   // image URL should schedule new work. Most effects settle long before a tap.
   const signature = JSON.stringify(selected.map(item => [mediaKey(item), item.logo, item.background, item.poster]));
   useEffect(() => {
-    if (ready) return prefetchTitles(client, selected, { titleRevision, tmdbToken });
-  }, [client, signature, ready, titleRevision, tmdbToken]);
+    if (ready) return prefetchTitles(client, selected, { titleRevision, tmdbToken }, usage);
+  }, [client, signature, ready, titleRevision, tmdbToken, usage]);
 }

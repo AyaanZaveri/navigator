@@ -1,5 +1,5 @@
 import { ContinueWatching } from '@/components/home/continue-watching';
-import { continueWatchingKey, type ResumeItem } from '@/lib/continue-watching';
+import { CONTINUE_WATCHING_STALE_MS, continueWatchingKey, type ResumeItem } from '@/lib/continue-watching';
 import { HomeHero } from '@/components/home/home-hero';
 import { useHeroEdgeZoom } from '@/components/home/use-hero-edge-zoom';
 import { MediaSection } from '@/components/media/media-section';
@@ -15,7 +15,7 @@ import { heroEdgeContentTranslation, heroLayout } from '@/lib/hero-presentation'
 import { useArtworkStatusBar } from '@/lib/use-artwork-status-bar';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Platform, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useComposedEventHandler, useReducedMotion } from 'react-native-reanimated';
@@ -61,21 +61,16 @@ export default function HomeScreen() {
     }),
   });
   const accountQuery = useQuery({ queryKey: ['stremio-account-status'], queryFn: ({ signal }) => stremioStreams.hasSession(signal), enabled: focused, staleTime: 0, retry: false });
-  const resumeQuery = useQuery({ queryKey: continueWatchingKey, queryFn: ({ signal }) => stremioStreams.loadContinueWatching(signal), enabled: focused && accountQuery.data === true, staleTime: 0, retry: false });
+  const resumeQuery = useQuery({ queryKey: continueWatchingKey, queryFn: ({ signal }) => stremioStreams.loadContinueWatching(signal), enabled: focused && accountQuery.data === true, staleTime: CONTINUE_WATCHING_STALE_MS, retry: false });
   const openResume = useCallback((item: ResumeItem) => {
     rememberTitleSummary(queryClient, item);
-    if (item.target.type === 'series') router.push({ pathname: '/series/[id]/[season]/[episode]', params: { id: item.id, season: String(item.target.season), episode: String(item.target.episode), resume: String(item.position) } });
-    else router.push({ pathname: '/movie/[id]', params: { id: item.id, resume: String(item.position) } });
-  }, [queryClient, router]);
+  }, [queryClient]);
   const resumeRail = accountQuery.data !== true ? null : resumeQuery.data?.length ? <View style={{ paddingTop: roomy ? 16 : 8, paddingBottom: 12 }}><ContinueWatching items={resumeQuery.data} onOpen={openResume} /></View> : resumeQuery.isError ? <View className="gap-2 px-4 py-3">
     <Text role="heading" className="text-xl font-nav-semibold">Continue Watching</Text>
     <Text variant="muted">Could not load Continue Watching.</Text>
     <Button variant="secondary" className="self-start" onPress={() => void resumeQuery.refetch()}><Text>Try again</Text></Button>
   </View> : null;
   const addonQuery = useQuery({ queryKey: ['home-addon-catalogs'], queryFn: ({ signal }) => stremioStreams.loadHomeCatalogs(signal), enabled: focused, staleTime: 0, retry: false });
-  useEffect(() => {
-    if (focused) { void queryClient.invalidateQueries({ queryKey: ['stremio-account-status'] }); void queryClient.invalidateQueries({ queryKey: ['home-addon-catalogs'] }); void queryClient.invalidateQueries({ queryKey: continueWatchingKey }); }
-  }, [focused, queryClient]);
   const discoverySections = tmdbToken && (tmdb.pending || tmdb.sections.length) ? tmdb.sections : query.data?.sections ?? [];
   const sections = useMemo(() => [...discoverySections, ...(addonQuery.data ?? [])], [discoverySections, addonQuery.data]);
   // Featured titles use the web's independent watch-availability feeds. Do
@@ -86,10 +81,13 @@ export default function HomeScreen() {
   const heroFailed = !featured.length && (query.isError || (!!tmdbToken && heroQuery.isError));
   const railTitles = useMemo(() => sections.slice(0, 2).flatMap(section => section.mediaItems.slice(0, 3)), [sections]);
   useTitlePrefetch(focused ? railTitles : [], 6);
-  const open = useCallback((item: MediaItem) => {
+  const prepareTitle = useCallback((item: MediaItem) => {
     rememberTitleSummary(queryClient, item);
+  }, [queryClient]);
+  const open = useCallback((item: MediaItem) => {
+    prepareTitle(item);
     router.push({ pathname: item.type === 'movie' ? '/movie/[id]' : '/series/[id]', params: { id: item.id } });
-  }, [queryClient, router]);
+  }, [prepareTitle, router]);
   const hasHero = featured.length > 0;
   const [artworkUri, setArtworkUri] = useState<string>();
   const artworkHeight = heroLayout(width, height, insets.left, insets.right).height - 4;
@@ -121,9 +119,9 @@ export default function HomeScreen() {
     // Translate each virtualized cell only at the scroll edges. Avoid a
     // single giant animated layer containing every native poster and rail.
     <Animated.View style={[{ paddingTop: index === 0 ? heroGap : catalogGap, backgroundColor: theme.background }, contentMotion]}>
-      <MediaSection section={item} onOpen={open} />
+      <MediaSection section={item} onOpen={prepareTitle} />
     </Animated.View>
-  ), [catalogGap, contentMotion, heroGap, open, theme.background]);
+  ), [catalogGap, contentMotion, heroGap, prepareTitle, theme.background]);
   const keyForCatalog = useCallback((item: HomeSection) => item.key, []);
   const androidScroll = <Animated.FlatList<HomeSection> testID="home-scroll" data={sections} keyExtractor={keyForCatalog} renderItem={renderCatalog}
     style={{ flex: 1, backgroundColor: theme.background }}
@@ -151,7 +149,7 @@ export default function HomeScreen() {
           {hero}
           {resumeRail}
           <View className="pb-2" style={{ gap: catalogGap, paddingTop: heroGap, backgroundColor: theme.background }}>
-            {sections.map(section => <MediaSection key={section.key} section={section} onOpen={open} />)}
+            {sections.map(section => <MediaSection key={section.key} section={section} onOpen={prepareTitle} />)}
             {catalogFooter}
           </View>
         </Animated.View>

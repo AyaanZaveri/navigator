@@ -31,6 +31,8 @@ interface ProgressiveArtworkProps {
   onBaseDisplayed?: () => void;
   transparentWhileLoading?: boolean;
   revealImmediately?: boolean;
+  /** Keep the composed artwork mounted on retained Home cards. */
+  retainOnBlur?: boolean;
   onError?: () => void;
   episodeContentStart?: number;
   episodeBlurPlacement?: EpisodeBlurPlacement;
@@ -297,8 +299,9 @@ function ArtworkEngine({ props, focused }: { props: ProgressiveArtworkProps; foc
 
 export function ProgressiveArtwork(props: ProgressiveArtworkProps) {
   const focused = useIsFocused();
-  // Carousel layers are not promoted or rebuilt when a slide becomes active.
+  // Retained Home cards must not exchange their compositing engine on tab blur.
   // Detail routes retain the existing offscreen memory optimization.
-  const blurMounted = focused || props.quality === 'carousel';
-  return <ArtworkEngine key={props.uri + ':' + blurMounted + ':' + (props.episodeImageEnd ?? '') + ':' + (props.renderEngine ?? 'auto') + ':glass-v6'} props={props} focused={focused} />;
+  const artworkActive = focused || !!props.retainOnBlur;
+  const blurMounted = artworkActive || props.quality === 'carousel';
+  return <ArtworkEngine key={props.uri + ':' + blurMounted + ':' + (props.episodeImageEnd ?? '') + ':' + (props.renderEngine ?? 'auto') + ':glass-v6'} props={props} focused={artworkActive} />;
 }
