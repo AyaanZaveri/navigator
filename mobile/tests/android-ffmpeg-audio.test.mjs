@@ -12,7 +12,9 @@ const gradle = `dependencies {
   def androidxMedia3Version = "${media3Version}"
   implementation "androidx.media3:media3-exoplayer:\${androidxMedia3Version}"
 }`;
-const player = `  private var renderersFactory = DefaultRenderersFactory(context)
+const player = `import kotlin.time.DurationUnit
+
+  private var renderersFactory = DefaultRenderersFactory(context)
     .forceEnableMediaCodecAsynchronousQueueing()
     .setEnableDecoderFallback(true)
   private val listeners = listOf<Any>()
@@ -236,17 +238,25 @@ test('Android subtitle patch rejects changed native sources without partially ap
   }
 });
 
-test('Android thumbnail patch reuses a cached retriever on Dispatchers.IO and prefers keyframe lookup', t => {
+test('Android thumbnail patch reuses a cached retriever on Dispatchers.IO, prefers keyframes, and falls back to Media3 FrameExtractor', t => {
   const f = fixture(t);
   patchExpoVideoAndroid(f.root);
+  const patchedGradle = f.readGradle();
   const patchedPlayer = f.readPlayer();
   const patchedModule = f.readModule();
   const patchedRetriever = f.readRetriever();
+  assert.ok(patchedGradle.includes('implementation "androidx.media3:media3-inspector:${androidxMedia3Version}"'));
+  assert.ok(patchedGradle.includes('implementation "androidx.media3:media3-effect:${androidxMedia3Version}"'));
+  assert.match(patchedPlayer, /import expo\.modules\.video\.generateThumbnailAtTime/);
+  assert.match(patchedPlayer, /import kotlin\.time\.toDuration/);
   assert.match(patchedPlayer, /fun <T> withMetadataRetriever/);
+  assert.match(patchedPlayer, /suspend fun generateThumbnails/);
+  assert.match(patchedPlayer, /FrameExtractor\.Builder\(context, source\.toMediaItem\(context\)\)/);
+  assert.match(patchedPlayer, /SeekParameters\.CLOSEST_SYNC/);
+  assert.match(patchedPlayer, /Presentation\.createForHeight\(targetHeight\)/);
   assert.match(patchedPlayer, /Util\.getUserAgent\(context, "Navigator"\)/);
   assert.match(patchedPlayer, /uri\.path \?: stringUri\.replace\("file:\/\/", ""\)/);
-  assert.match(patchedModule, /Dispatchers\.IO/);
-  assert.match(patchedModule, /ref\.withMetadataRetriever/);
+  assert.match(patchedModule, /ref\.generateThumbnails\(times, options\)/);
   assert.match(patchedRetriever, /OPTION_CLOSEST_SYNC[\s\S]*OPTION_PREVIOUS_SYNC[\s\S]*OPTION_CLOSEST/);
   const patched = f.readAll();
   patchExpoVideoAndroid(f.root);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createPlaybackPreviewPipeline, playbackPreviewTime } from '../lib/playback-preview.ts';
+import { createPlaybackPreviewPipeline, playbackPreviewTime, previewScrubStep } from '../lib/playback-preview.ts';
 
 function deferredExtractor() {
   const calls = [];
@@ -144,4 +144,29 @@ test('onScrubFrame streams completed frames during continuous drag and stops aft
   p.cancelScrub();
   await decoder.complete('frame-40');
   assert.equal(seen.length, 3);
+});
+
+test('duration-adaptive scrub buckets, nearest-frame lookup, and warm-up work together', async () => {
+  assert.equal(previewScrubStep(600), 1);
+  assert.equal(previewScrubStep(2400), 2);
+  assert.equal(previewScrubStep(5400), 3);
+  assert.equal(previewScrubStep(9000), 5);
+  assert.equal(previewScrubStep(18000), 10);
+  assert.equal(playbackPreviewTime(64, 9000, false, 5), 65);
+
+  const calls = [];
+  const p = createPlaybackPreviewPipeline({
+    duration: 9000,
+    scrubStep: 5,
+    extract: async time => {
+      calls.push(time);
+      return `frame-${time}`;
+    },
+  });
+  await p.warm(0);
+  assert.deepEqual(calls, [0]);
+  await p.requestScrub(64);
+  assert.deepEqual(calls, [0, 65]);
+  assert.equal(p.getNearestCached(70, 10)?.frame, 'frame-65');
+  assert.equal(p.getNearestCached(100, 10), null);
 });

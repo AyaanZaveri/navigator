@@ -14,6 +14,8 @@ type Options<T> = {
   extract: (time: number) => Promise<T | null>;
   /** Estimated decoded memory, not encoded JPEG size. */
   bytes?: (frame: T) => number;
+  /** Bucket interval in seconds for scrub targets. Defaults to 1s. */
+  scrubStep?: number;
   maxEntries?: number;
   maxBytes?: number;
   maxQueuedChapters?: number;
@@ -37,19 +39,39 @@ function boundedInteger(value: number | undefined, fallback: number) {
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : fallback;
 }
 
-/** Match desktop's one-second scrub buckets, without requesting the end frame.
+/** Match desktop and Flixclusive scrub buckets: 1s for short clips, wider
+ * intervals for long movies so back-and-forth scrubbing hits cache more often. */
+export function previewScrubStep(duration: number): number {
+  if (!Number.isFinite(duration) || duration <= 0) return 1;
+  if (duration >= 4 * 3600) return 10;
+  if (duration >= 2 * 3600) return 5;
+  if (duration >= 3600) return 3;
+  if (duration >= 1800) return 2;
+  return 1;
+}
+
+/** Quantize scrub timestamps to bounded buckets, without requesting the end frame.
  * Chapter requests preserve their more precise timestamps to avoid scene cuts. */
-export function playbackPreviewTime(time: number, duration: number, exact = false): number | null {
+export function playbackPreviewTime(time: number, duration: number, exact = false, step = 1): number | null {
   if (!Number.isFinite(time) || time < 0 || !Number.isFinite(duration) || duration <= 0) return null;
-  const scale = exact ? 1000 : 1;
-  const last = Math.max(0, Math.floor((duration - 0.1) * scale));
-  return Math.min(Math.round(time * scale), last) / scale;
+  if (exact) {
+    const scale = 1000;
+    const last = Math.max(0, Math.floor((duration - 0.1) * scale));
+    return Math.min(Math.round(time * scale), last) / scale;
+  }
+  const bucket = Number.isFinite(step) && step >= 1 ? Math.floor(step) : 1;
+  const last = Math.max(0, Math.floor(duration - 0.1));
+  const snapped = Math.round(time / bucket) * bucket;
+  return Math.min(snapped, last);
 }
 
 export function createPlaybackPreviewPipeline<T>(options: Options<T>) {
   const maxEntries = boundedInteger(options.maxEntries, 96);
   const maxBytes = boundedInteger(options.maxBytes, 16 * 1024 * 1024);
   const maxQueuedChapters = boundedInteger(options.maxQueuedChapters, 24);
+  const scrubStep = options.scrubStep !== undefined && Number.isFinite(options.scrubStep) && options.scrubStep >= 1
+    ? Math.floor(options.scrubStep)
+    : 1;
   const cache = new Map<number, { preview: PlaybackPreview<T>; bytes: number }>();
   const chapters = new Map<number, Request<T>>();
   let cachedBytes = 0;
@@ -134,7 +156,7 @@ export function createPlaybackPreviewPipeline<T>(options: Options<T>) {
 
   function requestScrub(time: number): Promise<PlaybackPreview<T> | null> {
     if (closed) return Promise.resolve(null);
-    const target = playbackPreviewTime(time, options.duration);
+    const target = playbackPreviewTime(time, options.duration, false, scrubStep);
     if (target !== null && scrub?.time === target) return scrub.promise;
     cancelScrub();
     if (target === null) return Promise.resolve(null);
@@ -179,14 +201,42 @@ export function createPlaybackPreviewPipeline<T>(options: Options<T>) {
     // by consumers after eviction from this cache.
   }
 
+  function getNearestCached(time: number, maxDistanceSeconds = 10): PlaybackPreview<T> | null {
+    if (closed || !Number.isFinite(time) || cache.size === 0) return null;
+    const limit = Math.max(0, maxDistanceSeconds);
+    let best: PlaybackPreview<T> | null = null;
+    let bestDistance = limit + Number.EPSILON;
+    for (const entry of cache.values()) {
+      const distance = Math.abs(entry.preview.time - time);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = entry.preview;
+      }
+    }
+    return best;
+  }
+
+  /** Warm a single keyframe into the native retriever and LRU cache after first
+   * frame renders, so the first scrub gesture skips cold container/TLS setup. */
+  function warm(time: number): Promise<PlaybackPreview<T> | null> {
+    if (closed) return Promise.resolve(null);
+    const target = playbackPreviewTime(time, options.duration, false, scrubStep);
+    if (target === null) return Promise.resolve(null);
+    const cached = touch(target);
+    if (cached) return Promise.resolve(cached);
+    return requestChapter(target);
+  }
+
   return {
     requestScrub,
     requestChapter,
+    warm,
     cancelScrub,
     dispose,
     getCached(time: number) {
-      const target = playbackPreviewTime(time, options.duration);
+      const target = playbackPreviewTime(time, options.duration, false, scrubStep);
       return closed || target === null ? null : touch(target);
     },
+    getNearestCached,
   };
 }
