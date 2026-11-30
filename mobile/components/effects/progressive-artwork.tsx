@@ -28,6 +28,7 @@ interface ProgressiveArtworkProps {
   contentPosition?: ImageProps['contentPosition'];
   onReady?: () => void;
   onDisplayed?: () => void;
+  onBaseDisplayed?: () => void;
   transparentWhileLoading?: boolean;
   revealImmediately?: boolean;
   onError?: () => void;
@@ -49,7 +50,7 @@ interface ProgressiveArtworkProps {
 
 function ArtworkComposite({
   uri, backgroundColor, light = false, prominentLightScrim = false,
-  quality = 'full', contentPosition = 'center', onReady, onDisplayed, onCompositeReady, onCompositeError, renderEngine, transparentWhileLoading = false, revealImmediately = false, onError, episodeContentStart = 0.48, episodeBlurPlacement = 'standard', episodeImageHeight, episodeImageEnd, episodeBrightness, episodeGlassUri, episodeMaterialPending = false, focused,
+  quality = 'full', contentPosition = 'center', onReady, onDisplayed, onBaseDisplayed, onCompositeReady, onCompositeError, renderEngine, transparentWhileLoading = false, revealImmediately = false, onError, episodeContentStart = 0.48, episodeBlurPlacement = 'standard', episodeImageHeight, episodeImageEnd, episodeBrightness, episodeGlassUri, episodeMaterialPending = false, focused,
 }: ProgressiveArtworkProps & { focused: boolean }) {
   const episodeGlass = quality === 'episode' && episodeBlurPlacement === 'standard';
   const layers = !episodeGlass && (focused || quality === 'carousel') ? artworkBlurLayers(quality, Platform.OS, episodeContentStart, episodeImageEnd ?? (episodeBlurPlacement === 'lower' ? 1 : episodeContentStart + 0.18), episodeBlurPlacement) : [];
@@ -91,7 +92,7 @@ function ArtworkComposite({
         <Image source={uri}
           style={episodeFrame}
           contentFit="cover" contentPosition={contentPosition} cachePolicy="memory-disk"
-          transition={0} onDisplay={() => { baseSucceeded.current = true; settle(0); }} onError={() => { settle(0); onError?.(); onCompositeError?.('Sharp image failed to display'); }} />
+          transition={0} onDisplay={() => { if (!baseSucceeded.current) onBaseDisplayed?.(); baseSucceeded.current = true; settle(0); }} onError={() => { settle(0); onError?.(); onCompositeError?.('Sharp image failed to display'); }} />
         {layers.map(({ radius, start, end }, index) => (
           <ArtworkMask key={radius} start={start} end={end} soft={quality === 'episode'} cropTransparentTop={quality === 'carousel' && Platform.OS === 'android'}>
             {/* On a failed blur request, the masked theme color remains as a
@@ -186,7 +187,7 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
 }) {
   const { uri, quality = 'full', backgroundColor, light = false, prominentLightScrim = false,
     contentPosition = 'center', episodeImageHeight, episodeContentStart = 0.48,
-    episodeBlurPlacement = 'standard', episodeImageEnd, onReady, onDisplayed, onCompositeReady,
+    episodeBlurPlacement = 'standard', episodeImageEnd, onReady, onDisplayed, onBaseDisplayed, onCompositeReady,
     onNativeMetrics, onError, revealImmediately, transparentWhileLoading } = props;
   const instance = useId();
   const benchmark = props.benchmarkBypassCache !== undefined;
@@ -243,6 +244,7 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
         cachePolicy="memory-disk" transition={0} onDisplay={() => {
           if (baseReady.current) return;
           baseReady.current = true;
+          onBaseDisplayed?.();
           // A carousel keeps its old fully composed slide visible until ready.
           // Ordinary detail and episode cards need not wait to show the still.
           if (!onReady) groupOpacity.set(revealImmediately || benchmark ? 1 : withTiming(1, timing));
