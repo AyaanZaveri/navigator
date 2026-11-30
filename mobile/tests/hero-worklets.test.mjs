@@ -119,15 +119,16 @@ test('Home uses the whole native scroll to detect its top-edge zoom without refr
   assert.match(screen, /useComposedEventHandler\(\[onScroll, onEdgeScroll\]\)/);
   assert.match(screen, /scrollY=\{scrollY\}/);
   assert.match(screen, /heroEdgeContentTranslation\(edgeStretch\.get\(\), android && focused && hasHero && !reducedMotion\)/);
-  // Android virtualizes the catalog but every mounted cell, the header and
-  // the footer must use the same displacement to preserve elastic scrolling.
-  assert.match(screen, /<Animated\.FlatList<HomeSection>[^>]*renderItem=\{renderCatalog\}/);
-  assert.match(screen, /ListHeaderComponent=\{<Animated\.View[^>]*style=\{contentMotion\}>\{hero\}/);
-  assert.match(screen, /ListFooterComponent=\{<Animated\.View[^>]*contentMotion\]\}/);
-  assert.match(screen, /const renderCatalog = useCallback\([\s\S]*?<Animated\.View[^>]*contentMotion\]\}>\s*<MediaSection/);
-  // Avoid reattaching the hero’s native mask bitmaps on a fast return to top.
-  assert.match(screen, /removeClippedSubviews=\{false\}/);
-  assert.match(screen, /windowSize=\{5\}/);
+  // Android retains every loaded vertical row, and each row moves with the
+  // header and footer at the elastic edge. Horizontal lists remain bounded.
+  const androidScroll = screen.slice(screen.indexOf('const androidScroll = ('), screen.indexOf('const scroll = ('));
+  assert.match(androidScroll, /<Animated\.ScrollView testID="home-scroll"/);
+  assert.doesNotMatch(androidScroll, /FlatList|ListHeaderComponent|windowSize/);
+  assert.match(androidScroll, /<Animated\.View testID="home-scroll-content" style=\{contentMotion\}>\{hero\}\{resumeRail\}/);
+  assert.match(androidScroll, /sections.map\([\s\S]*?<Animated\.View key=\{item.key\}[^>]*contentMotion\]\}>\s*<MediaSection/);
+  assert.match(androidScroll, /removeClippedSubviews=\{false\}/);
+  const section = readFileSync(new URL('../components/media/media-section.tsx', import.meta.url), 'utf8');
+  assert.match(section, /<FlatList horizontal/);
   // iOS keeps its original native scroll and content wrapper.
   const contentStart = screen.lastIndexOf('testID="home-scroll-content"');
   const contentEnd = screen.indexOf('</Animated.View>', contentStart);
@@ -494,4 +495,11 @@ test('a short interrupted swipe settles the old incoming wordmark in its origina
   release.call({ __closure: closure }, { translationX: -26, velocityX: 0 }, true);
   assert.equal(transitions[0][0], 1);
   assert.equal(transitions[0][5], 1, 'Do not reverse the visible wordmarks while the earlier incoming title is still on the right');
+});
+
+test('TMDB and JustWatch attribution lives in Settings About, not between catalog rails', () => {
+  const home = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  const settings = readFileSync(new URL('../app/(tabs)/settings.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(home, /Movie and TV data by TMDB/);
+  assert.match(settings, /About[\s\S]*Movie and TV data by TMDB\. Streaming availability by JustWatch \(US\)\./);
 });

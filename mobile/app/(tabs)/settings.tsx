@@ -52,6 +52,7 @@ export default function SettingsScreen() {
         <Text variant="muted">Navigator Mobile</Text>
         <View className="gap-2">
           <Image source={TMDB_LOGO} style={{ width: 68, height: 20 }} contentFit="contain" contentPosition="left center" accessibilityLabel="TMDB" accessible />
+          <Text variant="muted">Movie and TV data by TMDB. Streaming availability by JustWatch (US).</Text>
           <Text variant="muted">This product uses the TMDB API but is not endorsed or certified by TMDB.</Text>
         </View>
       </View>
