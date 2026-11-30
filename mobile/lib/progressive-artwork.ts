@@ -194,10 +194,6 @@ export function createArtworkRevealSequence(parts: number, waitForMaterial = fal
   };
 }
 
-// Give the generated glass time to catch up once the base planes are decoded.
-// A missing or stalled sample must not leave a card blank indefinitely.
-export const EPISODE_MATERIAL_WAIT_MS = 2000;
-
 type EpisodeMaterialInput = {
   pending: boolean;
   uri?: string;
@@ -217,12 +213,12 @@ export function selectEpisodeArtworkMaterial({ pending, uri, brightness }: Episo
   return pending ? { status: 'pending' } : { status: 'fallback' };
 }
 
-/** Once selected, keep the result for this mounted source. Late samples must
- * never replace the visible fallback or restart the artwork reveal. */
+/** The fallback is temporary. A delayed composite can still replace it
+ * without restarting the independent sharp image reveal. */
 export function reduceEpisodeArtworkMaterial(state: EpisodeMaterialState, action: EpisodeMaterialAction): EpisodeMaterialState {
-  if (state.status === 'ready' || state.status === 'fallback') return state;
+  if (state.status === 'ready') return state;
   if (action.type === 'unavailable') return { status: 'fallback' };
-  if (action.type === 'sample' && state.status === 'pending') {
+  if (action.type === 'sample' && (state.status === 'pending' || state.status === 'fallback')) {
     return action.pending && !action.uri ? state : selectEpisodeArtworkMaterial(action);
   }
   if (action.type === 'displayed' && state.status === 'loading' && action.uri === state.uri) {

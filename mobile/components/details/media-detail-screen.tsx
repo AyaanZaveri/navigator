@@ -19,10 +19,9 @@ import { RevealingImage } from '@/components/media/revealing-image';
 import { Text } from '@/components/ui/text';
 import { validMediaId, type MediaCastMember, type MediaEpisode, type MediaItem, type MediaType } from '@/lib/home-catalog';
 import { artworkCandidates } from '@/lib/artwork-quality';
-import { creditLabelWidth, detailArtworkHeight, detailArtworkOverlap, detailCompactWordmarkLayout, detailIdentityGap, detailWordmarkSize, mergeTitleDetails } from '@/lib/detail-presentation';
-import { episodeCardLayout, mergeEpisodeFacts } from '@/lib/episode-card';
+import { creditLabelWidth, detailArtworkHeight, detailArtworkLayers, detailArtworkOverlap, detailCompactWordmarkLayout, detailIdentityGap, detailWordmarkSize, mergeTitleDetails } from '@/lib/detail-presentation';
+import { mergeEpisodeFacts } from '@/lib/episode-card';
 import { castRailLayout, castRoleLineLimit, mergeCastCredits } from '@/lib/cast-credits';
-import { episodeGlassGeometry } from '@/lib/episode-glass';
 import { useEpisodeArtworkPrefetch } from '@/lib/episode-artwork-prefetch';
 import { waitForDetailTransition } from '@/lib/detail-navigation';
 import { THEME } from '@/lib/theme';
@@ -42,7 +41,7 @@ import { StatusBar } from 'expo-status-bar';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { BlurTargetView } from 'expo-blur';
 import { useColorScheme } from 'nativewind';
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -82,6 +81,9 @@ function TitleIdentity({ item, logo, width, roomy, left, right, light, hidden, a
   hidden: boolean; animatedStyle: ReturnType<typeof useCollapsibleHeader>['largeTitleStyle']; onLayout: (event: LayoutChangeEvent) => void;
 }) {
   const size = detailWordmarkSize(width, roomy, logo && logo.image.width / logo.image.height, titleLogoBounds(logo));
+  const [displayedLogo, setDisplayedLogo] = useState<string>();
+  const logoVisible = !!logo && displayedLogo === item.logo;
+  const titleFallback = <Text className="text-[32px] font-nav-semibold tracking-tight leading-[37px]" style={{ textAlign: roomy ? 'auto' : 'center' }} role="heading">{item.name}</Text>;
   return (
     <Animated.View
       accessible={!hidden}
@@ -91,8 +93,11 @@ function TitleIdentity({ item, logo, width, roomy, left, right, light, hidden, a
       testID="title-detail-name"
       onLayout={onLayout}
       style={[{ width, alignSelf: 'center', alignItems: roomy ? 'flex-start' : 'center', justifyContent: 'flex-end', marginLeft: left, marginRight: right }, animatedStyle]}>
-      {logo ? <TitleWordmark logo={logo} uri={item.logo} light={light} slot={size} canvasWidth={Math.min(width * 0.96, roomy ? 520 : width)} alignment={{ x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 1 }} />
-        : <Text className="text-[32px] font-nav-semibold tracking-tight leading-[37px]" style={{ textAlign: roomy ? 'auto' : 'center' }} role="heading">{item.name}</Text>}
+      {logo ? <View style={size}>
+        {!logoVisible && <View style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }]}>{titleFallback}</View>}
+        <TitleWordmark logo={logo} uri={item.logo} light={light} slot={size} canvasWidth={Math.min(width * 0.96, roomy ? 520 : width)}
+          alignment={{ x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 1 }} reveal={false} onDisplayed={() => setDisplayedLogo(item.logo)} />
+      </View> : titleFallback}
     </Animated.View>
   );
 }
@@ -200,9 +205,6 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
   const season = chosenSeason ?? item?.seasons?.find(row => row.number > 0)?.number ?? item?.seasons?.[0]?.number ?? 1;
   const seasonFacts = useEpisodeSeasonFacts(item, season, secondaryReady);
   const episodes = useMemo(() => mergeEpisodeFacts(item?.episodes?.filter(row => row.season === season) ?? [], seasonFacts), [item, season, seasonFacts]);
-  const episodeLayout = episodeCardLayout(availableWidth, fontScale);
-  const episodeImageEnd = episodeGlassGeometry(episodeLayout.imageHeight, episodeLayout.artworkHeight + episodeLayout.copyHeight);
-  useEpisodeArtworkPrefetch(episodes, item?.background, focused && !streamScreenVisible && !playback, episodeImageEnd);
   const firstEpisode = episodes[0];
   const playEpisode = episode ?? firstEpisode;
   // An episode card is a direct playback action, not a new page or a persistent selection.
@@ -245,12 +247,26 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
   }, [id, openStreams]);
   const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
   const art = artworkCandidates([currentEpisode?.thumbnail, item?.background, item?.poster], 'full').find(uri => !failedArtwork.includes(uri));
-  const { style: statusStyle, onScroll, scrollY } = useArtworkStatusBar(art, light, focused && !playback && !streamScreenVisible, top, artworkHeight, false);
+  const artworkIdentity = JSON.stringify([type, id, episode?.season, episode?.number]);
+  const [displayedArtwork, setDisplayedArtwork] = useState<{ identity: string; uri: string }>();
+  const [expiredArtworkIdentity, setExpiredArtworkIdentity] = useState<string>();
+  const displayedArt = displayedArtwork?.identity === artworkIdentity ? displayedArtwork.uri : undefined;
+  const artPriorityExpired = expiredArtworkIdentity === artworkIdentity;
+  const heroArt = displayedArt ?? art;
+  const artworkLayers = detailArtworkLayers(displayedArt, art);
+  useEffect(() => {
+    if (!secondaryReady || !art || displayedArt || artPriorityExpired) return;
+    const timer = setTimeout(() => setExpiredArtworkIdentity(artworkIdentity), 1500);
+    return () => clearTimeout(timer);
+  }, [secondaryReady, art, displayedArt, artPriorityExpired, artworkIdentity]);
+  const glassActive = focused && !streamScreenVisible && !playback && (!!displayedArt || !art || artPriorityExpired);
+  useEpisodeArtworkPrefetch(episodes, item?.background, glassActive && secondaryReady);
+  const { style: statusStyle, onScroll, scrollY } = useArtworkStatusBar(heroArt, light, focused && !playback && !streamScreenVisible, top, artworkHeight, false);
   const header = useCollapsibleHeader({ scrollY, toolbarHeight: toolbar.toolbarHeight, enabled: !!item,
     initialTitleBounds: { top: Math.max(0, artHeight - 130 - detailIdentityGap(roomy)), height: 130 } });
   const android = Platform.OS === 'android';
   const reducedMotion = useReducedMotion();
-  const edgeActive = focused && !!art && !streamScreenVisible && !playback && !menuHost.isOpen;
+  const edgeActive = focused && !!heroArt && !streamScreenVisible && !playback && !menuHost.isOpen;
   const { edgeGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, edgeActive, artworkHeight);
   const measuredArtworkHeight = useSharedValue(artworkHeight);
   const onArtworkLayout = useCallback((event: LayoutChangeEvent) => measuredArtworkHeight.set(event.nativeEvent.layout.height), [measuredArtworkHeight]);
@@ -267,16 +283,19 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
   const detailScroll = (
       <Animated.ScrollView testID="title-detail-scroll" contentContainerStyle={{ paddingBottom: bottom + 24 }} style={{ flex: 1, backgroundColor: theme.background }}
         showsVerticalScrollIndicator={false} onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
-        contentInsetAdjustmentBehavior="never" overScrollMode={art ? 'never' : 'auto'} alwaysBounceVertical={!!art}>
+        contentInsetAdjustmentBehavior="never" overScrollMode={heroArt ? 'never' : 'auto'} alwaysBounceVertical={!!heroArt}>
         <Animated.View testID="title-detail-scroll-content" collapsable={false} style={contentMotion}>
         {item ? <>
-          <View className="relative justify-end" style={{ minHeight: art ? artHeight : top + 112, paddingTop: top + 48, paddingBottom: detailIdentityGap(roomy) }}>
-            {art && <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[{ position: 'absolute', top: 0, start: 0, end: 0, bottom: 4 - artworkOverlap, overflow: 'hidden', transformOrigin: 'center bottom' }, artworkMotion]}>
-              <ProgressiveArtwork key={art} uri={art} backgroundColor={theme.background} light={light} contentPosition={{ top: '38%', left: '50%' }}
-                onError={() => setFailedArtwork(previous => previous.includes(art) ? previous : [...previous, art])} />
+          <View className="relative justify-end" style={{ minHeight: heroArt ? artHeight : top + 112, paddingTop: top + 48, paddingBottom: detailIdentityGap(roomy) }}>
+            {heroArt && <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[{ position: 'absolute', top: 0, start: 0, end: 0, bottom: 4 - artworkOverlap, overflow: 'hidden', transformOrigin: 'center bottom' }, artworkMotion]}>
+              {artworkLayers.map(uri => <ProgressiveArtwork key={uri} uri={uri} backgroundColor={theme.background} light={light} contentPosition={{ top: '38%', left: '50%' }}
+                transparentWhileLoading
+                revealImmediately={!!displayedArt && uri !== displayedArt}
+                onDisplayed={() => { if (uri === art) setDisplayedArtwork({ identity: artworkIdentity, uri }); }}
+                onError={() => setFailedArtwork(previous => previous.includes(uri) ? previous : [...previous, uri])} />)}
               {!light && <LinearGradient style={StyleSheet.absoluteFill} colors={['rgba(0,0,0,0.44)', 'transparent', 'transparent', theme.background, theme.background]} locations={[0, 0.32, 0.62, 0.96, 1]} />}
             </Animated.View>}
-            {art && <View pointerEvents="none" style={{ position: 'absolute', start: 0, end: 0, bottom: -artworkOverlap, height: 5, backgroundColor: theme.background }} />}
+            {heroArt && <View pointerEvents="none" style={{ position: 'absolute', start: 0, end: 0, bottom: -artworkOverlap, height: 5, backgroundColor: theme.background }} />}
             <TitleIdentity item={item} logo={logo} light={light} width={bodyWidth} roomy={roomy} left={left} right={right}
               hidden={header.visibility.title} animatedStyle={header.largeTitleStyle} onLayout={header.onTitleLayout} />
           </View>
@@ -292,7 +311,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
                   <Synopsis key={currentEpisode?.id ?? item.id} description={currentEpisode?.description || item.description || 'No description is available.'} />
                   {!!(item.genres?.length || item.director?.length || item.writer?.length) && <TitleCredits item={item} fontScale={fontScale} width={roomy ? Math.min(bodyWidth, 680) : bodyWidth} />}
               </View>
-              {secondaryReady && !!item.seasons?.length && <EpisodeRail item={item} season={season} onSeason={setChosenSeason} episodes={episodes} onPressEpisode={openEpisodeStreams} loading={query.isFetching && !episodes.length} artworkActive={focused && !streamScreenVisible && !playback}
+              {secondaryReady && !!item.seasons?.length && <EpisodeRail item={item} season={season} onSeason={setChosenSeason} episodes={episodes} onPressEpisode={openEpisodeStreams} loading={query.isFetching && !episodes.length} artworkActive={glassActive}
                 overlayHost={menuHost} />}
               {secondaryReady && !!credits?.length && <View className="gap-3">
                 <Text role="heading" className="text-xl font-nav-semibold">Cast</Text>

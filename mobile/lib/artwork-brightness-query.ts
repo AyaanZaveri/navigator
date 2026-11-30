@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { Image } from 'expo-image';
+import { fetch as nativeFetch } from 'expo/fetch';
 import { artworkBrightness } from './artwork-status-bar';
 import { artworkSampleSource, episodeArtworkSampleUrl } from './artwork-quality';
 import { decodeEpisodeGlassInIdle } from './episode-glass';
@@ -35,14 +36,14 @@ export function artworkBrightnessQueryOptions(uri: string | undefined) {
  * supplies the full-resolution sharp portion. Never synthesize a color field. */
 export function episodeArtworkSampleQueryOptions(uri: string | undefined, imageEnd: number) {
   return queryOptions({
-    queryKey: ['episode-artwork-glass-v5', uri, imageEnd] as const,
+    queryKey: ['episode-artwork-glass-v6', uri, imageEnd] as const,
     enabled: !!uri,
     queryFn: async ({ signal }) => {
       if (!uri) return null;
       const urls = [...new Set([episodeArtworkSampleUrl(uri, 300), episodeArtworkSampleUrl(uri, 185)].filter((value): value is string => !!value))];
       for (const sampleUrl of urls) {
         try {
-          const response = await fetch(sampleUrl, { signal });
+          const response = await nativeFetch(sampleUrl, { signal });
           if (response.ok && Number(response.headers.get('content-length') ?? 0) <= 256 * 1024) {
             const bytes = new Uint8Array(await response.arrayBuffer());
             const glass = await decodeEpisodeGlassInIdle(bytes, imageEnd, signal);
@@ -53,7 +54,7 @@ export function episodeArtworkSampleQueryOptions(uri: string | undefined, imageE
       }
       return null;
     },
-    staleTime: Infinity,
+    staleTime: query => query.state.data === null ? 30_000 : Infinity,
     gcTime: 5 * 60_000,
     retry: false,
   });

@@ -60,7 +60,7 @@ test('the spacious tablet backdrop fades farther below the logo without changing
   assert.equal(detailArtworkOverlap(false, 844), 0);
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   assert.match(detail, /const artworkHeight = artHeight \+ artworkOverlap - 4/);
-  assert.match(detail, /minHeight: art \? artHeight : top \+ 112/);
+  assert.match(detail, /minHeight: heroArt \? artHeight : top \+ 112/);
   assert.match(detail, /bottom: 4 - artworkOverlap, overflow: 'hidden'/);
   assert.match(detail, /bottom: -artworkOverlap, height: 5, backgroundColor: theme.background/);
 });
@@ -223,4 +223,17 @@ test('wide iPad leading compact logos use smaller bounds without changing center
   assert.deepEqual(detailCompactWordmarkLayout(390, 16, false, 6), { inset: 76, width: 238, height: 38 });
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   assert.match(detail, /detailCompactWordmarkLayout\(availableWidth, gutter, roomy, logo && logo.image.width \/ logo.image.height, titleLogoBounds\(logo\), leadingCompact\)/);
+});
+
+test('detail keeps the old backdrop mounted while the requested replacement loads', async () => {
+  const { detailArtworkLayers } = await import('../lib/detail-presentation.ts');
+  assert.deepEqual(detailArtworkLayers(undefined, 'initial'), ['initial']);
+  assert.deepEqual(detailArtworkLayers('initial', 'replacement'), ['initial', 'replacement']);
+  assert.deepEqual(detailArtworkLayers('initial', undefined), ['initial']);
+  assert.deepEqual(detailArtworkLayers('replacement', 'replacement'), ['replacement']);
+  const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
+  assert.match(detail, /detailArtworkLayers\(displayedArt, art\)/);
+  assert.match(detail, /transparentWhileLoading/);
+  assert.match(detail, /onDisplayed=\{\(\) => \{ if \(uri === art\) setDisplayedArtwork\(\{ identity: artworkIdentity, uri \}\); \}\}/);
+  assert.match(detail, /!logoVisible &&/);
 });

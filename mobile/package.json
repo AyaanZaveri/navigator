@@ -41,6 +41,7 @@
     "expo-status-bar": "~56.0.4",
     "expo-system-ui": "~56.0.5",
     "expo-video": "~56.1.4",
+    "fflate": "0.8.2",
     "jpeg-js": "0.4.4",
     "lucide-react-native": "^1.21.0",
     "nativewind": "^4.2.6",

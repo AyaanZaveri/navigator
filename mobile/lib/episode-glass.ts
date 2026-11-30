@@ -1,5 +1,6 @@
 import { episodeArtworkFade } from './progressive-artwork';
 import { runArtworkIdle } from './artwork-idle-queue';
+import { encodeArtworkPng } from './artwork-png';
 
 // The approved glass demo used a 226-point-wide canvas with an uncropped
 // 16:9 still at its top and an edge extension below it. Keep these stops in
@@ -176,13 +177,13 @@ function base64(bytes: Uint8Array) {
 
 function* decodeEpisodeGlassSteps(bytes: Uint8Array, imageEnd: number) {
   if (bytes.length < 3 || bytes.length > 256 * 1024 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return null;
-  const { decode, encode } = require('jpeg-js') as typeof import('jpeg-js');
+  const { decode } = require('jpeg-js') as typeof import('jpeg-js');
   const source = decode(bytes, { useTArray: true, formatAsRGBA: false, maxResolutionInMP: 0.25, maxMemoryUsageInMB: 24 });
   if (source.width < 2 || source.height < 2 || source.data.length !== source.width * source.height * 3) return null;
   yield;
   const glass = yield* renderEpisodeGlassSteps(source, imageEnd);
   yield;
-  return { glassUri: 'data:image/jpeg;base64,' + base64(encode(glass, 88).data), brightness: glass.brightness };
+  return { glassUri: 'data:image/png;base64,' + base64(encodeArtworkPng(glass)), brightness: glass.brightness };
 }
 
 export function decodeEpisodeGlass(bytes: Uint8Array, imageEnd: number) {

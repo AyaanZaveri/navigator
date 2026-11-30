@@ -30,6 +30,6 @@ test('Android warming uses bounded native decodes and the original source stays 
   assert.match(warm, /image.release\(\)/);
   assert.match(warm, /return Image.prefetch\(uri, 'disk'\)/);
   assert.match(title, /warmArtworkSource\(uri\)/);
-  assert.match(prefetch, /Platform.OS === 'android' \? 2 : 6/);
-  assert.match(prefetch, /if \(active\(\)\) await client.prefetchQuery/);
+  assert.match(prefetch, /Platform.OS === 'android' \? 2 : 3/);
+  assert.doesNotMatch(prefetch, /episodeArtworkSampleQueryOptions/);
 });

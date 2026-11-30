@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
 import { test } from 'node:test';
 import { encode } from 'jpeg-js';
-import { artworkBlurLayers, croppedArtworkMask, createArtworkLoadTracker, createArtworkRevealSequence, episodeArtworkFade, episodeBlurMask, episodeScrimOpacity, lightArtworkAlpha, lightArtworkFade, reduceEpisodeArtworkMaterial, selectEpisodeArtworkMaterial, EPISODE_MATERIAL_WAIT_MS } from '../lib/progressive-artwork.ts';
+import { artworkBlurLayers, croppedArtworkMask, createArtworkLoadTracker, createArtworkRevealSequence, episodeArtworkFade, episodeBlurMask, episodeScrimOpacity, lightArtworkAlpha, lightArtworkFade, reduceEpisodeArtworkMaterial, selectEpisodeArtworkMaterial } from '../lib/progressive-artwork.ts';
 import { decodeEpisodeGlass, decodeEpisodeGlassInIdle, episodeGlassGeometry, episodeGlassPosition, extendEpisodePixels, renderEpisodeGlass } from '../lib/episode-glass.ts';
 import { artworkOpacity } from '../lib/hero-carousel.ts';
 import { artworkBrightness, artworkStatusBarStyle } from '../lib/artwork-status-bar.ts';
@@ -117,7 +118,7 @@ test('episode artwork reveals once only after both the base and material settle'
   assert.equal(backdrop.settle(1), true);
 });
 
-test('episode material waits for native display and locks its selected result for the mounted source', () => {
+test('episode material accepts late glass while retaining an already displayed result', () => {
   const brightness = [[0.2, 0.3, 0.4]];
   const sample = { type: 'sample', pending: false, uri: 'diffusion', brightness };
   const awaiting = selectEpisodeArtworkMaterial({ pending: true });
@@ -129,12 +130,12 @@ test('episode material waits for native display and locks its selected result fo
   assert.equal(ready.status, 'ready');
   assert.equal(reduceEpisodeArtworkMaterial(ready, { type: 'unavailable' }), ready);
   assert.equal(reduceEpisodeArtworkMaterial(ready, { ...sample, uri: 'replacement' }), ready);
-  assert.ok(EPISODE_MATERIAL_WAIT_MS > 0 && EPISODE_MATERIAL_WAIT_MS <= 3000);
   for (const state of [awaiting, loading]) {
     const fallback = reduceEpisodeArtworkMaterial(state, { type: 'unavailable' });
     assert.equal(fallback.status, 'fallback');
-    assert.equal(reduceEpisodeArtworkMaterial(fallback, sample), fallback);
-    assert.equal(reduceEpisodeArtworkMaterial(fallback, { type: 'displayed', uri: 'diffusion' }), fallback);
+    const recovered = reduceEpisodeArtworkMaterial(fallback, sample);
+    assert.equal(recovered.status, 'loading', 'a slow successful composite must replace the temporary fallback');
+    assert.equal(reduceEpisodeArtworkMaterial(recovered, { type: 'displayed', uri: 'diffusion' }).status, 'ready');
   }
   assert.equal(reduceEpisodeArtworkMaterial(awaiting, { type: 'sample', pending: false }).status, 'fallback');
   assert.equal(selectEpisodeArtworkMaterial({ pending: false, uri: 'cached', brightness }).status, 'loading');
@@ -201,7 +202,7 @@ test('episode masks and glass veil enter smoothly without an early fog shelf', (
 test('episode cards use the continuous glass composite, not a sampled-color extension', () => {
   const artwork = readFileSync(new URL('../components/effects/progressive-artwork.tsx', import.meta.url), 'utf8');
   assert.match(artwork, /!episodeGlass &&/);
-  assert.match(artwork, /createArtworkRevealSequence\(layers.length \+ 1, episodeGlass\)/);
+  assert.match(artwork, /createArtworkRevealSequence\(layers.length \+ 1\)/);
   assert.match(artwork, /<ArtworkMask start=\{episodeGlassPosition\(0.40, imageEnd\)\} end=\{episodeGlassPosition\(0.44, imageEnd\)\} soft>/);
   assert.match(artwork, /source=\{\{ uri: selected.uri \}\}/);
   assert.doesNotMatch(artwork, /episodeDiffusionUri|episodeArtworkDiffusionMask/);
@@ -248,14 +249,14 @@ test('the calibrated blur retains scene detail and the hand near the lower still
   assert.ok(pixel(40, 180)[0] > pixel(80, 180)[0], 'the lower glass derives from the same extended artwork');
 });
 
-test('glass is a bounded JPEG cache entry and idle rendering produces the same result', async () => {
+test('glass is a bounded lossless PNG cache entry and idle rendering produces the same result', async () => {
   const source = handFixture();
   const rgba = new Uint8Array(source.width * source.height * 4);
   for (let i = 0; i < source.width * source.height; i++) rgba.set([...source.data.subarray(i * 3, i * 3 + 3), 255], i * 4);
   const jpeg = encode({ width: source.width, height: source.height, data: rgba }, 90).data;
   const expected = decodeEpisodeGlass(jpeg, 0.60);
-  assert.match(expected.glassUri, /^data:image\/jpeg;base64,/);
-  assert.ok(expected.glassUri.length < 100_000);
+  assert.match(expected.glassUri, /^data:image\/png;base64,/);
+  assert.ok(expected.glassUri.length < 200_000);
   assert.deepEqual(await decodeEpisodeGlassInIdle(jpeg, 0.60), expected);
   const controller = new AbortController();
   controller.abort();
@@ -286,4 +287,37 @@ test('Continue Watching uses full-bleed lower progressive glass blur without dif
   const cw = readFileSync(new URL('../components/home/continue-watching.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(cw, /episodeArtworkSampleQueryOptions|episodeDiffusionUri/);
   assert.match(cw, /episodeBlurPlacement="lower"/);
+});
+
+test('episode glass encoding works without Node Buffer in the React Native JS runtime', () => {
+  const source = handFixture();
+  const rgba = new Uint8Array(source.width * source.height * 4);
+  for (let i = 0; i < source.width * source.height; i++) rgba.set([...source.data.subarray(i * 3, i * 3 + 3), 255], i * 4);
+  const jpeg = new Uint8Array(encode({ width: source.width, height: source.height, data: rgba }, 90).data);
+  const buffer = globalThis.Buffer;
+  let result;
+  try {
+    globalThis.Buffer = undefined;
+    result = decodeEpisodeGlass(jpeg, 0.60);
+  } finally { globalThis.Buffer = buffer; }
+  assert.match(result?.glassUri, /^data:image\/png;base64,/);
+  const png = Buffer.from(result.glassUri.split(',')[1], 'base64');
+  assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
+  assert.equal(width, 226);
+  assert.equal(height, Math.round(Math.round(width * 9 / 16) / 0.60));
+  let idat;
+  for (let offset = 8; offset < png.length;) {
+    const length = png.readUInt32BE(offset);
+    if (png.toString('ascii', offset + 4, offset + 8) === 'IDAT') idat = png.subarray(offset + 8, offset + 8 + length);
+    offset += length + 12;
+  }
+  const raw = inflateSync(idat);
+  assert.equal(raw.length, (width * 3 + 1) * height);
+  // PNG Sub filtering uses the preceding pixel on the same row.
+  const row = 115 * (width * 3 + 1);
+  assert.equal(raw[row], 1);
+  let red = 0;
+  for (let x = 0; x <= 40; x++) red = (red + raw[row + 1 + x * 3]) & 255;
+  assert.ok(red > 90, 'the encoded hand pixels survive the native-compatible roundtrip');
 });

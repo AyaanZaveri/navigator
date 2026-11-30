@@ -1,11 +1,11 @@
-import { artworkBlurLayers, croppedArtworkMask, createArtworkRevealSequence, EPISODE_MATERIAL_WAIT_MS, episodeArtworkFade, episodeBlurMask, lightArtworkFade, reduceEpisodeArtworkMaterial, selectEpisodeArtworkMaterial, type ArtworkQuality, type EpisodeBlurPlacement } from '@/lib/progressive-artwork';
+import { artworkBlurLayers, croppedArtworkMask, createArtworkRevealSequence, episodeArtworkFade, episodeBlurMask, lightArtworkFade, reduceEpisodeArtworkMaterial, selectEpisodeArtworkMaterial, type ArtworkQuality, type EpisodeBlurPlacement } from '@/lib/progressive-artwork';
 import { episodeGlassPosition } from '@/lib/episode-glass';
 import { EPISODE_ARTWORK_REVEAL_CURVE, EPISODE_ARTWORK_REVEAL_MS } from '@/lib/artwork-reveal';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { ARTWORK_REVEAL_TIMING } from '@/components/media/revealing-image';
 import { Image, type ImageProps } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useReducer, useRef, type ReactNode } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -24,6 +24,9 @@ interface ProgressiveArtworkProps {
   quality?: ArtworkQuality;
   contentPosition?: ImageProps['contentPosition'];
   onReady?: () => void;
+  onDisplayed?: () => void;
+  transparentWhileLoading?: boolean;
+  revealImmediately?: boolean;
   onError?: () => void;
   episodeContentStart?: number;
   episodeBlurPlacement?: EpisodeBlurPlacement;
@@ -36,7 +39,7 @@ interface ProgressiveArtworkProps {
 
 function ArtworkComposite({
   uri, backgroundColor, light = false, prominentLightScrim = false,
-  quality = 'full', contentPosition = 'center', onReady, onError, episodeContentStart = 0.48, episodeBlurPlacement = 'standard', episodeImageHeight, episodeImageEnd, episodeBrightness, episodeGlassUri, episodeMaterialPending = false, focused,
+  quality = 'full', contentPosition = 'center', onReady, onDisplayed, transparentWhileLoading = false, revealImmediately = false, onError, episodeContentStart = 0.48, episodeBlurPlacement = 'standard', episodeImageHeight, episodeImageEnd, episodeBrightness, episodeGlassUri, episodeMaterialPending = false, focused,
 }: ProgressiveArtworkProps & { focused: boolean }) {
   const episodeGlass = quality === 'episode' && episodeBlurPlacement === 'standard';
   const layers = !episodeGlass && (focused || quality === 'carousel') ? artworkBlurLayers(quality, Platform.OS, episodeContentStart, episodeImageEnd ?? (episodeBlurPlacement === 'lower' ? 1 : episodeContentStart + 0.18), episodeBlurPlacement) : [];
@@ -45,29 +48,29 @@ function ArtworkComposite({
   const episodeFrame = quality === 'episode' && episodeImageHeight
     ? { position: 'absolute' as const, top: 0, left: 0, right: 0, height: episodeImageHeight }
     : StyleSheet.absoluteFill;
-  const trackLoad = useRef(createArtworkRevealSequence(layers.length + 1, episodeGlass));
-  const [baseReady, setBaseReady] = useState(false);
+  const trackLoad = useRef(createArtworkRevealSequence(layers.length + 1));
+  const baseSucceeded = useRef(false);
   const reveal = useSharedValue(0);
   const opacity = useAnimatedStyle(() => ({ opacity: reveal.get() }));
   const revealComposite = () => {
     // All layers are ready. Only the complete artwork group animates.
     // The parent carousel controls its own slide fade.
     const timing = quality === 'episode' ? EPISODE_ARTWORK_REVEAL_TIMING : ARTWORK_REVEAL_TIMING;
-    reveal.set(onReady ? 1 : withTiming(1, timing));
+    reveal.set(onReady || revealImmediately ? 1 : withTiming(1, timing));
     onReady?.();
+    if (baseSucceeded.current) onDisplayed?.();
   };
   const settle = (part: number) => {
     const ready = trackLoad.current.settle(part);
-    if (episodeGlass && trackLoad.current.baseReady) setBaseReady(true);
     if (ready) revealComposite();
   };
   return (
-    <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill, { backgroundColor }]}>
+    <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill, { backgroundColor: transparentWhileLoading ? 'transparent' : backgroundColor }]}>
       <Animated.View needsOffscreenAlphaCompositing={quality !== 'carousel'} style={[StyleSheet.absoluteFill, opacity]}>
         <Image source={uri}
           style={episodeFrame}
           contentFit="cover" contentPosition={contentPosition} cachePolicy="memory-disk"
-          transition={0} onDisplay={() => settle(0)} onError={() => { settle(0); onError?.(); }} />
+          transition={0} onDisplay={() => { baseSucceeded.current = true; settle(0); }} onError={() => { settle(0); onError?.(); }} />
         {layers.map(({ radius, start, end }, index) => (
           <ArtworkMask key={radius} start={start} end={end} soft={quality === 'episode'} cropTransparentTop={quality === 'carousel' && Platform.OS === 'android'}>
             {/* On a failed blur request, the masked theme color remains as a
@@ -80,10 +83,9 @@ function ArtworkComposite({
           </ArtworkMask>
         ))}
         {episodeGlass
-          ? <EpisodeArtworkMaterial backgroundColor={backgroundColor} source={uri} contentStart={episodeContentStart}
+          ? <EpisodeArtworkMaterial contentStart={episodeContentStart}
               imageEnd={episodeImageEnd ?? 0.60} brightness={episodeBrightness} glassUri={episodeGlassUri}
-              pending={episodeMaterialPending} baseReady={baseReady}
-              onSettled={() => { if (trackLoad.current.materialSettled()) revealComposite(); }} />
+              pending={episodeMaterialPending} />
           : quality === 'episode'
             ? <LinearGradient style={StyleSheet.absoluteFill} {...episodeArtworkFade(episodeContentStart, episodeBrightness, episodeImageEnd ?? 1, episodeBlurPlacement)} />
             : <ArtworkScrim light={light} prominentLightScrim={prominentLightScrim} />}
@@ -92,54 +94,35 @@ function ArtworkComposite({
   );
 }
 
-function EpisodeArtworkMaterial({ backgroundColor, source, contentStart, imageEnd, brightness, glassUri, pending, baseReady, onSettled }: {
-  backgroundColor: string;
-  source: string;
+function EpisodeArtworkMaterial({ contentStart, imageEnd, brightness, glassUri, pending }: {
   contentStart: number;
   imageEnd: number;
   brightness?: readonly (readonly number[])[] | null;
   glassUri?: string;
   pending: boolean;
-  baseReady: boolean;
-  onSettled: () => void;
 }) {
   const [material, dispatch] = useReducer(reduceEpisodeArtworkMaterial, { pending, uri: glassUri, brightness }, selectEpisodeArtworkMaterial);
-  const [fallbackReady, setFallbackReady] = useState(false);
-  const settled = material.status === 'ready' || (material.status === 'fallback' && fallbackReady);
+  // A slow derivative never delays the full-resolution still. Keep the
+  // temporary aligned tint until the correctly framed glass pixels display.
   useEffect(() => {
     dispatch({ type: 'sample', pending, uri: glassUri, brightness });
   }, [pending, glassUri, brightness]);
-  useEffect(() => {
-    if (!baseReady || settled) return;
-    const timer = setTimeout(() => {
-      dispatch({ type: 'unavailable' });
-      setFallbackReady(true);
-    }, EPISODE_MATERIAL_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [baseReady, settled]);
-  useEffect(() => { if (settled) onSettled(); }, [settled, onSettled]);
   const selected = material.status === 'loading' || material.status === 'ready' ? material : undefined;
-  if (selected) {
-    // The glass bitmap already contains all six filters and its neutral tint.
-    // Begin the overlay before the first filter, where both image planes
-    // contain identical still pixels. No sampled field or additional tint.
-    return <ArtworkMask start={episodeGlassPosition(0.40, imageEnd)} end={episodeGlassPosition(0.44, imageEnd)} soft>
-      <Image source={{ uri: selected.uri }} style={StyleSheet.absoluteFill} contentFit="fill" cachePolicy="memory" transition={0}
-        onDisplay={() => dispatch({ type: 'displayed', uri: selected.uri })}
-        onError={() => dispatch({ type: 'unavailable' })} />
-    </ArtworkMask>;
-  }
-  if (material.status !== 'fallback') return null;
-  // If a provider cannot supply a bounded JPEG, use the actual source as
-  // lower glass instead of reconstructing invented colors from a BlurHash.
+  const glassOpacity = useSharedValue(0);
+  const glassStyle = useAnimatedStyle(() => ({ opacity: glassOpacity.get() }));
   return <>
-    <ArtworkMask start={imageEnd * 0.86} end={imageEnd} soft>
-      <View style={[StyleSheet.absoluteFill, { backgroundColor }]}>
-        <Image source={source} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition="bottom" blurRadius={36}
-          cachePolicy="disk" transition={0} onDisplay={() => setFallbackReady(true)} onError={() => setFallbackReady(true)} />
-      </View>
-    </ArtworkMask>
     <LinearGradient style={StyleSheet.absoluteFill} {...episodeArtworkFade(contentStart, brightness, imageEnd)} />
+    {selected && <Animated.View style={[StyleSheet.absoluteFill, glassStyle]}>
+      {/* No full-card cover image: both planes use the same 16:9 framing. */}
+      <ArtworkMask start={episodeGlassPosition(0.40, imageEnd)} end={episodeGlassPosition(0.44, imageEnd)} soft>
+        <Image source={{ uri: selected.uri }} style={StyleSheet.absoluteFill} contentFit="fill" cachePolicy="memory" transition={0}
+          onDisplay={() => {
+            dispatch({ type: 'displayed', uri: selected.uri });
+            glassOpacity.set(withTiming(1, { ...ARTWORK_REVEAL_TIMING, duration: 180 }));
+          }}
+          onError={() => dispatch({ type: 'unavailable' })} />
+      </ArtworkMask>
+    </Animated.View>}
   </>;
 }
 
@@ -176,5 +159,5 @@ export function ProgressiveArtwork(props: ProgressiveArtworkProps) {
   // Carousel layers are not promoted or rebuilt when a slide becomes active.
   // Detail routes retain the existing offscreen memory optimization.
   const blurMounted = focused || props.quality === 'carousel';
-  return <ArtworkComposite key={props.uri + ':' + blurMounted + ':' + (props.episodeImageEnd ?? '') + ':glass-v5'} {...props} focused={focused} />;
+  return <ArtworkComposite key={props.uri + ':' + blurMounted + ':' + (props.episodeImageEnd ?? '') + ':glass-v6'} {...props} focused={focused} />;
 }
