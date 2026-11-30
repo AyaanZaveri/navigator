@@ -19,6 +19,10 @@ on:
         description: Optional historical commit SHA for an Android-only device package
         type: string
         default: ''
+      ios_only:
+        description: Run foundation and iOS checks only (for simulator retries)
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -56,6 +60,7 @@ jobs:
       - run: npx expo install --check
   android:
     needs: foundation
+    if: github.event_name != 'workflow_dispatch' || !inputs.ios_only
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     defaults:
@@ -86,6 +91,13 @@ jobs:
         id: android_artwork_benchmark
         continue-on-error: true
         run: python3 scripts/benchmark-artwork.py --platform android --output test-results/artwork-benchmark/android
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: artwork-benchmark-android
+          path: mobile/test-results/artwork-benchmark/android/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Record native Android walkthrough
         id: android_walkthrough
         continue-on-error: true
@@ -178,7 +190,8 @@ jobs:
           test -n "$workspace"
           xcodebuild -workspace "$workspace" -scheme Navigator -configuration Release -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/navigator-ios" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO | tee test-results/ios-build.log
+            ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            > test-results/ios-build.log 2>&1 || { tail -n 120 test-results/ios-build.log; exit 1; }
       - name: Locate built simulator app
         run: |
           app=$(find "$RUNNER_TEMP/navigator-ios/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)
@@ -193,6 +206,13 @@ jobs:
             python3 scripts/benchmark-artwork.py --platform ios --app "$SIMULATOR_APP" --device-family "$family" --output "test-results/artwork-benchmark/$family" || result=1
           done
           exit "$result"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: artwork-benchmark-ios
+          path: mobile/test-results/artwork-benchmark/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Record native iPhone walkthrough
         id: iphone_walkthrough
         continue-on-error: true
