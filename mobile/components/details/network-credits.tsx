@@ -1,3 +1,4 @@
+import { railRenderPolicy } from '@/lib/list-render-policy';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import type { MediaNetwork } from '@/lib/home-catalog';
@@ -5,7 +6,7 @@ import { networkLogoFor, networkLogoXml } from '@/lib/network-logos';
 import { THEME } from '@/lib/theme';
 import { Tv } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { FlatList, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 
 function NetworkTile({ network }: { network: MediaNetwork }) {
@@ -26,11 +27,12 @@ function NetworkTile({ network }: { network: MediaNetwork }) {
 
 /** These are credited TV networks, not streaming availability or studios. */
 export function NetworkCredits({ networks }: { networks?: MediaNetwork[] }) {
+  const { width } = useWindowDimensions();
   if (!networks?.length) return null;
   return <View className="gap-3" testID="title-networks">
     <Text role="heading" className="text-xl font-nav-semibold">Networks</Text>
     <FlatList horizontal showsHorizontalScrollIndicator={false} data={networks} keyExtractor={network => network.id}
-      contentContainerStyle={styles.rail} getItemLayout={(_, index) => ({ length: 112, offset: 128 * index, index })}
+      {...railRenderPolicy('network', networks.length, width, 128)} contentContainerStyle={styles.rail} getItemLayout={(_, index) => ({ length: 112, offset: 128 * index, index })}
       renderItem={({ item: network }) => <NetworkTile network={network} />} />
   </View>;
 }

@@ -1,4 +1,4 @@
-import { ARTWORK_REVEAL_CURVE, ARTWORK_REVEAL_MS, createArtworkRevealHistory } from '@/lib/artwork-reveal';
+import { ARTWORK_REVEAL_CURVE, ARTWORK_REVEAL_MS, rememberDisplayedArtwork } from '@/lib/artwork-reveal';
 import { Image, type ImageProps } from 'expo-image';
 import { useRef } from 'react';
 import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
@@ -9,8 +9,6 @@ export const ARTWORK_REVEAL_TIMING = {
   easing: Easing.bezier(...ARTWORK_REVEAL_CURVE),
   reduceMotion: ReduceMotion.System,
 };
-
-const rememberDisplayed = createArtworkRevealHistory();
 
 export type ArtworkReveal = boolean | 'new';
 type Props = Omit<ImageProps, 'style' | 'transition' | 'onDisplay'> & {
@@ -24,7 +22,7 @@ type Props = Omit<ImageProps, 'style' | 'transition' | 'onDisplay'> & {
  * Cold artwork waits for native display. Previously displayed or cached
  * artwork on virtualized lists is never hidden for a redundant reveal. */
 export function RevealingImage({ style, imageStyle, reveal = true, source, onDisplayed, onLoad, ...props }: Props) {
-  const alreadyDisplayed = typeof source === 'string' && rememberDisplayed.has(source);
+  const alreadyDisplayed = typeof source === 'string' && rememberDisplayedArtwork.has(source);
   const opacity = useSharedValue(reveal === false || (reveal === 'new' && alreadyDisplayed) ? 1 : 0);
   const cacheHit = useRef(false);
   const displayed = useRef(false);
@@ -40,7 +38,7 @@ export function RevealingImage({ style, imageStyle, reveal = true, source, onDis
       onDisplay={() => {
         if (displayed.current) return;
         displayed.current = true;
-        const unseen = typeof source !== 'string' || rememberDisplayed(source);
+        const unseen = typeof source !== 'string' || rememberDisplayedArtwork(source);
         const animate = reveal === true || (reveal === 'new' && unseen && !cacheHit.current);
         opacity.set(animate ? withTiming(1, ARTWORK_REVEAL_TIMING) : 1);
         onDisplayed?.();

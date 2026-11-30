@@ -1,3 +1,4 @@
+import { railRenderPolicy } from '@/lib/list-render-policy';
 import { continueWatchingKey } from '@/lib/continue-watching';
 import { stremioStreams } from '@/lib/stream-session';
 import { DetailActions } from './detail-actions';
@@ -128,7 +129,7 @@ function CastAvatar({ name, image, size }: { name: string; image?: string; size:
   const source = artworkCandidates([image], 'portrait').find(uri => !failed.includes(uri));
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('');
   return <View className="overflow-hidden rounded-full bg-muted items-center justify-center" style={{ width: size, height: size }}>
-    {source ? <RevealingImage key={source} source={source} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" onError={() => setFailed(previous => [...previous, source])} />
+    {source ? <RevealingImage key={source} source={source} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" reveal="new" onError={() => setFailed(previous => [...previous, source])} />
       : <Text className="text-xl font-nav-medium text-muted-foreground">{initials}</Text>}
   </View>;
 }
@@ -314,7 +315,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
               {secondaryReady && !!credits?.length && <View className="gap-3">
                 <Text role="heading" className="text-xl font-nav-semibold">Cast</Text>
                 <FlatList horizontal showsHorizontalScrollIndicator={false} data={credits} keyExtractor={person => person.id}
-                  style={{ height: castLayout.height }} initialNumToRender={Math.ceil(bodyWidth / castLayout.itemExtent) + 1} windowSize={3}
+                  style={{ height: castLayout.height }} {...railRenderPolicy('cast', credits.length, bodyWidth, castLayout.itemExtent)}
                   contentContainerStyle={{ gap: castLayout.itemGap, alignItems: 'flex-start' }}
                   getItemLayout={(_, index) => ({ length: castLayout.itemExtent, offset: castLayout.itemExtent * index, index })}
                   renderItem={({ item: person }) => <CastCreditCard person={person} layout={castLayout} />} />
