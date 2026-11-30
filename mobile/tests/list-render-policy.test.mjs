@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { railRenderPolicy, resultRenderPolicy } from '../lib/list-render-policy.ts';
+import { railReadAheadIndices, railRenderPolicy, resultRenderPolicy } from '../lib/list-render-policy.ts';
 import { skipCachedArtworkReveal } from '../lib/artwork-reveal.ts';
 
 test('finite seasons retain every episode, but large seasons and catalog rails remain bounded', () => {
@@ -14,13 +14,16 @@ test('finite seasons retain every episode, but large seasons and catalog rails r
   assert.equal(railRenderPolicy('catalog', 100, 400, 140, 'android', true).updateCellsBatchingPeriod, 16);
   assert.equal(railRenderPolicy('cast', 200, 400, 110).windowSize, 7);
   assert.equal(railRenderPolicy('resume', 3, 400, 280).initialNumToRender, 3);
-  assert.equal(railRenderPolicy('resume', 24, 400, 280).initialNumToRender, 4);
+  assert.equal(railRenderPolicy('resume', 24, 400, 280).initialNumToRender, 24);
   assert.equal(railRenderPolicy('resume', 24, 400, 280).removeClippedSubviews, true);
   assert.equal(railRenderPolicy('network', 5, 400, 128).initialNumToRender, 5);
   assert.equal(railRenderPolicy('episode', 23, 400, 280).removeClippedSubviews, true);
   assert.equal(railRenderPolicy('episode', 23, 400, 280, 'ios').removeClippedSubviews, false);
   assert.equal(railRenderPolicy('catalog', 100, 400, 140).removeClippedSubviews, true);
   assert.ok(resultRenderPolicy(8).windowSize > 5);
+  assert.deepEqual(railReadAheadIndices(20, 3, 5), [6, 2, 7, 1, 8, 9, 10, 11]);
+  assert.deepEqual(railReadAheadIndices(3, 5, 9), [1, 0]);
+  assert.deepEqual(railReadAheadIndices(0, 0, 0), []);
 });
 
 test('all data-driven catalog, detail and search lists share the rendering policy', () => {

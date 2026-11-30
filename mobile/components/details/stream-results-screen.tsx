@@ -1,3 +1,4 @@
+import { FlashList } from '@shopify/flash-list';
 import { resultRenderPolicy } from '@/lib/list-render-policy';
 import { useAndroidStreamBackPreview } from '@/lib/android-predictive-back';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
@@ -14,14 +15,14 @@ import { heroEdgeContentTranslation, heroEdgeZoomScale } from '@/lib/hero-presen
 import { titleLogoBounds, useTitleLogo } from '@/lib/title-cache';
 import { filterStreams, getAvailableStreamFilterGroups, getStreamPlayback, retainAvailableStreamFilters, streamFilterLabels, type StreamChoice, type StreamPlayback, type StreamSnapshot } from '@/lib/stream-selection';
 import { THEME } from '@/lib/theme';
-import { groupStreamResults, streamAddonTabs, streamEmptyState, streamMovieWordmarkLayout, streamResultKeys, streamScreenLayout, type StreamIdentity } from '@/lib/stream-screen';
+import { groupStreamResults, streamAddonTabs, streamEmptyState, streamMovieWordmarkLayout, streamResultEntries, streamResultKeys, streamScreenLayout, type StreamEntry, type StreamIdentity } from '@/lib/stream-screen';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { RefreshCw, SearchX, SlidersHorizontal } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { forwardRef, memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { BackHandler, Platform, ScrollView, SectionList, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewProps } from 'react-native';
 import { GestureDetector, type ComposedGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -34,29 +35,24 @@ import { StreamFilterActions } from './stream-filter-actions';
 import { TitleMetadataBadges } from './title-metadata-badges';
 import { streamTabletColumns } from '@/lib/stream-tablet-layout';
 
+const AnimatedFlashStreamList = Animated.createAnimatedComponent(FlashList<StreamEntry>);
 const AnimatedStreamList = Animated.createAnimatedComponent(SectionList<StreamChoice, ReturnType<typeof groupStreamResults>[number]>);
 // Keep scroll view clipping at the viewport, not at the resting glass edges.
 const glassPressInset = 16;
 const glassRailVerticalInset = 12;
 
-// VirtualizedList supplies its cells and native scroll ref after calling
-// renderScrollComponent. Keep the real scroll view and move its virtualized
-// content together, without replacing the list with an eager ScrollView.
-const ElasticStreamScroll = forwardRef<ScrollView, ScrollViewProps & {
-  gesture: ComposedGesture;
-  contentMotion: ComponentProps<typeof Animated.View>['style'];
-}>(({ gesture, contentMotion, children, ...props }, ref) => (
+// Translate individual recycled cells at the overscroll edge instead of
+// wrapping the entire recycler in one animated native view.
+const ElasticStreamScroll = forwardRef<ScrollView, ScrollViewProps & { gesture: ComposedGesture }>(({ gesture, ...props }, ref) => (
   <GestureDetector gesture={gesture}>
-    <ScrollView {...props} ref={ref}>
-      <Animated.View collapsable={false} style={contentMotion}>{children}</Animated.View>
-    </ScrollView>
+    <ScrollView {...props} ref={ref} />
   </GestureDetector>
 ));
 
 function AddonLogo({ uri }: { uri?: string }) {
   const [failed, setFailed] = useState<string>();
   if (!uri || failed === uri) return null;
-  return <Image source={uri} style={{ width: 16, height: 16, borderRadius: 4 }} contentFit="contain"
+  return <Image source={uri} recyclingKey={uri} style={{ width: 16, height: 16, borderRadius: 4 }} contentFit="contain"
     cachePolicy="memory-disk" accessible={false} onError={() => setFailed(uri)} />;
 }
 
@@ -125,8 +121,8 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   }));
   const scrollHandler = useComposedEventHandler([onScroll, onEdgeScroll]);
   const renderScrollComponent = useCallback((props: ScrollViewProps) => (
-    <ElasticStreamScroll {...props} gesture={scrollGesture} contentMotion={contentMotion} />
-  ), [scrollGesture, contentMotion]);
+    <ElasticStreamScroll {...props} gesture={scrollGesture} />
+  ), [scrollGesture]);
   const body = useMemo(() => tabletColumns ? { paddingLeft: glassPressInset, paddingRight: glassPressInset } : { paddingLeft, paddingRight }, [!!tabletColumns, paddingLeft, paddingRight]);
   const renderStream = useCallback(({ item }: { item: StreamChoice }) => <StreamResultRow stream={item} body={body} onSelect={onSelect} />, [body, onSelect]);
   const availableAddons = useMemo(() => streamAddonTabs(snapshot), [snapshot.addons, snapshot.streams]);
@@ -135,6 +131,13 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   const results = useMemo(() => filterStreams(snapshot.streams, '', addon, filters), [snapshot.streams, addon, filters]);
   const keys = useMemo(() => streamResultKeys(snapshot.streams), [snapshot.streams]);
   const sections = useMemo(() => groupStreamResults(results), [results]);
+  const entries = useMemo(() => streamResultEntries(sections, keys), [sections, keys]);
+  const renderEntry = useCallback(({ item }: { item: StreamEntry }) => <Animated.View style={contentMotion}>
+    {item.kind === 'heading' ? <View style={[body, styles.sectionHeading]}>
+      <Text role="heading" className="shrink text-base font-nav-bold">{item.section.title}</Text>
+      <AddonLogo uri={item.section.data[0]?.addonLogo} />
+    </View> : <StreamResultRow stream={item.stream} body={body} onSelect={onSelect} />}
+  </Animated.View>, [body, contentMotion, onSelect]);
   useEffect(() => {
     if (!snapshot.complete) return;
     if (addon !== null && !availableAddons.some(row => row.id === addon)) { setAddon(null); return; }
@@ -194,61 +197,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
     <Text variant="muted" className="text-center">{emptyState.detail}</Text>
     {hasFilters && <GlassButton androidVariant="secondary" className="rounded-full" haptic="selection" onPress={reset}><Text className="text-[15px] font-nav-semibold">Clear filters</Text></GlassButton>}
   </View>;
-  return <GlassAvailabilityProvider><View ref={backPreviewView} collapsable={false} testID="stream-selector" accessibilityViewIsModal onAccessibilityEscape={back} style={[StyleSheet.absoluteFill, { backgroundColor: theme.background, zIndex: 10 }]}>
-    {fullBackdrop && <Animated.View testID="stream-ipad-backdrop" pointerEvents="none" accessible={false}
-      importantForAccessibility="no-hide-descendants" onLayout={onArtworkLayout} style={[styles.artworkStage, artworkMotion]}>
-      <RevealingImage key={artwork} source={artwork} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition="center"
-        cachePolicy="memory-disk" onError={() => setFailedArtwork(previous => [...previous, artwork!])} />
-      <LinearGradient style={StyleSheet.absoluteFill}
-        start={tabletColumns ? { x: 0, y: 0.5 } : undefined} end={tabletColumns ? { x: 1, y: 0.5 } : undefined}
-        colors={dark ? ['#000000a8', '#000000c4', '#000000c4'] : ['#ffffffd2', '#ffffffd9', '#ffffffd9']}
-        locations={[0, 0.35, 1]} />
-    </Animated.View>}
-    <StatusBar style={contrastBack || dark ? 'light' : 'dark'} />
-    <View style={tabletColumns ? [styles.columns, { paddingLeft: left + tabletColumns.inset, paddingRight: right + tabletColumns.inset, gap: tabletColumns.gap }] : styles.fill}>
-      {tabletColumns && <ScrollView testID="stream-tablet-identity" style={{ width: tabletColumns.leftWidth }}
-        contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.tabletIdentity, { paddingTop: toolbarHeight, paddingBottom: bottom + 24 }]}>
-        <View style={styles.tabletTitleGroup}>
-          <View testID="stream-selector-title" style={styles.tabletTitle}>
-            {logo ? <TitleWordmark logo={logo} uri={logoUri} light={!dark} slot={tabletLogo} canvasWidth={tabletColumns.leftWidth} accessibilityLabel={identity.title} />
-              : <Text role="heading" className="text-[32px] leading-[37px] font-nav-semibold tracking-tight text-center">{identity.title}</Text>}
-          </View>
-          {((!movie && (episodeLabel || identity.episodeTitle)) || identity.metadata) && <View style={styles.tabletDetailsGroup}>
-            {!movie && (episodeLabel || identity.episodeTitle) && <View style={styles.tabletEpisode}>
-              {episodeLabel && <Text className="text-sm font-nav-semibold text-center text-foreground">{episodeLabel}</Text>}
-              {identity.episodeTitle && <Text role="heading" className="text-[36px] leading-[42px] font-nav-semibold tracking-tight text-center">{identity.episodeTitle}</Text>}
-            </View>}
-            {identity.metadata && <TitleMetadataBadges {...identity.metadata} centered />}
-          </View>}
-        </View>
-        {!!identity.description && <Text className="text-[15px] leading-[23px] text-center" numberOfLines={6} accessibilityLabel={identity.description}>{identity.description}</Text>}
-      </ScrollView>}
-      <View testID={tabletColumns ? 'stream-tablet-results' : undefined} style={tabletColumns ? [styles.resultsPane, {
-        width: tabletColumns.rightWidth + glassPressInset * 2,
-        marginHorizontal: -glassPressInset,
-        paddingTop: Math.max(0, top + 8 - glassRailVerticalInset),
-      }] : styles.fill}>
-    {filterPane ? <ScrollView style={{ flex: 1 }} contentContainerStyle={[body, { flexGrow: 1, paddingTop: tabletColumns ? 8 + glassRailVerticalInset : toolbarHeight + 12, paddingBottom: bottom + 24, gap: 20 }]} keyboardShouldPersistTaps="handled">
-      {tabletColumns && <Text role="heading" className="text-xl font-nav-semibold">Filters</Text>}
-      {availableFilterGroups.length === 0 && <Text variant="muted">{snapshot.complete ? 'No quality filters available for these streams.' : 'Waiting for stream details…'}</Text>}
-      {availableFilterGroups.map(group => <View key={group.label} style={{ gap: 8 }}>
-        <Text role="heading" className="text-base font-nav-semibold">{group.label}</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {group.options.map(option => <StreamFilterChip key={option} option={option} label={streamFilterLabels[option] ?? option} dark={dark} glass={Platform.OS === 'ios'}
-            selected={filters.includes(option)} onToggle={value => setFilters(previous => previous.includes(value) ? previous.filter(item => item !== value) : [...previous, value])} />)}
-        </View>
-      </View>)}
-      <StreamFilterActions count={results.length} active={filters.length > 0} contentWidth={contentWidth} fontScale={fontScale}
-        onApply={() => { scrollY.set(0); setFilterPane(false); }} onClear={() => setFilters([])} />
-    </ScrollView> : <AnimatedStreamList sections={sections} keyExtractor={stream => keys.get(stream)!} stickySectionHeadersEnabled={false}
-      contentInsetAdjustmentBehavior="never"
-      {...resultRenderPolicy(8)} showsVerticalScrollIndicator={false}
-      renderScrollComponent={android ? renderScrollComponent : undefined}
-      onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
-      overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={hasArtwork}
-      contentContainerStyle={{ paddingTop: tabletColumns ? glassRailVerticalInset : 0, paddingBottom: bottom + 20 }}
-      ListHeaderComponent={<>
+  const listHeader = <Animated.View style={android ? contentMotion : undefined}>
         {!tabletColumns && <View style={[body, { minHeight: artworkHeight, paddingTop: toolbarHeight + 12, paddingBottom: 24, justifyContent: 'flex-end' }]}>
           {hasArtwork && !fullBackdrop && <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[styles.artworkStage, artworkMotion]}>
             <ProgressiveArtwork uri={artwork!} backgroundColor={theme.background} light={!dark} contentPosition="center" onError={() => setFailedArtwork(previous => [...previous, artwork!])} />
@@ -302,7 +251,72 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
             })}
           </ScrollView>
         </View>
-      </>}
+      </Animated.View>;
+  return <GlassAvailabilityProvider><View ref={backPreviewView} collapsable={false} testID="stream-selector" accessibilityViewIsModal onAccessibilityEscape={back} style={[StyleSheet.absoluteFill, { backgroundColor: theme.background, zIndex: 10 }]}>
+    {fullBackdrop && <Animated.View testID="stream-ipad-backdrop" pointerEvents="none" accessible={false}
+      importantForAccessibility="no-hide-descendants" onLayout={onArtworkLayout} style={[styles.artworkStage, artworkMotion]}>
+      <RevealingImage key={artwork} source={artwork} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition="center"
+        cachePolicy="memory-disk" onError={() => setFailedArtwork(previous => [...previous, artwork!])} />
+      <LinearGradient style={StyleSheet.absoluteFill}
+        start={tabletColumns ? { x: 0, y: 0.5 } : undefined} end={tabletColumns ? { x: 1, y: 0.5 } : undefined}
+        colors={dark ? ['#000000a8', '#000000c4', '#000000c4'] : ['#ffffffd2', '#ffffffd9', '#ffffffd9']}
+        locations={[0, 0.35, 1]} />
+    </Animated.View>}
+    <StatusBar style={contrastBack || dark ? 'light' : 'dark'} />
+    <View style={tabletColumns ? [styles.columns, { paddingLeft: left + tabletColumns.inset, paddingRight: right + tabletColumns.inset, gap: tabletColumns.gap }] : styles.fill}>
+      {tabletColumns && <ScrollView testID="stream-tablet-identity" style={{ width: tabletColumns.leftWidth }}
+        contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}
+        contentContainerStyle={[styles.tabletIdentity, { paddingTop: toolbarHeight, paddingBottom: bottom + 24 }]}>
+        <View style={styles.tabletTitleGroup}>
+          <View testID="stream-selector-title" style={styles.tabletTitle}>
+            {logo ? <TitleWordmark logo={logo} uri={logoUri} light={!dark} slot={tabletLogo} canvasWidth={tabletColumns.leftWidth} accessibilityLabel={identity.title} />
+              : <Text role="heading" className="text-[32px] leading-[37px] font-nav-semibold tracking-tight text-center">{identity.title}</Text>}
+          </View>
+          {((!movie && (episodeLabel || identity.episodeTitle)) || identity.metadata) && <View style={styles.tabletDetailsGroup}>
+            {!movie && (episodeLabel || identity.episodeTitle) && <View style={styles.tabletEpisode}>
+              {episodeLabel && <Text className="text-sm font-nav-semibold text-center text-foreground">{episodeLabel}</Text>}
+              {identity.episodeTitle && <Text role="heading" className="text-[36px] leading-[42px] font-nav-semibold tracking-tight text-center">{identity.episodeTitle}</Text>}
+            </View>}
+            {identity.metadata && <TitleMetadataBadges {...identity.metadata} centered />}
+          </View>}
+        </View>
+        {!!identity.description && <Text className="text-[15px] leading-[23px] text-center" numberOfLines={6} accessibilityLabel={identity.description}>{identity.description}</Text>}
+      </ScrollView>}
+      <View testID={tabletColumns ? 'stream-tablet-results' : undefined} style={tabletColumns ? [styles.resultsPane, {
+        width: tabletColumns.rightWidth + glassPressInset * 2,
+        marginHorizontal: -glassPressInset,
+        paddingTop: Math.max(0, top + 8 - glassRailVerticalInset),
+      }] : styles.fill}>
+    {filterPane ? <ScrollView style={{ flex: 1 }} contentContainerStyle={[body, { flexGrow: 1, paddingTop: tabletColumns ? 8 + glassRailVerticalInset : toolbarHeight + 12, paddingBottom: bottom + 24, gap: 20 }]} keyboardShouldPersistTaps="handled">
+      {tabletColumns && <Text role="heading" className="text-xl font-nav-semibold">Filters</Text>}
+      {availableFilterGroups.length === 0 && <Text variant="muted">{snapshot.complete ? 'No quality filters available for these streams.' : 'Waiting for stream details…'}</Text>}
+      {availableFilterGroups.map(group => <View key={group.label} style={{ gap: 8 }}>
+        <Text role="heading" className="text-base font-nav-semibold">{group.label}</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {group.options.map(option => <StreamFilterChip key={option} option={option} label={streamFilterLabels[option] ?? option} dark={dark} glass={Platform.OS === 'ios'}
+            selected={filters.includes(option)} onToggle={value => setFilters(previous => previous.includes(value) ? previous.filter(item => item !== value) : [...previous, value])} />)}
+        </View>
+      </View>)}
+      <StreamFilterActions count={results.length} active={filters.length > 0} contentWidth={contentWidth} fontScale={fontScale}
+        onApply={() => { scrollY.set(0); setFilterPane(false); }} onClear={() => setFilters([])} />
+    </ScrollView> : android ? <AnimatedFlashStreamList data={entries}
+      keyExtractor={item => item.key} getItemType={item => item.kind}
+      renderItem={renderEntry} drawDistance={height * 1.5}
+      maxItemsInRecyclePool={12} maintainVisibleContentPosition={{ disabled: true }}
+      contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}
+      renderScrollComponent={renderScrollComponent}
+      onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
+      overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={hasArtwork}
+      contentContainerStyle={{ paddingBottom: bottom + 20 }}
+      ListHeaderComponent={listHeader}
+      ListEmptyComponent={<Animated.View style={contentMotion}>{empty}</Animated.View>}
+    /> : <AnimatedStreamList sections={sections} keyExtractor={stream => keys.get(stream)!} stickySectionHeadersEnabled={false}
+      contentInsetAdjustmentBehavior="never"
+      {...resultRenderPolicy(8)} showsVerticalScrollIndicator={false}
+      onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
+      overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={hasArtwork}
+      contentContainerStyle={{ paddingTop: tabletColumns ? glassRailVerticalInset : 0, paddingBottom: bottom + 20 }}
+      ListHeaderComponent={listHeader}
       renderSectionHeader={({ section }) => <View style={[body, styles.sectionHeading]}>
         <Text role="heading" className="shrink text-base font-nav-bold">{section.title}</Text>
         <AddonLogo uri={section.data[0]?.addonLogo} />

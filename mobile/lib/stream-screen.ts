@@ -121,6 +121,19 @@ export function streamResultKeys(streams: readonly StreamChoice[]) {
   }));
 }
 
+export type StreamEntry =
+  | { kind: 'heading'; key: string; section: ReturnType<typeof groupStreamResults>[number] }
+  | { kind: 'stream'; key: string; stream: StreamChoice };
+
+/** The recycler has distinct pools for provider headings and result cards.
+ * Use keys from the unfiltered snapshot so filtering cannot shift identities. */
+export function streamResultEntries(sections: ReturnType<typeof groupStreamResults>, keys: ReturnType<typeof streamResultKeys>): StreamEntry[] {
+  return sections.flatMap<StreamEntry>(section => [
+    { kind: 'heading', key: 'heading:' + section.key, section },
+    ...section.data.map<StreamEntry>(stream => ({ kind: 'stream', key: 'stream:' + keys.get(stream)!, stream })),
+  ]);
+}
+
 /** Only expose add-ons that returned at least one visible stream or notice.
  * Counts describe available rows before quality filters, and do not depend
  * on the currently selected provider. Keep installed provider order. */

@@ -1,3 +1,4 @@
+import { useRailArtworkReadAhead } from '@/lib/rail-artwork-read-ahead';
 import { railRenderPolicy } from '@/lib/list-render-policy';
 import { continueWatchingKey } from '@/lib/continue-watching';
 import { stremioStreams } from '@/lib/stream-session';
@@ -42,7 +43,7 @@ import { StatusBar } from 'expo-status-bar';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { BlurTargetView } from 'expo-blur';
 import { useColorScheme } from 'nativewind';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector } from 'react-native-gesture-handler';
@@ -124,17 +125,17 @@ function TitleCredits({ item, fontScale, width }: { item: MediaItem; fontScale: 
   );
 }
 
-function CastAvatar({ name, image, size }: { name: string; image?: string; size: number }) {
+const CastAvatar = memo(function CastAvatar({ name, image, size }: { name: string; image?: string; size: number }) {
   const [failed, setFailed] = useState<string[]>([]);
   const source = artworkCandidates([image], 'portrait').find(uri => !failed.includes(uri));
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('');
   return <View className="overflow-hidden rounded-full bg-muted items-center justify-center" style={{ width: size, height: size }}>
-    {source ? <RevealingImage key={source} source={source} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" reveal="new" onError={() => setFailed(previous => [...previous, source])} />
-      : <Text className="text-xl font-nav-medium text-muted-foreground">{initials}</Text>}
+    <Text accessible={false} accessibilityElementsHidden importantForAccessibility="no" className="text-xl font-nav-medium text-muted-foreground">{initials}</Text>
+    {source && <RevealingImage key={source} source={source} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" reveal="new" onError={() => setFailed(previous => [...previous, source])} />}
   </View>;
-}
+});
 
-function CastCreditCard({ person, layout }: { person: MediaCastMember; layout: ReturnType<typeof castRailLayout> }) {
+const CastCreditCard = memo(function CastCreditCard({ person, layout }: { person: MediaCastMember; layout: ReturnType<typeof castRailLayout> }) {
   // Until text is measured, reserve one role line rather than briefly showing four lines.
   const [nameLines, setNameLines] = useState(2);
   const textStyle = { width: '100%' as const, lineHeight: layout.lineHeight, includeFontPadding: false };
@@ -143,11 +144,11 @@ function CastCreditCard({ person, layout }: { person: MediaCastMember; layout: R
     <CastAvatar name={person.name} image={person.image} size={layout.avatarSize} />
     <View style={{ width: '100%', height: layout.copyHeight, gap: layout.textGap, overflow: 'hidden' }}>
       <Text className="text-center text-[15px] font-nav-semibold" style={textStyle} numberOfLines={person.role ? 2 : 3}
-        onTextLayout={event => setNameLines(Math.max(1, Math.min(2, event.nativeEvent.lines.length)))}>{person.name}</Text>
+        onTextLayout={event => { const lines = Math.max(1, Math.min(2, event.nativeEvent.lines.length)); setNameLines(previous => previous === lines ? previous : lines); }}>{person.name}</Text>
       {!!person.role && <Text variant="muted" className="text-center" style={textStyle} numberOfLines={castRoleLineLimit(nameLines)}>{person.role}</Text>}
     </View>
   </View>;
-}
+});
 
 function Synopsis({ description }: { description: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -174,7 +175,8 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
   const leadingCompact = isPad && roomy;
   const gutter = roomy ? 32 : 16;
   const bodyWidth = Math.max(1, availableWidth - 2 * gutter);
-  const castLayout = castRailLayout(fontScale, roomy);
+  const castLayout = useMemo(() => castRailLayout(fontScale, roomy), [fontScale, roomy]);
+  const renderCast = useCallback(({ item: person }: { item: MediaCastMember }) => <CastCreditCard person={person} layout={castLayout} />, [castLayout]);
   const artHeight = detailArtworkHeight(width, height, roomy, !!episode);
   const artworkOverlap = detailArtworkOverlap(roomy, height);
   const artworkHeight = artHeight + artworkOverlap - 4;
@@ -279,6 +281,8 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
   const goBack = () => { if (router.canGoBack()) router.back(); else router.replace('/'); };
   const aggregateCast = useSeriesCast(item, secondaryReady && focused);
   const credits = useMemo(() => mergeCastCredits(aggregateCast, item?.castMembers, item?.cast), [aggregateCast, item?.castMembers, item?.cast]);
+  const castArtwork = useCallback((person: MediaCastMember) => artworkCandidates([person.image], 'portrait')[0], []);
+  const castReadAhead = useRailArtworkReadAhead(credits ?? [], castArtwork);
   const detailScroll = (
       <Animated.ScrollView testID="title-detail-scroll" contentContainerStyle={{ paddingBottom: bottom + 24 }} style={{ flex: 1, backgroundColor: theme.background }}
         showsVerticalScrollIndicator={false} onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
@@ -315,10 +319,10 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
               {secondaryReady && !!credits?.length && <View className="gap-3">
                 <Text role="heading" className="text-xl font-nav-semibold">Cast</Text>
                 <FlatList horizontal showsHorizontalScrollIndicator={false} data={credits} keyExtractor={person => person.id}
-                  style={{ height: castLayout.height }} {...railRenderPolicy('cast', credits.length, bodyWidth, castLayout.itemExtent)}
+                  style={{ height: castLayout.height }} {...castReadAhead} {...railRenderPolicy('cast', credits.length, bodyWidth, castLayout.itemExtent, Platform.OS)}
                   contentContainerStyle={{ gap: castLayout.itemGap, alignItems: 'flex-start' }}
                   getItemLayout={(_, index) => ({ length: castLayout.itemExtent, offset: castLayout.itemExtent * index, index })}
-                  renderItem={({ item: person }) => <CastCreditCard person={person} layout={castLayout} />} />
+                  renderItem={renderCast} />
               </View>}
               {secondaryReady && item.type === 'series' && <NetworkCredits networks={item.networks} />}
               {query.isError && cached && <Text variant="muted">Showing cached title information.</Text>}

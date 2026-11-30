@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { cn } from '../lib/utils.ts';
-import { groupStreamResults, presentStreamSnapshot, streamAddonTabs, streamEmptyState, streamHeaderProgress, streamFilterActionLayout, streamMovieWordmarkLayout, streamResultKeys, streamRetryMessage, streamScreenIdentity, streamScreenLayout } from '../lib/stream-screen.ts';
+import { groupStreamResults, presentStreamSnapshot, streamAddonTabs, streamEmptyState, streamHeaderProgress, streamFilterActionLayout, streamMovieWordmarkLayout, streamResultEntries, streamResultKeys, streamRetryMessage, streamScreenIdentity, streamScreenLayout } from '../lib/stream-screen.ts';
 
 const episodes = [
   { id: 'tt123:1:1', season: 1, number: 1, name: 'First', thumbnail: 'first-still' },
@@ -92,6 +92,13 @@ test('provider groups preserve order and keys survive an earlier provider arrivi
   assert.equal(before.get(third), after.get(third));
   assert.deepEqual(groupStreamResults([first, second, third]).map(group => group.data), [[first], [second, third]]);
   assert.deepEqual(groupStreamResults([]), []);
+  const entries = streamResultEntries(groupStreamResults([first, second, third]), after);
+  assert.deepEqual(entries.map(row => row.kind), ['heading', 'stream', 'heading', 'stream', 'stream']);
+  assert.equal(new Set(entries.map(row => row.key)).size, entries.length);
+  const filtered = streamResultEntries(groupStreamResults([third]), after);
+  assert.equal(filtered[0].key, entries[2].key);
+  assert.equal(filtered[1].key, entries[4].key);
+  assert.deepEqual(streamResultEntries([], after), []);
 });
 
 test('initial results arrive progressively, refresh keeps existing rows until the new run resolves', () => {
@@ -201,12 +208,16 @@ test('add-on names have stronger weight while counts stay regular', () => {
 test('stream rubber-banding moves the virtualized list content without moving its native scroll view or toolbar', () => {
   const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
   assert.match(screen, /const ElasticStreamScroll = forwardRef<ScrollView,/);
-  assert.match(screen, /<ScrollView \{\.\.\.props\} ref=\{ref\}>\s*<Animated\.View collapsable=\{false\} style=\{contentMotion\}>\{children\}<\/Animated\.View>/);
+  assert.match(screen, /<ScrollView \{\.\.\.props\} ref=\{ref\} \/>/);
+  assert.match(screen, /android \? <AnimatedFlashStreamList data=\{entries\}/);
+  assert.match(screen, /renderEntry = useCallback\(.*<Animated\.View style=\{contentMotion\}/);
+  assert.match(screen, /getItemType=\{item => item.kind\}/);
+  assert.match(screen, /maxItemsInRecyclePool=\{12\}/);
   assert.match(screen, /const edgeActive = focused && hasArtwork && !filterPane/);
   assert.match(screen, /useComposedEventHandler\(\[onScroll, onEdgeScroll\]\)/);
   assert.match(screen, /const \{ scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange \} = useHeroEdgeZoom/);
   assert.match(screen, /<AnimatedStreamList sections=\{sections\}/);
-  assert.match(screen, /renderScrollComponent=\{android \? renderScrollComponent : undefined\}/);
+  assert.match(screen, /renderScrollComponent=\{renderScrollComponent\}/);
   assert.match(screen, /onScroll=\{scrollHandler\} onLayout=\{onScrollLayout\} onContentSizeChange=\{onContentSizeChange\}/);
   assert.match(screen, /overScrollMode=\{hasArtwork \? 'never' : 'auto'\} alwaysBounceVertical=\{hasArtwork\}/);
   assert.match(screen, /heroEdgeZoomScale\(scrollY\.get\(\), edgeStretch\.get\(\), measuredArtworkHeight\.get\(\), android\)/);
