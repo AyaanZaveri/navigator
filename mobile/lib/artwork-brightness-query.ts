@@ -36,7 +36,7 @@ export function artworkBrightnessQueryOptions(uri: string | undefined) {
  * is a fallback for an unavailable JPEG or a different artwork format. */
 export function episodeArtworkSampleQueryOptions(uri: string | undefined) {
   return queryOptions({
-    queryKey: ['episode-artwork-material-v3', uri] as const,
+    queryKey: ['episode-artwork-material-v4', uri] as const,
     enabled: !!uri,
     queryFn: async ({ signal }) => {
       if (!uri) return null;

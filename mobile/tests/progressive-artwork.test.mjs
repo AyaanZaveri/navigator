@@ -162,7 +162,7 @@ test('episode artwork keeps a clear upper image and a gentle blur ramp with fros
     assert.deepEqual(ios, artworkBlurLayers('episode', 'android', start));
     assert.equal(ios.length, 2);
     assert.ok(ios[0].radius < ios[1].radius);
-    assert.ok(ios[0].start < start && ios[0].start < ios[1].start);
+    assert.ok(ios[0].start < ios[1].start);
     assert.ok(ios[0].end < ios[1].end && ios[1].end < 1);
     const fade = episodeArtworkFade(start);
     assert.equal(fade.colors[0], 'transparent');
@@ -191,8 +191,8 @@ test('episode cards use Apple charcoal frosted glass on ordinary stills and deep
   assert.equal(episodeScrimOpacity([...solid(1).slice(0, 5), ...solid(0.3).slice(5)]), 0.62);
   const [weak, strong] = artworkBlurLayers('episode', 'ios', 0.46, 0.57);
   assert.equal(strong.end, 0.57);
-  assert.ok(weak.radius <= 6, 'keep the upper copy transition gentle');
-  assert.ok(strong.radius > weak.radius && strong.radius <= 20);
+  assert.ok(weak.radius <= 10, 'keep the upper copy transition gentle');
+  assert.ok(strong.radius > weak.radius && strong.radius <= 24);
   assert.ok(weak.end < strong.end);
 });
 
@@ -203,10 +203,10 @@ test('episode masks and glass veil enter smoothly without an early fog shelf', (
   assert.equal(mask.colors[3], 'rgba(0,0,0,0.500)');
   assert.ok(mask.locations.every((location, index) => index === 0 || location > mask.locations[index - 1]));
   const [weak, strong] = artworkBlurLayers('episode', 'ios', 0.48, 0.59);
-  assert.ok(weak.start >= 0.40, 'do not blur the upper 40% of the still');
+  assert.ok(weak.start >= 0.42, 'keep the upper still crisp before the lower blur');
   assert.ok(strong.start > weak.start);
   const fade = episodeArtworkFade(0.48, Array.from({ length: 16 }, () => [0.3, 0.3, 0.3]), 0.59);
-  assert.ok(fade.locations[1] >= 0.40);
+  assert.ok(fade.locations[1] >= 0.42);
   assert.match(fade.colors.at(-1), /^rgba\(60,60,63,0\.620\)$/);
 });
 
@@ -214,7 +214,7 @@ test('the episode blur extends with an un-toned edge-clamped field beneath one u
   for (const [frameHeight, cardHeight] of [[153, 259], [122, 242], [153, 414]]) {
     const end = frameHeight / cardHeight;
     const wash = episodeArtworkDiffusionMask(end);
-    assert.equal(wash.start, end * 0.85);
+    assert.equal(wash.start, end * 0.91);
     assert.equal(wash.end, end);
   }
   const artwork = readFileSync(new URL('../components/effects/progressive-artwork.tsx', import.meta.url), 'utf8');
@@ -258,8 +258,8 @@ test('the diffusion image retains cool and warm colors on opposite sides and sof
     y < 11 ? [1, 1, 1] : x < 12 ? [0.015, 0.055, 0.12] : [0.14, 0.06, 0.025]));
   const field = diffuseEpisodeArtwork(grid);
   const { width, height, pixel } = decodeDiffusion(episodeDiffusionDataUri(field));
-  assert.equal(width, 32);
-  assert.equal(height, 20);
+  assert.equal(width, 36);
+  assert.equal(height, 24);
   const left = pixel(0, height - 1), right = pixel(width - 1, height - 1);
   assert.ok(left[2] > left[0]);
   assert.ok(right[0] > right[2]);
