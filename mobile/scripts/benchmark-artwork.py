@@ -16,6 +16,7 @@ from pathlib import Path
 import statistics
 import subprocess
 import time
+import traceback
 import xml.etree.ElementTree as ET
 
 APP_ID = 'app.navigator.mobile'
@@ -155,15 +156,18 @@ def select_simulator(family):
 def ios(output, app, family):
     device = select_simulator(family)
     identifier = device['udid']
-    command(['xcrun', 'simctl', 'boot', identifier], check=False)
-    command(['xcrun', 'simctl', 'bootstatus', identifier, '-b'], timeout=180)
     try:
-        command(['xcrun', 'simctl', 'install', identifier, app], timeout=120)
+        print(f'Booting {device["name"]} ({identifier})', flush=True)
+        command(['xcrun', 'simctl', 'boot', identifier], check=False, timeout=120)
+        command(['xcrun', 'simctl', 'bootstatus', identifier, '-b'], timeout=360)
+        print('Installing release app', flush=True)
+        command(['xcrun', 'simctl', 'install', identifier, app], timeout=300)
         container = Path(command(['xcrun', 'simctl', 'get_app_container', identifier, APP_ID, 'data'], capture_output=True, text=True).stdout.strip())
         report = container / 'Library' / 'Caches' / RESULT_FILE
         report.unlink(missing_ok=True)
         command(['xcrun', 'simctl', 'terminate', identifier, APP_ID], check=False)
-        command(['xcrun', 'simctl', 'openurl', identifier, DEEP_LINK])
+        print('Opening benchmark route', flush=True)
+        command(['xcrun', 'simctl', 'openurl', identifier, DEEP_LINK], timeout=120)
         # iOS may show a custom scheme confirmation. This flow taps it only
         # if present and stops once the explicit diagnostics route is visible.
         command(['maestro', 'test', '--device', identifier, '--test-output-dir', str(output / 'launch'),
@@ -183,7 +187,10 @@ def ios(output, app, family):
         command(['xcrun', 'simctl', 'io', identifier, 'screenshot', str(output / 'timeout.png')], check=False, timeout=20)
         raise RuntimeError('iOS benchmark results not written before timeout')
     finally:
-        command(['xcrun', 'simctl', 'shutdown', identifier], check=False, timeout=30)
+        try:
+            command(['xcrun', 'simctl', 'shutdown', identifier], check=False, timeout=60)
+        except subprocess.SubprocessError as error:
+            print(f'Simulator shutdown failed: {error}', flush=True)
 
 
 def main():
@@ -202,12 +209,16 @@ def main():
     else:
         if os.environ.get('GITHUB_ACTIONS') != 'true':
             raise RuntimeError('Device benchmark must run on a disposable GitHub Actions runner')
-        if args.platform == 'ios':
-            if not args.app:
-                parser.error('--app is required for iOS device benchmarks')
-            data, device = ios(output, args.app, args.device_family)
-        else:
-            data, device = android(output)
+        try:
+            if args.platform == 'ios':
+                if not args.app:
+                    parser.error('--app is required for iOS device benchmarks')
+                data, device = ios(output, args.app, args.device_family)
+            else:
+                data, device = android(output)
+        except Exception:
+            (output / 'device-error.txt').write_text(traceback.format_exc())
+            raise
     (output / 'raw-report.json').write_text(json.dumps(data, indent=2) + '\n')
     summary = summarize(validate(data, args.platform))
     summary['device'] = device
