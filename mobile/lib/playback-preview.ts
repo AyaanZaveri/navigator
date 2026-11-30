@@ -9,6 +9,20 @@ export const PLAYBACK_PREVIEW_MAX_SIZE = 224;
 
 export type PlaybackPreview<T> = { time: number; frame: T };
 
+/** Keep the closest eligible frame. Late results must not displace a closer
+ * frame or appear after the user has scrubbed to a distant part of the video. */
+export function selectNearbyScrubPreview<T>(
+  current: PlaybackPreview<T> | null,
+  candidate: PlaybackPreview<T> | null,
+  target: number,
+  maxDistance: number,
+): PlaybackPreview<T> | null {
+  const currentDistance = current ? Math.abs(current.time - target) : Infinity;
+  const candidateDistance = candidate ? Math.abs(candidate.time - target) : Infinity;
+  if (currentDistance <= maxDistance && currentDistance <= candidateDistance) return current;
+  return candidateDistance <= maxDistance ? candidate : null;
+}
+
 type Options<T> = {
   duration: number;
   extract: (time: number) => Promise<T | null>;
@@ -205,10 +219,10 @@ export function createPlaybackPreviewPipeline<T>(options: Options<T>) {
     if (closed || !Number.isFinite(time) || cache.size === 0) return null;
     const limit = Math.max(0, maxDistanceSeconds);
     let best: PlaybackPreview<T> | null = null;
-    let bestDistance = limit + Number.EPSILON;
+    let bestDistance = Infinity;
     for (const entry of cache.values()) {
       const distance = Math.abs(entry.preview.time - time);
-      if (distance < bestDistance) {
+      if (distance <= limit && distance < bestDistance) {
         bestDistance = distance;
         best = entry.preview;
       }
