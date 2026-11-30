@@ -3,7 +3,7 @@ import type { PlayerMetadata, PlayerTrack, PlayerVideoFit } from '@/lib/player-p
 import type { SharedRefType } from 'expo';
 import type { ReactNode } from 'react';
 
-export type PlayerThumbnail = (SharedRefType<'image'> & { width: number; height: number }) | { uri: string } | null;
+export type PlayerThumbnail = (SharedRefType<'image'> & { width: number; height: number }) | null;
 
 export type PlayerDrawerPanel = 'tracks' | 'chapters';
 
