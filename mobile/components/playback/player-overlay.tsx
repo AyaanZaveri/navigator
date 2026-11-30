@@ -7,6 +7,7 @@ import { artworkCandidates } from '@/lib/artwork-quality';
 import { triggerHaptic } from '@/lib/haptics';
 import { formatPlaybackTime } from '@/lib/playback-fixtures';
 import {
+  activeChapterIndex,
   doubleTapSeekZone,
   formatPlayerMetadataLine,
   formatRemainingTime,
@@ -35,7 +36,7 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react-native';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -92,6 +93,9 @@ export function PlayerOverlay({
     [fontScale, height, insets, width],
   );
 
+  // Keep native gesture subscriptions stable while the playback clock ticks.
+  const latestController = useRef(controller);
+  useLayoutEffect(() => { latestController.current = controller; }, [controller]);
   const resumed = useRef(false);
   useEffect(() => {
     if (resumed.current || !controller.canSeek || !controller.firstFrame || !resumePosition || !Number.isFinite(resumePosition) || resumePosition <= 0) return;
@@ -130,6 +134,7 @@ export function PlayerOverlay({
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedSpeedRef = useRef<number>(1);
+  const boostActive = useRef(false);
   const interactionNonce = useRef(0);
   const [timerTrigger, setTimerTrigger] = useState(0);
 
@@ -265,13 +270,14 @@ export function PlayerOverlay({
   }, []);
 
   const performSeekBy = useCallback((delta: number) => {
+    const controller = latestController.current;
     if (!controller.canSeek) return;
     const target = seekByDelta(controller.currentTime, delta, controller.duration);
     if (target === null) return;
     controller.seek(target);
     flashSeekFeedback(delta < 0 ? 'backward' : 'forward');
     bumpAutoHide();
-  }, [bumpAutoHide, controller, flashSeekFeedback]);
+  }, [bumpAutoHide, flashSeekFeedback]);
 
   const handleSurfaceSingleTap = useCallback(() => {
     if (openDrawer !== null) {
@@ -288,6 +294,7 @@ export function PlayerOverlay({
   }, [bumpAutoHide, controller.failed, controller.firstFrame, openDrawer]);
 
   const handleSurfaceDoubleTap = useCallback((tapX: number) => {
+    const controller = latestController.current;
     if (!controller.firstFrame || controller.failed) return;
     if (openDrawer !== null) {
       setOpenDrawer(null);
@@ -306,22 +313,25 @@ export function PlayerOverlay({
       setChromeVisible(true);
       bumpAutoHide();
     }
-  }, [bumpAutoHide, controller, openDrawer, performSeekBy, width]);
+  }, [bumpAutoHide, openDrawer, performSeekBy, width]);
 
   const startSpeedBoost = useCallback(() => {
+    const controller = latestController.current;
     if (!controller.capabilities.playbackRate || !controller.setPlaybackRate) return;
     savedSpeedRef.current = controller.playbackRate;
+    boostActive.current = true;
     setSpeedBoost(true);
     triggerHaptic('selection');
     controller.setPlaybackRate(2);
-  }, [controller]);
+  }, []);
 
   const stopSpeedBoost = useCallback(() => {
-    if (!speedBoost) return;
+    if (!boostActive.current) return;
+    boostActive.current = false;
     setSpeedBoost(false);
-    controller.setPlaybackRate?.(savedSpeedRef.current);
+    latestController.current.setPlaybackRate?.(savedSpeedRef.current);
     bumpAutoHide();
-  }, [bumpAutoHide, controller, speedBoost]);
+  }, [bumpAutoHide]);
 
   const surfaceGesture = useMemo(() => {
     const doubleTap = Gesture.Tap()
@@ -385,6 +395,27 @@ export function PlayerOverlay({
     setScrubState({ active, time });
     if (active) setChromeVisible(true);
     else bumpAutoHide();
+  }, [bumpAutoHide]);
+
+  const selectSpeed = useCallback((rate: number) => {
+    latestController.current.setPlaybackRate?.(rate);
+    bumpAutoHide();
+  }, [bumpAutoHide]);
+  const selectAudio = useCallback((id: string) => {
+    latestController.current.selectAudio(id);
+    bumpAutoHide();
+  }, [bumpAutoHide]);
+  const selectSubtitle = useCallback((id: string | null) => {
+    latestController.current.selectSubtitle(id);
+    bumpAutoHide();
+  }, [bumpAutoHide]);
+  const selectChapter = useCallback((time: number) => {
+    latestController.current.seek(time);
+    bumpAutoHide();
+  }, [bumpAutoHide]);
+  const closeDrawer = useCallback(() => {
+    setOpenDrawer(null);
+    bumpAutoHide();
   }, [bumpAutoHide]);
 
   const displayedTime = scrubState.active && scrubState.time !== null ? scrubState.time : controller.currentTime;
@@ -670,10 +701,7 @@ export function PlayerOverlay({
                     overlayHost={menuHost}
                     buttonSize={layout.chromeButtonSize}
                     iconSize={layout.chromeIconSize}
-                    onSelectSpeed={rate => {
-                      controller.setPlaybackRate?.(rate);
-                      bumpAutoHide();
-                    }}
+                    onSelectSpeed={selectSpeed}
                   />
                 )}
 
@@ -770,23 +798,11 @@ export function PlayerOverlay({
           activeAudioTrackId={controller.activeAudioTrackId}
           activeSubtitleTrackId={controller.activeSubtitleTrackId}
           chapters={controller.chapters}
-          currentTime={controller.currentTime}
-          onSelectAudio={id => {
-            controller.selectAudio(id);
-            bumpAutoHide();
-          }}
-          onSelectSubtitle={id => {
-            controller.selectSubtitle(id);
-            bumpAutoHide();
-          }}
-          onSelectChapter={time => {
-            controller.seek(time);
-            bumpAutoHide();
-          }}
-          onClose={() => {
-            setOpenDrawer(null);
-            bumpAutoHide();
-          }}
+          currentChapter={openDrawer === 'chapters' ? activeChapterIndex(controller.chapters, controller.currentTime) : -1}
+          onSelectAudio={selectAudio}
+          onSelectSubtitle={selectSubtitle}
+          onSelectChapter={selectChapter}
+          onClose={closeDrawer}
         />
       )}
 

@@ -150,6 +150,11 @@ function ExpoCatalogSession({
     [availableSubtitleTracks],
   );
 
+  // Playback time updates must not recreate lists consumed by track menus.
+  const audioTracks = useMemo(() => audioTrackEntries.map(({ id, label, detail, language }) => ({ id, label, detail, language })), [audioTrackEntries]);
+  const subtitleTracks = useMemo(() => subtitleTrackEntries.map(({ id, label, detail, language }) => ({ id, label, detail, language })), [subtitleTrackEntries]);
+  const chapters = useMemo<PlayerController['chapters']>(() => [], []);
+
   const activeAudioTrackId = useMemo(() => {
     const match = audioTrackEntries.find(entry => sameExpoTrack(entry.raw, audioTrack));
     return match?.id ?? null;
@@ -195,7 +200,8 @@ function ExpoCatalogSession({
       style={StyleSheet.absoluteFill}
       nativeControls={false}
       contentFit={videoFit}
-      surfaceType="textureView"
+      // A dedicated Android surface avoids compositing every video frame through HWUI.
+      surfaceType="surfaceView"
       fullscreenOptions={{ enable: false }}
       allowsVideoFrameAnalysis={false}
       onFirstFrameRender={() => setFirstFrame(true)}
@@ -214,11 +220,11 @@ function ExpoCatalogSession({
     failed: status === 'error',
     isBuffering: firstFrame && status === 'loading',
     canSeek: duration > 0,
-    audioTracks: audioTrackEntries.map(({ id, label, detail, language }) => ({ id, label, detail, language })),
-    subtitleTracks: subtitleTrackEntries.map(({ id, label, detail, language }) => ({ id, label, detail, language })),
+    audioTracks,
+    subtitleTracks,
     activeAudioTrackId,
     activeSubtitleTrackId,
-    chapters: [],
+    chapters,
     playbackRate: playbackRate || 1,
     videoFit,
     capabilities: {
@@ -238,8 +244,9 @@ function ExpoCatalogSession({
   }), [
     activeAudioTrackId,
     activeSubtitleTrackId,
-    audioTrackEntries,
+    audioTracks,
     bufferedPosition,
+    chapters,
     currentTime,
     duration,
     ended,
@@ -254,7 +261,7 @@ function ExpoCatalogSession({
     selectAudio,
     selectSubtitle,
     status,
-    subtitleTrackEntries,
+    subtitleTracks,
     toggle,
     video,
     videoFit,

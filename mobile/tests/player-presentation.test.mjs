@@ -280,7 +280,7 @@ test('player uses iOS Liquid Glass and inexpensive Android chrome, landscape lau
   assert.match(overlay, /if \(menuHost.dismiss\(\)\) return true/);
   assert.match(catalog, /GlassAvailabilityProvider/);
   assert.match(catalog, /nativeControls=\{false\}/);
-  assert.match(catalog, /surfaceType="textureView"/);
+  assert.match(catalog, /surfaceType="surfaceView"/);
   assert.match(catalog, /orientation:\s*'landscape'/);
   assert.match(catalog, /screenOrientation=\{restoringOrientation \? 'default' : 'landscape'\}/);
   assert.match(catalog, /<StatusBar style="light" hidden/);
@@ -311,4 +311,26 @@ test('Android playback popovers use opaque surfaces without live blur', () => {
   assert.match(drawer, /backgroundColor: '#141418'/);
   assert.doesNotMatch(drawer, /<BlurView/);
   assert.match(speed, /blurEnabled=\{false\}/);
+});
+
+test('Android playback hides covered artwork from native tree preparation without unmounting it', () => {
+  const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
+  assert.match(detail, /<BlurTargetView[^>]*display: android && playback \? 'none' : 'flex'/);
+  assert.match(detail, /height: toolbar.toolbarHeight, display: android && playback \? 'none' : 'flex'/);
+  assert.match(detail, /<GestureDetector gesture=\{scrollGesture\}>\{detailScroll\}<\/GestureDetector>/);
+});
+
+test('playback clock ticks do not recreate Android track and speed menus or the surface gesture', () => {
+  const catalog = readFileSync(new URL('../components/playback/catalog-player.tsx', import.meta.url), 'utf8');
+  const overlay = readFileSync(new URL('../components/playback/player-overlay.tsx', import.meta.url), 'utf8');
+  const drawer = readFileSync(new URL('../components/playback/player-drawer.tsx', import.meta.url), 'utf8');
+  const speed = readFileSync(new URL('../components/playback/player-speed-menu.tsx', import.meta.url), 'utf8');
+  assert.match(catalog, /const audioTracks = useMemo/);
+  assert.match(catalog, /const subtitleTracks = useMemo/);
+  assert.match(drawer, /export const PlayerDrawer = memo/);
+  assert.match(speed, /export const PlayerSpeedMenu = memo/);
+  assert.match(overlay, /currentChapter=\{openDrawer === 'chapters' \? activeChapterIndex/);
+  assert.match(overlay, /onSelectSpeed=\{selectSpeed\}/);
+  assert.match(overlay, /const performSeekBy = useCallback\(\(delta: number\) => \{\s*const controller = latestController.current/);
+  assert.match(overlay, /\[bumpAutoHide, flashSeekFeedback\]/);
 });
