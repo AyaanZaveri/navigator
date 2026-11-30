@@ -37,13 +37,16 @@ function ArtworkComposite({
   uri, backgroundColor, light = false, prominentLightScrim = false,
   quality = 'full', contentPosition = 'center', onReady, onError, episodeContentStart = 0.48, episodeBlurPlacement = 'standard', episodeImageHeight, episodeImageEnd, episodeBrightness, episodeDiffusionUri, episodeMaterialPending = false, focused,
 }: ProgressiveArtworkProps & { focused: boolean }) {
-  const layers = focused || quality === 'carousel' ? artworkBlurLayers(quality, Platform.OS, episodeContentStart, episodeImageEnd, episodeBlurPlacement) : [];
-  // Every episode layer uses the same widescreen frame. Diffuse the lower
-  // colors into the copy area without repeating or stretching the image.
+  const layers = focused || quality === 'carousel' ? artworkBlurLayers(quality, Platform.OS, episodeContentStart, episodeImageEnd ?? (episodeBlurPlacement === 'lower' ? 1 : episodeContentStart + 0.18), episodeBlurPlacement) : [];
+  // Episode cards keep the uncropped 16:9 still at the top and extend below it
+  // with an un-toned edge-clamped blur. Continue Watching uses the full-bleed
+  // backdrop directly with no diffusion wash.
   const episodeFrame = quality === 'episode' && episodeImageHeight
     ? { position: 'absolute' as const, top: 0, left: 0, right: 0, height: episodeImageHeight }
     : StyleSheet.absoluteFill;
-  const wash = quality === 'episode' ? episodeArtworkDiffusionMask(episodeImageEnd ?? episodeContentStart + 0.18, episodeBlurPlacement) : null;
+  const wash = quality === 'episode' && episodeBlurPlacement !== 'lower'
+    ? episodeArtworkDiffusionMask(episodeImageEnd ?? episodeContentStart + 0.18, episodeBlurPlacement)
+    : null;
   const trackLoad = useRef(createArtworkRevealSequence(layers.length + 1, !!wash));
   const [baseReady, setBaseReady] = useState(false);
   const reveal = useSharedValue(0);
@@ -83,7 +86,9 @@ function ArtworkComposite({
               imageEnd={episodeImageEnd} placement={episodeBlurPlacement} brightness={episodeBrightness} diffusionUri={episodeDiffusionUri}
               pending={episodeMaterialPending} baseReady={baseReady}
               onSettled={() => { if (trackLoad.current.materialSettled()) revealComposite(); }} />
-          : <ArtworkScrim light={light} prominentLightScrim={prominentLightScrim} />}
+          : quality === 'episode'
+            ? <LinearGradient style={StyleSheet.absoluteFill} {...episodeArtworkFade(episodeContentStart, episodeBrightness, episodeImageEnd ?? 1, episodeBlurPlacement)} />
+            : <ArtworkScrim light={light} prominentLightScrim={prominentLightScrim} />}
       </Animated.View>
     </View>
   );
@@ -111,12 +116,11 @@ function EpisodeArtworkMaterial({ backgroundColor, wash, contentStart, imageEnd,
     const timer = setTimeout(() => dispatch({ type: 'unavailable' }), EPISODE_MATERIAL_WAIT_MS);
     return () => clearTimeout(timer);
   }, [baseReady, settled]);
-  // Notify after the chosen material and scrim commit, including the stable
-  // fallback on error or timeout. No individual layer animates.
+  // Notify after the chosen material and glass veil commit, including the
+  // stable fallback on error or timeout. No individual layer animates.
   useEffect(() => { if (settled) onSettled(); }, [settled, onSettled]);
   const selected = material.status === 'loading' || material.status === 'ready' ? material : undefined;
   return <>
-    <LinearGradient style={StyleSheet.absoluteFill} {...episodeArtworkFade(contentStart, selected?.brightness, imageEnd, placement)} />
     <ArtworkMask start={wash.start} end={wash.end} soft>
       <View style={[StyleSheet.absoluteFill, { backgroundColor }]}>
         {selected && <Image source={{ uri: selected.uri }}
@@ -125,6 +129,7 @@ function EpisodeArtworkMaterial({ backgroundColor, wash, contentStart, imageEnd,
             onError={() => dispatch({ type: 'unavailable' })} />}
       </View>
     </ArtworkMask>
+    <LinearGradient style={StyleSheet.absoluteFill} {...episodeArtworkFade(contentStart, selected?.brightness, imageEnd, placement)} />
   </>;
 }
 

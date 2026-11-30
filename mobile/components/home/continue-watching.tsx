@@ -2,13 +2,11 @@ import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { Text } from '@/components/ui/text';
 import { TitleWordmark } from '@/components/media/title-wordmark';
 import { useTitleLogo, useTitleQuery } from '@/lib/title-cache';
-import { episodeArtworkSampleQueryOptions } from '@/lib/artwork-brightness-query';
 import { episodeCardLayout } from '@/lib/episode-card';
 import { resumeArtwork, type ResumeItem } from '@/lib/continue-watching';
 import { triggerHaptic } from '@/lib/haptics';
 import { THEME } from '@/lib/theme';
 import { useCardPressMotion } from '@/lib/use-card-press-motion';
-import { useQuery } from '@tanstack/react-query';
 import { Play } from 'lucide-react-native';
 import { memo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
@@ -20,23 +18,16 @@ const RESUME_INDICATOR_COLOR = '#dedede';
 const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: ResumeItem; width: number; onOpen: (item: ResumeItem) => void }) {
   const motion = useCardPressMotion(item.id, 0.985);
   const [failed, setFailed] = useState<string[]>([]);
-  const [height, setHeight] = useState(0);
-  const imageHeight = Math.round(width * 9 / 16);
-  const artworkHeight = Math.round(width * 0.49);
+  const artworkHeight = Math.round(width * 0.45);
   const { data: detail } = useTitleQuery(item.type, item.id);
   const { source, branded, logo: logoUri } = resumeArtwork(item, detail, failed);
   const logo = useTitleLogo(branded ? undefined : logoUri);
-  const { data: sample, isPending } = useQuery({ ...episodeArtworkSampleQueryOptions(source), enabled: !!source });
   const progress = item.duration > 0 ? Math.min(1, item.position / item.duration) : 0;
   const remaining = Math.max(0, Math.ceil((item.duration - item.position) / 60));
-  const caption = item.type === 'series' ? item.caption : undefined;
-  const totalHeight = height || artworkHeight + 36;
-  return <Pressable accessibilityRole="button" accessibilityLabel={[`Resume ${item.name}`, caption, item.duration ? `${remaining} minutes left` : undefined].filter(Boolean).join(', ')}
+  return <Pressable accessibilityRole="button" accessibilityLabel={`Resume ${item.name}${item.caption ? ', ' + item.caption : ''}${item.duration ? ', ' + remaining + ' minutes left' : ''}`}
     onPressIn={motion.onPressIn} onPressOut={motion.onPressOut} onPress={() => { triggerHaptic('selection'); onOpen(item); }} style={{ width }}>
-    <Animated.View style={[styles.card, motion.style]} onLayout={event => setHeight(event.nativeEvent.layout.height)}>
+    <Animated.View style={[styles.card, motion.style]}>
       {source && <ProgressiveArtwork uri={source} quality="episode" episodeBlurPlacement="lower" backgroundColor={THEME.dark.card}
-        episodeImageHeight={imageHeight} episodeContentStart={artworkHeight / totalHeight} episodeImageEnd={imageHeight / totalHeight}
-        episodeBrightness={sample?.brightness} episodeDiffusionUri={sample?.diffusionUri} episodeMaterialPending={isPending}
         onError={() => setFailed(previous => [...previous, source])} />}
       <View pointerEvents="none" style={{ height: artworkHeight, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16 }}>
         {!branded && (logo
@@ -47,7 +38,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
         <View style={styles.resumeStatus}>
           <Play size={12} color={RESUME_INDICATOR_COLOR} fill={RESUME_INDICATOR_COLOR} accessibilityElementsHidden importantForAccessibility="no" />
           {item.duration > 0 && <View style={styles.track}><View style={[styles.fill, { width: `${progress * 100}%` }]} /></View>}
-          {caption && <Text style={styles.subtitle}>{caption}</Text>}
+          {!!item.caption && <Text style={styles.subtitle}>{item.caption}</Text>}
         </View>
         {item.duration > 0 && <Text style={[styles.subtitle, styles.remaining]}>{remaining} min left</Text>}
       </View>
