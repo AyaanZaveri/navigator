@@ -23,16 +23,9 @@ export function artworkBlurLayers(quality: ArtworkQuality, platform: string, con
         { radius: 22, start: end * 0.78, end },
       ];
     }
-    const start = Math.max(0.12, Math.min(0.70, contentStart));
-    const end = Math.max(start + 0.04, Math.min(0.98, imageEnd));
-    // Anchor the blur onset to the 16:9 still frame edge (expo-image on iOS
-    // halves blurRadius, so 8 and 20 match ~4px and ~10px Gaussian sigmas).
-    // This keeps subjects crisp down to ~74% of the still and melts smoothly
-    // into the edge-clamped lower blur at the bottom seam.
-    return [
-      { radius: 8, start: end * 0.74, end: end * 0.92 },
-      { radius: 20, start: end * 0.84, end },
-    ];
+    // Episode cards use the single continuous glass image from episode-glass.
+    // Only Continue Watching needs separate native blur planes.
+    return [];
   }
   return quality === 'carousel' || platform === 'android' ? COMPACT_LAYERS : BLUR_LAYERS;
 }
@@ -85,13 +78,6 @@ function episodeGlassColor(brightness?: readonly (readonly number[])[] | null, c
 /** A sampled smoothstep ramp avoids the obvious edge of a linear mask. */
 const SOFT_STOPS = [0.2, 0.5, 0.8] as const;
 const smoothstep = (t: number) => t * t * (3 - 2 * t);
-
-/** Blend the un-toned edge-clamped blur across only the final 9% seam of the
- * 16:9 still so the real blurred still remains intact down to its lower edge. */
-export function episodeArtworkDiffusionMask(imageEnd: number, _placement: EpisodeBlurPlacement = 'standard') {
-  const end = lowerArtworkEnd(imageEnd);
-  return { start: end * 0.91, end };
-}
 
 export function episodeBlurMask(start: number, end: number) {
   const locations = SOFT_STOPS.map(t => start + (end - start) * t);
@@ -208,7 +194,7 @@ export function createArtworkRevealSequence(parts: number, waitForMaterial = fal
   };
 }
 
-// Give the sampled colors time to catch up once the base planes are decoded.
+// Give the generated glass time to catch up once the base planes are decoded.
 // A missing or stalled sample must not leave a card blank indefinitely.
 export const EPISODE_MATERIAL_WAIT_MS = 2000;
 

@@ -66,7 +66,7 @@ export function artworkSampleSource(uri: string, cachedPath?: string | null) {
 
 /** Small, same-frame JPEG variant for color-accurate episode sampling. The
  * full-resolution display image and its disk cache key are not changed. */
-export function episodeArtworkSampleUrl(value: string | undefined, sampleWidth: 92 | 185 = 185) {
+export function episodeArtworkSampleUrl(value: string | undefined, sampleWidth: 92 | 185 | 300 = 185) {
   const uri = artworkUrl(value);
   if (!uri || !/\.jpe?g$/i.test(uri)) return undefined;
   if (/^https:\/\/episodes\.metahub\.space\//i.test(uri)) {

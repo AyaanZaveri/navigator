@@ -20,8 +20,9 @@ import { Text } from '@/components/ui/text';
 import { validMediaId, type MediaCastMember, type MediaEpisode, type MediaItem, type MediaType } from '@/lib/home-catalog';
 import { artworkCandidates } from '@/lib/artwork-quality';
 import { creditLabelWidth, detailArtworkHeight, detailArtworkOverlap, detailCompactWordmarkLayout, detailIdentityGap, detailWordmarkSize, mergeTitleDetails } from '@/lib/detail-presentation';
-import { mergeEpisodeFacts } from '@/lib/episode-card';
+import { episodeCardLayout, mergeEpisodeFacts } from '@/lib/episode-card';
 import { castRailLayout, castRoleLineLimit, mergeCastCredits } from '@/lib/cast-credits';
+import { episodeGlassGeometry } from '@/lib/episode-glass';
 import { useEpisodeArtworkPrefetch } from '@/lib/episode-artwork-prefetch';
 import { waitForDetailTransition } from '@/lib/detail-navigation';
 import { THEME } from '@/lib/theme';
@@ -199,7 +200,9 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
   const season = chosenSeason ?? item?.seasons?.find(row => row.number > 0)?.number ?? item?.seasons?.[0]?.number ?? 1;
   const seasonFacts = useEpisodeSeasonFacts(item, season, secondaryReady);
   const episodes = useMemo(() => mergeEpisodeFacts(item?.episodes?.filter(row => row.season === season) ?? [], seasonFacts), [item, season, seasonFacts]);
-  useEpisodeArtworkPrefetch(episodes, item?.background, focused && !streamScreenVisible && !playback);
+  const episodeLayout = episodeCardLayout(availableWidth, fontScale);
+  const episodeImageEnd = episodeGlassGeometry(episodeLayout.imageHeight, episodeLayout.artworkHeight + episodeLayout.copyHeight);
+  useEpisodeArtworkPrefetch(episodes, item?.background, focused && !streamScreenVisible && !playback, episodeImageEnd);
   const firstEpisode = episodes[0];
   const playEpisode = episode ?? firstEpisode;
   // An episode card is a direct playback action, not a new page or a persistent selection.

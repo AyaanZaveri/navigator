@@ -58,17 +58,18 @@ test('brightness samples use an isolated cache key and can read the cached origi
   assert.doesNotMatch(query, /Image\.loadAsync\(uri, /);
 });
 
-test('episode color sampling requests only a small trusted JPEG of the same artwork', () => {
+test('episode glass requests only a bounded trusted JPEG of the same artwork', () => {
   assert.equal(episodeArtworkSampleUrl(still), still.replace('w780.jpg', 'w185.jpg'));
   assert.equal(episodeArtworkSampleUrl(tmdb), tmdb.replace('/w1280/', '/w185/'));
   assert.equal(episodeArtworkSampleUrl(still, 92), still.replace('w780.jpg', 'w92.jpg'));
   assert.equal(episodeArtworkSampleUrl(tmdb, 92), tmdb.replace('/w1280/', '/w92/'));
+  assert.equal(episodeArtworkSampleUrl(tmdb, 300), tmdb.replace('/w1280/', '/w300/'));
   assert.equal(episodeArtworkSampleUrl(backdrop), undefined);
   assert.equal(episodeArtworkSampleUrl('https://example.com/secret.jpg'), undefined);
   assert.equal(episodeArtworkSampleUrl(tmdb.replace('.jpg', '.png')), undefined);
   const query = readFileSync(new URL('../lib/artwork-brightness-query.ts', import.meta.url), 'utf8');
   assert.match(query, /new Uint8Array\(await response.arrayBuffer\(\)\)/);
-  assert.match(query, /runArtworkIdle\(\(\) => sampleEpisodeJpeg\(bytes\), signal\)/);
+  assert.match(query, /decodeEpisodeGlassInIdle\(bytes, imageEnd, signal\)/);
 });
 
 test('all display surfaces and prefetch paths select artwork through the shared policy', () => {

@@ -1,5 +1,4 @@
 import { lightArtworkAlpha } from './progressive-artwork';
-import { createEpisodeArtworkSample, type EpisodeArtworkSample } from './episode-artwork-diffusion';
 
 const BASE83 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~';
 const decode83 = (value: string) => {
@@ -38,33 +37,6 @@ export function artworkBrightness(hash: string | null): ArtworkBrightness | null
     const y = (index + 0.5) / 16;
     return srgb(Math.max(0, Math.min(1, value + ac[0][channel] * Math.cos(Math.PI * y) + ac[1][channel] * Math.cos(2 * Math.PI * y))));
   }));
-}
-
-/** Reconstruct an 8x5 BlurHash only as a fallback when the actual JPEG sample
- * is unavailable. Standard placeholder reconstruction loses mixed-axis color
- * variation. Restore that coefficient weight for a closer spatial estimate. */
-export function episodeArtworkSample(hash: string | null): EpisodeArtworkSample | null {
-  const nx = 8, ny = 5;
-  if (!hash || hash.length !== 4 + 2 * nx * ny || decode83(hash[0]) !== (nx - 1) + (ny - 1) * 9) return null;
-  const max = decode83(hash[1]);
-  const dc = decode83(hash.slice(2, 6));
-  const ac = Array.from({ length: nx * ny - 1 }, (_, index) => decode83(hash.slice(6 + index * 2, 8 + index * 2)));
-  if (![max, dc, ...ac].every(Number.isFinite)) return null;
-  const coefficients = [[(dc >> 16) & 255, (dc >> 8) & 255, dc & 255].map(value => linear(value / 255)),
-    ...ac.map(value => [Math.floor(value / 361), Math.floor(value / 19) % 19, value % 19].map(channel => {
-      const signed = (channel - 9) / 9;
-      return Math.sign(signed) * signed * signed * (max + 1) / 166;
-    }))];
-  const columns = 24, rows = 16;
-  const xWeights = Array.from({ length: columns }, (_, column) => Array.from({ length: nx }, (_, f) => Math.cos(Math.PI * (column + 0.5) / columns * f)));
-  const yWeights = Array.from({ length: rows }, (_, row) => Array.from({ length: ny }, (_, f) => Math.cos(Math.PI * (row + 0.5) / rows * f)));
-  const grid = Array.from({ length: rows }, (_, row) => Array.from({ length: columns }, (_, column) => {
-    return [0, 1, 2].map(channel => Math.max(0, Math.min(1, coefficients.reduce((sum, coefficient, index) => {
-      const x = index % nx, y = Math.floor(index / nx);
-      return sum + coefficient[channel] * xWeights[column][x] * yWeights[row][y] * (x && y ? 2 : 1);
-    }, 0))));
-  }));
-  return createEpisodeArtworkSample(grid);
 }
 
 export function artworkStatusBarStyle(brightness: ArtworkBrightness | null, scrollY: number, topInset: number, artworkHeight: number, carousel: boolean): 'dark' | 'light' {

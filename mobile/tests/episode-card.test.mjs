@@ -43,11 +43,12 @@ test('detail starts all-season artwork warming independently of virtualized epis
   const prefetch = readFileSync(new URL('../lib/episode-artwork-prefetch.ts', import.meta.url), 'utf8');
   const card = readFileSync(new URL('../components/details/episode-card.tsx', import.meta.url), 'utf8');
   const artwork = readFileSync(new URL('../components/effects/progressive-artwork.tsx', import.meta.url), 'utf8');
-  assert.match(detail, /useEpisodeArtworkPrefetch\(episodes, item\?\.background, focused && !streamScreenVisible && !playback\)/);
+  assert.match(detail, /useEpisodeArtworkPrefetch\(episodes, item\?\.background, focused && !streamScreenVisible && !playback, episodeImageEnd\)/);
   assert.match(prefetch, /episodeArtworkUrls\(episodes, fallback\)/);
   assert.match(prefetch, /warmArtworkSource\(uri\)/);
-  assert.match(prefetch, /prefetchQuery\(episodeArtworkSampleQueryOptions\(uri\)\)/);
-  assert.match(card, /useQuery\(\{ \.\.\.episodeArtworkSampleQueryOptions\(source\), enabled: !!source && artworkActive \}\)/);
+  assert.match(prefetch, /prefetchQuery\(episodeArtworkSampleQueryOptions\(uri, imageEnd\)\)/);
+  assert.match(card, /useQuery\(\{ \.\.\.episodeArtworkSampleQueryOptions\(source, imageEnd\), enabled: !!source && artworkActive \}\)/);
+  assert.match(card, /episodeGlassUri=\{sample\?\.glassUri\}/);
   assert.match(card, /episodeMaterialPending=\{samplePending && artworkActive\}/);
   assert.match(artwork, /reveal.set\(onReady \? 1 : withTiming\(1, timing\)\)/);
 });

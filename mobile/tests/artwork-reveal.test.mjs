@@ -56,11 +56,11 @@ test('source changes reset the reveal while carousel compositing stays coordinat
 test('episode material gates the one composite reveal and never animates separately', () => {
   const composite = read('../components/effects/progressive-artwork.tsx');
   assert.match(composite, /function EpisodeArtworkMaterial/);
-  assert.match(composite, /episodeArtworkFade\(contentStart, selected\?\.brightness, imageEnd, placement\)/);
+  assert.match(composite, /episodeArtworkFade\(contentStart, brightness, imageEnd\)/);
   assert.match(composite, /onDisplay=\{\(\) => dispatch\(\{ type: 'displayed', uri: selected.uri \}\)\}/);
   assert.match(composite, /onSettled=\{\(\) => \{ if \(trackLoad.current.materialSettled\(\)\) revealComposite\(\); \}\}/);
   assert.match(composite, /if \(!baseReady \|\| settled\) return;/);
-  assert.match(composite, /setTimeout\(\(\) => dispatch\(\{ type: 'unavailable' \}\), EPISODE_MATERIAL_WAIT_MS\)/);
+  assert.match(composite, /setTimeout\(\(\) => \{[\s\S]*?dispatch\(\{ type: 'unavailable' \}\)[\s\S]*?\}, EPISODE_MATERIAL_WAIT_MS\)/);
   const material = composite.slice(composite.indexOf('function EpisodeArtworkMaterial'), composite.indexOf('export function ArtworkMask'));
   assert.doesNotMatch(material, /withTiming|useSharedValue|Animated.View/);
   assert.ok(EPISODE_ARTWORK_REVEAL_MS > ARTWORK_REVEAL_MS);
