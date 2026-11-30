@@ -1,10 +1,8 @@
 import { queryOptions } from '@tanstack/react-query';
 import { Image } from 'expo-image';
-import { artworkBrightness, episodeArtworkSample } from './artwork-status-bar';
+import { artworkBrightness } from './artwork-status-bar';
 import { artworkSampleSource, episodeArtworkSampleUrl } from './artwork-quality';
-import { sampleEpisodeJpeg } from './episode-artwork-diffusion';
-import { runArtworkIdle } from './artwork-idle-queue';
-import { Platform } from 'react-native';
+import { decodeEpisodeGlassInIdle } from './episode-glass';
 
 /** Reuse the same low-resolution sample for prefetched and mounted artwork. */
 export function artworkBrightnessQueryOptions(uri: string | undefined) {
@@ -32,44 +30,31 @@ export function artworkBrightnessQueryOptions(uri: string | undefined) {
   });
 }
 
-/** Read actual pixels from a small variant of the still. The native sample
- * is a fallback for an unavailable JPEG or a different artwork format. */
-export function episodeArtworkSampleQueryOptions(uri: string | undefined) {
+/** Compose the actual JPEG pixels at the card's measured aspect ratio.
+ * A small derivative supplies the blurred portion; the native image still
+ * supplies the full-resolution sharp portion. Never synthesize a color field. */
+export function episodeArtworkSampleQueryOptions(uri: string | undefined, imageEnd: number) {
   return queryOptions({
-    queryKey: ['episode-artwork-material-v4', uri] as const,
+    queryKey: ['episode-artwork-glass-v5', uri, imageEnd] as const,
     enabled: !!uri,
     queryFn: async ({ signal }) => {
       if (!uri) return null;
-      const sampleUrl = episodeArtworkSampleUrl(uri, Platform.OS === 'android' ? 92 : 185);
-      if (sampleUrl) {
+      const urls = [...new Set([episodeArtworkSampleUrl(uri, 300), episodeArtworkSampleUrl(uri, 185)].filter((value): value is string => !!value))];
+      for (const sampleUrl of urls) {
         try {
           const response = await fetch(sampleUrl, { signal });
           if (response.ok && Number(response.headers.get('content-length') ?? 0) <= 256 * 1024) {
             const bytes = new Uint8Array(await response.arrayBuffer());
-            const sample = Platform.OS === 'android' ? await runArtworkIdle(() => sampleEpisodeJpeg(bytes), signal) : sampleEpisodeJpeg(bytes);
-            if (sample) return sample;
+            const glass = await decodeEpisodeGlassInIdle(bytes, imageEnd, signal);
+            if (glass) return glass;
           }
-        } catch { /* Reuse the cached display image if this variant is unavailable. */ }
+        } catch { /* Try the next bounded variant. */ }
         if (signal.aborted) return null;
       }
-      try {
-        const cached = await Image.getCachePathAsync(uri).catch(() => null);
-        const options = { maxWidth: 64, maxHeight: 64 };
-        const image = await Image.loadAsync(artworkSampleSource(uri, cached), options)
-          .catch(error => cached ? Image.loadAsync(artworkSampleSource(uri), options) : Promise.reject(error));
-        let hash: string | null;
-        try {
-          if (signal.aborted) return null;
-          hash = await Image.generateBlurhashAsync(image, [8, 5]);
-        }
-        finally { image.release(); }
-        return Platform.OS === 'android' ? await runArtworkIdle(() => episodeArtworkSample(hash), signal) ?? null : episodeArtworkSample(hash);
-      } catch {
-        return null;
-      }
+      return null;
     },
     staleTime: Infinity,
-    gcTime: 10 * 60_000,
+    gcTime: 5 * 60_000,
     retry: false,
   });
 }

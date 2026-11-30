@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { inflateSync } from 'node:zlib';
 import { encode } from 'jpeg-js';
-import { artworkBlurLayers, croppedArtworkMask, createArtworkLoadTracker, createArtworkRevealSequence, episodeArtworkDiffusionMask, episodeArtworkFade, episodeBlurMask, episodeScrimOpacity, lightArtworkAlpha, lightArtworkFade, reduceEpisodeArtworkMaterial, selectEpisodeArtworkMaterial, EPISODE_MATERIAL_WAIT_MS } from '../lib/progressive-artwork.ts';
-import { diffuseEpisodeArtwork, episodeDiffusionDataUri, episodeMaterialColor, sampleEpisodeJpeg } from '../lib/episode-artwork-diffusion.ts';
+import { artworkBlurLayers, croppedArtworkMask, createArtworkLoadTracker, createArtworkRevealSequence, episodeArtworkFade, episodeBlurMask, episodeScrimOpacity, lightArtworkAlpha, lightArtworkFade, reduceEpisodeArtworkMaterial, selectEpisodeArtworkMaterial, EPISODE_MATERIAL_WAIT_MS } from '../lib/progressive-artwork.ts';
+import { decodeEpisodeGlass, decodeEpisodeGlassInIdle, episodeGlassGeometry, episodeGlassPosition, extendEpisodePixels, renderEpisodeGlass } from '../lib/episode-glass.ts';
 import { artworkOpacity } from '../lib/hero-carousel.ts';
-import { artworkBrightness, artworkStatusBarStyle, episodeArtworkSample } from '../lib/artwork-status-bar.ts';
+import { artworkBrightness, artworkStatusBarStyle } from '../lib/artwork-status-bar.ts';
 
 test('light artwork has a subtle upper wash and stronger wordmark contrast without a top band', () => {
   for (const carousel of [false, true]) {
@@ -156,14 +155,11 @@ test('shared masks preserve the per-slide blend even during interrupted transiti
 });
 
 
-test('episode artwork keeps a clear upper image and a gentle blur ramp with frosted glass behind the copy', () => {
+test('episode artwork uses a precomposed glass plane and a contrast-safe native fallback', () => {
   for (const start of [0.24, 0.44, 0.58]) {
     const ios = artworkBlurLayers('episode', 'ios', start);
     assert.deepEqual(ios, artworkBlurLayers('episode', 'android', start));
-    assert.equal(ios.length, 2);
-    assert.ok(ios[0].radius < ios[1].radius);
-    assert.ok(ios[0].start < ios[1].start);
-    assert.ok(ios[0].end < ios[1].end && ios[1].end < 1);
+    assert.equal(ios.length, 0);
     const fade = episodeArtworkFade(start);
     assert.equal(fade.colors[0], 'transparent');
     assert.equal(fade.colors[1], 'transparent');
@@ -189,11 +185,6 @@ test('episode cards use Apple charcoal frosted glass on ordinary stills and deep
   assert.ok(episodeScrimOpacity(solid(1)) > 0.71 && episodeScrimOpacity(solid(1)) <= 0.72);
   assert.equal(episodeScrimOpacity(null), 0.72);
   assert.equal(episodeScrimOpacity([...solid(1).slice(0, 5), ...solid(0.3).slice(5)]), 0.62);
-  const [weak, strong] = artworkBlurLayers('episode', 'ios', 0.46, 0.57);
-  assert.equal(strong.end, 0.57);
-  assert.ok(weak.radius <= 10, 'keep the upper copy transition gentle');
-  assert.ok(strong.radius > weak.radius && strong.radius <= 24);
-  assert.ok(weak.end < strong.end);
 });
 
 
@@ -202,97 +193,74 @@ test('episode masks and glass veil enter smoothly without an early fog shelf', (
   assert.equal(mask.colors[2], 'rgba(0,0,0,0.104)');
   assert.equal(mask.colors[3], 'rgba(0,0,0,0.500)');
   assert.ok(mask.locations.every((location, index) => index === 0 || location > mask.locations[index - 1]));
-  const [weak, strong] = artworkBlurLayers('episode', 'ios', 0.48, 0.59);
-  assert.ok(weak.start >= 0.42, 'keep the upper still crisp before the lower blur');
-  assert.ok(strong.start > weak.start);
   const fade = episodeArtworkFade(0.48, Array.from({ length: 16 }, () => [0.3, 0.3, 0.3]), 0.59);
   assert.ok(fade.locations[1] >= 0.42);
   assert.match(fade.colors.at(-1), /^rgba\(60,60,63,0\.620\)$/);
 });
 
-test('the episode blur extends with an un-toned edge-clamped field beneath one unified glass veil', () => {
-  for (const [frameHeight, cardHeight] of [[153, 259], [122, 242], [153, 414]]) {
-    const end = frameHeight / cardHeight;
-    const wash = episodeArtworkDiffusionMask(end);
-    assert.equal(wash.start, end * 0.91);
-    assert.equal(wash.end, end);
-  }
+test('episode cards use the continuous glass composite, not a sampled-color extension', () => {
   const artwork = readFileSync(new URL('../components/effects/progressive-artwork.tsx', import.meta.url), 'utf8');
-  assert.equal((artwork.match(/style=\{episodeFrame\}/g) ?? []).length, 2);
-  assert.match(artwork, /episodeArtworkDiffusionMask\(episodeImageEnd \?\? episodeContentStart \+ 0.18, episodeBlurPlacement\)/);
-  assert.match(artwork, /<ArtworkMask start=\{wash.start\} end=\{wash.end\} soft>/);
+  assert.match(artwork, /!episodeGlass &&/);
+  assert.match(artwork, /createArtworkRevealSequence\(layers.length \+ 1, episodeGlass\)/);
+  assert.match(artwork, /<ArtworkMask start=\{episodeGlassPosition\(0.40, imageEnd\)\} end=\{episodeGlassPosition\(0.44, imageEnd\)\} soft>/);
   assert.match(artwork, /source=\{\{ uri: selected.uri \}\}/);
-  assert.ok(artwork.indexOf('<ArtworkMask start={wash.start}') < artwork.indexOf('episodeArtworkFade(contentStart, selected?.brightness, imageEnd, placement)'), 'apply one unified frosted glass veil over both the blurred still and the edge-clamped extension');
-  assert.doesNotMatch(artwork, /scaleY:|edgeExtension/);
-  assert.match(artwork, /createArtworkRevealSequence\(layers.length \+ 1, !!wash\)/);
+  assert.doesNotMatch(artwork, /episodeDiffusionUri|episodeArtworkDiffusionMask/);
+  assert.match(artwork, /episodeImageEnd \?\? ''/);
 });
 
-test('episode edge-clamp material preserves true source hues without desaturating or crushing darks', () => {
-  const red = episodeMaterialColor([0.6, 0.05, 0.03]);
-  assert.ok(red[0] > 0.75 && red[0] > red[1] * 2);
-  const darkBlue = episodeMaterialColor([0.01, 0.06, 0.18]);
-  assert.ok(darkBlue[2] > darkBlue[1] && darkBlue[1] > darkBlue[0]);
-  for (const input of [[1, 1, 1], [0.9, 0.03, 0.01], [0.01, 0.12, 0.6], [0.9, 0.6, 0.02], [0.05, 0.05, 0.05]]) {
-    const material = episodeMaterialColor(input);
-    assert.ok(material.every(value => value >= 0 && value <= 1));
+test('the real final image row is extended intact before any blur is applied', () => {
+  const source = { width: 16, height: 9, data: Uint8Array.from({ length: 16 * 9 * 3 }, (_, i) => i % 251) };
+  const extended = extendEpisodePixels(source, 16, 17, 9);
+  assert.deepEqual(extended.subarray(0, source.data.length), source.data);
+  for (let y = 9; y < 17; y++) assert.deepEqual(extended.subarray(y * 48, (y + 1) * 48), source.data.subarray(8 * 48));
+});
+
+test('glass positions track the real 16:9 seam at phone, tablet and large-text heights', () => {
+  const reference = (393 * 9 / 16) / 368;
+  for (const [frameHeight, cardHeight] of [[153, 259], [122, 242], [153, 414]]) {
+    const seam = episodeGlassGeometry(frameHeight, cardHeight);
+    assert.equal(episodeGlassPosition(reference, seam), seam);
+    assert.equal(episodeGlassPosition(1, seam), 1);
+    assert.ok(episodeGlassPosition(0.44, seam) < seam);
+    assert.ok(episodeGlassPosition(0.79, seam) > seam);
   }
 });
 
-function decodeDiffusion(uri) {
-  const png = Buffer.from(uri.split(',')[1], 'base64');
-  assert.deepEqual([...png.subarray(0, 8)], [137,80,78,71,13,10,26,10]);
-  const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
-  const chunks = [];
-  for (let offset = 8; offset < png.length;) {
-    const length = png.readUInt32BE(offset);
-    if (png.toString('ascii', offset + 4, offset + 8) === 'IDAT') chunks.push(png.subarray(offset + 8, offset + 8 + length));
-    offset += 12 + length;
+function handFixture() {
+  const width = 226, height = 127;
+  const data = new Uint8Array(width * height * 3);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const hand = y >= 110 && x > 22 && x < 60;
+    const color = hand ? [203, 145, 120] : x < 100 ? [18, 30, 48] : [180, 185, 190];
+    data.set(color, (y * width + x) * 3);
   }
-  const raw = inflateSync(Buffer.concat(chunks));
-  assert.equal(raw.length, height * (1 + width * 3));
-  return { width, height, pixel: (x, y) => [...raw.subarray(y * (width * 3 + 1) + 1 + x * 3, y * (width * 3 + 1) + 4 + x * 3)] };
+  return { width, height, data };
 }
 
-test('the diffusion image retains cool and warm colors on opposite sides and softens horizontally downward', () => {
-  const grid = Array.from({ length: 16 }, (_, y) => Array.from({ length: 24 }, (_, x) =>
-    y < 11 ? [1, 1, 1] : x < 12 ? [0.015, 0.055, 0.12] : [0.14, 0.06, 0.025]));
-  const field = diffuseEpisodeArtwork(grid);
-  const { width, height, pixel } = decodeDiffusion(episodeDiffusionDataUri(field));
-  assert.equal(width, 36);
-  assert.equal(height, 24);
-  const left = pixel(0, height - 1), right = pixel(width - 1, height - 1);
-  assert.ok(left[2] > left[0]);
-  assert.ok(right[0] > right[2]);
-  assert.ok([...left, ...right].every(value => value < 140), 'upper white scene must not contaminate the lower field');
-  assert.notDeepEqual(pixel(14, 0), pixel(14, height - 1));
+test('the calibrated blur retains scene detail and the hand near the lower still edge', () => {
+  const source = handFixture();
+  const glass = renderEpisodeGlass(source, 0.60);
+  const pixel = (x, y) => [...glass.data.subarray((y * glass.width + x) * 4, (y * glass.width + x) * 4 + 3)];
+  assert.deepEqual(pixel(20, 20), [18, 30, 48], 'upper image stays untouched');
+  const hand = pixel(40, 115), besideHand = pixel(80, 115);
+  assert.ok(hand[0] > besideHand[0] + 40, 'the hand shape remains distinct behind the first copy line');
+  assert.ok(pixel(40, 123)[0] > pixel(80, 123)[0] + 40, 'the real lower still pixels remain visible at the seam');
+  assert.ok(pixel(40, 180)[0] > pixel(80, 180)[0], 'the lower glass derives from the same extended artwork');
 });
 
-test('the cached high-resolution episode sample generates a valid local diffusion image', () => {
-  const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~';
-  const encode = (value, length) => Array.from({ length }, (_, index) => alphabet[Math.floor(value / 83 ** (length - index - 1)) % 83]).join('');
-  const hash = encode(43, 1) + encode(40, 1) + encode(0x777777, 4) + encode(6 * 361 + 9 * 19 + 12, 2) + encode(3429, 2).repeat(38);
-  const sample = episodeArtworkSample(hash);
-  assert.equal(sample.brightness.length, 16);
-  const { width, height, pixel } = decodeDiffusion(sample.diffusionUri);
-  assert.ok(pixel(0, height - 1)[2] > pixel(0, height - 1)[0]);
-  assert.ok(pixel(width - 1, height - 1)[0] > pixel(width - 1, height - 1)[2]);
-  assert.equal(episodeArtworkSample('bad'), null);
-});
-
-test('actual lower JPEG pixels keep green in blue and brown regions instead of inventing magenta', () => {
-  const width = 96, height = 54;
-  const rgba = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const color = y < height * 0.7 ? [220, 220, 220] : x < width * 0.65 ? [10, 28, 40] : [96, 78, 72];
-    rgba.set([...color, 255], (y * width + x) * 4);
-  }
-  const jpeg = encode({ width, height, data: rgba }, 90).data;
-  const sample = sampleEpisodeJpeg(jpeg);
-  const field = decodeDiffusion(sample.diffusionUri);
-  const left = field.pixel(2, field.height - 1), right = field.pixel(field.width - 3, field.height - 1);
-  assert.ok(left[2] > left[1] && left[1] > left[0], `expected blue, got ${left}`);
-  assert.ok(right[0] > right[1] && right[1] >= right[2], `expected warm brown, got ${right}`);
-  assert.equal(sampleEpisodeJpeg(new Uint8Array([0, 1, 2, 3])), null);
+test('glass is a bounded JPEG cache entry and idle rendering produces the same result', async () => {
+  const source = handFixture();
+  const rgba = new Uint8Array(source.width * source.height * 4);
+  for (let i = 0; i < source.width * source.height; i++) rgba.set([...source.data.subarray(i * 3, i * 3 + 3), 255], i * 4);
+  const jpeg = encode({ width: source.width, height: source.height, data: rgba }, 90).data;
+  const expected = decodeEpisodeGlass(jpeg, 0.60);
+  assert.match(expected.glassUri, /^data:image\/jpeg;base64,/);
+  assert.ok(expected.glassUri.length < 100_000);
+  assert.deepEqual(await decodeEpisodeGlassInIdle(jpeg, 0.60), expected);
+  const controller = new AbortController();
+  controller.abort();
+  assert.equal(await decodeEpisodeGlassInIdle(jpeg, 0.60, controller.signal), null);
+  assert.equal(decodeEpisodeGlass(new Uint8Array([0, 1, 2, 3]), 0.60), null);
 });
 
 test('glass veil samples the corresponding lower part of the actual still', () => {
