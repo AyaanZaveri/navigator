@@ -14,6 +14,25 @@ test('mobile Tomatometer artwork matches the web SVG assets', () => {
   }
 });
 
+test('native tabs use the loaded Android label font and density-aware Lucide icons', () => {
+  const tabs = readFileSync(new URL('../app/(tabs)/_layout.tsx', import.meta.url), 'utf8');
+  const root = readFileSync(new URL('../app/_layout.tsx', import.meta.url), 'utf8');
+  assert.match(tabs, /Platform\.OS === 'android' \? \{[\s\S]*?labelStyle: \{ fontFamily: 'SunghyunSans-Medium' \}/);
+  assert.match(root, /'SunghyunSans-Medium': require\(/);
+  assert.doesNotMatch(tabs, /\bmd=/);
+  for (const name of ['home', 'search', 'settings']) {
+    assert.ok(tabs.includes(`src={require('@/assets/images/tab-icons/${name}.png')}`));
+    for (const scale of [1, 2, 3, 4]) {
+      const suffix = scale === 1 ? '' : `@${scale}x`;
+      const png = readFileSync(new URL(`../assets/images/tab-icons/${name}${suffix}.png`, import.meta.url));
+      assert.equal(png.toString('ascii', 12, 16), 'IHDR');
+      assert.equal(png.readUInt32BE(16), 24 * scale);
+      assert.equal(png.readUInt32BE(20), 24 * scale);
+      assert.equal(png[25], 6); // RGBA, for native icon tinting.
+    }
+  }
+});
+
 test('Android action buttons stay at full size while selection controls retain press motion', () => {
   assert.equal(pressScale('android', false), 1);
   assert.equal(pressScale('android', false, 'scale'), 0.95);
