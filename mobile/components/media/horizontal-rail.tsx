@@ -1,3 +1,4 @@
+import { useRailArtworkReadAhead } from '@/lib/rail-artwork-read-ahead';
 import { railRenderPolicy, type RailKind } from '@/lib/list-render-policy';
 import { useCallback, useEffect, useId, useMemo, useSyncExternalStore, type ReactElement } from 'react';
 import { FlatList, Platform, View, type StyleProp, type ViewStyle } from 'react-native';
@@ -23,6 +24,7 @@ type RailProps<T> = {
   itemWidth: number;
   gap: number;
   leadingInset?: number;
+  artworkForItem?: (item: T) => string | undefined;
   keyExtractor: (item: T, index: number) => string;
   renderItem: (info: { item: T; index: number }) => ReactElement | null;
   contentContainerStyle?: StyleProp<ViewStyle>;
@@ -31,15 +33,16 @@ type RailProps<T> = {
 
 /** Shared horizontal rail: choose the renderer and budget in one place.
  * Keep stable item identity, fixed geometry and platform clipping in one component. */
-export function HorizontalRail<T>({ kind, data, viewport, itemWidth, gap, leadingInset = 0, keyExtractor, renderItem, contentContainerStyle, style }: RailProps<T>) {
+export function HorizontalRail<T>({ kind, data, viewport, itemWidth, gap, leadingInset = 0, artworkForItem, keyExtractor, renderItem, contentContainerStyle, style }: RailProps<T>) {
   const stride = itemWidth + gap;
+  const readAhead = useRailArtworkReadAhead(data, artworkForItem);
   const id = useId();
   const active = useSyncExternalStore(subscribeCatalog, () => kind === 'catalog' && activeCatalog === id, () => false);
   const beginDrag = useCallback(() => { if (kind === 'catalog') setActiveCatalog(id); }, [id, kind]);
   useEffect(() => () => { if (activeCatalog === id) setActiveCatalog(); }, [id]);
   const Separator = useMemo(() => function RailSeparator() { return <View style={{ width: gap }} />; }, [gap]);
   return <FlatList horizontal showsHorizontalScrollIndicator={false} data={data} keyExtractor={keyExtractor} renderItem={renderItem}
-    onScrollBeginDrag={beginDrag} ItemSeparatorComponent={Separator} contentContainerStyle={contentContainerStyle} style={style}
+    onScrollBeginDrag={beginDrag} {...readAhead} ItemSeparatorComponent={Separator} contentContainerStyle={contentContainerStyle} style={style}
     getItemLayout={(_, index) => ({ length: itemWidth, offset: leadingInset + stride * index, index })}
     {...railRenderPolicy(kind, data.length, viewport, stride, Platform.OS, active)} />;
 }

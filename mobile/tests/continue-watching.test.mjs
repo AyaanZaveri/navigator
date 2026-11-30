@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { parseResumeItems, resumeArtwork } from '../lib/continue-watching.ts';
 import { createStreamClient } from '../lib/stream-api.ts';
 
@@ -92,4 +93,14 @@ test('fresh Continue Watching data survives focus changes and refreshes when pro
     assert.equal(requests, 2);
     assert.equal(observer.getCurrentResult().data, original, 'unchanged resume rows retain their object identities');
   } finally { unsubscribe(); client.clear(); }
+});
+
+
+test('resume artwork keeps the previous image until branded replacement displays', () => {
+  const source = readFileSync(new URL('../components/home/continue-watching.tsx', import.meta.url), 'utf8');
+  assert.match(source, /const \[presented, setPresented\] = useState\(requested\)/);
+  assert.match(source, /const layers = pending \? \[current, pending\] : \[current\]/);
+  assert.match(source, /key=\{layer.source\}/);
+  assert.match(source, /current.branded && displayedSource === current.source/);
+  assert.match(source, /onBaseDisplayed=\{\(\) =>/);
 });

@@ -23,8 +23,17 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
   const [failed, setFailed] = useState<string[]>([]);
   const artworkHeight = Math.round(width * 0.45);
   const { data: detail } = useTitleQuery(item.type, item.id);
-  const { source, branded, logo: logoUri } = resumeArtwork(item, detail, failed);
-  const logo = useTitleLogo(branded ? undefined : logoUri);
+  const requested = resumeArtwork(item, detail, failed);
+  // A metadata refresh can replace an ordinary backdrop with title-bearing
+  // artwork. Keep the old image visible until the replacement actually loads.
+  const [presented, setPresented] = useState(requested);
+  const [displayedSource, setDisplayedSource] = useState<string>();
+  const current = !presented.source || presented.source === requested.source || failed.includes(presented.source) ? requested : presented;
+  const pending = requested.source && requested.source !== current.source ? requested : undefined;
+  const layers = pending ? [current, pending] : [current];
+  const branded = current.branded && displayedSource === current.source;
+  const logoUri = current.logo;
+  const logo = useTitleLogo(current.branded ? undefined : logoUri);
   const progress = item.duration > 0 ? Math.min(1, item.position / item.duration) : 0;
   const remaining = Math.max(0, Math.ceil((item.duration - item.position) / 60));
   const resumeHref: Href = item.target.type === 'series'
@@ -37,8 +46,14 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
         <Animated.View style={motion.style}>
           <MediaZoomSource>
             <View collapsable={false} style={styles.card}>
-              {source && <ProgressiveArtwork uri={source} quality="episode" episodeBlurPlacement="lower" backgroundColor={THEME.dark.card} retainOnBlur revealImmediately
-                onError={() => setFailed(previous => [...previous, source])} />}
+              {layers.map(layer => layer.source && <View key={layer.source} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: layer.source === current.source ? 1 : 0 }]}>
+                <ProgressiveArtwork uri={layer.source} quality="episode" episodeBlurPlacement="lower" backgroundColor={THEME.dark.card} retainOnBlur revealImmediately
+                  onBaseDisplayed={() => {
+                    if (layer.source === current.source || layer.source === requested.source) setDisplayedSource(layer.source);
+                    if (layer.source === requested.source) setPresented(layer);
+                  }}
+                  onError={() => setFailed(previous => previous.includes(layer.source!) ? previous : [...previous, layer.source!])} />
+              </View>)}
               <View pointerEvents="none" style={{ height: artworkHeight, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16 }}>
                 {!branded && (logo
                   ? <TitleWordmark logo={logo} uri={logoUri} light={false} reveal={false} slot={{ width: width * 0.72, height: artworkHeight * 0.48 }} />
