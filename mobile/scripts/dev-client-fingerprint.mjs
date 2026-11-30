@@ -51,7 +51,7 @@ const producerPaths = [
   'scripts/dev-client-fingerprint.mjs',
   'scripts/inline-native-fingerprint.mjs',
   `scripts/dev-client-${platform}.sh`,
-  ...(platform === 'android' ? ['scripts/configure-android-sdk.sh'] : []),
+  ...(platform === 'android' ? ['scripts/configure-android-sdk.sh', 'scripts/patch-expo-video-android.cjs'] : []),
   'fingerprint.config.js',
   '.fingerprintignore',
 ];

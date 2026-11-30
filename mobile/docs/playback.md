@@ -6,7 +6,7 @@ Playback lab in Settings opens synthetic local clips or a user-supplied HTTPS vi
 
 The SDK 56-compatible `expo-video` 56.1.4 dependency supplies the Android player and the iOS comparison baseline:
 
-- Android: AndroidX Media3 ExoPlayer 1.9.0, with Media3 HLS, DASH and OkHttp data sources. The visible view uses SurfaceView instead of a composited texture. A player is released on unmount by the Expo hook.
+- Android: AndroidX Media3 ExoPlayer 1.9.0, with Media3 HLS, DASH and OkHttp data sources. The Jellyfin FFmpeg audio decoder (1.9.0+1) adds AC-3, E-AC-3, DTS, DTS-HD, TrueHD, FLAC and ALAC support. PCM-only outputs prefer FFmpeg audio decoding to avoid silent or unsupported platform decoders. Outputs that support surround bitstreams prefer the platform renderer. FFmpeg decodes to PCM and does not preserve Atmos metadata. Video decoding remains on the platform path. A player is released on unmount by the Expo hook.
 - iOS: AVFoundation AVPlayer. This is a comparison baseline, not a decision to replace VLC or AetherEngine for broad container and codec support.
 
 The lab reports the first rendered-frame event, native duration and clock updates, play/pause state, seek position, extraction errors and displayed preview images. It pauses on background and releases the source session on navigation away. Local test clips loop until paused so automation does not depend on simulator speed. A cached development client without the native video module reports the need to rebuild.
@@ -19,7 +19,10 @@ References:
 - [Media3 getting started](https://developer.android.com/media/media3/exoplayer/hello-world)
 - [Media3 supported formats](https://developer.android.com/media/media3/exoplayer/supported-formats)
 - [Media3 surface selection](https://developer.android.com/media/media3/ui/playerview#surfacetype)
+- [Jellyfin FFmpeg decoder source and build instructions](https://github.com/jellyfin/jellyfin-androidx-media/tree/v1.9.0%2B1) (GPL-3.0, including linked FFmpeg libraries)
 - [Expo development builds](https://docs.expo.dev/develop/development-builds/use-development-builds/)
+
+The mobile `postinstall` script applies the Android-only patch to the pinned Expo Video package. It checks the Expo Video and Media3 versions before editing either native source file. The Android development client fingerprint includes the patch so cached APKs without the decoder are not reused. Install a new native Android build to use the decoder. A Metro reload alone cannot add it.
 
 ## AetherEngine on iOS
 
