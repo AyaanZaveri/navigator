@@ -1,6 +1,6 @@
 import { triggerHaptic } from '@/lib/haptics';
 import { formatPlaybackTime, seekTarget, type PlaybackChapter } from '@/lib/playback-fixtures';
-import { createPlaybackPreviewPipeline, previewScrubStep } from '@/lib/playback-preview';
+import { createPlaybackPreviewPipeline, previewScrubStep, selectNearbyScrubPreview, type PlaybackPreview } from '@/lib/playback-preview';
 import { PLAYER_SEEK_STEP_SECONDS, scrubPreviewSize, seekByDelta } from '@/lib/player-presentation';
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -19,6 +19,28 @@ const SCRUB_COALESCE_MS = 60;
 const WARM_DELAY_MS = 800;
 
 type NonNullThumbnail = Exclude<PlayerThumbnail, null>;
+type PreviewState = {
+  preview: PlaybackPreview<NonNullThumbnail> | null;
+  width: number;
+  height: number;
+};
+
+const EMPTY_PREVIEW: PreviewState = { preview: null, width: 16, height: 9 };
+
+function updatePreview(
+  state: PreviewState,
+  candidate: PlaybackPreview<NonNullThumbnail> | null,
+  target: number,
+  maxDistance: number,
+): PreviewState {
+  const preview = selectNearbyScrubPreview(state.preview, candidate, target, maxDistance);
+  if (preview === state.preview) return state;
+  return {
+    preview,
+    width: preview?.frame.width ?? state.width,
+    height: preview?.frame.height ?? state.height,
+  };
+}
 
 function thumbnailBytes(frame: NonNullThumbnail): number {
   if (frame.width > 0 && frame.height > 0) {
@@ -53,7 +75,8 @@ export function PlayerTimeline({
 
   const [trackWidth, setTrackWidth] = useState(0);
   const [scrubbing, setScrubbing] = useState(false);
-  const [previewImage, setPreviewImage] = useState<PlayerThumbnail>(null);
+  const [previewState, setPreviewState] = useState(EMPTY_PREVIEW);
+  const previewImage = previewState.preview?.frame ?? null;
   const [previewDisplayed, setPreviewDisplayed] = useState(false);
   const [thumbnailVerified, setThumbnailVerified] = useState(false);
   const [pendingTime, setPendingTime] = useState<number | null>(null);
@@ -69,7 +92,7 @@ export function PlayerTimeline({
   const scrubCoalesceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastDispatchAtRef = useRef(0);
   const queuedScrubTimeRef = useRef<number | null>(null);
-  const scrubRequestIdRef = useRef(0);
+  const latestScrubTimeRef = useRef<number | null>(null);
   const pipelineRef = useRef<ReturnType<typeof createPlaybackPreviewPipeline<NonNullThumbnail>> | null>(null);
   const scrubbingRef = useRef(false);
   const hapticFiredOnHold = useRef(false);
@@ -77,6 +100,7 @@ export function PlayerTimeline({
   const validDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
   const pipelineDuration = validDuration > 0 ? Math.max(1, Math.floor(validDuration)) : 0;
   const scrubStep = previewScrubStep(pipelineDuration);
+  const nearbyDistance = Math.max(10, scrubStep * 3);
   const effectiveTime = pendingTime ?? currentTime;
   const playbackFraction = validDuration > 0 ? Math.max(0, Math.min(1, effectiveTime / validDuration)) : 0;
   const bufferedFraction = validDuration > 0 && Number.isFinite(bufferedPosition) && bufferedPosition > 0
@@ -84,6 +108,7 @@ export function PlayerTimeline({
     : 0;
 
   useEffect(() => {
+    setPreviewState(EMPTY_PREVIEW);
     if (!extractThumbnail || pipelineDuration <= 0) {
       pipelineRef.current?.dispose();
       pipelineRef.current = null;
@@ -97,8 +122,9 @@ export function PlayerTimeline({
       bytes: thumbnailBytes,
       extract: extractThumbnail,
       onScrubFrame: preview => {
-        if (!scrubbingRef.current) return;
-        setPreviewImage(preview.frame);
+        const target = latestScrubTimeRef.current;
+        if (!scrubbingRef.current || target === null) return;
+        setPreviewState(state => updatePreview(state, preview, target, nearbyDistance));
       },
     });
     pipelineRef.current = owner;
@@ -106,7 +132,15 @@ export function PlayerTimeline({
     // so the native retriever opens its container index before the first scrub.
     const warmTimer = setTimeout(() => {
       if (pipelineRef.current === owner && !scrubbingRef.current) {
-        void owner.warm(0);
+        void owner.warm(0).then(preview => {
+          if (preview && pipelineRef.current === owner && !scrubbingRef.current) {
+            setPreviewState(state => ({
+              ...state,
+              width: preview.frame.width,
+              height: preview.frame.height,
+            }));
+          }
+        });
       }
     }, WARM_DELAY_MS);
     return () => {
@@ -114,7 +148,7 @@ export function PlayerTimeline({
       owner.dispose();
       if (pipelineRef.current === owner) pipelineRef.current = null;
     };
-  }, [extractThumbnail, pipelineDuration, scrubStep]);
+  }, [extractThumbnail, pipelineDuration, scrubStep, nearbyDistance]);
 
   useEffect(() => {
     if (pendingTime === null) return;
@@ -137,8 +171,8 @@ export function PlayerTimeline({
   const previewSize = scrubPreviewSize(
     trackWidth,
     windowHeight,
-    previewImage?.width ?? 16,
-    previewImage?.height ?? 9,
+    previewState.width,
+    previewState.height,
   );
 
   useEffect(() => {
@@ -164,26 +198,17 @@ export function PlayerTimeline({
     onScrubStateChange(true, time);
     const owner = pipelineRef.current;
     if (!owner) return;
-    const requestId = ++scrubRequestIdRef.current;
-    const exact = owner.getCached(time);
-    if (exact) {
-      setPreviewImage(exact.frame);
-      return;
-    }
-    const nearby = owner.getNearestCached(time, Math.max(10, scrubStep * 3));
-    if (nearby) {
-      setPreviewImage(nearby.frame);
-    }
-
-    void owner.requestScrub(time).then(result => {
-      if (!scrubbingRef.current || pipelineRef.current !== owner || scrubRequestIdRef.current !== requestId) return;
-      if (result) setPreviewImage(result.frame);
-    });
-  }, [onScrubStateChange, scrubStep]);
+    const cached = owner.getCached(time) ?? owner.getNearestCached(time, nearbyDistance);
+    setPreviewState(state => updatePreview(state, cached, time, nearbyDistance));
+    // Even a cache hit supersedes any previous in-flight scrub request.
+    // The pipeline callback filters late frames against the latest target.
+    void owner.requestScrub(time);
+  }, [onScrubStateChange, nearbyDistance]);
 
   const requestThumbnail = useCallback((time: number) => {
     // Coalesce time-label and image updates together, including cache hits.
     // The leading request is immediate; later samples keep the latest target.
+    latestScrubTimeRef.current = time;
     queuedScrubTimeRef.current = time;
     const delay = Math.max(0, SCRUB_COALESCE_MS - (Date.now() - lastDispatchAtRef.current));
     if (delay === 0) {
@@ -222,7 +247,7 @@ export function PlayerTimeline({
 
   const handleHoldEnd = useCallback((fraction: number, commit: boolean) => {
     scrubbingRef.current = false;
-    scrubRequestIdRef.current += 1;
+    latestScrubTimeRef.current = null;
     queuedScrubTimeRef.current = null;
     if (scrubCoalesceTimer.current) {
       clearTimeout(scrubCoalesceTimer.current);
@@ -232,7 +257,7 @@ export function PlayerTimeline({
     const alreadyHapticked = hapticFiredOnHold.current;
     hapticFiredOnHold.current = false;
     setScrubbing(false);
-    setPreviewImage(null);
+    setPreviewState(state => state.preview ? { ...state, preview: null } : state);
     setPreviewDisplayed(false);
     onScrubStateChange(false, null);
     if (commit) commitSeek(fraction, !alreadyHapticked);
@@ -377,7 +402,7 @@ export function PlayerTimeline({
           style={styles.verifiedMarker}
         />
       )}
-      {scrubbing && previewImage && trackWidth > 0 && (
+      {scrubbing && extractThumbnail && trackWidth > 0 && (
         <Animated.View
           testID="catalog-player-scrub-preview"
           pointerEvents="none"
@@ -387,14 +412,17 @@ export function PlayerTimeline({
             tooltipPositionStyle,
           ]}
         >
-          <Image
-            testID={previewDisplayed ? 'catalog-player-scrub-thumbnail' : undefined}
-            source={previewImage}
-            style={styles.previewImage}
-            contentFit="contain"
-            transition={0}
-            onDisplay={onPreviewDisplayed}
-          />
+          {previewImage && (
+            <Image
+              testID={previewDisplayed ? 'catalog-player-scrub-thumbnail' : undefined}
+              source={previewImage}
+              style={styles.previewImage}
+              contentFit="contain"
+              transition={0}
+              onDisplay={onPreviewDisplayed}
+            />
+          )}
+          <View pointerEvents="none" style={styles.previewOutline} />
         </Animated.View>
       )}
 
@@ -488,11 +516,20 @@ const styles = StyleSheet.create({
     left: 0,
     bottom: PREVIEW_BOTTOM,
     zIndex: 30,
+    borderRadius: 16,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+    backgroundColor: 'rgba(180, 180, 180, 0.24)',
   },
   previewImage: {
     width: '100%',
     height: '100%',
-    borderRadius: 12,
-    overflow: 'hidden',
+  },
+  previewOutline: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 16,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
   },
 });

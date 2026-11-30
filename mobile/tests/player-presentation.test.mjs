@@ -255,6 +255,11 @@ test('player uses iOS Liquid Glass and inexpensive Android chrome, landscape lau
   assert.match(timeline, /onScrubFrame/);
   assert.doesNotMatch(timeline, /GlassView|tooltipFallback|tooltipTime|tooltipChapter|tooltipPendingTint/);
   assert.match(timeline, /contentFit="contain"/);
+  assert.match(timeline, /scrubbing && extractThumbnail && trackWidth > 0/);
+  assert.match(timeline, /previewOutline: \{[\s\S]*?borderWidth: StyleSheet.hairlineWidth/);
+  assert.match(timeline, /selectNearbyScrubPreview/);
+  assert.match(timeline, /backgroundColor: 'rgba\(180, 180, 180, 0.24\)'/);
+  assert.match(timeline, /transition=\{0\}/);
   assert.match(timeline, /bottom: PREVIEW_BOTTOM/);
   assert.match(timeline, /onBegin/);
   assert.doesNotMatch(timeline, /styles\.thumb/);

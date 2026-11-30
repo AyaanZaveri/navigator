@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createPlaybackPreviewPipeline, playbackPreviewTime, previewScrubStep } from '../lib/playback-preview.ts';
+import { createPlaybackPreviewPipeline, playbackPreviewTime, previewScrubStep, selectNearbyScrubPreview } from '../lib/playback-preview.ts';
 
 function deferredExtractor() {
   const calls = [];
@@ -169,4 +169,57 @@ test('duration-adaptive scrub buckets, nearest-frame lookup, and warm-up work to
   assert.deepEqual(calls, [0, 65]);
   assert.equal(p.getNearestCached(70, 10)?.frame, 'frame-65');
   assert.equal(p.getNearestCached(100, 10), null);
+});
+
+test('nearby previews remain stable, distant jumps clear them, and late frames cannot replace closer ones', () => {
+  const old = { time: 10, frame: 'old' };
+  const newer = { time: 14, frame: 'newer' };
+  assert.equal(selectNearbyScrubPreview(old, null, 20, 10), old);
+  assert.equal(selectNearbyScrubPreview(old, null, 21, 10), null);
+  assert.equal(selectNearbyScrubPreview(old, newer, 16, 10), newer);
+  assert.equal(selectNearbyScrubPreview(newer, old, 16, 10), newer);
+  assert.equal(selectNearbyScrubPreview(old, newer, 12, 10), old);
+  assert.equal(selectNearbyScrubPreview(null, old, 90, 10), null);
+});
+
+test('a cache hit supersedes pending work and late distant frames never flash over the placeholder', async () => {
+  const decoder = deferredExtractor();
+  let target = 10;
+  let shown = null;
+  const p = createPlaybackPreviewPipeline({
+    duration: 120,
+    extract: decoder.extract,
+    onScrubFrame: frame => {
+      shown = selectNearbyScrubPreview(shown, frame, target, 10);
+    },
+  });
+  const begin = p.requestScrub(target);
+  await decoder.complete('near');
+  await begin;
+  assert.equal(shown.frame, 'near');
+
+  target = 90;
+  shown = selectNearbyScrubPreview(shown, p.getNearestCached(target, 10), target, 10);
+  assert.equal(shown, null);
+  const distant = p.requestScrub(target);
+  target = 110;
+  shown = selectNearbyScrubPreview(shown, p.getNearestCached(target, 10), target, 10);
+  const latest = p.requestScrub(target);
+  await decoder.complete('distant');
+  assert.equal(await distant, null);
+  assert.equal(shown, null);
+
+  target = 10;
+  await p.requestScrub(target);
+  assert.equal(shown.frame, 'near');
+  await decoder.complete('latest');
+  assert.equal(await latest, null);
+  assert.equal(shown.frame, 'near');
+});
+
+test('nearest cached preview includes the exact distance boundary', async () => {
+  const p = createPlaybackPreviewPipeline({ duration: 120, extract: async time => time });
+  await p.requestScrub(10);
+  assert.equal(p.getNearestCached(20, 10)?.time, 10);
+  assert.equal(p.getNearestCached(20.01, 10), null);
 });
