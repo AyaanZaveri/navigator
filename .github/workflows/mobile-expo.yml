@@ -23,6 +23,10 @@ on:
         description: Run foundation and iOS checks only (for simulator retries)
         type: boolean
         default: false
+      benchmark_only:
+        description: Run release build and artwork benchmark without UI walkthroughs
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -86,10 +90,18 @@ jobs:
           cd android
           ./gradlew assembleRelease --no-daemon | tee ../test-results/android-build.log
       - name: Start API 35 emulator
+        if: github.event_name != 'workflow_dispatch' || !inputs.benchmark_only
+        run: bash scripts/prepare-android-device.sh
+      - name: Start AOSP emulator for focused benchmark
+        if: github.event_name == 'workflow_dispatch' && inputs.benchmark_only
+        env:
+          NAVIGATOR_ANDROID_API_LEVEL: '37'
         run: bash scripts/prepare-android-device.sh
       - name: Compare Android artwork renderer latency
         id: android_artwork_benchmark
         continue-on-error: true
+        env:
+          NAVIGATOR_ARTWORK_DIRECT_REPORT: ${{ inputs.benchmark_only }}
         run: python3 scripts/benchmark-artwork.py --platform android --output test-results/artwork-benchmark/android
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
@@ -99,6 +111,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Record native Android walkthrough
+        if: github.event_name != 'workflow_dispatch' || !inputs.benchmark_only
         id: android_walkthrough
         continue-on-error: true
         run: bash scripts/record-native-walkthrough.sh android test-results/walkthrough
@@ -110,6 +123,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Capture standalone Android screenshots
+        if: github.event_name != 'workflow_dispatch' || !inputs.benchmark_only
         id: android_capture
         continue-on-error: true
         run: bash scripts/capture-native-screens.sh android test-results/screens
@@ -120,6 +134,7 @@ jobs:
           path: mobile/test-results/screens/
           if-no-files-found: ignore
       - name: Android component and interaction tests
+        if: github.event_name != 'workflow_dispatch' || !inputs.benchmark_only
         run: |
           mkdir -p test-results/phone test-results/large-text
           result=0
@@ -215,6 +230,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Record native iPhone walkthrough
+        if: github.event_name != 'workflow_dispatch' || !inputs.benchmark_only
         id: iphone_walkthrough
         continue-on-error: true
         run: bash scripts/record-native-walkthrough.sh ios test-results/iPhone/walkthrough "$SIMULATOR_APP"
@@ -226,6 +242,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Capture standalone iPhone screenshots
+        if: github.event_name != 'workflow_dispatch' || !inputs.benchmark_only
         id: iphone_capture
         continue-on-error: true
         run: bash scripts/capture-native-screens.sh ios test-results/iPhone/screens iPhone "$SIMULATOR_APP"
@@ -236,6 +253,7 @@ jobs:
           path: mobile/test-results/iPhone/screens/
           if-no-files-found: warn
       - name: Capture standalone iPad screenshots and verify tablet layout
+        if: github.event_name != 'workflow_dispatch' || !inputs.benchmark_only
         id: ipad_capture
         continue-on-error: true
         run: bash scripts/capture-native-screens.sh ios test-results/iPad/screens iPad "$SIMULATOR_APP"
@@ -246,6 +264,7 @@ jobs:
           path: mobile/test-results/iPad/screens/
           if-no-files-found: warn
       - name: iPhone and iPad component and interaction tests
+        if: github.event_name != 'workflow_dispatch' || !inputs.benchmark_only
         run: |
           app=$(find "$RUNNER_TEMP/navigator-ios/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)
           test -n "$app"
