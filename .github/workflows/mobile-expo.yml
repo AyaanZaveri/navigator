@@ -115,10 +115,8 @@ jobs:
       - name: Start API 35 emulator
         if: github.event_name != 'workflow_dispatch' || !inputs.benchmark_only
         run: bash scripts/prepare-android-device.sh
-      - name: Start AOSP emulator for focused benchmark
+      - name: Start API 35 emulator for focused benchmark
         if: github.event_name == 'workflow_dispatch' && inputs.benchmark_only
-        env:
-          NAVIGATOR_ANDROID_API_LEVEL: '37'
         run: bash scripts/prepare-android-device.sh
       - name: Compare Android artwork renderer latency
         id: android_artwork_benchmark
