@@ -158,8 +158,10 @@ export function PlayerOverlay({
   });
 
   const controlsVisible = !controller.firstFrame || controller.failed || controller.ended || hasOpenOverlay || scrubState.active || chromeVisible;
-  const centerTransportVisible = controlsVisible && controller.firstFrame && !controller.failed && !hasOpenOverlay;
+  const secondaryChromeVisible = controlsVisible && !scrubState.active;
+  const centerTransportVisible = secondaryChromeVisible && controller.firstFrame && !controller.failed && !hasOpenOverlay;
   const androidBlurActive = controlsVisible && !controller.failed;
+  const androidSecondaryBlurActive = secondaryChromeVisible && !controller.failed;
 
   useEffect(() => {
     if (hideTimer.current) {
@@ -214,6 +216,7 @@ export function PlayerOverlay({
   }, [dismissOverlay, modalBackHandler, onClose]);
 
   const chromeOpacity = useSharedValue(controlsVisible ? 1 : 0);
+  const secondaryOpacity = useSharedValue(secondaryChromeVisible ? 1 : 0);
   const subtitleLift = useSharedValue(0);
 
   useEffect(() => {
@@ -224,6 +227,15 @@ export function PlayerOverlay({
       reduceMotion: ReduceMotion.System,
     }));
   }, [chromeOpacity, controlsVisible, reduceMotion]);
+
+  useEffect(() => {
+    const duration = reduceMotion ? 0 : secondaryChromeVisible ? 180 : 120;
+    secondaryOpacity.set(withTiming(secondaryChromeVisible ? 1 : 0, {
+      duration,
+      easing: OVERLAY_EASE,
+      reduceMotion: ReduceMotion.System,
+    }));
+  }, [reduceMotion, secondaryChromeVisible, secondaryOpacity]);
 
   const raisedSubtitleBottom = Math.max(layout.subtitleRaisedBottom, bottomChromeHeight + 8);
   const liftDistance = Math.max(0, raisedSubtitleBottom - layout.subtitleBaseBottom);
@@ -237,6 +249,7 @@ export function PlayerOverlay({
   }, [controller.failed, controller.firstFrame, controlsVisible, liftDistance, reduceMotion, subtitleLift]);
 
   const scrimFadeStyle = useAnimatedStyle(() => ({ opacity: chromeOpacity.get() }));
+  const secondaryFadeStyle = useAnimatedStyle(() => ({ opacity: secondaryOpacity.get() }));
   const subtitleTransformStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: subtitleLift.get() }],
   }));
@@ -424,7 +437,7 @@ export function PlayerOverlay({
       {/* Video and loading backdrop live inside BlurTargetView so Android 12+ BlurView samples live pixels */}
       <BlurTargetView ref={menuHost.blurTarget} style={StyleSheet.absoluteFill}>
         <View
-          testID={controller.engine === 'aether' ? 'catalog-player-engine-aether' : undefined}
+          testID={controller.engine === 'aether' ? 'catalog-player-engine-aether' : 'catalog-player-engine-expo'}
           style={StyleSheet.absoluteFill}
         >
           {controller.video}
@@ -690,12 +703,12 @@ export function PlayerOverlay({
           ]}
         >
           {/* Above-scrubber row: Title/metadata on the left, circular utility actions on the right */}
-          <View pointerEvents={controlsVisible ? 'box-none' : 'none'} style={[styles.aboveTimelineRow, layout.stackTitleAndTools && styles.stackedAboveTimeline]}>
+          <View pointerEvents={secondaryChromeVisible ? 'box-none' : 'none'} style={[styles.aboveTimelineRow, layout.stackTitleAndTools && styles.stackedAboveTimeline]}>
             <Animated.View
-              pointerEvents={controlsVisible ? 'auto' : 'none'}
-              accessibilityElementsHidden={!controlsVisible}
-              importantForAccessibility={controlsVisible ? 'auto' : 'no-hide-descendants'}
-              style={[styles.identityBlock, layout.stackTitleAndTools && styles.stackedIdentity, scrimFadeStyle]}
+              pointerEvents={secondaryChromeVisible ? 'auto' : 'none'}
+              accessibilityElementsHidden={!secondaryChromeVisible}
+              importantForAccessibility={secondaryChromeVisible ? 'auto' : 'no-hide-descendants'}
+              style={[styles.identityBlock, layout.stackTitleAndTools && styles.stackedIdentity, secondaryFadeStyle]}
             >
               {!!metadataLine && (
                 <Text numberOfLines={2} style={styles.metadataText}>{metadataLine}</Text>
@@ -712,16 +725,16 @@ export function PlayerOverlay({
               </Text>
             </Animated.View>
 
-            <View pointerEvents={controlsVisible ? 'box-none' : 'none'} style={[styles.utilityGroup, layout.stackTitleAndTools && styles.stackedUtilityGroup]}>
+            <View pointerEvents={secondaryChromeVisible ? 'box-none' : 'none'} style={[styles.utilityGroup, layout.stackTitleAndTools && styles.stackedUtilityGroup]}>
               <PlayerGlassGroup spacing={6} style={styles.utilityButtons}>
                 {hasChapters && (
                   <PlayerChromeButton
                     accessibilityLabel="Chapters"
                     accessibilityState={{ expanded: openDrawer === 'chapters' }}
                     active={openDrawer === 'chapters'}
-                    visible={controlsVisible}
+                    visible={secondaryChromeVisible}
                     blurTarget={menuHost.blurTarget}
-                    blurActive={androidBlurActive}
+                    blurActive={androidSecondaryBlurActive}
                     size={layout.chromeButtonSize}
                     onPress={() => toggleDrawer('chapters')}
                   >
@@ -733,9 +746,9 @@ export function PlayerOverlay({
                   <PlayerChromeButton
                     accessibilityLabel={`Video framing: ${VIDEO_FIT_LABELS[controller.videoFit]}. Switch to ${VIDEO_FIT_LABELS[nextFit]}`}
                     active={controller.videoFit !== 'contain'}
-                    visible={controlsVisible}
+                    visible={secondaryChromeVisible}
                     blurTarget={menuHost.blurTarget}
-                    blurActive={androidBlurActive}
+                    blurActive={androidSecondaryBlurActive}
                     size={layout.chromeButtonSize}
                     onPress={handleCycleVideoFit}
                   >
@@ -746,10 +759,10 @@ export function PlayerOverlay({
                 {controller.capabilities.playbackRate && (
                   <PlayerSpeedMenu
                     playbackRate={controller.playbackRate}
-                    visible={controlsVisible}
+                    visible={secondaryChromeVisible}
                     overlayHost={menuHost}
                     blurTarget={menuHost.blurTarget}
-                    blurActive={androidBlurActive}
+                    blurActive={androidSecondaryBlurActive}
                     buttonSize={layout.chromeButtonSize}
                     iconSize={layout.chromeIconSize}
                     onSelectSpeed={rate => {
@@ -764,9 +777,9 @@ export function PlayerOverlay({
                     accessibilityLabel="Audio & subtitles"
                     accessibilityState={{ expanded: openDrawer === 'tracks' }}
                     active={openDrawer === 'tracks' || controller.activeSubtitleTrackId !== null}
-                    visible={controlsVisible}
+                    visible={secondaryChromeVisible}
                     blurTarget={menuHost.blurTarget}
-                    blurActive={androidBlurActive}
+                    blurActive={androidSecondaryBlurActive}
                     size={layout.chromeButtonSize}
                     onPress={() => toggleDrawer('tracks')}
                   >
@@ -999,6 +1012,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 20,
+    overflow: 'visible',
   },
   aboveTimelineRow: {
     flexDirection: 'row',
@@ -1035,15 +1049,16 @@ const styles = StyleSheet.create({
     fontFamily: 'SunghyunSans-SemiBold',
     letterSpacing: -0.3,
   },
-  timelineSection: { width: '100%' },
+  timelineSection: { width: '100%', overflow: 'visible' },
   inlineTimelineRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: PLAYER_TIME_GAP,
     direction: 'ltr',
     width: '100%',
+    overflow: 'visible',
   },
-  timelineFlex: { flex: 1, minWidth: 0 },
+  timelineFlex: { flex: 1, minWidth: 0, overflow: 'visible' },
   underTimelineTimes: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -83,6 +83,80 @@ run_case() {
   fi
 }
 
+run_android_catalog_scrub() {
+  local fixture=$1
+  local destination="$folder/catalog-$fixture"
+  mkdir -p "$destination"
+  echo "Testing $fixture: catalog scrub thumbnail (android)"
+  if ! maestro test --device "$device" -e FIXTURE="$fixture" -e ENGINE="$engine" -e PLATFORM="$platform" \
+    --format junit --output "$destination/open-report.xml" \
+    --test-output-dir "$destination" --debug-output "$destination" \
+    "tests/playback/catalog-scrub-open.yaml" | tee "$destination/maestro-open.log"; then
+    result=1
+    return
+  fi
+
+  local coords=''
+  for attempt in 1 2 3; do
+    if timeout 15 adb -s "$device" shell uiautomator dump /sdcard/navigator-timeline.xml >/dev/null 2>&1 \
+      && timeout 15 adb -s "$device" shell cat /sdcard/navigator-timeline.xml > "$destination/timeline-hierarchy.xml" 2>/dev/null; then
+      coords=$(python3 - "$destination/timeline-hierarchy.xml" <<'PY'
+import re, sys
+from xml.etree import ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+for node in root.iter("node"):
+    rid = node.attrib.get("resource-id", "")
+    desc = node.attrib.get("content-desc", "")
+    if rid.endswith("catalog-player-timeline") or "Playback timeline" in desc:
+        m = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
+        if m:
+            l, t, r, b = map(int, m.groups())
+            w = max(1, r - l)
+            x1 = l + int(w * 0.20)
+            x2 = l + int(w * 0.78)
+            y = (t + b) // 2
+            print(f"{x1} {x2} {y}")
+            sys.exit(0)
+sys.exit(1)
+PY
+      ) && break
+    fi
+    sleep 1
+  done
+
+  if [ -z "$coords" ]; then
+    echo "Could not locate catalog-player-timeline bounds for $fixture" >&2
+    timeout 15 adb -s "$device" exec-out screencap -p > "$destination/timeline-missing.png" || true
+    result=1
+    return
+  fi
+
+  read -r x1 x2 y <<< "$coords"
+  echo "Scrubbing $fixture timeline from ($x1,$y) to ($x2,$y)"
+  adb -s "$device" shell input swipe "$x1" "$y" "$x2" "$y" 5000 &
+  local swipe_pid=$!
+  sleep 1.8
+  timeout 15 adb -s "$device" exec-out screencap -p > "$destination/catalog-scrub-thumbnail.png" || true
+  sleep 1.8
+  timeout 15 adb -s "$device" exec-out screencap -p > "$destination/catalog-scrub-thumbnail-2.png" || true
+  wait "$swipe_pid" || true
+  sleep 0.8
+  timeout 15 adb -s "$device" exec-out screencap -p > "$destination/catalog-after-scrub.png" || true
+
+  if ! maestro test --device "$device" -e FIXTURE="$fixture" -e ENGINE="$engine" -e PLATFORM="$platform" \
+    --format junit --output "$destination/report.xml" \
+    --test-output-dir "$destination" --debug-output "$destination" \
+    "tests/playback/catalog-scrub-verify.yaml" | tee "$destination/maestro.log"; then
+    result=1
+    return
+  fi
+
+  if [ ! -s "$destination/catalog-scrub-thumbnail.png" ]; then
+    echo "Missing scrub thumbnail screenshot: $destination/catalog-scrub-thumbnail.png" >&2
+    result=1
+  fi
+}
+
 # Required baseline uses real frames and thumbnails, not fixture screenshots.
 run_case mp4-avc cache
 run_case mp4-chapters chapters
@@ -110,10 +184,15 @@ if [ "$engine" = aether ]; then
     run_case "$fixture" catalog-supported
   done
   run_case mp4-hevc catalog-probe
+elif [ "$platform" = android ]; then
+  for fixture in mp4-avc mkv-avc; do
+    run_android_catalog_scrub "$fixture"
+  done
 fi
 if [ "${NAVIGATOR_ADAPTIVE_FIXTURES:-0}" = 1 ]; then
   if [ "$platform" = android ]; then
     adb -s "$device" reverse tcp:8765 tcp:8765
+    adb -s "$device" reverse tcp:8766 tcp:8766
   fi
   python3 scripts/prepare-adaptive-playback-fixtures.py --serve 8765 --directory "${RUNNER_TEMP:?}/navigator-adaptive-fixtures" \
     > "$folder/adaptive-origin.log" 2>&1 &
@@ -128,7 +207,7 @@ if [ "${NAVIGATOR_ADAPTIVE_FIXTURES:-0}" = 1 ]; then
   curl -fsS -o /dev/null http://127.0.0.1:8765/dash/manifest.mpd
   run_case adaptive-hls adaptive
   if [ "$platform" = android ]; then run_case adaptive-dash adaptive; else run_case adaptive-dash adaptive-probe; fi
-  if [ "$engine" = aether ]; then
+  if [ "$engine" = aether ] || [ "$platform" = android ]; then
     # Reuse the existing byte-range test server for a remote catalog MKV.
     range_dir="${RUNNER_TEMP:?}/navigator-remote-fixture"
     mkdir -p "$range_dir"
@@ -141,7 +220,11 @@ if [ "${NAVIGATOR_ADAPTIVE_FIXTURES:-0}" = 1 ]; then
       sleep 1
     done
     test "$(curl -fsS -o /dev/null -w '%{http_code}' -H 'Range: bytes=0-31' http://127.0.0.1:8766/fixture.mkv)" = 206
-    run_case remote-mkv-avc catalog-supported
+    if [ "$engine" = aether ]; then
+      run_case remote-mkv-avc catalog-supported
+    else
+      run_android_catalog_scrub remote-mkv-avc
+    fi
   fi
 fi
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
@@ -158,6 +241,8 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
         expected='Catalog compatibility probe (HEVC)'
       elif [ "$name" = catalog-mkv-av1-subs ]; then
         expected='Catalog playback and display embedded subtitles'
+      elif [[ "$name" = catalog-* ]] && [ "$platform" = android ]; then
+        expected='Catalog playback, scrub drag, and live thumbnail display (Media3 ExoPlayer)'
       elif [[ "$name" = catalog-* ]]; then
         expected='Catalog playback and advancing clock (AetherEngine)'
       elif [ "$name" = mp4-avc ]; then
@@ -196,6 +281,8 @@ PY
           observed='Rendered and displayed uncached/cached previews'
         elif [ -n "$(find "$dest" -name 'subtitle-rendered.png' -print -quit)" ] && [ -n "$(find "$dest" -name 'subtitle-disabled.png' -print -quit)" ]; then
           observed='Rendered, extracted preview, displayed and disabled embedded subtitles'
+        elif [ -n "$(find "$dest" -name 'catalog-scrub-thumbnail.png' -print -quit)" ]; then
+          observed='Catalog playback rendered, scrubbed, and displayed live thumbnail'
         elif [ -n "$(find "$dest" -name 'catalog-subtitle-rendered.png' -print -quit)" ]; then
           observed='Catalog playback rendered, clock advanced and subtitles displayed'
         elif [ -n "$(find "$dest" -name 'catalog-rendered.png' -print -quit)" ]; then

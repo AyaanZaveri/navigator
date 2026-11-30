@@ -6,11 +6,16 @@ on:
         description: Run only the iOS simulator playback tests
         type: boolean
         default: false
+      android_only:
+        description: Run only the Android emulator playback tests
+        type: boolean
+        default: false
   push:
     paths:
       - 'mobile/app/playback-lab.tsx'
       - 'mobile/components/playback/**'
       - 'mobile/lib/playback-*.ts'
+      - 'mobile/lib/player-*.ts'
       - 'mobile/assets/playback/**'
       - 'mobile/native/**'
       - 'mobile/plugins/**'
@@ -18,6 +23,7 @@ on:
       - 'mobile/tests/playback-*.test.mjs'
       - 'mobile/scripts/generate-playback-fixtures.py'
       - 'mobile/scripts/prepare-adaptive-playback-fixtures.py'
+      - 'mobile/scripts/patch-expo-video-android.cjs'
       - 'mobile/scripts/test-native-playback.sh'
       - 'mobile/package*.json'
       - 'mobile/app.json'
@@ -120,6 +126,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   ios:
+    if: ${{ !inputs.android_only }}
     needs: fixtures
     name: iOS playback (${{ matrix.engine }})
     strategy:

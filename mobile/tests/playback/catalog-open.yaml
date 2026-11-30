@@ -33,7 +33,7 @@ appId: app.navigator.mobile
     timeout: 45000
 - extendedWaitUntil:
     visible:
-      id: playback-engine-aether
+      id: "playback-engine-${ENGINE}"
     timeout: 15000
 - scrollUntilVisible:
     element:
@@ -47,4 +47,4 @@ appId: app.navigator.mobile
       id: catalog-player
     timeout: 15000
 - assertVisible:
-    id: catalog-player-engine-aether
+    id: "catalog-player-engine-${ENGINE}"

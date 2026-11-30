@@ -1,0 +1,15 @@
+appId: app.navigator.mobile
+name: Verify scrub thumbnail display and close the catalog player
+---
+- extendedWaitUntil:
+    visible:
+      id: catalog-player-scrub-thumbnail-verified
+    timeout: 10000
+- assertNotVisible:
+    id: catalog-player-error
+- tapOn:
+    id: catalog-player-close
+- extendedWaitUntil:
+    notVisible:
+      id: catalog-player
+    timeout: 10000

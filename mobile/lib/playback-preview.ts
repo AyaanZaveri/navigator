@@ -17,6 +17,8 @@ type Options<T> = {
   maxEntries?: number;
   maxBytes?: number;
   maxQueuedChapters?: number;
+  /** Called with each completed scrub frame while scrubbing remains active. */
+  onScrubFrame?: (preview: PlaybackPreview<T>) => void;
 };
 
 type Request<T> = {
@@ -93,6 +95,7 @@ export function createPlaybackPreviewPipeline<T>(options: Options<T>) {
     if (closed || activeTime !== null) return;
     const next = scrub ?? chapters.values().next().value;
     if (!next) return;
+    const isScrubWork = scrub === next;
     const time = next.time;
     activeTime = time;
     let result = touch(time);
@@ -110,9 +113,13 @@ export function createPlaybackPreviewPipeline<T>(options: Options<T>) {
     } finally {
       activeTime = null;
       if (!closed) {
+        if (isScrubWork && result && scrub !== null && scrub.time !== time) {
+          options.onScrubFrame?.(result);
+        }
         if (scrub?.time === time) {
           const current = scrub;
           scrub = null;
+          if (result) options.onScrubFrame?.(result);
           current.resolve(result);
         }
         const chapter = chapters.get(time);
@@ -132,7 +139,10 @@ export function createPlaybackPreviewPipeline<T>(options: Options<T>) {
     cancelScrub();
     if (target === null) return Promise.resolve(null);
     const cached = touch(target);
-    if (cached) return Promise.resolve(cached);
+    if (cached) {
+      options.onScrubFrame?.(cached);
+      return Promise.resolve(cached);
+    }
     const request = makeRequest<T>(target);
     scrub = request;
     void pump();

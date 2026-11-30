@@ -234,6 +234,10 @@ test('player uses iOS Liquid Glass, Android button blur, landscape launch, nativ
   assert.doesNotMatch(speedMenu, /Normal/);
 
   assert.match(timeline, /catalog-player-timeline/);
+  assert.match(timeline, /catalog-player-scrub-preview/);
+  assert.match(timeline, /catalog-player-scrub-thumbnail-verified/);
+  assert.match(timeline, /createPlaybackPreviewPipeline/);
+  assert.match(timeline, /onScrubFrame/);
   assert.match(timeline, /glassEffectStyle="clear"/);
   assert.match(timeline, /onBegin/);
   assert.doesNotMatch(timeline, /styles\.thumb/);

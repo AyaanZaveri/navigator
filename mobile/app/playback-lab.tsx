@@ -126,7 +126,7 @@ export default function PlaybackLabScreen() {
         if (!source) { setInvalidUrl(true); return; }
         open({ label: 'Direct video', source });
       }}><Text>Open video</Text></Button>
-      {ciFixtures && Platform.OS === 'ios' && <>
+      {ciFixtures && <>
         <Text role="heading" className="text-xl font-nav-semibold">Catalog player tests</Text>
         {testClips.map(clip => <Button key={clip.id} testID={`playback-catalog-${clip.id}`} variant="outline" className="justify-start" onPress={() => void openCatalog(clip.selection)}><Text>{clip.selection.label}</Text></Button>)}
       </>}

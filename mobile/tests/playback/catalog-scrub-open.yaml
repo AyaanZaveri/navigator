@@ -1,0 +1,19 @@
+appId: app.navigator.mobile
+name: Open the catalog player and pause with controls visible for scrub verification
+---
+- runFlow: catalog-open.yaml
+- extendedWaitUntil:
+    visible:
+      id: catalog-player-first-frame
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: catalog-player-progress
+    timeout: 10000
+- assertNotVisible:
+    id: catalog-player-error
+- takeScreenshot: catalog-rendered
+- tapOn:
+    id: catalog-player-toggle
+- assertVisible:
+    id: catalog-player-timeline
