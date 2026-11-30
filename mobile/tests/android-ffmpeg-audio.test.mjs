@@ -17,17 +17,79 @@ const player = `  private var renderersFactory = DefaultRenderersFactory(context
     .setEnableDecoderFallback(true)
   private val listeners = listOf<Any>()`;
 
-function fixture(t, { version = expoVideoVersion, gradleSource = gradle, playerSource = player } = {}) {
+const subtitle = `package expo.modules.video.utils
+
+import android.content.Context
+import android.util.TypedValue
+import android.view.accessibility.CaptioningManager
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.PlayerView
+
+object SubtitleUtils {
+  fun configureSubtitleView(playerView: PlayerView, context: Context) {
+    playerView.subtitleView?.apply {
+      setApplyEmbeddedStyles(false)
+      setApplyEmbeddedFontSizes(false)
+
+      // Apply system accessibility caption style but with reasonable base font size
+      val captioningManager = context.getSystemService(Context.CAPTIONING_SERVICE) as? CaptioningManager
+      val userStyle = captioningManager?.userStyle
+
+      if (userStyle != null) {
+        val systemStyle = CaptionStyleCompat.createFromCaptionStyle(userStyle)
+        setStyle(systemStyle)
+
+        val fontScale = captioningManager.fontScale
+        val baseFontSize = 16f // Reasonable base size
+        setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, baseFontSize * fontScale)
+      }
+    }
+  }
+}`;
+
+const view = `  override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+    super.onLayout(changed, l, t, r, b)
+    // On every re-layout ExoPlayer resets the timeBar to be enabled.
+    playerView.setTimeBarInteractive(videoPlayer?.requiresLinearPlayback ?: true)
+  }`;
+const fullscreen = `    playerView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+      // On every re-layout ExoPlayer makes the timeBar interactive.
+      playerView.setTimeBarInteractive(requiresLinearPlayback)
+    }`;
+
+function fixture(t, {
+  version = expoVideoVersion,
+  gradleSource = gradle,
+  playerSource = player,
+  subtitleSource = subtitle,
+  viewSource = view,
+  fullscreenSource = fullscreen,
+} = {}) {
   const root = mkdtempSync(join(tmpdir(), 'navigator-expo-video-patch-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const playerDirectory = join(root, 'android', 'src', 'main', 'java', 'expo', 'modules', 'video', 'player');
+  const videoDirectory = join(root, 'android', 'src', 'main', 'java', 'expo', 'modules', 'video');
+  const playerDirectory = join(videoDirectory, 'player');
   mkdirSync(playerDirectory, { recursive: true });
+  mkdirSync(join(videoDirectory, 'utils'), { recursive: true });
   const gradlePath = join(root, 'android', 'build.gradle');
   const playerPath = join(playerDirectory, 'VideoPlayer.kt');
+  const subtitlePath = join(videoDirectory, 'utils', 'SubtitleUtils.kt');
+  const viewPath = join(videoDirectory, 'VideoView.kt');
+  const fullscreenPath = join(videoDirectory, 'FullscreenPlayerActivity.kt');
   writeFileSync(join(root, 'package.json'), JSON.stringify({ version }));
-  writeFileSync(gradlePath, gradleSource);
-  writeFileSync(playerPath, playerSource);
-  return { root, gradlePath, playerPath, readGradle: () => readFileSync(gradlePath, 'utf8'), readPlayer: () => readFileSync(playerPath, 'utf8') };
+  const paths = [gradlePath, playerPath, subtitlePath, viewPath, fullscreenPath];
+  for (const [index, source] of [gradleSource, playerSource, subtitleSource, viewSource, fullscreenSource].entries()) {
+    writeFileSync(paths[index], source);
+  }
+  return {
+    root,
+    readGradle: () => readFileSync(gradlePath, 'utf8'),
+    readPlayer: () => readFileSync(playerPath, 'utf8'),
+    readSubtitle: () => readFileSync(subtitlePath, 'utf8'),
+    readView: () => readFileSync(viewPath, 'utf8'),
+    readFullscreen: () => readFileSync(fullscreenPath, 'utf8'),
+    readAll: () => paths.map(path => readFileSync(path, 'utf8')),
+  };
 }
 
 test('FFmpeg patch adds the matching AAR and enables extension renderers without changing video decoding', t => {
@@ -55,9 +117,47 @@ test('FFmpeg patch rejects unfamiliar Expo Video, Media3, or renderer sources be
     [{ playerSource: player.replace('.setEnableDecoderFallback(true)', '.setEnableDecoderFallback(false)') }, /unexpected renderer factory/],
   ]) {
     const f = fixture(t, options);
-    const before = [f.readGradle(), f.readPlayer()];
+    const before = f.readAll();
     assert.throws(() => patchExpoVideoAndroid(f.root), expected);
-    assert.deepEqual([f.readGradle(), f.readPlayer()], before);
+    assert.deepEqual(f.readAll(), before);
+  }
+});
+
+test('Android subtitle default matches the web font and size, while preserving system caption settings and bitmap support', t => {
+  const f = fixture(t);
+  patchExpoVideoAndroid(f.root);
+  const kotlin = f.readSubtitle();
+  assert.match(kotlin, /captioningManager\?\.takeIf \{ it\.isEnabled \}\?\.userStyle/);
+  assert.match(kotlin, /if \(userStyle != null\) \{\s*CaptionStyleCompat\.createFromCaptionStyle\(userStyle\)/);
+  assert.match(kotlin, /Color\.WHITE, Color\.TRANSPARENT, Color\.TRANSPARENT,\s*CaptionStyleCompat\.EDGE_TYPE_OUTLINE, Color\.BLACK/);
+  assert.match(kotlin, /ReactFontManager\.getInstance\(\)\.getTypeface\("SunghyunSans-Medium", Typeface\.NORMAL, context\.assets\)/);
+  assert.match(kotlin, /\(playerView\.width\.takeIf \{ it > 0 \} \?: metrics\.widthPixels\) \/ metrics\.density/);
+  assert.match(kotlin, /\(viewportWidthDp \* 0\.021f\)\.coerceIn\(18f, 30f\)/);
+  assert.match(kotlin, /captioningManager\?\.fontScale \?: 1f/);
+  assert.match(kotlin, /setFixedTextSize\(TypedValue\.COMPLEX_UNIT_SP, baseFontSize \* fontScale\)/);
+  assert.match(kotlin, /setBottomPaddingFraction\(0\.1f\)/);
+  assert.match(kotlin, /setApplyEmbeddedStyles\(false\)/);
+  assert.match(kotlin, /setApplyEmbeddedFontSizes\(false\)/);
+  assert.doesNotMatch(kotlin, /setCues|onCues/);
+  assert.match(f.readView(), /if \(changed\) SubtitleUtils\.configureSubtitleView\(playerView, context\)/);
+  assert.match(f.readFullscreen(), /if \(right - left != oldRight - oldLeft\) SubtitleUtils\.configureSubtitleView\(playerView, this\)/);
+  assert.equal((f.readFullscreen().match(/addOnLayoutChangeListener/g) || []).length, 1);
+  const patched = f.readAll();
+  patchExpoVideoAndroid(f.root);
+  assert.deepEqual(f.readAll(), patched);
+});
+
+test('Android subtitle patch rejects changed native sources without partially applying audio or subtitle patches', t => {
+  for (const [options, expected] of [
+    [{ subtitleSource: subtitle.replace('import android.util.TypedValue', 'import android.os.Build') }, /unexpected subtitle imports/],
+    [{ subtitleSource: subtitle.replace('16f', '17f') }, /unexpected subtitle default style/],
+    [{ viewSource: view.replace('super.onLayout(changed, l, t, r, b)', 'super.onLayout(true, l, t, r, b)') }, /unexpected video view layout/],
+    [{ fullscreenSource: fullscreen.replace('addOnLayoutChangeListener', 'anotherListener') }, /unexpected fullscreen view layout/],
+  ]) {
+    const f = fixture(t, options);
+    const before = f.readAll();
+    assert.throws(() => patchExpoVideoAndroid(f.root), expected);
+    assert.deepEqual(f.readAll(), before);
   }
 });
 

@@ -54,6 +54,53 @@ test('the menu opens above a heading near the bottom of the window', () => {
   assert.equal(layout.opensBelow, false);
 });
 
+test('a compact speed menu centers above the circular trigger when all rates fit', () => {
+  const anchor = { x: 810, y: 400, width: 48, height: 48 };
+  const layout = anchoredMenuLayout(1000, 510, tablet, anchor, 7, 1, false, 'android', 'compact');
+  assert.equal(layout.width, 144);
+  assert.equal(layout.left + layout.width / 2, anchor.x + anchor.width / 2);
+  assert.equal(layout.anchorCenterX, 72);
+  assert.equal(layout.maxHeight, 344);
+  assert.equal(layout.rowHeight, 48);
+  assert.equal(layout.top + layout.maxHeight, anchor.y - 4);
+  assert.equal(layout.opensBelow, false);
+  assert.equal(layout.scrollable, false);
+});
+
+test('a compact speed menu shifts minimally toward the safe window edge to reveal all seven rates', () => {
+  const insets = { left: 56, right: 0, top: 24, bottom: 24 };
+  const anchor = { x: 837, y: 333, width: 48, height: 48 };
+  const layout = anchoredMenuLayout(1000, 449, insets, anchor, 7, 1, false, 'android', 'compact');
+  assert.equal(layout.width, 144);
+  assert.equal(layout.top, insets.top + 8);
+  assert.equal(layout.maxHeight, 7 * layout.rowHeight + 2 * layout.padding);
+  assert.ok(layout.top + layout.maxHeight <= 449 - insets.bottom - 8);
+  assert.ok(layout.top + layout.maxHeight > anchor.y - 4, 'overlap only because all rates do not fit above');
+  assert.equal(layout.scrollable, false);
+});
+
+test('a compact speed menu scrolls at larger text sizes on short screens, without lowering touch targets', () => {
+  const insets = { left: 40, right: 20, top: 24, bottom: 24 };
+  const anchor = { x: 800, y: 244, width: 48, height: 48 };
+  const layout = anchoredMenuLayout(880, 340, insets, anchor, 7, 2, false, 'android', 'compact');
+  assert.equal(layout.width, 240);
+  assert.ok(layout.left + layout.width <= 880 - insets.right - 8);
+  assert.ok(layout.top >= insets.top + 8);
+  assert.equal(layout.top + layout.maxHeight, anchor.y - 4);
+  assert.ok(layout.rowHeight >= 48);
+  assert.equal(layout.scrollable, true);
+  assert.deepEqual(layout, anchoredMenuLayout(880, 340, insets, anchor, 7, 2, true, 'android', 'compact'));
+});
+
+test('a compact speed menu opens below its anchor if that side has room', () => {
+  const anchor = { x: 100, y: 100, width: 48, height: 48 };
+  const layout = anchoredMenuLayout(390, 800, phone, anchor, 7, 1, false, 'ios', 'compact');
+  assert.equal(layout.opensBelow, true);
+  assert.equal(layout.top, anchor.y + anchor.height + 4);
+  assert.equal(layout.scrollable, false);
+  assert.equal(layout.rowHeight, 48);
+});
+
 test('a long season list stays scrollable within safe bounds at large text sizes', () => {
   for (const [width, height, insets] of [[320, 600, phone], [1024, 768, tablet], [768, 420, tablet]]) {
     const layout = anchoredMenuLayout(width, height, insets, { x: width - 130, y: height / 2, width: 110, height: 48 }, 30, 2);
@@ -120,7 +167,7 @@ test('Android uses a smaller surface, highlighted choice and native ripple inste
   assert.match(menu, /android && row\.value === value && \{ backgroundColor: androidSelectedFill \}/);
   assert.match(menu, /androidSelectedFill = appearance === 'dark' \? '#ffffff1a' : '#0000000f'/);
   assert.match(menu, /android_ripple=\{androidButtonRipple/);
-  assert.match(menu, /showsVerticalScrollIndicator=\{!android && layout\.scrollable\}/);
+  assert.match(menu, /showsVerticalScrollIndicator=\{\(!android \|\| compact\) && layout\.scrollable\}/);
   assert.match(menu, /overlayHost\.root\.current\?\.measure\(/);
 });
 
@@ -133,6 +180,23 @@ test('Android uses a screen-local portal with the same clipped blur material as 
   assert.match(menu, /androidBlur: \{[^\n]*borderRadius: androidMenuRadius, overflow: 'hidden'/);
   assert.match(menu, /BackHandler\.addEventListener\('hardwareBackPress'/);
   assert.match(menu, /onVisibilityChange\(false\)/);
+});
+
+test('the speed menu opts into compact geometry and measures the fixed trigger slot', () => {
+  const speed = readFileSync(new URL('../components/playback/player-speed-menu.tsx', import.meta.url), 'utf8');
+  const menu = readFileSync(new URL('../components/ui/anchored-menu.tsx', import.meta.url), 'utf8');
+  assert.match(speed, /variant="compact"/);
+  assert.match(menu, /compact \? undefined : touch/);
+  assert.match(menu, /persistentScrollbar=\{android && compact && layout\.scrollable\}/);
+  assert.match(menu, /compactOverlay: \{ zIndex: 50 \}/);
+});
+
+test('an Android native modal can dismiss an open anchored menu before closing the player', () => {
+  const menu = readFileSync(new URL('../components/ui/anchored-menu.tsx', import.meta.url), 'utf8');
+  assert.match(menu, /if \(!dismissMenu\.current\) return false;\s*dismissMenu\.current\(\);\s*return true/);
+  assert.match(menu, /const unregisterDismiss = registerDismiss\?\.\(close\)/);
+  assert.match(menu, /unregisterDismiss\?\.\(\)/);
+  assert.match(menu, /if \(dismissMenu\.current === close\) dismissMenu\.current = null/);
 });
 
 test('the menu animates from its anchored edge and keeps the modal open until dismissal completes', () => {

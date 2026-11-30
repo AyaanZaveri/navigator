@@ -1,4 +1,5 @@
-import { formatTrackDisplay, type PlayerMetadata } from '@/lib/player-presentation';
+import type { PlayerMetadata } from '@/lib/player-presentation';
+import { formatLanguageTrack } from '@/lib/player-track-language';
 import { useCallback, useMemo } from 'react';
 import { useAetherPlayer } from './aether-player';
 import { PlayerOverlay } from './player-overlay';
@@ -30,7 +31,7 @@ export function AetherCatalogPlayer({
   const audioTracks = useMemo(
     () => status.audioTracks.map((track, index) => ({
       id: String(track.id),
-      ...formatTrackDisplay(track, index),
+      ...formatLanguageTrack(track, index),
     })),
     [status.audioTracks],
   );
@@ -38,7 +39,7 @@ export function AetherCatalogPlayer({
   const subtitleTracks = useMemo(
     () => status.subtitleTracks.map((track, index) => ({
       id: String(track.id),
-      ...formatTrackDisplay(track, index),
+      ...formatLanguageTrack(track, index),
     })),
     [status.subtitleTracks],
   );

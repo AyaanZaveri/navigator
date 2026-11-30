@@ -4,7 +4,7 @@ import { Text } from '@/components/ui/text';
 import { useAndroidBackPreviewBlocked } from '@/lib/android-predictive-back';
 import { triggerHaptic } from '@/lib/haptics';
 import { androidButtonRipple } from '@/lib/interaction-policy';
-import { anchoredMenuAnchorInOverlay, anchoredMenuLayout, type AnchoredMenuAnchor } from '@/lib/anchored-menu';
+import { anchoredMenuAnchorInOverlay, anchoredMenuLayout, type AnchoredMenuAnchor, type AnchoredMenuVariant } from '@/lib/anchored-menu';
 import { THEME } from '@/lib/theme';
 import { Portal } from '@rn-primitives/portal';
 import { BlurView } from 'expo-blur';
@@ -26,6 +26,7 @@ export type AnchoredMenuOverlayHost = {
   root: RefObject<View | null>;
   blurTarget: RefObject<View | null>;
   onVisibilityChange: (open: boolean) => void;
+  registerDismiss?: (close: () => boolean) => () => void;
 };
 
 /** One screen-local host for any anchored menu, also usable as a drawer blur target. */
@@ -34,7 +35,20 @@ export function useAnchoredMenuHost() {
   const root = useRef<View>(null);
   const blurTarget = useRef<View>(null);
   const [isOpen, onVisibilityChange] = useState(false);
-  return { name, root, blurTarget, onVisibilityChange, isOpen };
+  const dismissMenu = useRef<(() => boolean) | null>(null);
+  const registerDismiss = useCallback((close: () => boolean) => {
+    dismissMenu.current = close;
+    return () => {
+      if (dismissMenu.current === close) dismissMenu.current = null;
+    };
+  }, []);
+  // A containing native Modal may receive Back instead of BackHandler.
+  const dismiss = useCallback(() => {
+    if (!dismissMenu.current) return false;
+    dismissMenu.current();
+    return true;
+  }, []);
+  return { name, root, blurTarget, onVisibilityChange, isOpen, registerDismiss, dismiss };
 }
 
 export type AnchoredMenuOption<Value extends string | number> = { value: Value; label: string };
@@ -49,7 +63,7 @@ export type AnchoredMenuTriggerRenderProps = {
 };
 
 /** Adaptive, single-choice heading dropdown. Options and selection are owned by the caller. */
-export function AnchoredMenu<Value extends string | number>({ options, value, onValueChange, overlayHost, triggerLabel, accessibilityLabel = 'Choose option', dismissLabel = 'Dismiss options', staticWhenSingle = false, appearanceOverride, renderTrigger, testIDs }: {
+export function AnchoredMenu<Value extends string | number>({ options, value, onValueChange, overlayHost, triggerLabel, accessibilityLabel = 'Choose option', dismissLabel = 'Dismiss options', staticWhenSingle = false, appearanceOverride, variant = 'standard', renderTrigger, testIDs }: {
   options: readonly AnchoredMenuOption<Value>[];
   value: Value;
   onValueChange: (value: Value) => void;
@@ -59,6 +73,7 @@ export function AnchoredMenu<Value extends string | number>({ options, value, on
   dismissLabel?: string;
   staticWhenSingle?: boolean;
   appearanceOverride?: 'light' | 'dark';
+  variant?: AnchoredMenuVariant;
   renderTrigger?: (props: AnchoredMenuTriggerRenderProps) => ReactNode;
   testIDs?: { trigger?: string; heading?: string; menu?: string; option?: (value: Value) => string };
 }) {
@@ -66,6 +81,7 @@ export function AnchoredMenu<Value extends string | number>({ options, value, on
   const appearance = appearanceOverride ?? colorScheme ?? 'light';
   const theme = THEME[appearance];
   const android = Platform.OS === 'android';
+  const compact = variant === 'compact';
   const androidSelectedFill = appearance === 'dark' ? '#ffffff1a' : '#0000000f';
   const glassAvailable = useLiquidGlassSurfaceAvailable();
   const { width, height, fontScale } = useWindowDimensions();
@@ -109,19 +125,21 @@ export function AnchoredMenu<Value extends string | number>({ options, value, on
     }
     return true;
   }, [finishClose, reduceMotion, reveal]);
-  const { onVisibilityChange } = overlayHost;
+  const { onVisibilityChange, registerDismiss } = overlayHost;
   useEffect(() => {
     if (!android || !open) return;
     onVisibilityChange(true);
+    const unregisterDismiss = registerDismiss?.(close);
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       close();
       return true;
     });
     return () => {
       subscription.remove();
+      unregisterDismiss?.();
       onVisibilityChange(false);
     };
-  }, [android, close, onVisibilityChange, open]);
+  }, [android, close, onVisibilityChange, open, registerDismiss]);
   const show = (event: GestureResponderEvent) => {
     const present = (localAnchor: AnchoredMenuAnchor, frame: AnchoredMenuAnchor | null) => {
       if (localAnchor.width <= 0 || localAnchor.height <= 0) return;
@@ -143,7 +161,10 @@ export function AnchoredMenu<Value extends string | number>({ options, value, on
         overlayHost.root.current?.measure((_rootX, _rootY, rootWidth, rootHeight, rootX, rootY) => {
           if (rootWidth <= 0 || rootHeight <= 0) return;
           const frame = { x: rootX, y: rootY, width: rootWidth, height: rootHeight };
-          present(anchoredMenuAnchorInOverlay({ x, y, width: measuredWidth, height: measuredHeight }, frame, touch), frame);
+          // Compact menus use a nested, smaller visual button inside a fixed
+          // touch slot. A touch's local coordinates are not relative to that
+          // slot, so use its measured rectangle rather than the touch origin.
+          present(anchoredMenuAnchorInOverlay({ x, y, width: measuredWidth, height: measuredHeight }, frame, compact ? undefined : touch), frame);
         });
       });
     } else {
@@ -162,14 +183,14 @@ export function AnchoredMenu<Value extends string | number>({ options, value, on
   });
   const layout = anchor && anchoredMenuLayout(
     screenFrame?.width ?? width, screenFrame?.height ?? height, insets, anchor,
-    options.length, fontScale, I18nManager.isRTL, android ? 'android' : 'ios',
+    options.length, fontScale, I18nManager.isRTL, android ? 'android' : 'ios', variant,
   );
 
   if (!canChoose) return <View style={styles.heading}>
     <Text testID={testIDs?.heading} role="heading" className="text-xl font-nav-semibold">{name}</Text>
   </View>;
 
-  const menuContent = <View key={portalName} style={android ? [styles.root, styles.overlay] : styles.root} onLayout={android ? animateOpen : undefined}>
+  const menuContent = <View key={portalName} style={android ? [styles.root, styles.overlay, compact && styles.compactOverlay] : styles.root} onLayout={android ? animateOpen : undefined}>
         <Pressable accessibilityRole="button" accessibilityLabel={dismissLabel} onPress={close} style={StyleSheet.absoluteFill} />
         {layout && <View testID={testIDs?.menu} accessibilityViewIsModal onAccessibilityEscape={close}
           style={[styles.menu, { left: layout.left, top: layout.top, width: layout.width, maxHeight: layout.maxHeight }]}>
@@ -178,24 +199,25 @@ export function AnchoredMenu<Value extends string | number>({ options, value, on
             tintColor={appearance === 'dark' ? 'rgba(23, 23, 23, 0.24)' : 'rgba(255, 255, 255, 0.24)'}
             glassEffectStyle={{ style: glassShown ? 'regular' : 'none', animate: !reduceMotion, animationDuration: glassShown ? 0.19 : 0.13 }} />}
           <Animated.View style={[styles.content, !nativeGlass && [styles.solidMaterial, { backgroundColor: canBlur ? 'transparent' : theme.popover }], android && styles.androidMaterial, menuAnimation,
-            { maxHeight: layout.maxHeight, transformOrigin: `${I18nManager.isRTL ? 'right' : 'left'} ${layout.opensBelow ? 'top' : 'bottom'}` }]}>
+            { maxHeight: layout.maxHeight, transformOrigin: `${compact ? `${layout.anchorCenterX}px` : I18nManager.isRTL ? 'right' : 'left'} ${layout.opensBelow ? 'top' : 'bottom'}` }]}>
             {canBlur && <View pointerEvents="none" style={styles.androidBlur}>
               <BlurView blurTarget={overlayHost.blurTarget} blurMethod="dimezisBlurViewSdk31Plus" tint={appearance} intensity={45} style={StyleSheet.absoluteFill} />
               <View style={[StyleSheet.absoluteFill, { backgroundColor: appearance === 'dark' ? '#171717cc' : '#ffffffcc' }]} />
             </View>}
             <ScrollView bounces={false} style={{ maxHeight: layout.maxHeight }} contentContainerStyle={{ padding: layout.padding }}
-              showsVerticalScrollIndicator={!android && layout.scrollable}>
+              showsVerticalScrollIndicator={(!android || compact) && layout.scrollable}
+              persistentScrollbar={android && compact && layout.scrollable}>
               {options.map(row => <Pressable key={`${typeof row.value}:${row.value}`} testID={testIDs?.option?.(row.value)}
                 accessibilityRole="radio" accessibilityState={{ checked: row.value === value }}
                 accessibilityLabel={row.label} onPress={() => { if (!close()) return; triggerHaptic('selection'); if (row.value !== value) onValueChange(row.value); }}
                 android_ripple={androidButtonRipple(Platform.OS, appearance === 'dark')}
                 className={android ? undefined : 'active:bg-secondary'}
-                style={[styles.row, android && styles.androidRow, { minHeight: layout.rowHeight }, android && row.value === value && { backgroundColor: androidSelectedFill }]}>
-                <Text className="flex-1" style={[android ? styles.androidLabel : undefined, appearanceOverride === 'dark' && styles.forcedDarkText]}>{row.label}</Text>
+                style={[styles.row, android && styles.androidRow, { minHeight: layout.rowHeight }, android && row.value === value && { backgroundColor: androidSelectedFill }, compact && styles.compactRow]}>
+                <Text className="flex-1" style={[android ? styles.androidLabel : undefined, appearanceOverride === 'dark' && styles.forcedDarkText, compact && styles.compactLabel]}>{row.label}</Text>
                 <View style={styles.check}>{row.value === value && <Icon as={Check} size={android ? 16 : 18} color={appearanceOverride === 'dark' ? '#ffffff' : undefined} />}</View>
               </Pressable>)}
             </ScrollView>
-            {!nativeGlass && <View pointerEvents="none" style={[styles.solidOutline, { borderColor: theme.border, borderRadius: android ? androidMenuRadius : 28 }]} />}
+            {!nativeGlass && !compact && <View pointerEvents="none" style={[styles.solidOutline, { borderColor: theme.border, borderRadius: android ? androidMenuRadius : 28 }]} />}
           </Animated.View>
         </View>}
       </View>;
@@ -231,6 +253,7 @@ const styles = StyleSheet.create({
   headingContent: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 4 },
   root: { flex: 1, direction: 'ltr' },
   overlay: { ...StyleSheet.absoluteFill, zIndex: 20 },
+  compactOverlay: { zIndex: 50 },
   menu: { position: 'absolute', direction: I18nManager.isRTL ? 'rtl' : 'ltr' },
   material: { ...StyleSheet.absoluteFill, borderRadius: 28, borderCurve: 'continuous', padding: 0 },
   content: { borderRadius: 28, borderCurve: 'continuous' },
@@ -240,7 +263,9 @@ const styles = StyleSheet.create({
   androidBlur: { ...StyleSheet.absoluteFill, borderRadius: androidMenuRadius, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14, borderRadius: 18, borderCurve: 'continuous' },
   androidRow: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: androidRowRadius, overflow: 'hidden' },
+  compactRow: { paddingHorizontal: 12, paddingVertical: 8 },
   androidLabel: { fontSize: 15, lineHeight: 20 },
+  compactLabel: { fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'] },
   forcedDarkText: { color: '#ffffff' },
   check: { width: 18, flexShrink: 0, alignItems: 'center' },
 });

@@ -2,7 +2,8 @@ import { GlassAvailabilityProvider } from '@/components/effects/glass-surface';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { catalogPlaybackEngine } from '@/lib/playback-engine';
-import { formatTrackDisplay, playerLayoutMetrics, type PlayerMetadata, type PlayerVideoFit } from '@/lib/player-presentation';
+import { playerLayoutMetrics, type PlayerMetadata, type PlayerVideoFit } from '@/lib/player-presentation';
+import { formatLanguageTrack } from '@/lib/player-track-language';
 import { requireOptionalNativeModule, useEvent, useEventListener } from 'expo';
 import { useNavigation } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -14,6 +15,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Screen, ScreenContainer } from 'react-native-screens';
 import { PlayerChromeButton } from './player-chrome-button';
+import { PlayerModalBackContext } from './player-modal-back';
 import { PlayerOverlay } from './player-overlay';
 import type { CatalogPlayerProps, PlayerController, PlayerThumbnail } from './player-types';
 
@@ -133,7 +135,7 @@ function ExpoCatalogSession({
     () => availableAudioTracks.map((track, index) => ({
       id: expoTrackId(track, index),
       raw: track,
-      ...formatTrackDisplay({ name: track.name, label: track.label, language: track.language }, index),
+      ...formatLanguageTrack({ name: track.name, label: track.label, language: track.language }, index),
     })),
     [availableAudioTracks],
   );
@@ -142,7 +144,7 @@ function ExpoCatalogSession({
     () => availableSubtitleTracks.map((track, index) => ({
       id: expoTrackId(track, index),
       raw: track,
-      ...formatTrackDisplay({ name: track.name, label: track.label, language: track.language }, index),
+      ...formatLanguageTrack({ name: track.name, label: track.label, language: track.language }, index),
     })),
     [availableSubtitleTracks],
   );
@@ -211,8 +213,8 @@ function ExpoCatalogSession({
     failed: status === 'error',
     isBuffering: firstFrame && status === 'loading',
     canSeek: duration > 0,
-    audioTracks: audioTrackEntries.map(({ id, label, detail }) => ({ id, label, detail })),
-    subtitleTracks: subtitleTrackEntries.map(({ id, label, detail }) => ({ id, label, detail })),
+    audioTracks: audioTrackEntries.map(({ id, label, detail, language }) => ({ id, label, detail, language })),
+    subtitleTracks: subtitleTrackEntries.map(({ id, label, detail, language }) => ({ id, label, detail, language })),
     activeAudioTrackId,
     activeSubtitleTrackId,
     chapters: [],
@@ -326,6 +328,7 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
   const [attempt, setAttempt] = useState(0);
   const [closing, setClosing] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const modalBackHandler = useRef<(() => boolean) | null>(null);
   const resolvedMetadata = useMemo<PlayerMetadata>(
     () => metadata ?? { title },
     [metadata, title],
@@ -360,6 +363,10 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
     }, 32);
   }, [closing, onClose]);
 
+  const handleRequestClose = useCallback(() => {
+    if (!modalBackHandler.current?.()) handleClose();
+  }, [handleClose]);
+
   return (
     <>
       {Platform.OS === 'android' && (
@@ -369,7 +376,7 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
       )}
       <Modal
         visible
-        onRequestClose={handleClose}
+        onRequestClose={handleRequestClose}
         presentationStyle="fullScreen"
         statusBarTranslucent
         navigationBarTranslucent
@@ -378,15 +385,17 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
         <GestureHandlerRootView style={styles.modalRoot}>
           <SafeAreaProvider>
             <GlassAvailabilityProvider>
-              <CatalogVideoSession
-                key={attempt}
-                source={source}
-                metadata={resolvedMetadata}
-                resumePosition={resumePosition}
-                onProgress={onProgress}
-                onClose={handleClose}
-                onRetry={() => setAttempt(value => value + 1)}
-              />
+              <PlayerModalBackContext.Provider value={modalBackHandler}>
+                <CatalogVideoSession
+                  key={attempt}
+                  source={source}
+                  metadata={resolvedMetadata}
+                  resumePosition={resumePosition}
+                  onProgress={onProgress}
+                  onClose={handleClose}
+                  onRetry={() => setAttempt(value => value + 1)}
+                />
+              </PlayerModalBackContext.Provider>
             </GlassAvailabilityProvider>
           </SafeAreaProvider>
         </GestureHandlerRootView>

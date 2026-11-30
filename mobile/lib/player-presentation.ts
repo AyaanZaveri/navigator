@@ -1,4 +1,5 @@
 import type { PlaybackChapter } from './playback-fixtures';
+import { playerSubtitleBaseBottom, playerSubtitleFontSize } from './player-subtitle-style';
 
 export type PlayerVideoFit = 'contain' | 'cover' | 'fill';
 
@@ -6,6 +7,7 @@ export type PlayerTrack = {
   id: string;
   label: string;
   detail?: string;
+  language?: string;
 };
 
 export type PlayerMetadata = {
@@ -42,6 +44,9 @@ export type PlayerLayoutMetrics = {
   titleLineHeight: number;
   titleMaxLines: number;
   drawerWidth: number;
+  drawerTopInset: number;
+  drawerBottomInset: number;
+  drawerRightInset: number;
   subtitleBaseBottom: number;
   subtitleRaisedBottom: number;
   subtitleFontSize: number;
@@ -57,6 +62,7 @@ export type PlayerLayoutMetrics = {
 export const PLAYER_SEEK_STEP_SECONDS = 10;
 export const PLAYER_AUTO_HIDE_MS = 5000;
 export const PLAYER_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+export const PLAYER_TIME_GAP = 8;
 
 const VIDEO_FIT_ORDER: readonly PlayerVideoFit[] = ['contain', 'cover', 'fill'];
 
@@ -95,7 +101,12 @@ export function formatRemainingTime(currentTime: number, duration: number): stri
 // sign. Equal, stable columns prevent the track moving during playback or
 // when the remaining/total label is toggled.
 export function playerTimeColumnWidth(duration: number, fontScale: number): number {
-  return Math.ceil(Math.max(48, formatRemainingTime(0, duration).length * 9) * fontScale);
+  // At 13pt, Sunghyun Sans Semibold digits advance at most 8.4pt,
+  // colons 3.6pt and minus signs 5.8pt. Reserve a small rounding allowance.
+  const label = formatRemainingTime(0, duration);
+  const width = [...label].reduce((sum, character) =>
+    sum + (character === ':' ? 4 : character === '-' ? 6 : 8.5), 2);
+  return Math.ceil(Math.max(36, width) * fontScale);
 }
 
 export function formatEndTime(currentTime: number, duration: number, nowMs = Date.now(), playbackRate = 1): string | null {
@@ -183,12 +194,9 @@ export function buildPlayerMetadata(input: {
   const epTitle = input.episodeTitle?.trim();
   const epCode = input.episodeCode?.trim();
   if (epCode) {
-    const primaryTitle = epTitle || showOrMovie;
-    const subtitle = epTitle
-      ? [showOrMovie, epCode].filter(Boolean).join(' · ')
-      : epCode;
+    const subtitle = [epCode, epTitle && epTitle !== showOrMovie ? epTitle : undefined].filter(Boolean).join(' · ');
     return {
-      title: primaryTitle,
+      title: showOrMovie,
       subtitle,
       artwork: input.artwork,
       fallbackArtwork: input.fallbackArtwork,
@@ -223,8 +231,8 @@ export function playerLayoutMetrics(
   // narrow portrait phones follow Infuse and place them in the corners under the bar.
   const inlineSideTimes = contentWidth >= 520 && fontScale <= 1.3;
   const stackTitleAndTools = !landscape && (contentWidth < 440 || fontScale > 1.3);
-  const titleFontSize = tablet ? 28 : landscape ? 24 : 22;
-  const titleLineHeight = tablet ? 34 : landscape ? 30 : 28;
+  const titleFontSize = tablet ? 26 : 22;
+  const titleLineHeight = tablet ? 32 : 28;
   const titleMaxLines = landscape && !tablet ? 1 : 2;
   // Keep top and bottom chrome tight to the real safe area. The timeline hit
   // area already carries about 18pt of vertical breathing room below the track.
@@ -232,10 +240,16 @@ export function playerLayoutMetrics(
   // Keep the 36-point Close circle about 26 points below the top edge.
   const topPadding = landscape ? Math.max(insets.top + 2, 20) : Math.max(insets.top + 6, 14);
   const bottomPadding = landscape ? Math.max(insets.bottom - 8, 4) : Math.max(insets.bottom + 2, 10);
-  const drawerWidth = Math.min(340, Math.max(260, Math.round(safeWidth * (landscape ? 0.44 : 0.86))));
-  const subtitleBaseBottom = Math.max(insets.bottom + (landscape ? 16 : 28), landscape ? 20 : 36);
+  // Apply the larger of the safe area and the detached panel margin, not both.
+  const drawerTopInset = Math.max(insets.top, 8);
+  const drawerBottomInset = Math.max(insets.bottom, 8);
+  const drawerRightInset = Math.max(insets.right, 8);
+  const drawerAvailableWidth = Math.max(1, width - Math.max(insets.left, 8) - drawerRightInset);
+  const drawerWidth = Math.min(drawerAvailableWidth, tablet ? 340 : 320,
+    Math.max(260, Math.round(safeWidth * (landscape ? 0.36 : 0.86))));
+  const subtitleBaseBottom = playerSubtitleBaseBottom(height, insets.bottom);
   const subtitleRaisedBottom = bottomPadding + (inlineSideTimes ? 104 : 124) + (stackTitleAndTools ? 48 : 0);
-  const subtitleFontSize = tablet ? 22 : landscape ? 19 : 17;
+  const subtitleFontSize = playerSubtitleFontSize(width);
   const seekButtonSize = tablet ? 72 : landscape ? 64 : 56;
   const playButtonSize = tablet ? 96 : landscape ? 88 : 76;
   const transportGap = Math.max(0, Math.min(tablet ? 80 : landscape ? 60 : 32,
@@ -255,6 +269,9 @@ export function playerLayoutMetrics(
     titleLineHeight,
     titleMaxLines,
     drawerWidth,
+    drawerTopInset,
+    drawerBottomInset,
+    drawerRightInset,
     subtitleBaseBottom,
     subtitleRaisedBottom,
     subtitleFontSize,

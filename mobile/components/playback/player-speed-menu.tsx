@@ -134,6 +134,7 @@ export function PlayerSpeedMenu({
       onValueChange={choose}
       overlayHost={overlayHost}
       appearanceOverride="dark"
+      variant="compact"
       triggerLabel={currentLabel}
       accessibilityLabel="Playback speed"
       dismissLabel="Dismiss playback speed"

@@ -12,6 +12,7 @@ import {
   nextVideoFitMode,
   PLAYER_AUTO_HIDE_MS,
   PLAYER_SEEK_STEP_SECONDS,
+  PLAYER_TIME_GAP,
   playerLayoutMetrics,
   playerTimeColumnWidth,
   seekByDelta,
@@ -36,7 +37,7 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -59,7 +60,9 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { PlayerChromeButton, PlayerGlassGroup, PlayerStatusPill } from './player-chrome-button';
 import { PlayerDrawer } from './player-drawer';
 import { Seek10Icon, VideoFitIcon } from './player-icons';
+import { PlayerModalBackContext } from './player-modal-back';
 import { PlayerSpeedMenu } from './player-speed-menu';
+import { PlayerSubtitleText } from './player-subtitle-text';
 import { PlayerTimeline } from './player-timeline';
 import type { PlayerController, PlayerDrawerPanel } from './player-types';
 
@@ -84,6 +87,7 @@ export function PlayerOverlay({
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const menuHost = useAnchoredMenuHost();
+  const modalBackHandler = useContext(PlayerModalBackContext);
   const layout = useMemo(
     () => playerLayoutMetrics(width, height, insets, fontScale),
     [fontScale, height, insets, width],
@@ -118,6 +122,7 @@ export function PlayerOverlay({
   const [chromeVisible, setChromeVisible] = useState(true);
   const [openDrawer, setOpenDrawer] = useState<PlayerDrawerPanel | null>(null);
   const [showTotalDuration, setShowTotalDuration] = useState(false);
+  const [bottomChromeHeight, setBottomChromeHeight] = useState(0);
   const [scrubState, setScrubState] = useState<{ active: boolean; time: number | null }>({ active: false, time: null });
   const [progressed, setProgressed] = useState(false);
   const [seekFeedback, setSeekFeedback] = useState<{ direction: 'backward' | 'forward'; amount: number } | null>(null);
@@ -180,19 +185,33 @@ export function PlayerOverlay({
     };
   }, []);
 
+  const dismissOverlay = useCallback(() => {
+    if (menuHost.dismiss()) return true;
+    if (openDrawer !== null) {
+      setOpenDrawer(null);
+      bumpAutoHide();
+      return true;
+    }
+    return false;
+  }, [bumpAutoHide, menuHost.dismiss, openDrawer]);
+
   useEffect(() => {
+    if (!modalBackHandler) return;
+    modalBackHandler.current = dismissOverlay;
+    return () => {
+      if (modalBackHandler.current === dismissOverlay) modalBackHandler.current = null;
+    };
+  }, [dismissOverlay, modalBackHandler]);
+
+  useEffect(() => {
+    if (modalBackHandler) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (menuHost.isOpen) return false;
-      if (openDrawer !== null) {
-        setOpenDrawer(null);
-        bumpAutoHide();
-        return true;
-      }
+      if (dismissOverlay()) return true;
       onClose();
       return true;
     });
     return () => subscription.remove();
-  }, [bumpAutoHide, menuHost.isOpen, onClose, openDrawer]);
+  }, [dismissOverlay, modalBackHandler, onClose]);
 
   const chromeOpacity = useSharedValue(controlsVisible ? 1 : 0);
   const subtitleLift = useSharedValue(0);
@@ -206,7 +225,8 @@ export function PlayerOverlay({
     }));
   }, [chromeOpacity, controlsVisible, reduceMotion]);
 
-  const liftDistance = Math.max(0, layout.subtitleRaisedBottom - layout.subtitleBaseBottom);
+  const raisedSubtitleBottom = Math.max(layout.subtitleRaisedBottom, bottomChromeHeight + 8);
+  const liftDistance = Math.max(0, raisedSubtitleBottom - layout.subtitleBaseBottom);
   useEffect(() => {
     const target = controlsVisible && controller.firstFrame && !controller.failed ? -liftDistance : 0;
     subtitleLift.set(reduceMotion ? target : withTiming(target, {
@@ -390,7 +410,7 @@ export function PlayerOverlay({
         setShowTotalDuration(value => !value);
         bumpAutoHide();
       }}
-      style={[styles.timeHitArea, layout.inlineSideTimes && { width: timeColumnWidth, alignItems: 'flex-start' }]}
+      style={[styles.timeHitArea, layout.inlineSideTimes && { width: timeColumnWidth, alignItems: 'flex-end' }]}
     >
       <Text style={styles.timeText}>{trailingTimeLabel}</Text>
     </Pressable>
@@ -451,9 +471,6 @@ export function PlayerOverlay({
                 },
               ]}
             >
-              {!!metadataLine && (
-                <Text numberOfLines={1} style={styles.metadataText}>{metadataLine}</Text>
-              )}
               <Text
                 numberOfLines={2}
                 style={[
@@ -463,6 +480,9 @@ export function PlayerOverlay({
               >
                 {metadata.title}
               </Text>
+              {!!metadataLine && (
+                <Text numberOfLines={1} style={styles.metadataText}>{metadataLine}</Text>
+              )}
               <View style={styles.loadingStatusRow}>
                 <ActivityIndicator size="small" color="rgba(255, 255, 255, 0.78)" accessibilityLabel="Loading stream" />
                 <Text style={styles.loadingStatusText}>Loading stream…</Text>
@@ -515,17 +535,7 @@ export function PlayerOverlay({
             subtitleTransformStyle,
           ]}
         >
-          <View style={styles.subtitleBackdrop}>
-            <Text
-              testID="playback-subtitle-visible"
-              style={[
-                styles.subtitleText,
-                { fontSize: layout.subtitleFontSize, lineHeight: Math.round(layout.subtitleFontSize * 1.38) },
-              ]}
-            >
-              {controller.subtitleText}
-            </Text>
-          </View>
+          <PlayerSubtitleText text={controller.subtitleText} fontSize={layout.subtitleFontSize} />
         </Animated.View>
       )}
 
@@ -622,6 +632,8 @@ export function PlayerOverlay({
       {/* Top chrome: Close (X) on the leading edge, because the player is a full-screen modal; status pills centered */}
       <View
         pointerEvents="box-none"
+        accessibilityElementsHidden={hasOpenOverlay}
+        importantForAccessibility={hasOpenOverlay ? 'no-hide-descendants' : 'auto'}
         style={[
           styles.topBar,
           {
@@ -646,7 +658,7 @@ export function PlayerOverlay({
         <View pointerEvents="none" style={styles.topCenter}>
           {speedBoost && (
             <PlayerStatusPill visible blurTarget={menuHost.blurTarget} blurActive>
-              <Icon as={FastForward} size={15} color="#ffffff" />
+              <Icon as={FastForward} size={15} color="#ffffff" fill="#ffffff" />
               <Text style={styles.statusPillText}>2× speed</Text>
             </PlayerStatusPill>
           )}
@@ -665,6 +677,9 @@ export function PlayerOverlay({
       {controller.firstFrame && !controller.failed && (
         <View
           pointerEvents={controlsVisible ? 'box-none' : 'none'}
+          accessibilityElementsHidden={hasOpenOverlay}
+          importantForAccessibility={hasOpenOverlay ? 'no-hide-descendants' : 'auto'}
+          onLayout={event => setBottomChromeHeight(event.nativeEvent.layout.height)}
           style={[
             styles.bottomContainer,
             {
@@ -682,9 +697,6 @@ export function PlayerOverlay({
               importantForAccessibility={controlsVisible ? 'auto' : 'no-hide-descendants'}
               style={[styles.identityBlock, layout.stackTitleAndTools && styles.stackedIdentity, scrimFadeStyle]}
             >
-              {!!metadataLine && (
-                <Text numberOfLines={1} style={styles.metadataText}>{metadataLine}</Text>
-              )}
               <Text
                 accessibilityRole="header"
                 numberOfLines={layout.titleMaxLines}
@@ -695,6 +707,9 @@ export function PlayerOverlay({
               >
                 {metadata.title}
               </Text>
+              {!!metadataLine && (
+                <Text numberOfLines={2} style={styles.metadataText}>{metadataLine}</Text>
+              )}
             </Animated.View>
 
             <View pointerEvents={controlsVisible ? 'box-none' : 'none'} style={[styles.utilityGroup, layout.stackTitleAndTools && styles.stackedUtilityGroup]}>
@@ -773,7 +788,7 @@ export function PlayerOverlay({
               <View style={styles.inlineTimelineRow}>
                 <Text
                   testID={progressed ? 'catalog-player-progress' : undefined}
-                  style={[styles.timeText, { width: timeColumnWidth, textAlign: 'right' }]}
+                  style={[styles.timeText, { width: timeColumnWidth, textAlign: 'left' }]}
                 >
                   {elapsedLabel}
                 </Text>
@@ -831,9 +846,9 @@ export function PlayerOverlay({
         <PlayerDrawer
           panel={openDrawer}
           width={layout.drawerWidth}
-          topInset={layout.topPadding}
-          bottomInset={Math.max(insets.bottom + 8, 12)}
-          rightInset={Math.max(insets.right + 12, 12)}
+          topInset={layout.drawerTopInset}
+          bottomInset={layout.drawerBottomInset}
+          rightInset={layout.drawerRightInset}
           blurTarget={menuHost.blurTarget}
           audioTracks={controller.audioTracks}
           subtitleTracks={controller.subtitleTracks}
@@ -971,21 +986,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     zIndex: 12,
   },
-  subtitleBackdrop: {
-    backgroundColor: 'rgba(0, 0, 0, 0.58)',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    maxWidth: '92%',
-  },
-  subtitleText: {
-    color: '#ffffff',
-    fontFamily: 'SunghyunSans-Medium',
-    textAlign: 'center',
-    textShadowColor: 'rgba(0, 0, 0, 0.85)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
   seekFeedbackWrap: {
     position: 'absolute',
     top: '28%',
@@ -1011,7 +1011,7 @@ const styles = StyleSheet.create({
   identityBlock: {
     flex: 1,
     minWidth: 0,
-    gap: 2,
+    gap: 3,
     paddingBottom: 6,
   },
   stackedAboveTimeline: { flexDirection: 'column', alignItems: 'stretch', gap: 4 },
@@ -1025,9 +1025,9 @@ const styles = StyleSheet.create({
     overflow: 'visible',
   },
   metadataText: {
-    color: 'rgba(255, 255, 255, 0.72)',
-    fontSize: 13,
-    lineHeight: 18,
+    color: 'rgba(255, 255, 255, 0.78)',
+    fontSize: 14,
+    lineHeight: 19,
     fontFamily: 'SunghyunSans-Medium',
   },
   titleText: {
@@ -1039,7 +1039,8 @@ const styles = StyleSheet.create({
   inlineTimelineRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: PLAYER_TIME_GAP,
+    direction: 'ltr',
     width: '100%',
   },
   timelineFlex: { flex: 1, minWidth: 0 },
