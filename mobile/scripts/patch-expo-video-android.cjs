@@ -36,16 +36,23 @@ function patchExpoVideoAndroid(packageRoot) {
   }
 
   // The FFmpeg AAR is compiled against the same Media3 version. It contains
-  // audio decoders only; platform video renderers stay in place.
+  // audio decoders only; platform video renderers stay in place. Media3
+  // Inspector + Effect provide the Tier 2 FrameExtractor fallback for HLS,
+  // DASH, and HDR/codec streams that Android's MediaMetadataRetriever rejects.
   const dependencyAnchor = '  implementation "androidx.media3:media3-exoplayer:${androidxMedia3Version}"';
   const nextGradle = replaceOnce(gradle, dependencyAnchor,
-    `${dependencyAnchor}\n  implementation "${decoder}"`, 'Media3 dependency');
+    `${dependencyAnchor}\n  implementation "${decoder}"\n  implementation "androidx.media3:media3-inspector:\${androidxMedia3Version}"\n  implementation "androidx.media3:media3-effect:\${androidxMedia3Version}"`, 'Media3 dependency');
+
+  const playerImportAnchor = 'import kotlin.time.DurationUnit';
+  let nextPlayer = replaceOnce(player, playerImportAnchor, `${playerImportAnchor}
+import expo.modules.video.generateThumbnailAtTime
+import kotlin.time.toDuration`, 'player thumbnail imports');
 
   // FFmpeg must precede platform decoders on PCM-only outputs: some vendor
   // decoders claim DTS support but silently produce no audio. Allow the
   // platform renderer to run first when the output accepts surround bitstreams.
   const rendererAnchor = '    .forceEnableMediaCodecAsynchronousQueueing()\n    .setEnableDecoderFallback(true)';
-  let nextPlayer = replaceOnce(player, rendererAnchor, `${rendererAnchor}
+  nextPlayer = replaceOnce(nextPlayer, rendererAnchor, `${rendererAnchor}
     .setExtensionRendererMode(run {
       val audioCapabilities = androidx.media3.exoplayer.audio.AudioCapabilities.getCapabilities(
         context, androidx.media3.common.AudioAttributes.DEFAULT, null
@@ -60,15 +67,19 @@ function patchExpoVideoAndroid(packageRoot) {
       else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
     })`, 'renderer factory');
 
-  // Reuse one MediaMetadataRetriever per source on Dispatchers.IO and decode
-  // keyframes first. Upstream opens and closes a new retriever on every scrub
-  // call with OPTION_CLOSEST, which re-parses remote headers and decodes full
-  // GOPs (often timing out or returning null on remote MKV/MP4 streams).
+  // Two-tier native thumbnail extraction:
+  // 1) Reuse one MediaMetadataRetriever per source on Dispatchers.IO with
+  //    keyframe-first lookup (OPTION_CLOSEST_SYNC) and Navigator's User-Agent.
+  // 2) For HLS/DASH or streams where MediaMetadataRetriever fails, fall back
+  //    to Media3 FrameExtractor (SeekParameters.CLOSEST_SYNC, GPU scaling via
+  //    Presentation, and automatic HDR -> SDR BT.709 tone-mapping).
   const playerCloseAnchor = `    uncommittedSource = null
     commitedSource = null
   }`;
   nextPlayer = replaceOnce(nextPlayer, playerCloseAnchor, `    metadataRetrieverClosed = true
     cachedMetadataKey = null
+    platformRetrieverFailedKey = null
+    GlobalScope.launch(Dispatchers.Main) { releaseFrameExtractor() }
     GlobalScope.launch(Dispatchers.IO) { releaseMetadataRetriever() }
     uncommittedSource = null
     commitedSource = null
@@ -79,6 +90,8 @@ function patchExpoVideoAndroid(packageRoot) {
     currentVideoTrack = null`;
   nextPlayer = replaceOnce(nextPlayer, playerPrepareAnchor, `  fun prepare() {
     cachedMetadataKey = null
+    platformRetrieverFailedKey = null
+    releaseFrameExtractor()
     availableVideoTracks = listOf()
     currentVideoTrack = null`, 'player prepare metadata release');
 
@@ -104,7 +117,10 @@ function patchExpoVideoAndroid(packageRoot) {
   nextPlayer = replaceOnce(nextPlayer, playerRetrieverAnchor, `  private val metadataRetrieverLock = Any()
   private var cachedMetadataRetriever: MediaMetadataRetriever? = null
   @Volatile private var cachedMetadataKey: String? = null
+  @Volatile private var platformRetrieverFailedKey: String? = null
   @Volatile private var metadataRetrieverClosed = false
+  private var cachedFrameExtractor: androidx.media3.inspector.FrameExtractor? = null
+  private var cachedFrameExtractorKey: String? = null
 
   private fun releaseMetadataRetriever() {
     synchronized(metadataRetrieverLock) {
@@ -112,6 +128,115 @@ function patchExpoVideoAndroid(packageRoot) {
       cachedMetadataRetriever = null
       cachedMetadataKey = null
     }
+  }
+
+  private fun releaseFrameExtractor() {
+    runCatching { cachedFrameExtractor?.close() }
+    cachedFrameExtractor = null
+    cachedFrameExtractorKey = null
+  }
+
+  private fun isAdaptiveSource(source: VideoSource): Boolean {
+    if (source.contentType == expo.modules.video.enums.ContentType.HLS ||
+      source.contentType == expo.modules.video.enums.ContentType.DASH ||
+      source.contentType == expo.modules.video.enums.ContentType.SMOOTH_STREAMING) {
+      return true
+    }
+    val path = source.uri?.path?.lowercase() ?: return false
+    return path.endsWith(".m3u8") || path.endsWith(".mpd")
+  }
+
+  private fun constrainThumbnailBitmap(
+    bitmap: android.graphics.Bitmap,
+    sizeLimit: Pair<Int, Int>?
+  ): android.graphics.Bitmap {
+    if (sizeLimit == null) return bitmap
+    val (maxWidth, maxHeight) = sizeLimit
+    val ratio = maxOf(bitmap.width / maxWidth.toFloat(), bitmap.height / maxHeight.toFloat())
+    if (ratio <= 1f) return bitmap
+    val scaled = android.graphics.Bitmap.createScaledBitmap(
+      bitmap,
+      (bitmap.width / ratio).toInt().coerceAtLeast(1),
+      (bitmap.height / ratio).toInt().coerceAtLeast(1),
+      true
+    )
+    if (scaled !== bitmap) bitmap.recycle()
+    return scaled
+  }
+
+  suspend fun generateThumbnails(
+    times: List<kotlin.time.Duration>,
+    options: expo.modules.video.records.VideoThumbnailOptions?
+  ): List<expo.modules.video.VideoThumbnail> {
+    val source = uncommittedSource ?: commitedSource
+      ?: throw IllegalStateException("Video source is not set")
+    val uri = source.uri ?: throw IllegalStateException("Video source is not set")
+    val key = "\$uri|\${source.headers.orEmpty()}"
+    val skipRetriever = isAdaptiveSource(source) || platformRetrieverFailedKey == key
+
+    if (!skipRetriever) {
+      try {
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+          withMetadataRetriever { retriever ->
+            times.map { time ->
+              retriever.generateThumbnailAtTime(time, options)
+            }
+          }
+        }
+      } catch (error: Throwable) {
+        if (metadataRetrieverClosed) throw error
+        platformRetrieverFailedKey = key
+      }
+    }
+
+    return extractThumbnailsWithMedia3(source, key, times, options)
+  }
+
+  private suspend fun extractThumbnailsWithMedia3(
+    source: VideoSource,
+    key: String,
+    times: List<kotlin.time.Duration>,
+    options: expo.modules.video.records.VideoThumbnailOptions?
+  ): List<expo.modules.video.VideoThumbnail> {
+    val sizeLimit = options?.toNativeSizeLimit()
+    val targetHeight = sizeLimit?.second?.takeIf { it in 1..2160 }
+    val extractorKey = "\$key|\${targetHeight ?: 0}"
+    val results = ArrayList<expo.modules.video.VideoThumbnail>(times.size)
+    for (time in times) {
+      val future = kotlinx.coroutines.withContext(Dispatchers.Main) {
+        if (metadataRetrieverClosed) {
+          throw IllegalStateException("Video player is closed")
+        }
+        val extractor = if (cachedFrameExtractor != null && cachedFrameExtractorKey == extractorKey) {
+          cachedFrameExtractor!!
+        } else {
+          releaseFrameExtractor()
+          val builder = androidx.media3.inspector.FrameExtractor.Builder(context, source.toMediaItem(context))
+            .setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+          if (targetHeight != null) {
+            builder.setEffects(listOf(androidx.media3.effect.Presentation.createForHeight(targetHeight)))
+          }
+          builder.build().also {
+            cachedFrameExtractor = it
+            cachedFrameExtractorKey = extractorKey
+          }
+        }
+        extractor.getFrame(time.inWholeMilliseconds.coerceAtLeast(0L))
+      }
+      val frame = try {
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+          future.get(5L, java.util.concurrent.TimeUnit.SECONDS)
+        }
+      } catch (error: Throwable) {
+        future.cancel(true)
+        kotlinx.coroutines.withContext(Dispatchers.Main) { releaseFrameExtractor() }
+        throw error
+      }
+      val bitmap = constrainThumbnailBitmap(frame.bitmap, sizeLimit)
+      val actualTime = frame.presentationTimeMs.coerceAtLeast(0L).toDuration(DurationUnit.MILLISECONDS)
+      results.add(expo.modules.video.VideoThumbnail(bitmap, time, actualTime))
+    }
+    return results
   }
 
   fun <T> withMetadataRetriever(block: (MediaMetadataRetriever) -> T): T {
@@ -188,13 +313,7 @@ function patchExpoVideoAndroid(packageRoot) {
         }
       }`;
   const nextVideoModule = replaceOnce(videoModule, moduleThumbnailsAnchor, `      AsyncFunction("generateThumbnailsAsync") Coroutine { ref: VideoPlayer, times: List<Duration>, options: VideoThumbnailOptions? ->
-        return@Coroutine kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-          ref.withMetadataRetriever { retriever ->
-            times.map { time ->
-              retriever.generateThumbnailAtTime(time, options)
-            }
-          }
-        }
+        return@Coroutine ref.generateThumbnails(times, options)
       }`, 'thumbnail async function');
 
   const retrieverFrameAnchor = `  val bitmap = if (sizeLimit != null) {

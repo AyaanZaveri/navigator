@@ -224,6 +224,7 @@ if [ "${NAVIGATOR_ADAPTIVE_FIXTURES:-0}" = 1 ]; then
       run_case remote-mkv-avc catalog-supported
     else
       run_android_catalog_scrub remote-mkv-avc
+      run_android_catalog_scrub adaptive-hls
     fi
   fi
 fi
