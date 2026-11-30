@@ -17,11 +17,12 @@ type Props = Omit<ImageProps, 'style' | 'transition' | 'onDisplay'> & {
   style: StyleProp<ViewStyle>;
   imageStyle?: ImageProps['style'];
   reveal?: ArtworkReveal;
+  onDisplayed?: () => void;
 };
 
 /** Key this component by source so a recycled view cannot expose old pixels.
  * Wait for the native display event, even for predecoded and cached images. */
-export function RevealingImage({ style, imageStyle, reveal = true, source, ...props }: Props) {
+export function RevealingImage({ style, imageStyle, reveal = true, source, onDisplayed, ...props }: Props) {
   const opacity = useSharedValue(reveal === false ? 1 : 0);
   const displayed = useRef(false);
   const animatedStyle = useAnimatedStyle(() => ({ opacity: opacity.get() }));
@@ -34,6 +35,7 @@ export function RevealingImage({ style, imageStyle, reveal = true, source, ...pr
         const unseen = typeof source !== 'string' || rememberDisplayed(source);
         const animate = reveal === true || (reveal === 'new' && unseen);
         opacity.set(animate ? withTiming(1, ARTWORK_REVEAL_TIMING) : 1);
+        onDisplayed?.();
       }} />
   </Animated.View>;
 }

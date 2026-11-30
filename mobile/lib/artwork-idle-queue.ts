@@ -33,6 +33,6 @@ export function createArtworkIdleQueue(schedule: IdleScheduler) {
 }
 
 export const runArtworkIdle = createArtworkIdleQueue(run => {
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 1000 });
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 50 });
   else setTimeout(run, 16);
 });

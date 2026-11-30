@@ -28,12 +28,13 @@ export const EpisodeCard = memo(function EpisodeCard({ episode, layout, fallback
   const motion = useCardPressMotion(episode.id, 0.985);
   const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
   const [measuredHeight, setMeasuredHeight] = useState(0);
+  const [displayedSource, setDisplayedSource] = useState<string>();
   const source = artworkCandidates([episode.thumbnail, fallback], 'episode').find(uri => !failedArtwork.includes(uri));
   const minimumHeight = layout.artworkHeight + layout.copyHeight;
   const height = Math.max(minimumHeight, measuredHeight);
   const contentStart = layout.artworkHeight / Math.max(1, height);
   const imageEnd = episodeGlassGeometry(layout.imageHeight, height);
-  const { data: sample = null, isPending: samplePending } = useQuery({ ...episodeArtworkSampleQueryOptions(source, imageEnd), enabled: !!source && artworkActive });
+  const { data: sample = null, isPending: samplePending } = useQuery({ ...episodeArtworkSampleQueryOptions(source, imageEnd), enabled: !!source && source === displayedSource && artworkActive });
   const facts = episodeMetadataParts(episode);
   const label = [episodeCode(episode), episode.name, ...facts.map(metadataFactLabel), episode.description].filter(Boolean).join(', ');
   return (
@@ -48,6 +49,7 @@ export const EpisodeCard = memo(function EpisodeCard({ episode, layout, fallback
         {source ? <ProgressiveArtwork uri={source} backgroundColor={THEME.dark.card} quality="episode" episodeContentStart={contentStart}
           episodeImageHeight={layout.imageHeight} episodeImageEnd={imageEnd} episodeBrightness={sample?.brightness} episodeGlassUri={sample?.glassUri}
           episodeMaterialPending={samplePending && artworkActive}
+          onDisplayed={() => setDisplayedSource(source)}
           onError={() => setFailedArtwork(previous => previous.includes(source) ? previous : [...previous, source])} />
           : <View pointerEvents="none" style={[styles.placeholder, { height: layout.artworkHeight }]}><Icon as={Film} size={28} color="#a3a3a3" /></View>}
         <View style={{ height: layout.artworkHeight }} />

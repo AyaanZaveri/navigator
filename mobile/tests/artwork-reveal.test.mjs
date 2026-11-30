@@ -47,22 +47,21 @@ test('source changes reset the reveal while carousel compositing stays coordinat
   assert.match(composite, /const ready = trackLoad.current.settle\(part\)/);
   assert.match(composite, /if \(ready\) revealComposite\(\)/);
   assert.match(composite, /const timing = quality === 'episode' \? EPISODE_ARTWORK_REVEAL_TIMING : ARTWORK_REVEAL_TIMING/);
-  assert.match(composite, /reveal.set\(onReady \? 1 : withTiming\(1, timing\)\)/);
+  assert.match(composite, /reveal.set\(onReady \|\| revealImmediately \? 1 : withTiming\(1, timing\)\)/);
   assert.match(composite, /needsOffscreenAlphaCompositing=\{quality !== 'carousel'\}/);
   assert.match(read('../components/home/home-hero.tsx'), /reveal.set\(current \? withTiming\(1, ARTWORK_REVEAL_TIMING\) : 1\)/);
   assert.match(read('../app/(tabs)/search.tsx'), /revealArtwork="new"/);
 });
 
-test('episode material gates the one composite reveal and never animates separately', () => {
+test('episode sharp artwork reveals without waiting for the separately resolved glass', () => {
   const composite = read('../components/effects/progressive-artwork.tsx');
-  assert.match(composite, /function EpisodeArtworkMaterial/);
-  assert.match(composite, /episodeArtworkFade\(contentStart, brightness, imageEnd\)/);
-  assert.match(composite, /onDisplay=\{\(\) => dispatch\(\{ type: 'displayed', uri: selected.uri \}\)\}/);
-  assert.match(composite, /onSettled=\{\(\) => \{ if \(trackLoad.current.materialSettled\(\)\) revealComposite\(\); \}\}/);
-  assert.match(composite, /if \(!baseReady \|\| settled\) return;/);
-  assert.match(composite, /setTimeout\(\(\) => \{[\s\S]*?dispatch\(\{ type: 'unavailable' \}\)[\s\S]*?\}, EPISODE_MATERIAL_WAIT_MS\)/);
+  assert.match(composite, /createArtworkRevealSequence\(layers.length \+ 1\)/);
+  assert.doesNotMatch(composite, /createArtworkRevealSequence\(layers.length \+ 1, episodeGlass\)/);
+  assert.match(composite, /if \(baseSucceeded.current\) onDisplayed\?\.\(\)/);
   const material = composite.slice(composite.indexOf('function EpisodeArtworkMaterial'), composite.indexOf('export function ArtworkMask'));
-  assert.doesNotMatch(material, /withTiming|useSharedValue|Animated.View/);
+  assert.match(material, /episodeArtworkFade\(contentStart, brightness, imageEnd\)/);
+  assert.match(material, /glassOpacity.set\(withTiming\(1, \{ \.\.\.ARTWORK_REVEAL_TIMING, duration: 180 \}\)\)/);
+  assert.doesNotMatch(material, /contentFit="cover"|blurRadius=|setTimeout|baseReady/);
   assert.ok(EPISODE_ARTWORK_REVEAL_MS > ARTWORK_REVEAL_MS);
   assert.equal(EPISODE_ARTWORK_REVEAL_CURVE[1], 0, 'gradual onset');
   assert.equal(EPISODE_ARTWORK_REVEAL_CURVE[3], 1, 'gradual settle');

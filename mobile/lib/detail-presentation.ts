@@ -232,3 +232,9 @@ export function detailArtworkOverlap(roomy: boolean, height: number) {
 export function creditLabelWidth(hasDirector: boolean, fontScale: number) {
   return (hasDirector ? 56 : 48) * Math.max(1, fontScale);
 }
+
+/** Keep the committed backdrop mounted until a replacement has displayed.
+ * A failed or still-loading metadata upgrade must not blank the hero. */
+export function detailArtworkLayers(displayed?: string, requested?: string): string[] {
+  return [...new Set([displayed, requested].filter((uri): uri is string => !!uri))];
+}

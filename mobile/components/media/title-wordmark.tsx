@@ -12,10 +12,11 @@ type TitleWordmarkProps = {
   canvasWidth?: number;
   accessibilityLabel?: string;
   reveal?: boolean;
+  onDisplayed?: () => void;
 };
 
 /** Fit the visible mark, not the transparent image canvas. Keep the original pixels. */
-export function TitleWordmark({ logo, uri, light, slot, alignment, canvasWidth, accessibilityLabel, reveal = true }: TitleWordmarkProps) {
+export function TitleWordmark({ logo, uri, light, slot, alignment, canvasWidth, accessibilityLabel, reveal = true, onDisplayed }: TitleWordmarkProps) {
   const frame = fitWordmarkInSlot(slot.width, slot.height, logo.image.width / logo.image.height, titleLogoBounds(logo), alignment, canvasWidth);
   const opacity = wordmarkOutlineOpacity(logo.thumbhash, light);
   const outline: ViewStyle | undefined = opacity > 0
@@ -36,6 +37,7 @@ export function TitleWordmark({ logo, uri, light, slot, alignment, canvasWidth, 
         source={Platform.OS === 'ios' ? uri : logo.image}
         cachePolicy="memory-disk"
         reveal={reveal}
+        onDisplayed={onDisplayed}
         accessibilityLabel={accessibilityLabel}
         style={[styles.imageFrame, effectFrame, outline]}
         imageStyle={outline ? styles.insetImage : StyleSheet.absoluteFill}
