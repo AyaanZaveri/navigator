@@ -3,6 +3,7 @@
   "main": "expo-router/entry",
   "version": "0.1.0",
   "scripts": {
+    "postinstall": "node scripts/patch-expo-video-android.cjs",
     "dev": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
@@ -41,7 +42,7 @@
     "expo-splash-screen": "~56.0.11",
     "expo-status-bar": "~56.0.4",
     "expo-system-ui": "~56.0.5",
-    "expo-video": "~56.1.4",
+    "expo-video": "56.1.4",
     "fflate": "0.8.2",
     "jpeg-js": "0.4.4",
     "lucide-react-native": "^1.21.0",
