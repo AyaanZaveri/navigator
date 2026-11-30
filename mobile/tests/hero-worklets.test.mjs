@@ -546,7 +546,7 @@ test('the selected hero displays sharp artwork immediately without relaxing the 
   const onBase = hero.slice(hero.indexOf('const onBaseDisplayed = useCallback'), hero.indexOf('useLayoutEffect', hero.indexOf('const onBaseDisplayed = useCallback')));
   assert.match(onBase, /if \(!background \|\| !current \|\| basePresented.current\) return;/);
   assert.match(onBase, /skipCachedArtworkReveal\(background, cacheHit\)/);
-  assert.match(onBase, /reveal.set\(cached \|\| reducedMotion \? 1 : withTiming\(1, ARTWORK_REVEAL_TIMING\)\)/);
+  assert.match(onBase, /reveal.set\(\(cached && !launchReveal\) \|\| reducedMotion \? 1 : withTiming\(1, ARTWORK_REVEAL_TIMING\)\)/);
   assert.doesNotMatch(onBase, /onArtworkReady/, 'Offscreen transitions still wait for the complete composition');
   assert.match(hero, /showBaseWhileComposing=\{current\}/);
   assert.match(artwork, /if \(showBaseWhileComposing\) groupOpacity.set\(1\)/);

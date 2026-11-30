@@ -1,7 +1,8 @@
 import { fitWordmarkInSlot, wordmarkOutlineOpacity } from '@/lib/detail-presentation';
 import { titleLogoBounds, type TitleLogo } from '@/lib/title-cache';
-import { RevealingImage, type ArtworkReveal } from '@/components/media/revealing-image';
-import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
+import { ARTWORK_REVEAL_TIMING, RevealingImage, type ArtworkReveal } from '@/components/media/revealing-image';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { Platform, StyleSheet, type ViewStyle } from 'react-native';
 
 type TitleWordmarkProps = {
   logo: TitleLogo;
@@ -13,10 +14,16 @@ type TitleWordmarkProps = {
   accessibilityLabel?: string;
   reveal?: ArtworkReveal;
   onDisplayed?: () => void;
+  /** Fade a logo that arrives after the title slot, even on a disk hit. */
+  revealArrival?: boolean;
 };
 
 /** Fit the visible mark, not the transparent image canvas. Keep the original pixels. */
-export function TitleWordmark({ logo, uri, light, slot, alignment, canvasWidth, accessibilityLabel, reveal = 'new', onDisplayed }: TitleWordmarkProps) {
+export function TitleWordmark({ logo, uri, light, slot, alignment, canvasWidth, accessibilityLabel, reveal = 'new', revealArrival = false, onDisplayed }: TitleWordmarkProps) {
+  const reducedMotion = useReducedMotion();
+  const fadeArrival = revealArrival && !reducedMotion;
+  const arrivalOpacity = useSharedValue(fadeArrival ? 0.001 : 1);
+  const arrivalStyle = useAnimatedStyle(() => ({ opacity: arrivalOpacity.get() }));
   const frame = fitWordmarkInSlot(slot.width, slot.height, logo.image.width / logo.image.height, titleLogoBounds(logo), alignment, canvasWidth);
   const opacity = wordmarkOutlineOpacity(logo.thumbhash, light);
   const outline: ViewStyle | undefined = opacity > 0
@@ -29,24 +36,27 @@ export function TitleWordmark({ logo, uri, light, slot, alignment, canvasWidth, 
   const effectFrame = outline ? { left: frame.left - 5, top: frame.top - 5, width: frame.width + 10, height: frame.height + 10 } : frame;
 
   return (
-    <View style={slot}>
+    <Animated.View style={[slot, arrivalStyle]}>
       {/* Transparent margins can extend vertically beyond the optical slot.
           Constrain the entire image horizontally to the reserved content area. */}
       <RevealingImage
         key={uri}
         source={Platform.OS === 'ios' ? uri : logo.image}
         cachePolicy="memory-disk"
-        reveal={reveal}
+        reveal={fadeArrival ? false : reveal}
         transitionKey={uri}
         cachedAtLoad={logo.cachedAtLoad}
-        onDisplayed={onDisplayed}
+        onDisplayed={() => {
+          if (fadeArrival) arrivalOpacity.set(withTiming(1, ARTWORK_REVEAL_TIMING));
+          onDisplayed?.();
+        }}
         accessibilityLabel={accessibilityLabel}
         style={[styles.imageFrame, effectFrame, outline]}
         imageStyle={outline ? styles.insetImage : StyleSheet.absoluteFill}
         contentFit="contain"
         contentPosition="center"
       />
-    </View>
+    </Animated.View>
   );
 }
 

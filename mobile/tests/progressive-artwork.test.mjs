@@ -353,5 +353,9 @@ test('immediately revealed Android resume art uses a clipped precomposed lower p
   assert.match(artwork, /const plainLowerPlane = Platform.OS === 'android' && quality === 'episode' && episodeBlurPlacement === 'lower'/);
   assert.match(artwork, /const lowerFrame = plainLowerPlane \? croppedArtworkMask\(overlay.end, 1\)/);
   assert.match(artwork, /const groupOpacity = useSharedValue\(revealImmediately \? 1 : 0\)/);
-  assert.match(artwork, /const overlayOpacity = useSharedValue\(revealImmediately \? 1 : 0\)/);
+  assert.match(artwork, /transition=\{revealResumeBase && !reducedMotion \? 180 : 0\}/);
+  assert.match(artwork, /const overlayOpacity = useSharedValue\(revealImmediately && !resumePlane \? 1 : 0\)/);
+  assert.match(artwork, /const instantResumeBlur = resumeBlurSeen && Date.now\(\) - baseDisplayedAt.current <= 34/);
+  assert.match(artwork, /const instant = resumePlane \? instantResumeBlur : revealImmediately \|\| cached/);
+  assert.match(artwork, /overlayOpacity.set\(instant \? 1 : withTiming\(1,/);
 });

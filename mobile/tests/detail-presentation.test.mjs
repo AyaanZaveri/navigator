@@ -235,5 +235,5 @@ test('detail keeps the old backdrop mounted while the requested replacement load
   assert.match(detail, /detailArtworkLayers\(displayedArt, art\)/);
   assert.match(detail, /transparentWhileLoading/);
   assert.match(detail, /onDisplayed=\{\(\) => \{ if \(uri === art\) setDisplayedArtwork\(\{ identity: artworkIdentity, uri \}\); \}\}/);
-  assert.match(detail, /showFallback && !logoVisible && titleFallback/);
+  assert.match(detail, /logoUnavailable && !logo && titleFallback/);
 });

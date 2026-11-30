@@ -1,6 +1,6 @@
 import { artworkBlurLayers, croppedArtworkMask, createArtworkRevealSequence, episodeArtworkFade, episodeBlurMask, lightArtworkFade, reduceEpisodeArtworkMaterial, selectEpisodeArtworkMaterial, type ArtworkQuality, type EpisodeBlurPlacement } from '@/lib/progressive-artwork';
 import { episodeGlassPosition } from '@/lib/episode-glass';
-import { EPISODE_ARTWORK_REVEAL_CURVE, EPISODE_ARTWORK_REVEAL_MS, skipCachedArtworkReveal } from '@/lib/artwork-reveal';
+import { EPISODE_ARTWORK_REVEAL_CURVE, EPISODE_ARTWORK_REVEAL_MS, rememberDisplayedArtwork, skipCachedArtworkReveal } from '@/lib/artwork-reveal';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { ARTWORK_REVEAL_TIMING } from '@/components/media/revealing-image';
 import { Image, type ImageProps } from 'expo-image';
@@ -11,7 +11,7 @@ import { useIsFocused } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { nativeArtworkAvailable, renderNativeArtwork, type NativeArtworkResult } from '@/lib/native-artwork';
 import { nativeArtworkCacheKey, nativeArtworkOverlay, nativeArtworkSpec, type NativeArtworkSpec } from '@/lib/native-artwork-spec';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 const EPISODE_ARTWORK_REVEAL_TIMING = {
   ...ARTWORK_REVEAL_TIMING,
@@ -239,8 +239,17 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
   const overlayReady = useRef(false);
   const finished = useRef(false);
   const failed = useRef(false);
+  const resumePlane = quality === 'episode' && episodeBlurPlacement === 'lower' && !benchmark;
+  const reducedMotion = useReducedMotion();
+  // Fade the first late still using the image loader, rather than gating a
+  // clipped list cell behind a transparent full-card compositing layer.
+  const resumeBaseKey = `resume-base:${uri}`;
+  const resumeBlurKey = `resume-blur:${key}`;
+  const resumeBlurSeen = useRef(rememberDisplayedArtwork.has(resumeBlurKey)).current;
+  const baseDisplayedAt = useRef(0);
+  const revealResumeBase = useRef(resumePlane && !rememberDisplayedArtwork.has(resumeBaseKey)).current;
   const groupOpacity = useSharedValue(revealImmediately ? 1 : 0);
-  const overlayOpacity = useSharedValue(revealImmediately ? 1 : 0);
+  const overlayOpacity = useSharedValue(revealImmediately && !resumePlane ? 1 : 0);
   const groupStyle = useAnimatedStyle(() => ({ opacity: groupOpacity.get() }));
   const overlayStyle = useAnimatedStyle(() => ({ opacity: overlayOpacity.get() }));
   const overlay = nativeArtworkOverlay(spec);
@@ -267,7 +276,13 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
       groupOpacity.set(1);
     } else {
       const cached = revealMode === 'new' && skipCachedArtworkReveal(`composite:${key}`, query.data.cacheHit);
-      overlayOpacity.set(revealImmediately || cached ? 1 : withTiming(1, { ...ARTWORK_REVEAL_TIMING, duration: 180 }));
+      // A retained, already presented derivative can attach immediately if
+      // it is ready with the still. A delayed derivative must dissolve even
+      // on a disk hit, without fading the sharp image a second time.
+      const instantResumeBlur = resumeBlurSeen && Date.now() - baseDisplayedAt.current <= 34;
+      if (resumePlane) rememberDisplayedArtwork(resumeBlurKey);
+      const instant = resumePlane ? instantResumeBlur : revealImmediately || cached;
+      overlayOpacity.set(instant ? 1 : withTiming(1, { ...ARTWORK_REVEAL_TIMING, duration: 180 }));
     }
     onNativeMetrics?.(query.data);
     onReady?.();
@@ -284,7 +299,7 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
     { backgroundColor: transparentWhileLoading ? 'transparent' : backgroundColor }]}>
     <Animated.View style={[StyleSheet.absoluteFill, groupStyle]} needsOffscreenAlphaCompositing={quality !== 'carousel' && !revealImmediately}>
       <Image source={uri} style={frame} contentFit="cover" contentPosition={contentPosition}
-        cachePolicy="memory-disk" transition={0}
+        cachePolicy="memory-disk" transition={revealResumeBase && !reducedMotion ? 180 : 0}
         onLoad={event => {
           baseCacheHit.current = event.cacheType === 'memory' || event.cacheType === 'disk';
           if (baseCacheHit.current) onBaseCacheHit?.();
@@ -292,6 +307,10 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
         }} onDisplay={() => {
           if (baseReady.current) return;
           baseReady.current = true;
+          if (resumePlane) {
+            baseDisplayedAt.current = Date.now();
+            rememberDisplayedArtwork(resumeBaseKey);
+          }
           onBaseDisplayed?.(baseCacheHit.current);
           // A carousel keeps its old fully composed slide visible until ready.
           // Ordinary detail and episode cards need not wait to show the still.
@@ -301,18 +320,17 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
           finish();
         }} onError={() => { onError?.(); fail('Sharp image failed to display'); }} />
       {spec.episodeTint && scrim}
-      {query.data && <Animated.View style={[StyleSheet.absoluteFill, overlayStyle]}>
-        {lowerFrame ? <View style={[StyleSheet.absoluteFill, { top: `${lowerFrame.top * 100}%`, overflow: 'hidden' }]}>
+      {query.data && (lowerFrame
+        ? <Animated.View style={[StyleSheet.absoluteFill, { top: `${lowerFrame.top * 100}%`, overflow: 'hidden' }, overlayStyle]}>
           <View style={{ position: 'absolute', left: 0, right: 0, top: `${lowerFrame.imageTop * 100}%`, height: `${lowerFrame.imageHeight * 100}%` }}>
             <Image source={{ uri: query.data.uri }} style={StyleSheet.absoluteFill} contentFit="fill" cachePolicy="memory" transition={0}
               onDisplay={() => { overlayReady.current = true; finish(); }} onError={() => fail('Native artwork bitmap failed to display')} />
           </View>
-        </View> : <ArtworkMask start={overlay.start} end={overlay.end} soft cropTransparentTop={Platform.OS === 'android' && overlay.start > 0}>
+        </Animated.View> : <Animated.View style={[StyleSheet.absoluteFill, overlayStyle]}><ArtworkMask start={overlay.start} end={overlay.end} soft cropTransparentTop={Platform.OS === 'android' && overlay.start > 0}>
           <Image source={{ uri: query.data.uri }} style={StyleSheet.absoluteFill} contentFit="fill" cachePolicy="memory"
             transition={0} onDisplay={() => { overlayReady.current = true; finish(); }}
             onError={() => fail('Native artwork bitmap failed to display')} />
-        </ArtworkMask>}
-      </Animated.View>}
+        </ArtworkMask></Animated.View>)}
       {!spec.episodeTint && scrim}
     </Animated.View>
   </View>;

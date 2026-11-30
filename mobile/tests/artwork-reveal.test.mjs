@@ -55,7 +55,7 @@ test('source changes reset the reveal while carousel compositing stays coordinat
   assert.match(composite, /const timing = quality === 'episode' \? EPISODE_ARTWORK_REVEAL_TIMING : ARTWORK_REVEAL_TIMING/);
   assert.match(composite, /reveal.set\(onReady \|\| revealImmediately \|\| skipReveal.current \|\| renderEngine === 'current' \? 1 : withTiming\(1, timing\)\)/);
   assert.match(composite, /needsOffscreenAlphaCompositing=\{quality !== 'carousel' && !revealImmediately\}/);
-  assert.match(read('../components/home/home-hero.tsx'), /reveal.set\(cached \|\| reducedMotion \? 1 : withTiming\(1, ARTWORK_REVEAL_TIMING\)\)/);
+  assert.match(read('../components/home/home-hero.tsx'), /reveal.set\(\(cached && !launchReveal\) \|\| reducedMotion \? 1 : withTiming\(1, ARTWORK_REVEAL_TIMING\)\)/);
   assert.match(read('../app/(tabs)/search.tsx'), /revealArtwork="new"/);
 });
 
@@ -71,4 +71,12 @@ test('episode sharp artwork reveals without waiting for the separately resolved 
   assert.ok(EPISODE_ARTWORK_REVEAL_MS > ARTWORK_REVEAL_MS);
   assert.equal(EPISODE_ARTWORK_REVEAL_CURVE[1], 0, 'gradual onset');
   assert.equal(EPISODE_ARTWORK_REVEAL_CURVE[3], 1, 'gradual settle');
+});
+
+test('late wordmarks fade even when their decoded image was cached', () => {
+  const wordmark = read('../components/media/title-wordmark.tsx');
+  assert.match(wordmark, /const fadeArrival = revealArrival && !reducedMotion/);
+  assert.match(wordmark, /useSharedValue\(fadeArrival \? 0.001 : 1\)/);
+  assert.match(wordmark, /if \(fadeArrival\) arrivalOpacity.set\(withTiming\(1, ARTWORK_REVEAL_TIMING\)\)/);
+  assert.match(wordmark, /reveal=\{fadeArrival \? false : reveal\}/);
 });

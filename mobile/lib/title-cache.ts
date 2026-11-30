@@ -130,15 +130,23 @@ function pruneInactiveLogos(client: QueryClient) {
   }
 }
 
-export function useTitleLogo(uri: string | undefined, fallbackUri?: string): TitleLogo | undefined {
+export function useTitleLogoState(uri: string | undefined, fallbackUri?: string) {
   const client = useQueryClient();
   const validUri = artworkUrl(uri);
   const alternate = artworkUrl(fallbackUri);
   const query = useQuery({ ...logoQueryOptions(validUri), enabled: !!validUri });
-  const fallback = useQuery({ ...logoQueryOptions(alternate), enabled: !!alternate && alternate !== validUri && (!validUri || query.isError || query.data === null) });
+  const primaryExhausted = !validUri || query.isError || query.data === null;
+  const hasAlternate = !!alternate && alternate !== validUri;
+  const fallback = useQuery({ ...logoQueryOptions(alternate), enabled: hasAlternate && primaryExhausted });
   const logo = query.data ?? fallback.data;
   useEffect(() => { if (logo) pruneInactiveLogos(client); }, [client, logo]);
-  return logo ?? undefined;
+  // An absent decoded image is not evidence that a logo is unavailable.
+  const unavailable = !logo && primaryExhausted && (!hasAlternate || fallback.isError || fallback.data === null);
+  return { logo: logo ?? undefined, unavailable };
+}
+
+export function useTitleLogo(uri: string | undefined, fallbackUri?: string): TitleLogo | undefined {
+  return useTitleLogoState(uri, fallbackUri).logo;
 }
 
 async function warmLogo(client: QueryClient, uri: string | undefined, fallbackUri?: string) {
@@ -150,6 +158,18 @@ async function warmLogo(client: QueryClient, uri: string | undefined, fallbackUr
     } catch { /* Try the alternate public source. */ }
   }
   pruneInactiveLogos(client);
+}
+
+/** Decode the first restored hero wordmark while the root still loads fonts
+ * and the account cache. Never hold startup open for an image request. */
+export function primeCachedHeroLogo(client: QueryClient, revision: number, tmdb: boolean) {
+  const discovery = client.getQueryData<{ featured: MediaItem[] }>(['home-discovery', 'featured-v1']);
+  const tmdbHero = tmdb ? client.getQueryData<MediaItem[]>(['home-tmdb-hero', revision]) : undefined;
+  const first = (tmdbHero?.length ? tmdbHero : discovery?.featured)?.[0];
+  if (!first) return;
+  const cached = client.getQueryData<MediaItem>(titleArtworkKey(first.type, first.id, revision));
+  const item = mergeTitleDetails(first, cached) ?? first;
+  void warmLogo(client, item.logo, heroLogoFallback(item.id));
 }
 
 async function warmBackdrop(client: QueryClient, candidates: readonly string[]) {

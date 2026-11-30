@@ -9,10 +9,10 @@ import { heroEdgeZoomScale, heroLayout, heroMetadataParts } from '@/lib/hero-pre
 import { mergeTitleDetails } from '@/lib/detail-presentation';
 import { mediaKey, type MediaItem } from '@/lib/home-catalog';
 import { heroArtworkCandidates, heroLogoFallback, retryExhaustedArtwork } from '@/lib/artwork-quality';
-import { useTitleLogo, useTitlePrefetch, useTitleQuery, type TitleLogo } from '@/lib/title-cache';
+import { useTitleLogoState, useTitlePrefetch, useTitleQuery, type TitleLogo } from '@/lib/title-cache';
 import { THEME } from '@/lib/theme';
 import { TitleWordmark } from '@/components/media/title-wordmark';
-import { skipCachedArtworkReveal } from '@/lib/artwork-reveal';
+import { rememberDisplayedArtwork, skipCachedArtworkReveal } from '@/lib/artwork-reveal';
 import { ARTWORK_REVEAL_TIMING } from '@/components/media/revealing-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
@@ -34,35 +34,25 @@ function Wordmark({ item, light, layout }: { item: MediaItem; light: boolean; la
   // Keep the first usable decoded mark for this mounted title. A background
   // provider refresh must not repaint an already-visible wordmark.
   const [presentedLogo, setPresentedLogo] = useState<TitleLogo>();
-  const decodedLogo = useTitleLogo(presentedLogo?.uri ?? item.logo, heroLogoFallback(item.id));
+  const { logo: decodedLogo, unavailable } = useTitleLogoState(presentedLogo?.uri ?? item.logo, heroLogoFallback(item.id));
   useLayoutEffect(() => {
     if (decodedLogo && !presentedLogo) setPresentedLogo(decodedLogo);
   }, [decodedLogo, presentedLogo]);
   const logo = presentedLogo ?? decodedLogo;
   const { roomy, wordmarkHeight, wordmarkWidth } = layout;
-  const candidate = item.logo ?? heroLogoFallback(item.id);
+  const lateArrival = useRef(!logo).current;
   const reducedMotion = useReducedMotion();
-  const displayed = useRef(false);
-  const textOpacity = useSharedValue(candidate || logo ? 0 : 1);
+  const textOpacity = useSharedValue(!logo && unavailable ? 1 : 0);
   const fallbackStyle = useAnimatedStyle(() => ({ opacity: textOpacity.get() }));
   useEffect(() => {
-    if (displayed.current || logo) return;
-    if (!candidate) { textOpacity.set(1); return; }
-    const timer = setTimeout(() => {
-      if (!displayed.current) textOpacity.set(reducedMotion ? 1 : withTiming(1, ARTWORK_REVEAL_TIMING));
-    }, 220);
-    return () => clearTimeout(timer);
-  }, [candidate, logo, reducedMotion, textOpacity]);
-  const onLogoDisplayed = useCallback(() => {
-    displayed.current = true;
-    textOpacity.set(reducedMotion ? 0 : withTiming(0, { ...ARTWORK_REVEAL_TIMING, duration: 120 }));
-  }, [reducedMotion, textOpacity]);
+    textOpacity.set(reducedMotion ? Number(!logo && unavailable) : withTiming(Number(!logo && unavailable), ARTWORK_REVEAL_TIMING));
+  }, [logo, unavailable, reducedMotion, textOpacity]);
   const fallback = <Text className="text-3xl font-nav-bold tracking-tight" role="heading" style={{ color: light ? '#0a0a0a' : '#ffffff', textAlign: roomy ? leading : 'center' }}>{item.name}</Text>;
   // Keep the same title slot while a cold logo decodes. The shared ImageRef
   // cache lets the detail route reuse this image without a second decode.
   return <View style={[styles.wordmark, { minHeight: wordmarkHeight, maxWidth: wordmarkWidth, alignItems: roomy ? 'flex-start' : 'center' }]}>
-    <Animated.View pointerEvents="none" importantForAccessibility={logo ? 'no-hide-descendants' : 'auto'} style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }, fallbackStyle]}>{fallback}</Animated.View>
-    {logo && <TitleWordmark logo={logo} uri={logo.uri ?? item.logo} light={light} reveal="new" onDisplayed={onLogoDisplayed} accessibilityLabel={item.name} slot={{ width: wordmarkWidth, height: wordmarkHeight * 0.92 }} canvasWidth={layout.copyWidth} alignment={{ y: 1, x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5 }} />}
+    <Animated.View pointerEvents="none" importantForAccessibility={!unavailable || logo ? 'no-hide-descendants' : 'auto'} style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }, fallbackStyle]}>{fallback}</Animated.View>
+    {logo && <TitleWordmark logo={logo} uri={logo.uri ?? item.logo} light={light} revealArrival={lateArrival} accessibilityLabel={item.name} slot={{ width: wordmarkWidth, height: wordmarkHeight * 0.92 }} canvasWidth={layout.copyWidth} alignment={{ y: 1, x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5 }} />}
   </View>;
 }
 
@@ -88,6 +78,9 @@ const ArtworkLayer = memo(function ArtworkLayer({ background, index, current, li
   const reveal = useSharedValue(0);
   const reducedMotion = useReducedMotion();
   const basePresented = useRef(false);
+  // Fade only the opening hero composition when its pixels arrive late.
+  // Rail handoffs still require fully opaque, ready artwork.
+  const launchReveal = useRef(current && index === 0 && !!background && !rememberDisplayedArtwork.has(`hero-launch:${background}`)).current;
   const onReady = useCallback(() => {
     // The complete selected composition must be opaque before the preview
     // fades; do not replay its reveal when the sharp base already displayed.
@@ -101,11 +94,12 @@ const ArtworkLayer = memo(function ArtworkLayer({ background, index, current, li
     if (!background || !current || basePresented.current) return;
     basePresented.current = true;
     const cached = skipCachedArtworkReveal(background, cacheHit);
-    reveal.set(cached || reducedMotion ? 1 : withTiming(1, ARTWORK_REVEAL_TIMING));
-  }, [background, current, reveal, reducedMotion]);
+    rememberDisplayedArtwork(`hero-launch:${background}`);
+    reveal.set((cached && !launchReveal) || reducedMotion ? 1 : withTiming(1, ARTWORK_REVEAL_TIMING));
+  }, [background, current, launchReveal, reveal, reducedMotion]);
   const onBaseCacheHit = useCallback(() => {
-    if (basePresented.current) reveal.set(1);
-  }, [reveal]);
+    if (basePresented.current && !launchReveal) reveal.set(1);
+  }, [launchReveal, reveal]);
   useLayoutEffect(() => {
     if (!background) {
       reveal.set(1);
