@@ -1,0 +1,9 @@
+appId: app.navigator.mobile
+---
+- tapOn:
+    text: Open
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: artwork-benchmark-screen
+    timeout: 45000

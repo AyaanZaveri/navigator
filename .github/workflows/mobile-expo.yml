@@ -57,7 +57,7 @@ jobs:
   android:
     needs: foundation
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 70
     defaults:
       run:
         working-directory: mobile
@@ -82,6 +82,10 @@ jobs:
           ./gradlew assembleRelease --no-daemon | tee ../test-results/android-build.log
       - name: Start API 35 emulator
         run: bash scripts/prepare-android-device.sh
+      - name: Compare Android artwork renderer latency
+        id: android_artwork_benchmark
+        continue-on-error: true
+        run: python3 scripts/benchmark-artwork.py --platform android --output test-results/artwork-benchmark/android
       - name: Record native Android walkthrough
         id: android_walkthrough
         continue-on-error: true
@@ -141,13 +145,13 @@ jobs:
             !mobile/test-results/walkthrough/**
           if-no-files-found: ignore
           retention-days: 7
-      - name: Check Android walkthrough and screenshot capture
-        if: always() && (steps.android_capture.outcome == 'failure' || steps.android_walkthrough.outcome == 'failure')
+      - name: Check Android benchmark, walkthrough and screenshot capture
+        if: always() && (steps.android_capture.outcome == 'failure' || steps.android_walkthrough.outcome == 'failure' || steps.android_artwork_benchmark.outcome == 'failure')
         run: exit 1
   ios:
     needs: foundation
     runs-on: xcode-27
-    timeout-minutes: 65
+    timeout-minutes: 80
     defaults:
       run:
         working-directory: mobile
@@ -180,6 +184,15 @@ jobs:
           app=$(find "$RUNNER_TEMP/navigator-ios/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)
           test -n "$app"
           echo "SIMULATOR_APP=$app" >> "$GITHUB_ENV"
+      - name: Compare iOS artwork renderer latency on iPhone and iPad
+        id: ios_artwork_benchmark
+        continue-on-error: true
+        run: |
+          result=0
+          for family in iPhone iPad; do
+            python3 scripts/benchmark-artwork.py --platform ios --app "$SIMULATOR_APP" --device-family "$family" --output "test-results/artwork-benchmark/$family" || result=1
+          done
+          exit "$result"
       - name: Record native iPhone walkthrough
         id: iphone_walkthrough
         continue-on-error: true
@@ -240,6 +253,6 @@ jobs:
             !mobile/test-results/iPhone/walkthrough/**
           if-no-files-found: ignore
           retention-days: 7
-      - name: Check iPhone walkthrough and iPad screenshot capture
-        if: always() && (steps.iphone_capture.outcome == 'failure' || steps.ipad_capture.outcome == 'failure' || steps.iphone_walkthrough.outcome == 'failure')
+      - name: Check iOS benchmark, walkthrough and screenshot capture
+        if: always() && (steps.iphone_capture.outcome == 'failure' || steps.ipad_capture.outcome == 'failure' || steps.iphone_walkthrough.outcome == 'failure' || steps.ios_artwork_benchmark.outcome == 'failure')
         run: exit 1
