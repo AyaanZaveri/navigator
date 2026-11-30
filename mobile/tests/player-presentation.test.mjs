@@ -267,8 +267,10 @@ test('player uses iOS Liquid Glass and inexpensive Android chrome, landscape lau
   assert.match(overlay, /catalog-player-close/);
   assert.match(overlay, /<Icon as=\{X\}/, 'the full-screen player closes with an X, not a Back chevron');
   assert.doesNotMatch(overlay, /ChevronLeft/);
-  assert.match(overlay, /width: timeColumnWidth, textAlign: 'left'/);
-  assert.match(overlay, /width: timeColumnWidth, alignItems: 'flex-end'/);
+  assert.match(overlay, /<PlayerElapsedTime[^>]*width=\{timeColumnWidth\}/);
+  assert.match(overlay, /width !== undefined && \{ width, textAlign: 'left' \}/);
+  assert.match(overlay, /width=\{layout.inlineSideTimes \? timeColumnWidth : undefined\}/);
+  assert.match(overlay, /width !== undefined && \{ width, alignItems: 'flex-end' \}/);
   assert.match(overlay, /<Icon as=\{FastForward\}[^>]*fill="#ffffff"/);
   assert.match(overlay, /catalog-player-error/);
   assert.match(overlay, /<PlayerSubtitleText/);
