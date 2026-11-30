@@ -189,12 +189,11 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
     return target ? { target, sequence: 1 } : undefined;
   });
   const [streamScreenVisible, setStreamScreenVisible] = useState(false);
-  // The full-screen selector owns Back while it covers the detail route. Do
-  // not let an iOS edge gesture pop the underlying title instead.
-  useLayoutEffect(() => {
-    if (Platform.OS === 'ios') navigation.setOptions({ gestureEnabled: !streamScreenVisible });
-  }, [navigation, streamScreenVisible]);
+  // Full-screen streams and playback own Back while covering the detail route.
   const [playback, setPlayback] = useState<Extract<StreamPlayback, { kind: 'native' }> & { title: string; metadata: PlayerMetadata; resumePosition?: number; target?: StreamTarget }>();
+  useLayoutEffect(() => {
+    if (Platform.OS === 'ios') navigation.setOptions({ gestureEnabled: !streamScreenVisible && !playback });
+  }, [navigation, playback, streamScreenVisible]);
   const focused = useIsFocused();
   const cached = queryClient.getQueryData<MediaItem>(titleSummaryKey(type, id));
   const query = useTitleQuery(type, id, cached);
@@ -336,11 +335,11 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
     <BottomSheetModalProvider>
     {focused && !playback && !streamScreenVisible && <StatusBar style={header.visibility.surface ? (light ? 'dark' : 'light') : statusStyle} />}
     <View ref={menuHost.root} collapsable={false} testID="title-detail-page" className="flex-1 bg-background">
-      <BlurTargetView ref={blurTarget} style={{ flex: 1 }} accessibilityElementsHidden={streamScreenVisible} importantForAccessibility={menuHost.isOpen || streamScreenVisible ? 'no-hide-descendants' : 'auto'}>
+      <BlurTargetView ref={blurTarget} style={{ flex: 1 }} accessibilityElementsHidden={streamScreenVisible || !!playback} importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}>
       {android ? <GestureDetector gesture={scrollGesture}>{detailScroll}</GestureDetector> : detailScroll}
       </BlurTargetView>
-      <View pointerEvents="box-none" accessibilityElementsHidden={streamScreenVisible}
-        importantForAccessibility={menuHost.isOpen || streamScreenVisible ? 'no-hide-descendants' : 'auto'}
+      <View pointerEvents="box-none" accessibilityElementsHidden={streamScreenVisible || !!playback}
+        importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, height: toolbar.toolbarHeight }}>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, header.surfaceStyle]} />
         <View pointerEvents="box-none" style={{ position: 'absolute', ...(leadingCompact && I18nManager.isRTL ? { right: right + toolbar.backGutter } : { left: left + toolbar.backGutter }), top: toolbar.toolbarPaddingTop }}>

@@ -1,6 +1,7 @@
 import { GlassAvailabilityProvider } from '@/components/effects/glass-surface';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
+import { useAndroidBackPreviewBlocked } from '@/lib/android-predictive-back';
 import { catalogPlaybackEngine } from '@/lib/playback-engine';
 import { playerLayoutMetrics, type PlayerMetadata, type PlayerVideoFit } from '@/lib/player-presentation';
 import { formatLanguageTrack } from '@/lib/player-track-language';
@@ -9,13 +10,13 @@ import { useNavigation } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useVideoPlayer, VideoView, type AudioTrack, type SubtitleTrack, type VideoSourceObject } from 'expo-video';
 import { X } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Modal, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AppState, BackHandler, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Screen, ScreenContainer } from 'react-native-screens';
 import { PlayerChromeButton } from './player-chrome-button';
-import { PlayerModalBackContext } from './player-modal-back';
+import { PlayerBackContext } from './player-back-context';
 import { PlayerOverlay } from './player-overlay';
 import type { CatalogPlayerProps, PlayerController, PlayerThumbnail } from './player-types';
 
@@ -94,7 +95,6 @@ function ExpoCatalogSession({
   useEffect(() => {
     if (status === 'readyToPlay') {
       if (Number.isFinite(player.duration) && player.duration > 0) setDuration(player.duration);
-      setFirstFrame(true);
     }
   }, [player, status]);
 
@@ -268,7 +268,6 @@ function UnavailablePlayerMessage({ message, onClose }: { message: string; onClo
   const layout = playerLayoutMetrics(width, height, insets, fontScale);
   return (
     <View testID="catalog-player" style={styles.unavailable}>
-      <StatusBar style="light" hidden />
       <View style={[styles.unavailableTop, { paddingTop: layout.topPadding, paddingLeft: layout.leftInset }]}>
         <PlayerChromeButton testID="catalog-player-close" accessibilityLabel="Close player" size={layout.chromeButtonSize} visible onPress={onClose}>
           <Icon as={X} size={layout.chromeIconSize} color="#ffffff" />
@@ -327,86 +326,115 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
   const navigation = useNavigation<{ setOptions?: (options: Record<string, unknown>) => void }>();
   const [attempt, setAttempt] = useState(0);
   const [closing, setClosing] = useState(false);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const modalBackHandler = useRef<(() => boolean) | null>(null);
+  const [rotationRequested, setRotationRequested] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [bounds, setBounds] = useState({ width: 0, height: 0 });
+  const playerBackHandler = useRef<(() => boolean) | null>(null);
   const resolvedMetadata = useMemo<PlayerMetadata>(
     () => metadata ?? { title },
     [metadata, title],
   );
+  useAndroidBackPreviewBlocked(true);
 
-  // Start playback in landscape on iOS via the native stack screen orientation.
+  // Cover the previous screen before asking the OS to rotate. A separate Modal
+  // window races the stack's orientation and status-bar changes on both platforms.
+  const hasLayout = bounds.width > 0 && bounds.height > 0;
   useEffect(() => {
+    if (!hasLayout || rotationRequested || closing) return;
+    const frame = requestAnimationFrame(() => setRotationRequested(true));
+    return () => cancelAnimationFrame(frame);
+  }, [closing, hasLayout, rotationRequested]);
+
+  useLayoutEffect(() => {
     if (Platform.OS !== 'ios') return;
-    navigation.setOptions?.({ orientation: 'landscape' });
-    return () => {
-      navigation.setOptions?.({ orientation: 'default' });
-    };
+    navigation.setOptions?.({ gestureEnabled: false });
+    return () => navigation.setOptions?.({ gestureEnabled: true, orientation: 'default' });
   }, [navigation]);
 
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'ios' || !rotationRequested) return;
+    navigation.setOptions?.(closing ? { orientation: 'default' } : { orientation: 'landscape' });
+  }, [closing, navigation, rotationRequested]);
+
+  // Mount playback only after the landscape layout has stopped changing. The
+  // bounded fallback allows iPad multitasking and Android multi-window layouts
+  // that decline a landscape request to continue playing in their actual bounds.
   useEffect(() => {
-    return () => {
-      if (closeTimer.current) clearTimeout(closeTimer.current);
-    };
+    if (!rotationRequested || ready || closing || bounds.width <= bounds.height) return;
+    const timer = setTimeout(() => setReady(true), 180);
+    return () => clearTimeout(timer);
+  }, [bounds, closing, ready, rotationRequested]);
+  useEffect(() => {
+    if (!rotationRequested || ready || closing) return;
+    const timer = setTimeout(() => setReady(true), 1200);
+    return () => clearTimeout(timer);
+  }, [closing, ready, rotationRequested]);
+
+  // Keep the black canvas over the detail screen during the return rotation.
+  const onCloseRef = useRef(onClose);
+  useLayoutEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+  const closeCompleted = useRef(false);
+  const finishClose = useCallback(() => {
+    if (closeCompleted.current) return;
+    closeCompleted.current = true;
+    onCloseRef.current();
   }, []);
+  useEffect(() => {
+    if (!closing) return;
+    const timer = setTimeout(finishClose, 350);
+    return () => clearTimeout(timer);
+  }, [bounds, closing, finishClose]);
+  useEffect(() => {
+    if (!closing) return;
+    const timer = setTimeout(finishClose, 1200);
+    return () => clearTimeout(timer);
+  }, [closing, finishClose]);
 
-  const handleClose = useCallback(() => {
-    if (Platform.OS !== 'android') {
-      onClose();
-      return;
-    }
-    if (closing) return;
-    // Flip the Android screen orientation bridge back to default before unmounting.
-    setClosing(true);
-    closeTimer.current = setTimeout(() => {
-      closeTimer.current = null;
-      onClose();
-    }, 32);
-  }, [closing, onClose]);
-
-  const handleRequestClose = useCallback(() => {
-    if (!modalBackHandler.current?.()) handleClose();
+  const handleClose = useCallback(() => setClosing(true), []);
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!playerBackHandler.current?.()) handleClose();
+      return true;
+    });
+    return () => subscription.remove();
   }, [handleClose]);
 
   return (
-    <>
-      {Platform.OS === 'android' && (
+    <GestureHandlerRootView
+      style={styles.playerRoot}
+      accessibilityViewIsModal
+      onLayout={({ nativeEvent: { layout } }) => setBounds(previous =>
+        previous.width === layout.width && previous.height === layout.height
+          ? previous : { width: layout.width, height: layout.height })}
+    >
+      <StatusBar style="light" hidden />
+      {Platform.OS === 'android' && rotationRequested && (
         <ScreenContainer pointerEvents="none" style={styles.orientationBridge}>
-          <Screen activityState={2} screenOrientation={closing ? 'default' : 'landscape'} />
+          <Screen activityState={2} statusBarHidden screenOrientation={closing ? 'default' : 'landscape'} />
         </ScreenContainer>
       )}
-      <Modal
-        visible
-        onRequestClose={handleRequestClose}
-        presentationStyle="fullScreen"
-        statusBarTranslucent
-        navigationBarTranslucent
-        supportedOrientations={['landscape', 'landscape-left', 'landscape-right']}
-      >
-        <GestureHandlerRootView style={styles.modalRoot}>
-          <SafeAreaProvider>
-            <GlassAvailabilityProvider>
-              <PlayerModalBackContext.Provider value={modalBackHandler}>
-                <CatalogVideoSession
-                  key={attempt}
-                  source={source}
-                  metadata={resolvedMetadata}
-                  resumePosition={resumePosition}
-                  onProgress={onProgress}
-                  onClose={handleClose}
-                  onRetry={() => setAttempt(value => value + 1)}
-                />
-              </PlayerModalBackContext.Provider>
-            </GlassAvailabilityProvider>
-          </SafeAreaProvider>
-        </GestureHandlerRootView>
-      </Modal>
-    </>
+      {ready && !closing && (
+        <GlassAvailabilityProvider>
+          <PlayerBackContext.Provider value={playerBackHandler}>
+            <CatalogVideoSession
+              key={attempt}
+              source={source}
+              metadata={resolvedMetadata}
+              resumePosition={resumePosition}
+              onProgress={onProgress}
+              onClose={handleClose}
+              onRetry={() => setAttempt(value => value + 1)}
+            />
+          </PlayerBackContext.Provider>
+        </GlassAvailabilityProvider>
+      )}
+    </GestureHandlerRootView>
   );
 }
 
 const styles = StyleSheet.create({
   orientationBridge: { position: 'absolute', width: 0, height: 0, opacity: 0 },
-  modalRoot: { flex: 1, backgroundColor: '#000000' },
+  playerRoot: { ...StyleSheet.absoluteFill, zIndex: 100, backgroundColor: '#000000' },
   unavailable: { flex: 1, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
   unavailableTop: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row' },
   unavailableText: { color: '#ffffff', textAlign: 'center', fontSize: 15, lineHeight: 22 },

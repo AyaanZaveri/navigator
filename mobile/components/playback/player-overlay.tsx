@@ -1,3 +1,4 @@
+import { RevealingImage } from '@/components/media/revealing-image';
 import { TitleWordmark } from '@/components/media/title-wordmark';
 import { useAnchoredMenuHost } from '@/components/ui/anchored-menu';
 import { Icon } from '@/components/ui/icon';
@@ -23,9 +24,7 @@ import {
 import { useTitleLogo } from '@/lib/title-cache';
 import { PortalHost } from '@rn-primitives/portal';
 import { BlurTargetView } from 'expo-blur';
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { StatusBar } from 'expo-status-bar';
 import {
   Captions,
   ChevronsLeft,
@@ -49,6 +48,7 @@ import {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
+  cancelAnimation,
   ReduceMotion,
   useAnimatedStyle,
   useReducedMotion,
@@ -60,7 +60,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { PlayerChromeButton, PlayerGlassGroup, PlayerStatusPill } from './player-chrome-button';
 import { PlayerDrawer } from './player-drawer';
 import { Seek10Icon, VideoFitIcon } from './player-icons';
-import { PlayerModalBackContext } from './player-modal-back';
+import { PlayerBackContext } from './player-back-context';
 import { PlayerSpeedMenu } from './player-speed-menu';
 import { PlayerSubtitleText } from './player-subtitle-text';
 import { PlayerTimeline } from './player-timeline';
@@ -87,7 +87,7 @@ export function PlayerOverlay({
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const menuHost = useAnchoredMenuHost();
-  const modalBackHandler = useContext(PlayerModalBackContext);
+  const playerBackHandler = useContext(PlayerBackContext);
   const layout = useMemo(
     () => playerLayoutMetrics(width, height, insets, fontScale),
     [fontScale, height, insets, width],
@@ -127,7 +127,6 @@ export function PlayerOverlay({
   const [progressed, setProgressed] = useState(false);
   const [seekFeedback, setSeekFeedback] = useState<{ direction: 'backward' | 'forward'; amount: number } | null>(null);
   const [speedBoost, setSpeedBoost] = useState(false);
-  const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
 
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -160,7 +159,7 @@ export function PlayerOverlay({
   const controlsVisible = !controller.firstFrame || controller.failed || controller.ended || hasOpenOverlay || scrubState.active || chromeVisible;
   const secondaryChromeVisible = controlsVisible && !scrubState.active;
   const centerTransportVisible = secondaryChromeVisible && controller.firstFrame && !controller.failed && !hasOpenOverlay;
-  const androidBlurActive = controlsVisible && !controller.failed;
+  const androidBlurActive = controlsVisible && controller.firstFrame && !controller.failed;
   const androidSecondaryBlurActive = secondaryChromeVisible && !controller.failed;
 
   useEffect(() => {
@@ -198,22 +197,22 @@ export function PlayerOverlay({
   }, [bumpAutoHide, menuHost.dismiss, openDrawer]);
 
   useEffect(() => {
-    if (!modalBackHandler) return;
-    modalBackHandler.current = dismissOverlay;
+    if (!playerBackHandler) return;
+    playerBackHandler.current = dismissOverlay;
     return () => {
-      if (modalBackHandler.current === dismissOverlay) modalBackHandler.current = null;
+      if (playerBackHandler.current === dismissOverlay) playerBackHandler.current = null;
     };
-  }, [dismissOverlay, modalBackHandler]);
+  }, [dismissOverlay, playerBackHandler]);
 
   useEffect(() => {
-    if (modalBackHandler) return;
+    if (playerBackHandler) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (dismissOverlay()) return true;
       onClose();
       return true;
     });
     return () => subscription.remove();
-  }, [dismissOverlay, modalBackHandler, onClose]);
+  }, [dismissOverlay, playerBackHandler, onClose]);
 
   const chromeOpacity = useSharedValue(controlsVisible ? 1 : 0);
   const secondaryOpacity = useSharedValue(secondaryChromeVisible ? 1 : 0);
@@ -400,9 +399,6 @@ export function PlayerOverlay({
     : '--:--';
 
   const metadataLine = formatPlayerMetadataLine(metadata);
-  const loadingArtwork = artworkCandidates([metadata.artwork, metadata.fallbackArtwork], 'full')
-    .find(uri => !failedArtwork.includes(uri));
-  const loadingLogo = useTitleLogo(!controller.firstFrame ? metadata.logo : undefined);
 
   const hasTracks = controller.audioTracks.length > 0 || controller.subtitleTracks.length > 0;
   const hasChapters = controller.chapters.length > 0;
@@ -431,10 +427,7 @@ export function PlayerOverlay({
 
   return (
     <View ref={menuHost.root} collapsable={false} testID="catalog-player" style={styles.root}>
-      {/* Full-screen playback never shows the status bar, as in Apple TV. Keeping it hidden also keeps the top inset stable. */}
-      <StatusBar style="light" hidden animated />
-
-      {/* Video and loading backdrop live inside BlurTargetView so Android 12+ BlurView samples live pixels */}
+      {/* The video lives inside BlurTargetView so Android 12+ BlurView samples live pixels */}
       <BlurTargetView ref={menuHost.blurTarget} style={StyleSheet.absoluteFill}>
         <View
           testID={controller.engine === 'aether' ? 'catalog-player-engine-aether' : 'catalog-player-engine-expo'}
@@ -443,66 +436,6 @@ export function PlayerOverlay({
           {controller.video}
         </View>
 
-        {!controller.firstFrame && !controller.failed && (
-          <View style={styles.loadingLayer}>
-            {loadingArtwork && (
-              <Image
-                source={loadingArtwork}
-                style={[StyleSheet.absoluteFill, styles.loadingArtwork]}
-                contentFit="cover"
-                cachePolicy="memory-disk"
-                onError={() => setFailedArtwork(previous => (previous.includes(loadingArtwork) ? previous : [...previous, loadingArtwork]))}
-              />
-            )}
-            <LinearGradient
-              pointerEvents="none"
-              colors={['rgba(0, 0, 0, 0.36)', 'rgba(0, 0, 0, 0.24)', 'rgba(0, 0, 0, 0.86)']}
-              locations={[0, 0.45, 1]}
-              style={StyleSheet.absoluteFill}
-            />
-            {loadingLogo && (
-              <View pointerEvents="none" style={styles.loadingWordmark}>
-                <TitleWordmark
-                  logo={loadingLogo}
-                  uri={metadata.logo}
-                  light={false}
-                  reveal={false}
-                  slot={{
-                    width: Math.min(width * 0.62, layout.tablet ? 380 : 280),
-                    height: layout.landscape ? 88 : 112,
-                  }}
-                />
-              </View>
-            )}
-            <View
-              style={[
-                styles.loadingCopy,
-                {
-                  left: layout.leftInset,
-                  right: layout.rightInset,
-                  bottom: layout.bottomPadding + 14,
-                },
-              ]}
-            >
-              {!!metadataLine && (
-                <Text numberOfLines={1} style={styles.metadataText}>{metadataLine}</Text>
-              )}
-              <Text
-                numberOfLines={2}
-                style={[
-                  styles.titleText,
-                  { fontSize: layout.titleFontSize, lineHeight: layout.titleLineHeight },
-                ]}
-              >
-                {metadata.title}
-              </Text>
-              <View style={styles.loadingStatusRow}>
-                <ActivityIndicator size="small" color="rgba(255, 255, 255, 0.78)" accessibilityLabel="Loading stream" />
-                <Text style={styles.loadingStatusText}>Loading stream…</Text>
-              </View>
-            </View>
-          </View>
-        )}
       </BlurTargetView>
 
       {/* First-frame state marker for automated playback checks */}
@@ -641,6 +574,8 @@ export function PlayerOverlay({
           </PlayerChromeButton>
         </View>
       )}
+
+      <PlayerLoadingArtwork metadata={metadata} visible={!controller.firstFrame && !controller.failed} />
 
       {/* Top chrome: Close (X) on the leading edge, because the player is a full-screen modal; status pills centered */}
       <View
@@ -893,6 +828,59 @@ export function PlayerOverlay({
   );
 }
 
+/** Keep the artwork and wordmark together through the first-frame crossfade. */
+function PlayerLoadingArtwork({ metadata, visible }: { metadata: PlayerMetadata; visible: boolean }) {
+  const [mounted, setMounted] = useState(visible);
+  const opacity = useSharedValue(0);
+  const fade = useAnimatedStyle(() => ({ opacity: opacity.get() }));
+  useEffect(() => {
+    opacity.set(withTiming(visible ? 1 : 0, {
+      duration: visible ? 180 : 240,
+      easing: OVERLAY_EASE,
+      reduceMotion: ReduceMotion.System,
+    }, finished => {
+      if (finished && !visible) scheduleOnRN(setMounted, false);
+    }));
+    return () => cancelAnimation(opacity);
+  }, [opacity, visible]);
+  const { width, height } = useWindowDimensions();
+  const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
+  const artwork = artworkCandidates([metadata.artwork, metadata.fallbackArtwork], 'full')
+    .find(uri => !failedArtwork.includes(uri));
+  const logo = useTitleLogo(mounted ? metadata.logo : undefined);
+  const shortSide = Math.min(width, height);
+  if (!mounted) return null;
+  return (
+    <Animated.View
+      collapsable={false}
+      pointerEvents="none"
+      accessibilityLabel="Loading video"
+      accessible={visible}
+      accessibilityElementsHidden={!visible}
+      importantForAccessibility={visible ? 'yes' : 'no-hide-descendants'}
+      accessibilityRole="progressbar"
+      style={[styles.loadingLayer, fade]}
+    >
+      {artwork && <RevealingImage
+        key={artwork}
+        source={artwork}
+        style={StyleSheet.absoluteFill}
+        imageStyle={[StyleSheet.absoluteFill, styles.loadingArtwork]}
+        contentFit="cover"
+        cachePolicy="memory-disk"
+        onError={() => setFailedArtwork(previous => previous.includes(artwork) ? previous : [...previous, artwork])}
+      />}
+      <View style={styles.loadingScrim} />
+      {logo ? <TitleWordmark
+        logo={logo}
+        uri={metadata.logo}
+        light={false}
+        slot={{ width: Math.min(shortSide * 0.72, 380), height: Math.min(shortSide * 0.24, 112) }}
+      /> : !metadata.logo && <Text numberOfLines={2} style={styles.loadingFallback}>{metadata.title}</Text>}
+    </Animated.View>
+  );
+}
+
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000000', position: 'relative' },
   firstFrameMarker: { position: 'absolute', top: 0, left: 0, width: 1, height: 1, opacity: 0.01 },
@@ -938,30 +926,18 @@ const styles = StyleSheet.create({
   loadingLayer: {
     ...StyleSheet.absoluteFill,
     backgroundColor: '#000000',
-    zIndex: 20,
-  },
-  loadingArtwork: { opacity: 0.72 },
-  loadingWordmark: {
-    ...StyleSheet.absoluteFill,
+    zIndex: 29,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  loadingArtwork: { opacity: 0.72 },
+  loadingScrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.28)' },
+  loadingFallback: {
+    color: '#ffffff',
+    fontFamily: 'SunghyunSans-SemiBold',
+    fontSize: 24,
+    textAlign: 'center',
     paddingHorizontal: 24,
-  },
-  loadingCopy: {
-    position: 'absolute',
-    gap: 4,
-  },
-  loadingStatusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 6,
-  },
-  loadingStatusText: {
-    color: 'rgba(255, 255, 255, 0.78)',
-    fontSize: 14,
-    lineHeight: 20,
-    fontFamily: 'SunghyunSans-Medium',
   },
   errorLayer: {
     ...StyleSheet.absoluteFill,
