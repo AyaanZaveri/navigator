@@ -42,7 +42,7 @@ export const continueWatchingKey = ['home-continue-watching'] as const;
 export const CONTINUE_WATCHING_STALE_MS = 60_000;
 
 function resumeArtworkSources(item: ResumeItem, detail?: MediaItem) {
-  const branded = artworkCandidates([detail?.brandedBackdrop], 'episode');
+  const branded = artworkCandidates([item.brandedBackdrop, detail?.brandedBackdrop], 'episode');
   const ordinary = artworkCandidates([detail?.background, item.background, detail?.poster, item.poster], 'episode');
   return { branded, candidates: [...new Set([...branded, ...ordinary])] };
 }
@@ -52,13 +52,22 @@ export function resumeArtworkCandidates(item: ResumeItem, detail?: MediaItem) {
 }
 
 /** Prefer title-bearing show/movie art. A failed English backdrop falls
- * back to the normal backdrop and independent wordmark, never an episode still. */
-export function resumeArtwork(item: ResumeItem, detail?: MediaItem, failed: readonly string[] = []) {
+ * back to the normal backdrop, never a separate wordmark or episode still. */
+export type ResumeArtwork = { source?: string; branded: boolean };
+
+export function resumeArtwork(item: ResumeItem, detail?: MediaItem, failed: readonly string[] = []): ResumeArtwork {
   const { branded, candidates } = resumeArtworkSources(item, detail);
   const source = candidates.find(uri => !failed.includes(uri));
   return {
     source,
     branded: !!source && branded.includes(source),
-    logo: detail?.logo ?? item.logo ?? `https://images.metahub.space/logo/medium/${item.id}/img`,
   };
+}
+
+/** Once a card has displayed a backdrop, metadata refreshes should not
+ * replace it with another ordinary image or downgrade branded artwork.
+ * Upgrade an ordinary backdrop only when a title-bearing candidate exists. */
+export function preferredResumeArtwork(requested: ResumeArtwork, presented: ResumeArtwork | undefined, failed: readonly string[]): ResumeArtwork {
+  if (!presented?.source || failed.includes(presented.source)) return requested;
+  return presented.branded || !requested.branded ? presented : requested;
 }

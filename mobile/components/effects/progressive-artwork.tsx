@@ -28,7 +28,9 @@ interface ProgressiveArtworkProps {
   contentPosition?: ImageProps['contentPosition'];
   onReady?: () => void;
   onDisplayed?: () => void;
-  onBaseDisplayed?: () => void;
+  onBaseDisplayed?: (cacheHit?: boolean) => void;
+  /** Android may report its cache status after the first display event. */
+  onBaseCacheHit?: () => void;
   /** Only the selected hero may reveal its sharp image before blur is ready. */
   showBaseWhileComposing?: boolean;
   transparentWhileLoading?: boolean;
@@ -56,7 +58,7 @@ interface ProgressiveArtworkProps {
 
 function ArtworkComposite({
   uri, backgroundColor, light = false, prominentLightScrim = false,
-  quality = 'full', contentPosition = 'center', onReady, onDisplayed, onBaseDisplayed, showBaseWhileComposing, onCompositeReady, onCompositeError, renderEngine, transparentWhileLoading = false, revealImmediately = false, reveal: revealMode, onError, episodeContentStart = 0.48, episodeBlurPlacement = 'standard', episodeImageHeight, episodeImageEnd, episodeBrightness, episodeGlassUri, episodeMaterialPending = false, focused,
+  quality = 'full', contentPosition = 'center', onReady, onDisplayed, onBaseDisplayed, onBaseCacheHit, showBaseWhileComposing, onCompositeReady, onCompositeError, renderEngine, transparentWhileLoading = false, revealImmediately = false, reveal: revealMode = 'new', onError, episodeContentStart = 0.48, episodeBlurPlacement = 'standard', episodeImageHeight, episodeImageEnd, episodeBrightness, episodeGlassUri, episodeMaterialPending = false, focused,
 }: ProgressiveArtworkProps & { focused: boolean }) {
   const episodeGlass = quality === 'episode' && episodeBlurPlacement === 'standard';
   const layers = !episodeGlass && (focused || quality === 'carousel') ? artworkBlurLayers(quality, Platform.OS, episodeContentStart, episodeImageEnd ?? (episodeBlurPlacement === 'lower' ? 1 : episodeContentStart + 0.18), episodeBlurPlacement) : [];
@@ -102,6 +104,7 @@ function ArtworkComposite({
           contentFit="cover" contentPosition={contentPosition} cachePolicy="memory-disk"
           transition={0} onLoad={event => {
             cacheHit.current = event.cacheType === 'memory' || event.cacheType === 'disk';
+            if (cacheHit.current) onBaseCacheHit?.();
             // Android may report display before the cache type. Cancel a
             // pending reveal if the subsequent load event is a cache hit.
             if (revealMode === 'new' && cacheHit.current) {
@@ -110,7 +113,7 @@ function ArtworkComposite({
             }
           }} onDisplay={() => {
             if (!baseSucceeded.current) {
-              onBaseDisplayed?.();
+              onBaseDisplayed?.(cacheHit.current);
               if (revealMode === 'new') skipReveal.current = skipCachedArtworkReveal(uri, cacheHit.current);
             }
             baseSucceeded.current = true;
@@ -219,8 +222,8 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
 }) {
   const { uri, quality = 'full', backgroundColor, light = false, prominentLightScrim = false,
     contentPosition = 'center', episodeImageHeight, episodeContentStart = 0.48,
-    episodeBlurPlacement = 'standard', episodeImageEnd, onReady, onDisplayed, onBaseDisplayed, showBaseWhileComposing, onCompositeReady,
-    onNativeMetrics, onError, revealImmediately, reveal: revealMode, transparentWhileLoading } = props;
+    episodeBlurPlacement = 'standard', episodeImageEnd, onReady, onDisplayed, onBaseDisplayed, onBaseCacheHit, showBaseWhileComposing, onCompositeReady,
+    onNativeMetrics, onError, revealImmediately, reveal: revealMode = 'new', transparentWhileLoading } = props;
   const instance = useId();
   const benchmark = props.benchmarkBypassCache !== undefined;
   const key = nativeArtworkCacheKey(uri, spec);
@@ -284,11 +287,12 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
         cachePolicy="memory-disk" transition={0}
         onLoad={event => {
           baseCacheHit.current = event.cacheType === 'memory' || event.cacheType === 'disk';
+          if (baseCacheHit.current) onBaseCacheHit?.();
           if (revealMode === 'new' && baseCacheHit.current && baseReady.current && !onReady) groupOpacity.set(1);
         }} onDisplay={() => {
           if (baseReady.current) return;
           baseReady.current = true;
-          onBaseDisplayed?.();
+          onBaseDisplayed?.(baseCacheHit.current);
           // A carousel keeps its old fully composed slide visible until ready.
           // Ordinary detail and episode cards need not wait to show the still.
           const cached = revealMode === 'new' && skipCachedArtworkReveal(uri, baseCacheHit.current);

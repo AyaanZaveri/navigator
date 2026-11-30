@@ -48,7 +48,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from
 import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, ReduceMotion, useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 
 /** Playback is optional while browsing. Do not initialize its native modules,
  * gesture handlers and overlay code when a title route is first evaluated. */
@@ -87,7 +87,19 @@ function TitleIdentity({ item, logo, width, roomy, left, right, light, hidden, a
   const [displayedLogo, setDisplayedLogo] = useState<string>();
   const logoUri = logo?.uri ?? item.logo;
   const logoVisible = !!logo && displayedLogo === logoUri;
-  const titleFallback = <Text className="text-[32px] font-nav-semibold tracking-tight leading-[37px]" style={{ textAlign: roomy ? 'auto' : 'center' }} role="heading">{item.name}</Text>;
+  const [showFallback, setShowFallback] = useState(false);
+  // A cached logo often decodes before this grace period. Only show text
+  // when the artwork actually takes time to arrive; dissolve it out once
+  // the native logo starts its own cold-image transition.
+  useEffect(() => {
+    if (logoVisible) { setShowFallback(false); return; }
+    const timer = setTimeout(() => setShowFallback(true), 220);
+    return () => clearTimeout(timer);
+  }, [item.id, logoVisible]);
+  const titleFallback = <Animated.View entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)}
+    exiting={FadeOut.duration(160).reduceMotion(ReduceMotion.System)} style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }]}>
+    <Text className="text-[32px] font-nav-semibold tracking-tight leading-[37px]" style={{ textAlign: roomy ? 'auto' : 'center' }} role="heading">{item.name}</Text>
+  </Animated.View>;
   return (
     <Animated.View
       accessible={!hidden}
@@ -97,11 +109,11 @@ function TitleIdentity({ item, logo, width, roomy, left, right, light, hidden, a
       testID="title-detail-name"
       onLayout={onLayout}
       style={[{ width, alignSelf: 'center', alignItems: roomy ? 'flex-start' : 'center', justifyContent: 'flex-end', marginLeft: left, marginRight: right }, animatedStyle]}>
-      {logo ? <View style={size}>
-        {!logoVisible && <View style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }]}>{titleFallback}</View>}
-        <TitleWordmark logo={logo} uri={logoUri} light={light} slot={size} canvasWidth={Math.min(width * 0.96, roomy ? 520 : width)}
-          alignment={{ x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 1 }} reveal={false} onDisplayed={() => setDisplayedLogo(logoUri)} />
-      </View> : titleFallback}
+      <View style={logo ? size : { width: Math.min(width, size.width), minHeight: size.height }}>
+        {showFallback && !logoVisible && titleFallback}
+        {logo && <TitleWordmark logo={logo} uri={logoUri} light={light} slot={size} canvasWidth={Math.min(width * 0.96, roomy ? 520 : width)}
+          alignment={{ x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 1 }} reveal="new" onDisplayed={() => setDisplayedLogo(logoUri)} />}
+      </View>
     </Animated.View>
   );
 }

@@ -1,6 +1,6 @@
 import { fitWordmarkInSlot, wordmarkOutlineOpacity } from '@/lib/detail-presentation';
 import { titleLogoBounds, type TitleLogo } from '@/lib/title-cache';
-import { RevealingImage } from '@/components/media/revealing-image';
+import { RevealingImage, type ArtworkReveal } from '@/components/media/revealing-image';
 import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 
 type TitleWordmarkProps = {
@@ -11,12 +11,12 @@ type TitleWordmarkProps = {
   alignment?: { x: number; y: number };
   canvasWidth?: number;
   accessibilityLabel?: string;
-  reveal?: boolean;
+  reveal?: ArtworkReveal;
   onDisplayed?: () => void;
 };
 
 /** Fit the visible mark, not the transparent image canvas. Keep the original pixels. */
-export function TitleWordmark({ logo, uri, light, slot, alignment, canvasWidth, accessibilityLabel, reveal = true, onDisplayed }: TitleWordmarkProps) {
+export function TitleWordmark({ logo, uri, light, slot, alignment, canvasWidth, accessibilityLabel, reveal = 'new', onDisplayed }: TitleWordmarkProps) {
   const frame = fitWordmarkInSlot(slot.width, slot.height, logo.image.width / logo.image.height, titleLogoBounds(logo), alignment, canvasWidth);
   const opacity = wordmarkOutlineOpacity(logo.thumbhash, light);
   const outline: ViewStyle | undefined = opacity > 0
@@ -37,6 +37,8 @@ export function TitleWordmark({ logo, uri, light, slot, alignment, canvasWidth, 
         source={Platform.OS === 'ios' ? uri : logo.image}
         cachePolicy="memory-disk"
         reveal={reveal}
+        transitionKey={uri}
+        cachedAtLoad={logo.cachedAtLoad}
         onDisplayed={onDisplayed}
         accessibilityLabel={accessibilityLabel}
         style={[styles.imageFrame, effectFrame, outline]}

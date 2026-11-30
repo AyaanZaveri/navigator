@@ -1,8 +1,8 @@
 import { ARTWORK_REVEAL_CURVE, ARTWORK_REVEAL_MS, rememberDisplayedArtwork } from '@/lib/artwork-reveal';
 import { Image, type ImageProps } from 'expo-image';
-import { useRef } from 'react';
-import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { useEffect, useRef, useState } from 'react';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Easing, ReduceMotion, useReducedMotion } from 'react-native-reanimated';
 
 export const ARTWORK_REVEAL_TIMING = {
   duration: ARTWORK_REVEAL_MS,
@@ -15,33 +15,60 @@ type Props = Omit<ImageProps, 'style' | 'transition' | 'onDisplay'> & {
   style: StyleProp<ViewStyle>;
   imageStyle?: ImageProps['style'];
   reveal?: ArtworkReveal;
+  /** Native SharedRefs do not expose the source URI. Preserve that identity
+   * and whether the underlying image was cached when it was decoded. */
+  transitionKey?: string;
+  cachedAtLoad?: boolean;
   onDisplayed?: () => void;
 };
 
-/** Key this component by source so a recycled view cannot expose old pixels.
- * Cold artwork waits for native display. Previously displayed or cached
- * artwork on virtualized lists is never hidden for a redundant reveal. */
-export function RevealingImage({ style, imageStyle, reveal = true, source, onDisplayed, onLoad, ...props }: Props) {
-  const alreadyDisplayed = typeof source === 'string' && rememberDisplayedArtwork.has(source);
-  const opacity = useSharedValue(reveal === false || (reveal === 'new' && alreadyDisplayed) ? 1 : 0);
-  const cacheHit = useRef(false);
-  const displayed = useRef(false);
-  const animatedStyle = useAnimatedStyle(() => ({ opacity: opacity.get() }));
+const coldTransition = { duration: ARTWORK_REVEAL_MS, effect: 'cross-dissolve', timing: 'ease-out' } as const;
+const pendingProbes = new Map<string, Promise<boolean>>();
+function probeCache(key: string) {
+  let probe = pendingProbes.get(key);
+  if (!probe) {
+    probe = Image.getCachePathAsync(key).then(path => !!path, () => false);
+    pendingProbes.set(key, probe);
+    void probe.finally(() => { pendingProbes.delete(key); });
+  }
+  return probe;
+}
 
-  return <Animated.View collapsable={false} style={[style, animatedStyle]}>
-    <Image {...props} source={source} style={imageStyle ?? StyleSheet.absoluteFill} transition={0}
+/** Keep the native image exposed while loading. The native transition starts
+ * after pixels arrive, rather than waiting for display events from a hidden
+ * animated parent (which can stall on clipped Android list cells). A cache
+ * probe does not block the mount; only confirmed cold images animate. */
+export function RevealingImage({ style, imageStyle, reveal = 'new', source, transitionKey, cachedAtLoad, onDisplayed, onLoad, ...props }: Props) {
+  const key = transitionKey ?? (typeof source === 'string' ? source : undefined);
+  const reduceMotion = useReducedMotion();
+  const displayed = useRef(false);
+  const [probe, setProbe] = useState<{ key: string; cached: boolean }>();
+  const seen = !!key && rememberDisplayedArtwork.has(key);
+  const cached = cachedAtLoad ?? (probe?.key === key ? probe?.cached : undefined);
+  const shouldFade = reveal !== false && !reduceMotion && !seen && cached === false;
+
+  useEffect(() => {
+    if (reveal === false || reduceMotion || !key || seen || cachedAtLoad !== undefined) return;
+    let active = true;
+    void probeCache(key).then(hit => {
+      if (active && !displayed.current) setProbe({ key, cached: hit });
+    });
+    return () => { active = false; };
+  }, [key, reveal, reduceMotion, seen, cachedAtLoad]);
+
+  return <View collapsable={false} style={style}>
+    <Image {...props} source={source} style={imageStyle ?? StyleSheet.absoluteFill} transition={shouldFade ? coldTransition : 0}
       onLoad={event => {
-        cacheHit.current = event.cacheType === 'memory' || event.cacheType === 'disk';
-        if (reveal === 'new' && cacheHit.current) opacity.set(1);
+        if (event.cacheType === 'memory' || event.cacheType === 'disk') {
+          if (key && !displayed.current) setProbe({ key, cached: true });
+        }
         onLoad?.(event);
       }}
       onDisplay={() => {
         if (displayed.current) return;
         displayed.current = true;
-        const unseen = typeof source !== 'string' || rememberDisplayedArtwork(source);
-        const animate = reveal === true || (reveal === 'new' && unseen && !cacheHit.current);
-        opacity.set(animate ? withTiming(1, ARTWORK_REVEAL_TIMING) : 1);
+        if (key) rememberDisplayedArtwork(key);
         onDisplayed?.();
       }} />
-  </Animated.View>;
+  </View>;
 }

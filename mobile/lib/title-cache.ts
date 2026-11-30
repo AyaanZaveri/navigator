@@ -1,6 +1,6 @@
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Image, type ImageRef } from 'expo-image';
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { Platform } from 'react-native';
 import { artworkUrl, mediaKey, validMediaId, type MediaItem, type MediaType } from './home-catalog';
 import { artworkCandidates, heroArtworkCandidates, heroLogoFallback } from './artwork-quality';
@@ -9,6 +9,8 @@ import { useMetadataSettings } from './metadata-settings';
 import { loadRottenTomatoesRating, loadTMDBSeasonFacts, loadTMDBSeriesCast } from './metadata-api';
 import { createPrefetchScheduler, rememberTitleSummary, selectPrefetchTitles, titleQueryOptions, type TitleMetadataSource } from './title-cache-core';
 import { warmArtworkSource } from './artwork-prefetch';
+import { titleArtworkKey, titleArtworkSummary } from './home-startup-cache-core';
+import { rememberDisplayedArtwork } from './artwork-reveal';
 
 export { rememberTitleSummary, titleQueryOptions, titleSummaryKey } from './title-cache-core';
 
@@ -23,7 +25,20 @@ function useTitleMetadataSource() {
 
 export function useTitleQuery(type: MediaType, id: string, placeholderData?: MediaItem, enabled = true) {
   const source = useTitleMetadataSource();
-  return useQuery({ ...titleQueryOptions(type, id, source), enabled: enabled && source.ready && validMediaId(id), placeholderData });
+  const client = useQueryClient();
+  const cachedArtwork = client.getQueryData<MediaItem>(titleArtworkKey(type, id, source.titleRevision));
+  // Use a persisted artwork-only summary as placeholder, not full query data:
+  // details still fetch, but Home does not briefly choose different artwork.
+  const select = useCallback((data: MediaItem) => mergeTitleDetails(cachedArtwork, data) ?? data, [cachedArtwork]);
+  const query = useQuery({ ...titleQueryOptions(type, id, source), enabled: enabled && source.ready && validMediaId(id),
+    placeholderData: mergeTitleDetails(placeholderData, cachedArtwork), select });
+  useEffect(() => {
+    if (!query.data || query.isPlaceholderData) return;
+    const summary = titleArtworkSummary(query.data);
+    if (summary) client.setQueryData<MediaItem>(titleArtworkKey(type, id, source.titleRevision),
+      previous => mergeTitleDetails(previous, summary), { updatedAt: query.dataUpdatedAt });
+  }, [client, id, type, source.titleRevision, query.data, query.dataUpdatedAt, query.isPlaceholderData]);
+  return query;
 }
 
 export function useSeriesCast(item: MediaItem | undefined, enabled: boolean) {
@@ -65,6 +80,8 @@ export function useRottenTomatoesRating(type: MediaType, id: string) {
 
 export interface TitleLogo {
   image: ImageRef;
+  /** True when the source was already available on disk or displayed. */
+  cachedAtLoad?: boolean;
   /** The URI actually decoded, which may be the alternate provider. */
   uri?: string;
   /** Embedded alpha information for optical layout. No second image request. */
@@ -85,11 +102,12 @@ function logoQueryOptions(uri: string | undefined) {
       // The native image loader preserves the aspect ratio and uses its disk
       // cache. ImageRef is immediately renderable by Expo Image on navigation.
       // Warm the ordinary URI cache on iOS for correct layout when resized.
+      const cachedAtLoad = rememberDisplayedArtwork.has(uri) || !!(await Image.getCachePathAsync(uri).catch(() => null));
       if (Platform.OS === 'ios') await Image.prefetch(uri, 'memory-disk');
       const image = await Image.loadAsync(uri, { maxWidth: 1000, maxHeight: 500 });
       if (!image || !image.width || !image.height) throw new Error('Title logo unavailable');
       const thumbhash = await Image.generateThumbhashAsync(image).catch(() => undefined);
-      return { image, uri, thumbhash, bounds: estimateWordmarkBounds(thumbhash) };
+      return { image, uri, cachedAtLoad, thumbhash, bounds: estimateWordmarkBounds(thumbhash) };
     },
     staleTime: query => query.state.data === null ? 30_000 : Infinity,
     gcTime: 2 * MINUTE,

@@ -11,10 +11,10 @@ test('title wordmarks retain original artwork and share their decoded cache acro
   const cache = readFileSync(new URL('../lib/title-cache.ts', import.meta.url), 'utf8');
   assert.match(cache, /queryKey: \[\.\.\.LOGO_KEY, uri\] as const/);
   assert.doesNotMatch(cache, /tintColor/);
-  assert.match(cache, /return \{ image, uri, thumbhash, bounds: estimateWordmarkBounds\(thumbhash\) \}/);
+  assert.match(cache, /return \{ image, uri, cachedAtLoad, thumbhash, bounds: estimateWordmarkBounds\(thumbhash\) \}/);
   for (const path of ['../components/home/home-hero.tsx', '../components/details/media-detail-screen.tsx']) {
     const screen = readFileSync(new URL(path, import.meta.url), 'utf8');
-    const wordmark = screen.match(/logo \? <TitleWordmark[^\n]+/);
+    const wordmark = screen.match(/logo (?:\?|&&) <TitleWordmark[^\n]+/);
     assert.ok(wordmark, path);
     assert.match(wordmark[0], /light=\{light\}/, path);
   }
@@ -179,12 +179,15 @@ test('hero logos retry native load errors, use independent fallback art, and ret
   const options = cache.slice(cache.indexOf('function logoQueryOptions'), cache.indexOf('function pruneInactiveLogos'));
   assert.match(options, /throw new Error\('Title logo unavailable'\)/);
   assert.match(options, /retry: 2/);
-  assert.match(options, /return \{ image, uri, thumbhash/);
+  assert.match(options, /return \{ image, uri, cachedAtLoad, thumbhash/);
   assert.match(cache, /query.isError \|\| query.data === null/);
   assert.match(cache, /const logo = query.data \?\? fallback.data/);
-  assert.match(hero, /useTitleLogo\(item.logo, heroLogoFallback\(item.id\)\)/);
+  assert.match(hero, /useTitleLogo\(presentedLogo\?\.uri \?\? item.logo, heroLogoFallback\(item.id\)\)/);
   assert.match(hero, /uri=\{logo.uri \?\? item.logo\}/);
-  assert.match(hero, /const logo = decodedLogo \?\? previousLogo/);
+  assert.match(hero, /const logo = presentedLogo \?\? decodedLogo/);
+  assert.match(hero, /if \(decodedLogo && !presentedLogo\) setPresentedLogo\(decodedLogo\)/);
   assert.match(hero, /<Wordmark key=\{mediaKey\(item\)\}/);
-  assert.match(hero, /reveal=\{!previousLogo\}/);
+  assert.match(hero, /reveal="new"/);
+  assert.match(hero, /}, 220\)/);
+  assert.match(hero, /onDisplayed=\{onLogoDisplayed\}/);
 });

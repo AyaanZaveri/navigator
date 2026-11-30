@@ -1,9 +1,12 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
+import { artworkUrl, validMediaId, type MediaItem, type MediaType } from './home-catalog';
+import { mergeTitleDetails } from './detail-presentation';
 
 export const HOME_CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 export const HOME_CACHE_PUBLIC_KEY = 'navigator.home.public.v1';
 export const HOME_CACHE_ACCOUNT_KEY = 'navigator.home.account.v1';
 const MAX_TITLE_ENTRIES = 32;
+const MAX_ARTWORK_ENTRIES = 96;
 const MAX_ENTRY_CHARS = 96 * 1024;
 // Stay well below Android AsyncStorage single-row limits even with Unicode.
 const MAX_CACHE_CHARS = 400_000;
@@ -18,7 +21,7 @@ type Entry = { key: QueryKey; data: unknown; updatedAt: number };
 function eligible(key: QueryKey, titleRevision?: number) {
   if (key[0] === 'home-discovery') return true;
   if (key[0] === 'home-tmdb' || key[0] === 'home-tmdb-hero') return titleRevision === undefined || key[1] === titleRevision;
-  if (key[0] === 'title') return titleRevision === undefined || key[3] === titleRevision;
+  if (key[0] === 'title' || key[0] === 'title-artwork') return titleRevision === undefined || key[3] === titleRevision;
   return false;
 }
 
@@ -36,9 +39,27 @@ function validData(entry: Entry) {
     case 'home-discovery': return Array.isArray(data.sections) && Array.isArray(data.featured);
     case 'home-tmdb-hero': return Array.isArray(data);
     case 'home-tmdb': return Array.isArray(data.mediaItems);
-    case 'title': return data.id === entry.key[2] && data.type === entry.key[1];
+    case 'title':
+    case 'title-artwork': return data.id === entry.key[2] && data.type === entry.key[1];
     default: return false;
   }
+}
+
+export function titleArtworkKey(type: MediaType, id: string, revision: number) {
+  return ['title-artwork', type, id, revision] as const;
+}
+
+/** A title can have thousands of episodes and exceed the detail cache
+ * budget. Keep its small artwork identity independently so every resumed
+ * title and featured slide can render the intended artwork at startup. */
+export function titleArtworkSummary(item: MediaItem): MediaItem | undefined {
+  if (!validMediaId(item.id) || !item.name || (item.type !== 'movie' && item.type !== 'series')) return;
+  const { id, type, name, tmdbId, year, genres, contentRating, description, releaseInfo, released } = item;
+  return {
+    id, type, name, tmdbId, year, genres, contentRating, description, releaseInfo, released,
+    background: artworkUrl(item.background), poster: artworkUrl(item.poster),
+    logo: artworkUrl(item.logo), brandedBackdrop: artworkUrl(item.brandedBackdrop),
+  };
 }
 
 export async function restorePublicHome(client: QueryClient, storage: HomeCacheStorage, titleRevision: number, now = Date.now()) {
@@ -63,21 +84,48 @@ export function persistPublicHome(client: QueryClient, storage: HomeCacheStorage
     timer = undefined;
     const now = Date.now();
     const entries: Entry[] = [];
-    let titles = 0;
     let size = 2;
-    // Catalog and hero entries take priority over recent title details.
-    const queries = client.getQueryCache().getAll().slice().sort((a, b) =>
-      Number(a.queryKey[0] === 'title') - Number(b.queryKey[0] === 'title') || b.state.dataUpdatedAt - a.state.dataUpdatedAt);
-    for (const query of queries) {
-      if (!eligible(query.queryKey, getRevision()) || query.state.data === undefined || query.state.dataUpdatedAt <= now - HOME_CACHE_MAX_AGE) continue;
-      if (query.queryKey[0] === 'title' && titles >= MAX_TITLE_ENTRIES) continue;
+    let titles = 0;
+    const revision = getRevision();
+    const queries = client.getQueryCache().getAll().slice().sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
+    const valid = queries.flatMap(query => {
+      if (!eligible(query.queryKey, revision) || query.state.data === undefined || query.state.dataUpdatedAt <= now - HOME_CACHE_MAX_AGE) return [];
       const entry = { key: query.queryKey, data: query.state.data, updatedAt: query.state.dataUpdatedAt };
-      if (!validData(entry)) continue;
+      return validData(entry) ? [entry] : [];
+    });
+    const add = (entry: Entry) => {
       const length = JSON.stringify(entry).length + 1;
-      if (length > MAX_ENTRY_CHARS || size + length > MAX_CACHE_CHARS) continue;
+      if (length > MAX_ENTRY_CHARS || size + length > MAX_CACHE_CHARS) return false;
       size += length;
       entries.push(entry);
-      if (query.queryKey[0] === 'title') titles++;
+      return true;
+    };
+    // Catalogs first, then compact artwork for ALL recent titles, then full
+    // detail entries if there is still room. Never let a large TV season
+    // evict the resume or hero artwork metadata needed at startup.
+    for (const entry of valid) {
+      if (entry.key[0] !== 'title' && entry.key[0] !== 'title-artwork') add(entry);
+    }
+    const artwork = new Map<string, Entry>();
+    // Prefer an already merged compact entry when timestamps tie. Merge
+    // missing fields from older successful data so a transient provider miss
+    // cannot discard known logo/backdrop URLs.
+    const artworkEntries = valid.slice().sort((a, b) => b.updatedAt - a.updatedAt ||
+      Number(b.key[0] === 'title-artwork') - Number(a.key[0] === 'title-artwork'));
+    for (const entry of artworkEntries) {
+      if (entry.key[0] !== 'title' && entry.key[0] !== 'title-artwork') continue;
+      const summary = titleArtworkSummary(entry.data as MediaItem);
+      if (!summary) continue;
+      const key = titleArtworkKey(summary.type, summary.id, revision);
+      const signature = JSON.stringify(key);
+      const previous = artwork.get(signature);
+      if (!previous && artwork.size >= MAX_ARTWORK_ENTRIES) continue;
+      artwork.set(signature, { key, data: mergeTitleDetails(summary, previous?.data as MediaItem | undefined), updatedAt: previous?.updatedAt ?? entry.updatedAt });
+    }
+    for (const entry of artwork.values()) add(entry);
+    for (const entry of valid) {
+      if (entry.key[0] !== 'title' || titles >= MAX_TITLE_ENTRIES) continue;
+      if (add(entry)) titles++;
     }
     const serialized = JSON.stringify(entries);
     writes = writes.catch(() => {}).then(() => storage.setItem(HOME_CACHE_PUBLIC_KEY, serialized)).catch(() => {});

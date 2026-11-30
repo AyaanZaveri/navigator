@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { QueryClient } from '@tanstack/react-query';
-import { createAccountHomeCache, HOME_CACHE_ACCOUNT_KEY, HOME_CACHE_MAX_AGE, HOME_CACHE_PUBLIC_KEY, persistPublicHome, restorePublicHome } from '../lib/home-startup-cache-core.ts';
+import { createAccountHomeCache, HOME_CACHE_ACCOUNT_KEY, HOME_CACHE_MAX_AGE, HOME_CACHE_PUBLIC_KEY, persistPublicHome, restorePublicHome, titleArtworkKey, titleArtworkSummary } from '../lib/home-startup-cache-core.ts';
 
 function storage() {
   const values = new Map();
@@ -75,4 +75,31 @@ test('invalid or expired Home caches never block hydration', async () => {
   const cache = createAccountHomeCache(store, async () => 'first');
   assert.equal(await cache.read(), undefined);
   client.clear();
+});
+
+
+test('large detail payloads cannot crowd out compact artwork for every resume title', async () => {
+  const store = storage();
+  const client = new QueryClient();
+  const ids = Array.from({ length: 24 }, (_, index) => 'tt' + (10000 + index));
+  for (const id of ids) {
+    client.setQueryData(['title', 'series', id, 7], {
+      id, type: 'series', name: 'Large series', brandedBackdrop: 'https://image.tmdb.org/t/p/w1280/example.jpg',
+      logo: 'https://image.tmdb.org/t/p/w500/logo.png', episodes: [{ description: 'x'.repeat(120_000) }],
+    });
+  }
+  const cache = persistPublicHome(client, store, () => 7);
+  await cache.flush();
+  cache.dispose();
+  const restored = new QueryClient();
+  await restorePublicHome(restored, store, 7);
+  for (const id of ids) {
+    const artwork = restored.getQueryData(titleArtworkKey('series', id, 7));
+    assert.equal(artwork.brandedBackdrop, 'https://image.tmdb.org/t/p/w1280/example.jpg');
+    assert.equal(artwork.logo, 'https://image.tmdb.org/t/p/w500/logo.png');
+    assert.equal(artwork.episodes, undefined);
+    assert.equal(restored.getQueryData(['title', 'series', id, 7]), undefined);
+  }
+  assert.equal(titleArtworkSummary({ id: ids[0], type: 'series', name: 'Title', logo: 'https://other.example/private' }).logo, undefined);
+  client.clear(); restored.clear();
 });

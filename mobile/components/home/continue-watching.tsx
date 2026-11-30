@@ -2,10 +2,9 @@ import { HorizontalRail } from '@/components/media/horizontal-rail';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { Text } from '@/components/ui/text';
 import { MediaZoomSource } from '@/components/media/media-zoom-source';
-import { TitleWordmark } from '@/components/media/title-wordmark';
-import { useTitleLogo, useTitleQuery } from '@/lib/title-cache';
+import { useTitleQuery } from '@/lib/title-cache';
 import { episodeCardLayout } from '@/lib/episode-card';
-import { resumeArtwork, resumeArtworkCandidates, type ResumeItem } from '@/lib/continue-watching';
+import { preferredResumeArtwork, resumeArtwork, resumeArtworkCandidates, type ResumeArtwork, type ResumeItem } from '@/lib/continue-watching';
 import { useExhaustedArtworkRetry } from '@/lib/use-exhausted-artwork-retry';
 import { triggerHaptic } from '@/lib/haptics';
 import { THEME } from '@/lib/theme';
@@ -24,21 +23,18 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
   const [failed, setFailed] = useState<string[]>([]);
   const backdropHeight = Math.round(width * 9 / 16);
   const { data: detail } = useTitleQuery(item.type, item.id);
-  const requested = resumeArtwork(item, detail, failed);
+  const candidate = resumeArtwork(item, detail, failed);
   // A metadata refresh can replace an ordinary backdrop with title-bearing
-  // artwork. Keep the old image visible until the replacement actually loads.
-  const [presented, setPresented] = useState(requested);
-  const [displayedSource, setDisplayedSource] = useState<string>();
-  const current = !presented.source || presented.source === requested.source || failed.includes(presented.source) ? requested : presented;
-  // A delayed retry must never displace the last successfully presented
-  // backdrop, even if every replacement candidate was unavailable.
+  // artwork. Only retain an image that actually displayed; a cold candidate
+  // should not delay the preferred backdrop if metadata arrives first.
+  const [presented, setPresented] = useState<ResumeArtwork>();
+  const preferred = preferredResumeArtwork(candidate, presented, failed);
+  const requested = preferred.source;
+  const current = presented?.source && !failed.includes(presented.source) ? presented.source : requested;
   const candidates = useMemo(() => resumeArtworkCandidates(item, detail), [item, detail]);
-  useExhaustedArtworkRetry(item.type + ':' + item.id, candidates, failed, setFailed, !!current.source);
-  const pending = requested.source && requested.source !== current.source ? requested : undefined;
-  const layers = pending ? [current, pending] : [current];
-  const branded = current.branded && displayedSource === current.source;
-  const logoUri = current.logo;
-  const logo = useTitleLogo(current.branded ? undefined : logoUri);
+  useExhaustedArtworkRetry(item.type + ':' + item.id, candidates, failed, setFailed, !!current);
+  const pending = requested && requested !== current ? requested : undefined;
+  const layers = current ? (pending ? [current, pending] : [current]) : [];
   const progress = item.duration > 0 ? Math.min(1, item.position / item.duration) : 0;
   const remaining = Math.max(0, Math.ceil((item.duration - item.position) / 60));
   const resumeHref: Href = item.target.type === 'series'
@@ -51,18 +47,13 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
         <Animated.View style={motion.style}>
           <MediaZoomSource>
             <View collapsable={false} style={[styles.card, { minHeight: backdropHeight }]}>
-              {layers.map(layer => layer.source && <View key={layer.source} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: layer.source === current.source ? 1 : 0 }]}>
-                <ProgressiveArtwork uri={layer.source} quality="episode" episodeBlurPlacement="lower" backgroundColor={THEME.dark.card} retainOnBlur revealImmediately
-                  onBaseDisplayed={() => {
-                    if (layer.source === current.source || layer.source === requested.source) setDisplayedSource(layer.source);
-                    if (layer.source === requested.source) setPresented(layer);
-                  }}
-                  onError={() => setFailed(previous => previous.includes(layer.source!) ? previous : [...previous, layer.source!])} />
+              {layers.map(uri => <View key={uri} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: uri === current ? 1 : 0 }]}>
+                <ProgressiveArtwork uri={uri} quality="episode" episodeBlurPlacement="lower" backgroundColor={THEME.dark.card} retainOnBlur revealImmediately
+                  onBaseDisplayed={() => { if (uri === requested) setPresented(previous => previous?.source === uri ? previous : preferred); }}
+                  onError={() => setFailed(previous => previous.includes(uri) ? previous : [...previous, uri])} />
               </View>)}
               <View pointerEvents="none" style={[styles.titleArea, { minHeight: Math.round(backdropHeight * 0.55) }]}>
-                {!branded && (logo
-                  ? <TitleWordmark logo={logo} uri={logoUri} light={false} reveal={false} slot={{ width: width * 0.72, height: backdropHeight * 0.384 }} />
-                  : <Text className="font-nav-semibold" style={styles.fallbackTitle} numberOfLines={2}>{item.name}</Text>)}
+                {!current && <Text className="font-nav-semibold" style={styles.fallbackTitle} numberOfLines={2}>{item.name}</Text>}
               </View>
               <View style={styles.metadata}>
                 <View style={styles.resumeStatus}>

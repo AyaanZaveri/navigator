@@ -89,6 +89,15 @@ test('the sharp backdrop alone cannot reveal the composed artwork', () => {
   assert.equal(markReady(2), false);
 });
 
+test('both composite engines distinguish cold base artwork from late native cache hits', () => {
+  const artwork = readFileSync(new URL('../components/effects/progressive-artwork.tsx', import.meta.url), 'utf8');
+  assert.equal((artwork.match(/reveal: revealMode = 'new'/g) ?? []).length, 2);
+  assert.match(artwork, /onBaseDisplayed\?\.\(cacheHit.current\)/);
+  assert.match(artwork, /onBaseDisplayed\?\.\(baseCacheHit.current\)/);
+  assert.match(artwork, /if \(cacheHit.current\) onBaseCacheHit\?\.\(\)/);
+  assert.match(artwork, /if \(baseCacheHit.current\) onBaseCacheHit\?\.\(\)/);
+});
+
 test('episode artwork reveals once only after both the base and material settle', () => {
   // Simulate the three native base displays, with the independently loaded
   // diffusion image arriving before, between, or after those displays.
@@ -322,11 +331,11 @@ test('episode glass encoding works without Node Buffer in the React Native JS ru
   assert.ok(red > 90, 'the encoded hand pixels survive the native-compatible roundtrip');
 });
 
-test('Continue Watching retains its composed image and logo across tab focus changes', () => {
+test('Continue Watching retains its composed backdrop across tab focus changes', () => {
   const card = readFileSync(new URL('../components/home/continue-watching.tsx', import.meta.url), 'utf8');
   const artwork = readFileSync(new URL('../components/effects/progressive-artwork.tsx', import.meta.url), 'utf8');
   assert.match(card, /<ProgressiveArtwork[^>]+retainOnBlur[^>]+revealImmediately/);
-  assert.match(card, /<TitleWordmark[^>]+reveal=\{false\}/);
+  assert.doesNotMatch(card, /<TitleWordmark|useTitleLogo/);
   assert.match(artwork, /const artworkActive = focused \|\| !!props.retainOnBlur/);
   assert.match(artwork, /const blurMounted = artworkActive \|\| props.quality === 'carousel'/);
   assert.match(artwork, /props=\{props\} focused=\{artworkActive\}/);
