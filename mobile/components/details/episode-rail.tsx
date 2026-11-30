@@ -1,3 +1,4 @@
+import { railRenderPolicy } from '@/lib/list-render-policy';
 import { EpisodeCard } from '@/components/details/episode-card';
 import { SeasonMenu } from '@/components/details/season-menu';
 import type { AnchoredMenuOverlayHost } from '@/components/ui/anchored-menu';
@@ -7,8 +8,8 @@ import { type MediaEpisode, type MediaItem } from '@/lib/home-catalog';
 import { THEME } from '@/lib/theme';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMemo } from 'react';
-import { ActivityIndicator, FlatList, View, useWindowDimensions } from 'react-native';
+import { useCallback, useMemo } from 'react';
+import { ActivityIndicator, FlatList, Platform, View, useWindowDimensions } from 'react-native';
 
 export { episodeCode } from '@/components/details/episode-card';
 
@@ -29,16 +30,16 @@ export function EpisodeRail({ item, season, onSeason, episodes, onPressEpisode, 
   const cardLayout = useMemo(() => episodeCardLayout(availableWidth, fontScale), [availableWidth, fontScale]);
   const railGutter = roomy ? 6 : 16;
   const cardStride = cardLayout.width + CARD_GAP;
+  const renderItem = useCallback(({ item: episode }: { item: MediaEpisode }) => <EpisodeCard episode={episode} layout={cardLayout} fallback={item.background} artworkActive={artworkActive} onPress={onPressEpisode} />, [cardLayout, item.background, artworkActive, onPressEpisode]);
   return (
     <View testID="episode-carousel">
       <SeasonMenu seasons={item.seasons ?? []} season={season} onSeason={onSeason} overlayHost={overlayHost} />
       {loading ? <ActivityIndicator color={theme.foreground} /> : episodes.length ? <FlatList key={season} horizontal data={episodes} keyExtractor={value => value.id} showsHorizontalScrollIndicator={false}
-        initialNumToRender={Math.ceil(availableWidth / cardStride) + 1} maxToRenderPerBatch={4} windowSize={3}
+        {...railRenderPolicy('episode', episodes.length, availableWidth, cardStride, Platform.OS)}
         ItemSeparatorComponent={EpisodeSeparator}
         getItemLayout={(_, index) => ({ length: cardLayout.width, offset: railGutter + cardStride * index, index })}
         contentContainerStyle={{ paddingHorizontal: railGutter, paddingBottom: 6 }} style={{ marginHorizontal: -railGutter }}
-        renderItem={({ item: episode }) => <EpisodeCard episode={episode} layout={cardLayout} fallback={item.background} artworkActive={artworkActive}
-          onPress={onPressEpisode} />} /> : <Text variant="muted">Episode details are not available for this season.</Text>}
+        renderItem={renderItem} /> : <Text variant="muted">Episode details are not available for this season.</Text>}
     </View>
   );
 }

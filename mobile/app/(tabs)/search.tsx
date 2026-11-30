@@ -1,3 +1,4 @@
+import { resultRenderPolicy } from '@/lib/list-render-policy';
 import { MediaCard } from '@/components/media/media-card';
 import { SearchField } from '@/components/search/search-field';
 import { SearchFilters } from '@/components/search/search-filters';
@@ -82,7 +83,7 @@ export default function SearchScreen() {
           contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           contentContainerStyle={{ paddingHorizontal: gutter, paddingBottom: 24 }}
           columnWrapperStyle={columns > 1 ? { gap: columnGap } : undefined}
-          ItemSeparatorComponent={RowSeparator} renderItem={renderItem} initialNumToRender={columns * 3}
+          ItemSeparatorComponent={RowSeparator} renderItem={renderItem} {...resultRenderPolicy(columns * 3)}
           ListEmptyComponent={<View className="items-center justify-center gap-3 px-2 py-8" style={styles.empty}>
             {phase === 'loading' ? <>
               <ActivityIndicator color={theme.foreground} />

@@ -1,3 +1,4 @@
+import { railRenderPolicy } from '@/lib/list-render-policy';
 import { MediaCard } from '@/components/media/media-card';
 import { Text } from '@/components/ui/text';
 import { mediaKey, type HomeSection, type MediaItem } from '@/lib/home-catalog';
@@ -21,8 +22,7 @@ export const MediaSection = memo(function MediaSection({ section, onOpen }: { se
     <View className="gap-3" testID={`catalog-${section.key}`}>
       <Text role="heading" className={roomy ? "text-2xl font-nav-semibold tracking-tight" : "text-xl font-nav-semibold tracking-tight"} style={padding}>{section.sectionName}</Text>
       <FlatList horizontal showsHorizontalScrollIndicator={false} data={section.mediaItems} keyExtractor={mediaKey} renderItem={renderItem}
-        ItemSeparatorComponent={Separator} contentContainerStyle={{ ...padding, paddingBottom: 4 }} initialNumToRender={Math.ceil(availableWidth / (cardWidth + GAP)) + 1}
-        windowSize={Platform.OS === 'android' ? 3 : 5} maxToRenderPerBatch={Platform.OS === 'android' ? 4 : undefined}
+        ItemSeparatorComponent={Separator} contentContainerStyle={{ ...padding, paddingBottom: 4 }} {...railRenderPolicy('catalog', section.mediaItems.length, availableWidth, cardWidth + GAP, Platform.OS)}
         getItemLayout={(_, index) => ({ length: cardWidth + GAP, offset: (cardWidth + GAP) * index, index })} />
     </View>
   );

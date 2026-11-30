@@ -16,3 +16,11 @@ export function createArtworkRevealHistory(limit = 512) {
   };
   return Object.assign(remember, { has: (source: string) => displayed.has(source) });
 }
+
+/** Shared by plain and composite artwork. The bounded history stores keys,
+ * not native bitmaps, and never prevents normal image-cache eviction. */
+export const rememberDisplayedArtwork = createArtworkRevealHistory();
+
+export function skipCachedArtworkReveal(source: string, cacheHit: boolean) {
+  return !rememberDisplayedArtwork(source) || cacheHit;
+}

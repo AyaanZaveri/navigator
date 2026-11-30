@@ -1,3 +1,4 @@
+import { railRenderPolicy } from '@/lib/list-render-policy';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { Text } from '@/components/ui/text';
 import { MediaZoomSource } from '@/components/media/media-zoom-source';
@@ -73,7 +74,7 @@ export const ContinueWatching = memo(function ContinueWatching({ items, onOpen }
     <Text role="heading" className={available >= 720 ? 'text-2xl font-nav-semibold tracking-tight' : 'text-xl font-nav-semibold tracking-tight'} style={padding}>Continue Watching</Text>
     <FlatList horizontal data={items} keyExtractor={item => item.type + ':' + item.id}
       showsHorizontalScrollIndicator={false} contentContainerStyle={{ ...padding, gap: 12, paddingBottom: 4 }}
-      initialNumToRender={Math.ceil(available / (cardWidth + 12)) + 1} windowSize={3} removeClippedSubviews={false}
+      {...railRenderPolicy('resume', items.length, available, cardWidth + 12)}
       renderItem={renderItem} />
   </View>;
 });

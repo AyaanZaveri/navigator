@@ -1,3 +1,4 @@
+import { resultRenderPolicy } from '@/lib/list-render-policy';
 import { useAndroidStreamBackPreview } from '@/lib/android-predictive-back';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { artworkCandidates } from '@/lib/artwork-quality';
@@ -242,7 +243,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
         onApply={() => { scrollY.set(0); setFilterPane(false); }} onClear={() => setFilters([])} />
     </ScrollView> : <AnimatedStreamList sections={sections} keyExtractor={stream => keys.get(stream)!} stickySectionHeadersEnabled={false}
       contentInsetAdjustmentBehavior="never"
-      initialNumToRender={8} windowSize={5} showsVerticalScrollIndicator={false}
+      {...resultRenderPolicy(8)} showsVerticalScrollIndicator={false}
       renderScrollComponent={android ? renderScrollComponent : undefined}
       onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
       overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={hasArtwork}

@@ -48,7 +48,7 @@ export const EpisodeCard = memo(function EpisodeCard({ episode, layout, fallback
         const height = Math.round(event.nativeEvent.layout.height);
         setMeasuredHeight(height > minimumHeight + 1 ? height : 0);
       }}>
-        {source ? <ProgressiveArtwork uri={source} backgroundColor={THEME.dark.card} quality="episode" episodeContentStart={contentStart}
+        {source ? <ProgressiveArtwork uri={source} backgroundColor={THEME.dark.card} quality="episode" reveal="new" episodeContentStart={contentStart}
           episodeImageHeight={layout.imageHeight} episodeImageEnd={imageEnd} episodeBrightness={sample?.brightness} episodeGlassUri={sample?.glassUri}
           episodeMaterialPending={samplePending && artworkActive}
           onDisplayed={() => setDisplayedSource(source)}
