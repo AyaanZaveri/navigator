@@ -5,9 +5,12 @@ import MaskedView from '@react-native-masked-view/masked-view';
 import { ARTWORK_REVEAL_TIMING } from '@/components/media/revealing-image';
 import { Image, type ImageProps } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useReducer, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
+import { nativeArtworkAvailable, renderNativeArtwork, type NativeArtworkResult } from '@/lib/native-artwork';
+import { nativeArtworkCacheKey, nativeArtworkOverlay, nativeArtworkSpec, type NativeArtworkSpec } from '@/lib/native-artwork-spec';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 const EPISODE_ARTWORK_REVEAL_TIMING = {
@@ -35,11 +38,18 @@ interface ProgressiveArtworkProps {
   episodeBrightness?: readonly (readonly number[])[] | null;
   episodeGlassUri?: string;
   episodeMaterialPending?: boolean;
+  /** Explicit engines are used only by the deterministic benchmark. */
+  renderEngine?: 'native' | 'current';
+  onCompositeReady?: () => void;
+  onCompositeError?: (reason: string) => void;
+  onNativeMetrics?: (result: NativeArtworkResult) => void;
+  benchmarkBypassCache?: boolean;
+  onNativeFallback?: () => void;
 }
 
 function ArtworkComposite({
   uri, backgroundColor, light = false, prominentLightScrim = false,
-  quality = 'full', contentPosition = 'center', onReady, onDisplayed, transparentWhileLoading = false, revealImmediately = false, onError, episodeContentStart = 0.48, episodeBlurPlacement = 'standard', episodeImageHeight, episodeImageEnd, episodeBrightness, episodeGlassUri, episodeMaterialPending = false, focused,
+  quality = 'full', contentPosition = 'center', onReady, onDisplayed, onCompositeReady, onCompositeError, renderEngine, transparentWhileLoading = false, revealImmediately = false, onError, episodeContentStart = 0.48, episodeBlurPlacement = 'standard', episodeImageHeight, episodeImageEnd, episodeBrightness, episodeGlassUri, episodeMaterialPending = false, focused,
 }: ProgressiveArtworkProps & { focused: boolean }) {
   const episodeGlass = quality === 'episode' && episodeBlurPlacement === 'standard';
   const layers = !episodeGlass && (focused || quality === 'carousel') ? artworkBlurLayers(quality, Platform.OS, episodeContentStart, episodeImageEnd ?? (episodeBlurPlacement === 'lower' ? 1 : episodeContentStart + 0.18), episodeBlurPlacement) : [];
@@ -50,15 +60,26 @@ function ArtworkComposite({
     : StyleSheet.absoluteFill;
   const trackLoad = useRef(createArtworkRevealSequence(layers.length + 1));
   const baseSucceeded = useRef(false);
+  const finished = useRef(false);
+  const baseCompositeReady = useRef(false);
+  const glassReady = useRef(false);
+  const notifyComposite = () => {
+    if (!finished.current && baseSucceeded.current && baseCompositeReady.current && (!episodeGlass || glassReady.current)) {
+      finished.current = true;
+      onCompositeReady?.();
+    }
+  };
   const reveal = useSharedValue(0);
   const opacity = useAnimatedStyle(() => ({ opacity: reveal.get() }));
   const revealComposite = () => {
     // All layers are ready. Only the complete artwork group animates.
     // The parent carousel controls its own slide fade.
     const timing = quality === 'episode' ? EPISODE_ARTWORK_REVEAL_TIMING : ARTWORK_REVEAL_TIMING;
-    reveal.set(onReady || revealImmediately ? 1 : withTiming(1, timing));
+    reveal.set(onReady || revealImmediately || renderEngine === 'current' ? 1 : withTiming(1, timing));
     onReady?.();
     if (baseSucceeded.current) onDisplayed?.();
+    baseCompositeReady.current = true;
+    notifyComposite();
   };
   const settle = (part: number) => {
     const ready = trackLoad.current.settle(part);
@@ -70,7 +91,7 @@ function ArtworkComposite({
         <Image source={uri}
           style={episodeFrame}
           contentFit="cover" contentPosition={contentPosition} cachePolicy="memory-disk"
-          transition={0} onDisplay={() => { baseSucceeded.current = true; settle(0); }} onError={() => { settle(0); onError?.(); }} />
+          transition={0} onDisplay={() => { baseSucceeded.current = true; settle(0); }} onError={() => { settle(0); onError?.(); onCompositeError?.('Sharp image failed to display'); }} />
         {layers.map(({ radius, start, end }, index) => (
           <ArtworkMask key={radius} start={start} end={end} soft={quality === 'episode'} cropTransparentTop={quality === 'carousel' && Platform.OS === 'android'}>
             {/* On a failed blur request, the masked theme color remains as a
@@ -78,14 +99,16 @@ function ArtworkComposite({
             <View style={[StyleSheet.absoluteFill, { backgroundColor }]}>
               <Image source={uri} style={episodeFrame} contentFit="cover"
                 contentPosition={contentPosition} cachePolicy={quality === 'carousel' && Platform.OS === 'android' ? 'memory-disk' : 'disk'} blurRadius={radius}
-                transition={0} onDisplay={() => settle(index + 1)} onError={() => settle(index + 1)} />
+                transition={0} onDisplay={() => settle(index + 1)} onError={() => { settle(index + 1); onCompositeError?.('Blur plane failed to display'); }} />
             </View>
           </ArtworkMask>
         ))}
         {episodeGlass
           ? <EpisodeArtworkMaterial contentStart={episodeContentStart}
               imageEnd={episodeImageEnd ?? 0.60} brightness={episodeBrightness} glassUri={episodeGlassUri}
-              pending={episodeMaterialPending} />
+              pending={episodeMaterialPending} immediate={renderEngine === 'current'}
+              onGlassReady={() => { glassReady.current = true; notifyComposite(); }}
+              onGlassError={() => onCompositeError?.('Current glass image failed to display')} />
           : quality === 'episode'
             ? <LinearGradient style={StyleSheet.absoluteFill} {...episodeArtworkFade(episodeContentStart, episodeBrightness, episodeImageEnd ?? 1, episodeBlurPlacement)} />
             : <ArtworkScrim light={light} prominentLightScrim={prominentLightScrim} />}
@@ -94,12 +117,15 @@ function ArtworkComposite({
   );
 }
 
-function EpisodeArtworkMaterial({ contentStart, imageEnd, brightness, glassUri, pending }: {
+function EpisodeArtworkMaterial({ contentStart, imageEnd, brightness, glassUri, pending, immediate, onGlassReady, onGlassError }: {
   contentStart: number;
   imageEnd: number;
   brightness?: readonly (readonly number[])[] | null;
   glassUri?: string;
   pending: boolean;
+  immediate?: boolean;
+  onGlassReady?: () => void;
+  onGlassError?: () => void;
 }) {
   const [material, dispatch] = useReducer(reduceEpisodeArtworkMaterial, { pending, uri: glassUri, brightness }, selectEpisodeArtworkMaterial);
   // A slow derivative never delays the full-resolution still. Keep the
@@ -118,9 +144,10 @@ function EpisodeArtworkMaterial({ contentStart, imageEnd, brightness, glassUri, 
         <Image source={{ uri: selected.uri }} style={StyleSheet.absoluteFill} contentFit="fill" cachePolicy="memory" transition={0}
           onDisplay={() => {
             dispatch({ type: 'displayed', uri: selected.uri });
-            glassOpacity.set(withTiming(1, { ...ARTWORK_REVEAL_TIMING, duration: 180 }));
+            glassOpacity.set(immediate ? 1 : withTiming(1, { ...ARTWORK_REVEAL_TIMING, duration: 180 }));
+            onGlassReady?.();
           }}
-          onError={() => dispatch({ type: 'unavailable' })} />
+          onError={() => { dispatch({ type: 'unavailable' }); onGlassError?.(); }} />
       </ArtworkMask>
     </Animated.View>}
   </>;
@@ -154,10 +181,122 @@ export function ArtworkScrim({ light, prominentLightScrim = false }: { light: bo
   return <LinearGradient style={StyleSheet.absoluteFill} {...gradient} />;
 }
 
+function NativeArtworkComposite({ props, spec, onFailure }: {
+  props: ProgressiveArtworkProps; spec: NativeArtworkSpec; onFailure: (reason: string) => void;
+}) {
+  const { uri, quality = 'full', backgroundColor, light = false, prominentLightScrim = false,
+    contentPosition = 'center', episodeImageHeight, episodeContentStart = 0.48,
+    episodeBlurPlacement = 'standard', episodeImageEnd, onReady, onDisplayed, onCompositeReady,
+    onNativeMetrics, onError, revealImmediately, transparentWhileLoading } = props;
+  const instance = useId();
+  const benchmark = props.benchmarkBypassCache !== undefined;
+  const key = nativeArtworkCacheKey(uri, spec);
+  const query = useQuery({
+    queryKey: ['native-artwork', key, benchmark ? instance : 'shared', props.benchmarkBypassCache ?? false],
+    queryFn: ({ signal }) => renderNativeArtwork(uri, spec, props.benchmarkBypassCache ?? false, signal),
+    staleTime: benchmark ? 0 : Infinity,
+    gcTime: benchmark ? 0 : 5 * 60_000,
+    retry: false,
+  });
+  const baseReady = useRef(false);
+  const overlayReady = useRef(false);
+  const finished = useRef(false);
+  const failed = useRef(false);
+  const groupOpacity = useSharedValue(0);
+  const overlayOpacity = useSharedValue(0);
+  const groupStyle = useAnimatedStyle(() => ({ opacity: groupOpacity.get() }));
+  const overlayStyle = useAnimatedStyle(() => ({ opacity: overlayOpacity.get() }));
+  const overlay = nativeArtworkOverlay(spec);
+  const timing = quality === 'episode' ? EPISODE_ARTWORK_REVEAL_TIMING : ARTWORK_REVEAL_TIMING;
+  const fail = (reason: string) => {
+    if (failed.current || finished.current) return;
+    failed.current = true;
+    onFailure(reason);
+  };
+  useEffect(() => {
+    if (query.isError) fail(query.error instanceof Error ? query.error.message : 'Native artwork render failed');
+  }, [query.isError, query.error]);
+  const finish = () => {
+    if (finished.current || failed.current || !baseReady.current || !overlayReady.current || !query.data) return;
+    finished.current = true;
+    if (onReady || benchmark) {
+      overlayOpacity.set(1);
+      groupOpacity.set(1);
+    } else {
+      overlayOpacity.set(revealImmediately ? 1 : withTiming(1, { ...ARTWORK_REVEAL_TIMING, duration: 180 }));
+    }
+    onNativeMetrics?.(query.data);
+    onReady?.();
+    onDisplayed?.();
+    onCompositeReady?.();
+  };
+  const frame = spec.episodeTint && episodeImageHeight
+    ? { position: 'absolute' as const, top: 0, left: 0, right: 0, height: episodeImageHeight }
+    : StyleSheet.absoluteFill;
+  const scrim = quality === 'episode'
+    ? <LinearGradient style={StyleSheet.absoluteFill} {...episodeArtworkFade(episodeContentStart, undefined, episodeImageEnd ?? 1, episodeBlurPlacement)} />
+    : <ArtworkScrim light={light} prominentLightScrim={prominentLightScrim} />;
+  return <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill,
+    { backgroundColor: transparentWhileLoading ? 'transparent' : backgroundColor }]}>
+    <Animated.View style={[StyleSheet.absoluteFill, groupStyle]} needsOffscreenAlphaCompositing={quality !== 'carousel'}>
+      <Image source={uri} style={frame} contentFit="cover" contentPosition={contentPosition}
+        cachePolicy="memory-disk" transition={0} onDisplay={() => {
+          if (baseReady.current) return;
+          baseReady.current = true;
+          // A carousel keeps its old fully composed slide visible until ready.
+          // Ordinary detail and episode cards need not wait to show the still.
+          if (!onReady) groupOpacity.set(revealImmediately || benchmark ? 1 : withTiming(1, timing));
+          finish();
+        }} onError={() => { onError?.(); fail('Sharp image failed to display'); }} />
+      {spec.episodeTint && scrim}
+      {query.data && <Animated.View style={[StyleSheet.absoluteFill, overlayStyle]}>
+        <ArtworkMask start={overlay.start} end={overlay.end} soft>
+          <Image source={{ uri: query.data.uri }} style={StyleSheet.absoluteFill} contentFit="fill" cachePolicy="memory"
+            transition={0} onDisplay={() => { overlayReady.current = true; finish(); }}
+            onError={() => fail('Native artwork bitmap failed to display')} />
+        </ArtworkMask>
+      </Animated.View>}
+      {!spec.episodeTint && scrim}
+    </Animated.View>
+  </View>;
+}
+
+function NativeArtworkSurface({ props, onFailure }: { props: ProgressiveArtworkProps; onFailure: (reason: string) => void }) {
+  const [size, setSize] = useState<{ width: number; height: number }>();
+  const spec = size && nativeArtworkSpec({ ...size, quality: props.quality ?? 'full', platform: Platform.OS,
+    placement: props.episodeBlurPlacement, imageEnd: props.episodeImageEnd, contentPosition: props.contentPosition });
+  return <View style={StyleSheet.absoluteFill} pointerEvents="none" onLayout={event => {
+    const { width, height } = event.nativeEvent.layout;
+    if (width > 0 && height > 0) setSize(previous => previous?.width === width && previous.height === height ? previous : { width, height });
+  }}>
+    {spec && <NativeArtworkComposite key={nativeArtworkCacheKey(props.uri, spec)} props={props} spec={spec} onFailure={onFailure} />}
+  </View>;
+}
+
+function ArtworkEngine({ props, focused }: { props: ProgressiveArtworkProps; focused: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const available = nativeArtworkAvailable();
+  const explicitNative = props.renderEngine === 'native';
+  const wantsNative = props.renderEngine !== 'current' && (focused || props.quality === 'carousel');
+  const useNative = wantsNative && available && !failed;
+  useEffect(() => {
+    if (explicitNative && !available) props.onCompositeError?.('Native artwork module is unavailable');
+  }, [explicitNative, available, props.onCompositeError]);
+  if (useNative) return <NativeArtworkSurface props={props} onFailure={reason => {
+    if (explicitNative) props.onCompositeError?.(reason);
+    else {
+      setFailed(true);
+      props.onNativeFallback?.();
+    }
+  }} />;
+  if (explicitNative) return <View style={StyleSheet.absoluteFill} />;
+  return <ArtworkComposite {...props} focused={focused} />;
+}
+
 export function ProgressiveArtwork(props: ProgressiveArtworkProps) {
   const focused = useIsFocused();
   // Carousel layers are not promoted or rebuilt when a slide becomes active.
   // Detail routes retain the existing offscreen memory optimization.
   const blurMounted = focused || props.quality === 'carousel';
-  return <ArtworkComposite key={props.uri + ':' + blurMounted + ':' + (props.episodeImageEnd ?? '') + ':glass-v6'} {...props} focused={focused} />;
+  return <ArtworkEngine key={props.uri + ':' + blurMounted + ':' + (props.episodeImageEnd ?? '') + ':' + (props.renderEngine ?? 'auto') + ':glass-v6'} props={props} focused={focused} />;
 }

@@ -9,6 +9,7 @@ import { type MediaEpisode } from '@/lib/home-catalog';
 import { artworkCandidates } from '@/lib/artwork-quality';
 import { THEME } from '@/lib/theme';
 import { useCardPressMotion } from '@/lib/use-card-press-motion';
+import { nativeArtworkAvailable } from '@/lib/native-artwork';
 import { episodeGlassGeometry } from '@/lib/episode-glass';
 import { episodeArtworkSampleQueryOptions } from '@/lib/artwork-brightness-query';
 import { useQuery } from '@tanstack/react-query';
@@ -29,12 +30,13 @@ export const EpisodeCard = memo(function EpisodeCard({ episode, layout, fallback
   const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
   const [measuredHeight, setMeasuredHeight] = useState(0);
   const [displayedSource, setDisplayedSource] = useState<string>();
+  const [nativeFallbackSource, setNativeFallbackSource] = useState<string>();
   const source = artworkCandidates([episode.thumbnail, fallback], 'episode').find(uri => !failedArtwork.includes(uri));
   const minimumHeight = layout.artworkHeight + layout.copyHeight;
   const height = Math.max(minimumHeight, measuredHeight);
   const contentStart = layout.artworkHeight / Math.max(1, height);
   const imageEnd = episodeGlassGeometry(layout.imageHeight, height);
-  const { data: sample = null, isPending: samplePending } = useQuery({ ...episodeArtworkSampleQueryOptions(source, imageEnd), enabled: !!source && source === displayedSource && artworkActive });
+  const { data: sample = null, isPending: samplePending } = useQuery({ ...episodeArtworkSampleQueryOptions(source, imageEnd), enabled: !!source && source === displayedSource && artworkActive && (!nativeArtworkAvailable() || nativeFallbackSource === source) });
   const facts = episodeMetadataParts(episode);
   const label = [episodeCode(episode), episode.name, ...facts.map(metadataFactLabel), episode.description].filter(Boolean).join(', ');
   return (
@@ -50,6 +52,7 @@ export const EpisodeCard = memo(function EpisodeCard({ episode, layout, fallback
           episodeImageHeight={layout.imageHeight} episodeImageEnd={imageEnd} episodeBrightness={sample?.brightness} episodeGlassUri={sample?.glassUri}
           episodeMaterialPending={samplePending && artworkActive}
           onDisplayed={() => setDisplayedSource(source)}
+          onNativeFallback={() => setNativeFallbackSource(source)}
           onError={() => setFailedArtwork(previous => previous.includes(source) ? previous : [...previous, source])} />
           : <View pointerEvents="none" style={[styles.placeholder, { height: layout.artworkHeight }]}><Icon as={Film} size={28} color="#a3a3a3" /></View>}
         <View style={{ height: layout.artworkHeight }} />
