@@ -157,8 +157,8 @@ test('Android Home retains progressive blur for full slides and uses separate ma
   assert.match(hero, /\(!android && warmRail\) \|\| nearby\.includes\(index\)/);
   assert.match(hero, /function RailPreviewLayer[\s\S]*?<Image source=\{background\}/);
   assert.doesNotMatch(hero.split('const RailPreviewLayer')[1].split('const CopyLayer')[0], /<ProgressiveArtwork|<MaskedView/);
-  assert.match(hero, /previewVisibility\.get\(\) >= 1 \? 0 : 1/);
-  assert.match(carousel, /if \(ANDROID\) \{[\s\S]*?scheduleOnRN\(warmPreviewArtwork\);\s*railPreviewOpacity\.set\(1\);\s*\} else scheduleOnRN\(warmRemainingArtwork\)/);
+  assert.match(hero, /previewVisibility\.get\(\) >= 1 && !previewHandoff\.get\(\) \? 0 : 1/);
+  assert.match(carousel, /if \(ANDROID\) \{[\s\S]*?scheduleOnRN\(warmPreviewArtwork\);[\s\S]*?railPreviewOpacity\.set\(withTiming\(1, \{ duration: 50, reduceMotion: ReduceMotion.System \}\)\);\s*\} else scheduleOnRN\(warmRemainingArtwork\)/);
   assert.match(hero, /extraArtwork\.includes\(index\)/);
   assert.match(carousel, /if \(!ANDROID && ready && index === committed\.get\(\)\) scheduleOnRN\(warmRemainingArtwork\)/);
   assert.match(carousel, /else if \(!busy && previous === true\) scheduleOnRN\(scheduleArtworkRelease\)/);
@@ -284,9 +284,9 @@ test('the Android preview fades only after committing a ready full artwork', () 
   const fade = serialized(code => code.includes('readyPreview') && code.includes('duration:120') && code.includes('railPreviewOpacity'));
   const commits = [];
   const closure = {
-    railPosition: mutable(5), railPreviewOpacity: mutable(1), readyPreview: mutable([5]),
-    finishTransition: index => commits.push(index), reducedMotion: false,
-    withTiming: (value, options) => ({ value, options }), ReduceMotion: { System: 'system' },
+    railPosition: mutable(5), railPreviewOpacity: mutable(1), readyPreview: mutable([5]), previewHandoff: mutable(false),
+    finishTransition: index => { assert.equal(closure.railPosition.get(), index); commits.push(index); }, reducedMotion: false,
+    withTiming: (value, options) => ({ value, options }), withDelay: (delay, animation) => ({ ...animation, delay }), ReduceMotion: { System: 'system' },
     fadePreview: index => fade.call({ __closure: closure }, index),
   };
   finish.call({ __closure: closure }, 5);
@@ -294,9 +294,34 @@ test('the Android preview fades only after committing a ready full artwork', () 
   assert.equal(closure.railPosition.get(), -1);
   assert.equal(closure.railPreviewOpacity.get().value, 0);
   assert.equal(closure.railPreviewOpacity.get().options.duration, 120);
+  assert.equal(closure.previewHandoff.get(), true);
+  assert.equal(closure.railPreviewOpacity.get().delay, 34, 'Let the full texture render under an opaque preview first');
   closure.reducedMotion = true;
   finish.call({ __closure: closure }, 5);
   assert.equal(closure.railPreviewOpacity.get(), 0);
+});
+
+test('a tap during a pending Android rail release retargets the preview instead of flashing old artwork', () => {
+  const choose = serialized(code => code.includes('finishRailPreview(index)') && code.includes("mode:'tap'"));
+  const commits = [];
+  const requests = [];
+  const closure = {
+    ANDROID: true, index: 3, railPosition: mutable(5), railPreviewOpacity: mutable(1),
+    pendingSelection: mutable({ index: 5, mode: 'release' }), readyArtwork: mutable([0, 1]),
+    committed: mutable(0), motion: mutable(null), previewTarget: mutable(-1), swipePreviewActive: mutable(false),
+    finishRailPreview: index => commits.push(index), warmRequestedArtwork: index => requests.push(index),
+    scheduleOnRN: (callback, ...args) => callback(...args),
+  };
+  choose.call({ __closure: closure });
+  assert.equal(closure.railPosition.get(), 3);
+  assert.equal(closure.railPreviewOpacity.get(), 1);
+  assert.equal(closure.pendingSelection.get().index, 3);
+  assert.deepEqual(requests, [3]);
+  closure.index = 1;
+  choose.call({ __closure: closure });
+  assert.deepEqual(commits, [1]);
+  assert.equal(closure.pendingSelection.get(), null);
+  assert.equal(closure.railPreviewOpacity.get(), 1);
 });
 
 test('an Android swipe can commit its preview while the full artwork is still cold', () => {
@@ -519,7 +544,9 @@ test('the selected hero displays sharp artwork immediately without relaxing the 
   const hero = readFileSync(new URL('../components/home/home-hero.tsx', import.meta.url), 'utf8');
   const artwork = readFileSync(new URL('../components/effects/progressive-artwork.tsx', import.meta.url), 'utf8');
   const onBase = hero.slice(hero.indexOf('const onBaseDisplayed = useCallback'), hero.indexOf('useLayoutEffect', hero.indexOf('const onBaseDisplayed = useCallback')));
-  assert.match(onBase, /if \(!current\) return;\s*reveal.set\(1\)/);
+  assert.match(onBase, /if \(!background \|\| !current \|\| basePresented.current\) return;/);
+  assert.match(onBase, /skipCachedArtworkReveal\(background, cacheHit\)/);
+  assert.match(onBase, /reveal.set\(cached \|\| reducedMotion \? 1 : withTiming\(1, ARTWORK_REVEAL_TIMING\)\)/);
   assert.doesNotMatch(onBase, /onArtworkReady/, 'Offscreen transitions still wait for the complete composition');
   assert.match(hero, /showBaseWhileComposing=\{current\}/);
   assert.match(artwork, /if \(showBaseWhileComposing\) groupOpacity.set\(1\)/);

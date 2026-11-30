@@ -3,7 +3,7 @@ import { triggerHaptic } from '@/lib/haptics';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { I18nManager, Platform } from 'react-native';
 import { Gesture, type GestureUpdateEvent, type PanGestureHandlerEventPayload } from 'react-native-gesture-handler';
-import { cancelAnimation, Easing, ReduceMotion, useAnimatedReaction, useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withTiming, type FrameInfo, type SharedValue } from 'react-native-reanimated';
+import { cancelAnimation, Easing, ReduceMotion, useAnimatedReaction, useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withDelay, withTiming, type FrameInfo, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 export const HERO_DOT_STEP = 24;
@@ -34,6 +34,7 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
   const readyArtwork = useSharedValue<number[]>([]);
   const readyPreview = useSharedValue<number[]>([]);
   const railPreviewOpacity = useSharedValue(0);
+  const previewHandoff = useSharedValue(false);
   const swipePreviewActive = useSharedValue(false);
   const previewTarget = useSharedValue(-1);
   const railPosition = useSharedValue(-1);
@@ -52,9 +53,10 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
   const stopMotion = useCallback(() => {
     'worklet';
     motion.set(null);
+    previewHandoff.set(false);
     motionTimestamp.set(-1);
     if (ANDROID) cancelAnimation(progress);
-  }, [motion, motionTimestamp, progress]);
+  }, [motion, motionTimestamp, previewHandoff, progress]);
 
   const finishTransition = useCallback((index: number) => {
     'worklet';
@@ -77,12 +79,22 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
   const fadePreview = useCallback((index: number) => {
     'worklet';
     if (reducedMotion || !readyPreview.get().includes(index)) railPreviewOpacity.set(0);
-    else railPreviewOpacity.set(withTiming(0, { duration: 120, reduceMotion: ReduceMotion.System }));
-  }, [railPreviewOpacity, readyPreview, reducedMotion]);
+    else {
+      // Make the committed full texture visible underneath a still-opaque
+      // preview for two display intervals before changing preview alpha.
+      // This avoids a frame with neither layer ready after a hidden texture
+      // is restored by the Android compositor.
+      previewHandoff.set(true);
+      railPreviewOpacity.set(withDelay(34, withTiming(0, { duration: 120, reduceMotion: ReduceMotion.System })));
+    }
+  }, [railPreviewOpacity, readyPreview, reducedMotion, previewHandoff]);
   const finishRailPreview = useCallback((index: number) => {
     'worklet';
-    railPosition.set(-1);
+    // Keep the rail weights on the selected target until the full weights
+    // are committed. Clearing first can expose the old, now-hidden slide.
+    railPosition.set(index);
     finishTransition(index);
+    railPosition.set(-1);
     fadePreview(index);
   }, [finishTransition, railPosition, fadePreview]);
   // A swipe can commit a cached preview immediately. The newly committed
@@ -368,7 +380,9 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
           swipePreviewActive.set(false);
           previewTarget.set(-1);
           scheduleOnRN(warmPreviewArtwork);
-          railPreviewOpacity.set(1);
+          // Keep the previous full texture beneath the preview during the
+          // first presentation frames, especially on a rapid reversal.
+          railPreviewOpacity.set(withTiming(1, { duration: 50, reduceMotion: ReduceMotion.System }));
         } else scheduleOnRN(warmRemainingArtwork);
         railDetent.set(committed.get());
         move(event);
@@ -506,8 +520,17 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
       'worklet';
       if (railPosition.get() >= 0) {
         if (!ANDROID || !pendingSelection.get()) return;
-        railPosition.set(-1);
-        railPreviewOpacity.set(0);
+        // A tap while a cold rail selection is waiting retargets that
+        // existing preview. Do not clear it and expose stale full weights.
+        railPosition.set(index);
+        if (readyArtwork.get().includes(index)) {
+          pendingSelection.set(null);
+          finishRailPreview(index);
+        } else {
+          pendingSelection.set({ index, mode: 'release', expiresAt: Date.now() + 8000 });
+          scheduleOnRN(warmRequestedArtwork, index);
+        }
+        return;
       }
       if (ANDROID && index !== committed.get()) {
         previewTarget.set(-1);
@@ -520,8 +543,8 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
       pendingSelection.set({ index, mode: 'tap', expiresAt: Date.now() + 8000 });
       if (ANDROID && !readyArtwork.get().includes(index)) scheduleOnRN(warmRequestedArtwork, index);
     });
-  }, [railPosition, railPreviewOpacity, swipePreviewActive, previewTarget, pendingSelection, committed, motion, readyArtwork, warmRemainingArtwork, warmRequestedArtwork]);
+  }, [railPosition, railPreviewOpacity, swipePreviewActive, previewTarget, pendingSelection, committed, motion, readyArtwork, warmRemainingArtwork, warmRequestedArtwork, finishRailPreview]);
 
   const nearby = [selection, carouselIndex(selection - 1, count), carouselIndex(selection + 1, count)];
-  return { selection, artworkWeights, fullArtworkWeights: ANDROID ? weights : artworkWeights, copyWeights, previewVisibility, previewMounted, onRailPreviewReady, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady, readyArtwork };
+  return { selection, artworkWeights, fullArtworkWeights: ANDROID ? weights : artworkWeights, copyWeights, previewVisibility, previewHandoff, previewMounted, onRailPreviewReady, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady, readyArtwork };
 }

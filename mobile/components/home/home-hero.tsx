@@ -9,9 +9,10 @@ import { heroEdgeZoomScale, heroLayout, heroMetadataParts } from '@/lib/hero-pre
 import { mergeTitleDetails } from '@/lib/detail-presentation';
 import { mediaKey, type MediaItem } from '@/lib/home-catalog';
 import { heroArtworkCandidates, heroLogoFallback, retryExhaustedArtwork } from '@/lib/artwork-quality';
-import { useTitleLogo, useTitlePrefetch, useTitleQuery } from '@/lib/title-cache';
+import { useTitleLogo, useTitlePrefetch, useTitleQuery, type TitleLogo } from '@/lib/title-cache';
 import { THEME } from '@/lib/theme';
 import { TitleWordmark } from '@/components/media/title-wordmark';
+import { skipCachedArtworkReveal } from '@/lib/artwork-reveal';
 import { ARTWORK_REVEAL_TIMING } from '@/components/media/revealing-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
@@ -30,18 +31,38 @@ const leading = I18nManager.isRTL ? 'right' : 'left';
 type HeroLayout = ReturnType<typeof heroLayout>;
 
 function Wordmark({ item, light, layout }: { item: MediaItem; light: boolean; layout: HeroLayout }) {
-  const decodedLogo = useTitleLogo(item.logo, heroLogoFallback(item.id));
-  // Background detail enrichment may change a provider URL. Keep the
-  // previous decoded mark for this title until its replacement is available.
-  const [previousLogo, setPreviousLogo] = useState(decodedLogo);
-  useLayoutEffect(() => { if (decodedLogo) setPreviousLogo(decodedLogo); }, [decodedLogo]);
-  const logo = decodedLogo ?? previousLogo;
+  // Keep the first usable decoded mark for this mounted title. A background
+  // provider refresh must not repaint an already-visible wordmark.
+  const [presentedLogo, setPresentedLogo] = useState<TitleLogo>();
+  const decodedLogo = useTitleLogo(presentedLogo?.uri ?? item.logo, heroLogoFallback(item.id));
+  useLayoutEffect(() => {
+    if (decodedLogo && !presentedLogo) setPresentedLogo(decodedLogo);
+  }, [decodedLogo, presentedLogo]);
+  const logo = presentedLogo ?? decodedLogo;
   const { roomy, wordmarkHeight, wordmarkWidth } = layout;
+  const candidate = item.logo ?? heroLogoFallback(item.id);
+  const reducedMotion = useReducedMotion();
+  const displayed = useRef(false);
+  const textOpacity = useSharedValue(candidate || logo ? 0 : 1);
+  const fallbackStyle = useAnimatedStyle(() => ({ opacity: textOpacity.get() }));
+  useEffect(() => {
+    if (displayed.current || logo) return;
+    if (!candidate) { textOpacity.set(1); return; }
+    const timer = setTimeout(() => {
+      if (!displayed.current) textOpacity.set(reducedMotion ? 1 : withTiming(1, ARTWORK_REVEAL_TIMING));
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [candidate, logo, reducedMotion, textOpacity]);
+  const onLogoDisplayed = useCallback(() => {
+    displayed.current = true;
+    textOpacity.set(reducedMotion ? 0 : withTiming(0, { ...ARTWORK_REVEAL_TIMING, duration: 120 }));
+  }, [reducedMotion, textOpacity]);
   const fallback = <Text className="text-3xl font-nav-bold tracking-tight" role="heading" style={{ color: light ? '#0a0a0a' : '#ffffff', textAlign: roomy ? leading : 'center' }}>{item.name}</Text>;
   // Keep the same title slot while a cold logo decodes. The shared ImageRef
   // cache lets the detail route reuse this image without a second decode.
   return <View style={[styles.wordmark, { minHeight: wordmarkHeight, maxWidth: wordmarkWidth, alignItems: roomy ? 'flex-start' : 'center' }]}>
-    {logo ? <TitleWordmark logo={logo} uri={logo.uri ?? item.logo} light={light} reveal={!previousLogo} accessibilityLabel={item.name} slot={{ width: wordmarkWidth, height: wordmarkHeight * 0.92 }} canvasWidth={layout.copyWidth} alignment={{ y: 1, x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5 }} /> : fallback}
+    <Animated.View pointerEvents="none" importantForAccessibility={logo ? 'no-hide-descendants' : 'auto'} style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }, fallbackStyle]}>{fallback}</Animated.View>
+    {logo && <TitleWordmark logo={logo} uri={logo.uri ?? item.logo} light={light} reveal="new" onDisplayed={onLogoDisplayed} accessibilityLabel={item.name} slot={{ width: wordmarkWidth, height: wordmarkHeight * 0.92 }} canvasWidth={layout.copyWidth} alignment={{ y: 1, x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5 }} />}
   </View>;
 }
 
@@ -65,17 +86,26 @@ const ArtworkLayer = memo(function ArtworkLayer({ background, index, current, li
 }) {
   const theme = THEME[light ? 'light' : 'dark'];
   const reveal = useSharedValue(0);
+  const reducedMotion = useReducedMotion();
+  const basePresented = useRef(false);
   const onReady = useCallback(() => {
-    reveal.set(current ? withTiming(1, ARTWORK_REVEAL_TIMING) : 1);
+    // The complete selected composition must be opaque before the preview
+    // fades; do not replay its reveal when the sharp base already displayed.
+    if (!basePresented.current) reveal.set(1);
     onArtworkReady(index, true);
-  }, [current, index, onArtworkReady, reveal]);
+  }, [index, onArtworkReady, reveal]);
   // The currently selected slide has no outgoing artwork to preserve on
   // launch. Show its sharp backdrop and scrim as soon as it displays, while
   // the native derivative catches up. Other slides retain full-ready gating.
-  const onBaseDisplayed = useCallback(() => {
-    if (!current) return;
-    reveal.set(1);
-  }, [current, reveal]);
+  const onBaseDisplayed = useCallback((cacheHit = false) => {
+    if (!background || !current || basePresented.current) return;
+    basePresented.current = true;
+    const cached = skipCachedArtworkReveal(background, cacheHit);
+    reveal.set(cached || reducedMotion ? 1 : withTiming(1, ARTWORK_REVEAL_TIMING));
+  }, [background, current, reveal, reducedMotion]);
+  const onBaseCacheHit = useCallback(() => {
+    if (basePresented.current) reveal.set(1);
+  }, [reveal]);
   useLayoutEffect(() => {
     if (!background) {
       reveal.set(1);
@@ -87,7 +117,7 @@ const ArtworkLayer = memo(function ArtworkLayer({ background, index, current, li
   const animated = useAnimatedStyle(() => ({ opacity: opacity.get() }));
   return (
     <Animated.View pointerEvents="none" collapsable={false} renderToHardwareTextureAndroid={cacheComposite} needsOffscreenAlphaCompositing={cacheComposite} style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, animated]}>
-      {background && <ProgressiveArtwork uri={background} backgroundColor={theme.background} light={light} prominentLightScrim quality="carousel" showBaseWhileComposing={current} onBaseDisplayed={onBaseDisplayed} onReady={onReady} onError={() => onArtworkError(background)} />}
+      {background && <ProgressiveArtwork uri={background} backgroundColor={theme.background} light={light} prominentLightScrim quality="carousel" showBaseWhileComposing={current} onBaseDisplayed={onBaseDisplayed} onBaseCacheHit={onBaseCacheHit} onReady={onReady} onError={() => onArtworkError(background)} />}
     </Animated.View>
   );
 });
@@ -161,9 +191,9 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
   const theme = THEME[colorScheme ?? 'light'];
   const light = colorScheme !== 'dark';
   const focused = useIsFocused();
-  const { selection, artworkWeights, fullArtworkWeights, copyWeights, previewVisibility, previewMounted, onRailPreviewReady, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady } = useHeroCarousel(items.length, width, focused, scrollY);
+  const { selection, artworkWeights, fullArtworkWeights, copyWeights, previewVisibility, previewHandoff, previewMounted, onRailPreviewReady, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady } = useHeroCarousel(items.length, width, focused, scrollY);
   const railMotion = useAnimatedStyle(() => ({ transform: [{ scale: railScale.get() }] }));
-  const fullArtworkVisibility = useDerivedValue(() => previewVisibility.get() >= 1 ? 0 : 1);
+  const fullArtworkVisibility = useDerivedValue(() => previewVisibility.get() >= 1 && !previewHandoff.get() ? 0 : 1);
   const fullArtworkStyle = useAnimatedStyle(() => ({ opacity: fullArtworkVisibility.get() }));
   const previewStyle = useAnimatedStyle(() => ({ opacity: previewVisibility.get() }));
   const entry = items[selection % Math.max(1, items.length)];
@@ -209,7 +239,7 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
     const uri = heroArtworkCandidates(item, android).find(uri => !failedArtwork.includes(uri));
     return [{ key: mediaKey(item) + ':' + (uri ?? ''), index, uri }];
   });
-  const fullArtwork = slides.map(({ key, index, uri }) => <ArtworkLayer key={key} background={uri} index={index} current={index === selection} light={light} weights={fullArtworkWeights} cacheComposite={android && focused} onArtworkReady={onArtworkReady} onArtworkError={onArtworkError} />);
+  const fullArtwork = slides.map(({ key, index, uri }) => <ArtworkLayer key={'full:' + key} background={uri} index={index} current={index === selection} light={light} weights={fullArtworkWeights} cacheComposite={android && focused} onArtworkReady={onArtworkReady} onArtworkError={onArtworkError} />);
   return (
     <View collapsable={false} testID="home-hero" style={{ minHeight: layout.height, paddingTop: top + 24, paddingBottom: layout.bottomGap, backgroundColor: theme.background, zIndex: Platform.OS === 'ios' ? 1 : undefined }} className="relative justify-end">
       {/* Clip only the artwork. Native glass shadows must fall naturally
@@ -218,10 +248,10 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
         {/* Keep the masks inside each slide's opacity group. Android must not
             animate individual image planes inside a live shared mask. */}
         {android ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, fullArtworkStyle]}>{fullArtwork}</Animated.View> : fullArtwork}
-        {android && focused && previewMounted && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, previewStyle]}>
+        {android && focused && previewMounted && <Animated.View pointerEvents="none" needsOffscreenAlphaCompositing style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, previewStyle]}>
           {items.map((item, index) => {
             const uri = heroArtworkCandidates(item, true).find(value => !failedArtwork.includes(value) && !failedPreview.includes(value));
-            return <RailPreviewLayer key={mediaKey(item) + ':' + (uri ?? '')} background={uri} index={index} weights={artworkWeights} onReady={onRailPreviewReady} onError={onPreviewError} />;
+            return <RailPreviewLayer key={'preview:' + mediaKey(item) + ':' + (uri ?? '')} background={uri} index={index} weights={artworkWeights} onReady={onRailPreviewReady} onError={onPreviewError} />;
           })}
           <ArtworkScrim light={light} prominentLightScrim />
         </Animated.View>}

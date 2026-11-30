@@ -26,17 +26,16 @@ test('recently displayed search artwork is not animated again and history stays 
   assert.equal(remember('poster-b'), true);
 });
 
-test('the shared image stays hidden until native display and reveals just once', () => {
+test('native image display never waits behind an opacity gate; only cold sources dissolve', () => {
   const image = read('../components/media/revealing-image.tsx');
-  assert.match(image, /useSharedValue\(reveal === false \|\| \(reveal === 'new' && alreadyDisplayed\) \? 1 : 0\)/);
-  assert.match(image, /rememberDisplayedArtwork.has\(source\)/);
+  assert.match(image, /Image.getCachePathAsync\(key\)/);
+  assert.match(image, /rememberDisplayedArtwork.has\(key\)/);
   assert.match(image, /event.cacheType === 'memory' \|\| event.cacheType === 'disk'/);
-  assert.match(image, /if \(reveal === 'new' && cacheHit.current\) opacity.set\(1\)/);
-  assert.match(image, /transition=\{0\}[\s\S]*?onDisplay=\{\(\) => \{/);
+  assert.match(image, /const shouldFade = reveal !== false && !reduceMotion && !seen && cached === false/);
+  assert.match(image, /transition=\{shouldFade \? coldTransition : 0\}/);
   assert.match(image, /if \(displayed.current\) return;\s+displayed.current = true;/);
-  assert.match(image, /withTiming\(1, ARTWORK_REVEAL_TIMING\)/);
-  assert.match(image, /reduceMotion: ReduceMotion.System/);
-  assert.match(image, /reveal === 'new' && unseen && !cacheHit.current/);
+  assert.match(image, /effect: 'cross-dissolve'/);
+  assert.doesNotMatch(image, /<Animated.View|useSharedValue\(/);
   assert.match(read('../components/media/media-section.tsx'), /revealArtwork="new"/);
 });
 
@@ -56,7 +55,7 @@ test('source changes reset the reveal while carousel compositing stays coordinat
   assert.match(composite, /const timing = quality === 'episode' \? EPISODE_ARTWORK_REVEAL_TIMING : ARTWORK_REVEAL_TIMING/);
   assert.match(composite, /reveal.set\(onReady \|\| revealImmediately \|\| skipReveal.current \|\| renderEngine === 'current' \? 1 : withTiming\(1, timing\)\)/);
   assert.match(composite, /needsOffscreenAlphaCompositing=\{quality !== 'carousel' && !revealImmediately\}/);
-  assert.match(read('../components/home/home-hero.tsx'), /reveal.set\(current \? withTiming\(1, ARTWORK_REVEAL_TIMING\) : 1\)/);
+  assert.match(read('../components/home/home-hero.tsx'), /reveal.set\(cached \|\| reducedMotion \? 1 : withTiming\(1, ARTWORK_REVEAL_TIMING\)\)/);
   assert.match(read('../app/(tabs)/search.tsx'), /revealArtwork="new"/);
 });
 

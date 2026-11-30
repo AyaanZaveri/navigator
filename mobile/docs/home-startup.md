@@ -7,8 +7,8 @@ all metadata and artwork requests on each app launch.
   metadata from AsyncStorage before rendering the app. Keep original fetch
   timestamps so fresh queries do not repeat on a quick restart. The normal
   query stale times control background refresh.
-- Persist at most seven days of data, 32 recent title entries, and 400,000
-  serialized characters. Give Home catalogs priority over title details.
+- Persist at most seven days of data, 96 compact title artwork summaries, 32 full detail entries, and 400,000
+  serialized characters. Give Home catalogs and compact artwork summaries priority over full title details.
   Never persist native image references, streams, session tokens, or
   arbitrary queries.
 - Store Continue Watching and a bounded set of account catalog rows in a
@@ -22,7 +22,9 @@ all metadata and artwork requests on each app launch.
   artwork sources twice with a staggered delay. Do not replace a usable
   fallback or replay cached reveals. Hero artwork can fall back to a
   smaller provider image, the independent public IMDb backdrop, or a poster.
-  Show the selected hero's sharp image while its blur is composed.
+  Show the selected hero's sharp image while its blur is composed. Continue
+  Watching uses one full backdrop and no temporary title or wordmark. Show
+  title text only when no artwork source is available.
 - Retry failed logo loads and preserve a displayed logo until replacement
   metadata and image pixels are ready.
 
@@ -47,3 +49,22 @@ rows. Tests cover restore, cache expiry, incompatible metadata revisions,
 background fetch failure, account scope changes and initial catalog batches.
 The Pixel was in active playback testing, so a forced app restart was not
 performed in this pass.
+
+Home catalog posters and other plain artwork use native image cross-dissolves only for confirmed cold images. The native image view remains visible during loading; an animated parent opacity gate around clipped cells could leave cached, decoded posters invisible. Cached and previously displayed images do not replay the transition.
+
+## Artwork transition regression checks
+
+The Pixel development-client reload recovered cached catalog posters and
+branded Continue Watching artwork. The device cache contained compact artwork
+metadata for all 24 resume entries, including 23 branded backdrops. The
+recorded gray startup interval included loading the Metro bundle and is not
+a packaged-app cold-start benchmark.
+
+On the Pixel, a rapid horizontal/vertical catalog scroll sample missed 19 of
+604 frame deadlines (3.15%). A mixed rail-drag and thumb-swipe sample after
+restoring the lightweight Android carousel preview missed 22 of 483 frame
+deadlines (4.55%). Sampled active carousel FPS was mostly 100–120. Inspection
+of all 474 frames of the final recording found no fully black hero artwork
+frames using the same low-luma check that detected three in the preceding
+recording. These are warm development-client samples, not a guarantee of
+zero missed frames or iOS performance.

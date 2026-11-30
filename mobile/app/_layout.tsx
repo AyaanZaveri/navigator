@@ -23,6 +23,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 export { ErrorBoundary } from 'expo-router';
 
 const queryClient = new QueryClient();
+queryClient.setQueryDefaults(['title-artwork'], { gcTime: 60 * 60 * 1000 });
 const startupCache = Promise.all([
   readMetadataSettings().then(() => restorePublicHome(queryClient, AsyncStorage, getMetadataSettingsSnapshot().titleRevision)),
   readHomeAccountSnapshot().then(({ signedIn, snapshot }) => {

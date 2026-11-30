@@ -11,10 +11,15 @@ export function ArtworkImage({ uri, fallback, alternates, recyclingKey, pixelWid
   const candidates = [...artworkCandidates([uri, ...(alternates ?? [])], 'poster', pixelWidth), ...artworkCandidates([fallback], 'full')];
   const source = candidates.find(value => !failed.includes(value));
   useExhaustedArtworkRetry(recyclingKey, candidates, failed, setFailed, !!source);
+  const fail = () => {
+    if (!source) return;
+    setFailed(previous => previous.includes(source) ? previous : [...previous, source]);
+    onSourceError?.(source);
+  };
   return (
     <View className="flex-1 items-center justify-center overflow-hidden bg-muted">
       {source ? <RevealingImage key={source} source={source} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk"
-        recyclingKey={`${recyclingKey}-${source}`} reveal={reveal} onError={() => { setFailed(previous => previous.includes(source) ? previous : [...previous, source]); onSourceError?.(source); }} />
+          recyclingKey={`${recyclingKey}-${source}`} reveal={reveal} onError={fail} />
         : <Icon as={Film} size={24} className="text-muted-foreground" />}
     </View>
   );
