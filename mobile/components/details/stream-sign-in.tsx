@@ -1,5 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
+import { continueWatchingKey } from '@/lib/continue-watching';
+import { useQueryClient } from '@tanstack/react-query';
 import { stremioStreams } from '@/lib/stream-session';
 import { THEME } from '@/lib/theme';
 import { BottomSheetScrollView, BottomSheetTextInput } from '@gorhom/bottom-sheet';
@@ -26,6 +28,7 @@ function waitForPoll(ms: number, signal: AbortSignal) {
 }
 
 export function StreamSignIn({ onClose, onSuccess, presentation }: { onClose: () => void; onSuccess: () => void; presentation: 'sheet' | 'dialog' }) {
+  const queryClient = useQueryClient();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
   const passwordInput = useRef<TextInput>(null);
@@ -54,6 +57,14 @@ export function StreamSignIn({ onClose, onSuccess, presentation }: { onClose: ()
     catch { setError('Could not open Stremio. Try again.'); }
   };
 
+  const signedIn = async () => {
+    await queryClient.cancelQueries({ queryKey: ['stremio-account-status'] });
+    queryClient.setQueryData(['stremio-account-status'], true);
+    void queryClient.invalidateQueries({ queryKey: ['home-addon-catalogs'] });
+    void queryClient.invalidateQueries({ queryKey: continueWatchingKey });
+    onSuccess();
+  };
+
   const authenticate = async (method: 'email' | 'stremio') => {
     if (request.current || (method === 'email' && (!email.trim() || !password))) return;
     const controller = new AbortController();
@@ -73,14 +84,14 @@ export function StreamSignIn({ onClose, onSuccess, presentation }: { onClose: ()
         while (!signal.aborted && Date.now() < link.expiresAt) {
           const result = await stremioStreams.finishLink(link.code, signal);
           if (signal.aborted) return;
-          if (result === 'signed-in') { onSuccess(); return; }
+          if (result === 'signed-in') { await signedIn(); return; }
           if (result === 'expired') break;
           await waitForPoll(3000, signal);
         }
         if (!signal.aborted) setError('This sign-in link expired. Start again.');
         return;
       }
-      if (!signal.aborted) onSuccess();
+      if (!signal.aborted) await signedIn();
     } catch (error) {
       if (!signal.aborted) setError(error instanceof Error ? error.message : 'Could not sign in. Try again.');
     } finally {

@@ -134,3 +134,40 @@ test('prefetch queue bounds running work, shares overlapping requests and remove
   await turn();
   assert.deepEqual(started, ['a', 'b', 'c']);
 });
+
+test('Home prefetches every hero with its actual carousel URL rather than the detail URL', () => {
+  const hero = readFileSync(new URL('../components/home/home-hero.tsx', import.meta.url), 'utf8');
+  const cache = readFileSync(new URL('../lib/title-cache.ts', import.meta.url), 'utf8');
+  assert.match(hero, /useTitlePrefetch\(items, items.length, 'carousel'\)/);
+  assert.match(cache, /carouselArtworkCandidates\(summary.background, Platform.OS === 'android'\)/);
+  assert.match(cache, /warmBackdrop\(client, carouselArtworkCandidates/);
+  assert.match(cache, /warmLogo\(client, summary.logo\)/);
+  assert.match(cache, /item.logo !== summary.logo \? warmLogo\(client, item.logo\)/);
+});
+
+test('every hero job takes priority over pending catalog work without exceeding the queue limit', async () => {
+  const started = [];
+  const finish = new Map();
+  const schedule = createPrefetchScheduler(item => item, item => new Promise(resolve => {
+    started.push(item);
+    finish.set(item, resolve);
+  }), 2, item => item.startsWith('hero') ? 1 : 0);
+  const cancelCatalog = schedule(['catalog-1', 'catalog-2', 'catalog-3']);
+  const heroes = Array.from({ length: 6 }, (_, index) => `hero-${index + 1}`);
+  const cancelHero = schedule(heroes);
+  await turn();
+  assert.deepEqual(started, ['catalog-1', 'catalog-2']);
+  finish.get('catalog-1')();
+  await turn();
+  for (const hero of heroes) {
+    assert.equal(started.at(-1), hero);
+    finish.get(hero)();
+    await turn();
+  }
+  assert.equal(started.at(-1), 'catalog-3');
+  finish.get('catalog-2')();
+  finish.get('catalog-3')();
+  await turn();
+  cancelHero();
+  cancelCatalog();
+});

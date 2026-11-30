@@ -321,3 +321,13 @@ test('episode glass encoding works without Node Buffer in the React Native JS ru
   for (let x = 0; x <= 40; x++) red = (red + raw[row + 1 + x * 3]) & 255;
   assert.ok(red > 90, 'the encoded hand pixels survive the native-compatible roundtrip');
 });
+
+test('Continue Watching retains its composed image and logo across tab focus changes', () => {
+  const card = readFileSync(new URL('../components/home/continue-watching.tsx', import.meta.url), 'utf8');
+  const artwork = readFileSync(new URL('../components/effects/progressive-artwork.tsx', import.meta.url), 'utf8');
+  assert.match(card, /<ProgressiveArtwork[^>]+retainOnBlur[^>]+revealImmediately/);
+  assert.match(card, /<TitleWordmark[^>]+reveal=\{false\}/);
+  assert.match(artwork, /const artworkActive = focused \|\| !!props.retainOnBlur/);
+  assert.match(artwork, /const blurMounted = artworkActive \|\| props.quality === 'carousel'/);
+  assert.match(artwork, /props=\{props\} focused=\{artworkActive\}/);
+});

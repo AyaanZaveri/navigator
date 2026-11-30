@@ -42,13 +42,19 @@ export function selectPrefetchTitles(items: readonly MediaItem[], limit: number)
 
 /** Share a small background queue across tabs. Unmounted callers can remove
  * their pending work, but started work can still benefit the detail route. */
-export function createPrefetchScheduler<T>(keyFor: (item: T) => string, run: (item: T) => Promise<void>, concurrency = 2) {
+export function createPrefetchScheduler<T>(keyFor: (item: T) => string, run: (item: T) => Promise<void>, concurrency = 2, priorityFor: (item: T) => number = () => 0) {
   const pending = new Map<string, { item: T; users: number }>();
   const running = new Set<string>();
 
   function pump() {
     while (running.size < concurrency && pending.size) {
-      const [key, { item }] = pending.entries().next().value!;
+      // Preserve FIFO for equal priorities, but let newly discovered hero
+      // artwork run before lower-priority catalog work that has not started.
+      let next = pending.entries().next().value!;
+      for (const entry of pending) {
+        if (priorityFor(entry[1].item) > priorityFor(next[1].item)) next = entry;
+      }
+      const [key, { item }] = next;
       pending.delete(key);
       running.add(key);
       void Promise.resolve().then(() => run(item)).catch(() => {}).finally(() => {

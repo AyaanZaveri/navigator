@@ -5,7 +5,7 @@ import { usePathname } from 'expo-router';
 
 // SDK 56's generated Android inline provider registers the Kotlin class
 // name, which takes precedence over the Name() in ModuleDefinition.
-const predictiveBack = Platform.OS === 'android' && Number(Platform.Version) >= 34
+const navigationModule = Platform.OS === 'android'
   ? requireOptionalNativeModule<{
     start(): Promise<void>;
     setSheetOpen(id: string, open: boolean): Promise<void>;
@@ -13,6 +13,7 @@ const predictiveBack = Platform.OS === 'android' && Number(Platform.Version) >= 
     setOverlayTarget?(id: string, tag: number | null): Promise<void>;
   }>('NavigatorPredictiveBackModule')
   : null;
+const predictiveBack = Platform.OS === 'android' && Number(Platform.Version) >= 34 ? navigationModule : null;
 
 export function useAndroidPredictiveBack() {
   const pathname = usePathname();
@@ -20,12 +21,12 @@ export function useAndroidPredictiveBack() {
     void predictiveBack?.setRootHome?.(pathname === '/').catch(error => console.warn('Could not update root Android Back handling', error));
   }, [pathname]);
   useEffect(() => {
-    if (Platform.OS === 'android' && Number(Platform.Version) >= 34 && !predictiveBack) {
+    if (Platform.OS === 'android' && !navigationModule) {
       // Expo Go and older development packages cannot load our inline module.
-      if (__DEV__) console.info('Navigator predictive back requires a current Android development build');
+      if (__DEV__) console.info('Navigator native navigation transitions require a current Android development build');
       return;
     }
-    void predictiveBack?.start().catch(error => console.warn('Could not start Android predictive back', error));
+    void navigationModule?.start().catch(error => console.warn('Could not start Android native navigation', error));
   }, []);
 }
 

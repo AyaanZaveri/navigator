@@ -1,9 +1,11 @@
 import { ArtworkImage } from '@/components/media/artwork-image';
+import { MediaZoomSource } from '@/components/media/media-zoom-source';
 import type { ArtworkReveal } from '@/components/media/revealing-image';
 import { Text } from '@/components/ui/text';
 import { triggerHaptic } from '@/lib/haptics';
 import { cinemetaPoster, mediaKey, type MediaItem } from '@/lib/home-catalog';
 import { memo, useState } from 'react';
+import { Link } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { loadTMDBPoster } from '@/lib/metadata-api';
 import { useMetadataSettings } from '@/lib/metadata-settings';
@@ -14,6 +16,7 @@ import { useCardPressMotion } from '@/lib/use-card-press-motion';
 interface MediaCardProps {
   item: MediaItem;
   width: number;
+  /** Prepare cached title data before the native Link opens the route. */
   onOpen: (item: MediaItem) => void;
   titleLines?: 1 | 2;
   showType?: boolean;
@@ -39,22 +42,26 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
   }).data;
 
   return (
-    <Pressable testID={`media-card-${id}`} role="button" accessibilityLabel={`${item.name}${subtitle ? `, ${subtitle}` : ''}`} accessibilityHint="Open title details" style={{ width }}
-      pressRetentionOffset={16}
-      onPressIn={motion.onPressIn}
-      onPressOut={motion.onPressOut}
-      onPress={() => { triggerHaptic('selection'); onOpen(item); }}>
-      <Animated.View style={motion.style}>
-        <View className="overflow-hidden rounded-lg bg-muted" style={styles.poster}>
-          <ArtworkImage key={id} uri={item.poster} alternates={[canonicalPoster, recoveredPoster ?? undefined]} fallback={item.background} recyclingKey={id} pixelWidth={PixelRatio.getPixelSizeForLayoutSize(width)}
-            reveal={revealArtwork} onSourceError={source => { if (source === canonicalPoster) setFailedCanonical(id); }} />
-        </View>
-        <View className="gap-0.5 pt-2">
-          <Text className="text-sm font-nav-medium" numberOfLines={titleLines}>{item.name}</Text>
-          {subtitle ? <Text className="text-xs text-muted-foreground" numberOfLines={1}>{subtitle}</Text> : null}
-        </View>
-      </Animated.View>
-    </Pressable>
+    <Link href={{ pathname: item.type === 'movie' ? '/movie/[id]' : '/series/[id]', params: { id: item.id } }} push asChild>
+      <Pressable testID={`media-card-${id}`} role="button" accessibilityLabel={`${item.name}${subtitle ? `, ${subtitle}` : ''}`} accessibilityHint="Open title details" style={{ width }}
+        pressRetentionOffset={16}
+        onPressIn={motion.onPressIn}
+        onPressOut={motion.onPressOut}
+        onPress={() => { triggerHaptic('selection'); onOpen(item); }}>
+        <Animated.View style={motion.style}>
+          <MediaZoomSource>
+            <View collapsable={false} className="overflow-hidden rounded-lg bg-muted" style={styles.poster}>
+              <ArtworkImage key={id} uri={item.poster} alternates={[canonicalPoster, recoveredPoster ?? undefined]} fallback={item.background} recyclingKey={id} pixelWidth={PixelRatio.getPixelSizeForLayoutSize(width)}
+                reveal={revealArtwork} onSourceError={source => { if (source === canonicalPoster) setFailedCanonical(id); }} />
+            </View>
+          </MediaZoomSource>
+          <View className="gap-0.5 pt-2">
+            <Text className="text-sm font-nav-medium" numberOfLines={titleLines}>{item.name}</Text>
+            {subtitle ? <Text className="text-xs text-muted-foreground" numberOfLines={1}>{subtitle}</Text> : null}
+          </View>
+        </Animated.View>
+      </Pressable>
+    </Link>
   );
 });
 

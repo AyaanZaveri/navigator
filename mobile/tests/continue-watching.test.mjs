@@ -68,3 +68,28 @@ test('Continue Watching prefers English branded artwork and falls back to title 
   assert.deepEqual(resumeArtwork(item, detail, [detail.brandedBackdrop]), { source: detail.background, branded: false, logo: detail.logo });
   assert.equal(resumeArtwork(item).source, item.background);
 });
+
+test('fresh Continue Watching data survives focus changes and refreshes when progress invalidates it', async () => {
+  const { QueryClient, QueryObserver } = await import('@tanstack/react-query');
+  const { CONTINUE_WATCHING_STALE_MS, continueWatchingKey } = await import('../lib/continue-watching.ts');
+  const client = new QueryClient();
+  const items = parseResumeItems([movie]);
+  let requests = 0;
+  const options = { queryKey: continueWatchingKey, queryFn: async () => { requests++; return structuredClone(items); }, staleTime: CONTINUE_WATCHING_STALE_MS };
+  await client.fetchQuery(options);
+  const observer = new QueryObserver(client, { ...options, enabled: true });
+  const unsubscribe = observer.subscribe(() => {});
+  try {
+    const original = observer.getCurrentResult().data;
+    observer.setOptions({ ...options, enabled: false });
+    observer.setOptions({ ...options, enabled: true });
+    assert.equal(requests, 1);
+    assert.equal(observer.getCurrentResult().data, original);
+    observer.setOptions({ ...options, enabled: false });
+    await client.invalidateQueries({ queryKey: continueWatchingKey });
+    observer.setOptions({ ...options, enabled: true });
+    await observer.refetch({ cancelRefetch: false });
+    assert.equal(requests, 2);
+    assert.equal(observer.getCurrentResult().data, original, 'unchanged resume rows retain their object identities');
+  } finally { unsubscribe(); client.clear(); }
+});
