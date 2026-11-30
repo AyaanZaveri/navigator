@@ -265,19 +265,30 @@ test('player uses iOS Liquid Glass, Android button blur, landscape launch, nativ
   assert.match(overlay, /<Icon as=\{FastForward\}[^>]*fill="#ffffff"/);
   assert.match(overlay, /catalog-player-error/);
   assert.match(overlay, /<PlayerSubtitleText/);
-  assert.equal([...overlay.matchAll(/style=\{styles\.metadataText\}>\{metadataLine\}<\/Text>\s*\)\}\s*<Text[\s\S]*?\{metadata\.title\}/g)].length, 2,
-    'secondary details appear above the primary title in both loading and playback');
+  assert.equal([...overlay.matchAll(/style=\{styles\.metadataText\}>\{metadataLine\}<\/Text>\s*\)\}\s*<Text[\s\S]*?\{metadata\.title\}/g)].length, 1,
+    'secondary details appear above the primary title only during playback');
   assert.match(overlay, /accessibilityLabel="Audio & subtitles"/);
   assert.match(overlay, /centerTransportLayer/);
   assert.match(overlay, /aboveTimelineRow/);
 
   assert.match(catalog, /GestureHandlerRootView/);
-  assert.match(catalog, /if \(!modalBackHandler.current\?\.\(\)\) handleClose\(\)/);
-  assert.match(catalog, /onRequestClose=\{handleRequestClose\}/);
+  assert.match(catalog, /if \(!playerBackHandler.current\?\.\(\)\) handleClose\(\)/);
+  assert.match(catalog, /BackHandler.addEventListener/);
+  assert.match(catalog, /useAndroidBackPreviewBlocked\(true\)/);
+  assert.doesNotMatch(catalog, /<Modal\b/);
   assert.match(overlay, /if \(menuHost.dismiss\(\)\) return true/);
   assert.match(catalog, /GlassAvailabilityProvider/);
   assert.match(catalog, /nativeControls=\{false\}/);
   assert.match(catalog, /surfaceType="textureView"/);
   assert.match(catalog, /orientation:\s*'landscape'/);
   assert.match(catalog, /screenOrientation=\{closing \? 'default' : 'landscape'\}/);
+  assert.match(catalog, /<StatusBar style="light" hidden/);
+  assert.match(catalog, /<Screen activityState=\{2\} statusBarHidden/);
+  assert.match(catalog, /ready && !closing &&/);
+  assert.match(catalog, /bounds.width <= bounds.height/);
+  assert.match(catalog, /onFirstFrameRender=\{\(\) => setFirstFrame\(true\)\}/);
+  assert.equal([...catalog.matchAll(/setFirstFrame\(true\)/g)].length, 1, 'Only the rendered-frame callback may dismiss the loader');
+  assert.match(overlay, /visible=\{!controller.firstFrame && !controller.failed\}/);
+  assert.match(overlay, /duration: visible \? 180 : 240/);
+  assert.doesNotMatch(overlay, /Loading stream…|loadingCopy|loadingStatusRow/);
 });

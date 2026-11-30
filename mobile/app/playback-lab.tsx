@@ -94,7 +94,8 @@ export default function PlaybackLabScreen() {
   const hasAether = Platform.OS === 'ios' && requireOptionalNativeModule('NavigatorAether') !== null;
   const engineName = engine === 'aether' ? 'AetherEngine' : Platform.OS === 'android' ? 'Media3 ExoPlayer' : 'AVPlayer';
   return (
-    <ScrollView testID="playback-lab" className="flex-1 bg-background" keyboardShouldPersistTaps="handled"
+    <View style={{ flex: 1 }}>
+    <ScrollView accessibilityElementsHidden={!!catalog} importantForAccessibility={catalog ? 'no-hide-descendants' : 'auto'} testID="playback-lab" className="flex-1 bg-background" keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ paddingTop: top + 12, paddingBottom: bottom + 24, paddingLeft: left + 16, paddingRight: right + 16, width: '100%', maxWidth: 760, alignSelf: 'center', gap: 16 }}>
       <Button variant="ghost" className="self-start" accessibilityLabel="Go back" onPress={() => router.canGoBack() ? router.back() : router.replace('/')}>
         <Text>Back</Text>
@@ -130,8 +131,9 @@ export default function PlaybackLabScreen() {
         <Text role="heading" className="text-xl font-nav-semibold">Catalog player tests</Text>
         {testClips.map(clip => <Button key={clip.id} testID={`playback-catalog-${clip.id}`} variant="outline" className="justify-start" onPress={() => void openCatalog(clip.selection)}><Text>{clip.selection.label}</Text></Button>)}
       </>}
-      {catalog && <CatalogFixturePlayer title={catalog.title} uri={catalog.uri} onClose={() => setCatalog(undefined)} />}
       <Text variant="muted">This test screen does not connect to account add-ons or watch history.</Text>
     </ScrollView>
+    {catalog && <CatalogFixturePlayer title={catalog.title} uri={catalog.uri} onClose={() => setCatalog(undefined)} />}
+    </View>
   );
 }
