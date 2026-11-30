@@ -234,12 +234,16 @@ export function playerLayoutMetrics(
   const titleFontSize = tablet ? 26 : 22;
   const titleLineHeight = tablet ? 32 : 28;
   const titleMaxLines = landscape && !tablet ? 1 : 2;
-  // Keep top and bottom chrome tight to the real safe area. The timeline hit
-  // area already carries about 18pt of vertical breathing room below the track.
-  // The status bar stays hidden, so landscape often reports no top inset.
-  // Keep the 36-point Close circle about 26 points below the top edge.
+  // Keep top and bottom chrome clear of the OS safe area and system gesture
+  // zones (iOS home indicator, Android swipe-up bar). The status bar and
+  // Android navigation bar stay hidden, so landscape often reports zero top
+  // or bottom insets; enforce comfortable edge floors on all platforms.
   const topPadding = landscape ? Math.max(insets.top + 2, 20) : Math.max(insets.top + 6, 14);
-  const bottomPadding = landscape ? Math.max(insets.bottom - 8, 4) : Math.max(insets.bottom + 2, 10);
+  const bottomPadding = tablet
+    ? Math.max(insets.bottom + 12, 32)
+    : landscape
+      ? Math.max(insets.bottom + 8, 24)
+      : Math.max(insets.bottom + 12, 24);
   // Apply the larger of the safe area and the detached panel margin, not both.
   const drawerTopInset = Math.max(insets.top, 8);
   const drawerBottomInset = Math.max(insets.bottom, 8);
