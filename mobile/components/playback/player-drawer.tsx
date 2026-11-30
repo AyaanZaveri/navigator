@@ -6,10 +6,9 @@ import { androidButtonRipple } from '@/lib/interaction-policy';
 import { formatPlaybackTime, type PlaybackChapter } from '@/lib/playback-fixtures';
 import { activeChapterIndex, type PlayerTrack } from '@/lib/player-presentation';
 import { playerTrackFlag } from '@/lib/player-track-language';
-import { BlurView } from 'expo-blur';
 import { GlassView } from 'expo-glass-effect';
 import { Check, CircleHelp, Globe2 } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -106,7 +105,6 @@ export function PlayerDrawer({
   topInset,
   bottomInset,
   rightInset,
-  blurTarget,
   audioTracks,
   subtitleTracks,
   activeAudioTrackId,
@@ -123,7 +121,6 @@ export function PlayerDrawer({
   topInset: number;
   bottomInset: number;
   rightInset: number;
-  blurTarget?: RefObject<View | null>;
   audioTracks: readonly PlayerTrack[];
   subtitleTracks: readonly PlayerTrack[];
   activeAudioTrackId: string | null;
@@ -138,7 +135,6 @@ export function PlayerDrawer({
   const nativeGlass = useLiquidGlassSurfaceAvailable();
   const reduceMotion = useReducedMotion();
   const android = Platform.OS === 'android';
-  const canBlur = android && Number(Platform.Version) >= 31 && !!blurTarget;
 
   const [glassShown, setGlassShown] = useState(!!reduceMotion);
   const closingRef = useRef(false);
@@ -253,17 +249,6 @@ export function PlayerDrawer({
               }}
               style={styles.glassBackdrop}
             />
-          ) : canBlur ? (
-            <View pointerEvents="none" style={styles.androidBlurWrap}>
-              <BlurView
-                blurTarget={blurTarget}
-                blurMethod="dimezisBlurViewSdk31Plus"
-                tint="dark"
-                intensity={55}
-                style={StyleSheet.absoluteFill}
-              />
-              <View style={styles.androidBlurTint} />
-            </View>
           ) : (
             <View pointerEvents="none" style={[styles.fallbackSurface, android && styles.androidSurface]} />
           )}
@@ -388,20 +373,11 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     borderCurve: 'continuous',
   },
-  androidBlurWrap: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: 22,
-    overflow: 'hidden',
-  },
-  androidBlurTint: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(18, 18, 22, 0.72)',
-  },
   fallbackSurface: {
     ...StyleSheet.absoluteFill,
     borderRadius: 24,
     borderCurve: 'continuous',
-    backgroundColor: 'rgba(20, 20, 24, 0.94)',
+    backgroundColor: '#141418',
     boxShadow: '0 16px 40px rgba(0, 0, 0, 0.45)',
   },
   androidSurface: {

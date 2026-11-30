@@ -203,7 +203,7 @@ test('matching timeline columns reserve stable room for both short and long time
   assert.equal(trackLeft, trackRight);
 });
 
-test('player uses iOS Liquid Glass, Android button blur, landscape launch, native speed menu, right drawer, and Maestro testIDs', () => {
+test('player uses iOS Liquid Glass and inexpensive Android chrome, landscape launch, native speed menu, right drawer, and Maestro testIDs', () => {
   const chromeButton = readFileSync(new URL('../components/playback/player-chrome-button.tsx', import.meta.url), 'utf8');
   const drawer = readFileSync(new URL('../components/playback/player-drawer.tsx', import.meta.url), 'utf8');
   const speedMenu = readFileSync(new URL('../components/playback/player-speed-menu.tsx', import.meta.url), 'utf8');
@@ -216,11 +216,11 @@ test('player uses iOS Liquid Glass, Android button blur, landscape launch, nativ
   assert.match(chromeButton, /style:\s*visible\s*\?\s*'clear'\s*:\s*'none'/);
   assert.match(chromeButton, /isInteractive=\{!inert\}/);
   assert.match(chromeButton, /androidButtonRipple/);
-  assert.match(chromeButton, /dimezisBlurViewSdk31Plus/);
+  assert.doesNotMatch(chromeButton, /BlurView|blurTarget|blurActive/, 'Do not sample moving video for each control on Android');
   assert.match(chromeButton, /borderWidth:\s*0/);
 
   assert.match(drawer, /style:\s*glassShown\s*\?\s*'regular'\s*:\s*'none'/);
-  assert.match(drawer, /dimezisBlurViewSdk31Plus/);
+  assert.doesNotMatch(drawer, /BlurView|blurTarget/, 'Drawer uses a static dark material over video');
   assert.match(drawer, /Gesture\.Pan\(\)/);
   assert.doesNotMatch(drawer, /style=\{\(\{\s*pressed\s*\}\)/, 'drawer rows keep static Pressable styles');
   assert.match(drawer, /playback-audio-select-first/);
@@ -231,6 +231,7 @@ test('player uses iOS Liquid Glass, Android button blur, landscape launch, nativ
 
   assert.match(speedMenu, /@expo\/ui\/swift-ui/);
   assert.match(speedMenu, /AnchoredMenu/);
+  assert.match(speedMenu, /blurEnabled=\{false\}/);
   assert.doesNotMatch(speedMenu, /Normal/);
 
   assert.match(timeline, /catalog-player-timeline/);
@@ -250,7 +251,7 @@ test('player uses iOS Liquid Glass, Android button blur, landscape launch, nativ
   assert.match(icons, /viewBox="0 0 24 24"/);
   assert.doesNotMatch(icons, /RotateCcw|RotateCw/, 'seek glyphs are custom Lucide-grid paths');
 
-  assert.match(overlay, /BlurTargetView/);
+  assert.doesNotMatch(overlay, /BlurTargetView|blurTarget|blurActive/);
   assert.match(overlay, /PlayerSpeedMenu/);
   assert.match(overlay, /PlayerDrawer/);
   assert.match(overlay, /catalog-player-engine-aether/);
@@ -281,14 +282,33 @@ test('player uses iOS Liquid Glass, Android button blur, landscape launch, nativ
   assert.match(catalog, /nativeControls=\{false\}/);
   assert.match(catalog, /surfaceType="textureView"/);
   assert.match(catalog, /orientation:\s*'landscape'/);
-  assert.match(catalog, /screenOrientation=\{closing \? 'default' : 'landscape'\}/);
+  assert.match(catalog, /screenOrientation=\{restoringOrientation \? 'default' : 'landscape'\}/);
   assert.match(catalog, /<StatusBar style="light" hidden/);
-  assert.match(catalog, /<Screen activityState=\{2\} statusBarHidden/);
+  assert.match(catalog, /<Screen activityState=\{2\} statusBarHidden=\{!barsRestored\} navigationBarHidden=\{!barsRestored\}/);
+  assert.match(catalog, /autoHideHomeIndicator: true/);
+  assert.match(catalog, /autoHideHomeIndicator: false/);
+  assert.match(catalog, /setBarsRestored\(true\)/);
+  assert.match(catalog, /initialLandscape.current !== null && \(bounds.width > bounds.height\) !== initialLandscape.current/);
   assert.match(catalog, /ready && !closing &&/);
+  assert.match(catalog, /SystemUI\.setBackgroundColorAsync\('#000000'\)/);
+  assert.match(catalog, /SystemUI\.getBackgroundColorAsync\(\)/);
+  assert.match(catalog, /SystemUI\.setBackgroundColorAsync\(previousBackground\)/);
+  assert.match(catalog, /!hasLayout \|\| !rotationBackgroundReady/);
+  assert.match(catalog, /requestAnimationFrame\(\(\) => \{\s*paintFrame = requestAnimationFrame\(\(\) => setRotationRequested\(true\)\)/);
+  assert.match(catalog, /requestAnimationFrame\(\(\) => \{\s*paintFrame = requestAnimationFrame\(\(\) => setRestoringOrientation\(true\)\)/);
   assert.match(catalog, /bounds.width <= bounds.height/);
   assert.match(catalog, /onFirstFrameRender=\{\(\) => setFirstFrame\(true\)\}/);
   assert.equal([...catalog.matchAll(/setFirstFrame\(true\)/g)].length, 1, 'Only the rendered-frame callback may dismiss the loader');
   assert.match(overlay, /visible=\{!controller.firstFrame && !controller.failed\}/);
   assert.match(overlay, /duration: visible \? 180 : 240/);
   assert.doesNotMatch(overlay, /Loading stream…|loadingCopy|loadingStatusRow/);
+});
+
+
+test('Android playback popovers use opaque surfaces without live blur', () => {
+  const drawer = readFileSync(new URL('../components/playback/player-drawer.tsx', import.meta.url), 'utf8');
+  const speed = readFileSync(new URL('../components/playback/player-speed-menu.tsx', import.meta.url), 'utf8');
+  assert.match(drawer, /backgroundColor: '#141418'/);
+  assert.doesNotMatch(drawer, /<BlurView/);
+  assert.match(speed, /blurEnabled=\{false\}/);
 });

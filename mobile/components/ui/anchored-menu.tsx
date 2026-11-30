@@ -63,7 +63,7 @@ export type AnchoredMenuTriggerRenderProps = {
 };
 
 /** Adaptive, single-choice heading dropdown. Options and selection are owned by the caller. */
-export function AnchoredMenu<Value extends string | number>({ options, value, onValueChange, overlayHost, triggerLabel, accessibilityLabel = 'Choose option', dismissLabel = 'Dismiss options', staticWhenSingle = false, appearanceOverride, variant = 'standard', renderTrigger, testIDs }: {
+export function AnchoredMenu<Value extends string | number>({ options, value, onValueChange, overlayHost, triggerLabel, accessibilityLabel = 'Choose option', dismissLabel = 'Dismiss options', staticWhenSingle = false, appearanceOverride, variant = 'standard', blurEnabled = true, renderTrigger, testIDs }: {
   options: readonly AnchoredMenuOption<Value>[];
   value: Value;
   onValueChange: (value: Value) => void;
@@ -74,6 +74,7 @@ export function AnchoredMenu<Value extends string | number>({ options, value, on
   staticWhenSingle?: boolean;
   appearanceOverride?: 'light' | 'dark';
   variant?: AnchoredMenuVariant;
+  blurEnabled?: boolean;
   renderTrigger?: (props: AnchoredMenuTriggerRenderProps) => ReactNode;
   testIDs?: { trigger?: string; heading?: string; menu?: string; option?: (value: Value) => string };
 }) {
@@ -100,7 +101,7 @@ export function AnchoredMenu<Value extends string | number>({ options, value, on
   const canChoose = options.length > (staticWhenSingle ? 1 : 0);
   const open = canChoose && anchor !== null;
   const nativeGlass = glassAtOpen && glassAvailable;
-  const canBlur = android && Number(Platform.Version) >= 31;
+  const canBlur = blurEnabled && android && Number(Platform.Version) >= 31;
   useAndroidBackPreviewBlocked(open);
   // A rotated or resized window needs a fresh trigger measurement.
   useEffect(() => {
