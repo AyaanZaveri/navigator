@@ -178,13 +178,19 @@ test('responsive layout adapts compact portrait phones, landscape phones, and ta
   const compact = playerLayoutMetrics(280, 640, { top: 0, bottom: 0, left: 0, right: 0 });
   assert.ok(compact.seekButtonSize * 2 + compact.playButtonSize + compact.transportGap * 2 <= 280 - compact.leftInset - compact.rightInset);
   assert.ok(compact.drawerWidth <= 280 - 16);
-  assert.ok(phoneLandscape.bottomPadding <= 16, 'landscape controls stay close to the bottom safe area');
+  assert.equal(phoneLandscape.bottomPadding, 29, 'landscape controls clear the iOS home indicator safe area');
+  assert.equal(cutoutLandscape.bottomPadding, 32, 'landscape controls clear the Android gesture bar inset');
+  const immersiveAndroidLandscape = playerLayoutMetrics(915, 412, { top: 0, bottom: 0, left: 48, right: 0 }, 1);
+  assert.equal(immersiveAndroidLandscape.bottomPadding, 24, 'immersive landscape controls keep a 24dp floor above the bottom edge');
+  assert.equal(phonePortrait.bottomPadding, 46, 'portrait controls clear the bottom safe area');
+  assert.equal(compact.bottomPadding, 24, 'portrait controls without a bottom inset keep a 24pt floor');
 
   const ipadLandscape = playerLayoutMetrics(1194, 834, { top: 24, bottom: 20, left: 0, right: 0 }, 1);
   assert.equal(ipadLandscape.tablet, true);
   assert.equal(ipadLandscape.gutter, 40);
   assert.equal(ipadLandscape.titleFontSize, 26);
   assert.equal(ipadLandscape.inlineSideTimes, true);
+  assert.equal(ipadLandscape.bottomPadding, 32, 'tablet controls clear the bottom safe area with wide-window breathing room');
 
   const largeText = playerLayoutMetrics(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, 1.5);
   assert.equal(largeText.inlineSideTimes, false);
