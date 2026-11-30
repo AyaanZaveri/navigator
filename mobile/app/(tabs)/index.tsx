@@ -102,7 +102,7 @@ export default function HomeScreen() {
   const scrollGesture = useMemo(() => Gesture.Simultaneous(Gesture.Native(), edgeGesture), [edgeGesture]);
   const catalogGap = roomy ? 32 : 20;
   const heroGap = hasHero ? (roomy ? 16 : 8) : 0;
-  const hasCatalogFooter = !!tmdbToken && (tmdb.pending || tmdb.failed || tmdb.sections.length > 0);
+  const hasCatalogFooter = !!tmdbToken && (tmdb.pending || tmdb.failed);
   const hero = hasHero ? <HomeHero items={featured} onOpen={open} onArtworkChange={setArtworkUri} scrollY={scrollY} edgeStretch={edgeStretch} />
     : <View className="items-center justify-center gap-4 px-8" style={{ minHeight: 380, paddingTop: insets.top + 64 }}>
         {heroPending ? <><ActivityIndicator color={theme.foreground} /><Text variant="muted">Loading featured titles…</Text></> : heroFailed ? <>
@@ -113,27 +113,27 @@ export default function HomeScreen() {
   const catalogFooter = <>
     {tmdbToken && tmdb.pending && <View className="flex-row items-center justify-center gap-2 py-4"><ActivityIndicator color={theme.foreground} /><Text variant="muted">Loading TMDB catalogs…</Text></View>}
     {tmdbToken && tmdb.failed && <View className="items-center gap-2 px-4 py-2"><Text variant="muted">Some TMDB catalogs are unavailable.</Text><Button variant="secondary" onPress={() => void queryClient.refetchQueries({ queryKey: ['home-tmdb', metadata.titleRevision], type: 'active' })}><Text>Try again</Text></Button></View>}
-    {tmdbToken && tmdb.sections.length > 0 && <Text variant="muted" className="px-4 text-center text-xs">Movie and TV data by TMDB. Streaming availability by JustWatch (US).</Text>}
   </>;
-  const renderCatalog = useCallback(({ item, index }: { item: HomeSection; index: number }) => (
-    // Translate each virtualized cell only at the scroll edges. Avoid a
-    // single giant animated layer containing every native poster and rail.
-    <Animated.View style={[{ paddingTop: index === 0 ? heroGap : catalogGap, backgroundColor: theme.background }, contentMotion]}>
-      <MediaSection section={item} onOpen={prepareTitle} />
-    </Animated.View>
-  ), [catalogGap, contentMotion, heroGap, prepareTitle, theme.background]);
-  const keyForCatalog = useCallback((item: HomeSection) => item.key, []);
-  const androidScroll = <Animated.FlatList<HomeSection> testID="home-scroll" data={sections} keyExtractor={keyForCatalog} renderItem={renderCatalog}
-    style={{ flex: 1, backgroundColor: theme.background }}
-    ListHeaderComponent={<Animated.View testID="home-scroll-content" style={contentMotion}>{hero}{resumeRail}</Animated.View>}
-    ListFooterComponent={<Animated.View style={[{ gap: catalogGap, paddingTop: hasCatalogFooter && sections.length ? catalogGap : 0, paddingBottom: 8 }, contentMotion]}>{catalogFooter}</Animated.View>}
-    initialNumToRender={3} maxToRenderPerBatch={3} windowSize={5} updateCellsBatchingPeriod={32}
-    // Keep the native hero masks attached when returning from a distant row.
-    // FlatList still virtualizes catalog cells outside its render window.
-    removeClippedSubviews={false}
-    onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
-    contentInsetAdjustmentBehavior="automatic" overScrollMode={hasHero ? 'never' : 'auto'}
-    contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }} />;
+  // Retain loaded vertical sections. A virtualized outer list can replace a
+  // whole rail with an empty spacer while a fast fling outruns JS batching.
+  // Horizontal MediaSection lists still virtualize their own poster cells.
+  const androidScroll = (
+    <Animated.ScrollView testID="home-scroll" style={{ flex: 1, backgroundColor: theme.background }}
+      removeClippedSubviews={false}
+      onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
+      contentInsetAdjustmentBehavior="automatic" overScrollMode={hasHero ? 'never' : 'auto'}
+      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}>
+      <Animated.View testID="home-scroll-content" style={contentMotion}>{hero}{resumeRail}</Animated.View>
+      {sections.map((item: HomeSection, index: number) => (
+        // Apply elastic movement only to individual sections, not one huge
+        // composited layer spanning the complete catalog.
+        <Animated.View key={item.key} style={[{ paddingTop: index === 0 ? heroGap : catalogGap, backgroundColor: theme.background }, contentMotion]}>
+          <MediaSection section={item} onOpen={prepareTitle} />
+        </Animated.View>
+      ))}
+      <Animated.View style={[{ gap: catalogGap, paddingTop: hasCatalogFooter && sections.length ? catalogGap : 0, paddingBottom: 8 }, contentMotion]}>{catalogFooter}</Animated.View>
+    </Animated.ScrollView>
+  );
   const scroll = (
     <Animated.ScrollView testID="home-scroll" style={{ flex: 1, backgroundColor: theme.background }} onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
         contentInsetAdjustmentBehavior={Platform.OS === 'ios' ? 'never' : 'automatic'}
