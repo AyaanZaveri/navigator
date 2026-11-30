@@ -125,14 +125,25 @@ def android(output):
     report_path = f'/data/user/0/{APP_ID}/cache/{RESULT_FILE}'
     direct_requested = os.environ.get('NAVIGATOR_ARTWORK_DIRECT_REPORT') == 'true'
     if direct_requested:
-        user = command(['adb', 'shell', 'am', 'get-current-user'], capture_output=True, text=True).stdout.strip()
-        if not user.isdecimal():
-            raise RuntimeError(f'Unexpected emulator user: {user}')
+        # A fresh emulator can report boot complete while package and activity
+        # services are still initializing. Do not start a measured trial then.
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            try:
+                user = command(['adb', 'shell', 'am', 'get-current-user'], timeout=10, check=False, capture_output=True, text=True).stdout.strip()
+                package = command(['adb', 'shell', 'pm', 'path', APP_ID], timeout=10, check=False, capture_output=True, text=True).stdout.strip()
+                if user.isdecimal() and package.startswith('package:'):
+                    break
+            except subprocess.SubprocessError:
+                pass
+            time.sleep(3)
+        else:
+            raise RuntimeError('Android activity and package services did not become ready')
         report_path = f'/data/user/{user}/{APP_ID}/cache/{RESULT_FILE}'
     command(['adb', 'shell', 'settings', 'put', 'system', 'font_scale', '1.0'])
     command(['adb', 'shell', 'am', 'force-stop', APP_ID])
     command(['adb', 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d', DEEP_LINK, '-p', APP_ID])
-    # Do not restart adbd before launching the app. On the disposable AOSP
+    # Do not restart adbd before launching the app. On the disposable
     # image this can temporarily invalidate the installed package. Let all
     # samples render before trying direct access to the persisted report.
     time.sleep(120 if direct_requested else 60)
