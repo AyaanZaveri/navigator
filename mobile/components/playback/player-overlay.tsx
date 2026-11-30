@@ -13,6 +13,7 @@ import {
   PLAYER_AUTO_HIDE_MS,
   PLAYER_SEEK_STEP_SECONDS,
   playerLayoutMetrics,
+  playerTimeColumnWidth,
   seekByDelta,
   shouldAutoHideControls,
   VIDEO_FIT_LABELS,
@@ -26,13 +27,14 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import {
   Captions,
-  ChevronLeft,
+  ChevronsLeft,
+  ChevronsRight,
   FastForward,
   ListVideo,
   Pause,
   Play,
   RotateCcw,
-  RotateCw,
+  X,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -372,7 +374,9 @@ export function PlayerOverlay({
   const hasTracks = controller.audioTracks.length > 0 || controller.subtitleTracks.length > 0;
   const hasChapters = controller.chapters.length > 0;
   const nextFit = nextVideoFitMode(controller.videoFit);
-  const centerGap = layout.tablet ? 52 : layout.landscape ? 42 : 28;
+  const seekIconSize = Math.round(layout.seekButtonSize * 0.5);
+  const playIconSize = Math.round(layout.playButtonSize * 0.42);
+  const timeColumnWidth = playerTimeColumnWidth(controller.duration, fontScale);
 
   const trailingTimeControl = (
     <Pressable
@@ -386,7 +390,7 @@ export function PlayerOverlay({
         setShowTotalDuration(value => !value);
         bumpAutoHide();
       }}
-      style={styles.timeHitArea}
+      style={[styles.timeHitArea, layout.inlineSideTimes && { width: timeColumnWidth, alignItems: 'flex-start' }]}
     >
       <Text style={styles.timeText}>{trailingTimeLabel}</Text>
     </Pressable>
@@ -394,11 +398,8 @@ export function PlayerOverlay({
 
   return (
     <View ref={menuHost.root} collapsable={false} testID="catalog-player" style={styles.root}>
-      <StatusBar
-        style="light"
-        hidden={controller.firstFrame && !controller.failed && !controlsVisible}
-        animated
-      />
+      {/* Full-screen playback never shows the status bar, as in Apple TV. Keeping it hidden also keeps the top inset stable. */}
+      <StatusBar style="light" hidden animated />
 
       {/* Video and loading backdrop live inside BlurTargetView so Android 12+ BlurView samples live pixels */}
       <BlurTargetView ref={menuHost.blurTarget} style={StyleSheet.absoluteFill}>
@@ -531,17 +532,17 @@ export function PlayerOverlay({
       {/* Center transport controls: Rewind 10 | Play/Pause | Forward 10 (Apple TV circular clusters) */}
       {controller.firstFrame && !controller.failed && (
         <View pointerEvents="box-none" style={styles.centerTransportLayer}>
-          <PlayerGlassGroup spacing={24} style={{ gap: centerGap }}>
+          <PlayerGlassGroup spacing={24} style={{ gap: layout.transportGap }}>
             <PlayerChromeButton
               accessibilityLabel={`Back ${PLAYER_SEEK_STEP_SECONDS} seconds`}
               disabled={!controller.canSeek}
               visible={centerTransportVisible}
-              size={56}
+              size={layout.seekButtonSize}
               blurTarget={menuHost.blurTarget}
               blurActive={centerTransportVisible}
               onPress={() => performSeekBy(-PLAYER_SEEK_STEP_SECONDS)}
             >
-              <Seek10Icon direction="backward" size={28} color="#ffffff" />
+              <Seek10Icon direction="backward" size={seekIconSize} color="#ffffff" />
             </PlayerChromeButton>
 
             <PlayerChromeButton
@@ -549,17 +550,17 @@ export function PlayerOverlay({
               accessibilityLabel={controller.isPlaying ? 'Pause' : controller.ended ? 'Replay' : 'Play'}
               prominent
               visible={centerTransportVisible}
-              size={72}
+              size={layout.playButtonSize}
               blurTarget={menuHost.blurTarget}
               blurActive={centerTransportVisible}
               onPress={handleTogglePlay}
             >
               {controller.isPlaying ? (
-                <Icon as={Pause} size={32} color="#ffffff" fill="#ffffff" />
+                <Icon as={Pause} size={playIconSize} color="#ffffff" fill="#ffffff" />
               ) : controller.ended ? (
-                <Icon as={RotateCcw} size={30} color="#ffffff" />
+                <Icon as={RotateCcw} size={playIconSize - 2} color="#ffffff" />
               ) : (
-                <Icon as={Play} size={32} color="#ffffff" fill="#ffffff" style={styles.playOpticalOffset} />
+                <Icon as={Play} size={playIconSize} color="#ffffff" fill="#ffffff" style={styles.playOpticalOffset} />
               )}
             </PlayerChromeButton>
 
@@ -567,12 +568,12 @@ export function PlayerOverlay({
               accessibilityLabel={`Forward ${PLAYER_SEEK_STEP_SECONDS} seconds`}
               disabled={!controller.canSeek}
               visible={centerTransportVisible}
-              size={56}
+              size={layout.seekButtonSize}
               blurTarget={menuHost.blurTarget}
               blurActive={centerTransportVisible}
               onPress={() => performSeekBy(PLAYER_SEEK_STEP_SECONDS)}
             >
-              <Seek10Icon direction="forward" size={28} color="#ffffff" />
+              <Seek10Icon direction="forward" size={seekIconSize} color="#ffffff" />
             </PlayerChromeButton>
           </PlayerGlassGroup>
         </View>
@@ -588,7 +589,7 @@ export function PlayerOverlay({
           ]}
         >
           <PlayerStatusPill visible blurTarget={menuHost.blurTarget} blurActive>
-            <Icon as={seekFeedback.direction === 'backward' ? RotateCcw : RotateCw} size={16} color="#ffffff" />
+            <Icon as={seekFeedback.direction === 'backward' ? ChevronsLeft : ChevronsRight} size={16} color="#ffffff" />
             <Text style={styles.statusPillText}>
               {seekFeedback.direction === 'backward' ? `-${seekFeedback.amount}s` : `+${seekFeedback.amount}s`}
             </Text>
@@ -618,7 +619,7 @@ export function PlayerOverlay({
         </View>
       )}
 
-      {/* Top chrome: Borderless Back button on leading edge, status pills centered */}
+      {/* Top chrome: Close (X) on the leading edge, because the player is a full-screen modal; status pills centered */}
       <View
         pointerEvents="box-none"
         style={[
@@ -636,9 +637,10 @@ export function PlayerOverlay({
           visible={controlsVisible}
           blurTarget={menuHost.blurTarget}
           blurActive={androidBlurActive}
+          size={layout.chromeButtonSize}
           onPress={onClose}
         >
-          <Icon as={ChevronLeft} size={22} color="#ffffff" />
+          <Icon as={X} size={layout.chromeIconSize} color="#ffffff" />
         </PlayerChromeButton>
 
         <View pointerEvents="none" style={styles.topCenter}>
@@ -673,12 +675,12 @@ export function PlayerOverlay({
           ]}
         >
           {/* Above-scrubber row: Title/metadata on the left, circular utility actions on the right */}
-          <View pointerEvents={controlsVisible ? 'box-none' : 'none'} style={styles.aboveTimelineRow}>
+          <View pointerEvents={controlsVisible ? 'box-none' : 'none'} style={[styles.aboveTimelineRow, layout.stackTitleAndTools && styles.stackedAboveTimeline]}>
             <Animated.View
               pointerEvents={controlsVisible ? 'auto' : 'none'}
               accessibilityElementsHidden={!controlsVisible}
               importantForAccessibility={controlsVisible ? 'auto' : 'no-hide-descendants'}
-              style={[styles.identityBlock, scrimFadeStyle]}
+              style={[styles.identityBlock, layout.stackTitleAndTools && styles.stackedIdentity, scrimFadeStyle]}
             >
               {!!metadataLine && (
                 <Text numberOfLines={1} style={styles.metadataText}>{metadataLine}</Text>
@@ -695,8 +697,8 @@ export function PlayerOverlay({
               </Text>
             </Animated.View>
 
-            <View pointerEvents={controlsVisible ? 'box-none' : 'none'} style={styles.utilityGroup}>
-              <PlayerGlassGroup spacing={6}>
+            <View pointerEvents={controlsVisible ? 'box-none' : 'none'} style={[styles.utilityGroup, layout.stackTitleAndTools && styles.stackedUtilityGroup]}>
+              <PlayerGlassGroup spacing={6} style={styles.utilityButtons}>
                 {hasChapters && (
                   <PlayerChromeButton
                     accessibilityLabel="Chapters"
@@ -705,9 +707,10 @@ export function PlayerOverlay({
                     visible={controlsVisible}
                     blurTarget={menuHost.blurTarget}
                     blurActive={androidBlurActive}
+                    size={layout.chromeButtonSize}
                     onPress={() => toggleDrawer('chapters')}
                   >
-                    <Icon as={ListVideo} size={19} color="#ffffff" />
+                    <Icon as={ListVideo} size={layout.chromeIconSize} color="#ffffff" />
                   </PlayerChromeButton>
                 )}
 
@@ -718,9 +721,10 @@ export function PlayerOverlay({
                     visible={controlsVisible}
                     blurTarget={menuHost.blurTarget}
                     blurActive={androidBlurActive}
+                    size={layout.chromeButtonSize}
                     onPress={handleCycleVideoFit}
                   >
-                    <VideoFitIcon mode={controller.videoFit} size={19} color="#ffffff" />
+                    <VideoFitIcon mode={controller.videoFit} size={layout.chromeIconSize} color="#ffffff" />
                   </PlayerChromeButton>
                 )}
 
@@ -731,6 +735,8 @@ export function PlayerOverlay({
                     overlayHost={menuHost}
                     blurTarget={menuHost.blurTarget}
                     blurActive={androidBlurActive}
+                    buttonSize={layout.chromeButtonSize}
+                    iconSize={layout.chromeIconSize}
                     onSelectSpeed={rate => {
                       controller.setPlaybackRate?.(rate);
                       bumpAutoHide();
@@ -746,9 +752,10 @@ export function PlayerOverlay({
                     visible={controlsVisible}
                     blurTarget={menuHost.blurTarget}
                     blurActive={androidBlurActive}
+                    size={layout.chromeButtonSize}
                     onPress={() => toggleDrawer('tracks')}
                   >
-                    <Icon as={Captions} size={20} color="#ffffff" />
+                    <Icon as={Captions} size={layout.chromeIconSize + 1} color="#ffffff" />
                   </PlayerChromeButton>
                 )}
               </PlayerGlassGroup>
@@ -756,15 +763,17 @@ export function PlayerOverlay({
           </View>
 
           {/* Timeline row: inline side times on wide/landscape (Apple TV), corner times underneath on narrow portrait (Infuse) */}
-          <Animated.View
+            <Animated.View
             pointerEvents={controlsVisible ? 'auto' : 'none'}
+            accessibilityElementsHidden={!controlsVisible}
+            importantForAccessibility={controlsVisible ? 'auto' : 'no-hide-descendants'}
             style={[styles.timelineSection, scrimFadeStyle]}
           >
             {layout.inlineSideTimes ? (
               <View style={styles.inlineTimelineRow}>
                 <Text
                   testID={progressed ? 'catalog-player-progress' : undefined}
-                  style={[styles.timeText, styles.sideTimeLeft]}
+                  style={[styles.timeText, { width: timeColumnWidth, textAlign: 'right' }]}
                 >
                   {elapsedLabel}
                 </Text>
@@ -784,7 +793,7 @@ export function PlayerOverlay({
                     onScrubStateChange={handleScrubStateChange}
                   />
                 </View>
-                <View style={styles.sideTimeRight}>{trailingTimeControl}</View>
+                {trailingTimeControl}
               </View>
             ) : (
               <>
@@ -1005,6 +1014,10 @@ const styles = StyleSheet.create({
     gap: 2,
     paddingBottom: 6,
   },
+  stackedAboveTimeline: { flexDirection: 'column', alignItems: 'stretch', gap: 4 },
+  stackedIdentity: { flex: 0, paddingBottom: 0 },
+  stackedUtilityGroup: { alignSelf: 'flex-end' },
+  utilityButtons: { gap: 0 },
   utilityGroup: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1030,8 +1043,6 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   timelineFlex: { flex: 1, minWidth: 0 },
-  sideTimeLeft: { minWidth: 42, textAlign: 'left' },
-  sideTimeRight: { minWidth: 48, alignItems: 'flex-end' },
   underTimelineTimes: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1043,10 +1054,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   timeText: {
-    color: 'rgba(255, 255, 255, 0.76)',
+    color: 'rgba(255, 255, 255, 0.72)',
     fontSize: 13,
     lineHeight: 17,
-    fontFamily: 'SunghyunSans-Medium',
+    fontFamily: 'SunghyunSans-SemiBold',
     fontVariant: ['tabular-nums'],
   },
 });

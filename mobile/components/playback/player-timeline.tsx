@@ -14,8 +14,8 @@ import type { PlayerThumbnail } from './player-types';
 
 const SCRUB_EASE = Easing.bezier(0.23, 1, 0.32, 1);
 const HIT_AREA_HEIGHT = 44;
-const REST_TRACK_HEIGHT = 6;
-const ACTIVE_TRACK_HEIGHT = 10;
+const REST_TRACK_HEIGHT = 7;
+const ACTIVE_TRACK_HEIGHT = 11;
 const THUMB_WIDTH_WITH_IMAGE = 152;
 const THUMB_WIDTH_TEXT_ONLY = 112;
 
@@ -230,7 +230,7 @@ export function PlayerTimeline({
 
   const tooltipWidth = previewImage ? THUMB_WIDTH_WITH_IMAGE : THUMB_WIDTH_TEXT_ONLY;
 
-  // Out-of-flow absolute pill keeps perfectly round end caps as height grows from 6 to 10.
+  // Out-of-flow absolute pill keeps perfectly round end caps as height grows from 7 to 11.
   const trackStyle = useAnimatedStyle(() => {
     const height = trackHeightSV.get();
     return {
@@ -360,16 +360,17 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+    backgroundColor: 'rgba(255, 255, 255, 0.26)',
     overflow: 'hidden',
   },
+  // Fills are clipped by the rounded track and end square, as in Apple TV.
+  // A rounded fill reads as a detached thumb near the start of playback.
   buffered: {
     position: 'absolute',
     top: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(255, 255, 255, 0.28)',
-    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
   },
   progress: {
     position: 'absolute',
@@ -377,7 +378,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     backgroundColor: '#ffffff',
-    borderRadius: 999,
   },
   chapterNotch: {
     position: 'absolute',

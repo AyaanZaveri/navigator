@@ -2,14 +2,14 @@ import { GlassAvailabilityProvider } from '@/components/effects/glass-surface';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { catalogPlaybackEngine } from '@/lib/playback-engine';
-import { formatTrackDisplay, type PlayerMetadata, type PlayerVideoFit } from '@/lib/player-presentation';
+import { formatTrackDisplay, playerLayoutMetrics, type PlayerMetadata, type PlayerVideoFit } from '@/lib/player-presentation';
 import { requireOptionalNativeModule, useEvent, useEventListener } from 'expo';
 import { useNavigation } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useVideoPlayer, VideoView, type AudioTrack, type SubtitleTrack, type VideoSourceObject } from 'expo-video';
-import { ChevronLeft } from 'lucide-react-native';
+import { X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Modal, Platform, StyleSheet, View } from 'react-native';
+import { AppState, Modal, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Screen, ScreenContainer } from 'react-native-screens';
@@ -262,12 +262,14 @@ function ExpoCatalogSession({
 
 function UnavailablePlayerMessage({ message, onClose }: { message: string; onClose: () => void }) {
   const insets = useSafeAreaInsets();
+  const { width, height, fontScale } = useWindowDimensions();
+  const layout = playerLayoutMetrics(width, height, insets, fontScale);
   return (
     <View testID="catalog-player" style={styles.unavailable}>
-      <StatusBar style="light" />
-      <View style={[styles.unavailableTop, { paddingTop: Math.max(insets.top + 8, 14), paddingLeft: insets.left + 16 }]}>
-        <PlayerChromeButton testID="catalog-player-close" accessibilityLabel="Close player" visible onPress={onClose}>
-          <Icon as={ChevronLeft} size={22} color="#ffffff" />
+      <StatusBar style="light" hidden />
+      <View style={[styles.unavailableTop, { paddingTop: layout.topPadding, paddingLeft: layout.leftInset }]}>
+        <PlayerChromeButton testID="catalog-player-close" accessibilityLabel="Close player" size={layout.chromeButtonSize} visible onPress={onClose}>
+          <Icon as={X} size={layout.chromeIconSize} color="#ffffff" />
         </PlayerChromeButton>
       </View>
       <Text accessibilityRole="alert" style={styles.unavailableText}>{message}</Text>

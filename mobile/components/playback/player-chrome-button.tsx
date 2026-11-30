@@ -87,7 +87,7 @@ export function PlayerChromeButton({
   const fadeStyle = useAnimatedStyle(() => ({ opacity: contentOpacity.get() }));
   const scaleStyle = useAnimatedStyle(() => ({ transform: [{ scale: pressScale.get() }] }));
 
-  const circleSize = size ?? (prominent ? 44 : 40);
+  const circleSize = size ?? (prominent ? 44 : 36);
   const targetSize = Math.max(48, circleSize);
   const surfaceRadius = shape === 'circle' ? circleSize / 2 : 999;
   const inert = disabled || !visible;

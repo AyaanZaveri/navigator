@@ -12,6 +12,7 @@ import {
   formatTrackDisplay,
   nextVideoFitMode,
   playerLayoutMetrics,
+  playerTimeColumnWidth,
   scrubTooltipOffset,
   seekByDelta,
   shouldAutoHideControls,
@@ -142,22 +143,54 @@ test('responsive layout adapts compact portrait phones, landscape phones, and ta
   assert.equal(phonePortrait.tablet, false);
   assert.equal(phonePortrait.inlineSideTimes, false);
   assert.equal(phonePortrait.gutter, 16);
+  assert.equal(phonePortrait.stackTitleAndTools, true);
 
   const phoneLandscape = playerLayoutMetrics(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, 1);
   assert.equal(phoneLandscape.landscape, true);
   assert.equal(phoneLandscape.inlineSideTimes, true);
-  assert.equal(phoneLandscape.gutter, 24);
-  assert.equal(phoneLandscape.leftInset, 83);
+  assert.equal(phoneLandscape.gutter, 32);
+  assert.equal(phoneLandscape.leftInset, 59);
+  assert.equal(phoneLandscape.rightInset, 59);
+  assert.equal(phoneLandscape.stackTitleAndTools, false);
+  assert.ok(phoneLandscape.seekButtonSize < phoneLandscape.playButtonSize);
+  assert.ok(phoneLandscape.chromeButtonSize <= 36, 'utility circles stay compact, as in Apple TV');
+
+  // A one-sided Android display cutout must not shift the timeline off center.
+  const cutoutLandscape = playerLayoutMetrics(1000, 449, { top: 0, bottom: 24, left: 67, right: 0 }, 1);
+  assert.equal(cutoutLandscape.leftInset, 67);
+  assert.equal(cutoutLandscape.rightInset, 67);
+  const reversedCutout = playerLayoutMetrics(1000, 449, { top: 0, bottom: 24, left: 0, right: 67 }, 1);
+  assert.equal(reversedCutout.leftInset, cutoutLandscape.leftInset);
+  assert.equal(reversedCutout.rightInset, cutoutLandscape.rightInset);
+
+  // The transport cluster fits a compact portrait phone with room to spare.
+  const portraitTransport = phonePortrait.seekButtonSize * 2 + phonePortrait.playButtonSize + phonePortrait.transportGap * 2;
+  assert.ok(portraitTransport <= 393 - phonePortrait.leftInset - phonePortrait.rightInset);
+  const compact = playerLayoutMetrics(280, 640, { top: 0, bottom: 0, left: 0, right: 0 });
+  assert.ok(compact.seekButtonSize * 2 + compact.playButtonSize + compact.transportGap * 2 <= 280 - compact.leftInset - compact.rightInset);
   assert.ok(phoneLandscape.bottomPadding <= 16, 'landscape controls stay close to the bottom safe area');
 
   const ipadLandscape = playerLayoutMetrics(1194, 834, { top: 24, bottom: 20, left: 0, right: 0 }, 1);
   assert.equal(ipadLandscape.tablet, true);
-  assert.equal(ipadLandscape.gutter, 32);
+  assert.equal(ipadLandscape.gutter, 40);
   assert.equal(ipadLandscape.titleFontSize, 28);
   assert.equal(ipadLandscape.inlineSideTimes, true);
 
   const largeText = playerLayoutMetrics(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, 1.5);
   assert.equal(largeText.inlineSideTimes, false);
+});
+
+test('matching timeline columns reserve stable room for both short and long time labels', () => {
+  assert.equal(playerTimeColumnWidth(185, 1), 48);
+  assert.equal(playerTimeColumnWidth(7200, 1), 72);
+  assert.equal(playerTimeColumnWidth(7200, 1.25), 90);
+  assert.ok(playerTimeColumnWidth(360000, 1) > playerTimeColumnWidth(7200, 1));
+
+  const layout = playerLayoutMetrics(1000, 449, { top: 0, bottom: 24, left: 67, right: 0 });
+  const sideWidth = playerTimeColumnWidth(7200, 1);
+  const trackLeft = layout.leftInset + sideWidth + 12;
+  const trackRight = layout.rightInset + sideWidth + 12;
+  assert.equal(trackLeft, trackRight);
 });
 
 test('player uses iOS Liquid Glass, Android button blur, landscape launch, native speed menu, right drawer, and Maestro testIDs', () => {
@@ -200,6 +233,8 @@ test('player uses iOS Liquid Glass, Android button blur, landscape launch, nativ
   assert.match(icons, /fill:\s*MoveHorizontal/);
   assert.match(icons, /key=\{`fit-\$\{mode\}`\}/);
   assert.match(icons, /Seek10Icon/);
+  assert.match(icons, /viewBox="0 0 24 24"/);
+  assert.doesNotMatch(icons, /RotateCcw|RotateCw/, 'seek glyphs are custom Lucide-grid paths');
 
   assert.match(overlay, /BlurTargetView/);
   assert.match(overlay, /PlayerSpeedMenu/);
@@ -209,6 +244,10 @@ test('player uses iOS Liquid Glass, Android button blur, landscape launch, nativ
   assert.match(overlay, /catalog-player-progress/);
   assert.match(overlay, /catalog-player-toggle/);
   assert.match(overlay, /catalog-player-close/);
+  assert.match(overlay, /<Icon as=\{X\}/, 'the full-screen player closes with an X, not a Back chevron');
+  assert.doesNotMatch(overlay, /ChevronLeft/);
+  assert.match(overlay, /width: timeColumnWidth, textAlign: 'right'/);
+  assert.match(overlay, /width: timeColumnWidth, alignItems: 'flex-start'/);
   assert.match(overlay, /catalog-player-error/);
   assert.match(overlay, /playback-subtitle-visible/);
   assert.match(overlay, /accessibilityLabel="Audio & subtitles"/);
