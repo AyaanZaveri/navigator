@@ -121,6 +121,15 @@ def report_from_android_tree(xml):
 
 
 def android(output):
+    direct = False
+    if os.environ.get('NAVIGATOR_ARTWORK_DIRECT_REPORT') == 'true':
+        # On the disposable AOSP emulator only, read our own app's cache like
+        # simctl does on iOS. Avoid a heavyweight accessibility tree dump.
+        command(['adb', 'root'], timeout=30, check=False)
+        command(['adb', 'wait-for-device'], timeout=60)
+        direct = command(['adb', 'shell', 'id', '-u'], capture_output=True, text=True).stdout.strip() == '0'
+        if direct:
+            command(['adb', 'shell', 'rm', '-f', f'/data/user/0/{APP_ID}/cache/{RESULT_FILE}'])
     command(['adb', 'shell', 'settings', 'put', 'system', 'font_scale', '1.0'])
     command(['adb', 'shell', 'am', 'force-stop', APP_ID])
     command(['adb', 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d', DEEP_LINK, '-p', APP_ID])
@@ -129,22 +138,34 @@ def android(output):
     deadline = time.monotonic() + 190
     while time.monotonic() < deadline:
         try:
-            dumped = command(['adb', 'shell', 'uiautomator', 'dump', '/sdcard/navigator-artwork-benchmark.xml'], timeout=15, check=False, capture_output=True)
-            if dumped.returncode != 0:
-                time.sleep(10)
-                continue
-            tree = command(['adb', 'shell', 'cat', '/sdcard/navigator-artwork-benchmark.xml'], timeout=8, capture_output=True, text=True).stdout
-            data = report_from_android_tree(tree)
+            if direct:
+                result = command(['adb', 'shell', 'cat', f'/data/user/0/{APP_ID}/cache/{RESULT_FILE}'], timeout=8, check=False, capture_output=True, text=True)
+                data = json.loads(result.stdout) if result.returncode == 0 else None
+            else:
+                dumped = command(['adb', 'shell', 'uiautomator', 'dump', '/sdcard/navigator-artwork-benchmark.xml'], timeout=15, check=False, capture_output=True)
+                if dumped.returncode != 0:
+                    time.sleep(10)
+                    continue
+                tree = command(['adb', 'shell', 'cat', '/sdcard/navigator-artwork-benchmark.xml'], timeout=8, capture_output=True, text=True).stdout
+                data = report_from_android_tree(tree)
+                if data is not None:
+                    (output / 'accessibility.xml').write_text(tree)
             if data is not None:
-                (output / 'accessibility.xml').write_text(tree)
-                with (output / 'final-artwork.png').open('wb') as screenshot:
-                    command(['adb', 'exec-out', 'screencap', '-p'], timeout=20, stdout=screenshot)
+                (output / 'raw-report.json').write_text(json.dumps(data, indent=2) + '\n')
+                try:
+                    with (output / 'final-artwork.png').open('wb') as screenshot:
+                        command(['adb', 'exec-out', 'screencap', '-p'], timeout=20, stdout=screenshot)
+                except subprocess.SubprocessError as error:
+                    print(f'Final screenshot unavailable: {error}', flush=True)
                 return data, 'Android emulator'
         except (ValueError, ET.ParseError, subprocess.SubprocessError):
             pass
         time.sleep(10)
-    with (output / 'timeout-logcat.txt').open('wb') as log:
-        command(['adb', 'logcat', '-d', '-t', '1000'], timeout=20, check=False, stdout=log)
+    try:
+        with (output / 'timeout-logcat.txt').open('wb') as log:
+            command(['adb', 'logcat', '-d', '-t', '1000'], timeout=20, check=False, stdout=log)
+    except subprocess.SubprocessError as error:
+        print(f'Could not collect emulator logs: {error}', flush=True)
     raise RuntimeError('Android result marker not displayed before timeout')
 
 
