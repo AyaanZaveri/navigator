@@ -76,7 +76,7 @@ function ArtworkComposite({
       onCompositeReady?.();
     }
   };
-  const reveal = useSharedValue(0);
+  const reveal = useSharedValue(revealImmediately ? 1 : 0);
   const opacity = useAnimatedStyle(() => ({ opacity: reveal.get() }));
   const revealComposite = () => {
     // All layers are ready. Only the complete artwork group animates.
@@ -94,7 +94,7 @@ function ArtworkComposite({
   };
   return (
     <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill, { backgroundColor: transparentWhileLoading ? 'transparent' : backgroundColor }]}>
-      <Animated.View needsOffscreenAlphaCompositing={quality !== 'carousel'} style={[StyleSheet.absoluteFill, opacity]}>
+      <Animated.View needsOffscreenAlphaCompositing={quality !== 'carousel' && !revealImmediately} style={[StyleSheet.absoluteFill, opacity]}>
         <Image source={uri}
           style={episodeFrame}
           contentFit="cover" contentPosition={contentPosition} cachePolicy="memory-disk"
@@ -232,11 +232,16 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
   const overlayReady = useRef(false);
   const finished = useRef(false);
   const failed = useRef(false);
-  const groupOpacity = useSharedValue(0);
-  const overlayOpacity = useSharedValue(0);
+  const groupOpacity = useSharedValue(revealImmediately ? 1 : 0);
+  const overlayOpacity = useSharedValue(revealImmediately ? 1 : 0);
   const groupStyle = useAnimatedStyle(() => ({ opacity: groupOpacity.get() }));
   const overlayStyle = useAnimatedStyle(() => ({ opacity: overlayOpacity.get() }));
   const overlay = nativeArtworkOverlay(spec);
+  // The native derivative already contains the progressive blur ramp. Crop
+  // the lower plane on Android rather than allocating a MaskedView bitmap
+  // for every resume card during a fling.
+  const plainLowerPlane = Platform.OS === 'android' && quality === 'episode' && episodeBlurPlacement === 'lower';
+  const lowerFrame = plainLowerPlane ? croppedArtworkMask(overlay.end, 1) : undefined;
   const timing = quality === 'episode' ? EPISODE_ARTWORK_REVEAL_TIMING : ARTWORK_REVEAL_TIMING;
   const fail = (reason: string) => {
     if (failed.current || finished.current) return;
@@ -269,7 +274,7 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
     : <ArtworkScrim light={light} prominentLightScrim={prominentLightScrim} />;
   return <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill,
     { backgroundColor: transparentWhileLoading ? 'transparent' : backgroundColor }]}>
-    <Animated.View style={[StyleSheet.absoluteFill, groupStyle]} needsOffscreenAlphaCompositing={quality !== 'carousel'}>
+    <Animated.View style={[StyleSheet.absoluteFill, groupStyle]} needsOffscreenAlphaCompositing={quality !== 'carousel' && !revealImmediately}>
       <Image source={uri} style={frame} contentFit="cover" contentPosition={contentPosition}
         cachePolicy="memory-disk" transition={0}
         onLoad={event => {
@@ -287,11 +292,16 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
         }} onError={() => { onError?.(); fail('Sharp image failed to display'); }} />
       {spec.episodeTint && scrim}
       {query.data && <Animated.View style={[StyleSheet.absoluteFill, overlayStyle]}>
-        <ArtworkMask start={overlay.start} end={overlay.end} soft cropTransparentTop={Platform.OS === 'android' && overlay.start > 0}>
+        {lowerFrame ? <View style={[StyleSheet.absoluteFill, { top: `${lowerFrame.top * 100}%`, overflow: 'hidden' }]}>
+          <View style={{ position: 'absolute', left: 0, right: 0, top: `${lowerFrame.imageTop * 100}%`, height: `${lowerFrame.imageHeight * 100}%` }}>
+            <Image source={{ uri: query.data.uri }} style={StyleSheet.absoluteFill} contentFit="fill" cachePolicy="memory" transition={0}
+              onDisplay={() => { overlayReady.current = true; finish(); }} onError={() => fail('Native artwork bitmap failed to display')} />
+          </View>
+        </View> : <ArtworkMask start={overlay.start} end={overlay.end} soft cropTransparentTop={Platform.OS === 'android' && overlay.start > 0}>
           <Image source={{ uri: query.data.uri }} style={StyleSheet.absoluteFill} contentFit="fill" cachePolicy="memory"
             transition={0} onDisplay={() => { overlayReady.current = true; finish(); }}
             onError={() => fail('Native artwork bitmap failed to display')} />
-        </ArtworkMask>
+        </ArtworkMask>}
       </Animated.View>}
       {!spec.episodeTint && scrim}
     </Animated.View>

@@ -1,13 +1,12 @@
-import { railRenderPolicy } from '@/lib/list-render-policy';
+import { HorizontalRail } from '@/components/media/horizontal-rail';
 import { MediaCard } from '@/components/media/media-card';
 import { Text } from '@/components/ui/text';
 import { mediaKey, type HomeSection, type MediaItem } from '@/lib/home-catalog';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { memo, useCallback } from 'react';
-import { FlatList, Platform, View, useWindowDimensions } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
 
 const GAP = 12;
-function Separator() { return <View style={{ width: GAP }} />; }
 
 export const MediaSection = memo(function MediaSection({ section, onOpen }: { section: HomeSection; onOpen: (item: MediaItem) => void }) {
   const { width } = useWindowDimensions();
@@ -21,9 +20,9 @@ export const MediaSection = memo(function MediaSection({ section, onOpen }: { se
   return (
     <View className="gap-3" testID={`catalog-${section.key}`}>
       <Text role="heading" className={roomy ? "text-2xl font-nav-semibold tracking-tight" : "text-xl font-nav-semibold tracking-tight"} style={padding}>{section.sectionName}</Text>
-      <FlatList horizontal showsHorizontalScrollIndicator={false} data={section.mediaItems} keyExtractor={mediaKey} renderItem={renderItem}
-        ItemSeparatorComponent={Separator} contentContainerStyle={{ ...padding, paddingBottom: 4 }} {...railRenderPolicy('catalog', section.mediaItems.length, availableWidth, cardWidth + GAP, Platform.OS)}
-        getItemLayout={(_, index) => ({ length: cardWidth + GAP, offset: (cardWidth + GAP) * index, index })} />
+      <HorizontalRail kind="catalog" data={section.mediaItems} keyExtractor={mediaKey} renderItem={renderItem}
+        viewport={availableWidth} itemWidth={cardWidth} gap={GAP} leadingInset={padding.paddingLeft}
+        contentContainerStyle={{ ...padding, paddingBottom: 4 }} />
     </View>
   );
 });
