@@ -30,6 +30,8 @@ export function PlayerSpeedMenu({
   overlayHost,
   blurTarget,
   blurActive,
+  buttonSize = 36,
+  iconSize = 18,
   onSelectSpeed,
 }: {
   playbackRate: number;
@@ -37,6 +39,8 @@ export function PlayerSpeedMenu({
   overlayHost: AnchoredMenuOverlayHost;
   blurTarget?: RefObject<View | null>;
   blurActive?: boolean;
+  buttonSize?: number;
+  iconSize?: number;
   onSelectSpeed: (rate: number) => void;
 }) {
   const nativeGlass = useLiquidGlassSurfaceAvailable();
@@ -53,15 +57,18 @@ export function PlayerSpeedMenu({
     const {
       accessibilityAddTraits,
       accessibilityLabel,
+      background,
+      contentShape,
       font,
       foregroundStyle,
       frame,
       glassEffect,
       menuOrder,
+      shapes,
     } = swiftModifiers;
 
     const triggerModifiers = [
-      frame({ width: 40, height: 40 }),
+      frame({ width: buttonSize, height: buttonSize }),
       ...(nativeGlass
         ? [
             glassEffect({
@@ -73,22 +80,31 @@ export function PlayerSpeedMenu({
               shape: 'circle',
             }),
           ]
-        : []),
+        : [background(visible
+            ? isCustomSpeed ? 'rgba(255, 255, 255, 0.24)' : 'rgba(26, 26, 30, 0.80)'
+            : 'transparent', shapes.circle())]),
+      frame({ width: Math.max(48, buttonSize), height: Math.max(48, buttonSize) }),
+      contentShape(shapes.rectangle()),
     ];
 
     return (
-      <View pointerEvents={visible ? 'box-none' : 'none'} style={[styles.iosHostWrap, !visible && styles.hiddenHost]}>
+      <View
+        pointerEvents={visible ? 'box-none' : 'none'}
+        accessibilityElementsHidden={!visible}
+        importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
+        style={styles.iosHostWrap}
+      >
         <Host matchContents ignoreSafeArea="all" colorScheme="dark" style={styles.host}>
           <Menu
             modifiers={[accessibilityLabel(`Playback speed, ${currentLabel}`), menuOrder('fixed')]}
             label={
               <ZStack alignment="center" modifiers={triggerModifiers}>
                 {isCustomSpeed ? (
-                  <NativeText modifiers={[font({ family: 'SunghyunSans-SemiBold', size: 12 }), foregroundStyle('#ffffff')]}>
+                  <NativeText modifiers={[font({ family: 'SunghyunSans-SemiBold', size: 12 }), foregroundStyle(visible ? '#ffffff' : 'transparent')]}>
                     {currentLabel}
                   </NativeText>
                 ) : (
-                  <NativeImage systemName="gauge.with.needle" modifiers={[font({ size: 18, weight: 'medium' }), foregroundStyle('#ffffff')]} />
+                  <NativeImage systemName="gauge.with.needle" modifiers={[font({ size: iconSize - 1, weight: 'medium' }), foregroundStyle(visible ? '#ffffff' : 'transparent')]} />
                 )}
               </ZStack>
             }
@@ -130,12 +146,13 @@ export function PlayerSpeedMenu({
             visible={visible}
             blurTarget={blurTarget}
             blurActive={blurActive}
+            size={buttonSize}
             onPress={onPress}
           >
             {isCustomSpeed ? (
               <Text style={styles.speedBadgeText}>{currentLabel}</Text>
             ) : (
-              <Icon as={Gauge} size={19} color="#ffffff" />
+              <Icon as={Gauge} size={iconSize} color="#ffffff" />
             )}
           </PlayerChromeButton>
         </View>
@@ -146,7 +163,6 @@ export function PlayerSpeedMenu({
 
 const styles = StyleSheet.create({
   iosHostWrap: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', overflow: 'visible' },
-  hiddenHost: { opacity: 0 },
   host: { alignItems: 'center', justifyContent: 'center' },
   speedBadgeText: {
     color: '#ffffff',

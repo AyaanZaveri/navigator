@@ -37,6 +37,7 @@ export type PlayerLayoutMetrics = {
   landscape: boolean;
   tablet: boolean;
   inlineSideTimes: boolean;
+  stackTitleAndTools: boolean;
   titleFontSize: number;
   titleLineHeight: number;
   titleMaxLines: number;
@@ -44,6 +45,13 @@ export type PlayerLayoutMetrics = {
   subtitleBaseBottom: number;
   subtitleRaisedBottom: number;
   subtitleFontSize: number;
+  /** Visible diameter of top and bottom utility buttons. */
+  chromeButtonSize: number;
+  chromeIconSize: number;
+  /** Center transport: Back 10 and Forward 10 diameter, Play/Pause diameter, and edge-to-edge gap. */
+  seekButtonSize: number;
+  playButtonSize: number;
+  transportGap: number;
 };
 
 export const PLAYER_SEEK_STEP_SECONDS = 10;
@@ -81,6 +89,13 @@ export function formatRemainingTime(currentTime: number, duration: number): stri
   const minutes = Math.floor(remaining / 60) % 60;
   const seconds = String(remaining % 60).padStart(2, '0');
   return hours ? `-${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `-${minutes}:${seconds}`;
+}
+
+// Reserve room for the longest time label for this video, including its minus
+// sign. Equal, stable columns prevent the track moving during playback or
+// when the remaining/total label is toggled.
+export function playerTimeColumnWidth(duration: number, fontScale: number): number {
+  return Math.ceil(Math.max(48, formatRemainingTime(0, duration).length * 9) * fontScale);
 }
 
 export function formatEndTime(currentTime: number, duration: number, nowMs = Date.now(), playbackRate = 1): string | null {
@@ -197,32 +212,45 @@ export function playerLayoutMetrics(
 ): PlayerLayoutMetrics {
   const landscape = width > height;
   const tablet = Math.min(width, height) >= 600;
+  const gutter = tablet ? 40 : landscape ? 32 : 16;
+  // Use one horizontal margin on both edges. A display cutout on one side
+  // otherwise pushes the title and timeline off center under the centered
+  // transport controls. The margin clears the larger inset or the gutter.
+  const horizontalInset = Math.max(insets.left, insets.right, gutter);
   const safeWidth = Math.max(1, width - insets.left - insets.right);
-  const gutter = tablet ? 32 : landscape ? 24 : 16;
+  const contentWidth = Math.max(1, width - horizontalInset * 2);
   // Apple TV places elapsed/remaining on the sides of the bar when width permits;
   // narrow portrait phones follow Infuse and place them in the corners under the bar.
-  const inlineSideTimes = safeWidth >= 520 && fontScale <= 1.3;
+  const inlineSideTimes = contentWidth >= 520 && fontScale <= 1.3;
+  const stackTitleAndTools = !landscape && (contentWidth < 440 || fontScale > 1.3);
   const titleFontSize = tablet ? 28 : landscape ? 24 : 22;
   const titleLineHeight = tablet ? 34 : landscape ? 30 : 28;
   const titleMaxLines = landscape && !tablet ? 1 : 2;
   // Keep top and bottom chrome tight to the real safe area. The timeline hit
-  // area already carries 19pt of vertical breathing room below its 6pt track.
-  const topPadding = landscape ? Math.max(insets.top + 2, 10) : Math.max(insets.top + 6, 14);
+  // area already carries about 18pt of vertical breathing room below the track.
+  // The status bar stays hidden, so landscape often reports no top inset.
+  // Keep the 36-point Close circle about 26 points below the top edge.
+  const topPadding = landscape ? Math.max(insets.top + 2, 20) : Math.max(insets.top + 6, 14);
   const bottomPadding = landscape ? Math.max(insets.bottom - 8, 4) : Math.max(insets.bottom + 2, 10);
   const drawerWidth = Math.min(340, Math.max(260, Math.round(safeWidth * (landscape ? 0.44 : 0.86))));
   const subtitleBaseBottom = Math.max(insets.bottom + (landscape ? 16 : 28), landscape ? 20 : 36);
-  const subtitleRaisedBottom = bottomPadding + (inlineSideTimes ? 104 : 124);
+  const subtitleRaisedBottom = bottomPadding + (inlineSideTimes ? 104 : 124) + (stackTitleAndTools ? 48 : 0);
   const subtitleFontSize = tablet ? 22 : landscape ? 19 : 17;
+  const seekButtonSize = tablet ? 72 : landscape ? 64 : 56;
+  const playButtonSize = tablet ? 96 : landscape ? 88 : 76;
+  const transportGap = Math.max(0, Math.min(tablet ? 80 : landscape ? 60 : 32,
+    (contentWidth - seekButtonSize * 2 - playButtonSize) / 2));
 
   return {
     gutter,
     topPadding,
     bottomPadding,
-    leftInset: insets.left + gutter,
-    rightInset: insets.right + gutter,
+    leftInset: horizontalInset,
+    rightInset: horizontalInset,
     landscape,
     tablet,
     inlineSideTimes,
+    stackTitleAndTools,
     titleFontSize,
     titleLineHeight,
     titleMaxLines,
@@ -230,5 +258,11 @@ export function playerLayoutMetrics(
     subtitleBaseBottom,
     subtitleRaisedBottom,
     subtitleFontSize,
+    // Compact utility circles and a larger, widely spaced transport cluster.
+    chromeButtonSize: tablet ? 40 : 36,
+    chromeIconSize: tablet ? 20 : 18,
+    seekButtonSize,
+    playButtonSize,
+    transportGap,
   };
 }
