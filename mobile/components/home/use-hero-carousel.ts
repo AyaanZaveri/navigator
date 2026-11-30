@@ -1,4 +1,4 @@
-import { advanceCarouselProgress, blendCopyOffsets, blendWeights, carouselEaseOut, carouselFrameStep, carouselIndex, dominantSlide, dragProgress, HERO_SWIPE_SETTLE_MS, magneticProgress, magneticRailPosition, railCopyOffsets, railDetentIndex, railProgress, railWeights, readyDragProgress, restingWeights, snapDirection, swipeDetentIndex, swipeSettleProgress, updateRailPressMask, visualDragProgress } from '@/lib/hero-carousel';
+import { advanceCarouselProgress, blendCopyOffsets, blendCopyWeights, blendWeights, carouselEaseOut, carouselFrameStep, carouselIndex, copyNeedsReentry, dominantSlide, dragProgress, HERO_SWIPE_SETTLE_MS, magneticProgress, magneticRailPosition, railCopyOffsets, railDetentIndex, railProgress, railWeights, readyDragProgress, restingWeights, snapDirection, swipeDetentIndex, swipeSettleProgress, updateRailPressMask, visualDragProgress } from '@/lib/hero-carousel';
 import { triggerHaptic } from '@/lib/haptics';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { I18nManager, Platform } from 'react-native';
@@ -9,7 +9,7 @@ import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 export const HERO_DOT_STEP = 24;
 export const HERO_RAIL_PADDING = 6;
 
-type Blend = { from: number[]; offsets: number[]; anchor: number; backward: number; forward: number; settleSide: number };
+type Blend = { from: number[]; copyFrom?: number[]; offsets: number[]; anchor: number; backward: number; forward: number; settleSide: number };
 type PendingSelection = { index: number; expiresAt: number; mode: 'tap' | 'swipe' | 'release'; side?: number; velocity?: number };
 type Motion = { kind: 'drag'; target: number } | { kind: 'settle'; index: number; mode: 'tap' | 'swipe' | 'release'; elapsed: number; duration: number; velocity: number };
 
@@ -140,17 +140,34 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
     const position = progress.get();
     return blendWeights(from, position < 0 ? backward : forward, position);
   }, [blend, progress]);
-  const readCopyOffsets = useCallback(() => {
+  const readCopyWeights = useCallback(() => {
     'worklet';
-    const { from, offsets, backward, forward, settleSide } = blend.get();
+    const { from, copyFrom, offsets, backward, forward, settleSide } = blend.get();
     const position = progress.get();
     const side = settleSide || (position < 0 ? -1 : 1);
-    return blendCopyOffsets(from, offsets, position < 0 ? backward : forward, position, side);
+    return blendCopyWeights(copyFrom ?? from, offsets, position < 0 ? backward : forward, position, side);
+  }, [blend, progress]);
+  const readCopyOffsets = useCallback(() => {
+    'worklet';
+    const { from, copyFrom, offsets, backward, forward, settleSide } = blend.get();
+    const position = progress.get();
+    const side = settleSide || (position < 0 ? -1 : 1);
+    return blendCopyOffsets(copyFrom ?? from, offsets, position < 0 ? backward : forward, position, side);
   }, [blend, progress]);
   const weights = useDerivedValue(readWeights);
   const artworkWeights = useDerivedValue(() => {
     const position = magneticRailPosition(railPosition.get());
     return position < 0 ? weights.get() : railWeights(position, count, (ANDROID ? readyPreview : readyArtwork).get(), committed.get());
+  });
+  const copyWeights = useDerivedValue(() => {
+    if (railPosition.get() >= 0) return artworkWeights.get();
+    const { from, copyFrom, offsets, backward, forward, settleSide } = blend.get();
+    const position = progress.get();
+    const side = settleSide || (position < 0 ? -1 : 1);
+    const target = position < 0 ? backward : forward;
+    // Ordinary swipes reuse the already-computed artwork weights. Only a
+    // copy that is being reused while still exiting needs its own fade.
+    return copyFrom || copyNeedsReentry(from, offsets, target, side) ? readCopyWeights() : weights.get();
   });
   const previewVisibility = useDerivedValue(() => ANDROID && readyPreview.get().length ? railPreviewOpacity.get() : 0);
   const dotWeights = useDerivedValue(() => {
@@ -273,6 +290,8 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
     if (index < 0 || index >= count) return;
     // Worklet closures are restored inside the body, after default parameters run.
     const from = sourceWeights ?? readWeights();
+    const visibleCopy = sourceWeights ?? readCopyWeights();
+    const copyFrom = visibleCopy.some((weight, index) => weight !== from[index]) ? visibleCopy : undefined;
     const offsets = sourceOffsets ?? readCopyOffsets();
     const settleSide = sideHint || (from[index] > 0 ? Math.sign(offsets[index]) : 0) || (index < dominantSlide(from) ? -1 : 1);
     stopMotion();
@@ -280,7 +299,7 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
       finishTransition(index);
       return;
     }
-    blend.set({ from, offsets, anchor: index, backward: index, forward: index, settleSide });
+    blend.set({ from, copyFrom, offsets, anchor: index, backward: index, forward: index, settleSide });
     progress.set(0);
     const duration = mode === 'swipe' ? HERO_SWIPE_SETTLE_MS : mode === 'release' ? 150 : 220;
     const normalizedVelocity = Math.min(2.5, Math.max(0, velocity / Math.max(0.25, 1 - from[index])));
@@ -296,7 +315,7 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
         if (finished) finishTransition(index);
       }));
     }
-  }, [blend, count, finishTransition, motion, progress, readWeights, readCopyOffsets, reducedMotion, stopMotion]);
+  }, [blend, count, finishTransition, motion, progress, readWeights, readCopyWeights, readCopyOffsets, reducedMotion, stopMotion]);
 
   useAnimatedReaction(
     () => {
@@ -397,6 +416,8 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
       pendingSelection.set(null);
       const rail = ANDROID ? magneticRailPosition(railPosition.get()) : -1;
       const from = rail >= 0 ? railWeights(rail, count, readyPreview.get(), committed.get()) : readWeights();
+      const visibleCopy = rail >= 0 ? from : readCopyWeights();
+      const copyFrom = visibleCopy.some((weight, index) => weight !== from[index]) ? visibleCopy : undefined;
       const offsets = rail >= 0 ? railCopyOffsets(rail, from) : readCopyOffsets();
       const previous = blend.get();
       if (ANDROID) {
@@ -414,7 +435,7 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
       const anchor = rail >= 0 ? dominantSlide(from) : previous.settleSide ? previous.anchor : dominantSlide(from);
       const backward = carouselIndex(anchor - 1, count);
       const forward = carouselIndex(anchor + 1, count);
-      blend.set({ from, offsets, anchor, backward, forward, settleSide: 0 });
+      blend.set({ from, copyFrom, offsets, anchor, backward, forward, settleSide: 0 });
       swipeDetent.set(anchor);
       // Keep the presentation unchanged until a real update arrives. A flick
       // that activates and releases between frames then animates from here.
@@ -473,9 +494,11 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
         if (ANDROID) scheduleOnRN(warmRequestedArtwork, next);
         else scheduleOnRN(warmRemainingArtwork);
       }
-      const side = advances ? snap : -Math.sign(progress.get());
+      // A short pull interrupting a settle must not move the previous incoming
+      // title away from center. Use its actual current side for the return.
+      const side = advances ? snap : Math.sign(readCopyOffsets()[anchor] ?? 0) || -Math.sign(progress.get());
       transitionTo(advances ? next : anchor, 'swipe', velocity * side / Math.max(1, swipeDistance), undefined, undefined, side);
-  }), [blend, count, direction, focused, motion, progress, readWeights, readCopyOffsets, readyArtwork, swipeDistance, swipeDetent, pendingSelection, transitionTo, warmRemainingArtwork, warmRequestedArtwork, railPosition, railPreviewOpacity, swipePreviewActive, previewTarget, readyPreview, committed, stopMotion]);
+  }), [blend, count, direction, focused, motion, progress, readWeights, readCopyWeights, readCopyOffsets, readyArtwork, swipeDistance, swipeDetent, pendingSelection, transitionTo, warmRemainingArtwork, warmRequestedArtwork, railPosition, railPreviewOpacity, swipePreviewActive, previewTarget, readyPreview, committed, stopMotion]);
 
   const choose = useCallback((index: number) => {
     if (!ANDROID) warmRemainingArtwork();
@@ -500,5 +523,5 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
   }, [railPosition, railPreviewOpacity, swipePreviewActive, previewTarget, pendingSelection, committed, motion, readyArtwork, warmRemainingArtwork, warmRequestedArtwork]);
 
   const nearby = [selection, carouselIndex(selection - 1, count), carouselIndex(selection + 1, count)];
-  return { selection, artworkWeights, fullArtworkWeights: ANDROID ? weights : artworkWeights, previewVisibility, previewMounted, onRailPreviewReady, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady, readyArtwork };
+  return { selection, artworkWeights, fullArtworkWeights: ANDROID ? weights : artworkWeights, copyWeights, previewVisibility, previewMounted, onRailPreviewReady, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady, readyArtwork };
 }

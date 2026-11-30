@@ -108,6 +108,10 @@ export function readyDragProgress(progress: number, backward: number, forward: n
 
 export function snapDirection(progress: number, velocity: number, distance: number): -1 | 0 | 1 {
   'worklet';
+  // A completed distance takes priority over a noisy final velocity sample.
+  // Fast repeated flicks must not jump to the opposite title at release.
+  if (progress >= 0.33) return 1;
+  if (progress <= -0.33) return -1;
   const projection = progress + velocity / Math.max(1, distance) * 0.15;
   if (projection >= 0.33) return 1;
   if (projection <= -0.33) return -1;
@@ -125,14 +129,44 @@ export function blendWeights(from: readonly number[], target: number, progress: 
   return from.map((weight, index) => weight * (1 - fraction) + (index === target ? fraction : 0));
 }
 
+// When a quick sequence wraps around, the target wordmark may still be
+// visible on the outgoing side. Hide that residual copy before reusing the
+// same view on the incoming side. Artwork and dot blends do not need this.
+const COPY_REENTRY_FRACTION = 0.2;
+
+export function copyNeedsReentry(from: readonly number[], offsets: readonly number[], target: number, side: number): boolean {
+  'worklet';
+  return (from[target] ?? 0) > 0 && (offsets[target] ?? 0) * side < 0;
+}
+
+export function blendCopyWeights(from: readonly number[], offsets: readonly number[], target: number, progress: number, side: number): number[] {
+  'worklet';
+  const fraction = Math.min(1, Math.abs(progress));
+  const reentry = copyNeedsReentry(from, offsets, target, side);
+  if (!reentry) return blendWeights(from, target, fraction);
+  return from.map((weight, index) => {
+    if (index !== target) return weight * (1 - fraction);
+    return fraction < COPY_REENTRY_FRACTION
+      ? weight * (1 - fraction / COPY_REENTRY_FRACTION)
+      : (fraction - COPY_REENTRY_FRACTION) / (1 - COPY_REENTRY_FRACTION);
+  });
+}
+
 /** Normalized slide positions. Preserve the actual visible positions when a
  * drag interrupts a settle, and move the incoming title from its own side. */
 export function blendCopyOffsets(from: readonly number[], offsets: readonly number[], target: number, progress: number, side: number): number[] {
   'worklet';
   const fraction = Math.min(1, Math.abs(progress));
+  const reentry = copyNeedsReentry(from, offsets, target, side);
   return from.map((weight, index) => {
     const incoming = index === target;
     const start = weight > 0 ? (offsets[index] ?? 0) : incoming ? side : -side;
+    if (incoming && reentry) {
+      if (fraction === 1) return 0;
+      return fraction < COPY_REENTRY_FRACTION
+        ? start + (-side - start) * (fraction / COPY_REENTRY_FRACTION)
+        : side * (1 - (fraction - COPY_REENTRY_FRACTION) / (1 - COPY_REENTRY_FRACTION));
+    }
     const end = incoming ? 0 : -side;
     return start + (end - start) * fraction;
   });

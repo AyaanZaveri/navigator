@@ -149,7 +149,7 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
   const theme = THEME[colorScheme ?? 'light'];
   const light = colorScheme !== 'dark';
   const focused = useIsFocused();
-  const { selection, artworkWeights, fullArtworkWeights, previewVisibility, previewMounted, onRailPreviewReady, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady } = useHeroCarousel(items.length, width, focused, scrollY);
+  const { selection, artworkWeights, fullArtworkWeights, copyWeights, previewVisibility, previewMounted, onRailPreviewReady, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady } = useHeroCarousel(items.length, width, focused, scrollY);
   const railMotion = useAnimatedStyle(() => ({ transform: [{ scale: railScale.get() }] }));
   const fullArtworkVisibility = useDerivedValue(() => previewVisibility.get() >= 1 ? 0 : 1);
   const fullArtworkStyle = useAnimatedStyle(() => ({ opacity: fullArtworkVisibility.get() }));
@@ -208,7 +208,7 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
       </GestureDetector>
       <View pointerEvents="box-none" className="justify-end" style={{ width: '100%', alignItems: layout.roomy ? 'flex-start' : 'center', paddingLeft: layout.leadingPadding, paddingRight: layout.trailingPadding }}>
         <View pointerEvents="none" style={{ width: '100%', maxWidth: layout.roomy ? layout.copyWidth : undefined, minHeight: copyHeight }}>
-          {items.map((item, index) => <CopyLayer key={mediaKey(item)} summary={item} index={index} current={index === selection} light={light} weights={artworkWeights} offsets={copyOffsets} layout={layout} onHeight={onCopyHeight} />)}
+          {items.map((item, index) => <CopyLayer key={mediaKey(item)} summary={item} index={index} current={index === selection} light={light} weights={copyWeights} offsets={copyOffsets} layout={layout} onHeight={onCopyHeight} />)}
         </View>
         <View style={{ marginTop: layout.actionGap }}>
           <GlassButton testID="hero-primary" size="default" androidVariant="default" glassAppearance={light ? 'dark' : 'light'} glassTintColor={light ? '#0a0a0a' : '#ffffff'} haptic="impact" onPress={() => onOpen(entry)} accessibilityLabel={`View ${entry.name}`} className="rounded-full min-h-12 min-w-[128px] px-6">
