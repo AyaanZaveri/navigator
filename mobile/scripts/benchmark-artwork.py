@@ -123,42 +123,26 @@ def report_from_android_tree(xml):
 def android(output):
     direct = False
     report_path = f'/data/user/0/{APP_ID}/cache/{RESULT_FILE}'
-    if os.environ.get('NAVIGATOR_ARTWORK_DIRECT_REPORT') == 'true':
-        # On the disposable AOSP emulator only, read our own app's cache like
-        # simctl does on iOS. Avoid a heavyweight accessibility tree dump.
-        command(['adb', 'root'], timeout=30, check=False)
-        command(['adb', 'wait-for-device'], timeout=60)
-        # Restarting adbd can reconnect before Android's binder services are
-        # available. Wait for the framework, not just the adb transport.
-        deadline = time.monotonic() + 120
-        while time.monotonic() < deadline:
-            settings = command(['adb', 'shell', 'service', 'check', 'settings'], timeout=10, check=False, capture_output=True, text=True)
-            activity = command(['adb', 'shell', 'service', 'check', 'activity'], timeout=10, check=False, capture_output=True, text=True)
-            if 'found' in settings.stdout and 'not found' not in settings.stdout and 'found' in activity.stdout and 'not found' not in activity.stdout:
-                break
-            time.sleep(3)
-        else:
-            raise RuntimeError('Android framework services did not recover after adb root')
-        direct = command(['adb', 'shell', 'id', '-u'], capture_output=True, text=True).stdout.strip() == '0'
-        if direct:
-            # AOSP may restart PackageManager along with adbd. Reinstall the
-            # exact CI build after the framework recovers before resolving the
-            # deep link. This never touches a physical device.
-            command(['adb', 'install', '-r', 'android/app/build/outputs/apk/release/app-release.apk'], timeout=120)
-            user = command(['adb', 'shell', 'am', 'get-current-user'], capture_output=True, text=True).stdout.strip()
-            if not user.isdecimal():
-                raise RuntimeError(f'Unexpected emulator user: {user}')
-            report_path = f'/data/user/{user}/{APP_ID}/cache/{RESULT_FILE}'
-            command(['adb', 'shell', 'rm', '-f', report_path])
+    direct_requested = os.environ.get('NAVIGATOR_ARTWORK_DIRECT_REPORT') == 'true'
+    if direct_requested:
+        user = command(['adb', 'shell', 'am', 'get-current-user'], capture_output=True, text=True).stdout.strip()
+        if not user.isdecimal():
+            raise RuntimeError(f'Unexpected emulator user: {user}')
+        report_path = f'/data/user/{user}/{APP_ID}/cache/{RESULT_FILE}'
     command(['adb', 'shell', 'settings', 'put', 'system', 'font_scale', '1.0'])
     command(['adb', 'shell', 'am', 'force-stop', APP_ID])
-    # The AOSP 37 image can fail implicit custom-scheme resolution even after
-    # installation. Launch this app's exported entry activity with the same
-    # ACTION_VIEW data rather than asking the OS to pick an app.
-    command(['adb', 'shell', 'am', 'start', '--user', 'current', '-W', '-a', 'android.intent.action.VIEW', '-d', DEEP_LINK,
-             '-n', f'{APP_ID}/.MainActivity'])
-    # Avoid UI automation polling while the initial measured trials render.
-    time.sleep(60)
+    command(['adb', 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d', DEEP_LINK, '-p', APP_ID])
+    # Do not restart adbd before launching the app. On the disposable AOSP
+    # image this can temporarily invalidate the installed package. Let all
+    # samples render before trying direct access to the persisted report.
+    time.sleep(120 if direct_requested else 60)
+    if direct_requested:
+        try:
+            command(['adb', 'root'], timeout=30, check=False)
+            command(['adb', 'wait-for-device'], timeout=60)
+            direct = command(['adb', 'shell', 'id', '-u'], capture_output=True, text=True).stdout.strip() == '0'
+        except subprocess.SubprocessError as error:
+            print(f'Direct report access unavailable: {error}', flush=True)
     deadline = time.monotonic() + 190
     while time.monotonic() < deadline:
         try:
