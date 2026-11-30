@@ -178,8 +178,12 @@ jobs:
   ios:
     needs: foundation
     if: github.event_name != 'workflow_dispatch' || !inputs.android_only
-    runs-on: xcode-27
+    runs-on: ${{ inputs.benchmark_only && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 80
+    env:
+      # Rendering is independent of the video backend. A focused retry uses
+      # the smaller AVPlayer build and a stable simulator runner.
+      NAVIGATOR_IOS_AETHER: ${{ inputs.benchmark_only && '0' || '1' }}
     defaults:
       run:
         working-directory: mobile

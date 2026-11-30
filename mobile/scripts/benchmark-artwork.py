@@ -183,17 +183,27 @@ def ios(output, app, family):
         command(['xcrun', 'simctl', 'bootstatus', identifier, '-b'], timeout=360)
         print('Installing release app', flush=True)
         command(['xcrun', 'simctl', 'install', identifier, app], timeout=300)
-        container = Path(command(['xcrun', 'simctl', 'get_app_container', identifier, APP_ID, 'data'], capture_output=True, text=True).stdout.strip())
+        container = Path(command(['xcrun', 'simctl', 'get_app_container', identifier, APP_ID, 'data'], timeout=180, capture_output=True, text=True).stdout.strip())
         report = container / 'Library' / 'Caches' / RESULT_FILE
         report.unlink(missing_ok=True)
         command(['xcrun', 'simctl', 'terminate', identifier, APP_ID], check=False)
         print('Opening benchmark route', flush=True)
         command(['xcrun', 'simctl', 'openurl', identifier, DEEP_LINK], timeout=120)
-        # iOS may show a custom scheme confirmation. This flow taps it only
-        # if present and stops once the explicit diagnostics route is visible.
-        command(['maestro', 'test', '--device', identifier, '--test-output-dir', str(output / 'launch'),
-                 str(Path(__file__).with_name('benchmark-artwork-launch.yaml'))], timeout=65)
-        deadline = time.monotonic() + 220
+        # If the deep link opened the route directly, allow the timed work
+        # to finish without launching XCTest or consuming simulator resources.
+        for _ in range(30):
+            if report.exists():
+                break
+            time.sleep(2)
+        else:
+            # iOS may show a custom scheme confirmation. Maestro is only a
+            # recovery path. A slow driver must not discard a valid report.
+            try:
+                command(['maestro', 'test', '--device', identifier, '--test-output-dir', str(output / 'launch'),
+                         str(Path(__file__).with_name('benchmark-artwork-launch.yaml'))], timeout=180)
+            except subprocess.SubprocessError as error:
+                print(f'Launch confirmation driver did not complete: {error}', flush=True)
+        deadline = time.monotonic() + 240
         while time.monotonic() < deadline:
             if report.exists():
                 try:
@@ -201,8 +211,12 @@ def ios(output, app, family):
                 except (OSError, ValueError):
                     time.sleep(1)
                     continue
+                (output / 'raw-report.json').write_text(json.dumps(data, indent=2) + '\n')
                 time.sleep(0.5)
-                command(['xcrun', 'simctl', 'io', identifier, 'screenshot', str(output / 'final-artwork.png')], timeout=20)
+                try:
+                    command(['xcrun', 'simctl', 'io', identifier, 'screenshot', str(output / 'final-artwork.png')], timeout=60)
+                except subprocess.SubprocessError as error:
+                    print(f'Final screenshot unavailable: {error}', flush=True)
                 return data, device['name'] + ' simulator'
             time.sleep(2)
         command(['xcrun', 'simctl', 'io', identifier, 'screenshot', str(output / 'timeout.png')], check=False, timeout=20)
