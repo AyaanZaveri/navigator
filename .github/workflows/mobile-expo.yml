@@ -27,8 +27,13 @@ on:
         description: Run release build and artwork benchmark without UI walkthroughs
         type: boolean
         default: false
+      android_apk_run:
+        description: Optional previous artwork benchmark run ID to reuse its exact APK
+        type: string
+        default: ''
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: expo-mobile-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.sha }}-${{ inputs.source_ref || 'current' }}
   cancel-in-progress: true
@@ -84,13 +89,24 @@ jobs:
       - name: Configure Android SDK
         run: bash scripts/configure-android-sdk.sh
       - name: Build native Android app
+        if: github.event_name != 'workflow_dispatch' || !inputs.android_apk_run
         run: |
           mkdir -p test-results
           npx expo prebuild --platform android --no-install
           cd android
           ./gradlew assembleRelease --no-daemon | tee ../test-results/android-build.log
+      - name: Reuse previously built artwork benchmark APK
+        if: github.event_name == 'workflow_dispatch' && inputs.android_apk_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK_RUN: ${{ inputs.android_apk_run }}
+        run: |
+          [[ "$APK_RUN" =~ ^[0-9]+$ ]]
+          mkdir -p android/app/build/outputs/apk/release
+          gh run download "$APK_RUN" --name navigator-artwork-android-release-apk --dir android/app/build/outputs/apk/release
+          test -s android/app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: github.event_name == 'workflow_dispatch' && inputs.benchmark_only
+        if: github.event_name == 'workflow_dispatch' && inputs.benchmark_only && !inputs.android_apk_run
         with:
           name: navigator-artwork-android-release-apk
           path: mobile/android/app/build/outputs/apk/release/app-release.apk

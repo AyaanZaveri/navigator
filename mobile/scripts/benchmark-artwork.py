@@ -122,6 +122,7 @@ def report_from_android_tree(xml):
 
 def android(output):
     direct = False
+    report_path = f'/data/user/0/{APP_ID}/cache/{RESULT_FILE}'
     if os.environ.get('NAVIGATOR_ARTWORK_DIRECT_REPORT') == 'true':
         # On the disposable AOSP emulator only, read our own app's cache like
         # simctl does on iOS. Avoid a heavyweight accessibility tree dump.
@@ -140,17 +141,25 @@ def android(output):
             raise RuntimeError('Android framework services did not recover after adb root')
         direct = command(['adb', 'shell', 'id', '-u'], capture_output=True, text=True).stdout.strip() == '0'
         if direct:
-            command(['adb', 'shell', 'rm', '-f', f'/data/user/0/{APP_ID}/cache/{RESULT_FILE}'])
+            # AOSP may restart PackageManager along with adbd. Reinstall the
+            # exact CI build after the framework recovers before resolving the
+            # deep link. This never touches a physical device.
+            command(['adb', 'install', '-r', 'android/app/build/outputs/apk/release/app-release.apk'], timeout=120)
+            user = command(['adb', 'shell', 'am', 'get-current-user'], capture_output=True, text=True).stdout.strip()
+            if not user.isdecimal():
+                raise RuntimeError(f'Unexpected emulator user: {user}')
+            report_path = f'/data/user/{user}/{APP_ID}/cache/{RESULT_FILE}'
+            command(['adb', 'shell', 'rm', '-f', report_path])
     command(['adb', 'shell', 'settings', 'put', 'system', 'font_scale', '1.0'])
     command(['adb', 'shell', 'am', 'force-stop', APP_ID])
-    command(['adb', 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-d', DEEP_LINK, '-p', APP_ID])
+    command(['adb', 'shell', 'am', 'start', '--user', 'current', '-W', '-a', 'android.intent.action.VIEW', '-d', DEEP_LINK, '-p', APP_ID])
     # Avoid UI automation polling while the initial measured trials render.
     time.sleep(60)
     deadline = time.monotonic() + 190
     while time.monotonic() < deadline:
         try:
             if direct:
-                result = command(['adb', 'shell', 'cat', f'/data/user/0/{APP_ID}/cache/{RESULT_FILE}'], timeout=8, check=False, capture_output=True, text=True)
+                result = command(['adb', 'shell', 'cat', report_path], timeout=8, check=False, capture_output=True, text=True)
                 data = json.loads(result.stdout) if result.returncode == 0 else None
             else:
                 dumped = command(['adb', 'shell', 'uiautomator', 'dump', '/sdcard/navigator-artwork-benchmark.xml'], timeout=15, check=False, capture_output=True)
