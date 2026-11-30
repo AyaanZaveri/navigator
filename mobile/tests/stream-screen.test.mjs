@@ -304,7 +304,7 @@ test('Android Back uses borderless native blur on details and static tint on str
   const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(back, /AndroidBackOutline/, 'Back button stays borderless globally');
   assert.match(back, /style=\{\{ borderWidth: 0 \}\}/);
-  assert.match(back, /blurTarget && blurActive && <BlurView blurTarget=\{blurTarget\} blurMethod="dimezisBlurViewSdk31Plus" tint="dark" intensity=\{65\}/);
+  assert.doesNotMatch(back, /<BlurView|blurTarget|blurActive/, 'Android Back never captures a live scroll surface');
   assert.doesNotMatch(screen, /BlurTargetView|blurTarget=/, 'Stream results do not sample the entire list for a live Back blur');
   assert.match(screen, /onBack=\{back\} collapsed=\{!contrastBack\} collapsedSurfaceStyle=\{hasArtwork && !filterPane \? surfaceStyle : undefined\}/);
   assert.match(back, /\(collapsed \|\| collapsedSurfaceStyle\) && <Animated.View/, 'Solid fill is available even without a scroll fade');

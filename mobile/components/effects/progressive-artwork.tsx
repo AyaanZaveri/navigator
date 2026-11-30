@@ -162,8 +162,9 @@ export function ArtworkMask({ start, end, children, soft = false, cropTransparen
     // allocating the completely transparent upper portion for every slide.
     // Keep the full image frame inside so the sharp and blurred crops align.
     const frame = croppedArtworkMask(start, end);
+    const gradient = soft ? episodeBlurMask(0, frame.rampEnd) : { colors: ['transparent', '#000', '#000'] as const, locations: [0, frame.rampEnd, 1] as const };
     return <MaskedView style={[StyleSheet.absoluteFill, { top: `${frame.top * 100}%`, overflow: 'hidden' }]}
-      maskElement={<LinearGradient style={StyleSheet.absoluteFill} colors={['transparent', '#000', '#000']} locations={[0, frame.rampEnd, 1]} />}>
+      maskElement={<LinearGradient style={StyleSheet.absoluteFill} {...gradient} />}>
       <View style={{ position: 'absolute', left: 0, right: 0, top: `${frame.imageTop * 100}%`, height: `${frame.imageHeight * 100}%` }}>{children}</View>
     </MaskedView>;
   }
@@ -254,7 +255,7 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
         }} onError={() => { onError?.(); fail('Sharp image failed to display'); }} />
       {spec.episodeTint && scrim}
       {query.data && <Animated.View style={[StyleSheet.absoluteFill, overlayStyle]}>
-        <ArtworkMask start={overlay.start} end={overlay.end} soft>
+        <ArtworkMask start={overlay.start} end={overlay.end} soft cropTransparentTop={Platform.OS === 'android' && overlay.start > 0}>
           <Image source={{ uri: query.data.uri }} style={StyleSheet.absoluteFill} contentFit="fill" cachePolicy="memory"
             transition={0} onDisplay={() => { overlayReady.current = true; finish(); }}
             onError={() => fail('Native artwork bitmap failed to display')} />

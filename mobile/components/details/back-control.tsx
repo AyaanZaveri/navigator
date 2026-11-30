@@ -4,20 +4,16 @@ import { Icon } from '@/components/ui/icon';
 import { androidButtonRipple } from '@/lib/interaction-policy';
 import { THEME } from '@/lib/theme';
 import type { useCollapsibleHeader } from '@/lib/use-collapsible-header';
-import { BlurView } from 'expo-blur';
 import { ChevronLeft } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import type { RefObject } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 /** Shared Back control for artwork-led navigation headers. */
-export function BackControl({ testID, accessibilityLabel = 'Go back', onBack, blurTarget, blurActive = true, collapsed = false, collapsedSurfaceStyle }: {
+export function BackControl({ testID, accessibilityLabel = 'Go back', onBack, collapsed = false, collapsedSurfaceStyle }: {
   testID: string;
   accessibilityLabel?: string;
   onBack: () => void;
-  blurTarget?: RefObject<View | null>;
-  blurActive?: boolean;
   collapsed?: boolean;
   collapsedSurfaceStyle?: ReturnType<typeof useCollapsibleHeader>['surfaceStyle'];
 }) {
@@ -31,10 +27,9 @@ export function BackControl({ testID, accessibilityLabel = 'Go back', onBack, bl
     android_ripple={androidButtonRipple(Platform.OS, !collapsed || colorScheme === 'dark')} haptic="selection" onPress={onBack}
     surface={<View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.androidBackSurface]}>
       {(!collapsed || collapsedSurfaceStyle) && <>
-        {blurTarget && blurActive && <BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" tint="dark" intensity={65} style={StyleSheet.absoluteFill} />}
-        {/* Stream results use a translucent theme tint instead of a live
-            blur of the entire changing list. Hidden detail blur is stopped. */}
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: blurTarget && blurActive ? '#28282855' : '#28282888' }]} />
+        {/* A fixed tint keeps the control above the artwork without capturing
+            and blurring the entire scroll surface on every frame. */}
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: '#28282899' }]} />
       </>}
       {(collapsed || collapsedSurfaceStyle) && <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: collapsedFill }, collapsedSurfaceStyle]} />}
     </View>}>

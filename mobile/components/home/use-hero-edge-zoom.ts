@@ -1,4 +1,4 @@
-import { HERO_EDGE_MOMENTUM_STIFFNESS, HERO_EDGE_RELEASE_STIFFNESS, heroEdgeReleaseVelocity, homeEdgeDragStretch, homeEdgeMomentumStretch } from '@/lib/hero-presentation';
+import { HERO_EDGE_MOMENTUM_STIFFNESS, HERO_EDGE_RELEASE_STIFFNESS, heroEdgeReleaseVelocity, homeEdgeDragStretch, homeEdgeMomentumStretch, homeEdgePanShouldYield } from '@/lib/hero-presentation';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Platform, type LayoutChangeEvent } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
@@ -11,6 +11,7 @@ const ANDROID = Platform.OS === 'android';
 export function useHeroEdgeZoom(scrollY: SharedValue<number>, focused: boolean, artworkHeight: number) {
   const stretch = useSharedValue(0);
   const startScroll = useSharedValue(0);
+  const startTouchY = useSharedValue(0);
   const initialStretch = useSharedValue(0);
   const dragging = useSharedValue(false);
   const previousY = useSharedValue(0);
@@ -66,10 +67,17 @@ export function useHeroEdgeZoom(scrollY: SharedValue<number>, focused: boolean, 
     .maxPointers(1)
     .activeOffsetY([-8, 8])
     .failOffsetX([-12, 12])
-    .onTouchesDown(() => {
-      // Capture where this scroll began, even when it starts far below Home.
-      startScroll.set(Math.max(0, scrollY.get()));
+    .onTouchesDown((event, manager) => {
+      const start = Math.max(0, scrollY.get());
+      startScroll.set(start);
+      startTouchY.set(event.allTouches[0]?.absoluteY ?? 0);
       impulseEdge.set(0);
+      if (homeEdgePanShouldYield(start, maxScroll.get(), 0, stretch.get())) manager.fail();
+    })
+    .onTouchesMove((event, manager) => {
+      if (dragging.get() || event.allTouches.length !== 1) return;
+      const dy = event.allTouches[0].absoluteY - startTouchY.get();
+      if (homeEdgePanShouldYield(startScroll.get(), maxScroll.get(), dy, stretch.get())) manager.fail();
     })
     .onStart(() => {
       cancelAnimation(stretch);
@@ -102,7 +110,7 @@ export function useHeroEdgeZoom(scrollY: SharedValue<number>, focused: boolean, 
       const peak = success && Math.abs(stretch.get()) < 1 ? homeEdgeMomentumStretch(startScroll.get(), scrollY.get(), -event.velocityY / 1000, artworkHeight) : 0;
       if (peak !== 0 && impulseEdge.get() !== Math.sign(peak)) animateMomentum(peak);
       else returnToRest(success ? event.velocityY : 0);
-    }), [animateMomentum, artworkHeight, dragging, enabled, impulseEdge, initialStretch, maxScroll, returnToRest, scrollY, startScroll, stretch]);
+    }), [animateMomentum, artworkHeight, dragging, enabled, impulseEdge, initialStretch, maxScroll, returnToRest, scrollY, startScroll, startTouchY, stretch]);
 
   const onEdgeScroll = useAnimatedScrollHandler(event => {
     if (!enabled) return;

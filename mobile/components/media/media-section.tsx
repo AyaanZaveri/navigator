@@ -16,7 +16,7 @@ export const MediaSection = memo(function MediaSection({ section, onOpen }: { se
   const gutter = roomy ? (availableWidth >= 1024 ? 32 : 24) : 16;
   const padding = { paddingLeft: gutter + left, paddingRight: gutter + right };
   const cardWidth = roomy ? 144 : Math.min(152, Math.max(116, Math.floor((availableWidth - 32 - 2.35 * GAP) / 2.7)));
-  const renderItem = useCallback(({ item }: { item: MediaItem }) => <MediaCard item={item} width={cardWidth} onOpen={onOpen} />, [cardWidth, onOpen]);
+  const renderItem = useCallback(({ item }: { item: MediaItem }) => <MediaCard item={item} width={cardWidth} onOpen={onOpen} revealArtwork="new" />, [cardWidth, onOpen]);
   return (
     <View className="gap-3" testID={`catalog-${section.key}`}>
       <Text role="heading" className={roomy ? "text-2xl font-nav-semibold tracking-tight" : "text-xl font-nav-semibold tracking-tight"} style={padding}>{section.sectionName}</Text>
