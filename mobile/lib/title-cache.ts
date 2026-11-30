@@ -3,7 +3,7 @@ import { Image, type ImageRef } from 'expo-image';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { artworkUrl, mediaKey, validMediaId, type MediaItem, type MediaType } from './home-catalog';
-import { artworkCandidates, carouselArtworkCandidates } from './artwork-quality';
+import { artworkCandidates, heroArtworkCandidates, heroLogoFallback } from './artwork-quality';
 import { estimateWordmarkBounds, mergeTitleDetails, type WordmarkBounds } from './detail-presentation';
 import { useMetadataSettings } from './metadata-settings';
 import { loadRottenTomatoesRating, loadTMDBSeasonFacts, loadTMDBSeriesCast } from './metadata-api';
@@ -65,6 +65,8 @@ export function useRottenTomatoesRating(type: MediaType, id: string) {
 
 export interface TitleLogo {
   image: ImageRef;
+  /** The URI actually decoded, which may be the alternate provider. */
+  uri?: string;
   /** Embedded alpha information for optical layout. No second image request. */
   thumbhash?: string;
   bounds?: WordmarkBounds;
@@ -80,25 +82,20 @@ function logoQueryOptions(uri: string | undefined) {
     queryKey: [...LOGO_KEY, uri] as const,
     queryFn: async (): Promise<TitleLogo | null> => {
       if (!uri) return null;
-      try {
-        // The native image loader preserves the aspect ratio and uses its disk
-        // cache. ImageRef is immediately renderable by Expo Image on navigation.
-        // Keep the original pixels and alpha in both themes. The iOS
-        // SharedRef setter renders before some view props and can
-        // crop a wordmark when the view is resized. Warm the ordinary URI
-        // cache too, then render that cached URI on iOS for correct layout.
-        if (Platform.OS === 'ios') await Image.prefetch(uri, 'memory-disk');
-        const image = await Image.loadAsync(uri, { maxWidth: 1000, maxHeight: 500 });
-        if (!image || !image.width || !image.height) return null;
-        const thumbhash = await Image.generateThumbhashAsync(image).catch(() => undefined);
-        return { image, thumbhash, bounds: estimateWordmarkBounds(thumbhash) };
-      } catch {
-        return null;
-      }
+      // The native image loader preserves the aspect ratio and uses its disk
+      // cache. ImageRef is immediately renderable by Expo Image on navigation.
+      // Warm the ordinary URI cache on iOS for correct layout when resized.
+      if (Platform.OS === 'ios') await Image.prefetch(uri, 'memory-disk');
+      const image = await Image.loadAsync(uri, { maxWidth: 1000, maxHeight: 500 });
+      if (!image || !image.width || !image.height) throw new Error('Title logo unavailable');
+      const thumbhash = await Image.generateThumbhashAsync(image).catch(() => undefined);
+      return { image, uri, thumbhash, bounds: estimateWordmarkBounds(thumbhash) };
     },
     staleTime: query => query.state.data === null ? 30_000 : Infinity,
     gcTime: 2 * MINUTE,
-    retry: false,
+    // Network failures are errors, not permanently successful null data.
+    retry: 2,
+    retryDelay: attempt => Math.min(800 * 2 ** attempt, 3000),
     // Native SharedRefs are not serializable and must not be deep-compared.
     structuralSharing: false,
   });
@@ -115,17 +112,25 @@ function pruneInactiveLogos(client: QueryClient) {
   }
 }
 
-export function useTitleLogo(uri: string | undefined): TitleLogo | undefined {
+export function useTitleLogo(uri: string | undefined, fallbackUri?: string): TitleLogo | undefined {
   const client = useQueryClient();
   const validUri = artworkUrl(uri);
+  const alternate = artworkUrl(fallbackUri);
   const query = useQuery({ ...logoQueryOptions(validUri), enabled: !!validUri });
-  useEffect(() => { if (query.data) pruneInactiveLogos(client); }, [client, query.data]);
-  return query.data ?? undefined;
+  const fallback = useQuery({ ...logoQueryOptions(alternate), enabled: !!alternate && alternate !== validUri && (!validUri || query.isError || query.data === null) });
+  const logo = query.data ?? fallback.data;
+  useEffect(() => { if (logo) pruneInactiveLogos(client); }, [client, logo]);
+  return logo ?? undefined;
 }
 
-async function warmLogo(client: QueryClient, uri: string | undefined) {
-  if (!artworkUrl(uri)) return;
-  await client.fetchQuery(logoQueryOptions(uri));
+async function warmLogo(client: QueryClient, uri: string | undefined, fallbackUri?: string) {
+  const candidates = [...new Set([artworkUrl(uri), artworkUrl(fallbackUri)])];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      if (await client.fetchQuery(logoQueryOptions(candidate))) break;
+    } catch { /* Try the alternate public source. */ }
+  }
   pruneInactiveLogos(client);
 }
 
@@ -155,16 +160,16 @@ async function warmTitle(client: QueryClient, summary: MediaItem, source: TitleM
   // Start warming the known carousel backdrop before the title metadata arrives.
   // All six heroes can use the same bounded queue without mounting six blur layers.
   const carouselBackdrop = usage === 'carousel'
-    ? warmBackdrop(client, carouselArtworkCandidates(summary.background, Platform.OS === 'android'))
+    ? warmBackdrop(client, heroArtworkCandidates(summary, Platform.OS === 'android'))
     : Promise.resolve();
   const [result] = await Promise.allSettled([
     client.fetchQuery(titleQueryOptions(summary.type, summary.id, source)),
-    warmLogo(client, summary.logo),
+    warmLogo(client, summary.logo, usage === 'carousel' ? heroLogoFallback(summary.id) : undefined),
   ]);
   const detail = result.status === 'fulfilled' ? result.value : undefined;
   const item = mergeTitleDetails(summary, detail) ?? summary;
   await Promise.allSettled([
-    item.logo !== summary.logo ? warmLogo(client, item.logo) : Promise.resolve(),
+    item.logo !== summary.logo ? warmLogo(client, item.logo, usage === 'carousel' ? heroLogoFallback(item.id) : undefined) : Promise.resolve(),
     usage === 'carousel' ? carouselBackdrop : warmBackdrop(client, artworkCandidates([item.background, item.poster], 'full')),
   ]);
 }

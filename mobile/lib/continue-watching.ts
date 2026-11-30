@@ -41,12 +41,21 @@ export function parseResumeItems(values: unknown): ResumeItem[] {
 export const continueWatchingKey = ['home-continue-watching'] as const;
 export const CONTINUE_WATCHING_STALE_MS = 60_000;
 
+function resumeArtworkSources(item: ResumeItem, detail?: MediaItem) {
+  const branded = artworkCandidates([detail?.brandedBackdrop], 'episode');
+  const ordinary = artworkCandidates([detail?.background, item.background, detail?.poster, item.poster], 'episode');
+  return { branded, candidates: [...new Set([...branded, ...ordinary])] };
+}
+
+export function resumeArtworkCandidates(item: ResumeItem, detail?: MediaItem) {
+  return resumeArtworkSources(item, detail).candidates;
+}
+
 /** Prefer title-bearing show/movie art. A failed English backdrop falls
  * back to the normal backdrop and independent wordmark, never an episode still. */
 export function resumeArtwork(item: ResumeItem, detail?: MediaItem, failed: readonly string[] = []) {
-  const branded = artworkCandidates([detail?.brandedBackdrop], 'episode');
-  const candidates = artworkCandidates([detail?.background, item.background, detail?.poster, item.poster], 'episode');
-  const source = [...branded, ...candidates].find(uri => !failed.includes(uri));
+  const { branded, candidates } = resumeArtworkSources(item, detail);
+  const source = candidates.find(uri => !failed.includes(uri));
   return {
     source,
     branded: !!source && branded.includes(source),

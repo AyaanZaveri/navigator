@@ -513,3 +513,17 @@ test('Android native scrolling keeps the release event when a drag crosses the v
     assert.doesNotMatch(screen, /Gesture\.Native\(/);
   }
 });
+
+
+test('the selected hero displays sharp artwork immediately without relaxing the offscreen composition gate', () => {
+  const hero = readFileSync(new URL('../components/home/home-hero.tsx', import.meta.url), 'utf8');
+  const artwork = readFileSync(new URL('../components/effects/progressive-artwork.tsx', import.meta.url), 'utf8');
+  const onBase = hero.slice(hero.indexOf('const onBaseDisplayed = useCallback'), hero.indexOf('useLayoutEffect', hero.indexOf('const onBaseDisplayed = useCallback')));
+  assert.match(onBase, /if \(!current\) return;\s*reveal.set\(1\)/);
+  assert.doesNotMatch(onBase, /onArtworkReady/, 'Offscreen transitions still wait for the complete composition');
+  assert.match(hero, /showBaseWhileComposing=\{current\}/);
+  assert.match(artwork, /if \(showBaseWhileComposing\) groupOpacity.set\(1\)/);
+  assert.match(artwork, /!baseReady.current \|\| !overlayReady.current/, 'native ready remains tied to the whole composite');
+  assert.match(hero, /onReady=\{onRailPreviewReady\} onError=\{onPreviewError\}/);
+  assert.match(hero, /attempts >= 2/);
+});

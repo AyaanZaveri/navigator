@@ -20,7 +20,8 @@ import { TitleWordmark } from '@/components/media/title-wordmark';
 import { RevealingImage } from '@/components/media/revealing-image';
 import { Text } from '@/components/ui/text';
 import { validMediaId, type MediaCastMember, type MediaEpisode, type MediaItem, type MediaType } from '@/lib/home-catalog';
-import { artworkCandidates } from '@/lib/artwork-quality';
+import { artworkCandidates, heroLogoFallback } from '@/lib/artwork-quality';
+import { useExhaustedArtworkRetry } from '@/lib/use-exhausted-artwork-retry';
 import { creditLabelWidth, detailArtworkHeight, detailArtworkLayers, detailArtworkOverlap, detailCompactWordmarkLayout, detailIdentityGap, detailWordmarkSize, mergeTitleDetails } from '@/lib/detail-presentation';
 import { mergeEpisodeFacts } from '@/lib/episode-card';
 import { castRailLayout, castRoleLineLimit, mergeCastCredits } from '@/lib/cast-credits';
@@ -84,7 +85,8 @@ function TitleIdentity({ item, logo, width, roomy, left, right, light, hidden, a
 }) {
   const size = detailWordmarkSize(width, roomy, logo && logo.image.width / logo.image.height, titleLogoBounds(logo));
   const [displayedLogo, setDisplayedLogo] = useState<string>();
-  const logoVisible = !!logo && displayedLogo === item.logo;
+  const logoUri = logo?.uri ?? item.logo;
+  const logoVisible = !!logo && displayedLogo === logoUri;
   const titleFallback = <Text className="text-[32px] font-nav-semibold tracking-tight leading-[37px]" style={{ textAlign: roomy ? 'auto' : 'center' }} role="heading">{item.name}</Text>;
   return (
     <Animated.View
@@ -97,8 +99,8 @@ function TitleIdentity({ item, logo, width, roomy, left, right, light, hidden, a
       style={[{ width, alignSelf: 'center', alignItems: roomy ? 'flex-start' : 'center', justifyContent: 'flex-end', marginLeft: left, marginRight: right }, animatedStyle]}>
       {logo ? <View style={size}>
         {!logoVisible && <View style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }]}>{titleFallback}</View>}
-        <TitleWordmark logo={logo} uri={item.logo} light={light} slot={size} canvasWidth={Math.min(width * 0.96, roomy ? 520 : width)}
-          alignment={{ x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 1 }} reveal={false} onDisplayed={() => setDisplayedLogo(item.logo)} />
+        <TitleWordmark logo={logo} uri={logoUri} light={light} slot={size} canvasWidth={Math.min(width * 0.96, roomy ? 520 : width)}
+          alignment={{ x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 1 }} reveal={false} onDisplayed={() => setDisplayedLogo(logoUri)} />
       </View> : titleFallback}
     </Animated.View>
   );
@@ -202,7 +204,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
   const query = useTitleQuery(type, id, cached);
   const rottenTomatoes = useRottenTomatoesRating(type, id);
   const item = useMemo(() => mergeTitleDetails(cached, query.data), [cached, query.data]);
-  const logo = useTitleLogo(item?.logo);
+  const logo = useTitleLogo(item?.logo, item ? heroLogoFallback(item.id) : undefined);
   const compactLogo = detailCompactWordmarkLayout(availableWidth, gutter, roomy, logo && logo.image.width / logo.image.height, titleLogoBounds(logo), leadingCompact);
   const season = chosenSeason ?? item?.seasons?.find(row => row.number > 0)?.number ?? item?.seasons?.[0]?.number ?? 1;
   const seasonFacts = useEpisodeSeasonFacts(item, season, secondaryReady);
@@ -248,11 +250,14 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
     if (target) openStreams(target);
   }, [id, openStreams]);
   const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
-  const art = artworkCandidates([currentEpisode?.thumbnail, item?.background, item?.poster], 'full').find(uri => !failedArtwork.includes(uri));
+  const canonicalBackdrop = validMediaId(id) ? `https://images.metahub.space/background/medium/${id}/img` : undefined;
+  const detailCandidates = artworkCandidates([currentEpisode?.thumbnail, item?.background, canonicalBackdrop, item?.poster], 'full');
+  const art = detailCandidates.find(uri => !failedArtwork.includes(uri));
   const artworkIdentity = JSON.stringify([type, id, episode?.season, episode?.number]);
   const [displayedArtwork, setDisplayedArtwork] = useState<{ identity: string; uri: string }>();
   const [expiredArtworkIdentity, setExpiredArtworkIdentity] = useState<string>();
-  const displayedArt = displayedArtwork?.identity === artworkIdentity ? displayedArtwork.uri : undefined;
+  const displayedArt = displayedArtwork?.identity === artworkIdentity && !failedArtwork.includes(displayedArtwork.uri) ? displayedArtwork.uri : undefined;
+  useExhaustedArtworkRetry(artworkIdentity, detailCandidates, failedArtwork, setFailedArtwork, !!art || !!displayedArt || !focused);
   const artPriorityExpired = expiredArtworkIdentity === artworkIdentity;
   const heroArt = displayedArt ?? art;
   const artworkLayers = detailArtworkLayers(displayedArt, art);
@@ -355,7 +360,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
           accessibilityElementsHidden={!header.visibility.title} importantForAccessibility={header.visibility.title ? 'auto' : 'no-hide-descendants'}
           style={[{ position: 'absolute', top: toolbar.toolbarPaddingTop, bottom: toolbar.toolbarPaddingBottom,
             left: left + compactLogo.inset, right: right + compactLogo.inset, alignItems: leadingCompact ? 'flex-start' : 'center', justifyContent: 'center' }, header.compactTitleStyle]}>
-          {logo ? <TitleWordmark logo={logo} uri={item.logo} light={light} reveal={false} slot={{ width: compactLogo.width, height: compactLogo.height }} alignment={{ x: leadingCompact ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 0.5 }} />
+          {logo ? <TitleWordmark logo={logo} uri={logo.uri ?? item.logo} light={light} reveal={false} slot={{ width: compactLogo.width, height: compactLogo.height }} alignment={{ x: leadingCompact ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 0.5 }} />
             : <Text role="heading" className="text-base leading-5 font-nav-semibold" style={{ textAlign: leadingCompact ? I18nManager.isRTL ? 'right' : 'left' : 'center' }} numberOfLines={2}>{item.name}</Text>}
         </Animated.View>}
       </View>
