@@ -4,11 +4,11 @@ import { Text } from '@/components/ui/text';
 import { triggerHaptic } from '@/lib/haptics';
 import { androidButtonRipple } from '@/lib/interaction-policy';
 import { formatPlaybackTime, type PlaybackChapter } from '@/lib/playback-fixtures';
-import { activeChapterIndex, type PlayerTrack } from '@/lib/player-presentation';
+import type { PlayerTrack } from '@/lib/player-presentation';
 import { playerTrackFlag } from '@/lib/player-track-language';
 import { GlassView } from 'expo-glass-effect';
 import { Check, CircleHelp, Globe2 } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -99,7 +99,7 @@ function DrawerRow({
 }
 
 /** Right-side floating drawer matching Navigator web's player selection drawer. */
-export function PlayerDrawer({
+export const PlayerDrawer = memo(function PlayerDrawer({
   panel,
   width,
   topInset,
@@ -110,7 +110,7 @@ export function PlayerDrawer({
   activeAudioTrackId,
   activeSubtitleTrackId,
   chapters,
-  currentTime,
+  currentChapter,
   onSelectAudio,
   onSelectSubtitle,
   onSelectChapter,
@@ -126,7 +126,7 @@ export function PlayerDrawer({
   activeAudioTrackId: string | null;
   activeSubtitleTrackId: string | null;
   chapters: readonly PlaybackChapter[];
-  currentTime: number;
+  currentChapter: number;
   onSelectAudio: (id: string) => void;
   onSelectSubtitle: (id: string | null) => void;
   onSelectChapter: (time: number) => void;
@@ -199,8 +199,6 @@ export function PlayerDrawer({
   const drawerMotionStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.get() }],
   }));
-
-  const currentChapter = activeChapterIndex(chapters, currentTime);
 
   return (
     <View style={styles.root} pointerEvents="box-none">
@@ -352,7 +350,7 @@ export function PlayerDrawer({
       </GestureDetector>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   root: {

@@ -334,12 +334,14 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
     <BottomSheetModalProvider>
     {focused && !playback && !streamScreenVisible && <StatusBar style={header.visibility.surface ? (light ? 'dark' : 'light') : statusStyle} />}
     <View ref={menuHost.root} collapsable={false} testID="title-detail-page" className="flex-1 bg-background">
-      <BlurTargetView ref={blurTarget} style={{ flex: 1 }} accessibilityElementsHidden={streamScreenVisible || !!playback} importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}>
+      {/* On Android opacity zero still traverses the covered artwork render tree.
+          Native display:none skips that work without unmounting the detail page. */}
+      <BlurTargetView ref={blurTarget} style={{ flex: 1, display: android && playback ? 'none' : 'flex' }} pointerEvents={playback ? 'none' : 'auto'} accessibilityElementsHidden={streamScreenVisible || !!playback} importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}>
       {android ? <GestureDetector gesture={scrollGesture}>{detailScroll}</GestureDetector> : detailScroll}
       </BlurTargetView>
-      <View pointerEvents="box-none" accessibilityElementsHidden={streamScreenVisible || !!playback}
+      <View pointerEvents={playback ? 'none' : 'box-none'} accessibilityElementsHidden={streamScreenVisible || !!playback}
         importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}
-        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: toolbar.toolbarHeight }}>
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: toolbar.toolbarHeight, display: android && playback ? 'none' : 'flex' }}>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, header.surfaceStyle]} />
         <View pointerEvents="box-none" style={{ position: 'absolute', ...(leadingCompact && I18nManager.isRTL ? { right: right + toolbar.backGutter } : { left: left + toolbar.backGutter }), top: toolbar.toolbarPaddingTop }}>
           <BackControl testID="title-detail-back" onBack={goBack} collapsed={header.visibility.surface} collapsedSurfaceStyle={header.surfaceStyle} />

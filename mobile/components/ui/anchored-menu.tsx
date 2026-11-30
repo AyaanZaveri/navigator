@@ -11,7 +11,7 @@ import { BlurView } from 'expo-blur';
 import { GlassView } from 'expo-glass-effect';
 import { Check, ChevronsUpDown } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { BackHandler, I18nManager, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -48,7 +48,7 @@ export function useAnchoredMenuHost() {
     dismissMenu.current();
     return true;
   }, []);
-  return { name, root, blurTarget, onVisibilityChange, isOpen, registerDismiss, dismiss };
+  return useMemo(() => ({ name, root, blurTarget, onVisibilityChange, isOpen, registerDismiss, dismiss }), [name, isOpen, registerDismiss, dismiss]);
 }
 
 export type AnchoredMenuOption<Value extends string | number> = { value: Value; label: string };

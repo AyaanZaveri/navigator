@@ -6,6 +6,7 @@ import { triggerHaptic } from '@/lib/haptics';
 import { PLAYER_SPEEDS } from '@/lib/player-presentation';
 import { requireOptionalNativeModule } from 'expo';
 import { Gauge } from 'lucide-react-native';
+import { memo } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { PlayerChromeButton } from './player-chrome-button';
 
@@ -23,7 +24,7 @@ const SPEED_OPTIONS = PLAYER_SPEEDS.map(rate => ({
 }));
 
 /** Use the system SwiftUI Menu on iOS and the shared AnchoredMenu on Android, matching SeasonMenu. */
-export function PlayerSpeedMenu({
+export const PlayerSpeedMenu = memo(function PlayerSpeedMenu({
   playbackRate,
   visible,
   overlayHost,
@@ -154,7 +155,7 @@ export function PlayerSpeedMenu({
       )}
     />
   );
-}
+});
 
 const styles = StyleSheet.create({
   iosHostWrap: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', overflow: 'visible' },
