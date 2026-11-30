@@ -112,8 +112,8 @@ test('Home uses the whole native scroll to detect its top-edge zoom without refr
   assert.match(screen, /ListHeaderComponent=\{<Animated\.View[^>]*style=\{contentMotion\}>\{hero\}/);
   assert.match(screen, /ListFooterComponent=\{<Animated\.View[^>]*contentMotion\]\}/);
   assert.match(screen, /const renderCatalog = useCallback\([\s\S]*?<Animated\.View[^>]*contentMotion\]\}>\s*<MediaSection/);
-  // Match the native clipping policy from the first production APK.
-  assert.match(screen, /removeClippedSubviews=\{true\}/);
+  // Avoid reattaching the hero’s native mask bitmaps on a fast return to top.
+  assert.match(screen, /removeClippedSubviews=\{false\}/);
   assert.match(screen, /windowSize=\{5\}/);
   // iOS keeps its original native scroll and content wrapper.
   const contentStart = screen.lastIndexOf('testID="home-scroll-content"');
