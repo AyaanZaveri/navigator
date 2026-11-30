@@ -12,6 +12,12 @@ appId: app.navigator.mobile
       - extendedWaitUntil:
           visible: Settings
           timeout: 45000
+      - tapOn:
+          text: Close app
+          optional: true
+      - tapOn:
+          text: Wait
+          optional: true
       - tapOn: Settings
       - scrollUntilVisible:
           element:
