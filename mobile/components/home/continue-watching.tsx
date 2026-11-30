@@ -21,7 +21,7 @@ const RESUME_INDICATOR_COLOR = '#dedede';
 const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: ResumeItem; width: number; onOpen: (item: ResumeItem) => void }) {
   const motion = useCardPressMotion(item.id, 0.985);
   const [failed, setFailed] = useState<string[]>([]);
-  const artworkHeight = Math.round(width * 0.45);
+  const backdropHeight = Math.round(width * 9 / 16);
   const { data: detail } = useTitleQuery(item.type, item.id);
   const requested = resumeArtwork(item, detail, failed);
   // A metadata refresh can replace an ordinary backdrop with title-bearing
@@ -45,7 +45,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
         onPressIn={motion.onPressIn} onPressOut={motion.onPressOut} onPress={() => { triggerHaptic('selection'); onOpen(item); }} style={{ width }}>
         <Animated.View style={motion.style}>
           <MediaZoomSource>
-            <View collapsable={false} style={styles.card}>
+            <View collapsable={false} style={[styles.card, { minHeight: backdropHeight }]}>
               {layers.map(layer => layer.source && <View key={layer.source} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: layer.source === current.source ? 1 : 0 }]}>
                 <ProgressiveArtwork uri={layer.source} quality="episode" episodeBlurPlacement="lower" backgroundColor={THEME.dark.card} retainOnBlur revealImmediately
                   onBaseDisplayed={() => {
@@ -54,9 +54,9 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
                   }}
                   onError={() => setFailed(previous => previous.includes(layer.source!) ? previous : [...previous, layer.source!])} />
               </View>)}
-              <View pointerEvents="none" style={{ height: artworkHeight, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16 }}>
+              <View pointerEvents="none" style={[styles.titleArea, { minHeight: Math.round(backdropHeight * 0.55) }]}>
                 {!branded && (logo
-                  ? <TitleWordmark logo={logo} uri={logoUri} light={false} reveal={false} slot={{ width: width * 0.72, height: artworkHeight * 0.48 }} />
+                  ? <TitleWordmark logo={logo} uri={logoUri} light={false} reveal={false} slot={{ width: width * 0.72, height: backdropHeight * 0.384 }} />
                   : <Text className="font-nav-semibold" style={styles.fallbackTitle} numberOfLines={2}>{item.name}</Text>)}
               </View>
               <View style={styles.metadata}>
@@ -94,6 +94,7 @@ export const ContinueWatching = memo(function ContinueWatching({ items, onOpen }
 });
 const styles = StyleSheet.create({
   card: { borderRadius: 12, overflow: 'hidden', backgroundColor: THEME.dark.card },
+  titleArea: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16 },
   outline: { ...StyleSheet.absoluteFill, borderRadius: 12, borderWidth: 1, borderColor: '#ffffff1f' },
   fallbackTitle: { color: '#fff', fontSize: 20, lineHeight: 24, textAlign: 'center', textShadowColor: '#000000b3', textShadowRadius: 5 },
   metadata: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 8, rowGap: 4, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 12 },
