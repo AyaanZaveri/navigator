@@ -29,7 +29,7 @@ import { useEpisodeArtworkPrefetch } from '@/lib/episode-artwork-prefetch';
 import { waitForDetailTransition } from '@/lib/detail-navigation';
 import { THEME } from '@/lib/theme';
 import { detailStreamTarget, type StreamPlayback, type StreamTarget } from '@/lib/stream-selection';
-import { titleLogoBounds, titleSummaryKey, useEpisodeSeasonFacts, useRottenTomatoesRating, useSeriesCast, useTitleLogo, useTitleQuery, type TitleLogo } from '@/lib/title-cache';
+import { titleLogoBounds, titleSummaryKey, useEpisodeSeasonFacts, useRottenTomatoesRating, useSeriesCast, useTitleLogoState, useTitleQuery, type TitleLogo } from '@/lib/title-cache';
 import { useArtworkStatusBar } from '@/lib/use-artwork-status-bar';
 import { artworkToolbarMetrics } from '@/lib/collapsible-header';
 import { useCollapsibleHeader } from '@/lib/use-collapsible-header';
@@ -44,7 +44,7 @@ import { StatusBar } from 'expo-status-bar';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { BlurTargetView } from 'expo-blur';
 import { useColorScheme } from 'nativewind';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector } from 'react-native-gesture-handler';
@@ -79,23 +79,13 @@ function useSecondaryDetailReady() {
   return ready;
 }
 
-function TitleIdentity({ item, logo, width, roomy, left, right, light, hidden, animatedStyle, onLayout }: {
-  item: MediaItem; logo?: TitleLogo; width: number; roomy: boolean; left: number; right: number; light: boolean;
+function TitleIdentity({ item, logo, logoUnavailable, width, roomy, left, right, light, hidden, animatedStyle, onLayout }: {
+  item: MediaItem; logo?: TitleLogo; logoUnavailable: boolean; width: number; roomy: boolean; left: number; right: number; light: boolean;
   hidden: boolean; animatedStyle: ReturnType<typeof useCollapsibleHeader>['largeTitleStyle']; onLayout: (event: LayoutChangeEvent) => void;
 }) {
   const size = detailWordmarkSize(width, roomy, logo && logo.image.width / logo.image.height, titleLogoBounds(logo));
-  const [displayedLogo, setDisplayedLogo] = useState<string>();
   const logoUri = logo?.uri ?? item.logo;
-  const logoVisible = !!logo && displayedLogo === logoUri;
-  const [showFallback, setShowFallback] = useState(false);
-  // A cached logo often decodes before this grace period. Only show text
-  // when the artwork actually takes time to arrive; dissolve it out once
-  // the native logo starts its own cold-image transition.
-  useEffect(() => {
-    if (logoVisible) { setShowFallback(false); return; }
-    const timer = setTimeout(() => setShowFallback(true), 220);
-    return () => clearTimeout(timer);
-  }, [item.id, logoVisible]);
+  const lateArrival = useRef(!logo).current;
   const titleFallback = <Animated.View entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)}
     exiting={FadeOut.duration(160).reduceMotion(ReduceMotion.System)} style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }]}>
     <Text className="text-[32px] font-nav-semibold tracking-tight leading-[37px]" style={{ textAlign: roomy ? 'auto' : 'center' }} role="heading">{item.name}</Text>
@@ -110,9 +100,9 @@ function TitleIdentity({ item, logo, width, roomy, left, right, light, hidden, a
       onLayout={onLayout}
       style={[{ width, alignSelf: 'center', alignItems: roomy ? 'flex-start' : 'center', justifyContent: 'flex-end', marginLeft: left, marginRight: right }, animatedStyle]}>
       <View style={logo ? size : { width: Math.min(width, size.width), minHeight: size.height }}>
-        {showFallback && !logoVisible && titleFallback}
+        {logoUnavailable && !logo && titleFallback}
         {logo && <TitleWordmark logo={logo} uri={logoUri} light={light} slot={size} canvasWidth={Math.min(width * 0.96, roomy ? 520 : width)}
-          alignment={{ x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 1 }} reveal="new" onDisplayed={() => setDisplayedLogo(logoUri)} />}
+          alignment={{ x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 1 }} revealArrival={lateArrival} />}
       </View>
     </Animated.View>
   );
@@ -216,7 +206,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
   const query = useTitleQuery(type, id, cached);
   const rottenTomatoes = useRottenTomatoesRating(type, id);
   const item = useMemo(() => mergeTitleDetails(cached, query.data), [cached, query.data]);
-  const logo = useTitleLogo(item?.logo, item ? heroLogoFallback(item.id) : undefined);
+  const { logo, unavailable: logoUnavailable } = useTitleLogoState(item?.logo, item ? heroLogoFallback(item.id) : undefined);
   const compactLogo = detailCompactWordmarkLayout(availableWidth, gutter, roomy, logo && logo.image.width / logo.image.height, titleLogoBounds(logo), leadingCompact);
   const season = chosenSeason ?? item?.seasons?.find(row => row.number > 0)?.number ?? item?.seasons?.[0]?.number ?? 1;
   const seasonFacts = useEpisodeSeasonFacts(item, season, secondaryReady);
@@ -316,7 +306,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
               {!light && <LinearGradient style={StyleSheet.absoluteFill} colors={['rgba(0,0,0,0.44)', 'transparent', 'transparent', theme.background, theme.background]} locations={[0, 0.32, 0.62, 0.96, 1]} />}
             </Animated.View>}
             {heroArt && <View pointerEvents="none" style={{ position: 'absolute', start: 0, end: 0, bottom: -artworkOverlap, height: 5, backgroundColor: theme.background }} />}
-            <TitleIdentity item={item} logo={logo} light={light} width={bodyWidth} roomy={roomy} left={left} right={right}
+            <TitleIdentity item={item} logo={logo} logoUnavailable={logoUnavailable} light={light} width={bodyWidth} roomy={roomy} left={left} right={right}
               hidden={header.visibility.title} animatedStyle={header.largeTitleStyle} onLayout={header.onTitleLayout} />
           </View>
           <View style={{ paddingLeft: left, paddingRight: right }}>
@@ -373,7 +363,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
           style={[{ position: 'absolute', top: toolbar.toolbarPaddingTop, bottom: toolbar.toolbarPaddingBottom,
             left: left + compactLogo.inset, right: right + compactLogo.inset, alignItems: leadingCompact ? 'flex-start' : 'center', justifyContent: 'center' }, header.compactTitleStyle]}>
           {logo ? <TitleWordmark logo={logo} uri={logo.uri ?? item.logo} light={light} reveal={false} slot={{ width: compactLogo.width, height: compactLogo.height }} alignment={{ x: leadingCompact ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 0.5 }} />
-            : <Text role="heading" className="text-base leading-5 font-nav-semibold" style={{ textAlign: leadingCompact ? I18nManager.isRTL ? 'right' : 'left' : 'center' }} numberOfLines={2}>{item.name}</Text>}
+            : logoUnavailable && <Text role="heading" className="text-base leading-5 font-nav-semibold" style={{ textAlign: leadingCompact ? I18nManager.isRTL ? 'right' : 'left' : 'center' }} numberOfLines={2}>{item.name}</Text>}
         </Animated.View>}
       </View>
       <PortalHost name={menuHost.name} />

@@ -1,6 +1,7 @@
 import '@/global.css';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { primeCachedHeroLogo } from '@/lib/title-cache';
 import { restorePublicHome, persistPublicHome } from '@/lib/home-startup-cache-core';
 import { getMetadataSettingsSnapshot, readMetadataSettings } from '@/lib/metadata-settings';
 import { readHomeAccountSnapshot } from '@/lib/stream-session';
@@ -25,7 +26,11 @@ export { ErrorBoundary } from 'expo-router';
 const queryClient = new QueryClient();
 queryClient.setQueryDefaults(['title-artwork'], { gcTime: 60 * 60 * 1000 });
 const startupCache = Promise.all([
-  readMetadataSettings().then(() => restorePublicHome(queryClient, AsyncStorage, getMetadataSettingsSnapshot().titleRevision)),
+  readMetadataSettings().then(async () => {
+    const settings = getMetadataSettingsSnapshot();
+    await restorePublicHome(queryClient, AsyncStorage, settings.titleRevision);
+    primeCachedHeroLogo(queryClient, settings.titleRevision, settings.provider === 'tmdb' && !!settings.tmdbToken);
+  }),
   readHomeAccountSnapshot().then(({ signedIn, snapshot }) => {
     if (!signedIn) return;
     queryClient.setQueryData(['stremio-account-status'], true);

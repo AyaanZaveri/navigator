@@ -182,12 +182,13 @@ test('hero logos retry native load errors, use independent fallback art, and ret
   assert.match(options, /return \{ image, uri, cachedAtLoad, thumbhash/);
   assert.match(cache, /query.isError \|\| query.data === null/);
   assert.match(cache, /const logo = query.data \?\? fallback.data/);
-  assert.match(hero, /useTitleLogo\(presentedLogo\?\.uri \?\? item.logo, heroLogoFallback\(item.id\)\)/);
+  assert.match(hero, /useTitleLogoState\(presentedLogo\?\.uri \?\? item.logo, heroLogoFallback\(item.id\)\)/);
   assert.match(hero, /uri=\{logo.uri \?\? item.logo\}/);
   assert.match(hero, /const logo = presentedLogo \?\? decodedLogo/);
   assert.match(hero, /if \(decodedLogo && !presentedLogo\) setPresentedLogo\(decodedLogo\)/);
   assert.match(hero, /<Wordmark key=\{mediaKey\(item\)\}/);
-  assert.match(hero, /reveal="new"/);
-  assert.match(hero, /}, 220\)/);
-  assert.match(hero, /onDisplayed=\{onLogoDisplayed\}/);
+  assert.match(hero, /revealArrival=\{lateArrival\}/);
+  assert.match(hero, /!logo && unavailable/);
+  assert.doesNotMatch(hero.slice(hero.indexOf('function Wordmark'), hero.indexOf('function HeroMetadata')), /setTimeout/);
+  assert.match(cache, /!logo && primaryExhausted && \(!hasAlternate \|\| fallback.isError \|\| fallback.data === null\)/);
 });

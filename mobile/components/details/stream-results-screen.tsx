@@ -12,7 +12,7 @@ import { TitleWordmark } from '@/components/media/title-wordmark';
 import { RevealingImage } from '@/components/media/revealing-image';
 import { detailCompactWordmarkLayout, detailIdentityGap } from '@/lib/detail-presentation';
 import { heroEdgeContentTranslation, heroEdgeZoomScale } from '@/lib/hero-presentation';
-import { titleLogoBounds, useTitleLogo } from '@/lib/title-cache';
+import { titleLogoBounds, useTitleLogoState } from '@/lib/title-cache';
 import { filterStreams, getAvailableStreamFilterGroups, getStreamPlayback, retainAvailableStreamFilters, streamFilterLabels, type StreamChoice, type StreamPlayback, type StreamSnapshot } from '@/lib/stream-selection';
 import { THEME } from '@/lib/theme';
 import { groupStreamResults, streamAddonTabs, streamEmptyState, streamMovieWordmarkLayout, streamResultEntries, streamResultKeys, streamScreenLayout, type StreamEntry, type StreamIdentity } from '@/lib/stream-screen';
@@ -22,7 +22,7 @@ import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { RefreshCw, SearchX, SlidersHorizontal } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { forwardRef, memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Platform, ScrollView, SectionList, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewProps } from 'react-native';
 import { GestureDetector, type ComposedGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -93,7 +93,8 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   const tabletColumns = isPad ? streamTabletColumns(safeWidth, fontScale) : null;
   const contentWidth = tabletColumns?.rightWidth ?? singleContentWidth;
   const logoUri = tabletColumns ? identity.titleLogo ?? identity.movieLogo : movie ? identity.movieLogo : undefined;
-  const logo = useTitleLogo(logoUri);
+  const { logo, unavailable: logoUnavailable } = useTitleLogoState(logoUri);
+  const lateLogo = useRef(!logo).current;
   const roomy = safeWidth >= 720;
   const aspect = logo && logo.image.width / logo.image.height;
   const bounds = titleLogoBounds(logo);
@@ -180,7 +181,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
         left: left + compactLogo.inset, right: right + compactLogo.inset, alignItems: 'center', justifyContent: 'center' } : styles.toolbarTitle, compactTitleStyle]}>
       {centerMovie && logo ? <TitleWordmark logo={logo} uri={identity.movieLogo} light={!dark} reveal={false}
         slot={{ width: compactLogo.width, height: compactLogo.height }} />
-        : <Text role="heading" className={centerMovie ? 'text-base leading-5 font-nav-semibold text-center' : 'text-lg font-nav-semibold'}
+        : (!centerMovie || logoUnavailable) && <Text role="heading" className={centerMovie ? 'text-base leading-5 font-nav-semibold text-center' : 'text-lg font-nav-semibold'}
           numberOfLines={centerMovie ? 2 : 1}>{filterPane ? 'Filters' : heading}</Text>}
       {!filterPane && !movie && (titleSubtitle || episodeLabel) && <Text variant="muted" numberOfLines={1}>{titleSubtitle ?? episodeLabel}</Text>}
     </Animated.View>}
@@ -207,7 +208,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
             accessible={movie ? !headerVisibility.title : undefined} accessibilityLabel={movie ? identity.title : undefined}
             testID={movie ? 'stream-selector-title' : undefined}
             importantForAccessibility={headerVisibility.title ? 'no-hide-descendants' : 'auto'} style={[styles.largeTitle, movie && styles.centerTitle, largeTitleStyle]}>
-            {movie && logo ? <TitleWordmark logo={logo} uri={identity.movieLogo} light={!dark} slot={movieLogo} canvasWidth={contentWidth} /> : <>
+            {movie && logo ? <TitleWordmark logo={logo} uri={identity.movieLogo} light={!dark} slot={movieLogo} canvasWidth={contentWidth} revealArrival={lateLogo} /> : movie && !logoUnavailable ? <View style={movieLogo} /> : <>
               {episodeLabel && <Text className="text-sm font-nav-semibold text-muted-foreground">{episodeLabel}</Text>}
               <Text testID={movie ? undefined : 'stream-selector-title'} role="heading" className="text-[30px] leading-[35px] font-nav-semibold tracking-tight"
                 style={movie ? { textAlign: 'center' } : undefined}>{heading}</Text>
@@ -269,8 +270,8 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
         contentContainerStyle={[styles.tabletIdentity, { paddingTop: toolbarHeight, paddingBottom: bottom + 24 }]}>
         <View style={styles.tabletTitleGroup}>
           <View testID="stream-selector-title" style={styles.tabletTitle}>
-            {logo ? <TitleWordmark logo={logo} uri={logoUri} light={!dark} slot={tabletLogo} canvasWidth={tabletColumns.leftWidth} accessibilityLabel={identity.title} />
-              : <Text role="heading" className="text-[32px] leading-[37px] font-nav-semibold tracking-tight text-center">{identity.title}</Text>}
+            {logo ? <TitleWordmark logo={logo} uri={logoUri} light={!dark} slot={tabletLogo} canvasWidth={tabletColumns.leftWidth} accessibilityLabel={identity.title} revealArrival={lateLogo} />
+              : !logoUnavailable ? <View style={tabletLogo} /> : <Text role="heading" className="text-[32px] leading-[37px] font-nav-semibold tracking-tight text-center">{identity.title}</Text>}
           </View>
           {((!movie && (episodeLabel || identity.episodeTitle)) || identity.metadata) && <View style={styles.tabletDetailsGroup}>
             {!movie && (episodeLabel || identity.episodeTitle) && <View style={styles.tabletEpisode}>
