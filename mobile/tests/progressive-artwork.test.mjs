@@ -350,8 +350,12 @@ test('native Android artwork crops the transparent portion of its static soft ma
 
 test('immediately revealed Android resume art uses a clipped precomposed lower plane without live masking', () => {
   const artwork = readFileSync(new URL('../components/effects/progressive-artwork.tsx', import.meta.url), 'utf8');
-  assert.match(artwork, /const plainLowerPlane = Platform.OS === 'android' && quality === 'episode' && episodeBlurPlacement === 'lower'/);
-  assert.match(artwork, /const lowerFrame = plainLowerPlane \? croppedArtworkMask\(overlay.end, 1\)/);
+  assert.match(artwork, /const lowerFrame = nativeArtworkLowerFrame\(spec, quality, Platform.OS, episodeBlurPlacement\)/);
+  const lowerPlane = artwork.slice(artwork.indexOf('{query.data && (lowerFrame'), artwork.indexOf(': <Animated.View style={[StyleSheet.absoluteFill, overlayStyle]}><ArtworkMask'));
+  assert.match(lowerPlane, /overflow: 'hidden'/);
+  assert.match(lowerPlane, /lowerFrame.imageTop/);
+  assert.match(lowerPlane, /lowerFrame.imageHeight/);
+  assert.doesNotMatch(lowerPlane, /ArtworkMask|MaskedView/);
   assert.match(artwork, /const groupOpacity = useSharedValue\(revealImmediately \? 1 : 0\)/);
   assert.match(artwork, /transition=\{revealResumeBase && !reducedMotion \? 180 : 0\}/);
   assert.match(artwork, /const overlayOpacity = useSharedValue\(revealImmediately && !resumePlane \? 1 : 0\)/);
