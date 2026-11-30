@@ -15,22 +15,29 @@ test('native artwork reveal matches the web duration and ease-out curve', () => 
 
 test('recently displayed search artwork is not animated again and history stays bounded', () => {
   const remember = createArtworkRevealHistory(2);
+  assert.equal(remember.has('poster-a'), false);
   assert.equal(remember('poster-a'), true);
+  assert.equal(remember.has('poster-a'), true);
   assert.equal(remember('poster-b'), true);
   assert.equal(remember('poster-a'), false);
   assert.equal(remember('poster-c'), true);
   assert.equal(remember('poster-a'), false);
+  assert.equal(remember.has('poster-b'), false);
   assert.equal(remember('poster-b'), true);
 });
 
 test('the shared image stays hidden until native display and reveals just once', () => {
   const image = read('../components/media/revealing-image.tsx');
-  assert.match(image, /useSharedValue\(reveal === false \? 1 : 0\)/);
-  assert.match(image, /transition=\{0\}\s+onDisplay=\{\(\) => \{/);
+  assert.match(image, /useSharedValue\(reveal === false \|\| \(reveal === 'new' && alreadyDisplayed\) \? 1 : 0\)/);
+  assert.match(image, /rememberDisplayed.has\(source\)/);
+  assert.match(image, /event.cacheType === 'memory' \|\| event.cacheType === 'disk'/);
+  assert.match(image, /if \(reveal === 'new' && cacheHit.current\) opacity.set\(1\)/);
+  assert.match(image, /transition=\{0\}[\s\S]*?onDisplay=\{\(\) => \{/);
   assert.match(image, /if \(displayed.current\) return;\s+displayed.current = true;/);
   assert.match(image, /withTiming\(1, ARTWORK_REVEAL_TIMING\)/);
   assert.match(image, /reduceMotion: ReduceMotion.System/);
-  assert.match(image, /reveal === 'new' && unseen/);
+  assert.match(image, /reveal === 'new' && unseen && !cacheHit.current/);
+  assert.match(read('../components/media/media-section.tsx'), /revealArtwork="new"/);
 });
 
 test('source changes reset the reveal while carousel compositing stays coordinated', () => {

@@ -48,6 +48,17 @@ export function heroEdgeMomentumStretch(previousY: number, scrollY: number, spee
 }
 
 /** Give the bottom a short, progressively resistant pull, not a hero bounce. */
+/** Let the native scroll recognizer handle interior and inward drags without
+ * also activating the custom edge pan. An outward pull at either edge still
+ * owns the elastic stretch; native scroll momentum handles reaching an edge. */
+export function homeEdgePanShouldYield(start: number, end: number, deltaY: number, stretch: number): boolean {
+  'worklet';
+  if (stretch !== 0 || end <= 1) return false;
+  if (start > 1 && start < end - 1) return true;
+  if (Math.abs(deltaY) < 4) return false;
+  return (start <= 1 && deltaY < 0) || (start >= end - 1 && deltaY > 0);
+}
+
 export function homeEdgeDragStretch(translation: number, startScroll: number, scrollY: number, maxScroll: number, artworkHeight: number, initialStretch: number): number {
   'worklet';
   if (translation > 0 || initialStretch > 0) {

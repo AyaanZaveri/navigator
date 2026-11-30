@@ -331,3 +331,10 @@ test('Continue Watching retains its composed image and logo across tab focus cha
   assert.match(artwork, /const blurMounted = artworkActive \|\| props.quality === 'carousel'/);
   assert.match(artwork, /props=\{props\} focused=\{artworkActive\}/);
 });
+
+
+test('native Android artwork crops the transparent portion of its static soft mask', () => {
+  const artwork = readFileSync(new URL('../components/effects/progressive-artwork.tsx', import.meta.url), 'utf8');
+  assert.match(artwork, /cropTransparentTop=\{Platform.OS === 'android' && overlay.start > 0\}/);
+  assert.match(artwork, /soft \? episodeBlurMask\(0, frame.rampEnd\)/);
+});

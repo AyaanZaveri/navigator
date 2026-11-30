@@ -343,7 +343,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
         style={{ position: 'absolute', top: 0, left: 0, right: 0, height: toolbar.toolbarHeight }}>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, header.surfaceStyle]} />
         <View pointerEvents="box-none" style={{ position: 'absolute', ...(leadingCompact && I18nManager.isRTL ? { right: right + toolbar.backGutter } : { left: left + toolbar.backGutter }), top: toolbar.toolbarPaddingTop }}>
-          <BackControl testID="title-detail-back" onBack={goBack} blurTarget={blurTarget} blurActive={focused && !streamScreenVisible && !playback && !header.visibility.surfaceOpaque} collapsed={header.visibility.surface} collapsedSurfaceStyle={header.surfaceStyle} />
+          <BackControl testID="title-detail-back" onBack={goBack} collapsed={header.visibility.surface} collapsedSurfaceStyle={header.surfaceStyle} />
         </View>
         {item && <Animated.View testID="title-detail-compact-name" pointerEvents="none" accessible={header.visibility.title} accessibilityLabel={item.name}
           accessibilityElementsHidden={!header.visibility.title} importantForAccessibility={header.visibility.title ? 'auto' : 'no-hide-descendants'}

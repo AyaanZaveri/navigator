@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HERO_EDGE_MOMENTUM_STIFFNESS, HERO_EDGE_RELEASE_STIFFNESS, heroEdgeContentTranslation, heroEdgeDragStretch, heroEdgeMomentumStretch, heroEdgeReleaseVelocity, heroEdgeZoomScale, heroLayout, heroMetadataParts, homeEdgeDragStretch, homeEdgeMomentumStretch } from '../lib/hero-presentation.ts';
+import { HERO_EDGE_MOMENTUM_STIFFNESS, HERO_EDGE_RELEASE_STIFFNESS, heroEdgeContentTranslation, heroEdgeDragStretch, heroEdgeMomentumStretch, heroEdgeReleaseVelocity, heroEdgeZoomScale, heroLayout, heroMetadataParts, homeEdgeDragStretch, homeEdgeMomentumStretch, homeEdgePanShouldYield } from '../lib/hero-presentation.ts';
 
 test('hero metadata is one concise discovery summary, not a detail fact list', () => {
   assert.deepEqual(heroMetadataParts({ id: 'tt1', type: 'movie', name: 'Film', genres: ['Action', 'Drama', 'Adventure'], contentRating: 'PG-13', year: 2025, runtime: '156 min', imdbRating: '7.6' }), ['Movie', 'Action', 'Drama', 'PG-13']);
@@ -147,4 +147,15 @@ test('a fast fling stretches only the top, never launches a bottom bounce', () =
   assert.equal(homeEdgeMomentumStretch(1470, max, 100, height), 0);
   assert.equal(homeEdgeMomentumStretch(30, 0, -2.5, height), 45);
   assert.equal(homeEdgeMomentumStretch(max, max, 2.5, height), 0);
+});
+
+
+test('ordinary Android vertical scrolls do not activate the elastic edge handler', () => {
+  assert.equal(homeEdgePanShouldYield(400, 1000, 0, 0), true);
+  assert.equal(homeEdgePanShouldYield(0, 1000, -10, 0), true);
+  assert.equal(homeEdgePanShouldYield(1000, 1000, 10, 0), true);
+  assert.equal(homeEdgePanShouldYield(0, 1000, 10, 0), false);
+  assert.equal(homeEdgePanShouldYield(1000, 1000, -10, 0), false);
+  assert.equal(homeEdgePanShouldYield(400, 1000, 10, 8), false);
+  assert.equal(homeEdgePanShouldYield(0, 0, -10, 0), false);
 });

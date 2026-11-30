@@ -99,7 +99,7 @@ test('title details reuse Home edge movement with a fixed scroll-linked toolbar'
   assert.match(detail, /Gesture\.Simultaneous\(Gesture\.Native\(\), edgeGesture\)/);
   assert.match(detail, /heroEdgeContentTranslation\(edgeStretch\.get\(\), android && edgeActive && !reducedMotion\)/);
   assert.match(detail, /heroEdgeZoomScale\(scrollY\.get\(\), edgeStretch\.get\(\), measuredArtworkHeight\.get\(\), android\)/);
-  assert.match(detail, /blurActive=\{focused && !streamScreenVisible && !playback && !header.visibility.surfaceOpaque\}/);
+  assert.doesNotMatch(detail, /<BackControl[^>]+blurTarget=/);
   assert.match(detail, /const artworkScale = useDerivedValue/);
   assert.match(detail, /scale: artworkScale.get\(\)/);
   const header = readFileSync(new URL('../lib/use-collapsible-header.ts', import.meta.url), 'utf8');

@@ -6,12 +6,13 @@ export const EPISODE_ARTWORK_REVEAL_MS = 500;
 export const EPISODE_ARTWORK_REVEAL_CURVE = [0.4, 0, 0.2, 1] as const;
 
 /** Remember recently displayed artwork, not merely prefetched requests. */
-export function createArtworkRevealHistory(limit = 256) {
+export function createArtworkRevealHistory(limit = 512) {
   const displayed = new Set<string>();
-  return (source: string) => {
+  const remember = (source: string) => {
     const unseen = !displayed.delete(source);
     displayed.add(source);
     if (displayed.size > limit) displayed.delete(displayed.values().next().value!);
     return unseen;
   };
+  return Object.assign(remember, { has: (source: string) => displayed.has(source) });
 }
