@@ -97,7 +97,7 @@ jobs:
           mkdir -p test-results
           npx expo prebuild --platform android --no-install
           cd android
-          ./gradlew assembleRelease --no-daemon | tee ../test-results/android-build.log
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m" --no-daemon | tee ../test-results/android-build.log
       - name: Start API 35 emulator and install app
         run: bash scripts/prepare-android-device.sh
       - name: Download adaptive fixtures from this run
