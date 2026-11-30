@@ -13,17 +13,17 @@ export type EpisodeArtworkSample = { brightness: number[][]; diffusionUri: strin
 
 /** Build an un-toned, edge-clamped progressive blur field from the lower edge
  * of the 16:9 still. Horizontal Gaussian spread widens continuously downward
- * to match Apple TV's lower card glass blur without desaturating the artwork. */
-export function diffuseEpisodeArtwork(grid: readonly (readonly (readonly number[])[])[], width = 32, height = 20) {
+ * from a tight seam match to Apple TV's deep bottom glass blur. */
+export function diffuseEpisodeArtwork(grid: readonly (readonly (readonly number[])[])[], width = 36, height = 24) {
   const rows = grid.length, columns = grid[0]?.length ?? 0;
   if (!rows || !columns) return null;
   const pixels = new Uint8Array(width * height * 3);
   const gaussian = (distance: number, sigma: number) => Math.exp(-0.5 * (distance / sigma) ** 2);
-  // Project the bottom edge of the still once in linear RGB so upper scene
+  // Project only the true bottom rows of the still in linear RGB so upper scene
   // features never bleed into the clamped lower extension.
   const sourceY = rows - 1;
-  const verticalSigma = Math.max(0.65, rows * 0.04);
-  const firstRow = Math.floor(rows * 0.72);
+  const verticalSigma = Math.max(0.55, rows * 0.035);
+  const firstRow = Math.floor(rows * 0.82);
   const verticalWeights = Array.from({ length: rows - firstRow }, (_, index) => gaussian(firstRow + index - sourceY, verticalSigma));
   const verticalWeight = verticalWeights.reduce((sum, weight) => sum + weight, 0);
   const vertical = Array.from({ length: columns }, (_, column) => {
@@ -36,7 +36,7 @@ export function diffuseEpisodeArtwork(grid: readonly (readonly (readonly number[
   });
   for (let y = 0; y < height; y++) {
     const progress = y / Math.max(1, height - 1);
-    const horizontalSigma = Math.max(0.9, columns * (0.04 + 0.125 * progress));
+    const horizontalSigma = Math.max(0.55, columns * (0.025 + 0.12 * progress));
     for (let x = 0; x < width; x++) {
       const sourceX = (columns - 1) * x / Math.max(1, width - 1);
       const rgb = [0, 0, 0];

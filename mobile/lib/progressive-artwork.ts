@@ -25,15 +25,13 @@ export function artworkBlurLayers(quality: ArtworkQuality, platform: string, con
     }
     const start = Math.max(0.12, Math.min(0.70, contentStart));
     const end = Math.max(start + 0.04, Math.min(0.98, imageEnd));
-    // Match Apple TV's gradual onset: keep the upper still crisp down to the
-    // eyebrow line, apply a gentle blur over the title, and expand smoothly
-    // into the edge-clamped lower extension without an early fog shelf.
-    const weakStart = Math.max(0.01, Math.min(end * 0.72, start - 0.06));
-    const weakEnd = Math.min(end - 0.02, weakStart + (end - weakStart) * 0.76);
-    const strongStart = Math.max(weakStart + 0.04, Math.min(end * 0.83, start + 0.01));
+    // Anchor the blur onset to the 16:9 still frame edge (expo-image on iOS
+    // halves blurRadius, so 8 and 20 match ~4px and ~10px Gaussian sigmas).
+    // This keeps subjects crisp down to ~74% of the still and melts smoothly
+    // into the edge-clamped lower blur at the bottom seam.
     return [
-      { radius: 5, start: weakStart, end: weakEnd },
-      { radius: 16, start: strongStart, end },
+      { radius: 8, start: end * 0.74, end: end * 0.92 },
+      { radius: 20, start: end * 0.84, end },
     ];
   }
   return quality === 'carousel' || platform === 'android' ? COMPACT_LAYERS : BLUR_LAYERS;
@@ -88,11 +86,11 @@ function episodeGlassColor(brightness?: readonly (readonly number[])[] | null, c
 const SOFT_STOPS = [0.2, 0.5, 0.8] as const;
 const smoothstep = (t: number) => t * t * (3 - 2 * t);
 
-/** Blend the un-toned edge-clamped blur into the 16:9 still right before the
- * frame ends, without covering the upper sharp artwork. */
-export function episodeArtworkDiffusionMask(imageEnd: number, placement: EpisodeBlurPlacement = 'standard') {
+/** Blend the un-toned edge-clamped blur across only the final 9% seam of the
+ * 16:9 still so the real blurred still remains intact down to its lower edge. */
+export function episodeArtworkDiffusionMask(imageEnd: number, _placement: EpisodeBlurPlacement = 'standard') {
   const end = lowerArtworkEnd(imageEnd);
-  return { start: end * (placement === 'lower' ? 0.88 : 0.85), end };
+  return { start: end * 0.91, end };
 }
 
 export function episodeBlurMask(start: number, end: number) {
@@ -125,9 +123,9 @@ export function episodeArtworkFade(contentStart: number, brightness?: readonly (
   const peakAlpha = episodeScrimOpacity(brightness, stillStart);
   const [r, g, b] = episodeGlassColor(brightness, stillStart);
   const tint = (scale: number) => `rgba(${r},${g},${b},${(peakAlpha * scale).toFixed(3)})`;
-  // Anchor the glass ramp cleanly to the copy onset and 16:9 frame edge,
-  // expanding continuously down to the bottom edge.
-  const fadeStart = Math.max(0.01, Math.min(end * 0.72, start - 0.06));
+  // Anchor the glass ramp cleanly to the 16:9 frame edge so it never creeps up
+  // onto the sharp upper still, expanding continuously down to the bottom edge.
+  const fadeStart = end * 0.72;
   const p1 = fadeStart + (end - fadeStart) * 0.39;
   const p2 = fadeStart + (end - fadeStart) * 0.72;
   const p3 = end;
