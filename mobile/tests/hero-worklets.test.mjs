@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { parseSync, transformFileSync } from '@babel/core';
 import { readFileSync } from 'node:fs';
-import { advanceCarouselProgress, blendCopyOffsets, blendWeights, carouselEaseOut, carouselFrameStep, dragProgress, snapDirection, swipeSettleProgress, HERO_SWIPE_SETTLE_MS, visualDragProgress, readyDragProgress, carouselIndex, dominantSlide, magneticProgress, magneticRailPosition, railProgress, railWeights, railCopyOffsets, railDetentIndex, swipeDetentIndex } from '../lib/hero-carousel.ts';
+import { advanceCarouselProgress, blendCopyOffsets, blendCopyWeights, blendWeights, carouselEaseOut, carouselFrameStep, dragProgress, snapDirection, swipeSettleProgress, HERO_SWIPE_SETTLE_MS, visualDragProgress, readyDragProgress, carouselIndex, dominantSlide, magneticProgress, magneticRailPosition, railProgress, railWeights, railCopyOffsets, railDetentIndex, swipeDetentIndex } from '../lib/hero-carousel.ts';
 import { heroEdgeDragStretch, heroEdgeReleaseVelocity, heroEdgeZoomScale, homeEdgeDragStretch, homeEdgeMomentumStretch } from '../lib/hero-presentation.ts';
 
 function compiledHeroWorklets() {
@@ -38,8 +38,8 @@ const transitionWorklet = () => serialized(code => code.includes('readWeights(')
 const frameWorklet = () => serialized(code => code.includes('carouselFrameStep(') && code.includes('swipeSettleProgress('));
 const updateWorklet = () => serialized(code => code.includes('visualDragProgress(') && code.includes('magneticProgress('));
 
-function compileEdgeWorklets() {
-  const filename = fileURLToPath(new URL('../lib/hero-presentation.ts', import.meta.url));
+function compileMathWorklets(path) {
+  const filename = fileURLToPath(new URL(path, import.meta.url));
   const { code } = transformFileSync(filename, {
     cwd: fileURLToPath(new URL('..', import.meta.url)),
     caller: { name: 'metro', platform: 'android', isDev: true },
@@ -60,7 +60,7 @@ function unpackWorklet(compiled) {
 }
 
 test('serialized edge worklets keep their nested helper captures on the UI runtime', () => {
-  const compiled = compileEdgeWorklets();
+  const compiled = compileMathWorklets('../lib/hero-presentation.ts');
   const scenarios = [
     [heroEdgeDragStretch, [120, 0, 0, 480]],
     [homeEdgeDragStretch, [120, 0, 0, 1500, 480, 0]],
@@ -74,6 +74,19 @@ test('serialized edge worklets keep their nested helper captures on the UI runti
   for (const [reference, args] of scenarios) {
     const worklet = unpackWorklet(compiled[reference.name]);
     assert.equal(worklet(...args), reference(...args), reference.name);
+  }
+});
+
+test('serialized copy blends retain their nested reuse helpers and wrap in the requested direction', () => {
+  const compiled = compileMathWorklets('../lib/hero-carousel.ts');
+  for (const reference of [blendCopyWeights, blendCopyOffsets]) {
+    const worklet = unpackWorklet(compiled[reference.name]);
+    for (const side of [1, -1]) {
+      for (const progress of [0, 0.1, 0.2, 0.35, 0.9, 1]) {
+        const args = [[0.2, 0.8, 0], [-0.7 * side, 0.2 * side, 0], 0, progress, side];
+        assert.deepEqual([...worklet(...args)], reference(...args));
+      }
+    }
   }
 });
 
@@ -163,6 +176,7 @@ test('serialized hero transition can read captured weights when swiping or tappi
   let blend;
   const closure = {
     readWeights: () => { readCount++; return current; },
+    readCopyWeights: () => current,
     readCopyOffsets: () => [-0.5, 0.5, 0],
     dominantSlide: weights => weights.indexOf(Math.max(...weights)),
     count: 3,
@@ -192,7 +206,7 @@ test('the serialized swipe release commits a fast flick even without an update f
   let haptics = 0;
   const closure = {
     direction: -1, swipeDistance: 260, dragProgress, snapDirection,
-    progress: { get: () => 0 },
+    progress: { get: () => 0 }, readCopyOffsets: () => [0, 0, 0],
     blend: { get: () => ({ anchor: 0, backward: 2, forward: 1, from: [1, 0, 0] }) },
     readyArtwork: { get: () => [0, 1, 2] }, swipePreviewActive: mutable(false), readyPreview: mutable([]), railPreviewOpacity: mutable(0),
     committed: { get: () => 0 },
@@ -321,7 +335,7 @@ test('a second flick starts from the unsettled destination without snapping visi
   let nextBlend;
   let startProgress;
   const closure = {
-    pendingSelection: { set: () => {} }, readWeights: () => from, readCopyOffsets: () => offsets,
+    pendingSelection: { set: () => {} }, readWeights: () => from, readCopyWeights: () => from, readCopyOffsets: () => offsets,
     blend: { get: () => ({ settleSide: 1, anchor: 1 }), set: value => { nextBlend = value; } },
     stopMotion: () => {}, progress: { set: value => { startProgress = value; } }, dominantSlide, carouselIndex, count: 3,
     readyDragProgress, visualDragProgress, direction: -1, swipeDistance: 260,
@@ -400,7 +414,7 @@ test('Android uses native elapsed-time timing for the release and commits only o
   let timing;
   const closure = {
     ANDROID: true, count: 3, reducedMotion: false, dominantSlide, HERO_SWIPE_SETTLE_MS, swipeSettleProgress, carouselEaseOut,
-    ReduceMotion: { System: 'system' }, readWeights: () => [0.5, 0.5, 0], readCopyOffsets: () => [-0.5, 0.5, 0],
+    ReduceMotion: { System: 'system' }, readWeights: () => [0.5, 0.5, 0], readCopyWeights: () => [0.5, 0.5, 0], readCopyOffsets: () => [-0.5, 0.5, 0],
     stopMotion: () => {}, finishTransition: index => finished.push(index), blend: mutable(null), progress: mutable(0), motion: mutable(null),
     withTiming: (target, config, callback) => { timing = { target, config, callback }; return target; },
   };
@@ -434,6 +448,7 @@ test('a burst of gesture events and a backwards frame timestamp cannot make rele
     blend, readyArtwork: { get: () => [0, 1, 2] }, swipeDetent: mutable(0), progress, motion, motionTimestamp,
     stopMotion, count: 3, reducedMotion: false, dominantSlide,
     readWeights: () => blendWeights(blend.get().from, 1, progress.get()),
+    readCopyWeights: () => blendWeights(blend.get().copyFrom ?? blend.get().from, 1, progress.get()),
     readCopyOffsets: () => blendCopyOffsets(blend.get().from, blend.get().offsets, 1, progress.get(), 1),
     finishTransition: index => { finished = index; stopMotion(); },
     scheduleOnRN: () => {},
@@ -464,4 +479,19 @@ test('a burst of gesture events and a backwards frame timestamp cannot make rele
     assert.ok(progress.get() >= before && progress.get() - before <= 0.145);
   }
   assert.equal(finished, 1);
+});
+
+test('a short interrupted swipe settles the old incoming wordmark in its original direction', () => {
+  const release = serialized(code => code.includes('snapDirection(') && code.includes('transitionTo('));
+  const transitions = [];
+  const closure = {
+    ANDROID: true, direction: -1, swipeDistance: 260, snapDirection, dragProgress,
+    blend: mutable({ anchor: 1, backward: 0, forward: 2, from: [0.5, 0.5, 0] }),
+    progress: mutable(0.1), readCopyOffsets: () => [-0.55, 0.35, 0.9],
+    readyArtwork: mutable([0, 1, 2]), swipePreviewActive: mutable(false), readyPreview: mutable([]), railPreviewOpacity: mutable(0),
+    swipeDetent: mutable(1), pendingSelection: mutable(null), transitionTo: (...args) => transitions.push(args), scheduleOnRN: () => {},
+  };
+  release.call({ __closure: closure }, { translationX: -26, velocityX: 0 }, true);
+  assert.equal(transitions[0][0], 1);
+  assert.equal(transitions[0][5], 1, 'Do not reverse the visible wordmarks while the earlier incoming title is still on the right');
 });

@@ -201,3 +201,30 @@ test('rail haptics wait for dot centers in either direction', () => {
   assert.equal(railDetentIndex(3.2, 0), 3);
   assert.equal(railDetentIndex(0.8, 4), 1);
 });
+
+test('a committed swipe distance wins over a brief opposite release velocity', () => {
+  assert.equal(snapDirection(0.6, -1800, 260), 1);
+  assert.equal(snapDirection(-0.6, 1800, 260), -1);
+  assert.equal(snapDirection(0.1, 800, 260), 1);
+});
+
+test('a wrapped title still visible on the outgoing side fades before reentering from the correct side', async () => {
+  const { blendCopyWeights } = await import('../lib/hero-carousel.ts');
+  for (const side of [1, -1]) {
+    const from = [0.1, 0.9, 0];
+    const offsets = [-0.6 * side, 0.2 * side, 0];
+    const target = 0;
+    assert.equal(blendCopyWeights(from, offsets, target, 0, side)[target], from[target]);
+    assert.equal(blendCopyOffsets(from, offsets, target, 0, side)[target], offsets[target]);
+    let previous = offsets[target] * side;
+    for (let step = 1; step <= 100; step++) {
+      const fraction = step / 100;
+      const weight = blendCopyWeights(from, offsets, target, fraction, side)[target];
+      const position = blendCopyOffsets(from, offsets, target, fraction, side)[target] * side;
+      if (position > previous) assert.ok(weight < 1e-8, 'Only a fully hidden title can relocate to the incoming side');
+      previous = position;
+    }
+    assert.equal(blendCopyWeights(from, offsets, target, 1, side)[target], 1);
+    assert.equal(blendCopyOffsets(from, offsets, target, 1, side)[target], 0);
+  }
+});
