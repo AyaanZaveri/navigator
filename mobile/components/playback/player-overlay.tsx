@@ -438,16 +438,6 @@ export function PlayerOverlay({
 
       </BlurTargetView>
 
-      {/* First-frame state marker for automated playback checks */}
-      {controller.firstFrame && !controller.failed && (
-        <View
-          testID="catalog-player-first-frame"
-          pointerEvents="none"
-          accessible={false}
-          style={styles.firstFrameMarker}
-        />
-      )}
-
       {/* Video tap, double-tap seek, and 2x hold gesture plane */}
       {controller.firstFrame && !controller.failed && (
         <GestureDetector gesture={surfaceGesture}>
@@ -823,6 +813,17 @@ export function PlayerOverlay({
         />
       )}
 
+      {/* First-frame state marker for automated playback checks (last sibling so Android accessibility sees it unoccluded) */}
+      {controller.firstFrame && !controller.failed && (
+        <View
+          testID="catalog-player-first-frame"
+          collapsable={false}
+          pointerEvents="none"
+          accessible={false}
+          style={styles.firstFrameMarker}
+        />
+      )}
+
       <PortalHost name={menuHost.name} />
     </View>
   );
@@ -883,7 +884,16 @@ function PlayerLoadingArtwork({ metadata, visible }: { metadata: PlayerMetadata;
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000000', position: 'relative' },
-  firstFrameMarker: { position: 'absolute', top: 0, left: 0, width: 1, height: 1, opacity: 0.01 },
+  firstFrameMarker: {
+    position: 'absolute',
+    bottom: 12,
+    left: 12,
+    width: 4,
+    height: 4,
+    backgroundColor: 'rgba(0, 0, 0, 0.02)',
+    zIndex: 50,
+    elevation: 20,
+  },
   scrimLayer: {
     ...StyleSheet.absoluteFill,
     zIndex: 10,
