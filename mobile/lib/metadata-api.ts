@@ -287,13 +287,24 @@ export async function loadTMDBHomeHero(token: string, signal?: AbortSignal, toda
 /** Resolve a discovery item to its IMDb identity before it can open native
  * details or request Stremio streams. Each rail has two workers, so six
  * independently loading rails never launch more than twelve identity lookups. */
-export async function loadTMDBHomeRow(feed: TMDBHomeFeed, token: string, signal?: AbortSignal): Promise<HomeSection> {
+export async function loadTMDBHomeRow(feed: TMDBHomeFeed, token: string, signal?: AbortSignal, onFirstBatch?: (section: HomeSection) => void): Promise<HomeSection> {
   const params = new URLSearchParams({ language: 'en-US', include_adult: 'false', ...('params' in feed ? feed.params : {}) });
   const data = await requestJson('TMDB', `${TMDB}/${feed.path}?${params}`, { parent: signal, token });
   if (!Array.isArray(data?.results)) throw new Error('TMDB returned an invalid catalog.');
   const candidates = rows(data.results).filter(item => item.adult !== true && positiveInteger(item.id)).slice(0, 20);
   const items: (MediaItem | undefined)[] = Array(candidates.length);
   const ids = new Map<number, Promise<MediaItem | undefined>>();
+  const firstBatch = Math.min(4, candidates.length);
+  let settledFirstBatch = 0;
+  const sectionFor = (values: readonly (MediaItem | undefined)[]): HomeSection => {
+    const seen = new Set<string>();
+    const mediaItems = values.flatMap(item => {
+      if (!item || seen.has(item.id)) return [];
+      seen.add(item.id);
+      return [item];
+    });
+    return { key: `tmdb-${feed.key}`, sectionName: feed.sectionName, mediaItems };
+  };
   let next = 0;
   let failures = 0;
   await Promise.all(Array.from({ length: Math.min(2, candidates.length) }, async () => {
@@ -309,17 +320,18 @@ export async function loadTMDBHomeRow(feed: TMDBHomeFeed, token: string, signal?
         }
         items[index] = await lookup;
       } catch { failures++; }
+      finally {
+        if (index < firstBatch && ++settledFirstBatch === firstBatch && !signal?.aborted && onFirstBatch) {
+          const section = sectionFor(items.slice(0, firstBatch));
+          if (section.mediaItems.length) onFirstBatch(section);
+        }
+      }
     }
   }));
   if (signal?.aborted) throw new Error('TMDB request was cancelled.');
-  const seen = new Set<string>();
-  const mediaItems = items.flatMap(item => {
-    if (!item || seen.has(item.id)) return [];
-    seen.add(item.id);
-    return [item];
-  });
-  if (!mediaItems.length && failures) throw new Error('Could not resolve TMDB titles. Try again.');
-  return { key: `tmdb-${feed.key}`, sectionName: feed.sectionName, mediaItems };
+  const section = sectionFor(items);
+  if (!section.mediaItems.length && failures) throw new Error('Could not resolve TMDB titles. Try again.');
+  return section;
 }
 
 /** A low-cost recovery path for an unavailable IMDb poster. */

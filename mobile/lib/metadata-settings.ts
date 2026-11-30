@@ -23,13 +23,13 @@ function publish(next: MetadataSettings) {
   for (const listener of listeners) listener();
 }
 
-function publishPreferences(preferences: MetadataPreferences) {
+function publishPreferences(preferences: MetadataPreferences, persisted?: { titleRevision?: number; ratingsRevision?: number }) {
   const { provider, tmdbToken, mdbListKey } = preferences;
   publish({
     ...preferences,
     status: 'ready',
-    titleRevision: settings.titleRevision + Number(provider !== settings.provider || (provider === 'tmdb' && tmdbToken !== settings.tmdbToken)),
-    ratingsRevision: settings.ratingsRevision + Number(mdbListKey !== settings.mdbListKey),
+    titleRevision: persisted?.titleRevision ?? settings.titleRevision + Number(provider !== settings.provider || (provider === 'tmdb' && tmdbToken !== settings.tmdbToken)),
+    ratingsRevision: persisted?.ratingsRevision ?? settings.ratingsRevision + Number(mdbListKey !== settings.mdbListKey),
   });
 }
 
@@ -38,7 +38,7 @@ function subscribe(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
-function getSnapshot() {
+export function getMetadataSettingsSnapshot() {
   return settings;
 }
 
@@ -54,12 +54,15 @@ export function readMetadataSettings() {
     try {
       const store = await secureStore();
       const raw = await store.getItemAsync(STORAGE_KEY);
-      const saved: Partial<MetadataPreferences> | null = raw ? JSON.parse(raw) : null;
+      const saved: Partial<MetadataSettings> | null = raw ? JSON.parse(raw) : null;
       const tmdbToken = typeof saved?.tmdbToken === 'string' ? saved.tmdbToken.trim() || undefined : undefined;
       const mdbListKey = typeof saved?.mdbListKey === 'string' ? saved.mdbListKey.trim() || undefined : undefined;
       publishPreferences({
         tmdbToken, mdbListKey,
         provider: saved?.provider === 'tmdb' && tmdbToken ? 'tmdb' : 'cinemeta',
+      }, {
+        titleRevision: Number.isSafeInteger(saved?.titleRevision) && saved!.titleRevision! >= 0 ? saved!.titleRevision : undefined,
+        ratingsRevision: Number.isSafeInteger(saved?.ratingsRevision) && saved!.ratingsRevision! >= 0 ? saved!.ratingsRevision : undefined,
       });
     } catch {
       publish({ ...settings, status: 'unavailable' });
@@ -75,7 +78,10 @@ export async function saveMetadataSettings(changes: Partial<MetadataPreferences>
   saving = true;
   try {
     const store = await secureStore();
-    await store.setItemAsync(STORAGE_KEY, JSON.stringify({ provider, tmdbToken, mdbListKey }), {
+    await store.setItemAsync(STORAGE_KEY, JSON.stringify({ provider, tmdbToken, mdbListKey,
+      titleRevision: settings.titleRevision + Number(provider !== settings.provider || (provider === 'tmdb' && tmdbToken !== settings.tmdbToken)),
+      ratingsRevision: settings.ratingsRevision + Number(mdbListKey !== settings.mdbListKey),
+    }), {
       keychainAccessible: store.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
     });
   } catch {
@@ -87,7 +93,7 @@ export async function saveMetadataSettings(changes: Partial<MetadataPreferences>
 }
 
 export function useMetadataSettings() {
-  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const snapshot = useSyncExternalStore(subscribe, getMetadataSettingsSnapshot, getMetadataSettingsSnapshot);
   useEffect(() => { if (snapshot.status === 'loading') void readMetadataSettings(); }, [snapshot.status]);
   return snapshot;
 }

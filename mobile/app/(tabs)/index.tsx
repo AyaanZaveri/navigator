@@ -16,13 +16,14 @@ import { useArtworkStatusBar } from '@/lib/use-artwork-status-bar';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Platform, View, useWindowDimensions } from 'react-native';
+import { Platform, View, useWindowDimensions } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useComposedEventHandler, useReducedMotion } from 'react-native-reanimated';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
 import { THEME } from '@/lib/theme';
+import { HomeLoadingHero, HomeLoadingRail } from '@/components/home/home-loading';
 
 const EMPTY_FEATURED: MediaItem[] = [];
 
@@ -49,7 +50,13 @@ export default function HomeScreen() {
   const tmdb = useQueries({
     queries: TMDB_HOME_FEEDS.map(feed => ({
       queryKey: ['home-tmdb', metadata.titleRevision, feed.key],
-      queryFn: ({ signal }: { signal: AbortSignal }) => loadTMDBHomeRow(feed, tmdbToken!, signal),
+      queryFn: ({ signal }: { signal: AbortSignal }) => {
+        const key = ['home-tmdb', metadata.titleRevision, feed.key];
+        const cached = queryClient.getQueryData<HomeSection>(key);
+        return loadTMDBHomeRow(feed, tmdbToken!, signal, cached?.mediaItems.length ? undefined : section => {
+          if (!signal.aborted) queryClient.setQueryData(key, section);
+        });
+      },
       enabled: !!tmdbToken,
       staleTime: 5 * 60 * 1000,
       retry: false,
@@ -71,13 +78,12 @@ export default function HomeScreen() {
     <Button variant="secondary" className="self-start" onPress={() => void resumeQuery.refetch()}><Text>Try again</Text></Button>
   </View> : null;
   const addonQuery = useQuery({ queryKey: ['home-addon-catalogs'], queryFn: ({ signal }) => stremioStreams.loadHomeCatalogs(signal), enabled: focused, staleTime: 0, retry: false });
-  const discoverySections = tmdbToken && (tmdb.pending || tmdb.sections.length) ? tmdb.sections : query.data?.sections ?? [];
+  const discoverySections = tmdbToken && tmdb.sections.length ? tmdb.sections : query.data?.sections ?? [];
   const sections = useMemo(() => [...discoverySections, ...(addonQuery.data ?? [])], [discoverySections, addonQuery.data]);
   // Featured titles use the web's independent watch-availability feeds. Do
   // not promote titles from trending, provider or add-on rows into the hero.
-  const featured = tmdbToken && heroQuery.data?.length ? heroQuery.data
-    : tmdbToken && heroQuery.isPending ? EMPTY_FEATURED : query.data?.featured ?? EMPTY_FEATURED;
-  const heroPending = metadata.status === 'loading' || (!!tmdbToken && heroQuery.isPending) || (!featured.length && query.isPending);
+  const featured = tmdbToken && heroQuery.data?.length ? heroQuery.data : query.data?.featured ?? EMPTY_FEATURED;
+  const heroPending = !featured.length && (metadata.status === 'loading' || (!!tmdbToken && heroQuery.isPending) || query.isPending);
   const heroFailed = !featured.length && (query.isError || (!!tmdbToken && heroQuery.isError));
   const railTitles = useMemo(() => sections.slice(0, 2).flatMap(section => section.mediaItems.slice(0, 3)), [sections]);
   useTitlePrefetch(focused ? railTitles : [], 6);
@@ -90,7 +96,8 @@ export default function HomeScreen() {
   }, [prepareTitle, router]);
   const hasHero = featured.length > 0;
   const [artworkUri, setArtworkUri] = useState<string>();
-  const artworkHeight = heroLayout(width, height, insets.left, insets.right).height - 4;
+  const heroGeometry = heroLayout(width, height, insets.left, insets.right);
+  const artworkHeight = heroGeometry.height - 4;
   const { style: statusStyle, onScroll, scrollY } = useArtworkStatusBar(hasHero ? artworkUri : undefined, colorScheme !== 'dark', focused, insets.top, artworkHeight, true);
   const { scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, focused && hasHero, artworkHeight);
   const android = Platform.OS === 'android';
@@ -101,16 +108,17 @@ export default function HomeScreen() {
   const scrollHandler = useComposedEventHandler([onScroll, onEdgeScroll]);
   const catalogGap = roomy ? 32 : 20;
   const heroGap = hasHero ? (roomy ? 16 : 8) : 0;
-  const hasCatalogFooter = !!tmdbToken && (tmdb.pending || tmdb.failed);
+  const showCatalogPlaceholder = !sections.length && ((!!tmdbToken && tmdb.pending) || query.isPending);
+  const hasCatalogFooter = showCatalogPlaceholder || (!!tmdbToken && tmdb.failed);
   const hero = hasHero ? <HomeHero items={featured} onOpen={open} onArtworkChange={setArtworkUri} scrollY={scrollY} edgeStretch={edgeStretch} />
-    : <View className="items-center justify-center gap-4 px-8" style={{ minHeight: 380, paddingTop: insets.top + 64 }}>
-        {heroPending ? <><ActivityIndicator color={theme.foreground} /><Text variant="muted">Loading featured titles…</Text></> : heroFailed ? <>
+    : heroPending ? <HomeLoadingHero layout={heroGeometry} /> : <View className="items-center justify-center gap-4 px-8" style={{ minHeight: 380, paddingTop: insets.top + 64 }}>
+        {heroFailed ? <>
           <Text className="text-center text-xl font-nav-semibold">Featured titles are unavailable</Text><Text className="text-center text-muted-foreground">Check your connection and try again.</Text>
           <Button onPress={() => { void query.refetch(); if (tmdbToken) void heroQuery.refetch(); }}><Text>Try again</Text></Button>
         </> : <Text className="text-xl font-nav-semibold">Browse movies and TV shows</Text>}
       </View>;
   const catalogFooter = <>
-    {tmdbToken && tmdb.pending && <View className="flex-row items-center justify-center gap-2 py-4"><ActivityIndicator color={theme.foreground} /><Text variant="muted">Loading TMDB catalogs…</Text></View>}
+    {showCatalogPlaceholder && <HomeLoadingRail />}
     {tmdbToken && tmdb.failed && <View className="items-center gap-2 px-4 py-2"><Text variant="muted">Some TMDB catalogs are unavailable.</Text><Button variant="secondary" onPress={() => void queryClient.refetchQueries({ queryKey: ['home-tmdb', metadata.titleRevision], type: 'active' })}><Text>Try again</Text></Button></View>}
   </>;
   // Retain loaded vertical sections. A virtualized outer list can replace a
