@@ -6,7 +6,7 @@ import { encodeArtworkPng } from './artwork-png';
 // 16:9 still at its top and an edge extension below it. Keep these stops in
 // that coordinate space, then map them onto the actual card geometry.
 const REFERENCE_IMAGE_END = (393 * 9 / 16) / 368;
-const GLASS_LAYERS = [
+export const EPISODE_GLASS_LAYERS = [
   { sigma: 1.8, start: 0.44, end: 0.52, saturation: 1.06 },
   { sigma: 4, start: 0.49, end: 0.58, saturation: 1.08 },
   { sigma: 8, start: 0.55, end: 0.66, saturation: 1.08 },
@@ -106,7 +106,7 @@ function* renderEpisodeGlassSteps(source: Pixels, imageEnd: number) {
   yield;
   const pixels = Float32Array.from(extended);
   const a = new Float32Array(pixels.length), b = new Float32Array(pixels.length);
-  for (const layer of GLASS_LAYERS) {
+  for (const layer of EPISODE_GLASS_LAYERS) {
     // Each masked filter samples the previous composite, including the still
     // and its extension. In particular, the strong lower blur never wipes
     // out the real pixels just before the 16:9 seam.

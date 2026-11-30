@@ -47,10 +47,10 @@ test('detail starts all-season artwork warming independently of virtualized epis
   assert.match(prefetch, /episodeArtworkUrls\(episodes, fallback\)/);
   assert.match(prefetch, /warmArtworkSource\(uri\)/);
   assert.doesNotMatch(prefetch, /episodeArtworkSampleQueryOptions|decodeEpisodeGlass/);
-  assert.match(card, /useQuery\(\{ \.\.\.episodeArtworkSampleQueryOptions\(source, imageEnd\), enabled: !!source && source === displayedSource && artworkActive \}\)/);
+  assert.match(card, /useQuery\(\{ \.\.\.episodeArtworkSampleQueryOptions\(source, imageEnd\), enabled: !!source && source === displayedSource && artworkActive && \(!nativeArtworkAvailable\(\) \|\| nativeFallbackSource === source\) \}\)/);
   assert.match(card, /episodeGlassUri=\{sample\?\.glassUri\}/);
   assert.match(card, /episodeMaterialPending=\{samplePending && artworkActive\}/);
-  assert.match(artwork, /reveal.set\(onReady \|\| revealImmediately \? 1 : withTiming\(1, timing\)\)/);
+  assert.match(artwork, /reveal.set\(onReady \|\| revealImmediately \|\| renderEngine === 'current' \? 1 : withTiming\(1, timing\)\)/);
 });
 
 test('episode cards show a next-card preview and scale the copy area with system text size', () => {
