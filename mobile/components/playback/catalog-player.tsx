@@ -8,6 +8,7 @@ import { formatLanguageTrack } from '@/lib/player-track-language';
 import { requireOptionalNativeModule, useEvent, useEventListener } from 'expo';
 import { useNavigation } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import * as SystemUI from 'expo-system-ui';
 import { useVideoPlayer, VideoView, type AudioTrack, type SubtitleTrack, type VideoSourceObject } from 'expo-video';
 import { X } from 'lucide-react-native';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -327,8 +328,12 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
   const [attempt, setAttempt] = useState(0);
   const [closing, setClosing] = useState(false);
   const [rotationRequested, setRotationRequested] = useState(false);
+  const [restoringOrientation, setRestoringOrientation] = useState(false);
+  const [barsRestored, setBarsRestored] = useState(false);
+  const [rotationBackgroundReady, setRotationBackgroundReady] = useState(Platform.OS !== 'android');
   const [ready, setReady] = useState(false);
   const [bounds, setBounds] = useState({ width: 0, height: 0 });
+  const initialLandscape = useRef<boolean | null>(null);
   const playerBackHandler = useRef<(() => boolean) | null>(null);
   const resolvedMetadata = useMemo<PlayerMetadata>(
     () => metadata ?? { title },
@@ -336,25 +341,65 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
   );
   useAndroidBackPreviewBlocked(true);
 
-  // Cover the previous screen before asking the OS to rotate. A separate Modal
-  // window races the stack's orientation and status-bar changes on both platforms.
+  // Android can expose the Activity decor during the system rotation, outside
+  // the current React layout bounds. Prepare that native background before
+  // locking orientation, then restore its original color when leaving playback.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    let mounted = true;
+    let changedBackground = false;
+    let previousBackground: Awaited<ReturnType<typeof SystemUI.getBackgroundColorAsync>> = null;
+    void (async () => {
+      try {
+        previousBackground = await SystemUI.getBackgroundColorAsync();
+        if (!mounted) return;
+        changedBackground = true;
+        await SystemUI.setBackgroundColorAsync('#000000');
+      } catch {
+        // Keep the React canvas usable even if the native module is unavailable.
+      } finally {
+        if (mounted) setRotationBackgroundReady(true);
+      }
+    })();
+    return () => {
+      mounted = false;
+      if (changedBackground) void SystemUI.setBackgroundColorAsync(previousBackground).catch(() => {});
+    };
+  }, []);
+
+  // onLayout arrives before the first draw. Keep the black cover for a full
+  // frame before asking Android to capture and rotate the window snapshot.
   const hasLayout = bounds.width > 0 && bounds.height > 0;
   useEffect(() => {
-    if (!hasLayout || rotationRequested || closing) return;
-    const frame = requestAnimationFrame(() => setRotationRequested(true));
-    return () => cancelAnimationFrame(frame);
-  }, [closing, hasLayout, rotationRequested]);
+    if (!hasLayout || !rotationBackgroundReady || rotationRequested || closing) return;
+    let paintFrame = 0;
+    const frame = requestAnimationFrame(() => {
+      paintFrame = requestAnimationFrame(() => setRotationRequested(true));
+    });
+    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(paintFrame); };
+  }, [closing, hasLayout, rotationBackgroundReady, rotationRequested]);
+
+  // Match that handoff on exit. Remove the video and render the black cover
+  // before allowing the OS to restore the original orientation.
+  useEffect(() => {
+    if (!closing || restoringOrientation) return;
+    let paintFrame = 0;
+    const frame = requestAnimationFrame(() => {
+      paintFrame = requestAnimationFrame(() => setRestoringOrientation(true));
+    });
+    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(paintFrame); };
+  }, [closing, restoringOrientation]);
 
   useLayoutEffect(() => {
     if (Platform.OS !== 'ios') return;
-    navigation.setOptions?.({ gestureEnabled: false });
-    return () => navigation.setOptions?.({ gestureEnabled: true, orientation: 'default' });
+    navigation.setOptions?.({ gestureEnabled: false, autoHideHomeIndicator: true });
+    return () => navigation.setOptions?.({ gestureEnabled: true, orientation: 'default', autoHideHomeIndicator: false });
   }, [navigation]);
 
   useLayoutEffect(() => {
     if (Platform.OS !== 'ios' || !rotationRequested) return;
-    navigation.setOptions?.(closing ? { orientation: 'default' } : { orientation: 'landscape' });
-  }, [closing, navigation, rotationRequested]);
+    navigation.setOptions?.(restoringOrientation ? { orientation: 'default' } : { orientation: 'landscape' });
+  }, [navigation, restoringOrientation, rotationRequested]);
 
   // Mount playback only after the landscape layout has stopped changing. The
   // bounded fallback allows iPad multitasking and Android multi-window layouts
@@ -377,18 +422,26 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
   const finishClose = useCallback(() => {
     if (closeCompleted.current) return;
     closeCompleted.current = true;
-    onCloseRef.current();
+    setBarsRestored(true);
   }, []);
   useEffect(() => {
-    if (!closing) return;
-    const timer = setTimeout(finishClose, 350);
-    return () => clearTimeout(timer);
-  }, [bounds, closing, finishClose]);
+    if (!barsRestored) return;
+    const frame = requestAnimationFrame(() => onCloseRef.current());
+    return () => cancelAnimationFrame(frame);
+  }, [barsRestored]);
   useEffect(() => {
-    if (!closing) return;
+    if (!restoringOrientation || !hasLayout) return;
+    // Do not dismiss the cover on the still-landscape layout during a return
+    // to portrait. Rotation may have started before its new bounds arrive.
+    if (initialLandscape.current !== null && (bounds.width > bounds.height) !== initialLandscape.current) return;
+    const timer = setTimeout(finishClose, 180);
+    return () => clearTimeout(timer);
+  }, [bounds, hasLayout, restoringOrientation, finishClose]);
+  useEffect(() => {
+    if (!restoringOrientation) return;
     const timer = setTimeout(finishClose, 1200);
     return () => clearTimeout(timer);
-  }, [closing, finishClose]);
+  }, [restoringOrientation, finishClose]);
 
   const handleClose = useCallback(() => setClosing(true), []);
   useEffect(() => {
@@ -402,15 +455,20 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
   return (
     <GestureHandlerRootView
       style={styles.playerRoot}
+      collapsable={false}
       accessibilityViewIsModal
-      onLayout={({ nativeEvent: { layout } }) => setBounds(previous =>
-        previous.width === layout.width && previous.height === layout.height
-          ? previous : { width: layout.width, height: layout.height })}
+      onLayout={({ nativeEvent: { layout } }) => {
+        if (initialLandscape.current === null && layout.width > 0 && layout.height > 0) {
+          initialLandscape.current = layout.width > layout.height;
+        }
+        setBounds(previous => previous.width === layout.width && previous.height === layout.height
+          ? previous : { width: layout.width, height: layout.height });
+      }}
     >
-      <StatusBar style="light" hidden />
+      <StatusBar style="light" hidden={!barsRestored} />
       {Platform.OS === 'android' && rotationRequested && (
         <ScreenContainer pointerEvents="none" style={styles.orientationBridge}>
-          <Screen activityState={2} statusBarHidden screenOrientation={closing ? 'default' : 'landscape'} />
+          <Screen activityState={2} statusBarHidden={!barsRestored} navigationBarHidden={!barsRestored} screenOrientation={restoringOrientation ? 'default' : 'landscape'} />
         </ScreenContainer>
       )}
       {ready && !closing && (

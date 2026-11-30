@@ -23,7 +23,6 @@ import {
 } from '@/lib/player-presentation';
 import { useTitleLogo } from '@/lib/title-cache';
 import { PortalHost } from '@rn-primitives/portal';
-import { BlurTargetView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   Captions,
@@ -159,8 +158,6 @@ export function PlayerOverlay({
   const controlsVisible = !controller.firstFrame || controller.failed || controller.ended || hasOpenOverlay || scrubState.active || chromeVisible;
   const secondaryChromeVisible = controlsVisible && !scrubState.active;
   const centerTransportVisible = secondaryChromeVisible && controller.firstFrame && !controller.failed && !hasOpenOverlay;
-  const androidBlurActive = controlsVisible && controller.firstFrame && !controller.failed;
-  const androidSecondaryBlurActive = secondaryChromeVisible && !controller.failed;
 
   useEffect(() => {
     if (hideTimer.current) {
@@ -427,16 +424,14 @@ export function PlayerOverlay({
 
   return (
     <View ref={menuHost.root} collapsable={false} testID="catalog-player" style={styles.root}>
-      {/* The video lives inside BlurTargetView so Android 12+ BlurView samples live pixels */}
-      <BlurTargetView ref={menuHost.blurTarget} style={StyleSheet.absoluteFill}>
-        <View
-          testID={controller.engine === 'aether' ? 'catalog-player-engine-aether' : 'catalog-player-engine-expo'}
-          style={StyleSheet.absoluteFill}
-        >
-          {controller.video}
-        </View>
-
-      </BlurTargetView>
+      {/* Keep the video outside the chrome's rendering pass. In particular,
+          no Android effect samples a new full-resolution texture every frame. */}
+      <View
+        testID={controller.engine === 'aether' ? 'catalog-player-engine-aether' : 'catalog-player-engine-expo'}
+        style={StyleSheet.absoluteFill}
+      >
+        {controller.video}
+      </View>
 
       {/* Video tap, double-tap seek, and 2x hold gesture plane */}
       {controller.firstFrame && !controller.failed && (
@@ -448,9 +443,8 @@ export function PlayerOverlay({
       {/* Subtle full-screen dim + bottom legibility scrim (sibling behind glass controls, never an ancestor of GlassView) */}
       {controller.firstFrame && !controller.failed && (
         <Animated.View pointerEvents="none" style={[styles.scrimLayer, scrimFadeStyle]}>
-          <View style={styles.centerDimScrim} />
           <LinearGradient
-            colors={['rgba(0, 0, 0, 0.34)', 'transparent', 'transparent', 'rgba(0, 0, 0, 0.44)', 'rgba(0, 0, 0, 0.84)']}
+            colors={['rgba(0, 0, 0, 0.49)', 'rgba(0, 0, 0, 0.22)', 'rgba(0, 0, 0, 0.22)', 'rgba(0, 0, 0, 0.56)', 'rgba(0, 0, 0, 0.88)']}
             locations={[0, 0.22, 0.56, 0.78, 1]}
             style={StyleSheet.absoluteFill}
           />
@@ -484,8 +478,6 @@ export function PlayerOverlay({
               disabled={!controller.canSeek}
               visible={centerTransportVisible}
               size={layout.seekButtonSize}
-              blurTarget={menuHost.blurTarget}
-              blurActive={centerTransportVisible}
               onPress={() => performSeekBy(-PLAYER_SEEK_STEP_SECONDS)}
             >
               <Seek10Icon direction="backward" size={seekIconSize} color="#ffffff" />
@@ -497,8 +489,6 @@ export function PlayerOverlay({
               prominent
               visible={centerTransportVisible}
               size={layout.playButtonSize}
-              blurTarget={menuHost.blurTarget}
-              blurActive={centerTransportVisible}
               onPress={handleTogglePlay}
             >
               {controller.isPlaying ? (
@@ -515,8 +505,6 @@ export function PlayerOverlay({
               disabled={!controller.canSeek}
               visible={centerTransportVisible}
               size={layout.seekButtonSize}
-              blurTarget={menuHost.blurTarget}
-              blurActive={centerTransportVisible}
               onPress={() => performSeekBy(PLAYER_SEEK_STEP_SECONDS)}
             >
               <Seek10Icon direction="forward" size={seekIconSize} color="#ffffff" />
@@ -534,7 +522,7 @@ export function PlayerOverlay({
             seekFeedback.direction === 'backward' ? styles.seekFeedbackLeft : styles.seekFeedbackRight,
           ]}
         >
-          <PlayerStatusPill visible blurTarget={menuHost.blurTarget} blurActive>
+          <PlayerStatusPill visible>
             <Icon as={seekFeedback.direction === 'backward' ? ChevronsLeft : ChevronsRight} size={16} color="#ffffff" />
             <Text style={styles.statusPillText}>
               {seekFeedback.direction === 'backward' ? `-${seekFeedback.amount}s` : `+${seekFeedback.amount}s`}
@@ -585,8 +573,6 @@ export function PlayerOverlay({
           testID="catalog-player-close"
           accessibilityLabel="Close player"
           visible={controlsVisible}
-          blurTarget={menuHost.blurTarget}
-          blurActive={androidBlurActive}
           size={layout.chromeButtonSize}
           onPress={onClose}
         >
@@ -595,13 +581,13 @@ export function PlayerOverlay({
 
         <View pointerEvents="none" style={styles.topCenter}>
           {speedBoost && (
-            <PlayerStatusPill visible blurTarget={menuHost.blurTarget} blurActive>
+            <PlayerStatusPill visible>
               <Icon as={FastForward} size={15} color="#ffffff" fill="#ffffff" />
               <Text style={styles.statusPillText}>2× speed</Text>
             </PlayerStatusPill>
           )}
           {!speedBoost && controller.firstFrame && controller.isBuffering && !controller.failed && (
-            <PlayerStatusPill visible blurTarget={menuHost.blurTarget} blurActive>
+            <PlayerStatusPill visible>
               <ActivityIndicator size="small" color="#ffffff" />
               <Text style={styles.statusPillText}>Buffering…</Text>
             </PlayerStatusPill>
@@ -658,8 +644,6 @@ export function PlayerOverlay({
                     accessibilityState={{ expanded: openDrawer === 'chapters' }}
                     active={openDrawer === 'chapters'}
                     visible={secondaryChromeVisible}
-                    blurTarget={menuHost.blurTarget}
-                    blurActive={androidSecondaryBlurActive}
                     size={layout.chromeButtonSize}
                     onPress={() => toggleDrawer('chapters')}
                   >
@@ -672,8 +656,6 @@ export function PlayerOverlay({
                     accessibilityLabel={`Video framing: ${VIDEO_FIT_LABELS[controller.videoFit]}. Switch to ${VIDEO_FIT_LABELS[nextFit]}`}
                     active={controller.videoFit !== 'contain'}
                     visible={secondaryChromeVisible}
-                    blurTarget={menuHost.blurTarget}
-                    blurActive={androidSecondaryBlurActive}
                     size={layout.chromeButtonSize}
                     onPress={handleCycleVideoFit}
                   >
@@ -686,8 +668,6 @@ export function PlayerOverlay({
                     playbackRate={controller.playbackRate}
                     visible={secondaryChromeVisible}
                     overlayHost={menuHost}
-                    blurTarget={menuHost.blurTarget}
-                    blurActive={androidSecondaryBlurActive}
                     buttonSize={layout.chromeButtonSize}
                     iconSize={layout.chromeIconSize}
                     onSelectSpeed={rate => {
@@ -703,8 +683,6 @@ export function PlayerOverlay({
                     accessibilityState={{ expanded: openDrawer === 'tracks' }}
                     active={openDrawer === 'tracks' || controller.activeSubtitleTrackId !== null}
                     visible={secondaryChromeVisible}
-                    blurTarget={menuHost.blurTarget}
-                    blurActive={androidSecondaryBlurActive}
                     size={layout.chromeButtonSize}
                     onPress={() => toggleDrawer('tracks')}
                   >
@@ -787,7 +765,6 @@ export function PlayerOverlay({
           topInset={layout.drawerTopInset}
           bottomInset={layout.drawerBottomInset}
           rightInset={layout.drawerRightInset}
-          blurTarget={menuHost.blurTarget}
           audioTracks={controller.audioTracks}
           subtitleTracks={controller.subtitleTracks}
           activeAudioTrackId={controller.activeAudioTrackId}
@@ -897,10 +874,6 @@ const styles = StyleSheet.create({
   scrimLayer: {
     ...StyleSheet.absoluteFill,
     zIndex: 10,
-  },
-  centerDimScrim: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.22)',
   },
   centerTransportLayer: {
     ...StyleSheet.absoluteFill,

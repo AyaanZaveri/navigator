@@ -1,9 +1,8 @@
 import { useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
 import { triggerHaptic, type HapticFeedback } from '@/lib/haptics';
 import { androidButtonRipple } from '@/lib/interaction-policy';
-import { BlurView } from 'expo-blur';
 import { GlassContainer, GlassView } from 'expo-glass-effect';
-import { useEffect, type ReactNode, type RefObject } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import {
   Platform,
   Pressable,
@@ -48,8 +47,6 @@ export function PlayerChromeButton({
   size,
   shape = 'circle',
   haptic = 'selection',
-  blurTarget,
-  blurActive = false,
   style,
   children,
 }: {
@@ -66,15 +63,12 @@ export function PlayerChromeButton({
   size?: number;
   shape?: 'circle' | 'pill';
   haptic?: HapticFeedback;
-  blurTarget?: RefObject<View | null>;
-  blurActive?: boolean;
   style?: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
   const nativeGlass = useLiquidGlassSurfaceAvailable();
   const reduceMotion = useReducedMotion();
   const android = Platform.OS === 'android';
-  const canAndroidBlur = android && !bare && Number(Platform.Version) >= 31 && !!blurTarget && blurActive;
 
   const contentOpacity = useSharedValue(visible ? 1 : 0);
   const pressScale = useSharedValue(1);
@@ -144,17 +138,13 @@ export function PlayerChromeButton({
     );
   }
 
+  // A moving video is a different blur target every frame. A static
+  // translucent surface preserves contrast without sampling it per button.
   const fallbackFill = bare
     ? 'transparent'
-    : canAndroidBlur
-      ? 'transparent'
-      : android
-        ? active
-          ? 'rgba(255, 255, 255, 0.24)'
-          : 'rgba(28, 28, 32, 0.72)'
-        : active
-          ? 'rgba(255, 255, 255, 0.24)'
-          : 'rgba(26, 26, 30, 0.80)';
+    : active
+      ? 'rgba(255, 255, 255, 0.24)'
+      : android ? 'rgba(28, 28, 32, 0.72)' : 'rgba(26, 26, 30, 0.80)';
 
   const fallbackSizeStyle = shape === 'circle'
     ? { width: circleSize, height: circleSize, borderRadius: surfaceRadius }
@@ -191,40 +181,19 @@ export function PlayerChromeButton({
           disabled && styles.disabledContent,
         ]}
       >
-        {canAndroidBlur && (
-          <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.androidBlurSurface, { borderRadius: surfaceRadius }]}>
-            <BlurView
-              blurTarget={blurTarget}
-              blurMethod="dimezisBlurViewSdk31Plus"
-              tint="dark"
-              intensity={65}
-              style={StyleSheet.absoluteFill}
-            />
-            <View
-              style={[
-                StyleSheet.absoluteFill,
-                { backgroundColor: active ? 'rgba(255, 255, 255, 0.22)' : 'rgba(28, 28, 32, 0.42)' },
-              ]}
-            />
-          </View>
-        )}
         {children}
       </Pressable>
     </Animated.View>
   );
 }
 
-export function PlayerStatusPill({ visible = true, blurTarget, blurActive = false, children, style }: {
+export function PlayerStatusPill({ visible = true, children, style }: {
   visible?: boolean;
-  blurTarget?: RefObject<View | null>;
-  blurActive?: boolean;
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
   const nativeGlass = useLiquidGlassSurfaceAvailable();
   const reduceMotion = useReducedMotion();
-  const android = Platform.OS === 'android';
-  const canAndroidBlur = android && Number(Platform.Version) >= 31 && !!blurTarget && blurActive;
   const opacity = useSharedValue(visible ? 1 : 0);
 
   useEffect(() => {
@@ -254,14 +223,8 @@ export function PlayerStatusPill({ visible = true, blurTarget, blurActive = fals
   return (
     <Animated.View
       pointerEvents="none"
-      style={[styles.statusPill, !canAndroidBlur && styles.statusFallback, canAndroidBlur && styles.statusBlurClip, fadeStyle, style]}
+      style={[styles.statusPill, styles.statusFallback, fadeStyle, style]}
     >
-      {canAndroidBlur && (
-        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.androidBlurSurface, { borderRadius: 999 }]}>
-          <BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" tint="dark" intensity={60} style={StyleSheet.absoluteFill} />
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(20, 20, 24, 0.48)' }]} />
-        </View>
-      )}
       <View style={styles.statusInner}>{children}</View>
     </Animated.View>
   );
@@ -278,9 +241,7 @@ const styles = StyleSheet.create({
   disabledContent: { opacity: 0.45 },
   fallbackSurface: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderWidth: 0 },
   fallbackPill: { minHeight: 40, borderRadius: 999, paddingHorizontal: 14, flexDirection: 'row', gap: 6 },
-  androidBlurSurface: { overflow: 'hidden' },
   statusPill: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, overflow: 'visible' },
-  statusBlurClip: { overflow: 'hidden' },
   statusFallback: { backgroundColor: 'rgba(18, 18, 22, 0.84)' },
   statusInner: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 });

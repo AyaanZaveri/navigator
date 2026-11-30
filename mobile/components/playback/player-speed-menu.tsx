@@ -6,7 +6,6 @@ import { triggerHaptic } from '@/lib/haptics';
 import { PLAYER_SPEEDS } from '@/lib/player-presentation';
 import { requireOptionalNativeModule } from 'expo';
 import { Gauge } from 'lucide-react-native';
-import type { RefObject } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { PlayerChromeButton } from './player-chrome-button';
 
@@ -28,8 +27,6 @@ export function PlayerSpeedMenu({
   playbackRate,
   visible,
   overlayHost,
-  blurTarget,
-  blurActive,
   buttonSize = 36,
   iconSize = 18,
   onSelectSpeed,
@@ -37,8 +34,6 @@ export function PlayerSpeedMenu({
   playbackRate: number;
   visible: boolean;
   overlayHost: AnchoredMenuOverlayHost;
-  blurTarget?: RefObject<View | null>;
-  blurActive?: boolean;
   buttonSize?: number;
   iconSize?: number;
   onSelectSpeed: (rate: number) => void;
@@ -133,6 +128,7 @@ export function PlayerSpeedMenu({
       value={playbackRate}
       onValueChange={choose}
       overlayHost={overlayHost}
+      blurEnabled={false}
       appearanceOverride="dark"
       variant="compact"
       triggerLabel={currentLabel}
@@ -145,8 +141,6 @@ export function PlayerSpeedMenu({
             accessibilityState={{ expanded: open }}
             active={open || isCustomSpeed}
             visible={visible}
-            blurTarget={blurTarget}
-            blurActive={blurActive}
             size={buttonSize}
             onPress={onPress}
           >
