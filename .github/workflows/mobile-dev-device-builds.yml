@@ -1,9 +1,15 @@
-name: Navigator Android development APK
+name: Navigator phone development builds
 on:
-  push:
-    paths:
-      - '.github/workflows/mobile-dev-device-builds.yml'
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to build
+        type: choice
+        default: all
+        options:
+          - all
+          - ios
+          - android
 permissions:
   contents: read
 env:
@@ -12,18 +18,23 @@ env:
   NODE_OPTIONS: '--dns-result-order=ipv4first'
   NO_PROXY: 'localhost,127.0.0.1'
   MAESTRO_CLI_NO_ANALYTICS: 'true'
-  NAVIGATOR_IOS_AETHER: '0'
   NAVIGATOR_ADAPTIVE_FIXTURES: '0'
 jobs:
   android:
+    if: ${{ inputs.platform != 'ios' }}
+    name: Android ARM64 development APK
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      NAVIGATOR_IOS_AETHER: '0'
     defaults:
       run:
         working-directory: mobile
         shell: bash
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '22'
@@ -71,6 +82,80 @@ jobs:
         with:
           name: navigator-android-development-arm64
           path: mobile/test-results/dev-device-builds/android/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  ios:
+    if: ${{ inputs.platform != 'android' }}
+    name: Unsigned iPhone and iPad Aether development IPA
+    runs-on: xcode-27
+    timeout-minutes: 65
+    env:
+      COCOAPODS_DISABLE_STATS: 'true'
+      NAVIGATOR_IOS_AETHER: '1'
+    defaults:
+      run:
+        working-directory: mobile
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Verify Xcode 27 toolchain
+        run: |
+          version=$(xcodebuild -version)
+          printf '%s\n' "$version"
+          [[ "$version" == "Xcode 27."* ]]
+      - run: npm ci
+      - name: Generate iOS project
+        run: |
+          npx --no-install expo prebuild --clean --platform ios --no-install
+          cd ios
+          pod install
+      - name: Build development client for iPhone and iPad
+        run: |
+          workspace=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
+          test -n "$workspace"
+          SKIP_BUNDLING=1 xcodebuild -workspace "$workspace" -scheme Navigator -configuration Debug \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/navigator-ios-dev" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build
+      - name: Verify and stage unsigned development IPA
+        run: |
+          app="$RUNNER_TEMP/navigator-ios-dev/Build/Products/Debug-iphoneos/Navigator.app"
+          info="$app/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$info")" = app.navigator.mobile
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$info")" = iPhoneOS
+          binary=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$info")
+          test "$(lipo -archs "$app/$binary")" = arm64
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes' "$info" | grep -Eq '^[[:space:]]+exp\+navigator-mobile[[:space:]]*$'
+          test ! -e "$app/main.jsbundle"
+          test ! -e "$app/embedded.mobileprovision"
+          for library in avcodec avformat avutil swresample swscale avfilter dav1d zimg zvbi; do
+            test -f "$app/Frameworks/AetherLib${library}.framework/AetherLib${library}"
+          done
+          strings -a "$app/$binary" > "$RUNNER_TEMP/navigator-ios-dev-strings.txt"
+          grep -Fq NavigatorAether "$RUNNER_TEMP/navigator-ios-dev-strings.txt"
+          grep -Fq NavigatorArtwork "$RUNNER_TEMP/navigator-ios-dev-strings.txt"
+          staging="$PWD/test-results/dev-device-builds/ios"
+          payload="$RUNNER_TEMP/navigator-unsigned-ipa/Payload"
+          mkdir -p "$staging" "$payload"
+          ditto "$app" "$payload/Navigator.app"
+          ipa=Navigator-iOS-Development-Unsigned.ipa
+          ditto -c -k --keepParent "$payload" "$staging/$ipa"
+          unzip -tq "$staging/$ipa"
+          printf '%s\n' "$GITHUB_SHA" > "$staging/source-commit.txt"
+          cd "$staging"
+          shasum -a 256 "$ipa" > SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: navigator-ios-development-unsigned
+          path: mobile/test-results/dev-device-builds/ios/
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
