@@ -124,7 +124,7 @@ jobs:
           test -n "$workspace"
           SKIP_BUNDLING=1 xcodebuild -workspace "$workspace" -scheme Navigator -configuration Debug \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/navigator-ios-dev" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build
+            ENABLE_DEBUG_DYLIB=NO CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build
       - name: Verify and stage unsigned development IPA
         run: |
           app="$RUNNER_TEMP/navigator-ios-dev/Build/Products/Debug-iphoneos/Navigator.app"
@@ -140,6 +140,9 @@ jobs:
             test -f "$app/Frameworks/AetherLib${library}.framework/AetherLib${library}"
           done
           strings -a "$app/$binary" > "$RUNNER_TEMP/navigator-ios-dev-strings.txt"
+          if [ -f "$app/$binary.debug.dylib" ]; then
+            strings -a "$app/$binary.debug.dylib" >> "$RUNNER_TEMP/navigator-ios-dev-strings.txt"
+          fi
           grep -Fq NavigatorAether "$RUNNER_TEMP/navigator-ios-dev-strings.txt"
           grep -Fq NavigatorArtwork "$RUNNER_TEMP/navigator-ios-dev-strings.txt"
           staging="$PWD/test-results/dev-device-builds/ios"
