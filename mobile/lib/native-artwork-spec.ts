@@ -1,5 +1,5 @@
 import { episodeGlassPosition, EPISODE_GLASS_LAYERS } from './episode-glass';
-import { artworkBlurLayers, type ArtworkQuality, type EpisodeBlurPlacement } from './progressive-artwork';
+import { artworkBlurLayers, croppedArtworkMask, type ArtworkQuality, type EpisodeBlurPlacement } from './progressive-artwork';
 
 export type NativeArtworkLayer = { sigma: number; start: number; end: number; saturation: number };
 export type NativeArtworkSpec = {
@@ -65,6 +65,15 @@ export function nativeArtworkOverlay(spec: NativeArtworkSpec) {
   if (spec.episodeTint) return { start: episodeGlassPosition(0.40, spec.imageEnd), end: episodeGlassPosition(0.44, spec.imageEnd) };
   const first = spec.layers[0]?.start ?? 0;
   return { start: Math.max(0, first - 0.04), end: first };
+}
+
+/** The native derivative is opaque and already contains the full progressive
+ * blur ramp. On Android carousel and resume cards, use a simple clipped
+ * lower plane. A hardware-cached MaskedView can lose its mask on handoff
+ * from a hidden preview and only recover when the window resumes. */
+export function nativeArtworkLowerFrame(spec: NativeArtworkSpec, quality: ArtworkQuality, platform: string, placement: EpisodeBlurPlacement = 'standard') {
+  if (platform !== 'android' || (quality !== 'carousel' && !(quality === 'episode' && placement === 'lower'))) return undefined;
+  return croppedArtworkMask(nativeArtworkOverlay(spec).end, 1);
 }
 
 /** Stable versioned cache key. Two independent 32-bit hashes plus the length

@@ -10,7 +10,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { nativeArtworkAvailable, renderNativeArtwork, type NativeArtworkResult } from '@/lib/native-artwork';
-import { nativeArtworkCacheKey, nativeArtworkOverlay, nativeArtworkSpec, type NativeArtworkSpec } from '@/lib/native-artwork-spec';
+import { nativeArtworkCacheKey, nativeArtworkLowerFrame, nativeArtworkOverlay, nativeArtworkSpec, type NativeArtworkSpec } from '@/lib/native-artwork-spec';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 const EPISODE_ARTWORK_REVEAL_TIMING = {
@@ -253,11 +253,10 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
   const groupStyle = useAnimatedStyle(() => ({ opacity: groupOpacity.get() }));
   const overlayStyle = useAnimatedStyle(() => ({ opacity: overlayOpacity.get() }));
   const overlay = nativeArtworkOverlay(spec);
-  // The native derivative already contains the progressive blur ramp. Crop
-  // the lower plane on Android rather than allocating a MaskedView bitmap
-  // for every resume card during a fling.
-  const plainLowerPlane = Platform.OS === 'android' && quality === 'episode' && episodeBlurPlacement === 'lower';
-  const lowerFrame = plainLowerPlane ? croppedArtworkMask(overlay.end, 1) : undefined;
+  // Android's cached native mask can remain stale after a hidden carousel
+  // composition is revealed. The derivative already has its own blur ramp.
+  // Clip its lower region without a live mask, preserving the sharp upper image.
+  const lowerFrame = nativeArtworkLowerFrame(spec, quality, Platform.OS, episodeBlurPlacement);
   const timing = quality === 'episode' ? EPISODE_ARTWORK_REVEAL_TIMING : ARTWORK_REVEAL_TIMING;
   const fail = (reason: string) => {
     if (failed.current || finished.current) return;
