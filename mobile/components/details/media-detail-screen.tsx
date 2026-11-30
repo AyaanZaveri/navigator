@@ -44,7 +44,7 @@ import { useColorScheme } from 'nativewind';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 
 /** Playback is optional while browsing. Do not initialize its native modules,
@@ -266,7 +266,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
   const android = Platform.OS === 'android';
   const reducedMotion = useReducedMotion();
   const edgeActive = focused && !!heroArt && !streamScreenVisible && !playback && !menuHost.isOpen;
-  const { edgeGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, edgeActive, artworkHeight);
+  const { scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, edgeActive, artworkHeight);
   const measuredArtworkHeight = useSharedValue(artworkHeight);
   const onArtworkLayout = useCallback((event: LayoutChangeEvent) => measuredArtworkHeight.set(event.nativeEvent.layout.height), [measuredArtworkHeight]);
   const contentMotion = useAnimatedStyle(() => ({
@@ -275,7 +275,6 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
   const artworkScale = useDerivedValue(() => edgeActive && !reducedMotion ? heroEdgeZoomScale(scrollY.get(), edgeStretch.get(), measuredArtworkHeight.get(), android) : 1);
   const artworkMotion = useAnimatedStyle(() => ({ transform: [{ scale: artworkScale.get() }] }));
   const scrollHandler = useComposedEventHandler([onScroll, onEdgeScroll]);
-  const scrollGesture = useMemo(() => Gesture.Simultaneous(Gesture.Native(), edgeGesture), [edgeGesture]);
   const goBack = () => { if (router.canGoBack()) router.back(); else router.replace('/'); };
   const aggregateCast = useSeriesCast(item, secondaryReady && focused);
   const credits = useMemo(() => mergeCastCredits(aggregateCast, item?.castMembers, item?.cast), [aggregateCast, item?.castMembers, item?.cast]);

@@ -96,7 +96,7 @@ test('title details reuse Home edge movement with a fixed scroll-linked toolbar'
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   assert.match(detail, /useHeroEdgeZoom\(scrollY, edgeActive, artworkHeight\)/);
   assert.match(detail, /useComposedEventHandler\(\[onScroll, onEdgeScroll\]\)/);
-  assert.match(detail, /Gesture\.Simultaneous\(Gesture\.Native\(\), edgeGesture\)/);
+  assert.match(detail, /const \{ scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange \} = useHeroEdgeZoom/);
   assert.match(detail, /heroEdgeContentTranslation\(edgeStretch\.get\(\), android && edgeActive && !reducedMotion\)/);
   assert.match(detail, /heroEdgeZoomScale\(scrollY\.get\(\), edgeStretch\.get\(\), measuredArtworkHeight\.get\(\), android\)/);
   assert.doesNotMatch(detail, /<BackControl[^>]+blurTarget=/);

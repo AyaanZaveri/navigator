@@ -22,7 +22,7 @@ import { RefreshCw, SearchX, SlidersHorizontal } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { BackHandler, Platform, ScrollView, SectionList, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewProps } from 'react-native';
-import { Gesture, GestureDetector, type ComposedGesture } from 'react-native-gesture-handler';
+import { GestureDetector, type ComposedGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { useCollapsibleHeader } from '@/lib/use-collapsible-header';
@@ -112,7 +112,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   });
   const onScroll = useAnimatedScrollHandler(event => { scrollY.set(event.contentOffset.y); });
   const edgeActive = focused && hasArtwork && !filterPane;
-  const { edgeGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, edgeActive, artworkHeight);
+  const { scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, edgeActive, artworkHeight);
   const android = Platform.OS === 'android';
   const reducedMotion = useReducedMotion();
   const measuredArtworkHeight = useSharedValue(artworkHeight);
@@ -123,7 +123,6 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
     transform: [{ translateY: heroEdgeContentTranslation(edgeStretch.get(), android && edgeActive && !reducedMotion) }],
   }));
   const scrollHandler = useComposedEventHandler([onScroll, onEdgeScroll]);
-  const scrollGesture = useMemo(() => Gesture.Simultaneous(Gesture.Native(), edgeGesture), [edgeGesture]);
   const renderScrollComponent = useCallback((props: ScrollViewProps) => (
     <ElasticStreamScroll {...props} gesture={scrollGesture} contentMotion={contentMotion} />
   ), [scrollGesture, contentMotion]);

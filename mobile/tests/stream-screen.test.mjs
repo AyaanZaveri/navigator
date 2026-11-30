@@ -204,7 +204,7 @@ test('stream rubber-banding moves the virtualized list content without moving it
   assert.match(screen, /<ScrollView \{\.\.\.props\} ref=\{ref\}>\s*<Animated\.View collapsable=\{false\} style=\{contentMotion\}>\{children\}<\/Animated\.View>/);
   assert.match(screen, /const edgeActive = focused && hasArtwork && !filterPane/);
   assert.match(screen, /useComposedEventHandler\(\[onScroll, onEdgeScroll\]\)/);
-  assert.match(screen, /Gesture\.Simultaneous\(Gesture\.Native\(\), edgeGesture\)/);
+  assert.match(screen, /const \{ scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange \} = useHeroEdgeZoom/);
   assert.match(screen, /<AnimatedStreamList sections=\{sections\}/);
   assert.match(screen, /renderScrollComponent=\{android \? renderScrollComponent : undefined\}/);
   assert.match(screen, /onScroll=\{scrollHandler\} onLayout=\{onScrollLayout\} onContentSizeChange=\{onContentSizeChange\}/);
