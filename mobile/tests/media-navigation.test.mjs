@@ -18,6 +18,11 @@ test('media cards use the native zoom source on iOS 18+ and omit it under Reduce
   }
 });
 
+test('Continue Watching passes a flat style object to the native zoom source', () => {
+  const resumeCard = source('components/home/continue-watching.tsx');
+  assert.match(resumeCard, /<MediaZoomSource>\s*<View collapsable=\{false\} style=\{StyleSheet\.flatten\(\[styles\.card, \{ minHeight: backdropHeight \}\]\)\}/);
+});
+
 test('card callbacks prepare cached title data without also pushing a route', () => {
   const home = source('app/(tabs)/index.tsx');
   const search = source('app/(tabs)/search.tsx');

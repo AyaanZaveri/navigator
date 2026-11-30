@@ -46,7 +46,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
         onPressIn={motion.onPressIn} onPressOut={motion.onPressOut} onPress={() => { triggerHaptic('selection'); onOpen(item); }} style={{ width }}>
         <Animated.View style={motion.style}>
           <MediaZoomSource>
-            <View collapsable={false} style={[styles.card, { minHeight: backdropHeight }]}>
+            <View collapsable={false} style={StyleSheet.flatten([styles.card, { minHeight: backdropHeight }])}>
               {layers.map(uri => <View key={uri} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: uri === current ? 1 : 0 }]}>
                 <ProgressiveArtwork uri={uri} quality="episode" episodeBlurPlacement="lower" backgroundColor={THEME.dark.card} retainOnBlur revealImmediately
                   onBaseDisplayed={() => { if (uri === requested) setPresented(previous => previous?.source === uri ? previous : preferred); }}
