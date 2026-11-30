@@ -104,3 +104,11 @@ test('resume artwork keeps the previous image until branded replacement displays
   assert.match(source, /current.branded && displayedSource === current.source/);
   assert.match(source, /onBaseDisplayed=\{\(\) =>/);
 });
+
+test('resume card fits the full 16:9 backdrop including metadata and permits text growth', () => {
+  const source = readFileSync(new URL('../components/home/continue-watching.tsx', import.meta.url), 'utf8');
+  assert.match(source, /const backdropHeight = Math.round\(width \* 9 \/ 16\)/);
+  assert.match(source, /style=\{\[styles.card, \{ minHeight: backdropHeight \}\]\}/);
+  assert.match(source, /titleArea: \{ flexGrow: 1,/);
+  assert.match(source, /metadata: \{[^\n]*flexWrap: 'wrap'/);
+});
