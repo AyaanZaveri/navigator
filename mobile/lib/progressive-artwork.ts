@@ -11,7 +11,7 @@ export type ArtworkQuality = 'full' | 'carousel' | 'episode';
 export type EpisodeBlurPlacement = 'standard' | 'lower';
 
 function lowerArtworkEnd(imageEnd: number) {
-  return Math.max(0.12, Math.min(0.98, Number.isFinite(imageEnd) ? imageEnd : 0.6));
+  return Math.max(0.12, Math.min(1, Number.isFinite(imageEnd) ? imageEnd : 1));
 }
 
 export function artworkBlurLayers(quality: ArtworkQuality, platform: string, contentStart = 0.48, imageEnd = contentStart + 0.18, placement: EpisodeBlurPlacement = 'standard') {
@@ -19,15 +19,21 @@ export function artworkBlurLayers(quality: ArtworkQuality, platform: string, con
     if (placement === 'lower') {
       const end = lowerArtworkEnd(imageEnd);
       return [
-        { radius: 7, start: end * 0.78, end: end * 0.92 },
-        { radius: 34, start: end * 0.85, end },
+        { radius: 6, start: end * 0.70, end: end * 0.86 },
+        { radius: 22, start: end * 0.78, end },
       ];
     }
     const start = Math.max(0.12, Math.min(0.70, contentStart));
-    const end = Math.max(start + 0.025, Math.min(0.98, imageEnd));
+    const end = Math.max(start + 0.04, Math.min(0.98, imageEnd));
+    // Match Apple TV's gradual onset: keep the upper still crisp down to the
+    // eyebrow line, apply a gentle blur over the title, and expand smoothly
+    // into the edge-clamped lower extension without an early fog shelf.
+    const weakStart = Math.max(0.01, Math.min(end * 0.72, start - 0.06));
+    const weakEnd = Math.min(end - 0.02, weakStart + (end - weakStart) * 0.76);
+    const strongStart = Math.max(weakStart + 0.04, Math.min(end * 0.83, start + 0.01));
     return [
-      { radius: 7, start: Math.max(0.01, start - 0.19), end: start + (end - start) * 0.45 },
-      { radius: 34, start: Math.max(0.01, start - 0.12), end },
+      { radius: 5, start: weakStart, end: weakEnd },
+      { radius: 16, start: strongStart, end },
     ];
   }
   return quality === 'carousel' || platform === 'android' ? COMPACT_LAYERS : BLUR_LAYERS;
@@ -40,34 +46,53 @@ export function croppedArtworkMask(start: number, end: number) {
   return { top: start, imageTop: -start / height, imageHeight: 1 / height, rampEnd: (end - start) / height };
 }
 
-const EPISODE_FALLBACK_SCRIM = 0.67;
+const APPLE_GLASS_ALPHA = 0.62;
+const BRIGHT_GLASS_ALPHA = 0.72;
+const APPLE_GLASS_RGB = [60, 60, 63] as const;
+const BRIGHT_GLASS_RGB = [36, 36, 40] as const;
 
-/** Use the sampled broad artwork colors to avoid crushing dark or mid-tone
- * stills. A conservative margin and a stronger fade on bright scenes keep
- * the copy readable. The unsampled fallback protects white artwork. */
-export function episodeScrimOpacity(brightness?: readonly (readonly number[])[] | null, contentStart = 0.48): number {
-  if (!brightness?.length) return EPISODE_FALLBACK_SCRIM;
+function lowerStillPeak(brightness?: readonly (readonly number[])[] | null, contentStart = 0.48): number | null {
+  if (!brightness?.length) return null;
   const linear = (value: number) => value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
   const srgb = (value: number) => value <= 0.0031308 ? value * 12.92 : 1.055 * Math.pow(value, 1 / 2.4) - 0.055;
   const lowerRows = brightness.slice(Math.max(0, Math.floor((contentStart - 0.12) * brightness.length)));
   const peak = Math.max(...lowerRows.map(row => srgb(0.2126 * linear(row[0]) + 0.7152 * linear(row[1]) + 0.0722 * linear(row[2]))));
-  if (!Number.isFinite(peak)) return EPISODE_FALLBACK_SCRIM;
-  const conservative = Math.min(1, peak + 0.08);
-  const tint = 18 / 255;
-  // Retain more of the actual artwork color, while keeping a conservative
-  // ceiling for the softer secondary text on very bright stills.
-  const target = 0.38;
-  return Math.min(EPISODE_FALLBACK_SCRIM, Math.max(0.12, (conservative - target) / Math.max(0.01, conservative - tint)));
+  return Number.isFinite(peak) ? peak : null;
+}
+
+/** Choose the frosted dark glass veil opacity. Ordinary and dark stills use
+ * Apple's neutral charcoal glass (62% @ rgb 60,60,63) so dark shadows lift
+ * cleanly instead of turning muddy. Very bright or unsampled stills deepen
+ * smoothly to preserve 4.5:1 contrast for #dedede supporting text. */
+export function episodeScrimOpacity(brightness?: readonly (readonly number[])[] | null, contentStart = 0.48): number {
+  const peak = lowerStillPeak(brightness, contentStart);
+  if (peak === null) return BRIGHT_GLASS_ALPHA;
+  if (peak <= 0.78) return APPLE_GLASS_ALPHA;
+  const t = Math.min(1, (peak - 0.78) / 0.22);
+  return APPLE_GLASS_ALPHA + (BRIGHT_GLASS_ALPHA - APPLE_GLASS_ALPHA) * t;
+}
+
+function episodeGlassColor(brightness?: readonly (readonly number[])[] | null, contentStart = 0.48): readonly [number, number, number] {
+  const peak = lowerStillPeak(brightness, contentStart);
+  if (peak === null) return BRIGHT_GLASS_RGB;
+  if (peak <= 0.78) return APPLE_GLASS_RGB;
+  const t = Math.min(1, (peak - 0.78) / 0.22);
+  return [
+    Math.round(APPLE_GLASS_RGB[0] + (BRIGHT_GLASS_RGB[0] - APPLE_GLASS_RGB[0]) * t),
+    Math.round(APPLE_GLASS_RGB[1] + (BRIGHT_GLASS_RGB[1] - APPLE_GLASS_RGB[1]) * t),
+    Math.round(APPLE_GLASS_RGB[2] + (BRIGHT_GLASS_RGB[2] - APPLE_GLASS_RGB[2]) * t),
+  ];
 }
 
 /** A sampled smoothstep ramp avoids the obvious edge of a linear mask. */
 const SOFT_STOPS = [0.2, 0.5, 0.8] as const;
 const smoothstep = (t: number) => t * t * (3 - 2 * t);
 
-/** Blend the diffused extension into the aligned frame before the frame ends. */
+/** Blend the un-toned edge-clamped blur into the 16:9 still right before the
+ * frame ends, without covering the upper sharp artwork. */
 export function episodeArtworkDiffusionMask(imageEnd: number, placement: EpisodeBlurPlacement = 'standard') {
   const end = lowerArtworkEnd(imageEnd);
-  return { start: end * (placement === 'lower' ? 0.85 : 0.70), end };
+  return { start: end * (placement === 'lower' ? 0.88 : 0.85), end };
 }
 
 export function episodeBlurMask(start: number, end: number) {
@@ -78,21 +103,50 @@ export function episodeBlurMask(start: number, end: number) {
   };
 }
 
-/** Retain the blurred colors at the lower edge instead of fading to black. */
+/** Unified frosted dark glass veil applied over both the blurred still and any
+ * edge-clamped extension. Follows Apple TV's measured glass curve: transparent
+ * over the upper still, lifting darks and softening highlights smoothly below. */
 export function episodeArtworkFade(contentStart: number, brightness?: readonly (readonly number[])[] | null, imageEnd = 1, placement: EpisodeBlurPlacement = 'standard') {
-  const end = lowerArtworkEnd(imageEnd);
-  const start = placement === 'lower'
-    ? Math.min(end * 0.98, Math.max(end * 0.87, contentStart))
-    : Math.max(0.12, Math.min(0.70, contentStart));
-  // Keep the actual still bright and let the blur do the early transition.
-  // The neutral scrim reaches full strength before the first text line.
-  const fadeStart = placement === 'lower' ? end * 0.80 : Math.max(0.01, start - 0.12);
-  // The brightness rows are normalized to the still, not the entire card.
-  const alpha = episodeScrimOpacity(brightness, Math.min(1, start / Math.max(0.12, imageEnd)));
-  const tint = (opacity: number) => `rgba(18,18,18,${opacity.toFixed(3)})`;
+  if (placement === 'lower') {
+    const end = lowerArtworkEnd(imageEnd);
+    const fadeStart = end * 0.66;
+    const mid1 = end * 0.77;
+    const mid2 = end * 0.89;
+    const cap = Math.min(0.99, end);
+    const tint = (opacity: number) => `rgba(48,48,52,${opacity.toFixed(3)})`;
+    return {
+      colors: ['transparent', 'transparent', tint(0.16), tint(0.38), tint(0.54), tint(0.56)] as [string, string, ...string[]],
+      locations: [0, fadeStart, mid1, mid2, cap, 1] as [number, number, ...number[]],
+    };
+  }
+  const end = Math.max(0.16, Math.min(0.98, Number.isFinite(imageEnd) ? imageEnd : 0.60));
+  const start = Math.max(0.12, Math.min(0.70, contentStart));
+  const stillStart = Math.min(1, start / Math.max(0.12, end));
+  const peakAlpha = episodeScrimOpacity(brightness, stillStart);
+  const [r, g, b] = episodeGlassColor(brightness, stillStart);
+  const tint = (scale: number) => `rgba(${r},${g},${b},${(peakAlpha * scale).toFixed(3)})`;
+  // Anchor the glass ramp cleanly to the copy onset and 16:9 frame edge,
+  // expanding continuously down to the bottom edge.
+  const fadeStart = Math.max(0.01, Math.min(end * 0.72, start - 0.06));
+  const p1 = fadeStart + (end - fadeStart) * 0.39;
+  const p2 = fadeStart + (end - fadeStart) * 0.72;
+  const p3 = end;
+  const p4 = end + (1 - end) * 0.19;
+  const p5 = end + (1 - end) * 0.46;
+  const p6 = Math.min(0.99, end + (1 - end) * 0.90);
   return {
-    colors: ['transparent', 'transparent', ...SOFT_STOPS.map(t => tint(alpha * smoothstep(t))), tint(alpha), tint(Math.min(0.70, alpha + 0.025))] as [string, string, ...string[]],
-    locations: [0, fadeStart, ...SOFT_STOPS.map(t => fadeStart + (start - fadeStart) * t), start, 1] as [number, number, ...number[]],
+    colors: [
+      'transparent',
+      'transparent',
+      tint(0.29),
+      tint(0.50),
+      tint(0.66),
+      tint(0.81),
+      tint(0.94),
+      tint(1),
+      tint(1),
+    ] as [string, string, ...string[]],
+    locations: [0, fadeStart, p1, p2, p3, p4, p5, p6, 1] as [number, number, ...number[]],
   };
 }
 

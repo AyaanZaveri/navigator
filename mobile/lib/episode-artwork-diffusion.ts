@@ -1,41 +1,29 @@
 const linear = (value: number) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 const BYTE_LINEAR = Array.from({ length: 256 }, (_, value) => linear(value / 255));
 const srgb = (value: number) => value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
-const luminance = (rgb: readonly number[]) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-const MAX_COPY_LUMINANCE = (linear(222 / 255) + 0.05) / 4.5 - 0.05;
 
-/** Soft material treatment for the extension, not for the original still.
- * Compress near-black and saturated colors gently, and preserve hue. Cap
- * each local region at the contrast required by the episode secondary text. */
-export function episodeMaterialColor(rgb: readonly number[], progress = 1) {
-  const encoded = rgb.map(value => srgb(Math.max(0, Math.min(1, value))));
-  const tone = luminance(encoded);
-  const t = Math.max(0, Math.min(1, progress));
-  // Color remains richer near the still. Contrast and saturation gently
-  // settle toward the lower edge instead of changing at the frame boundary.
-  const toneScale = 0.70 - 0.24 * t;
-  const chromaScale = 0.56 - 0.16 * t;
-  const neutralLift = 0.03 + 0.055 * t;
-  const material = encoded.map(value => Math.max(0, Math.min(1, toneScale * tone + chromaScale * (value - tone) + neutralLift)));
-  const linearMaterial = material.map(linear);
-  const scale = Math.min(1, MAX_COPY_LUMINANCE / Math.max(0.000001, luminance(linearMaterial)));
-  return linearMaterial.map(value => srgb(value * scale));
+/** Encode linear RGB into unclamped-hue sRGB for the edge-clamped blur layer.
+ * Frosted glass toning and contrast protection are applied uniformly over both
+ * the blurred still and this extension by the shared glass gradient. */
+export function episodeMaterialColor(rgb: readonly number[]) {
+  return rgb.map(value => srgb(Math.max(0, Math.min(1, value))));
 }
 
 export type EpisodeArtworkSample = { brightness: number[][]; diffusionUri: string };
 
-/** A tiny, spatial color field built from the lower part of the original
- * still. Work in linear RGB and diffuse nearby colors, not the entire image. */
-export function diffuseEpisodeArtwork(grid: readonly (readonly (readonly number[])[])[], width = 24, height = 18) {
+/** Build an un-toned, edge-clamped progressive blur field from the lower edge
+ * of the 16:9 still. Horizontal Gaussian spread widens continuously downward
+ * to match Apple TV's lower card glass blur without desaturating the artwork. */
+export function diffuseEpisodeArtwork(grid: readonly (readonly (readonly number[])[])[], width = 32, height = 20) {
   const rows = grid.length, columns = grid[0]?.length ?? 0;
   if (!rows || !columns) return null;
   const pixels = new Uint8Array(width * height * 3);
   const gaussian = (distance: number, sigma: number) => Math.exp(-0.5 * (distance / sigma) ** 2);
-  // The vertical source position and radius are constant for every output
-  // row. Compute this projection once, not once per output row.
+  // Project the bottom edge of the still once in linear RGB so upper scene
+  // features never bleed into the clamped lower extension.
   const sourceY = rows - 1;
-  const verticalSigma = Math.max(0.72, rows * 0.045);
-  const firstRow = Math.floor(rows * 0.70);
+  const verticalSigma = Math.max(0.65, rows * 0.04);
+  const firstRow = Math.floor(rows * 0.72);
   const verticalWeights = Array.from({ length: rows - firstRow }, (_, index) => gaussian(firstRow + index - sourceY, verticalSigma));
   const verticalWeight = verticalWeights.reduce((sum, weight) => sum + weight, 0);
   const vertical = Array.from({ length: columns }, (_, column) => {
@@ -48,7 +36,7 @@ export function diffuseEpisodeArtwork(grid: readonly (readonly (readonly number[
   });
   for (let y = 0; y < height; y++) {
     const progress = y / Math.max(1, height - 1);
-    const horizontalSigma = Math.max(1, columns * (0.045 + 0.115 * progress));
+    const horizontalSigma = Math.max(0.9, columns * (0.04 + 0.125 * progress));
     for (let x = 0; x < width; x++) {
       const sourceX = (columns - 1) * x / Math.max(1, width - 1);
       const rgb = [0, 0, 0];
@@ -58,8 +46,8 @@ export function diffuseEpisodeArtwork(grid: readonly (readonly (readonly number[
         for (let channel = 0; channel < 3; channel++) rgb[channel] += vertical[column][channel] * w;
         weight += w;
       }
-      const material = episodeMaterialColor(rgb.map(value => value / weight), progress);
-      for (let channel = 0; channel < 3; channel++) pixels[(y * width + x) * 3 + channel] = Math.floor(255 * material[channel]);
+      const color = episodeMaterialColor(rgb.map(value => value / weight));
+      for (let channel = 0; channel < 3; channel++) pixels[(y * width + x) * 3 + channel] = Math.round(255 * color[channel]);
     }
   }
   return { width, height, pixels };
@@ -101,7 +89,7 @@ export function sampleEpisodeJpeg(bytes: Uint8Array): EpisodeArtworkSample | nul
 const u32 = (value: number) => [(value >>> 24) & 255, (value >>> 16) & 255, (value >>> 8) & 255, value & 255];
 
 /** Encode the small RGB field as an ordinary PNG. A stored DEFLATE block is
- * cheaper than adding a runtime image/ZIP dependency for less than 2 KB. */
+ * cheaper than adding a runtime image/ZIP dependency for less than 3 KB. */
 export function episodeDiffusionDataUri(field: NonNullable<ReturnType<typeof diffuseEpisodeArtwork>>) {
   const { width, height, pixels } = field;
   const raw: number[] = [];
