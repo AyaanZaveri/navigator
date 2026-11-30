@@ -164,10 +164,13 @@ export function PlayerTimeline({
   }, [onSeek, validDuration]);
 
   const dispatchScrubTarget = useCallback((time: number) => {
-    const owner = pipelineRef.current;
-    if (!owner || !scrubbingRef.current) return;
-    const requestId = ++scrubRequestIdRef.current;
+    if (!scrubbingRef.current) return;
     lastDispatchAtRef.current = Date.now();
+    setPreviewTime(time);
+    onScrubStateChange(true, time);
+    const owner = pipelineRef.current;
+    if (!owner) return;
+    const requestId = ++scrubRequestIdRef.current;
     const exact = owner.getCached(time);
     if (exact) {
       setPreviewImage(exact.frame);
@@ -192,24 +195,11 @@ export function PlayerTimeline({
         setPreviewUnavailable(true);
       }
     });
-  }, [scrubStep, validDuration]);
+  }, [onScrubStateChange, scrubStep, validDuration]);
 
   const requestThumbnail = useCallback((time: number) => {
-    const owner = pipelineRef.current;
-    if (!owner) return;
-    // Exact cache hits publish with zero throttling.
-    const exact = owner.getCached(time);
-    if (exact) {
-      if (scrubCoalesceTimer.current) {
-        clearTimeout(scrubCoalesceTimer.current);
-        scrubCoalesceTimer.current = null;
-      }
-      queuedScrubTimeRef.current = null;
-      setPreviewImage(exact.frame);
-      setPreviewPending(false);
-      setPreviewUnavailable(false);
-      return;
-    }
+    // Coalesce time-label and image updates together, including cache hits.
+    // The leading request is immediate; later samples keep the latest target.
     queuedScrubTimeRef.current = time;
     const delay = Math.max(0, SCRUB_COALESCE_MS - (Date.now() - lastDispatchAtRef.current));
     if (delay === 0) {
@@ -245,10 +235,8 @@ export function PlayerTimeline({
 
   const handleScrubSecondChange = useCallback((fraction: number) => {
     const target = seekTarget(validDuration, fraction) ?? 0;
-    setPreviewTime(target);
-    onScrubStateChange(true, target);
     requestThumbnail(target);
-  }, [onScrubStateChange, requestThumbnail, validDuration]);
+  }, [requestThumbnail, validDuration]);
 
   const handleHoldEnd = useCallback((fraction: number, commit: boolean) => {
     scrubbingRef.current = false;
@@ -369,7 +357,11 @@ export function PlayerTimeline({
 
   const fillStyle = useAnimatedStyle(() => {
     const fraction = isHoldingSV.get() ? scrubFractionSV.get() : playbackFractionSV.get();
-    return { width: `${Math.max(0, Math.min(100, fraction * 100))}%` };
+    // The fixed-width fill slides inside the clipped track. No Yoga width
+    // update or layout calculation for each touch sample.
+    const width = trackWidthSV.get();
+    const offset = (Math.max(0, Math.min(1, fraction)) - 1) * width;
+    return { opacity: width > 0 ? 1 : 0, transform: [{ translateX: offset }] };
   });
 
   const tooltipPositionStyle = useAnimatedStyle(() => {
@@ -400,6 +392,11 @@ export function PlayerTimeline({
     tooltipWidth,
   );
 
+  const onPreviewDisplayed = useCallback(() => {
+    setPreviewDisplayed(true);
+    setThumbnailVerified(true);
+  }, []);
+
   const previewCardContent = (
     <View style={styles.tooltipInner}>
       {showPreviewSlot && (
@@ -413,10 +410,7 @@ export function PlayerTimeline({
               style={styles.tooltipImage}
               contentFit="cover"
               transition={0}
-              onDisplay={() => {
-                setPreviewDisplayed(true);
-                setThumbnailVerified(true);
-              }}
+              onDisplay={onPreviewDisplayed}
             />
           )}
           {previewPending && (
@@ -539,6 +533,7 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     left: 0,
+    right: 0,
     backgroundColor: '#ffffff',
   },
   chapterNotch: {
