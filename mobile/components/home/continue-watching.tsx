@@ -1,4 +1,4 @@
-import { railRenderPolicy } from '@/lib/list-render-policy';
+import { HorizontalRail } from '@/components/media/horizontal-rail';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { Text } from '@/components/ui/text';
 import { MediaZoomSource } from '@/components/media/media-zoom-source';
@@ -12,7 +12,7 @@ import { useCardPressMotion } from '@/lib/use-card-press-motion';
 import { Link, type Href } from 'expo-router';
 import { Play } from 'lucide-react-native';
 import { memo, useCallback, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -72,10 +72,9 @@ export const ContinueWatching = memo(function ContinueWatching({ items, onOpen }
   if (!items.length) return null;
   return <View className="gap-3" testID="continue-watching">
     <Text role="heading" className={available >= 720 ? 'text-2xl font-nav-semibold tracking-tight' : 'text-xl font-nav-semibold tracking-tight'} style={padding}>Continue Watching</Text>
-    <FlatList horizontal data={items} keyExtractor={item => item.type + ':' + item.id}
-      showsHorizontalScrollIndicator={false} contentContainerStyle={{ ...padding, gap: 12, paddingBottom: 4 }}
-      {...railRenderPolicy('resume', items.length, available, cardWidth + 12)}
-      renderItem={renderItem} />
+    <HorizontalRail kind="resume" data={items} keyExtractor={item => item.type + ':' + item.id}
+      viewport={available} itemWidth={cardWidth} gap={12} leadingInset={padding.paddingLeft}
+      contentContainerStyle={{ ...padding, paddingBottom: 4 }} renderItem={renderItem} />
   </View>;
 });
 const styles = StyleSheet.create({

@@ -3,18 +3,18 @@
 export type RailKind = 'catalog' | 'episode' | 'cast' | 'network' | 'resume';
 const retainedLimits: Record<RailKind, number> = { catalog: 0, episode: 32, cast: 24, network: 32, resume: 12 };
 
-export function railRenderPolicy(kind: RailKind, itemCount: number, viewport: number, stride: number, platform: string = 'android') {
+export function railRenderPolicy(kind: RailKind, itemCount: number, viewport: number, stride: number, platform: string = 'android', active = false) {
   const visible = Math.max(1, Math.ceil(viewport / Math.max(1, stride)));
   const retained = itemCount > 0 && itemCount <= retainedLimits[kind];
   return {
     // RN never unmounts its initial batch while this list identity is stable.
     initialNumToRender: retained ? itemCount : visible + 2,
-    maxToRenderPerBatch: Math.max(8, visible * 2),
-    updateCellsBatchingPeriod: 24,
-    windowSize: kind === 'catalog' ? (platform === 'ios' ? 5 : 3) : 7,
-    // On Android, detach offscreen native episode and poster views without
+    maxToRenderPerBatch: Math.max(active ? 12 : 8, visible * 2),
+    updateCellsBatchingPeriod: active ? 16 : 24,
+    windowSize: kind === 'catalog' ? (active ? 7 : platform === 'ios' ? 5 : 3) : 7,
+    // Detach offscreen artwork-heavy native views on Android without
     // discarding React state for cells still in the render window.
-    removeClippedSubviews: (kind === 'episode' || kind === 'catalog') && platform === 'android',
+    removeClippedSubviews: (kind === 'episode' || kind === 'resume' || kind === 'catalog') && platform === 'android',
   };
 }
 

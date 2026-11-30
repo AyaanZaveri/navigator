@@ -128,7 +128,7 @@ test('Home uses the whole native scroll to detect its top-edge zoom without refr
   assert.match(androidScroll, /sections.map\([\s\S]*?<Animated\.View key=\{item.key\}[^>]*contentMotion\]\}>\s*<MediaSection/);
   assert.match(androidScroll, /removeClippedSubviews=\{false\}/);
   const section = readFileSync(new URL('../components/media/media-section.tsx', import.meta.url), 'utf8');
-  assert.match(section, /<FlatList horizontal/);
+  assert.match(section, /<HorizontalRail kind="catalog"/);
   // iOS keeps its original native scroll and content wrapper.
   const contentStart = screen.lastIndexOf('testID="home-scroll-content"');
   const contentEnd = screen.indexOf('</Animated.View>', contentStart);

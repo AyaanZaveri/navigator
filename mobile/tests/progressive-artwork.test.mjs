@@ -338,3 +338,11 @@ test('native Android artwork crops the transparent portion of its static soft ma
   assert.match(artwork, /cropTransparentTop=\{Platform.OS === 'android' && overlay.start > 0\}/);
   assert.match(artwork, /soft \? episodeBlurMask\(0, frame.rampEnd\)/);
 });
+
+test('immediately revealed Android resume art uses a clipped precomposed lower plane without live masking', () => {
+  const artwork = readFileSync(new URL('../components/effects/progressive-artwork.tsx', import.meta.url), 'utf8');
+  assert.match(artwork, /const plainLowerPlane = Platform.OS === 'android' && quality === 'episode' && episodeBlurPlacement === 'lower'/);
+  assert.match(artwork, /const lowerFrame = plainLowerPlane \? croppedArtworkMask\(overlay.end, 1\)/);
+  assert.match(artwork, /const groupOpacity = useSharedValue\(revealImmediately \? 1 : 0\)/);
+  assert.match(artwork, /const overlayOpacity = useSharedValue\(revealImmediately \? 1 : 0\)/);
+});
