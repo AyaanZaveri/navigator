@@ -471,6 +471,9 @@ export function PlayerOverlay({
                 },
               ]}
             >
+              {!!metadataLine && (
+                <Text numberOfLines={1} style={styles.metadataText}>{metadataLine}</Text>
+              )}
               <Text
                 numberOfLines={2}
                 style={[
@@ -480,9 +483,6 @@ export function PlayerOverlay({
               >
                 {metadata.title}
               </Text>
-              {!!metadataLine && (
-                <Text numberOfLines={1} style={styles.metadataText}>{metadataLine}</Text>
-              )}
               <View style={styles.loadingStatusRow}>
                 <ActivityIndicator size="small" color="rgba(255, 255, 255, 0.78)" accessibilityLabel="Loading stream" />
                 <Text style={styles.loadingStatusText}>Loading stream…</Text>
@@ -697,6 +697,9 @@ export function PlayerOverlay({
               importantForAccessibility={controlsVisible ? 'auto' : 'no-hide-descendants'}
               style={[styles.identityBlock, layout.stackTitleAndTools && styles.stackedIdentity, scrimFadeStyle]}
             >
+              {!!metadataLine && (
+                <Text numberOfLines={2} style={styles.metadataText}>{metadataLine}</Text>
+              )}
               <Text
                 accessibilityRole="header"
                 numberOfLines={layout.titleMaxLines}
@@ -707,9 +710,6 @@ export function PlayerOverlay({
               >
                 {metadata.title}
               </Text>
-              {!!metadataLine && (
-                <Text numberOfLines={2} style={styles.metadataText}>{metadataLine}</Text>
-              )}
             </Animated.View>
 
             <View pointerEvents={controlsVisible ? 'box-none' : 'none'} style={[styles.utilityGroup, layout.stackTitleAndTools && styles.stackedUtilityGroup]}>

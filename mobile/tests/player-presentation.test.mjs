@@ -261,6 +261,8 @@ test('player uses iOS Liquid Glass, Android button blur, landscape launch, nativ
   assert.match(overlay, /<Icon as=\{FastForward\}[^>]*fill="#ffffff"/);
   assert.match(overlay, /catalog-player-error/);
   assert.match(overlay, /<PlayerSubtitleText/);
+  assert.equal([...overlay.matchAll(/style=\{styles\.metadataText\}>\{metadataLine\}<\/Text>\s*\)\}\s*<Text[\s\S]*?\{metadata\.title\}/g)].length, 2,
+    'secondary details appear above the primary title in both loading and playback');
   assert.match(overlay, /accessibilityLabel="Audio & subtitles"/);
   assert.match(overlay, /centerTransportLayer/);
   assert.match(overlay, /aboveTimelineRow/);
