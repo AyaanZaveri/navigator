@@ -22,7 +22,7 @@ References:
 - [Jellyfin FFmpeg decoder source and build instructions](https://github.com/jellyfin/jellyfin-androidx-media/tree/v1.9.0%2B1) (GPL-3.0, including linked FFmpeg libraries)
 - [Expo development builds](https://docs.expo.dev/develop/development-builds/use-development-builds/)
 
-The mobile `postinstall` script applies the Android-only patch to the pinned Expo Video package. It checks the Expo Video and Media3 versions before editing either native source file. The Android development client fingerprint includes the patch so cached APKs without the decoder are not reused. Install a new native Android build to use the decoder. A Metro reload alone cannot add it.
+The mobile `postinstall` script applies the Android-only patch to the pinned Expo Video package. It checks the Expo Video and Media3 versions before editing either native source file. Android autolinking explicitly builds Expo Video from source instead of using its precompiled AAR. The Android development client fingerprint includes the patch so cached APKs without the decoder are not reused. The phone APK workflow checks for the FFmpeg native library and decoder classes. Install a new native Android build to use the decoder. A Metro reload alone cannot add it.
 
 ## AetherEngine on iOS
 

@@ -68,6 +68,8 @@ test('mobile installs apply the patch and Android native cache fingerprints incl
   assert.equal(lock.packages[''].dependencies['expo-video'], expoVideoVersion);
   assert.equal(lock.packages['node_modules/expo-video'].version, expoVideoVersion);
   assert.equal(pkg.scripts.postinstall, 'node scripts/patch-expo-video-android.cjs');
+  assert.ok(pkg.expo.autolinking.android.buildFromSource.includes('expo-video'));
+  assert.equal(pkg.expo.autolinking.ios, undefined);
   const fingerprint = readFileSync(new URL('../scripts/dev-client-fingerprint.mjs', import.meta.url), 'utf8');
   assert.match(fingerprint, /platform === 'android' \? \[[^\]]*'scripts\/patch-expo-video-android\.cjs'/);
 });

@@ -70,6 +70,13 @@
     "typescript": "~6.0.3"
   },
   "private": true,
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": ["expo-video"]
+      }
+    }
+  },
   "overrides": {
     "react-native-screens": "$react-native-screens"
   }
