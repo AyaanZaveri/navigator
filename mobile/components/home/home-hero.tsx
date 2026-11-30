@@ -8,7 +8,7 @@ import { artworkOpacity, copyOpacity } from '@/lib/hero-carousel';
 import { heroEdgeZoomScale, heroLayout, heroMetadataParts } from '@/lib/hero-presentation';
 import { mergeTitleDetails } from '@/lib/detail-presentation';
 import { mediaKey, type MediaItem } from '@/lib/home-catalog';
-import { carouselArtworkCandidates } from '@/lib/artwork-quality';
+import { heroArtworkCandidates, heroLogoFallback, retryExhaustedArtwork } from '@/lib/artwork-quality';
 import { useTitleLogo, useTitlePrefetch, useTitleQuery } from '@/lib/title-cache';
 import { THEME } from '@/lib/theme';
 import { TitleWordmark } from '@/components/media/title-wordmark';
@@ -18,7 +18,7 @@ import { Image } from 'expo-image';
 import { useIsFocused } from 'expo-router';
 import { ArrowRight } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { I18nManager, PixelRatio, Platform, Pressable, StyleSheet, Text as NativeText, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { interpolateColor, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
@@ -30,13 +30,18 @@ const leading = I18nManager.isRTL ? 'right' : 'left';
 type HeroLayout = ReturnType<typeof heroLayout>;
 
 function Wordmark({ item, light, layout }: { item: MediaItem; light: boolean; layout: HeroLayout }) {
-  const logo = useTitleLogo(item.logo);
+  const decodedLogo = useTitleLogo(item.logo, heroLogoFallback(item.id));
+  // Background detail enrichment may change a provider URL. Keep the
+  // previous decoded mark for this title until its replacement is available.
+  const [previousLogo, setPreviousLogo] = useState(decodedLogo);
+  useLayoutEffect(() => { if (decodedLogo) setPreviousLogo(decodedLogo); }, [decodedLogo]);
+  const logo = decodedLogo ?? previousLogo;
   const { roomy, wordmarkHeight, wordmarkWidth } = layout;
   const fallback = <Text className="text-3xl font-nav-bold tracking-tight" role="heading" style={{ color: light ? '#0a0a0a' : '#ffffff', textAlign: roomy ? leading : 'center' }}>{item.name}</Text>;
   // Keep the same title slot while a cold logo decodes. The shared ImageRef
   // cache lets the detail route reuse this image without a second decode.
   return <View style={[styles.wordmark, { minHeight: wordmarkHeight, maxWidth: wordmarkWidth, alignItems: roomy ? 'flex-start' : 'center' }]}>
-    {logo ? <TitleWordmark logo={logo} uri={item.logo} light={light} accessibilityLabel={item.name} slot={{ width: wordmarkWidth, height: wordmarkHeight * 0.92 }} canvasWidth={layout.copyWidth} alignment={{ y: 1, x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5 }} /> : fallback}
+    {logo ? <TitleWordmark logo={logo} uri={logo.uri ?? item.logo} light={light} reveal={!previousLogo} accessibilityLabel={item.name} slot={{ width: wordmarkWidth, height: wordmarkHeight * 0.92 }} canvasWidth={layout.copyWidth} alignment={{ y: 1, x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5 }} /> : fallback}
   </View>;
 }
 
@@ -64,6 +69,13 @@ const ArtworkLayer = memo(function ArtworkLayer({ background, index, current, li
     reveal.set(current ? withTiming(1, ARTWORK_REVEAL_TIMING) : 1);
     onArtworkReady(index, true);
   }, [current, index, onArtworkReady, reveal]);
+  // The currently selected slide has no outgoing artwork to preserve on
+  // launch. Show its sharp backdrop and scrim as soon as it displays, while
+  // the native derivative catches up. Other slides retain full-ready gating.
+  const onBaseDisplayed = useCallback(() => {
+    if (!current) return;
+    reveal.set(1);
+  }, [current, reveal]);
   useLayoutEffect(() => {
     if (!background) {
       reveal.set(1);
@@ -75,7 +87,7 @@ const ArtworkLayer = memo(function ArtworkLayer({ background, index, current, li
   const animated = useAnimatedStyle(() => ({ opacity: opacity.get() }));
   return (
     <Animated.View pointerEvents="none" collapsable={false} renderToHardwareTextureAndroid={cacheComposite} needsOffscreenAlphaCompositing={cacheComposite} style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, animated]}>
-      {background && <ProgressiveArtwork uri={background} backgroundColor={theme.background} light={light} prominentLightScrim quality="carousel" onReady={onReady} onError={() => onArtworkError(background)} />}
+      {background && <ProgressiveArtwork uri={background} backgroundColor={theme.background} light={light} prominentLightScrim quality="carousel" showBaseWhileComposing={current} onBaseDisplayed={onBaseDisplayed} onReady={onReady} onError={() => onArtworkError(background)} />}
     </Animated.View>
   );
 });
@@ -114,7 +126,7 @@ const CopyLayer = memo(function CopyLayer({ summary, index, current, light, weig
   return <Animated.View testID={current ? `hero-current-${index}` : undefined} pointerEvents="none" importantForAccessibility={current ? 'auto' : 'no-hide-descendants'} accessibilityElementsHidden={!current}
     onLayout={event => onHeight(index, event.nativeEvent.layout.height)}
     style={[styles.copyPanel, roomy && styles.roomyCopyPanel, animated]}>
-    <Wordmark key={mediaKey(item) + (item.logo ?? '')} item={item} light={light} layout={layout} />
+    <Wordmark key={mediaKey(item)} item={item} light={light} layout={layout} />
     <View style={{ marginTop: layout.identityGap, width: '100%' }}><HeroMetadata item={item} light={light} roomy={roomy} /></View>
     {roomy && <View style={[styles.roomyDescription, { marginTop: layout.descriptionGap }]}>
       {!!item.description && <Text numberOfLines={2} className="text-[16px] leading-[22px]" style={{ color: light ? '#202020' : '#ffffffe0', textAlign: leading }}>{item.description}</Text>}
@@ -156,9 +168,27 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
   const previewStyle = useAnimatedStyle(() => ({ opacity: previewVisibility.get() }));
   const entry = items[selection % Math.max(1, items.length)];
   const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
+  const [failedPreview, setFailedPreview] = useState<string[]>([]);
+  const retries = useRef(new Map<string, number>());
   const onArtworkError = useCallback((uri: string) => setFailedArtwork(previous => previous.includes(uri) ? previous : [...previous, uri]), []);
+  // A failed preview must not evict an already displayed full composition.
+  const onPreviewError = useCallback((uri: string) => setFailedPreview(previous => previous.includes(uri) ? previous : [...previous, uri]), []);
   const android = Platform.OS === 'android';
-  const activeArtwork = carouselArtworkCandidates(entry?.background, android).find(uri => !failedArtwork.includes(uri));
+  const activeCandidates = useMemo(() => heroArtworkCandidates(entry, android), [entry, android]);
+  const activeArtwork = activeCandidates.find(uri => !failedArtwork.includes(uri));
+  useEffect(() => { if (focused) retries.current.clear(); }, [focused]);
+  useEffect(() => {
+    if (!focused || activeArtwork || !activeCandidates.length || !entry) return;
+    const key = mediaKey(entry);
+    const attempts = retries.current.get(key) ?? 0;
+    if (attempts >= 2) return;
+    const timer = setTimeout(() => {
+      retries.current.set(key, attempts + 1);
+      setFailedArtwork(previous => retryExhaustedArtwork(activeCandidates, previous));
+      setFailedPreview(previous => previous.filter(uri => !activeCandidates.includes(uri)));
+    }, attempts === 0 ? 2000 : 6000);
+    return () => clearTimeout(timer);
+  }, [focused, activeArtwork, activeCandidates, entry]);
   useLayoutEffect(() => { onArtworkChange(activeArtwork); }, [activeArtwork, onArtworkChange]);
   useTitlePrefetch(items, items.length, 'carousel');
   const [copyHeights, setCopyHeights] = useState<Record<number, number>>({});
@@ -176,7 +206,7 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
   const copyHeight = Math.max(minimumCopyHeight, ...items.map((_, index) => copyHeights[index] ?? 0));
   const slides = items.flatMap((item, index) => {
     if (index !== selection && !(focused && ((!android && warmRail) || nearby.includes(index) || extraArtwork.includes(index)))) return [];
-    const uri = carouselArtworkCandidates(item.background, android).find(uri => !failedArtwork.includes(uri));
+    const uri = heroArtworkCandidates(item, android).find(uri => !failedArtwork.includes(uri));
     return [{ key: mediaKey(item) + ':' + (uri ?? ''), index, uri }];
   });
   const fullArtwork = slides.map(({ key, index, uri }) => <ArtworkLayer key={key} background={uri} index={index} current={index === selection} light={light} weights={fullArtworkWeights} cacheComposite={android && focused} onArtworkReady={onArtworkReady} onArtworkError={onArtworkError} />);
@@ -190,8 +220,8 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
         {android ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, fullArtworkStyle]}>{fullArtwork}</Animated.View> : fullArtwork}
         {android && focused && previewMounted && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, previewStyle]}>
           {items.map((item, index) => {
-            const uri = carouselArtworkCandidates(item.background, true).find(value => !failedArtwork.includes(value));
-            return <RailPreviewLayer key={mediaKey(item) + ':' + (uri ?? '')} background={uri} index={index} weights={artworkWeights} onReady={onRailPreviewReady} onError={onArtworkError} />;
+            const uri = heroArtworkCandidates(item, true).find(value => !failedArtwork.includes(value) && !failedPreview.includes(value));
+            return <RailPreviewLayer key={mediaKey(item) + ':' + (uri ?? '')} background={uri} index={index} weights={artworkWeights} onReady={onRailPreviewReady} onError={onPreviewError} />;
           })}
           <ArtworkScrim light={light} prominentLightScrim />
         </Animated.View>}

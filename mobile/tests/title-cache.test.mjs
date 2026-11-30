@@ -11,7 +11,7 @@ test('title wordmarks retain original artwork and share their decoded cache acro
   const cache = readFileSync(new URL('../lib/title-cache.ts', import.meta.url), 'utf8');
   assert.match(cache, /queryKey: \[\.\.\.LOGO_KEY, uri\] as const/);
   assert.doesNotMatch(cache, /tintColor/);
-  assert.match(cache, /return \{ image, thumbhash, bounds: estimateWordmarkBounds\(thumbhash\) \}/);
+  assert.match(cache, /return \{ image, uri, thumbhash, bounds: estimateWordmarkBounds\(thumbhash\) \}/);
   for (const path of ['../components/home/home-hero.tsx', '../components/details/media-detail-screen.tsx']) {
     const screen = readFileSync(new URL(path, import.meta.url), 'utf8');
     const wordmark = screen.match(/logo \? <TitleWordmark[^\n]+/);
@@ -139,10 +139,10 @@ test('Home prefetches every hero with its actual carousel URL rather than the de
   const hero = readFileSync(new URL('../components/home/home-hero.tsx', import.meta.url), 'utf8');
   const cache = readFileSync(new URL('../lib/title-cache.ts', import.meta.url), 'utf8');
   assert.match(hero, /useTitlePrefetch\(items, items.length, 'carousel'\)/);
-  assert.match(cache, /carouselArtworkCandidates\(summary.background, Platform.OS === 'android'\)/);
-  assert.match(cache, /warmBackdrop\(client, carouselArtworkCandidates/);
-  assert.match(cache, /warmLogo\(client, summary.logo\)/);
-  assert.match(cache, /item.logo !== summary.logo \? warmLogo\(client, item.logo\)/);
+  assert.match(cache, /heroArtworkCandidates\(summary, Platform.OS === 'android'\)/);
+  assert.match(cache, /warmBackdrop\(client, heroArtworkCandidates/);
+  assert.match(cache, /warmLogo\(client, summary.logo, usage === 'carousel' \? heroLogoFallback\(summary.id\)/);
+  assert.match(cache, /item.logo !== summary.logo \? warmLogo\(client, item.logo,/);
 });
 
 test('every hero job takes priority over pending catalog work without exceeding the queue limit', async () => {
@@ -170,4 +170,21 @@ test('every hero job takes priority over pending catalog work without exceeding 
   await turn();
   cancelHero();
   cancelCatalog();
+});
+
+
+test('hero logos retry native load errors, use independent fallback art, and retain the decoded URI', () => {
+  const cache = readFileSync(new URL('../lib/title-cache.ts', import.meta.url), 'utf8');
+  const hero = readFileSync(new URL('../components/home/home-hero.tsx', import.meta.url), 'utf8');
+  const options = cache.slice(cache.indexOf('function logoQueryOptions'), cache.indexOf('function pruneInactiveLogos'));
+  assert.match(options, /throw new Error\('Title logo unavailable'\)/);
+  assert.match(options, /retry: 2/);
+  assert.match(options, /return \{ image, uri, thumbhash/);
+  assert.match(cache, /query.isError \|\| query.data === null/);
+  assert.match(cache, /const logo = query.data \?\? fallback.data/);
+  assert.match(hero, /useTitleLogo\(item.logo, heroLogoFallback\(item.id\)\)/);
+  assert.match(hero, /uri=\{logo.uri \?\? item.logo\}/);
+  assert.match(hero, /const logo = decodedLogo \?\? previousLogo/);
+  assert.match(hero, /<Wordmark key=\{mediaKey\(item\)\}/);
+  assert.match(hero, /reveal=\{!previousLogo\}/);
 });

@@ -5,13 +5,14 @@ import { MediaZoomSource } from '@/components/media/media-zoom-source';
 import { TitleWordmark } from '@/components/media/title-wordmark';
 import { useTitleLogo, useTitleQuery } from '@/lib/title-cache';
 import { episodeCardLayout } from '@/lib/episode-card';
-import { resumeArtwork, type ResumeItem } from '@/lib/continue-watching';
+import { resumeArtwork, resumeArtworkCandidates, type ResumeItem } from '@/lib/continue-watching';
+import { useExhaustedArtworkRetry } from '@/lib/use-exhausted-artwork-retry';
 import { triggerHaptic } from '@/lib/haptics';
 import { THEME } from '@/lib/theme';
 import { useCardPressMotion } from '@/lib/use-card-press-motion';
 import { Link, type Href } from 'expo-router';
 import { Play } from 'lucide-react-native';
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,6 +30,10 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
   const [presented, setPresented] = useState(requested);
   const [displayedSource, setDisplayedSource] = useState<string>();
   const current = !presented.source || presented.source === requested.source || failed.includes(presented.source) ? requested : presented;
+  // A delayed retry must never displace the last successfully presented
+  // backdrop, even if every replacement candidate was unavailable.
+  const candidates = useMemo(() => resumeArtworkCandidates(item, detail), [item, detail]);
+  useExhaustedArtworkRetry(item.type + ':' + item.id, candidates, failed, setFailed, !!current.source);
   const pending = requested.source && requested.source !== current.source ? requested : undefined;
   const layers = pending ? [current, pending] : [current];
   const branded = current.branded && displayedSource === current.source;

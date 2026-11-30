@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseResumeItems, resumeArtwork } from '../lib/continue-watching.ts';
+import { parseResumeItems, resumeArtwork, resumeArtworkCandidates } from '../lib/continue-watching.ts';
 import { createStreamClient } from '../lib/stream-api.ts';
 
 const movie = { _id: 'tt123', type: 'movie', name: 'Movie', state: { timeOffset: 60000, duration: 120000 } };
@@ -68,6 +68,20 @@ test('Continue Watching prefers English branded artwork and falls back to title 
   assert.deepEqual(resumeArtwork(item, detail), { source: detail.brandedBackdrop, branded: true, logo: detail.logo });
   assert.deepEqual(resumeArtwork(item, detail, [detail.brandedBackdrop]), { source: detail.background, branded: false, logo: detail.logo });
   assert.equal(resumeArtwork(item).source, item.background);
+});
+
+test('resume artwork uses the same candidate set for retry and rendering', () => {
+  const item = parseResumeItems([series])[0];
+  const detail = { ...item, brandedBackdrop: 'https://image.tmdb.org/t/p/w1280/branded.jpg',
+    background: 'https://image.tmdb.org/t/p/w1280/plain.jpg' };
+  const candidates = resumeArtworkCandidates(item, detail);
+  assert.equal(candidates[0], detail.brandedBackdrop);
+  assert.ok(candidates.includes(item.background));
+  assert.equal(new Set(candidates).size, candidates.length);
+  assert.equal(resumeArtwork(item, detail, candidates).source, undefined);
+  assert.equal(resumeArtwork(item, detail, candidates.slice(0, 1)).source, candidates[1]);
+  const source = readFileSync(new URL('../components/home/continue-watching.tsx', import.meta.url), 'utf8');
+  assert.match(source, /useExhaustedArtworkRetry\(item.type \+ ':' \+ item.id, candidates, failed, setFailed, !!current.source\)/);
 });
 
 test('fresh Continue Watching data survives focus changes and refreshes when progress invalidates it', async () => {

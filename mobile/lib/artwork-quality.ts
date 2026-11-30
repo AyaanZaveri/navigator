@@ -1,4 +1,4 @@
-import { artworkUrl } from './home-catalog';
+import { artworkUrl, cinemetaPoster, validMediaId, type MediaItem } from './home-catalog';
 
 export type ArtworkUsage = 'full' | 'episode' | 'poster' | 'portrait';
 
@@ -57,6 +57,37 @@ export function carouselArtworkCandidates(value: string | undefined, android: bo
     .replace(/(image\.tmdb\.org\/t\/p\/)(?:w\d+|original)\//i, '$1w1280/')
     .replace(/(images\.metahub\.space\/background\/)(?:small|large|original)\//i, '$1medium/');
   return [...new Set([bounded, original])];
+}
+
+/** Hero feeds can contain a valid URL whose CDN no longer returns pixels.
+ * Keep bounded provider variants first, then the same title's alternate
+ * public backdrop, and finally a poster rather than an empty hero. */
+export function heroArtworkCandidates(item: Pick<MediaItem, 'id' | 'background' | 'poster'> | undefined, android: boolean): string[] {
+  if (!item) return [];
+  const alternate = validMediaId(item.id) ? `https://images.metahub.space/background/medium/${item.id}/img` : undefined;
+  const boundedTMDB = artworkUrl(item.background)?.replace(/(image\.tmdb\.org\/t\/p\/)(?:w\d+|original)\//i, '$1w780/');
+  return [...new Set([
+    ...carouselArtworkCandidates(item.background, android),
+    ...(android && boundedTMDB && /^https:\/\/image\.tmdb\.org\//i.test(boundedTMDB) ? [boundedTMDB] : []),
+    ...carouselArtworkCandidates(alternate, android),
+    ...artworkCandidates([item.poster, cinemetaPoster(item.id)], 'poster', 780),
+  ])];
+}
+
+/** Use the independent public IMDb logo when the preferred provider fails. */
+export function heroLogoFallback(id: string): string | undefined {
+  return validMediaId(id) ? `https://images.metahub.space/logo/medium/${id}/img` : undefined;
+}
+
+export function artworkSourcesExhausted(candidates: readonly string[], failed: readonly string[]): boolean {
+  return candidates.length > 0 && candidates.every(uri => failed.includes(uri));
+}
+
+/** Retry only exhausted titles. Never replace a usable fallback just because
+ * the preferred URL's retry interval elapsed. */
+export function retryExhaustedArtwork(candidates: readonly string[], failed: readonly string[]): string[] {
+  if (!artworkSourcesExhausted(candidates, failed)) return [...failed];
+  return failed.filter(uri => !candidates.includes(uri));
 }
 
 /** Keep derivative image samples out of the original artwork cache namespace. */

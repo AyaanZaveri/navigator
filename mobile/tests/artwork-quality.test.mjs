@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { artworkCandidates, artworkSampleSource, carouselArtworkCandidates, displayArtworkUrl, episodeArtworkSampleUrl } from '../lib/artwork-quality.ts';
+import { artworkCandidates, artworkSourcesExhausted, artworkSampleSource, carouselArtworkCandidates, displayArtworkUrl, episodeArtworkSampleUrl, heroArtworkCandidates, heroLogoFallback, retryExhaustedArtwork } from '../lib/artwork-quality.ts';
 import { artworkUrl } from '../lib/home-catalog.ts';
+import { artworkRetryDelay } from '../lib/artwork-retry.ts';
 
 const still = 'https://episodes.metahub.space/tt2085059/1/1/w780.jpg';
 const backdrop = 'https://images.metahub.space/background/medium/tt2085059/img';
@@ -37,6 +38,45 @@ test('Android carousel prefers bounded variants while other full artwork retains
   assert.deepEqual(carouselArtworkCandidates(tmdb, false), [original, tmdb]);
   assert.deepEqual(carouselArtworkCandidates(backdrop.replace('/medium/', '/original/'), true), [backdrop, backdrop.replace('/medium/', '/original/')]);
   assert.deepEqual(carouselArtworkCandidates('https://example.com/secret.jpg', true), []);
+});
+
+test('featured hero can recover a missing provider backdrop through the same title’s independent public art', () => {
+  const item = { id: 'tt2085059', background: tmdb, poster };
+  const candidates = heroArtworkCandidates(item, true);
+  assert.equal(candidates[0], tmdb);
+  assert.ok(candidates.includes(tmdb.replace('/w1280/', '/w780/')));
+  assert.ok(candidates.includes(backdrop));
+  assert.ok(candidates.indexOf(backdrop) < candidates.indexOf(poster));
+  assert.equal(new Set(candidates).size, candidates.length);
+  assert.equal(heroLogoFallback(item.id), 'https://images.metahub.space/logo/medium/tt2085059/img');
+  assert.equal(heroLogoFallback('invalid-id'), undefined);
+  assert.deepEqual(heroArtworkCandidates({ id: 'bad', background: 'https://example.com/image.jpg' }, true), []);
+});
+
+test('retrying an exhausted hero preserves other failures and never replaces a usable fallback', () => {
+  const candidates = [tmdb, backdrop];
+  assert.deepEqual(retryExhaustedArtwork(candidates, [tmdb, 'unrelated']), [tmdb, 'unrelated']);
+  assert.deepEqual(retryExhaustedArtwork(candidates, [...candidates, 'unrelated']), ['unrelated']);
+  assert.deepEqual(retryExhaustedArtwork([], ['unrelated']), ['unrelated']);
+});
+
+test('exhausted artwork retries are bounded, staggered per title, and do not retry a working source', () => {
+  const candidates = [tmdb, backdrop];
+  assert.equal(artworkSourcesExhausted(candidates, [tmdb]), false);
+  assert.equal(artworkSourcesExhausted(candidates, candidates), true);
+  assert.equal(artworkSourcesExhausted([], []), false);
+  const first = artworkRetryDelay(0, 'movie:tt2085059');
+  assert.equal(first, artworkRetryDelay(0, 'movie:tt2085059'));
+  assert.ok(first >= 2000 && first < 3000);
+  assert.ok(artworkRetryDelay(1, 'movie:tt2085059') >= 6000);
+  assert.equal(artworkRetryDelay(2, 'movie:tt2085059'), undefined);
+  const hook = readFileSync(new URL('../lib/use-exhausted-artwork-retry.ts', import.meta.url), 'utf8');
+  assert.match(hook, /!hasUsableArtwork && artworkSourcesExhausted/);
+  assert.match(hook, /const signature = exhausted \? JSON.stringify/);
+  assert.match(hook, /if \(delay === undefined\) return/);
+  assert.match(hook, /return \(\) => clearTimeout\(timer\)/);
+  const artwork = readFileSync(new URL('../components/media/artwork-image.tsx', import.meta.url), 'utf8');
+  assert.match(artwork, /useExhaustedArtworkRetry\(recyclingKey, candidates, failed, setFailed, !!source\)/);
 });
 
 test('the resolution policy never forwards untrusted URLs or duplicates fallback candidates', () => {
@@ -74,8 +114,8 @@ test('episode glass requests only a bounded trusted JPEG of the same artwork', (
 
 test('all display surfaces and prefetch paths select artwork through the shared policy', () => {
   const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-  assert.match(read('components/home/home-hero.tsx'), /carouselArtworkCandidates\(item\.background, android\)/);
-  assert.match(read('components/details/media-detail-screen.tsx'), /artworkCandidates\(\[currentEpisode\?\.thumbnail, item\?\.background, item\?\.poster\], 'full'\)/);
+  assert.match(read('components/home/home-hero.tsx'), /heroArtworkCandidates\(item, android\)/);
+  assert.match(read('components/details/media-detail-screen.tsx'), /artworkCandidates\(\[currentEpisode\?\.thumbnail, item\?\.background, canonicalBackdrop, item\?\.poster\], 'full'\)/);
   assert.match(read('components/details/stream-results-screen.tsx'), /artworkCandidates\(\[identity\.artwork, identity\.fallbackArtwork\], 'full'\)/);
   assert.match(read('components/details/episode-card.tsx'), /artworkCandidates\(\[episode\.thumbnail, fallback\], 'episode'\)/);
   assert.match(read('lib/episode-card.ts'), /displayArtworkUrl\(episode\.thumbnail, 'episode'\)/);

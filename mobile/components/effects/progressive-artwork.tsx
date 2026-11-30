@@ -29,6 +29,8 @@ interface ProgressiveArtworkProps {
   onReady?: () => void;
   onDisplayed?: () => void;
   onBaseDisplayed?: () => void;
+  /** Only the selected hero may reveal its sharp image before blur is ready. */
+  showBaseWhileComposing?: boolean;
   transparentWhileLoading?: boolean;
   revealImmediately?: boolean;
   /** List cells reveal only new, cold artwork, not cache hits or remounts. */
@@ -54,7 +56,7 @@ interface ProgressiveArtworkProps {
 
 function ArtworkComposite({
   uri, backgroundColor, light = false, prominentLightScrim = false,
-  quality = 'full', contentPosition = 'center', onReady, onDisplayed, onBaseDisplayed, onCompositeReady, onCompositeError, renderEngine, transparentWhileLoading = false, revealImmediately = false, reveal: revealMode, onError, episodeContentStart = 0.48, episodeBlurPlacement = 'standard', episodeImageHeight, episodeImageEnd, episodeBrightness, episodeGlassUri, episodeMaterialPending = false, focused,
+  quality = 'full', contentPosition = 'center', onReady, onDisplayed, onBaseDisplayed, showBaseWhileComposing, onCompositeReady, onCompositeError, renderEngine, transparentWhileLoading = false, revealImmediately = false, reveal: revealMode, onError, episodeContentStart = 0.48, episodeBlurPlacement = 'standard', episodeImageHeight, episodeImageEnd, episodeBrightness, episodeGlassUri, episodeMaterialPending = false, focused,
 }: ProgressiveArtworkProps & { focused: boolean }) {
   const episodeGlass = quality === 'episode' && episodeBlurPlacement === 'standard';
   const layers = !episodeGlass && (focused || quality === 'carousel') ? artworkBlurLayers(quality, Platform.OS, episodeContentStart, episodeImageEnd ?? (episodeBlurPlacement === 'lower' ? 1 : episodeContentStart + 0.18), episodeBlurPlacement) : [];
@@ -111,7 +113,9 @@ function ArtworkComposite({
               onBaseDisplayed?.();
               if (revealMode === 'new') skipReveal.current = skipCachedArtworkReveal(uri, cacheHit.current);
             }
-            baseSucceeded.current = true; settle(0);
+            baseSucceeded.current = true;
+            if (showBaseWhileComposing) reveal.set(1);
+            settle(0);
           }} onError={() => { settle(0); onError?.(); onCompositeError?.('Sharp image failed to display'); }} />
         {layers.map(({ radius, start, end }, index) => (
           <ArtworkMask key={radius} start={start} end={end} soft={quality === 'episode'} cropTransparentTop={quality === 'carousel' && Platform.OS === 'android'}>
@@ -215,7 +219,7 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
 }) {
   const { uri, quality = 'full', backgroundColor, light = false, prominentLightScrim = false,
     contentPosition = 'center', episodeImageHeight, episodeContentStart = 0.48,
-    episodeBlurPlacement = 'standard', episodeImageEnd, onReady, onDisplayed, onBaseDisplayed, onCompositeReady,
+    episodeBlurPlacement = 'standard', episodeImageEnd, onReady, onDisplayed, onBaseDisplayed, showBaseWhileComposing, onCompositeReady,
     onNativeMetrics, onError, revealImmediately, reveal: revealMode, transparentWhileLoading } = props;
   const instance = useId();
   const benchmark = props.benchmarkBypassCache !== undefined;
@@ -255,7 +259,8 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
     if (finished.current || failed.current || !baseReady.current || !overlayReady.current || !query.data) return;
     finished.current = true;
     if (onReady || benchmark) {
-      overlayOpacity.set(1);
+      overlayOpacity.set(showBaseWhileComposing && !benchmark && !query.data.cacheHit
+        ? withTiming(1, { ...ARTWORK_REVEAL_TIMING, duration: 180 }) : 1);
       groupOpacity.set(1);
     } else {
       const cached = revealMode === 'new' && skipCachedArtworkReveal(`composite:${key}`, query.data.cacheHit);
@@ -287,7 +292,8 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
           // A carousel keeps its old fully composed slide visible until ready.
           // Ordinary detail and episode cards need not wait to show the still.
           const cached = revealMode === 'new' && skipCachedArtworkReveal(uri, baseCacheHit.current);
-          if (!onReady) groupOpacity.set(revealImmediately || benchmark || cached ? 1 : withTiming(1, timing));
+          if (showBaseWhileComposing) groupOpacity.set(1);
+          else if (!onReady) groupOpacity.set(revealImmediately || benchmark || cached ? 1 : withTiming(1, timing));
           finish();
         }} onError={() => { onError?.(); fail('Sharp image failed to display'); }} />
       {spec.episodeTint && scrim}
