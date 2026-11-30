@@ -152,7 +152,11 @@ def android(output):
             command(['adb', 'shell', 'rm', '-f', report_path])
     command(['adb', 'shell', 'settings', 'put', 'system', 'font_scale', '1.0'])
     command(['adb', 'shell', 'am', 'force-stop', APP_ID])
-    command(['adb', 'shell', 'am', 'start', '--user', 'current', '-W', '-a', 'android.intent.action.VIEW', '-d', DEEP_LINK, '-p', APP_ID])
+    # The AOSP 37 image can fail implicit custom-scheme resolution even after
+    # installation. Launch this app's exported entry activity with the same
+    # ACTION_VIEW data rather than asking the OS to pick an app.
+    command(['adb', 'shell', 'am', 'start', '--user', 'current', '-W', '-a', 'android.intent.action.VIEW', '-d', DEEP_LINK,
+             '-n', f'{APP_ID}/.MainActivity'])
     # Avoid UI automation polling while the initial measured trials render.
     time.sleep(60)
     deadline = time.monotonic() + 190
