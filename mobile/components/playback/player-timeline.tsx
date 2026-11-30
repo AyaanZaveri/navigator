@@ -439,6 +439,7 @@ export function PlayerTimeline({
       {thumbnailVerified && (
         <View
           testID="catalog-player-scrub-thumbnail-verified"
+          collapsable={false}
           pointerEvents="none"
           accessible={false}
           style={styles.verifiedMarker}
@@ -505,7 +506,16 @@ export function PlayerTimeline({
 
 const styles = StyleSheet.create({
   container: { width: '100%', justifyContent: 'center', position: 'relative', overflow: 'visible' },
-  verifiedMarker: { position: 'absolute', bottom: 0, left: 0, width: 1, height: 1, opacity: 0.01 },
+  verifiedMarker: {
+    position: 'absolute',
+    bottom: 2,
+    left: 2,
+    width: 4,
+    height: 4,
+    backgroundColor: 'rgba(0, 0, 0, 0.02)',
+    zIndex: 50,
+    elevation: 20,
+  },
   hitArea: { height: HIT_AREA_HEIGHT, width: '100%', position: 'relative' },
   track: {
     position: 'absolute',

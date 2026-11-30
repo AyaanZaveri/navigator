@@ -55,7 +55,7 @@ jobs:
               assert 'lib/arm64-v8a/libffmpegJNI.so' in files, 'Missing FFmpeg audio decoder library'
               assert 'assets/index.android.bundle' not in files
               dex = b''.join(apk.read(name) for name in files if name.endswith('.dex'))
-              for marker in (b'FfmpegAudioRenderer', b'FfmpegAudioDecoder', b'setExtensionRendererMode'):
+              for marker in (b'FfmpegAudioRenderer', b'FfmpegAudioDecoder', b'setExtensionRendererMode', b'withMetadataRetriever', b'generateThumbnails', b'FrameExtractor'):
                   assert marker in dex, f'Missing {marker!r} in native APK'
               for marker in (b'NavigatorPredictiveBackModule', b'Back animation callback registered', b'Back preview progressed', b'System Home preview enabled', b'Back preview committed (overlay)'):
                   assert marker in dex, f'Missing {marker!r} in native APK'
