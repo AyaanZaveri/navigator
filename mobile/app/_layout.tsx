@@ -1,5 +1,10 @@
 import '@/global.css';
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { restorePublicHome, persistPublicHome } from '@/lib/home-startup-cache-core';
+import { getMetadataSettingsSnapshot, readMetadataSettings } from '@/lib/metadata-settings';
+import { readHomeAccountSnapshot } from '@/lib/stream-session';
+import { continueWatchingKey } from '@/lib/continue-watching';
 import { useAndroidPredictiveBack } from '@/lib/android-predictive-back';
 import { NAV_THEME } from '@/lib/theme';
 import { ThemeProvider } from 'expo-router/react-navigation';
@@ -11,19 +16,43 @@ import { ExperimentalStack, Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useColorScheme } from 'nativewind';
-import { useEffect } from 'react';
-import { Platform } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AppState, Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 export { ErrorBoundary } from 'expo-router';
 
 const queryClient = new QueryClient();
+const startupCache = Promise.all([
+  readMetadataSettings().then(() => restorePublicHome(queryClient, AsyncStorage, getMetadataSettingsSnapshot().titleRevision)),
+  readHomeAccountSnapshot().then(({ signedIn, snapshot }) => {
+    if (!signedIn) return;
+    queryClient.setQueryData(['stremio-account-status'], true);
+    if (snapshot?.resume !== undefined) {
+      queryClient.setQueryData(continueWatchingKey, snapshot.resume, { updatedAt: snapshot.updatedAt });
+      void queryClient.invalidateQueries({ queryKey: continueWatchingKey, refetchType: 'none' });
+    }
+    if (snapshot?.addons !== undefined) queryClient.setQueryData(['home-addon-catalogs'], snapshot.addons, { updatedAt: snapshot.updatedAt });
+  }),
+]).catch(() => {});
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
   useAndroidPredictiveBack();
   const { colorScheme } = useColorScheme();
+  const [cacheReady, setCacheReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    let persistence: ReturnType<typeof persistPublicHome> | undefined;
+    const appState = AppState.addEventListener('change', state => { if (state === 'background') void persistence?.flush(); });
+    void startupCache.then(() => {
+      if (!active) return;
+      persistence = persistPublicHome(queryClient, AsyncStorage, () => getMetadataSettingsSnapshot().titleRevision);
+      setCacheReady(true);
+    });
+    return () => { active = false; appState.remove(); persistence?.dispose(); };
+  }, []);
   const [loaded, error] = useFonts({
     'SunghyunSans-Regular': require('../assets/fonts/SunghyunSans-Regular.otf'),
     'SunghyunSans-Medium': require('../assets/fonts/SunghyunSans-Medium.otf'),
@@ -31,10 +60,10 @@ export default function RootLayout() {
     'SunghyunSans-Bold': require('../assets/fonts/SunghyunSans-Bold.otf'),
   });
   useEffect(() => {
-    if (loaded || error) void SplashScreen.hideAsync().catch(() => {});
-  }, [loaded, error]);
+    if ((loaded && cacheReady) || error) void SplashScreen.hideAsync().catch(() => {});
+  }, [loaded, error, cacheReady]);
   if (error) throw error;
-  if (!loaded) return null;
+  if (!loaded || !cacheReady) return null;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

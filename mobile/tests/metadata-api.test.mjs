@@ -338,3 +338,24 @@ test('aggregate cast rejects mismatched series responses and preserves cancellat
   controller.abort();
   await assert.rejects(loadTMDBSeriesCast(42, 'read-token', controller.signal), /cancelled/);
 });
+
+
+test('TMDB catalog publishes the first resolved batch before slower results complete', async t => {
+  let unblock;
+  const remaining = new Promise(resolve => { unblock = resolve; });
+  let published;
+  const first = new Promise(resolve => { published = resolve; });
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.includes('external_ids')) {
+      const id = Number(url.match(/\/(\d+)\/external_ids/)[1]);
+      if (id > 1004) await remaining;
+      return json({ id, imdb_id: 'tt' + id });
+    }
+    return json({ results: Array.from({ length: 6 }, (_, i) => ({ id: 1001 + i, title: 'Movie ' + i })) });
+  });
+  const loading = loadTMDBHomeRow(TMDB_HOME_FEEDS[0], 'read-token', undefined, published);
+  const batch = await first;
+  assert.deepEqual(batch.mediaItems.map(item => item.id), ['tt1001', 'tt1002', 'tt1003', 'tt1004']);
+  unblock();
+  assert.equal((await loading).mediaItems.length, 6);
+});
