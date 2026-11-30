@@ -340,3 +340,34 @@ test('playback clock ticks do not recreate Android track and speed menus or the 
   assert.match(overlay, /const performSeekBy = useCallback\(\(delta: number\) => \{\s*const controller = latestController.current/);
   assert.match(overlay, /\[bumpAutoHide, flashSeekFeedback\]/);
 });
+
+
+test('scrub clock notifies only subscribed labels and ignores duplicate targets', async () => {
+  const { createScrubClock } = await import('../lib/player-scrub-clock.ts');
+  const clock = createScrubClock();
+  const observed = [];
+  const unsubscribe = clock.subscribe(() => observed.push(clock.getSnapshot()));
+  assert.equal(clock.getSnapshot(), null);
+  clock.publish(5);
+  clock.publish(5);
+  clock.publish(22);
+  clock.publish(null);
+  unsubscribe();
+  clock.publish(30);
+  assert.deepEqual(observed, [5, 22, null]);
+  assert.equal(clock.getSnapshot(), 30);
+});
+
+test('scrubbing translates a fixed fill and coalesces React clock and thumbnail updates', () => {
+  const timeline = readFileSync(new URL('../components/playback/player-timeline.tsx', import.meta.url), 'utf8');
+  const overlay = readFileSync(new URL('../components/playback/player-overlay.tsx', import.meta.url), 'utf8');
+  assert.match(timeline, /const fillStyle = useAnimatedStyle\(\(\) => \{[\s\S]*?transform: \[\{ translateX: offset \}\]/);
+  assert.match(timeline, /progress: \{[\s\S]*?left: 0,\s*right: 0,/);
+  assert.match(timeline, /const dispatchScrubTarget = useCallback[\s\S]*?setPreviewTime\(time\);\s*onScrubStateChange\(true, time\)/);
+  const update = timeline.slice(timeline.indexOf('const handleScrubSecondChange'), timeline.indexOf('const handleHoldEnd'));
+  assert.match(update, /requestThumbnail\(target\)/);
+  assert.doesNotMatch(update, /setPreviewTime|onScrubStateChange/);
+  assert.match(overlay, /scrubClock.publish\(active \? time : null\);\s*if \(scrubActive.current === active\) return;/);
+  assert.match(overlay, /useSyncExternalStore\(clock.subscribe, clock.getSnapshot, clock.getSnapshot\)/);
+  assert.match(overlay, /onSeek=\{seekTimeline\}/);
+});

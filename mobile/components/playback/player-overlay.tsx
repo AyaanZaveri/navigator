@@ -23,6 +23,7 @@ import {
   type PlayerMetadata,
 } from '@/lib/player-presentation';
 import { useTitleLogo } from '@/lib/title-cache';
+import { createScrubClock, type ScrubClock } from '@/lib/player-scrub-clock';
 import { PortalHost } from '@rn-primitives/portal';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
@@ -36,7 +37,7 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react-native';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -67,6 +68,32 @@ import { PlayerTimeline } from './player-timeline';
 import type { PlayerController, PlayerDrawerPanel } from './player-types';
 
 const OVERLAY_EASE = Easing.bezier(0.23, 1, 0.32, 1);
+
+const PlayerElapsedTime = memo(function PlayerElapsedTime({ clock, currentTime, progressed, width }: {
+  clock: ScrubClock; currentTime: number; progressed: boolean; width?: number;
+}) {
+  const preview = useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getSnapshot);
+  return <Text testID={progressed ? 'catalog-player-progress' : undefined}
+    style={[styles.timeText, width !== undefined && { width, textAlign: 'left' }]}>
+    {formatPlaybackTime(preview ?? currentTime)}
+  </Text>;
+});
+
+const PlayerTrailingTime = memo(function PlayerTrailingTime({ clock, currentTime, duration, showTotal, width, onPress }: {
+  clock: ScrubClock; currentTime: number; duration: number; showTotal: boolean; width?: number; onPress: () => void;
+}) {
+  const preview = useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getSnapshot);
+  const label = duration > 0
+    ? showTotal ? formatPlaybackTime(duration) : formatRemainingTime(preview ?? currentTime, duration)
+    : '--:--';
+  return <Pressable accessibilityRole="button"
+    accessibilityLabel={showTotal ? `Total duration ${label}` : `Time remaining ${label}`}
+    accessibilityHint="Tap to switch between remaining time and total duration"
+    hitSlop={8} onPress={onPress}
+    style={[styles.timeHitArea, width !== undefined && { width, alignItems: 'flex-end' }]}>
+    <Text style={styles.timeText}>{label}</Text>
+  </Pressable>;
+});
 
 export function PlayerOverlay({
   controller,
@@ -126,7 +153,9 @@ export function PlayerOverlay({
   const [openDrawer, setOpenDrawer] = useState<PlayerDrawerPanel | null>(null);
   const [showTotalDuration, setShowTotalDuration] = useState(false);
   const [bottomChromeHeight, setBottomChromeHeight] = useState(0);
-  const [scrubState, setScrubState] = useState<{ active: boolean; time: number | null }>({ active: false, time: null });
+  const [scrubbing, setScrubbing] = useState(false);
+  const scrubActive = useRef(false);
+  const scrubClock = useMemo(createScrubClock, []);
   const [progressed, setProgressed] = useState(false);
   const [seekFeedback, setSeekFeedback] = useState<{ direction: 'backward' | 'forward'; amount: number } | null>(null);
   const [speedBoost, setSpeedBoost] = useState(false);
@@ -155,13 +184,13 @@ export function PlayerOverlay({
     ended: controller.ended,
     failed: controller.failed,
     isBuffering: controller.isBuffering,
-    isScrubbing: scrubState.active,
+    isScrubbing: scrubbing,
     hasOpenPanel: hasOpenOverlay,
     isSpeedBoost: speedBoost,
   });
 
-  const controlsVisible = !controller.firstFrame || controller.failed || controller.ended || hasOpenOverlay || scrubState.active || chromeVisible;
-  const secondaryChromeVisible = controlsVisible && !scrubState.active;
+  const controlsVisible = !controller.firstFrame || controller.failed || controller.ended || hasOpenOverlay || scrubbing || chromeVisible;
+  const secondaryChromeVisible = controlsVisible && !scrubbing;
   const centerTransportVisible = secondaryChromeVisible && controller.firstFrame && !controller.failed && !hasOpenOverlay;
 
   useEffect(() => {
@@ -392,9 +421,16 @@ export function PlayerOverlay({
   }, [bumpAutoHide, controller]);
 
   const handleScrubStateChange = useCallback((active: boolean, time: number | null) => {
-    setScrubState({ active, time });
+    scrubClock.publish(active ? time : null);
+    if (scrubActive.current === active) return;
+    scrubActive.current = active;
+    setScrubbing(active);
     if (active) setChromeVisible(true);
     else bumpAutoHide();
+  }, [bumpAutoHide, scrubClock]);
+  const seekTimeline = useCallback((time: number) => {
+    latestController.current.seek(time);
+    bumpAutoHide();
   }, [bumpAutoHide]);
 
   const selectSpeed = useCallback((rate: number) => {
@@ -418,14 +454,6 @@ export function PlayerOverlay({
     bumpAutoHide();
   }, [bumpAutoHide]);
 
-  const displayedTime = scrubState.active && scrubState.time !== null ? scrubState.time : controller.currentTime;
-  const elapsedLabel = formatPlaybackTime(displayedTime);
-  const trailingTimeLabel = controller.duration > 0
-    ? showTotalDuration
-      ? formatPlaybackTime(controller.duration)
-      : formatRemainingTime(displayedTime, controller.duration)
-    : '--:--';
-
   const metadataLine = formatPlayerMetadataLine(metadata);
 
   const hasTracks = controller.audioTracks.length > 0 || controller.subtitleTracks.length > 0;
@@ -435,23 +463,15 @@ export function PlayerOverlay({
   const playIconSize = Math.round(layout.playButtonSize * 0.42);
   const timeColumnWidth = playerTimeColumnWidth(controller.duration, fontScale);
 
-  const trailingTimeControl = (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={showTotalDuration ? `Total duration ${trailingTimeLabel}` : `Time remaining ${trailingTimeLabel}`}
-      accessibilityHint="Tap to switch between remaining time and total duration"
-      hitSlop={8}
-      onPress={() => {
-        if (!controlsVisible) return;
-        triggerHaptic('selection');
-        setShowTotalDuration(value => !value);
-        bumpAutoHide();
-      }}
-      style={[styles.timeHitArea, layout.inlineSideTimes && { width: timeColumnWidth, alignItems: 'flex-end' }]}
-    >
-      <Text style={styles.timeText}>{trailingTimeLabel}</Text>
-    </Pressable>
-  );
+  const toggleTimeDisplay = useCallback(() => {
+    if (!controlsVisible) return;
+    triggerHaptic('selection');
+    setShowTotalDuration(value => !value);
+    bumpAutoHide();
+  }, [bumpAutoHide, controlsVisible]);
+  const trailingTimeControl = <PlayerTrailingTime clock={scrubClock} currentTime={controller.currentTime}
+    duration={controller.duration} showTotal={showTotalDuration}
+    width={layout.inlineSideTimes ? timeColumnWidth : undefined} onPress={toggleTimeDisplay} />;
 
   return (
     <View ref={menuHost.root} collapsable={false} testID="catalog-player" style={styles.root}>
@@ -730,12 +750,7 @@ export function PlayerOverlay({
           >
             {layout.inlineSideTimes ? (
               <View style={styles.inlineTimelineRow}>
-                <Text
-                  testID={progressed ? 'catalog-player-progress' : undefined}
-                  style={[styles.timeText, { width: timeColumnWidth, textAlign: 'left' }]}
-                >
-                  {elapsedLabel}
-                </Text>
+                <PlayerElapsedTime clock={scrubClock} currentTime={controller.currentTime} progressed={progressed} width={timeColumnWidth} />
                 <View style={styles.timelineFlex}>
                   <PlayerTimeline
                     currentTime={controller.currentTime}
@@ -745,10 +760,7 @@ export function PlayerOverlay({
                     visible={controlsVisible}
                     chapters={controller.chapters}
                     extractThumbnail={controller.capabilities.thumbnails ? controller.extractThumbnail : undefined}
-                    onSeek={time => {
-                      controller.seek(time);
-                      bumpAutoHide();
-                    }}
+                    onSeek={seekTimeline}
                     onScrubStateChange={handleScrubStateChange}
                   />
                 </View>
@@ -764,19 +776,11 @@ export function PlayerOverlay({
                   visible={controlsVisible}
                   chapters={controller.chapters}
                   extractThumbnail={controller.capabilities.thumbnails ? controller.extractThumbnail : undefined}
-                  onSeek={time => {
-                    controller.seek(time);
-                    bumpAutoHide();
-                  }}
+                  onSeek={seekTimeline}
                   onScrubStateChange={handleScrubStateChange}
                 />
                 <View style={styles.underTimelineTimes}>
-                  <Text
-                    testID={progressed ? 'catalog-player-progress' : undefined}
-                    style={styles.timeText}
-                  >
-                    {elapsedLabel}
-                  </Text>
+                  <PlayerElapsedTime clock={scrubClock} currentTime={controller.currentTime} progressed={progressed} />
                   {trailingTimeControl}
                 </View>
               </>
