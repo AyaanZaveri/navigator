@@ -1,9 +1,11 @@
 import type { PlaybackChapter } from '@/lib/playback-fixtures';
+import { playerSubtitleFontSize } from '@/lib/player-subtitle-style';
 import { requireNativeView } from 'expo';
 import { useKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useRef, useState, type Ref } from 'react';
-import { AppState, StyleSheet, Text, View, type ViewProps } from 'react-native';
+import { AppState, StyleSheet, View, useWindowDimensions, type ViewProps } from 'react-native';
 import type { PlaybackImage } from './playback-lab-controls';
+import { PlayerSubtitleText } from './player-subtitle-text';
 
 export type AetherTrack = { id: number; name: string; language?: string; codec: string };
 export type AetherStatus = {
@@ -55,6 +57,7 @@ const initialStatus: AetherStatus = {
 export function useAetherPlayer({ source, headers = EMPTY_HEADERS, loop = false, renderSubtitle = true }: {
   source: string; headers?: Record<string, string>; loop?: boolean; renderSubtitle?: boolean;
 }) {
+  const { width } = useWindowDimensions();
   const [status, setStatus] = useState(initialStatus);
   const [chapters, setChapters] = useState<PlaybackChapter[]>([]);
   const [seekComplete, setSeekComplete] = useState(false);
@@ -89,7 +92,7 @@ export function useAetherPlayer({ source, headers = EMPTY_HEADERS, loop = false,
         setSeekComplete(true);
       }} />
     {renderSubtitle && !!status.subtitleText && <View pointerEvents="none" style={styles.subtitlePosition}>
-      <Text testID="playback-subtitle-visible" style={styles.subtitle}>{status.subtitleText}</Text>
+      <PlayerSubtitleText text={status.subtitleText} fontSize={playerSubtitleFontSize(width)} />
     </View>}
   </View>;
   return { status, chapters, seekComplete, seek, extract, selectAudio, selectSubtitle, play, pause, toggle, video };
@@ -97,6 +100,5 @@ export function useAetherPlayer({ source, headers = EMPTY_HEADERS, loop = false,
 
 const styles = StyleSheet.create({
   video: { flex: 1, backgroundColor: '#000' },
-  subtitlePosition: { position: 'absolute', bottom: '8%', left: '8%', right: '8%', alignItems: 'center' },
-  subtitle: { color: '#fff', backgroundColor: '#000c', paddingHorizontal: 6, paddingVertical: 2, fontSize: 17, textAlign: 'center' },
+  subtitlePosition: { position: 'absolute', bottom: '10%', left: 0, right: 0, alignItems: 'center' },
 });

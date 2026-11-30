@@ -30,7 +30,8 @@ name: Play a fixture through the production catalog player
             id: playback-subtitle-active
           direction: DOWN
           timeout: 10000
-      - tapOn: 'Audio & subtitles'
+      - tapOn:
+          id: player-drawer-dismiss
       # Seek to the second cue. The midpoint is 7s, and the cue starts at 8s.
       - tapOn:
           id: catalog-player-timeline

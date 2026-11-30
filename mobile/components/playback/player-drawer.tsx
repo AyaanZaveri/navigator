@@ -5,9 +5,10 @@ import { triggerHaptic } from '@/lib/haptics';
 import { androidButtonRipple } from '@/lib/interaction-policy';
 import { formatPlaybackTime, type PlaybackChapter } from '@/lib/playback-fixtures';
 import { activeChapterIndex, type PlayerTrack } from '@/lib/player-presentation';
+import { playerTrackFlag } from '@/lib/player-track-language';
 import { BlurView } from 'expo-blur';
 import { GlassView } from 'expo-glass-effect';
-import { Check, X } from 'lucide-react-native';
+import { Check, CircleHelp, Globe2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -21,6 +22,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+import { SvgXml } from 'react-native-svg';
 import type { PlayerDrawerPanel } from './player-types';
 
 const DRAWER_EASE = Easing.bezier(0.23, 1, 0.32, 1);
@@ -32,18 +34,27 @@ const DRAWER_TITLES: Record<PlayerDrawerPanel, string> = {
 
 function DrawerRow({
   testID,
+  selectedTestID,
   label,
   detail,
+  language,
+  languageTrack = false,
+  noFlag = false,
   selected,
   onPress,
 }: {
   testID?: string;
+  selectedTestID?: string;
   label: string;
   detail?: string;
+  language?: string;
+  languageTrack?: boolean;
+  noFlag?: boolean;
   selected: boolean;
   onPress: () => void;
 }) {
   const android = Platform.OS === 'android';
+  const flag = useMemo(() => languageTrack && !noFlag ? playerTrackFlag(language) : undefined, [language, languageTrack, noFlag]);
   return (
     <Pressable
       testID={testID}
@@ -62,11 +73,26 @@ function DrawerRow({
         selected && styles.rowSelected,
       ]}
     >
+      {languageTrack && (
+        <View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.flagSlot}>
+          {flag ? (
+            <View style={styles.flagClip}>
+              <SvgXml xml={flag} width={21} height={14} accessible={false} />
+            </View>
+          ) : !noFlag ? (
+            <Icon as={language ? Globe2 : CircleHelp} size={17} color="rgba(255, 255, 255, 0.62)" />
+          ) : null}
+        </View>
+      )}
       <View style={styles.rowText}>
         <Text numberOfLines={2} style={[styles.rowLabel, selected && styles.rowLabelSelected]}>{label}</Text>
         {!!detail && <Text numberOfLines={1} style={styles.rowDetail}>{detail}</Text>}
       </View>
-      <View style={styles.rowCheck}>
+      <View
+        testID={selected ? selectedTestID : undefined}
+        collapsable={false}
+        style={styles.rowCheck}
+      >
         {selected && <Icon as={Check} size={17} color="#ffffff" />}
       </View>
     </Pressable>
@@ -184,10 +210,18 @@ export function PlayerDrawer({
     <View style={styles.root} pointerEvents="box-none">
       <Animated.View style={[styles.backdrop, backdropStyle]}>
         <Pressable
+          testID="player-drawer-dismiss"
           accessibilityRole="button"
           accessibilityLabel={`Dismiss ${DRAWER_TITLES[panel]}`}
           onPress={() => dismiss()}
-          style={StyleSheet.absoluteFill}
+          style={[StyleSheet.absoluteFill, { right: width + rightInset }]}
+        />
+        {/* The drawer covers this second press target except at the outer margins. */}
+        <Pressable
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          onPress={() => dismiss()}
+          style={{ position: 'absolute', top: 0, bottom: 0, right: 0, width: width + rightInset }}
         />
       </Animated.View>
 
@@ -235,21 +269,18 @@ export function PlayerDrawer({
           )}
 
           <View style={styles.drawerInner}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Close ${DRAWER_TITLES[panel]}`}
-              android_ripple={android ? androidButtonRipple(Platform.OS, true) : undefined}
-              onPress={() => {
-                triggerHaptic('selection');
-                dismiss();
-              }}
-              style={styles.header}
-            >
-              <Text accessibilityRole="header" style={styles.headerTitle}>{DRAWER_TITLES[panel]}</Text>
-              <View style={styles.closeIconWrap}>
-                <Icon as={X} size={18} color="rgba(255, 255, 255, 0.82)" />
-              </View>
-            </Pressable>
+            <View style={styles.header}>
+              <Text
+                accessibilityRole="header"
+                accessibilityActions={[{ name: 'dismiss', label: `Dismiss ${DRAWER_TITLES[panel]}` }]}
+                onAccessibilityAction={event => {
+                  if (event.nativeEvent.actionName === 'dismiss') dismiss();
+                }}
+                style={styles.headerTitle}
+              >
+                {DRAWER_TITLES[panel]}
+              </Text>
+            </View>
 
             <ScrollView
               bounces={!android}
@@ -266,16 +297,16 @@ export function PlayerDrawer({
                           <DrawerRow
                             key={track.id}
                             testID={index === 0 ? 'playback-audio-select-first' : `playback-audio-select-${index}`}
+                            selectedTestID="playback-audio-active"
                             label={track.label}
                             detail={track.detail}
+                            languageTrack
+                            language={track.language}
                             selected={activeAudioTrackId === track.id}
                             onPress={() => onSelectAudio(track.id)}
                           />
                         ))}
                       </View>
-                      {activeAudioTrackId !== null && (
-                        <Text testID="playback-audio-active" style={styles.activeHint}>Audio track selected</Text>
-                      )}
                     </View>
                   )}
 
@@ -286,6 +317,8 @@ export function PlayerDrawer({
                         <DrawerRow
                           testID="playback-subtitle-off"
                           label="Off"
+                          languageTrack
+                          noFlag
                           selected={activeSubtitleTrackId === null}
                           onPress={() => onSelectSubtitle(null)}
                         />
@@ -293,16 +326,16 @@ export function PlayerDrawer({
                           <DrawerRow
                             key={track.id}
                             testID={index === 0 ? 'playback-subtitle-select-first' : `playback-subtitle-select-${index}`}
+                            selectedTestID="playback-subtitle-active"
                             label={track.label}
                             detail={track.detail}
+                            languageTrack
+                            language={track.language}
                             selected={activeSubtitleTrackId === track.id}
                             onPress={() => onSelectSubtitle(track.id)}
                           />
                         ))}
                       </View>
-                      {activeSubtitleTrackId !== null && (
-                        <Text testID="playback-subtitle-active" style={styles.activeHint}>Subtitle track selected</Text>
-                      )}
                     </View>
                   )}
 
@@ -381,14 +414,11 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: 52,
+    justifyContent: 'center',
+    minHeight: 44,
     paddingLeft: 18,
-    paddingRight: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(255, 255, 255, 0.1)',
+    paddingRight: 18,
+    paddingVertical: 8,
   },
   headerTitle: {
     color: '#ffffff',
@@ -396,43 +426,34 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontFamily: 'SunghyunSans-SemiBold',
   },
-  closeIconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scrollBody: { padding: 10, gap: 14 },
-  section: { gap: 6 },
+  scrollBody: { paddingHorizontal: 8, paddingTop: 2, paddingBottom: 8, gap: 10 },
+  section: { gap: 4 },
   sectionLabel: {
     color: 'rgba(255, 255, 255, 0.58)',
     fontSize: 12,
     lineHeight: 16,
     fontFamily: 'SunghyunSans-SemiBold',
-    paddingHorizontal: 12,
-    paddingTop: 2,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    paddingHorizontal: 10,
   },
-  sectionList: { gap: 4 },
+  sectionList: { gap: 2 },
   row: {
     minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 16,
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
     borderCurve: 'continuous',
   },
-  androidRow: { borderRadius: 14, overflow: 'hidden' },
+  androidRow: { borderRadius: 12, overflow: 'hidden' },
   rowSelected: { backgroundColor: 'rgba(255, 255, 255, 0.14)' },
-  rowText: { flex: 1, minWidth: 0, gap: 2 },
+  flagSlot: { width: 21, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
+  flagClip: { width: 21, height: 14, borderRadius: 2, overflow: 'hidden' },
+  rowText: { flex: 1, minWidth: 0, gap: 1 },
   rowLabel: { color: 'rgba(255, 255, 255, 0.92)', fontSize: 15, lineHeight: 20, fontFamily: 'SunghyunSans-Medium' },
   rowLabelSelected: { color: '#ffffff', fontFamily: 'SunghyunSans-SemiBold' },
   rowDetail: { color: 'rgba(255, 255, 255, 0.58)', fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
   rowCheck: { width: 20, alignItems: 'center', justifyContent: 'center' },
-  activeHint: { color: 'rgba(255, 255, 255, 0.52)', fontSize: 12, lineHeight: 16, paddingHorizontal: 12 },
   empty: { color: 'rgba(255, 255, 255, 0.65)', fontSize: 14, lineHeight: 20, padding: 12 },
 });

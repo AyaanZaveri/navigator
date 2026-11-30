@@ -11,6 +11,7 @@ import {
   formatRemainingTime,
   formatTrackDisplay,
   nextVideoFitMode,
+  PLAYER_TIME_GAP,
   playerLayoutMetrics,
   playerTimeColumnWidth,
   scrubTooltipOffset,
@@ -110,7 +111,7 @@ test('track labels format primary titles and technical details without duplicati
   assert.deepEqual(formatTrackDisplay({}, 2), { label: 'Track 3', detail: undefined });
 });
 
-test('player metadata matches web title hierarchy for movies and episodes', () => {
+test('player metadata prioritizes the movie or show name and keeps episode details secondary', () => {
   const movie = buildPlayerMetadata({
     title: 'Dune: Part Two',
     releaseYear: 2024,
@@ -126,8 +127,8 @@ test('player metadata matches web title hierarchy for movies and episodes', () =
     episodeCode: 'S1 E1',
     artwork: 'https://example.org/still.jpg',
   });
-  assert.equal(episode.title, 'Good News About Hell');
-  assert.equal(formatPlayerMetadataLine(episode), 'Severance · S1 E1');
+  assert.equal(episode.title, 'Severance');
+  assert.equal(formatPlayerMetadataLine(episode), 'S1 E1 · Good News About Hell');
 
   const unnamedEpisode = buildPlayerMetadata({
     title: 'Severance',
@@ -135,6 +136,9 @@ test('player metadata matches web title hierarchy for movies and episodes', () =
   });
   assert.equal(unnamedEpisode.title, 'Severance');
   assert.equal(formatPlayerMetadataLine(unnamedEpisode), 'S1 E2');
+  assert.equal(formatPlayerMetadataLine(buildPlayerMetadata({
+    title: 'Severance', episodeTitle: 'Severance', episodeCode: 'S1 E2',
+  })), 'S1 E2');
 });
 
 test('responsive layout adapts compact portrait phones, landscape phones, and tablets', () => {
@@ -159,21 +163,27 @@ test('responsive layout adapts compact portrait phones, landscape phones, and ta
   const cutoutLandscape = playerLayoutMetrics(1000, 449, { top: 0, bottom: 24, left: 67, right: 0 }, 1);
   assert.equal(cutoutLandscape.leftInset, 67);
   assert.equal(cutoutLandscape.rightInset, 67);
+  assert.equal(cutoutLandscape.drawerTopInset, 8);
+  assert.equal(cutoutLandscape.drawerBottomInset, 24);
+  assert.equal(cutoutLandscape.drawerRightInset, 8);
+  assert.equal(cutoutLandscape.drawerWidth, 320);
   const reversedCutout = playerLayoutMetrics(1000, 449, { top: 0, bottom: 24, left: 0, right: 67 }, 1);
   assert.equal(reversedCutout.leftInset, cutoutLandscape.leftInset);
   assert.equal(reversedCutout.rightInset, cutoutLandscape.rightInset);
+  assert.equal(reversedCutout.drawerRightInset, 67);
 
   // The transport cluster fits a compact portrait phone with room to spare.
   const portraitTransport = phonePortrait.seekButtonSize * 2 + phonePortrait.playButtonSize + phonePortrait.transportGap * 2;
   assert.ok(portraitTransport <= 393 - phonePortrait.leftInset - phonePortrait.rightInset);
   const compact = playerLayoutMetrics(280, 640, { top: 0, bottom: 0, left: 0, right: 0 });
   assert.ok(compact.seekButtonSize * 2 + compact.playButtonSize + compact.transportGap * 2 <= 280 - compact.leftInset - compact.rightInset);
+  assert.ok(compact.drawerWidth <= 280 - 16);
   assert.ok(phoneLandscape.bottomPadding <= 16, 'landscape controls stay close to the bottom safe area');
 
   const ipadLandscape = playerLayoutMetrics(1194, 834, { top: 24, bottom: 20, left: 0, right: 0 }, 1);
   assert.equal(ipadLandscape.tablet, true);
   assert.equal(ipadLandscape.gutter, 40);
-  assert.equal(ipadLandscape.titleFontSize, 28);
+  assert.equal(ipadLandscape.titleFontSize, 26);
   assert.equal(ipadLandscape.inlineSideTimes, true);
 
   const largeText = playerLayoutMetrics(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, 1.5);
@@ -181,15 +191,15 @@ test('responsive layout adapts compact portrait phones, landscape phones, and ta
 });
 
 test('matching timeline columns reserve stable room for both short and long time labels', () => {
-  assert.equal(playerTimeColumnWidth(185, 1), 48);
-  assert.equal(playerTimeColumnWidth(7200, 1), 72);
-  assert.equal(playerTimeColumnWidth(7200, 1.25), 90);
+  assert.equal(playerTimeColumnWidth(185, 1), 38);
+  assert.equal(playerTimeColumnWidth(7200, 1), 59);
+  assert.equal(playerTimeColumnWidth(7200, 1.25), 74);
   assert.ok(playerTimeColumnWidth(360000, 1) > playerTimeColumnWidth(7200, 1));
 
   const layout = playerLayoutMetrics(1000, 449, { top: 0, bottom: 24, left: 67, right: 0 });
   const sideWidth = playerTimeColumnWidth(7200, 1);
-  const trackLeft = layout.leftInset + sideWidth + 12;
-  const trackRight = layout.rightInset + sideWidth + 12;
+  const trackLeft = layout.leftInset + sideWidth + PLAYER_TIME_GAP;
+  const trackRight = layout.rightInset + sideWidth + PLAYER_TIME_GAP;
   assert.equal(trackLeft, trackRight);
 });
 
@@ -246,15 +256,19 @@ test('player uses iOS Liquid Glass, Android button blur, landscape launch, nativ
   assert.match(overlay, /catalog-player-close/);
   assert.match(overlay, /<Icon as=\{X\}/, 'the full-screen player closes with an X, not a Back chevron');
   assert.doesNotMatch(overlay, /ChevronLeft/);
-  assert.match(overlay, /width: timeColumnWidth, textAlign: 'right'/);
-  assert.match(overlay, /width: timeColumnWidth, alignItems: 'flex-start'/);
+  assert.match(overlay, /width: timeColumnWidth, textAlign: 'left'/);
+  assert.match(overlay, /width: timeColumnWidth, alignItems: 'flex-end'/);
+  assert.match(overlay, /<Icon as=\{FastForward\}[^>]*fill="#ffffff"/);
   assert.match(overlay, /catalog-player-error/);
-  assert.match(overlay, /playback-subtitle-visible/);
+  assert.match(overlay, /<PlayerSubtitleText/);
   assert.match(overlay, /accessibilityLabel="Audio & subtitles"/);
   assert.match(overlay, /centerTransportLayer/);
   assert.match(overlay, /aboveTimelineRow/);
 
   assert.match(catalog, /GestureHandlerRootView/);
+  assert.match(catalog, /if \(!modalBackHandler.current\?\.\(\)\) handleClose\(\)/);
+  assert.match(catalog, /onRequestClose=\{handleRequestClose\}/);
+  assert.match(overlay, /if \(menuHost.dismiss\(\)\) return true/);
   assert.match(catalog, /GlassAvailabilityProvider/);
   assert.match(catalog, /nativeControls=\{false\}/);
   assert.match(catalog, /surfaceType="textureView"/);

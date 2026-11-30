@@ -1,36 +1,50 @@
 type Insets = { left: number; right: number; top: number; bottom: number };
 export type AnchoredMenuAnchor = { x: number; y: number; width: number; height: number };
 export type AnchoredMenuPlatform = 'ios' | 'android';
+export type AnchoredMenuVariant = 'standard' | 'compact';
 
 /** Position a content-sized menu at its trigger, inside the safe window. */
-export function anchoredMenuLayout(width: number, height: number, insets: Insets, anchor: AnchoredMenuAnchor, count: number, fontScale = 1, rtl = false, platform: AnchoredMenuPlatform = 'ios') {
+export function anchoredMenuLayout(width: number, height: number, insets: Insets, anchor: AnchoredMenuAnchor, count: number, fontScale = 1, rtl = false, platform: AnchoredMenuPlatform = 'ios', variant: AnchoredMenuVariant = 'standard') {
   const android = platform === 'android';
+  const compact = variant === 'compact';
   const leftEdge = insets.left + 8;
   const rightEdge = width - insets.right - 8;
   const topEdge = insets.top + 8;
   const bottomEdge = height - insets.bottom - 8;
-  const baseWidth = android ? 240 : 280;
-  const menuWidth = Math.min(Math.max(1, rightEdge - leftEdge), Math.max(baseWidth, Math.min(android ? 320 : 380, baseWidth * fontScale)));
-  const rowHeight = android ? Math.max(48, Math.ceil(22 * fontScale + 16)) : Math.max(64, Math.ceil(22 * fontScale + 32));
-  const padding = android ? 6 : 10;
+  const baseWidth = compact ? 144 : android ? 240 : 280;
+  const maxWidth = compact ? 240 : android ? 320 : 380;
+  const menuWidth = Math.min(Math.max(1, rightEdge - leftEdge), Math.max(baseWidth, Math.min(maxWidth, baseWidth * fontScale)));
+  const rowHeight = compact || android ? Math.max(48, Math.ceil(22 * fontScale + 16)) : Math.max(64, Math.ceil(22 * fontScale + 32));
+  const padding = compact ? 4 : android ? 6 : 10;
   const contentHeight = count * rowHeight + 2 * padding;
-  const desiredHeight = Math.min(android ? 340 : 420, contentHeight);
+  const desiredHeight = compact ? contentHeight : Math.min(android ? 340 : 420, contentHeight);
   const belowStart = Math.max(topEdge, Math.min(bottomEdge, anchor.y + anchor.height + 4));
   const aboveEnd = Math.max(topEdge, Math.min(bottomEdge, anchor.y - 4));
   const below = bottomEdge - belowStart;
   const above = aboveEnd - topEdge;
   const opensBelow = below >= desiredHeight || below >= above;
-  const menuHeight = Math.max(1, Math.min(desiredHeight, opensBelow ? below : above));
-  const leading = rtl ? anchor.x + anchor.width - menuWidth : anchor.x;
+  // A short numeric menu should reveal every choice when the safe window can
+  // fit it. If neither side can, shift it toward the window edge (as native
+  // Compose menus do) instead of clipping a rate. Only overlap the trigger
+  // when the complete menu needs more room than either side offers.
+  const sideHeight = opensBelow ? below : above;
+  const windowHeight = bottomEdge - topEdge;
+  const useWindowHeight = compact && desiredHeight > sideHeight
+    && (desiredHeight <= windowHeight || sideHeight < rowHeight + 2 * padding);
+  const menuHeight = Math.max(1, Math.min(desiredHeight, useWindowHeight ? windowHeight : sideHeight));
+  const naturalTop = opensBelow ? belowStart : aboveEnd - menuHeight;
+  const leading = compact ? anchor.x + (anchor.width - menuWidth) / 2 : rtl ? anchor.x + anchor.width - menuWidth : anchor.x;
+  const left = Math.max(leftEdge, Math.min(leading, rightEdge - menuWidth));
   return {
     width: menuWidth,
-    left: Math.max(leftEdge, Math.min(leading, rightEdge - menuWidth)),
-    top: opensBelow ? belowStart : aboveEnd - menuHeight,
+    left,
+    top: useWindowHeight ? Math.max(topEdge, Math.min(naturalTop, bottomEdge - menuHeight)) : naturalTop,
     maxHeight: menuHeight,
     rowHeight,
     padding,
     scrollable: contentHeight > menuHeight,
     opensBelow,
+    anchorCenterX: Math.max(0, Math.min(menuWidth, anchor.x + anchor.width / 2 - left)),
   };
 }
 
