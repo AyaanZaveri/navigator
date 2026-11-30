@@ -11,7 +11,8 @@ type ArtworkModule = {
 
 function artworkModule() {
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') return null;
-  return requireOptionalNativeModule<ArtworkModule>('NavigatorArtwork');
+  // Expo inline modules are registered under their generated class names.
+  return requireOptionalNativeModule<ArtworkModule>(Platform.OS === 'android' ? 'NavigatorArtworkModule' : 'NavigatorArtwork');
 }
 
 export function nativeArtworkAvailable() {
