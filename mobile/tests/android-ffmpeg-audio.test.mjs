@@ -263,6 +263,23 @@ test('Android thumbnail patch reuses a cached retriever on Dispatchers.IO, prefe
   assert.deepEqual(f.readAll(), patched);
 });
 
+test('Android thumbnail patch rejects blank platform frames before publishing a shared bitmap', t => {
+  const f = fixture(t);
+  patchExpoVideoAndroid(f.root);
+  const retriever = f.readRetriever();
+  const player = f.readPlayer();
+  assert.match(retriever, /bitmap.config == Bitmap.Config.HARDWARE/);
+  assert.match(retriever, /bitmap.copy\(Bitmap.Config.ARGB_8888, false\)/);
+  assert.match(retriever, /readableBitmap.getPixel\(x, y\)/);
+  assert.match(retriever, /if \(!hasVisibleThumbnailPixels\(readableBitmap\)\) \{[\s\S]*readableBitmap.recycle\(\)[\s\S]*throw BlankThumbnailException\(\)/);
+  assert.match(retriever, /return VideoThumbnail\(readableBitmap, requestedTime, actualTime\)/);
+  assert.match(player, /error is expo.modules.video.BlankThumbnailException/);
+  assert.match(player, /platformRetrieverFailedKey = key[\s\S]*return extractThumbnailsWithMedia3/);
+  const patched = f.readAll();
+  patchExpoVideoAndroid(f.root);
+  assert.deepEqual(f.readAll(), patched);
+});
+
 test('mobile installs apply the patch and Android native cache fingerprints include it', () => {
   const pkg = require('../package.json');
   const lock = require('../package-lock.json');

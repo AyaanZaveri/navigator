@@ -114,6 +114,11 @@ import kotlin.time.toDuration`, 'player thumbnail imports');
     }
     return mediaMetadataRetriever
   }`;
+  // Upgrade an already patched dependency in place as well as a fresh install.
+  nextPlayer = nextPlayer.replace(
+    '          if (attempt == 1 || metadataRetrieverClosed) throw error',
+    '          if (error is expo.modules.video.BlankThumbnailException || attempt == 1 || metadataRetrieverClosed) throw error'
+  );
   nextPlayer = replaceOnce(nextPlayer, playerRetrieverAnchor, `  private val metadataRetrieverLock = Any()
   private var cachedMetadataRetriever: MediaMetadataRetriever? = null
   @Volatile private var cachedMetadataKey: String? = null
@@ -265,7 +270,7 @@ import kotlin.time.toDuration`, 'player thumbnail imports');
           runCatching { cachedMetadataRetriever?.release() }
           cachedMetadataRetriever = null
           cachedMetadataKey = null
-          if (attempt == 1 || metadataRetrieverClosed) throw error
+          if (error is expo.modules.video.BlankThumbnailException || attempt == 1 || metadataRetrieverClosed) throw error
         }
       }
       throw IllegalStateException("Failed to generate thumbnail")
@@ -356,6 +361,50 @@ import kotlin.time.toDuration`, 'player thumbnail imports');
     decoded
   } ?: throw IllegalStateException("Failed to generate thumbnail")`, 'thumbnail frame lookup');
 
+  // Some platform decoders report success but return an entirely black or
+  // transparent bitmap. Expo Image treats that frame as successfully loaded,
+  // so null/error-only fallback cannot recover. Validate the small decoded
+  // bitmap before publishing its SharedRef and route blank frames to Media3.
+  const thumbnailReturn = `  val actualTime = calculateActualFrameTime(this, requestedTime)
+  return VideoThumbnail(bitmap, requestedTime, actualTime)
+}`;
+  const validatedRetriever = replaceOnce(nextRetriever, thumbnailReturn, `  val readableBitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+    bitmap.config == Bitmap.Config.HARDWARE) {
+    val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+      ?: throw IllegalStateException("Failed to copy thumbnail")
+    bitmap.recycle()
+    copy
+  } else {
+    bitmap
+  }
+  if (!hasVisibleThumbnailPixels(readableBitmap)) {
+    readableBitmap.recycle()
+    throw BlankThumbnailException()
+  }
+  val actualTime = calculateActualFrameTime(this, requestedTime)
+  return VideoThumbnail(readableBitmap, requestedTime, actualTime)
+}
+
+internal class BlankThumbnailException : IllegalStateException("Platform thumbnail was blank")
+
+private fun hasVisibleThumbnailPixels(readableBitmap: Bitmap): Boolean {
+  // Sample tile centers instead of scanning/copying the entire bitmap. Ignore
+  // transparent or near-black samples; a genuinely black scene can still be
+  // returned by the Media3 fallback, rather than looping on the platform path.
+  val columns = minOf(16, readableBitmap.width)
+  val rows = minOf(9, readableBitmap.height)
+  for (row in 0 until rows) {
+    val y = (2 * row + 1) * readableBitmap.height / (2 * rows)
+    for (column in 0 until columns) {
+      val x = (2 * column + 1) * readableBitmap.width / (2 * columns)
+      val pixel = readableBitmap.getPixel(x, y)
+      if (android.graphics.Color.alpha(pixel) > 4 &&
+        maxOf(android.graphics.Color.red(pixel), android.graphics.Color.green(pixel),
+          android.graphics.Color.blue(pixel)) > 4) return true
+    }
+  }
+  return false
+}`, 'thumbnail pixel validation');
   const subtitle = readFileSync(subtitlePath, 'utf8');
   const view = readFileSync(viewPath, 'utf8');
   const fullscreen = readFileSync(fullscreenPath, 'utf8');
@@ -432,7 +481,7 @@ import com.facebook.react.common.assets.ReactFontManager`;
     [gradlePath, gradle, nextGradle],
     [playerPath, player, nextPlayer],
     [modulePath, videoModule, nextVideoModule],
-    [retrieverPath, retriever, nextRetriever],
+    [retrieverPath, retriever, validatedRetriever],
     [subtitlePath, subtitle, nextSubtitle],
     [viewPath, view, nextView],
     [fullscreenPath, fullscreen, nextFullscreen],
