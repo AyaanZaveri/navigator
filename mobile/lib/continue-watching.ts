@@ -1,6 +1,18 @@
 import { artworkCandidates } from './artwork-quality';
+import { episodeCardLayout } from './episode-card';
 import { artworkUrl, validMediaId, type MediaItem } from './home-catalog';
 import { validEpisode, type StreamTarget } from './stream-selection';
+
+/** Give wide iPad windows larger artwork and a glimpse of the next card.
+ * Compact windows and other platforms keep their existing card geometry. */
+export function resumeCardLayout(availableWidth: number, fontScale: number, isPad: boolean) {
+  const gutter = availableWidth >= 1024 ? 32 : availableWidth >= 720 ? 24 : 16;
+  const gap = 12;
+  const width = isPad && availableWidth >= 720
+    ? Math.min(360, Math.floor((availableWidth - gutter - 2 * gap) / 2.4))
+    : episodeCardLayout(availableWidth, fontScale).width;
+  return { width, gutter, gap };
+}
 
 export type ResumeItem = MediaItem & { target: StreamTarget; position: number; duration: number; caption?: string };
 const record = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {};

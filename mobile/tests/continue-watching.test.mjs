@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseResumeItems, preferredResumeArtwork, resumeArtwork, resumeArtworkCandidates } from '../lib/continue-watching.ts';
+import { parseResumeItems, preferredResumeArtwork, resumeArtwork, resumeArtworkCandidates, resumeCardLayout } from '../lib/continue-watching.ts';
+import { episodeCardLayout } from '../lib/episode-card.ts';
 import { createStreamClient } from '../lib/stream-api.ts';
 
 const movie = { _id: 'tt123', type: 'movie', name: 'Movie', state: { timeOffset: 60000, duration: 120000 } };
@@ -145,4 +146,32 @@ test('resume card fits the full 16:9 backdrop including metadata and permits tex
   assert.match(source, /style=\{StyleSheet\.flatten\(\[styles.card, \{ minHeight: backdropHeight \}\]\)\}/);
   assert.match(source, /titleArea: \{ flexGrow: 1,/);
   assert.match(source, /metadata: \{[^\n]*flexWrap: 'wrap'/);
+});
+
+test('wide iPad resume artwork is larger and leaves a preview of the next card', () => {
+  for (const available of [720, 744, 768, 820, 834, 1024, 1133, 1180, 1194, 1366]) {
+    const layout = resumeCardLayout(available, 1, true);
+    assert.ok(layout.width > episodeCardLayout(available, 1).width);
+    assert.ok(layout.width <= 360);
+    assert.ok(2 * layout.width + layout.gap <= available - 2 * layout.gutter);
+    const visible = available - layout.gutter;
+    const fullCards = Math.floor((visible + layout.gap) / (layout.width + layout.gap));
+    const peek = visible - fullCards * (layout.width + layout.gap);
+    assert.ok(peek > 0 && peek < layout.width, `next card visible at ${available}`);
+    assert.deepEqual(resumeCardLayout(available, 2, true), layout);
+  }
+  assert.equal(resumeCardLayout(820, 1, true).width, 321);
+  assert.equal(resumeCardLayout(1194, 1, true).width, 360);
+});
+
+test('narrow iPad windows, phones and Android retain their previous resume widths', () => {
+  for (const available of [320, 375, 430, 600, 719, 720, 834, 1366]) {
+    const previous = episodeCardLayout(available, 1).width;
+    assert.equal(resumeCardLayout(available, 1, false).width, previous);
+    if (available < 720) assert.equal(resumeCardLayout(available, 1, true).width, previous);
+  }
+  const source = readFileSync(new URL('../components/home/continue-watching.tsx', import.meta.url), 'utf8');
+  assert.match(source, /const isPad = Platform\.OS === 'ios' && Platform\.isPad/);
+  assert.match(source, /resumeCardLayout\(available, fontScale, isPad\)/);
+  assert.match(source, /itemWidth=\{cardWidth\} gap=\{gap\}/);
 });

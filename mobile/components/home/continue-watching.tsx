@@ -3,8 +3,7 @@ import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { Text } from '@/components/ui/text';
 import { MediaZoomSource } from '@/components/media/media-zoom-source';
 import { useTitleQuery } from '@/lib/title-cache';
-import { episodeCardLayout } from '@/lib/episode-card';
-import { preferredResumeArtwork, resumeArtwork, resumeArtworkCandidates, type ResumeArtwork, type ResumeItem } from '@/lib/continue-watching';
+import { preferredResumeArtwork, resumeArtwork, resumeArtworkCandidates, resumeCardLayout, type ResumeArtwork, type ResumeItem } from '@/lib/continue-watching';
 import { useExhaustedArtworkRetry } from '@/lib/use-exhausted-artwork-retry';
 import { triggerHaptic } from '@/lib/haptics';
 import { THEME } from '@/lib/theme';
@@ -12,7 +11,7 @@ import { useCardPressMotion } from '@/lib/use-card-press-motion';
 import { Link, type Href } from 'expo-router';
 import { Play } from 'lucide-react-native';
 import { memo, useCallback, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -76,15 +75,15 @@ export const ContinueWatching = memo(function ContinueWatching({ items, onOpen }
   const { width, fontScale } = useWindowDimensions();
   const { left, right } = useSafeAreaInsets();
   const available = width - left - right;
-  const gutter = available >= 1024 ? 32 : available >= 720 ? 24 : 16;
-  const cardWidth = episodeCardLayout(available, fontScale).width;
+  const isPad = Platform.OS === 'ios' && Platform.isPad;
+  const { width: cardWidth, gutter, gap } = resumeCardLayout(available, fontScale, isPad);
   const padding = { paddingLeft: gutter + left, paddingRight: gutter + right };
   const renderItem = useCallback(({ item }: { item: ResumeItem }) => <ResumeCard item={item} width={cardWidth} onOpen={onOpen} />, [cardWidth, onOpen]);
   if (!items.length) return null;
   return <View className="gap-3" testID="continue-watching">
     <Text role="heading" className={available >= 720 ? 'text-2xl font-nav-semibold tracking-tight' : 'text-xl font-nav-semibold tracking-tight'} style={padding}>Continue Watching</Text>
     <HorizontalRail kind="resume" data={items} keyExtractor={item => item.type + ':' + item.id}
-      viewport={available} itemWidth={cardWidth} gap={12} leadingInset={padding.paddingLeft}
+      viewport={available} itemWidth={cardWidth} gap={gap} leadingInset={padding.paddingLeft}
       contentContainerStyle={{ ...padding, paddingBottom: 4 }} renderItem={renderItem} />
   </View>;
 });
