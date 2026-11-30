@@ -127,6 +127,17 @@ def android(output):
         # simctl does on iOS. Avoid a heavyweight accessibility tree dump.
         command(['adb', 'root'], timeout=30, check=False)
         command(['adb', 'wait-for-device'], timeout=60)
+        # Restarting adbd can reconnect before Android's binder services are
+        # available. Wait for the framework, not just the adb transport.
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            settings = command(['adb', 'shell', 'service', 'check', 'settings'], timeout=10, check=False, capture_output=True, text=True)
+            activity = command(['adb', 'shell', 'service', 'check', 'activity'], timeout=10, check=False, capture_output=True, text=True)
+            if 'found' in settings.stdout and 'not found' not in settings.stdout and 'found' in activity.stdout and 'not found' not in activity.stdout:
+                break
+            time.sleep(3)
+        else:
+            raise RuntimeError('Android framework services did not recover after adb root')
         direct = command(['adb', 'shell', 'id', '-u'], capture_output=True, text=True).stdout.strip() == '0'
         if direct:
             command(['adb', 'shell', 'rm', '-f', f'/data/user/0/{APP_ID}/cache/{RESULT_FILE}'])
