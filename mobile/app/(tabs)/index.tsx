@@ -130,7 +130,9 @@ export default function HomeScreen() {
     ListHeaderComponent={<Animated.View testID="home-scroll-content" style={contentMotion}>{hero}{resumeRail}</Animated.View>}
     ListFooterComponent={<Animated.View style={[{ gap: catalogGap, paddingTop: hasCatalogFooter && sections.length ? catalogGap : 0, paddingBottom: 8 }, contentMotion]}>{catalogFooter}</Animated.View>}
     initialNumToRender={3} maxToRenderPerBatch={3} windowSize={5} updateCellsBatchingPeriod={32}
-    removeClippedSubviews={true}
+    // Keep the native hero masks attached when returning from a distant row.
+    // FlatList still virtualizes catalog cells outside its render window.
+    removeClippedSubviews={false}
     onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
     contentInsetAdjustmentBehavior="automatic" overScrollMode={hasHero ? 'never' : 'auto'}
     contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }} />;
