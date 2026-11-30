@@ -112,6 +112,11 @@ export function useHeroEdgeZoom(scrollY: SharedValue<number>, focused: boolean, 
       else returnToRest(success ? event.velocityY : 0);
     }), [animateMomentum, artworkHeight, dragging, enabled, impulseEdge, initialStretch, maxScroll, returnToRest, scrollY, startScroll, startTouchY, stretch]);
 
+  // Keep an active scroll drag alive when the finger crosses a native tab
+  // bar or another sibling surface. Cancellation discards the release velocity
+  // before Android ScrollView can start its native fling.
+  const scrollGesture = useMemo(() => Gesture.Simultaneous(Gesture.Native().shouldCancelWhenOutside(false), edgeGesture), [edgeGesture]);
+
   const onEdgeScroll = useAnimatedScrollHandler(event => {
     if (!enabled) return;
     const y = Math.max(0, event.contentOffset.y);
@@ -127,5 +132,5 @@ export function useHeroEdgeZoom(scrollY: SharedValue<number>, focused: boolean, 
     previousVelocity.set(y > 1 && y < end - 1 ? velocity : 0);
   });
 
-  return { edgeGesture, edgeStretch: stretch, onEdgeScroll, onScrollLayout, onContentSizeChange };
+  return { scrollGesture, edgeStretch: stretch, onEdgeScroll, onScrollLayout, onContentSizeChange };
 }

@@ -115,7 +115,7 @@ test('Home uses the whole native scroll to detect its top-edge zoom without refr
   const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
   const hero = readFileSync(new URL('../components/home/home-hero.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(screen, /RefreshControl|refreshControl=/);
-  assert.match(screen, /Gesture\.Simultaneous\(Gesture\.Native\(\), edgeGesture\)/);
+  assert.match(screen, /const \{ scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange \} = useHeroEdgeZoom/);
   assert.match(screen, /useComposedEventHandler\(\[onScroll, onEdgeScroll\]\)/);
   assert.match(screen, /scrollY=\{scrollY\}/);
   assert.match(screen, /heroEdgeContentTranslation\(edgeStretch\.get\(\), android && focused && hasHero && !reducedMotion\)/);
@@ -502,4 +502,14 @@ test('TMDB and JustWatch attribution lives in Settings About, not between catalo
   const settings = readFileSync(new URL('../app/(tabs)/settings.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(home, /Movie and TV data by TMDB/);
   assert.match(settings, /About[\s\S]*Movie and TV data by TMDB\. Streaming availability by JustWatch \(US\)\./);
+});
+
+test('Android native scrolling keeps the release event when a drag crosses the viewport boundary', () => {
+  const edge = readFileSync(new URL('../components/home/use-hero-edge-zoom.ts', import.meta.url), 'utf8');
+  assert.match(edge, /Gesture\.Simultaneous\(Gesture\.Native\(\)\.shouldCancelWhenOutside\(false\), edgeGesture\)/);
+  for (const path of ['../app/(tabs)/index.tsx', '../components/details/media-detail-screen.tsx', '../components/details/stream-results-screen.tsx']) {
+    const screen = readFileSync(new URL(path, import.meta.url), 'utf8');
+    assert.match(screen, /const \{ scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange \} = useHeroEdgeZoom/);
+    assert.doesNotMatch(screen, /Gesture\.Native\(/);
+  }
 });

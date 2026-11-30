@@ -17,7 +17,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Platform, View, useWindowDimensions } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useComposedEventHandler, useReducedMotion } from 'react-native-reanimated';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -92,14 +92,13 @@ export default function HomeScreen() {
   const [artworkUri, setArtworkUri] = useState<string>();
   const artworkHeight = heroLayout(width, height, insets.left, insets.right).height - 4;
   const { style: statusStyle, onScroll, scrollY } = useArtworkStatusBar(hasHero ? artworkUri : undefined, colorScheme !== 'dark', focused, insets.top, artworkHeight, true);
-  const { edgeGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, focused && hasHero, artworkHeight);
+  const { scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, focused && hasHero, artworkHeight);
   const android = Platform.OS === 'android';
   const reducedMotion = useReducedMotion();
   const contentMotion = useAnimatedStyle(() => ({
     transform: [{ translateY: heroEdgeContentTranslation(edgeStretch.get(), android && focused && hasHero && !reducedMotion) }],
   }));
   const scrollHandler = useComposedEventHandler([onScroll, onEdgeScroll]);
-  const scrollGesture = useMemo(() => Gesture.Simultaneous(Gesture.Native(), edgeGesture), [edgeGesture]);
   const catalogGap = roomy ? 32 : 20;
   const heroGap = hasHero ? (roomy ? 16 : 8) : 0;
   const hasCatalogFooter = !!tmdbToken && (tmdb.pending || tmdb.failed);
