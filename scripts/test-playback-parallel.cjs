@@ -60,6 +60,7 @@ const hooks = {
 const context = { exports: {}, AbortController, console, clearTimeout, document: { createElement: () => ({ canPlayType: () => "" }) }, require(name) {
     if (name === 'next/navigation') return { useRouter: () => ({ push: noOp }) };
     if (name === 'react') return hooks;
+    if (name === 'jotai') return { useAtomValue: () => false };
     if (name === 'sonner') return { toast: Object.assign(noOp, { dismiss: noOp, error: noOp }) };
     if (name.endsWith('.css')) return {};
     if (name === '@/contexts/MediaPlayerContext') return { useMediaPlayer: () => ({ currentMedia: request, isPlayerVisible: false, setCurrentMediaWithSource: noOp }) };
@@ -71,7 +72,10 @@ const context = { exports: {}, AbortController, console, clearTimeout, document:
         const { DEFAULT_PLAYBACK_PREFERENCES } = utility('lib/media/playback-preferences.ts');
         return { useSettings: () => ({ playbackPreferences: DEFAULT_PLAYBACK_PREFERENCES }) };
     }
-    if (name === '@/lib/media/subtitle-timing') return { useSubtitleTiming: () => ({ key: null, seconds: 0, onChange: noOp }), subtitleTime: time => time };
+    if (name === '@/lib/media/subtitle-timing') {
+        const timing = () => ({ key: null, seconds: 0, onChange: noOp });
+        return { useSubtitleTiming: timing, useVideoTiming: timing, subtitleTime: time => time };
+    }
     if (name === '@/lib/media/playback-preferences') return utility('lib/media/playback-preferences.ts');
     if (name === '@/lib/media/resolve-playback') return utility('lib/media/resolve-playback.ts');
     if (name === '@/lib/media/playback-titles') return utility('lib/media/playback-titles.ts');
