@@ -323,20 +323,7 @@ impl Player {
                         // before competing for network/CPU, and retain an early hover.
                         if session == desired {
                             if let Some((named, url, headers)) = preview_source.take() {
-                                if named == session {
-                                    // The full demuxer shares resident source bytes,
-                                    // but unlike speculative sparse reads it may
-                                    // finish a seek across an overlapping range.
-                                    let (fallback_url, fallback_headers) = media_source.as_ref()
-                                        .map(|source| (source.fallback_preview_url(), BTreeMap::new()))
-                                        .unwrap_or_else(|| (url.clone(), headers.clone()));
-                                    let fallback = crate::thumbnails::FallbackSource {
-                                        library: client.library_path().to_path_buf(),
-                                        url: fallback_url,
-                                        headers: fallback_headers,
-                                    };
-                                    previews = Some(crate::thumbnails::Previews::new(named, url, headers, emit.clone(), Some(fallback)));
-                                }
+                                if named == session { previews = Some(crate::thumbnails::Previews::new(named, url, headers, emit.clone())); }
                             }
                             if let (Some(previews), Some((request, position))) = (&previews, pending_preview.take()) {
                                 previews.want(request, Some(position));
@@ -768,7 +755,11 @@ mod tests {
         let directory = std::path::PathBuf::from(std::env::var("NAVIGATOR_TEST_PREVIEW_DIR").unwrap());
         let selected = std::env::var("NAVIGATOR_TEST_PREVIEW_FILE").ok();
         let mut failures = Vec::new();
-        for filename in ["avc-stereo.mkv", "avc-surround-open-gop.mkv", "avc-front-cues.mkv", "hevc-control.mkv", "avc-no-cues.mkv", "avc-bad-cue-offsets.mkv", "avc-tail.mp4", "avc-front.mp4", "avc-fragmented.mp4", "avc.mov", "vp9.webm", "avc-long-webdl.mkv"] {
+        // The original indexed decoder does not promise previews for missing
+        // or damaged cue tables, or fragmented MP4 without a static index.
+        let indexed_formats = ["avc-stereo.mkv", "avc-surround-open-gop.mkv", "avc-front-cues.mkv", "hevc-control.mkv", "avc-tail.mp4", "avc-front.mp4", "avc.mov", "vp9.webm", "avc-long-webdl.mkv"];
+        assert!(selected.as_deref().is_none_or(|name| indexed_formats.contains(&name)), "Unknown indexed preview fixture");
+        for filename in indexed_formats {
             if selected.as_deref().is_some_and(|name| name != filename) { continue; }
             let long = filename == "avc-long-webdl.mkv";
             if long && selected.is_none() { continue; }
@@ -783,22 +774,17 @@ mod tests {
                 Ok(mut source) => {
                     println!("INDEX {filename}: {} entries", source.keyframes().entries.len());
                     let mut renderer = source.renderer(Settings { width: 448, quality: 72, ..Settings::default() });
-                    let mut packet_errors = 0;
                     for second in [5_u64, 11, 18, 25] {
                         let index = source.keyframes().at(second * 1000);
                         let at = source.keyframes().entries[index].time_ms;
                         match source.packet(index).and_then(|packet| renderer.render(&packet)) {
                             Ok(jpeg) => println!("PACKET {filename} target={second} keyframe={at} jpeg={}", jpeg.len()),
-                            Err(error) => { packet_errors += 1; println!("PACKET_ERROR {filename} target={second} keyframe={at}: {error}"); }
+                            Err(error) => panic!("PACKET_ERROR {filename} target={second} keyframe={at}: {error}"),
                         }
-                    }
-                    if filename == "avc-bad-cue-offsets.mkv" {
-                        assert!(packet_errors > 0, "Damaged cue fixture must reproduce the sparse packet failure");
                     }
                 }
                 Err(error) => {
-                    println!("INDEX_ERROR {filename}: {error}");
-                    assert_ne!(filename, "avc-bad-cue-offsets.mkv", "The packet failure fixture must open its index successfully");
+                    panic!("INDEX_ERROR {filename}: {error}");
                 }
             }
             // Use the actual Player, including its internal byte relay,
@@ -839,33 +825,16 @@ mod tests {
                 println!("PREVIEW {filename} target={target} ok={ok} elapsed_ms={} actual={:?} result={}",
                     started.elapsed().as_millis(), result.as_ref().and_then(|v| v["position"].as_f64()),
                     if result.is_none() { "timeout" } else if picture.is_none() { "unavailable" } else { "image" });
-                if !ok {
+                if ok {
+                    let reply = result.as_ref().unwrap();
+                    assert_eq!(reply["range"]["start"], reply["position"], "Use the indexed keyframe rather than a secondary decoder");
+                    assert!(reply["range"]["end"].as_f64().is_some_and(|end| end > target));
+                } else {
                     failures.push(format!("{filename} at {target}s"));
                 }
             }
             let position = mpv.get_property("time-pos", Kind::Double).and_then(|value| value.as_f64()).unwrap_or(0.0);
             assert!(position <= ready_at.elapsed().as_secs_f64() + 3.0, "Preview generation must not seek the main playback clock");
-            if filename == "avc-no-cues.mkv" {
-                // The fallback must coalesce rapid pointer movement, recover
-                // after a cancelled hover, and never publish old-session frames
-                // as the next episode's preview.
-                for (request, target) in [(10, Some(7.0)), (11, Some(9.0)), (12, None), (13, Some(21.0))] {
-                    player.send(Command::Thumbnail { session: "webdl-preview".into(), request, position: target });
-                }
-                let final_frame = wait_for(&inbox, |v| v["type"] == "thumbnail" && v["request"] == 13);
-                assert!(final_frame["src"].is_string());
-                assert_eq!(final_frame["position"], 21.0);
-                let replacement = crate::media_cache::tests::Origin::new(std::fs::read(directory.join("avc-stereo.mkv")).unwrap());
-                player.send(Command::Thumbnail { session: "webdl-preview".into(), request: 14, position: Some(27.0) });
-                player.send(Command::Load { session: "replacement-preview".into(), url: replacement.url.replace("/video.mp4", "/video.mkv"), headers: BTreeMap::new(), start_position: 0.0 });
-                wait_for(&inbox, |v| v["type"] == "ready" && v["session"] == "replacement-preview");
-                player.send(Command::Thumbnail { session: "replacement-preview".into(), request: 1, position: Some(18.0) });
-                let next = wait_for(&inbox, |v| v["type"] == "thumbnail" && v["request"] == 1 && v["session"] == "replacement-preview");
-                assert!(next["src"].is_string());
-                assert!(next["range"].is_object(), "The next episode returns to indexed extraction");
-                player.send(Command::Stop { session: "replacement-preview".into() });
-                println!("Preview cancellation, rapid scrubbing and replacement passed");
-            }
             player.begin_shutdown();
             player.join();
             if let Some(origin) = origin {

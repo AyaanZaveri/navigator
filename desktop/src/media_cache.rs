@@ -376,14 +376,6 @@ impl MediaSource {
             extension(&self.shared.original)
         )
     }
-    pub fn fallback_preview_url(&self) -> String {
-        format!(
-            "http://{}{}/preview-full.{}",
-            self.address,
-            self.path,
-            extension(&self.shared.original)
-        )
-    }
 }
 fn extension(url: &str) -> String {
     url::Url::parse(url)
@@ -692,8 +684,7 @@ fn serve(
     let Ok(request) = request(&mut socket) else {
         return reject(&mut socket, 400);
     };
-    let full_preview = request.path == format!("{prefix}/preview-full.{extension}");
-    let preview = full_preview || request.path == format!("{prefix}/preview.{extension}");
+    let preview = request.path == format!("{prefix}/preview.{extension}");
     if request.forbidden
         || request.host != address.to_string()
         || (!preview && request.path != format!("{prefix}/play.{extension}"))
@@ -709,10 +700,7 @@ fn serve(
     let _preview_slot = if preview {
         let prior = source.preview_connections.fetch_add(1, Ordering::Relaxed);
         let slot = Slot(&source.preview_connections);
-        // The full decoder is only started after the sparse decoder has been
-        // retired. Reserve one transition slot for its first request while
-        // the sparse workers finish their bounded reads.
-        if prior >= PREVIEW_READ_SLOTS + usize::from(full_preview) {
+        if prior >= PREVIEW_READ_SLOTS {
             return reject(&mut socket, 503);
         }
         Some(slot)
@@ -781,10 +769,7 @@ fn serve(
                     state.bytes.next(at).unwrap_or(u64::MAX)
                 };
                 let last = end.min(next.saturating_sub(1));
-                // A settled full demuxer seek cannot discard a short read
-                // simply because an adjacent playback request has stalled.
-                // Keep the same cache priority and preview timeout.
-                let reading = flight(source, at, last, preview && !full_preview)?;
+                let reading = flight(source, at, last, preview)?;
                 let response = source.open(
                     "GET",
                     Some(&format!("bytes={at}-{last}")),
@@ -818,7 +803,7 @@ fn serve(
         Range::From(_, Some(end)) => end,
         _ => u64::MAX,
     };
-    let reading = flight(source, first_start, first_end, preview && !full_preview)?;
+    let reading = flight(source, first_start, first_end, preview)?;
     let mut response = match source.open(&request.method, request.range.as_deref(), None, preview) {
         Ok(response) => response,
         Err(_) => return reject(&mut socket, 502),
@@ -930,6 +915,7 @@ pub(crate) mod tests {
                 seen.clone(),
                 closed.clone(),
             );
+            let delayed_first_body = AtomicBool::new(false);
             let serve = Arc::new(move |mut socket: TcpStream| {
                     let _ = socket.set_write_timeout(Some(Duration::from_secs(4)));
                     let _ = socket.set_read_timeout(Some(Duration::from_secs(4)));
@@ -1010,6 +996,9 @@ pub(crate) mod tests {
                         ranges.lock().unwrap().push((start, end));
                         if behavior.load(Ordering::SeqCst) == 4 {
                             std::thread::sleep(Duration::from_millis(70));
+                        }
+                        if behavior.load(Ordering::SeqCst) == 6 && !delayed_first_body.swap(true, Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_secs(2));
                         }
                         if socket
                             .write_all(&data[start as usize..=end as usize])
@@ -1258,25 +1247,11 @@ pub(crate) mod tests {
         drop(reading);
     }
     #[test]
-    fn full_preview_completes_a_range_when_sparse_read_would_yield() {
-        let expected = data();
-        let origin = Origin::new(expected.clone());
-        let source = MediaSource::new(&origin.url, &Headers::new()).unwrap();
-        get(&source.playback_url(), Some("bytes=0-99"));
-        // Simulate a playback read that is reserved but not making progress.
-        let stalled = flight(&source.shared, 100000, 150000, false).unwrap();
-        assert!(flight(&source.shared, 100000, 110000, true).is_err());
-        let (status, bytes) = get(&source.fallback_preview_url(), Some("bytes=100000-110000"));
-        assert_eq!(status, 206);
-        assert_eq!(bytes, expected[100000..110001]);
-        drop(stalled);
-    }
-    #[test]
     fn short_tail_ranges_end_with_clean_eof() {
         let expected = data();
         let origin = Origin::new_typed(expected.clone(), "video/mp4");
         let source = MediaSource::new(&origin.url, &Headers::new()).unwrap();
-        let url = url::Url::parse(&source.fallback_preview_url()).unwrap();
+        let url = url::Url::parse(&source.preview_url()).unwrap();
         let address = format!("{}:{}", url.host_str().unwrap(), url.port().unwrap());
         // Exercise both an origin read and repeated cached tail reads. Read
         // until TCP EOF, not merely until the advertised Content-Length.
