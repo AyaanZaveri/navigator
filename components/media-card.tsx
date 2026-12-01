@@ -232,6 +232,7 @@ export function MediaCard({
             )}
           </div>
 
+          {continueWatching && <div className={styles.artworkGlass} aria-hidden="true" />}
           {continueWatching && artwork.logo && failedLogo !== artwork.logo ? (
             <div data-logo-ready={loadedLogo === artwork.logo ? "" : undefined}
               className={`${styles.wordmark} absolute inset-0 z-25 pointer-events-none flex items-center justify-center px-6`}>
@@ -282,15 +283,21 @@ export function MediaCard({
             </div>
           ) : null}
         </div>
+        {continueWatching && (
+          <div className={styles.resumeMetadata} data-has-progress={progressPercent !== null || undefined}>
+            <div className="truncate text-sm font-medium">{item.name}</div>
+            <div className="truncate text-xs text-white/80">{subtitleContent ?? subtitle}</div>
+          </div>
+        )}
       </div>
-      <div className="px-1">
+      {!continueWatching && <div className="px-1">
         <div className={`mt-2.5 text-sm font-medium text-foreground ${titleLines === 2 ? "line-clamp-2 break-words leading-snug" : "truncate"}`}>
           {item.name}
         </div>
-        <div className={`text-xs text-muted-foreground mt-0.5 ${continueWatching ? "min-h-4" : ""}`}>
+        <div className="text-xs text-muted-foreground mt-0.5">
           {subtitleContent ?? subtitle}
         </div>
-      </div>
+      </div>}
     </div>
     </MediaCardMenu>
   );

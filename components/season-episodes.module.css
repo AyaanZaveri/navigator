@@ -45,3 +45,57 @@
     width: min(17rem, 76vw);
   }
 }
+
+/* The artwork fades into the same dark surface as its episode information. */
+.episodeCard,
+.placeholderCard {
+  --media-card-radius: 12px;
+  padding-block: 8px;
+}
+
+.episodeCard > a {
+  height: 100%;
+}
+
+.episodeBody {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-radius: 12px;
+  background: #26262a;
+  color: #fff;
+  overflow: hidden;
+  outline: 1px solid rgb(255 255 255 / 14%);
+  outline-offset: -1px;
+}
+
+.episodeArtwork {
+  isolation: isolate;
+  flex-shrink: 0;
+  background: #26262a;
+}
+
+.episodeInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 12px 12px;
+  white-space: normal;
+  flex: 1;
+  min-height: 10.25rem;
+}
+
+.episodeFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 4px;
+  color: rgb(255 255 255 / 80%);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.episodePlayOverlay {
+  border-radius: 12px 12px 0 0;
+}
