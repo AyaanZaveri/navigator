@@ -1,13 +1,16 @@
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
 import { useColorScheme } from 'nativewind';
+import { useAppearancePreference } from '@/lib/appearance';
 import { Platform } from 'react-native';
 import { THEME } from '@/lib/theme';
 
 export default function TabLayout() {
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
+  const appearance = useAppearancePreference();
   return (
-    <NativeTabs tintColor={theme.foreground} sidebarAdaptable={false} {...(Platform.OS === 'android' ? {
+    <NativeTabs tintColor={theme.foreground} sidebarAdaptable={false}
+      unstable_nativeProps={{ colorScheme: appearance === 'system' ? 'inherit' : appearance }} {...(Platform.OS === 'android' ? {
       backgroundColor: theme.background, indicatorColor: theme.muted,
       labelVisibilityMode: 'labeled' as const,
       labelStyle: { fontFamily: 'SunghyunSans-Medium' },
