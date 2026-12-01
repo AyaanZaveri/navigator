@@ -7,9 +7,9 @@ if (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_OS !== 'Linux') 
 }
 const path = new URL('../lib/stream-session.ts', import.meta.url);
 const source = readFileSync(path, 'utf8');
-const declaration = 'export const stremioStreams = createStreamClient(';
+const declaration = 'export const stremioStreams = {';
 if (!source.includes(declaration)) throw new Error('Stream client declaration changed');
-const patched = source.replace(declaration, 'const realStremioStreams = createStreamClient(') + `
+const patched = source.replace(declaration, 'const realStremioStreams = {') + `
 // Injected in the disposable predictive Back test checkout only.
 export const stremioStreams = {
   ...realStremioStreams,
