@@ -15,14 +15,14 @@ import { heroEdgeContentTranslation, heroEdgeZoomScale } from '@/lib/hero-presen
 import { titleLogoBounds, useTitleLogoState } from '@/lib/title-cache';
 import { filterStreams, getAvailableStreamFilterGroups, getStreamPlayback, retainAvailableStreamFilters, streamFilterLabels, type StreamChoice, type StreamPlayback, type StreamSnapshot } from '@/lib/stream-selection';
 import { THEME } from '@/lib/theme';
-import { groupStreamResults, streamAddonTabs, streamEmptyState, streamMovieWordmarkLayout, streamResultEntries, streamResultKeys, streamScreenLayout, type StreamEntry, type StreamIdentity } from '@/lib/stream-screen';
+import { groupStreamResults, STREAM_GLASS_PRESS_INSET, streamGlassRailFits, streamGlassRailInset, streamAddonTabs, streamEmptyState, streamMovieWordmarkLayout, streamResultEntries, streamResultKeys, streamScreenLayout, type StreamEntry, type StreamIdentity } from '@/lib/stream-screen';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { RefreshCw, SearchX, SlidersHorizontal } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BackHandler, Platform, ScrollView, SectionList, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewProps } from 'react-native';
 import { GestureDetector, type ComposedGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -38,8 +38,25 @@ import { streamTabletColumns } from '@/lib/stream-tablet-layout';
 const AnimatedFlashStreamList = Animated.createAnimatedComponent(FlashList<StreamEntry>);
 const AnimatedStreamList = Animated.createAnimatedComponent(SectionList<StreamChoice, ReturnType<typeof groupStreamResults>[number]>);
 // Keep scroll view clipping at the viewport, not at the resting glass edges.
-const glassPressInset = 16;
-const glassRailVerticalInset = 12;
+const glassPressInset = STREAM_GLASS_PRESS_INSET;
+const glassRailVerticalInset = STREAM_GLASS_PRESS_INSET;
+
+/** Compact glass grows beyond its resting frame. Preserve the actual
+ * horizontal scroll edge when content overflows, but not when all pills fit. */
+function StreamProviderRail({ body, children }: { body: { paddingLeft: number; paddingRight: number }; children: ReactNode }) {
+  const ios = Platform.OS === 'ios';
+  const pressInset = streamGlassRailInset(body.paddingLeft, body.paddingRight);
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const [contentWidth, setContentWidth] = useState(0);
+  const fits = ios && streamGlassRailFits(viewportWidth, contentWidth);
+  return <ScrollView horizontal showsHorizontalScrollIndicator={false}
+    onLayout={ios ? event => setViewportWidth(event.nativeEvent.layout.width) : undefined}
+    onContentSizeChange={ios ? content => setContentWidth(content) : undefined}
+    style={[styles.pillScroll, ios && { marginStart: -pressInset, marginEnd: -pressInset, marginVertical: -glassRailVerticalInset }, fits && styles.unclippedRail]}
+    contentContainerStyle={[styles.pillRail, ios && { paddingStart: Math.max(0, pressInset - 4), paddingEnd: pressInset, paddingVertical: glassRailVerticalInset }]}>
+    {children}
+  </ScrollView>;
+}
 
 // Translate individual recycled cells at the overscroll edge instead of
 // wrapping the entire recycler in one animated native view.
@@ -217,8 +234,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
           </Animated.View>
         </View>}
         <View style={[body, { gap: 8, paddingBottom: 4 }]}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.pillScroll, Platform.OS === 'ios' && styles.glassPillScroll]}
-            contentContainerStyle={[styles.pillRail, Platform.OS === 'ios' && styles.glassPillRail]}>
+          <StreamProviderRail body={body}>
             {/* Account for icon touch insets: 8 points within groups, 12 between actions and providers. */}
             <View style={[styles.toolbarActions, { gap: filters.length ? 4 : 0, marginEnd: filters.length ? 4 : 0 }]}>
               <GlassButton testID="stream-refresh" size="icon-compact" androidVariant="secondary" className="rounded-full active:bg-secondary"
@@ -250,7 +266,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
                 {showCount && <Text className="text-sm font-nav" style={{ color: mutedColor, fontVariant: ['tabular-nums'] }}>{row.count}</Text>}
               </GlassButton>;
             })}
-          </ScrollView>
+          </StreamProviderRail>
         </View>
       </Animated.View>;
   return <GlassAvailabilityProvider><View ref={backPreviewView} collapsable={false} testID="stream-selector" accessibilityViewIsModal onAccessibilityEscape={back} style={[StyleSheet.absoluteFill, { backgroundColor: theme.background, zIndex: 10 }]}>
@@ -347,10 +363,7 @@ const styles = StyleSheet.create({
   // Include the leading half of Refresh's larger touch target in the gutter.
   pillScroll: { marginStart: -4 },
   pillRail: { gap: 8, alignItems: 'center' },
-  // Native glass grows outside its 40-point pill. Widen the clipped viewport
-  // and add matching content padding so the resting alignment stays the same.
-  glassPillScroll: { marginStart: -glassPressInset, marginEnd: -glassPressInset, marginVertical: -glassRailVerticalInset },
-  glassPillRail: { paddingStart: glassPressInset - 4, paddingEnd: glassPressInset, paddingVertical: glassRailVerticalInset },
+  unclippedRail: { overflow: 'visible' },
   toolbarActions: { flexDirection: 'row', alignItems: 'center' },
   sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 8, paddingBottom: 8 },
   streamRow: { paddingBottom: 12 },

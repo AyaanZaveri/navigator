@@ -1,7 +1,7 @@
 import { useRailArtworkReadAhead } from '@/lib/rail-artwork-read-ahead';
 import { railRenderPolicy, type RailKind } from '@/lib/list-render-policy';
 import { useCallback, useEffect, useId, useMemo, useSyncExternalStore, type ReactElement } from 'react';
-import { FlatList, Platform, View, type StyleProp, type ViewStyle } from 'react-native';
+import { FlatList, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 // Only one Home catalog gets the larger render window at a time. A global
 // subscription avoids updating unrelated rows on every horizontal gesture.
@@ -42,7 +42,13 @@ export function HorizontalRail<T>({ kind, data, viewport, itemWidth, gap, leadin
   useEffect(() => () => { if (activeCatalog === id) setActiveCatalog(); }, [id]);
   const Separator = useMemo(() => function RailSeparator() { return <View style={{ width: gap }} />; }, [gap]);
   return <FlatList horizontal showsHorizontalScrollIndicator={false} data={data} keyExtractor={keyExtractor} renderItem={renderItem}
-    onScrollBeginDrag={beginDrag} {...readAhead} ItemSeparatorComponent={Separator} contentContainerStyle={contentContainerStyle} style={style}
+    onScrollBeginDrag={beginDrag} {...readAhead} ItemSeparatorComponent={Separator} contentContainerStyle={contentContainerStyle}
+    // These two Home rails span the window. Let the enclosing vertical scroll
+    // view own the real viewport edge rather than clipping the zoom source at
+    // the much shorter horizontal rail bounds.
+    style={[style, Platform.OS === 'ios' && (kind === 'resume' || kind === 'catalog') && styles.zoomRail]}
     getItemLayout={(_, index) => ({ length: itemWidth, offset: leadingInset + stride * index, index })}
     {...railRenderPolicy(kind, data.length, viewport, stride, Platform.OS, active)} />;
 }
+
+const styles = StyleSheet.create({ zoomRail: { overflow: 'visible' } });

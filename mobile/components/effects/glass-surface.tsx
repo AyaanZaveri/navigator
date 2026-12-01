@@ -46,13 +46,13 @@ export function GlassSurface({ children, style, isInteractive, tintColor, appear
   const theme = THEME[surfaceAppearance];
   const available = useLiquidGlassSurfaceAvailable();
   if (available) {
-    return <GlassView {...props} glassEffectStyle="regular" isInteractive={isInteractive} tintColor={tintColor} colorScheme={surfaceAppearance} style={[styles.surface, style, isInteractive && styles.interactive]}>{children}</GlassView>;
+    return <GlassView {...props} glassEffectStyle="regular" isInteractive={isInteractive} tintColor={tintColor} colorScheme={surfaceAppearance} style={[styles.surface, style, styles.nativeSurface]}>{children}</GlassView>;
   }
   return <View {...props} style={[styles.surface, { backgroundColor: theme.card, borderColor: theme.border, borderWidth: StyleSheet.hairlineWidth }, style, fallbackStyle]}>{children}</View>;
 }
 
 const styles = StyleSheet.create({
   surface: { borderRadius: 16, padding: 12 },
-  // UIKit enlarges interactive glass beyond its layout bounds during a press.
-  interactive: { overflow: 'visible' },
+  // UIKit draws its rim and interactive press bulge outside the layout bounds.
+  nativeSurface: { overflow: 'visible' },
 });

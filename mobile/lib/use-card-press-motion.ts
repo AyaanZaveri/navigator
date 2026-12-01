@@ -3,7 +3,7 @@ import { ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withS
 
 // Match the established media-card response on both platforms.
 const PRESS_SPRING = { duration: 120, dampingRatio: 1, reduceMotion: ReduceMotion.System };
-const RELEASE_SPRING = { duration: 300, dampingRatio: 0.8, reduceMotion: ReduceMotion.System };
+const RELEASE_SPRING = { duration: 300, dampingRatio: 1, reduceMotion: ReduceMotion.System };
 
 export function useCardPressMotion(identity: unknown, pressedScale = 0.97, enabled = true) {
   const scale = useSharedValue(1);
