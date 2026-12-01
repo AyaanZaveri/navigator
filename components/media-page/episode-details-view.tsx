@@ -83,10 +83,13 @@ export function EpisodeDetailsView({
             {actions}
           </div>
 
-          {/* Keep room for three lines and the disclosure row in both the sample and loaded details. */}
-          <div className="min-h-[calc(3lh+2.75rem)] text-base leading-relaxed">
-            {description}
-          </div>
+          {/* Reserve the sample's three-line synopsis, not an empty disclosure
+              slot on short or missing loaded descriptions. */}
+          {description && (
+            <div className={`text-base leading-relaxed${inertSample ? " min-h-[3lh]" : ""}`}>
+              {description}
+            </div>
+          )}
         </div>
       </div>
     </section>

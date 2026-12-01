@@ -43,7 +43,7 @@ function SeriesStage({ id }: { id: StateId }) {
         companies={<ProductionCompaniesSection companies={companies} />}
         recommendations={<SimilarMoviesSection items={recommendations} />}>
         <SeriesOverviewView show={show} regularSeasonCount={regularSeasonCount} previewProgress={progress} />
-        <div className="mt-8">
+        <div className="mt-5">
             {id === "series-episodes-loading" ? <SeasonEpisodesPlaceholder /> : <SeasonEpisodes
                 showId={show.id}
                 backdrop={show.background}

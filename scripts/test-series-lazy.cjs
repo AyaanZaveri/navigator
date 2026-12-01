@@ -148,9 +148,10 @@ const episode = (season, number = 1) => ({ id: `tmdb:20:${season}:${number}`, ti
       onScroll.forEach(callback => callback());
     },
   };
+  let cardWidth = 288;
   const track = {
     closest: () => ({ querySelector: () => viewport }),
-    querySelector: () => ({ clientWidth: 288, getBoundingClientRect: () => ({ left: 220 - viewport.scrollLeft }) }),
+    querySelector: () => ({ clientWidth: cardWidth, getBoundingClientRect: () => ({ left: 220 - viewport.scrollLeft }) }),
   };
   const modules = new Proxy({
     react: { ...require('react'), ...h.react }, 'react/jsx-runtime': h.jsx,
@@ -211,8 +212,10 @@ const episode = (season, number = 1) => ({ id: `tmdb:20:${season}:${number}`, ti
   viewport.scrollLeft = 0; onScroll.forEach(callback => callback());
   tree = render();
   assert.equal(getArrow(tree, 'left').props.disabled, true);
+  cardWidth = 320;
   getArrow(tree, 'right').props.onClick({ detail: 1 });
   assert.equal(scrolls.at(-1).behavior, 'smooth', 'Pointer clicks slide the episode rail');
+  assert.equal(scrolls.at(-1).left, 332, 'Wider desktop cards still advance exactly one measured card plus the rail gap');
   getArrow(tree, 'right').props.onClick({ detail: 0 });
   assert.equal(scrolls.at(-1).behavior, 'instant', 'Keyboard activation moves the rail immediately');
   reducedMotion = true;

@@ -87,7 +87,7 @@ const { EpisodeDetailsBoundary } = load('components/media-page/episode-details-b
   assert.match(html, /aria-hidden="true"/);
   assert.match(html, /inert=""/);
   assert.match(html, /skullet-block=""/, 'Reserve the fixed-ratio thumbnail as one block');
-  assert.match(html, /min-h-\[calc\(3lh\+2\.75rem\)\]/, 'The sample reserves the collapsed description slot');
+  assert.match(html, /min-h-\[3lh\]/, 'The sample reserves three synopsis lines');
   assert.match(html, /<script/, 'Skullet sends its pre-paint measurement bootstrap');
   assert.doesNotMatch(html, /<img|<a\b|<link[^>]*as="image"|id="episode-title"/, 'Sample has no artwork requests, prefetch links, or duplicate heading IDs');
   ready = true;
@@ -99,6 +99,7 @@ const { EpisodeDetailsBoundary } = load('components/media-page/episode-details-b
   assert.match(html, /\/series\/tt1442437/);
   assert.match(html, /Resume/);
   assert.match(html, /<img[^>]*src="\/logo\/imdb-black\.svg"/, "Loaded details retain the actual rating logo");
-  assert.equal(html.match(/min-h-\[calc\(3lh\+2\.75rem\)\]/g)?.length, 2, 'Loaded details reserve the same slot even without a description');
+  assert.equal(html.match(/min-h-\[3lh\]/g)?.length, 1, 'Only the loading sample reserves description height');
+  assert.doesNotMatch(html, /min-h-\[calc\(3lh\+2\.75rem\)\]/, 'Do not reserve extra space for an absent disclosure');
   console.log('PASS: episode fallback streams before details, with inert samples, no sample media/prefetch, pre-paint measurement, and real content.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

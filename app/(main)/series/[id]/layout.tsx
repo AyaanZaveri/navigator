@@ -51,7 +51,7 @@ export default async function SeriesLayout({
         recommendations={<Suspense fallback={null}><SimilarShows showId={show.id} /></Suspense>}>
         <SeriesOverviewPlaybackProvider show={show}>
           {children}
-          <div className="mt-8">
+          <div className="mt-5">
             <SeriesEpisodesRouteAware
               showId={show.id}
               backdrop={show.background}

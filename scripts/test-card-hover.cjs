@@ -114,3 +114,23 @@ episodeCss.walkRules(rule => { if (rule.selector === '.episodeCard:not([data-upc
 assert.equal(episodeHover.parent.params, '(hover: hover) and (pointer: fine)');
 assert.equal(episodeHover.nodes.find(node => node.prop === 'opacity').value, '1');
 console.log('PASS: episode artwork geometry, independent glass, compact progress, hover scrim and semantic focus');
+
+// The sharp still and late glass use Expo's gentle opacity-only reveals.
+assert.equal(episodeDecl('.episodeArtwork::after', 'transition'), undefined, 'The pending feather never fades out beneath the new material');
+assert.equal(episodeDecl('.episodeMaterial[data-glass-ready] .episodeArtwork::after', 'opacity'), undefined, 'The glass fades over the stable feather');
+assert.equal(episodeDecl('.episodeMaterial:has(.episodeStill[data-artwork-revealing])', 'animation'), 'episode-material-reveal 500ms cubic-bezier(.4, 0, .2, 1) backwards');
+assert.equal(episodeDecl('.episodeStill[data-artwork-revealing]', 'animation'), 'none', 'Only the complete base group reveals, not a second image-only fade');
+assert.equal(episodeDecl('.episodeMaterial[data-glass-ready][data-glass-reveal="fade"] .episodeGlassCanvas', 'animation'), 'episode-material-reveal 180ms cubic-bezier(.4, 0, .2, 1) backwards');
+const glassReveal = episodeCss.nodes.find(item => item.type === 'atrule' && item.name === 'keyframes' && item.params === 'episode-material-reveal');
+assert.equal(glassReveal.nodes.find(item => item.selector === 'from').nodes.find(node => node.prop === 'opacity').value, '0');
+assert.equal(glassReveal.nodes.find(item => item.selector === 'to').nodes.find(node => node.prop === 'opacity').value, '1');
+assert.equal(episodeDecl('.root', 'container-type'), 'inline-size');
+const roomy = episodeCss.nodes.find(item => item.type === 'atrule' && item.name === 'container' && item.params === '(min-width: 900px)');
+const roomyCards = roomy.nodes.find(item => item.selector.includes('.episodeCard') && item.selector.includes('.placeholderCard'));
+assert.equal(roomyCards.nodes.find(node => node.prop === 'inline-size').value, 'clamp(300px, 24cqi, 336px)', 'Roomy rails give longer episode titles more width');
+assert.equal(episodeDecl('.episodeDescription', 'text-shadow'), undefined, 'Avoid heavy shadow on the synopsis');
+assert.equal(declaration('.resumeFallbackTitle', 'text-shadow'), '0 1px 3px rgb(0 0 0 / 40%)');
+assert.equal(declaration('.resumeTitleOverlay .resumeWordmark', 'filter'), 'drop-shadow(0 1px 4px rgb(0 0 0 / 45%))');
+assert.match(season, /styles\.seasonHeader\} mb-4/, 'Reduce the gap below the season toolbar');
+assert.doesNotMatch(season, /styles\.root\} mt-3/, 'The parent owns section spacing instead of stacked margins');
+console.log('PASS: stable Expo material reveal, adaptive desktop episode widths, lighter typography and tight toolbar spacing');
