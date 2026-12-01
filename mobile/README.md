@@ -18,6 +18,8 @@ Use the Expo SDK 56 development environment. Fast Refresh avoids rebuilding the 
 
 Add more local components with `npx @react-native-reusables/cli@0.7.1 add <component>` from this directory. Do not overwrite an adapted component without reviewing its changes. The template was downloaded from [upstream revision ecdc14b](https://github.com/founded-labs/react-native-reusables-templates/tree/ecdc14b50fa9ad4d905085dc394cf783d48ad66d/minimal). Registry and template code is MIT licensed; see `REUSABLES-LICENSE`. The bundled Sunghyun Sans fonts are decoded copies of the web app's original WOFF2 assets, with the original license included.
 
+Appearance (System, Light or Dark) and haptic feedback are saved on the device and restored before the first screen opens. Signing out of Stremio does not reset these preferences. The metadata source and provider credentials remain in secure storage. Preferences do not sync between devices.
+
 ## Fast native UI iteration
 
 Use Navigator's custom Expo development client, not Expo Go. It includes the

@@ -1,6 +1,8 @@
 import '@/global.css';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { initializeAppearancePreference } from '@/lib/appearance';
+import { initializeHapticsPreference } from '@/lib/haptics';
 import { primeCachedHeroLogo } from '@/lib/title-cache';
 import { restorePublicHome, persistPublicHome } from '@/lib/home-startup-cache-core';
 import { getMetadataSettingsSnapshot, readMetadataSettings } from '@/lib/metadata-settings';
@@ -43,6 +45,8 @@ const startupCache = Promise.all([
   }),
 ]).catch(() => {});
 
+const startupReady = Promise.all([startupCache, initializeAppearancePreference(), initializeHapticsPreference()]);
+
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
@@ -58,7 +62,7 @@ export default function RootLayout() {
     let active = true;
     let persistence: ReturnType<typeof persistPublicHome> | undefined;
     const appState = AppState.addEventListener('change', state => { if (state === 'background') void persistence?.flush(); });
-    void startupCache.then(() => {
+    void startupReady.then(() => {
       if (!active) return;
       persistence = persistPublicHome(queryClient, AsyncStorage, () => getMetadataSettingsSnapshot().titleRevision);
       setCacheReady(true);

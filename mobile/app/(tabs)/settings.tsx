@@ -9,7 +9,7 @@ import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { useState } from 'react';
+import { setAppearancePreference, useAppearancePreference } from '@/lib/appearance';
 import { Platform, ScrollView, Switch as NativeSwitch, View } from 'react-native';
 import { THEME } from '@/lib/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,13 +19,13 @@ const TMDB_LOGO = 'https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b
 export default function SettingsScreen() {
   const { top } = useSafeAreaInsets();
   const hapticsEnabled = useHapticsPreference();
-  const { colorScheme, setColorScheme } = useColorScheme();
+  const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
   const changeHaptics = (value: boolean) => {
     void setHapticsEnabled(value);
     if (value && Platform.OS !== 'ios') triggerHaptic('selection');
   };
-  const [appearance, setAppearance] = useState<'system' | 'light' | 'dark'>('system');
+  const appearance = useAppearancePreference();
   const router = useRouter();
   return (
     <ScrollView testID="settings-page" className="flex-1 bg-background" contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: Platform.OS === "ios" ? 12 : top + 12, paddingHorizontal: 16, paddingBottom: 24, width: "100%", maxWidth: 680, alignSelf: "center" }}>
@@ -33,7 +33,7 @@ export default function SettingsScreen() {
       <View className="gap-3 pt-6">
         <Text role="heading" className="text-lg font-nav-medium">Appearance</Text>
         <View className="flex-row gap-2">
-          {(['system', 'light', 'dark'] as const).map(mode => <Button key={mode} testID={`setting-appearance-${mode}`} containerClassName="flex-1" variant={appearance === mode ? 'secondary' : 'outline'} androidFeedback="scale" accessibilityState={{ selected: appearance === mode }} haptic="selection" onPress={() => { setAppearance(mode); setColorScheme(mode); }}><Text>{mode[0].toUpperCase() + mode.slice(1)}</Text></Button>)}
+          {(['system', 'light', 'dark'] as const).map(mode => <Button key={mode} testID={`setting-appearance-${mode}`} containerClassName="flex-1" variant={appearance === mode ? 'secondary' : 'outline'} androidFeedback="scale" accessibilityState={{ selected: appearance === mode }} haptic="selection" onPress={() => { void setAppearancePreference(mode); }}><Text>{mode[0].toUpperCase() + mode.slice(1)}</Text></Button>)}
         </View>
         <Text role="heading" className="text-lg font-nav-medium pt-4">Interaction</Text>
         <View className="flex-row items-center justify-between gap-4 py-2">
