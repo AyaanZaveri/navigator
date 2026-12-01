@@ -1,8 +1,6 @@
 "use client";
 
-import artworkStyles from "./media-page/detail-artwork.module.css";
-
-import { ArtworkImage } from "@/components/artwork-image";
+import { EpisodeGlassArtwork } from "@/components/episode-glass-artwork";
 
 import React, {
   useState,
@@ -29,10 +27,10 @@ import {
 } from "@/app/actions/tv-shows";
 import type { PlaybackProgressState } from "@/app/actions/media";
 import { IntentLink } from "@/components/intent-link";
-import { ChevronLeft, ChevronRight, Play } from "lucide-react";
+import { ChevronLeft, ChevronRight, Film, Play, Star } from "lucide-react";
 import { ScrollArea, ScrollBar } from "./ui/scroll-area";
 import { buildEpisodePath } from "@/lib/series-route";
-import { episodeThumbnailUrl, episodeHeroStillUrl } from "@/lib/artwork";
+import { episodeThumbnailUrl, episodeHeroStillUrl, publicArtworkUrl } from "@/lib/artwork";
 import type { StremioVideo } from "@/types/stremio";
 import { usePlaybackActions } from "@/contexts/MediaPlayerContext";
 import cardStyles from "./media-card.module.css";
@@ -41,6 +39,7 @@ import { WatchedIndicator } from "@/components/watched-indicator";
 
 interface SeasonEpisodesProps {
   showId: string;
+  backdrop?: string;
   prefetchedVideos?: StremioVideo[];
   initialSeasons?: Season[];
   /** All episodes and seasons are supplied, including a possible empty result. */
@@ -96,6 +95,7 @@ function normalizeVideosToEpisodes(
         overview: video.overview,
         thumbnail: episodeThumbnailUrl(video.thumbnail, showId, season, episode),
         released: video.released,
+        runtime: video.runtime,
         resumePositionTicks:
           typeof video.resumePositionTicks === "number"
             ? video.resumePositionTicks
@@ -138,7 +138,7 @@ function episodesToSeasons(episodes: Episode[]): Season[] {
 function EpisodeCardPlaceholder() {
   return (
     <div className={styles.episodeBody}>
-      <Skeleton className="aspect-video w-full rounded-none" />
+      <Skeleton className={styles.episodeArtworkSpace + " w-full rounded-none"} />
       <div className={styles.episodeInfo}>
         <Skeleton className="h-3 w-20" />
         <Skeleton className="h-5 w-5/6" />
@@ -162,10 +162,10 @@ export function SeasonEpisodesPlaceholder({ hasEpisodeRoute = false }: { hasEpis
         </div>
       </div>
       <div
-        className={`${styles.placeholderTrack} flex gap-4 overflow-hidden px-1 ${hasEpisodeRoute ? "mb-4" : "mb-8"}`}
+        className={`${styles.placeholderTrack} flex gap-3 overflow-hidden px-1 ${hasEpisodeRoute ? "mb-4" : "mb-8"}`}
       >
         {[1, 2, 3, 4, 5].map((item) => (
-          <div key={item} className={`${styles.placeholderCard} w-72 shrink-0`}>
+          <div key={item} className={`${styles.placeholderCard} shrink-0`}>
             <EpisodeCardPlaceholder />
           </div>
         ))}
@@ -176,6 +176,7 @@ export function SeasonEpisodesPlaceholder({ hasEpisodeRoute = false }: { hasEpis
 
 export const SeasonEpisodes = React.memo(function SeasonEpisodes({
   showId,
+  backdrop,
   prefetchedVideos,
   initialSeasons,
   prefetchedComplete = false,
@@ -487,10 +488,10 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
           <ScrollArea className={`${styles.episodeScroll} w-full whitespace-nowrap -ml-3`}>
             <div
               ref={scrollContentRef}
-              className={`${styles.episodeTrack} flex w-max space-x-4 ${episodesBottomSpacingClass} px-4`}
+              className={`${styles.episodeTrack} flex w-max gap-3 ${episodesBottomSpacingClass} px-4`}
             >
               {[1, 2, 3, 4, 5].map((i) => (
-                <div key={i} className={`${styles.episodeCard} shrink-0 w-72`}>
+                <div key={i} className={`${styles.episodeCard} shrink-0`}>
                   <EpisodeCardPlaceholder />
                 </div>
               ))}
@@ -511,7 +512,7 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
         <ScrollArea className={`${styles.episodeScroll} w-full rounded-md -ml-3`}>
           <div
             ref={scrollContentRef}
-            className={`${styles.episodeTrack} flex w-max space-x-4 ${episodesBottomSpacingClass} px-4`}
+            className={`${styles.episodeTrack} flex w-max gap-3 ${episodesBottomSpacingClass} px-4`}
           >
             {episodes.map((episode) => {
               const saved = progress && (episode.id === progress.videoId ||
@@ -525,6 +526,7 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
                     resumePositionTicks: resumePosition,
                   } : episode}
                   showId={showId}
+                  backdrop={backdrop}
                   onSelect={handleEpisodeSelection}
                   previewPlayback={previewPlayback}
                   isActive={
@@ -550,12 +552,14 @@ function episodeScrollBehavior(animate: boolean): ScrollBehavior {
 const EpisodeCard = React.memo(function EpisodeCard({
   episode,
   showId,
+  backdrop,
   onSelect,
   previewPlayback = false,
   isActive = false,
 }: {
   episode: Episode;
   showId: string;
+  backdrop?: string;
   onSelect: (event: React.MouseEvent<HTMLAnchorElement>, key: string) => void;
   isActive?: boolean;
   previewPlayback?: boolean;
@@ -581,12 +585,18 @@ const EpisodeCard = React.memo(function EpisodeCard({
       backdropUrl: episode.thumbnail,
     });
   };
-  const thumbnail = episodeThumbnailUrl(episode.thumbnail, showId, episode.season, episode.episode);
-  const [imageFailure, setImageFailure] = useState<{ source?: string; attempts: number } | null>(null);
-  const failedAttempts = imageFailure && imageFailure.source === thumbnail ? imageFailure.attempts : 0;
-  const imageSrc = thumbnail && failedAttempts === 1
-    ? `${thumbnail}${thumbnail.includes("?") ? "&" : "?"}retry=1`
-    : thumbnail;
+  const still = episodeThumbnailUrl(episode.thumbnail, showId, episode.season, episode.episode);
+  const fallback = publicArtworkUrl(backdrop);
+  const preferred = (source?: string) => source
+    ?.replace(/\/t\/p\/w(\d+)\//, (match, width) => Number(width) < 1280 ? "/t/p/w1280/" : match)
+    .replace(/\/w(\d+)(\.jpg)$/i, (match, width, extension) =>
+      source.startsWith("https://episodes.metahub.space/") && Number(width) < 1280 ? `/w1280${extension}` : match);
+  const [failed, setFailed] = useState<string[]>([]);
+  const failArtwork = useCallback((source?: string) => {
+    if (source) setFailed(previous => previous.includes(source) ? previous : [...previous, source]);
+  }, [setFailed]);
+  const imageSrc = [...new Set([preferred(still), still, preferred(fallback), fallback])]
+    .find((source): source is string => !!source && !failed.includes(source));
 
   const formatDate = useCallback((dateString: string | undefined) => {
     if (!dateString) return null;
@@ -603,13 +613,18 @@ const EpisodeCard = React.memo(function EpisodeCard({
   const hasValidReleaseDate =
     typeof releaseTimestamp === "number" && !Number.isNaN(releaseTimestamp);
   const isUpcoming = hasValidReleaseDate && releaseTimestamp > Date.now();
-  const hasUsableThumbnail = Boolean(thumbnail) && failedAttempts < 2;
   const formattedReleaseDate = formatDate(episode.released);
+  const runtime = typeof episode.runtime === "number" && episode.runtime > 0 ? `${episode.runtime} min` : typeof episode.runtime === "string" ? episode.runtime.trim() : "";
+  const rating = typeof episode.communityRating === "number" && Number.isFinite(episode.communityRating) && episode.communityRating > 0 && episode.communityRating <= 10
+    ? episode.communityRating.toFixed(1) : undefined;
+  const imdb = episode.ratingSource?.toLowerCase() === "imdb";
+  const progress = typeof episode.progressPercent === "number" && Number.isFinite(episode.progressPercent) && episode.progressPercent > 0
+    ? Math.min(100, episode.progressPercent) : undefined;
   const episodeKey = `${episode.season}:${episode.episode}`;
 
   return (
     <div
-      className={cardStyles.card + " " + styles.episodeCard + " relative shrink-0 w-72 group"}
+      className={cardStyles.card + " " + styles.episodeCard + " relative shrink-0 group"}
       data-upcoming={isUpcoming || undefined}
       data-episode-id={episode.id}
       data-episode-key={episodeKey}
@@ -626,71 +641,46 @@ const EpisodeCard = React.memo(function EpisodeCard({
         onBlur={metadataIntent.cancel}
         aria-current={isActive || undefined}
       >
-        <div className={`${styles.episodeBody} ${artworkStyles.surface} ${isActive ? "ring-2 ring-primary ring-offset-3 ring-offset-background" : ""}`}>
-          {/* Episode Thumbnail */}
-          <div
-            data-episode-artwork=""
-            className={`${styles.episodeArtwork} relative aspect-video overflow-hidden`}
-          >
+        <div className={styles.episodeBody}>
+          {!isUpcoming && imageSrc && (
+            <EpisodeGlassArtwork source={imageSrc} imageSrc={imageSrc} alt="" onUnavailable={failArtwork} />
+          )}
+          <div className={styles.episodeArtworkSpace}>
             {isUpcoming ? (
-              <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm font-medium text-white/85">
-                This episode is still in the oven. Serving starts{" "}
-                {formattedReleaseDate ? `on ${formattedReleaseDate}` : "soon"}.
+              <div className={styles.episodePlaceholder}>
+                <span className="px-4 text-center text-sm">This episode is still in the oven. Serving starts {formattedReleaseDate ? `on ${formattedReleaseDate}` : "soon"}.</span>
               </div>
-            ) : hasUsableThumbnail ? (
-              <ArtworkImage
-                draggable={false}
-                src={imageSrc}
-                loading="lazy"
-                alt={episode.title || "Episode thumbnail"}
-                className={cardStyles.artwork + " absolute inset-0 block w-full h-full object-contain"}
-                onError={() => setImageFailure({ source: thumbnail, attempts: failedAttempts + 1 })}
-              />
-            ) : (
-              <div className="absolute inset-0 flex items-center justify-center text-white/60">
-                <Play aria-hidden="true" className="h-12 w-12" />
-              </div>
-            )}
-
-            {!isUpcoming && <div className={`${cardStyles.artworkGlass} ${cardStyles.episodeGlass}`} aria-hidden="true" />}
-
-            <WatchedIndicator
-              id={showId}
-              type="series"
-              videoId={episode.id}
-              aboveProgress={typeof episode.progressPercent === "number" && episode.progressPercent > 0}
-            />
-
-            {typeof episode.progressPercent === "number" &&
-            episode.progressPercent > 0 ? (
-              <div className="absolute inset-x-2 bottom-2 z-30 h-1.5 rounded-full bg-white/30 backdrop-blur-sm overflow-hidden pointer-events-none">
-                <div
-                  className="h-full rounded-full bg-white/80 transition-all"
-                  style={{ width: `${episode.progressPercent}%` }}
-                />
+            ) : !imageSrc ? (
+              <div className={styles.episodePlaceholder}>
+                <Film aria-hidden="true" size={28} />
               </div>
             ) : null}
+            <div className={styles.episodeWatched}><WatchedIndicator id={showId} type="series" videoId={episode.id} /></div>
           </div>
-
-          {/* Episode Info */}
           <div className={styles.episodeInfo}>
-            <div className="text-xs font-medium uppercase tracking-wide text-white/80">S{episode.season} &bull; E{episode.episode}</div>
-            <h3 className="font-medium text-base leading-tight line-clamp-2 break-words">
-              {episode.title || "Untitled episode"}
-            </h3>
-
-            {episode.overview && (
-              <p className="text-sm text-white/85 leading-snug line-clamp-3 break-words">
-                {episode.overview}
-              </p>
-            )}
-
-            {formattedReleaseDate && <div className={styles.episodeFacts}>{formattedReleaseDate}</div>}
+            <div className={styles.episodeCopy}>
+              <div className={styles.episodeEyebrow}><span className="sr-only">Season {episode.season}, </span>EPISODE {episode.episode}</div>
+              <h3 className={styles.episodeTitle} title={episode.title || "Untitled episode"}>{episode.title || "Untitled episode"}</h3>
+              {episode.overview && <p className={styles.episodeDescription}>{episode.overview}</p>}
+            </div>
+            <div className={styles.episodeFacts}>
+              {progress !== undefined && (
+                <span className={styles.episodeProgress} role="progressbar" aria-label="Playback progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+                  <span style={{ width: `${progress}%` }} />
+                </span>
+              )}
+              {!!runtime && <span>{runtime}</span>}
+              {rating && <span className={styles.episodeRating} aria-label={`${episode.ratingSource ?? "Episode"} rating ${rating} out of 10`}>
+                {imdb ? <span aria-hidden="true" className={styles.imdbIcon} /> : <Star size={12} fill="currentColor" aria-hidden="true" />}
+                {rating}
+              </span>}
+              {formattedReleaseDate && <span>{formattedReleaseDate}</span>}
+            </div>
           </div>
         </div>
       </IntentLink>
       {!isUpcoming && (
-        <div className={cardStyles.playOverlay + " " + styles.episodePlayOverlay + " absolute inset-x-0 top-2 aspect-video flex items-center justify-center"}>
+        <div className={cardStyles.playOverlay + " " + styles.episodePlayOverlay + " absolute inset-x-0 top-2 flex items-center justify-center"}>
           <button
             type="button"
             aria-label={"Play " + (episode.title || "Episode " + episode.episode)}

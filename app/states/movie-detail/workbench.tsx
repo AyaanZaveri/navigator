@@ -46,6 +46,7 @@ function SeriesStage({ id }: { id: StateId }) {
         <div className="mt-8">
             {id === "series-episodes-loading" ? <SeasonEpisodesPlaceholder /> : <SeasonEpisodes
                 showId={show.id}
+                backdrop={show.background}
                 initialSeasons={show.seasons}
                 prefetchedVideos={episodes}
                 prefetchedComplete

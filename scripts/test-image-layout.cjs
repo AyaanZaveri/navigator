@@ -31,12 +31,20 @@ async function run() {
             if (name === '@/components/continue-watching-warmup') return { useContinueWatchingWarmup: () => null };
             if (name === '@/components/home-palette-provider') return { useHomePaletteScene: () => null };
             if (name === '@/lib/media/series-season') return {};
-            if (name === '@/lib/artwork') return { mediaArtwork: () => ({ poster: image, background: image }), episodeThumbnailUrl: value => value, backdropVariantUrl: value => value, episodeHeroStillUrl: value => value, detailPosterUrl: value => value };
+            if (name === '@/lib/media/playback-details') return require('./test-support/playback-context.cjs').details;
+            if (name === '@/lib/media/resume-playback') return { safeResumePosition: value => value };
+            if (name === '@/lib/media/carousel-controls') return {};
+            if (name === '@/lib/episode-glass-client') return { requestEpisodeGlass: () => ({ result: Promise.resolve(null), release() {} }) };
+            if (name === '@/lib/episode-glass') return load('lib/episode-glass.ts');
+            if (name === '@/lib/compose-refs') return { useComposedRefs: (...refs) => element => refs.forEach(ref => typeof ref === 'function' ? ref(element) : ref && (ref.current = element)) };
+            if (name === '@/lib/artwork') return { mediaArtwork: () => ({ poster: image, background: image }), episodeThumbnailUrl: value => value, backdropVariantUrl: value => value, episodeHeroStillUrl: value => value, detailPosterUrl: value => value, publicArtworkUrl: value => value };
             if (name === '@/components/metadata-preload') return { useMetadataIntent: () => ({ start() {}, cancel() {} }), useSeasonMetadataIntent: () => () => {} };
-            if (name === '@/lib/series-route') return { buildEpisodePath: () => '/series/fixture/1/1' };
+            if (name === '@/lib/series-route') return { buildEpisodePath: () => '/series/fixture/1/1', parseSeriesRouteId: id => ({ seriesId: id }) };
             if (name === './ui/scroll-area') return { ScrollArea: passthrough, ScrollBar: () => null };
             if (name.startsWith('@/app/actions')) return {};
             if (name === '@/components/artwork-image') return load('components/artwork-image.tsx');
+            if (name === '@/components/episode-glass-artwork') return load('components/episode-glass-artwork.tsx');
+            if (name === '@/components/progressive-episode-still') return load('components/progressive-episode-still.tsx');
             if (name === '@/lib/utils') return { cn: (...values) => values.filter(Boolean).join(' ') };
             if (name.startsWith('@/components/')) return new Proxy({}, { get: () => passthrough });
             return require(name);
@@ -69,7 +77,10 @@ async function run() {
     const candidates = [...markup.matchAll(/class="([^"]+)"/g)].flatMap(match => match[1].split(/\s+/));
     const compiler = await compile('@import "tailwindcss";', { base: root, onDependency() {} });
     const html = path.join(temporary, 'cards.html');
-    fs.writeFileSync(html, `<style>${compiler.build(candidates)}</style>${markup}`);
+    const componentStyles = ['media-card.module.css', 'season-episodes.module.css', 'artwork-image.module.css', 'media-page/detail-artwork.module.css']
+        .map(file => fs.readFileSync(path.join(root, 'components', file), 'utf8')
+            .replace(/:global\(([^)]*\([^)]*\)[^)]*|[^)]*)\)/g, '$1')).join('\n');
+    fs.writeFileSync(html, `<style>${compiler.build(candidates)}\n${componentStyles}</style>${markup}`);
     const executable = path.join(temporary, 'layout-check');
     try {
         execFileSync('clang', ['-fobjc-arc', '-framework', 'Cocoa', '-framework', 'WebKit', path.join(__dirname, 'webkit-image-layout.m'), '-o', executable]);
