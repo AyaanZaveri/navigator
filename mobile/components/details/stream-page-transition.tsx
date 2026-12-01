@@ -1,4 +1,4 @@
-import { streamDragExit, streamDragMotion, streamDragShouldDismiss, streamDismissIntent, streamDismissZone } from '@/lib/stream-dismiss-motion';
+import { STREAM_DRAG_RELEASE_DURATION, streamDragMotion, streamDragOffset, streamDragReleaseMotion, streamDragShouldDismiss, streamDismissIntent, streamDismissZone } from '@/lib/stream-dismiss-motion';
 import { streamPageDuration, streamPageMotion } from '@/lib/stream-page-motion';
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
@@ -8,6 +8,9 @@ import Animated, { cancelAnimation, Easing, ReduceMotion, useAnimatedStyle, useR
 import { scheduleOnRN } from 'react-native-worklets';
 
 const easeOut = Easing.bezier(0.23, 1, 0.32, 1);
+// A restrained release curve keeps the page visibly moving instead of
+// covering most of the distance in its first few frames.
+const releaseEase = Easing.bezier(0.25, 0.1, 0.3, 1);
 const settle = { stiffness: 340, damping: 34, mass: 1, reduceMotion: ReduceMotion.System };
 
 const DismissPanContext = createContext<PanGesture | undefined>(undefined);
@@ -32,6 +35,7 @@ export function StreamPageTransition({ animateEntrance, closing, onDismissed, on
   const { top } = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const progress = useSharedValue(animateEntrance && !reducedMotion ? 0 : 1);
+  const releaseProgress = useSharedValue(0);
   const dragX = useSharedValue(0);
   const dragY = useSharedValue(0);
   const touchX = useSharedValue(0);
@@ -81,8 +85,9 @@ export function StreamPageTransition({ animateEntrance, closing, onDismissed, on
       dragging.set(true);
     })
     .onUpdate(event => {
-      dragX.set(initialX.get() + event.absoluteX - touchX.get());
-      dragY.set(initialY.get() + event.absoluteY - touchY.get());
+      const offset = streamDragOffset(initialX.get() + event.absoluteX - touchX.get(), initialY.get() + event.absoluteY - touchY.get(), width, height);
+      dragX.set(offset.x);
+      dragY.set(offset.y);
     })
     .onEnd((event, success) => {
       if (success && streamDragShouldDismiss(dragX.get(), dragY.get(), event.velocityX, event.velocityY, width, height)) {
@@ -106,27 +111,29 @@ export function StreamPageTransition({ animateEntrance, closing, onDismissed, on
     }
     const timing = { duration: streamPageDuration(android, closing), easing: easeOut, reduceMotion: ReduceMotion.System };
     if (closing && ios && committed.get()) {
-      // Continue from the current position, not the initial Back animation.
-      const exit = streamDragExit(dragX.get(), dragY.get(), width, height);
-      const horizontal = Math.abs(exit.x - dragX.get()) >= Math.abs(exit.y - dragY.get());
-      const done = (finished?: boolean) => {
-        'worklet';
-        if (finished) scheduleOnRN(finish);
-      };
-      dragX.set(withTiming(exit.x, timing, horizontal ? done : undefined));
-      dragY.set(withTiming(exit.y, timing, horizontal ? undefined : done));
+      // One trajectory starts at the exact release pose. Keep the glass
+      // hierarchy opaque and finish only after the page clears the viewport.
+      releaseProgress.set(withTiming(1, {
+        duration: STREAM_DRAG_RELEASE_DURATION, easing: releaseEase, reduceMotion: ReduceMotion.System,
+      }, finished => { if (finished) scheduleOnRN(finish); }));
     } else {
       progress.set(withTiming(closing ? 0 : 1, timing, finished => {
         if (finished && closing) scheduleOnRN(finish);
       }));
     }
-    return () => { cancelAnimation(progress); cancelAnimation(dragX); cancelAnimation(dragY); };
-  }, [android, ios, closing, reducedMotion, progress, finish, committed, dragX, dragY, width, height]);
+    return () => { cancelAnimation(progress); cancelAnimation(releaseProgress); cancelAnimation(dragX); cancelAnimation(dragY); };
+  }, [android, ios, closing, reducedMotion, progress, finish, committed, releaseProgress, dragX, dragY, width, height]);
 
   const presentation = useAnimatedStyle(() => {
     const p = progress.get();
     const motion = streamPageMotion(p, android, reducedMotion);
     if (!ios) return { opacity: motion.opacity, borderRadius: motion.radius, transform: [{ scale: motion.scale }] };
+    if (committed.get()) {
+      const release = streamDragReleaseMotion(dragX.get(), dragY.get(), releaseProgress.get(), width, height, reducedMotion);
+      return { borderRadius: release.radius, transform: [
+        { translateX: release.x }, { translateY: release.y }, { scale: release.scale },
+      ] };
+    }
     const drag = streamDragMotion(dragX.get(), dragY.get(), width, height, reducedMotion);
     // Never animate an ancestor's opacity on iOS: native UIVisualEffectView
     // can disappear after an alpha transition, even when the page reaches 1.

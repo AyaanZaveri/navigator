@@ -3,6 +3,7 @@ import { railRenderPolicy } from '@/lib/list-render-policy';
 import { continueWatchingKey } from '@/lib/continue-watching';
 import { stremioStreams } from '@/lib/stream-session';
 import { DetailActions } from './detail-actions';
+import { TitleBackdropGrabZones } from './title-backdrop-grab-zones';
 import { BackControl } from './back-control';
 import { EpisodeRail, episodeCode } from './episode-rail';
 import { DetailChip } from './detail-chip';
@@ -136,12 +137,13 @@ const CastCreditCard = memo(function CastCreditCard({ person, layout }: { person
   </View>;
 });
 
-export function MediaDetailScreen({ type, id, episode, resumePosition, item, query, cached, secondaryReady, logoState, artworkReady }: MediaDetailParams & {
+export function MediaDetailScreen({ type, id, episode, resumePosition, item, query, cached, secondaryReady, logoState, artworkReady, hasZoomSource }: MediaDetailParams & {
   item?: MediaItem;
   cached?: MediaItem;
   query: ReturnType<typeof useTitleQuery>;
   secondaryReady: boolean;
   artworkReady: boolean;
+  hasZoomSource: boolean;
   logoState: ReturnType<typeof useTitleLogoState>;
 }) {
   const router = useRouter();
@@ -357,6 +359,8 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
       <BlurTargetView ref={blurTarget} style={{ flex: 1, display: android && playback ? 'none' : 'flex' }} pointerEvents={streamScreenVisible || playback ? 'none' : 'auto'} accessibilityElementsHidden={streamScreenVisible || !!playback} importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}>
       {android ? <GestureDetector gesture={scrollGesture}>{detailScroll}</GestureDetector> : detailScroll}
       </BlurTargetView>
+      <TitleBackdropGrabZones enabled={nativeZoomEnabled && hasZoomSource && focused && !!heroArt && !streamScreenVisible && !playback && !menuHost.isOpen}
+        scrollY={scrollY} width={width} artworkHeight={artHeight} topInset={top} />
       <View pointerEvents={streamScreenVisible || playback ? 'none' : 'box-none'} accessibilityElementsHidden={streamScreenVisible || !!playback}
         importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, height: toolbar.toolbarHeight, display: android && playback ? 'none' : 'flex' }}>

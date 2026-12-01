@@ -18,15 +18,15 @@ appId: app.navigator.mobile
 - waitForAnimationToEnd:
     timeout: 1500
 - swipe:
-    start: '8%,20%'
-    end: '12%,25%'
+    start: '5%,28%'
+    end: '8%,32%'
     duration: 650
 - waitForAnimationToEnd:
     timeout: 1500
 - assertVisible:
     id: title-detail-back
 - swipe:
-    start: '8%,20%'
+    start: '5%,28%'
     end: '30%,85%'
     duration: 600
 - extendedWaitUntil:
@@ -54,16 +54,16 @@ appId: app.navigator.mobile
 - takeScreenshot: ipad-poster-actions
 - startRecording: ipad-poster-zoom-dismissal
 - swipe:
-    start: '50%,20%'
-    end: '54%,25%'
+    start: '50%,10%'
+    end: '54%,14%'
     duration: 650
 - waitForAnimationToEnd:
     timeout: 1500
 - assertVisible:
     id: title-detail-page
 - swipe:
-    start: '50%,20%'
-    end: '70%,85%'
+    start: '50%,10%'
+    end: '70%,75%'
     duration: 900
 - extendedWaitUntil:
     notVisible:
