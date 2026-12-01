@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { cn } from '../lib/utils.ts';
-import { groupStreamResults, presentStreamSnapshot, streamAddonTabs, streamEmptyState, streamHeaderProgress, streamFilterActionLayout, streamMovieWordmarkLayout, streamResultEntries, streamResultKeys, streamRetryMessage, streamScreenIdentity, streamScreenLayout } from '../lib/stream-screen.ts';
+import { groupStreamResults, STREAM_GLASS_PRESS_INSET, streamGlassRailFits, streamGlassRailInset, presentStreamSnapshot, streamAddonTabs, streamEmptyState, streamHeaderProgress, streamFilterActionLayout, streamMovieWordmarkLayout, streamResultEntries, streamResultKeys, streamRetryMessage, streamScreenIdentity, streamScreenLayout } from '../lib/stream-screen.ts';
 
 const episodes = [
   { id: 'tt123:1:1', season: 1, number: 1, name: 'First', thumbnail: 'first-still' },
@@ -274,7 +274,7 @@ test('interactive native glass owns press feedback while solid controls retain t
   const card = readFileSync(new URL('../components/details/stream-card.tsx', import.meta.url), 'utf8');
   const chip = readFileSync(new URL('../components/details/stream-filter-chip.tsx', import.meta.url), 'utf8');
   assert.match(button, /nativePressFeedback = false/);
-  assert.match(button, /!nativePressFeedback && motion/);
+  assert.match(button, /nativePressFeedback \? styles.nativePressHost : motion/);
   assert.equal((button.match(/if \(!nativeRipple && !nativePressFeedback\) pressed.set/g) ?? []).length, 2);
   assert.match(glass, /const nativeGlass = useLiquidGlassSurfaceAvailable\(\)/);
   assert.equal((glass.match(/nativePressFeedback=\{nativeGlass\}/g) ?? []).length, 2);
@@ -326,15 +326,18 @@ test('native glass can expand beyond its resting bounds without unclipping the s
   const glass = readFileSync(new URL('../components/effects/glass-surface.tsx', import.meta.url), 'utf8');
   const card = readFileSync(new URL('../components/details/stream-card.tsx', import.meta.url), 'utf8');
   const actions = readFileSync(new URL('../components/details/stream-filter-actions.tsx', import.meta.url), 'utf8');
-  assert.match(glass, /style=\{\[styles.surface, style, isInteractive && styles.interactive\]\}/);
-  assert.match(glass, /interactive: \{ overflow: 'visible' \}/);
+  assert.match(glass, /style=\{\[styles.surface, style, styles.nativeSurface\]\}/);
+  assert.match(glass, /nativeSurface: \{ overflow: 'visible' \}/);
   assert.match(card, /styles.card, \(!nativeGlass \|\| notice\) && styles.clippedCard/);
   assert.match(card, /clippedCard: \{ overflow: 'hidden' \}/);
   assert.match(screen, /width: tabletColumns.rightWidth \+ glassPressInset \* 2/);
   assert.match(screen, /marginHorizontal: -glassPressInset/);
   assert.match(screen, /tabletColumns \? \{ paddingLeft: glassPressInset, paddingRight: glassPressInset \}/);
-  assert.match(screen, /glassPillScroll: \{ marginStart: -glassPressInset, marginEnd: -glassPressInset, marginVertical: -glassRailVerticalInset \}/);
-  assert.match(screen, /glassPillRail: \{ paddingStart: glassPressInset - 4, paddingEnd: glassPressInset, paddingVertical: glassRailVerticalInset \}/);
+  assert.match(screen, /marginStart: -pressInset, marginEnd: -pressInset, marginVertical: -glassRailVerticalInset/);
+  assert.match(screen, /fits && styles.unclippedRail/);
+  assert.match(screen, /unclippedRail: \{ overflow: 'visible' \}/);
+  assert.match(screen, /paddingStart: Math.max\(0, pressInset - 4\), paddingEnd: pressInset, paddingVertical: glassRailVerticalInset/);
+  assert.match(screen, /streamGlassRailFits\(viewportWidth, contentWidth\)/);
   assert.match(actions, /overflow: nativeGlass && extent.get\(\) >= 1 \? 'visible' : 'hidden'/);
 });
 
@@ -365,4 +368,17 @@ test('stream cards align file size in the wrapping quality header before the sta
   assert.equal((card.match(/\{fileSize\}<\/Text>/g) ?? []).length, 1);
   assert.match(card, /headerRow: \{ flexDirection: 'row', flexWrap: 'wrap'/);
   assert.match(card, /fileSize: \{ marginStart: 'auto', flexShrink: 1, fontVariant: \['tabular-nums'\]/);
+});
+
+test('glass rail expansion fits the real gutters and only unclamps non-scrolling content', () => {
+  assert.equal(STREAM_GLASS_PRESS_INSET, 24);
+  assert.equal(streamGlassRailInset(16, 16), 16);
+  assert.equal(streamGlassRailInset(24, 32), 24);
+  assert.equal(streamGlassRailInset(32, 12), 12);
+  assert.equal(streamGlassRailFits(0, 0), false);
+  assert.equal(streamGlassRailFits(400, 0), false);
+  assert.equal(streamGlassRailFits(400, 380), true);
+  assert.equal(streamGlassRailFits(400, 400.25), true);
+  assert.equal(streamGlassRailFits(400, 401), false);
+  assert.equal(streamGlassRailFits(400, 800), false);
 });

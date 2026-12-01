@@ -1,14 +1,23 @@
 import { Link } from 'expo-router';
 import type { ReactElement } from 'react';
-import { Platform } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
-/** Use the system's interactive zoom on supported iOS devices, not a JS animation. */
-export function MediaZoomSource({ children }: { children: ReactElement }) {
+export function useMediaZoomEnabled() {
   const reduceMotion = useReducedMotion();
   const supportsZoom = Platform.OS === 'ios' && Number.parseInt(String(Platform.Version), 10) >= 18;
-  if (!supportsZoom || reduceMotion) {
-    return children;
-  }
-  return <Link.AppleZoom>{children}</Link.AppleZoom>;
+  return supportsZoom && !reduceMotion;
 }
+
+/** UIKit owns the zoom; its source has stable bounds and no clipping mask.
+ * The rounded artwork mask belongs to the child, not the transition host. */
+export function MediaZoomSource({ children, enabled, radius }: { children: ReactElement; enabled: boolean; radius: number }) {
+  if (!enabled) return children;
+  return <Link.AppleZoom>
+    <View collapsable={false} style={StyleSheet.flatten([styles.source, { borderRadius: radius }])}>
+      {children}
+    </View>
+  </Link.AppleZoom>;
+}
+
+const styles = StyleSheet.create({ source: { overflow: 'visible' } });

@@ -8,19 +8,31 @@ test('media cards use the native zoom source on iOS 18+ and omit it under Reduce
   const zoom = source('components/media/media-zoom-source.tsx');
   assert.match(zoom, /const reduceMotion = useReducedMotion\(\)/);
   assert.match(zoom, /Platform\.OS === 'ios' && Number\.parseInt\(String\(Platform\.Version\), 10\) >= 18/);
-  assert.match(zoom, /if \(!supportsZoom \|\| reduceMotion\)\s*\{\s*return children;/);
-  assert.match(zoom, /<Link\.AppleZoom>\{children\}<\/Link\.AppleZoom>/);
+  assert.match(zoom, /return supportsZoom && !reduceMotion/);
+  assert.match(zoom, /if \(!enabled\) return children;/);
+  assert.match(zoom, /<Link\.AppleZoom>\s*<View collapsable=\{false\} style=\{StyleSheet\.flatten\(\[styles.source, \{ borderRadius: radius \}\]\)\}>\s*\{children\}\s*<\/View>\s*<\/Link\.AppleZoom>/);
+  assert.match(zoom, /source: \{ overflow: 'visible' \}/);
   for (const card of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
     const sourceCard = source(card);
     assert.match(sourceCard, /<Link[^>]*push asChild>/);
-    assert.match(sourceCard, /<MediaZoomSource>\s*<View collapsable=\{false\}/);
+    assert.match(sourceCard, /<MediaZoomSource enabled=\{zoomEnabled\} radius=\{styles\.(?:card|poster)\.borderRadius\}>\s*<View collapsable=\{false\}/);
+    assert.match(sourceCard, /useCardPressMotion\([^\n]+, !zoomEnabled\)/);
+    assert.match(sourceCard, /<Animated.View style=\{zoomEnabled \? undefined : motion.style\}>/);
     assert.doesNotMatch(sourceCard, /router\.push\(/);
   }
 });
 
-test('Continue Watching passes a flat style object to the native zoom source', () => {
+test('artwork masks stay inside stable zoom hosts and full-width Home rails allow overflow on iOS', () => {
   const resumeCard = source('components/home/continue-watching.tsx');
-  assert.match(resumeCard, /<MediaZoomSource>\s*<View collapsable=\{false\} style=\{StyleSheet\.flatten\(\[styles\.card, \{ minHeight: backdropHeight \}\]\)\}/);
+  const mediaCard = source('components/media/media-card.tsx');
+  const rail = source('components/media/horizontal-rail.tsx');
+  const motion = source('lib/use-card-press-motion.ts');
+  assert.match(resumeCard, /<MediaZoomSource enabled=\{zoomEnabled\} radius=\{styles.card.borderRadius\}>\s*<View collapsable=\{false\} style=\{StyleSheet\.flatten\(\[styles\.card, \{ minHeight: backdropHeight \}\]\)\}/);
+  assert.match(resumeCard, /card: \{ borderRadius: 12, overflow: 'hidden'/);
+  assert.match(mediaCard, /poster: \{ aspectRatio: 2 \/ 3, borderRadius: 10, overflow: 'hidden'/);
+  assert.match(rail, /Platform.OS === 'ios' && \(kind === 'resume' \|\| kind === 'catalog'\) && styles.zoomRail/);
+  assert.match(rail, /zoomRail: \{ overflow: 'visible' \}/);
+  assert.match(motion, /RELEASE_SPRING = \{ duration: 300, dampingRatio: 1,/);
 });
 
 test('card callbacks prepare cached title data without also pushing a route', () => {

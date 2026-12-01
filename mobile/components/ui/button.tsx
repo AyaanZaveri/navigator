@@ -85,8 +85,8 @@ function Button({
   const spinnerColor = variant === 'default' ? theme.background : variant === 'destructive' ? theme.destructive : theme.foreground;
   return (
     <TextClassContext.Provider value={buttonTextVariants({ variant, size })}>
-      <View className={containerClassName}>
-        <Animated.View style={[compact && styles.compactTarget, !nativePressFeedback && motion]}>
+      <View className={containerClassName} style={nativePressFeedback ? styles.nativePressHost : undefined}>
+        <Animated.View style={[compact && styles.compactTarget, nativePressFeedback ? styles.nativePressHost : motion]}>
           <Pressable
         {...props}
         android_ripple={ripple}
@@ -95,7 +95,7 @@ function Button({
         disabled={inert}
         accessibilityState={{ ...accessibilityState, disabled: !!inert, busy: loading }}
         className={cn(buttonVariants({ variant, size }), nativeRipple ? 'overflow-hidden' : !nativePressFeedback && buttonPressedVariants[variant ?? 'default'], inert && 'opacity-50', className)}
-        style={style}
+        style={nativePressFeedback ? [style, styles.nativePressHost] : style}
         onPressIn={(event) => {
           if (!nativeRipple && !nativePressFeedback) pressed.set(withTiming(pressScale(Platform.OS, reduceMotion, androidFeedback), {
             duration: 110, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System,
@@ -126,6 +126,7 @@ function Button({
 // Keep the smaller visible surface inside a real 48-point parent, so hitSlop
 // can extend the touch region without expanding the native ripple surface.
 const styles = StyleSheet.create({
+  nativePressHost: { overflow: 'visible' },
   compactTarget: { minHeight: 48, minWidth: 48, alignItems: 'center', justifyContent: 'center' },
 });
 

@@ -1,5 +1,5 @@
 import { ArtworkImage } from '@/components/media/artwork-image';
-import { MediaZoomSource } from '@/components/media/media-zoom-source';
+import { MediaZoomSource, useMediaZoomEnabled } from '@/components/media/media-zoom-source';
 import type { ArtworkReveal } from '@/components/media/revealing-image';
 import { Text } from '@/components/ui/text';
 import { triggerHaptic } from '@/lib/haptics';
@@ -28,7 +28,8 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
   const type = item.type === 'series' ? 'TV Series' : 'Movie';
   const subtitle = [year, showType ? type : undefined].filter(Boolean).join(' · ');
   const id = mediaKey(item);
-  const motion = useCardPressMotion(id);
+  const zoomEnabled = useMediaZoomEnabled();
+  const motion = useCardPressMotion(id, 0.97, !zoomEnabled);
   const canonicalPoster = cinemetaPoster(item.id);
   const [failedCanonical, setFailedCanonical] = useState<string>();
   const metadata = useMetadataSettings();
@@ -48,9 +49,9 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
         onPressIn={motion.onPressIn}
         onPressOut={motion.onPressOut}
         onPress={() => { triggerHaptic('selection'); onOpen(item); }}>
-        <Animated.View style={motion.style}>
-          <MediaZoomSource>
-            <View collapsable={false} className="overflow-hidden rounded-lg bg-muted" style={styles.poster}>
+        <Animated.View style={zoomEnabled ? undefined : motion.style}>
+          <MediaZoomSource enabled={zoomEnabled} radius={styles.poster.borderRadius}>
+            <View collapsable={false} className="bg-muted" style={styles.poster}>
               <ArtworkImage key={id} uri={item.poster} alternates={[canonicalPoster, recoveredPoster ?? undefined]} fallback={item.background} recyclingKey={id} pixelWidth={PixelRatio.getPixelSizeForLayoutSize(width)}
                 reveal={revealArtwork} onSourceError={source => { if (source === canonicalPoster) setFailedCanonical(id); }} />
             </View>
@@ -65,4 +66,4 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
   );
 });
 
-const styles = StyleSheet.create({ poster: { aspectRatio: 2 / 3 } });
+const styles = StyleSheet.create({ poster: { aspectRatio: 2 / 3, borderRadius: 10, overflow: 'hidden' } });

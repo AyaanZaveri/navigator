@@ -88,6 +88,17 @@ export function streamMovieWordmarkLayout(contentWidth: number, roomy: boolean, 
   return { width: height * opticalAspect, height };
 }
 
+// Reserve space for UIKit's rim and press expansion, without moving controls.
+export const STREAM_GLASS_PRESS_INSET = 24;
+export function streamGlassRailInset(paddingLeft: number, paddingRight: number) {
+  return Math.max(0, Math.min(STREAM_GLASS_PRESS_INSET, paddingLeft, paddingRight));
+}
+
+/** A rail that fits can draw freely. Keep real overflow inside its viewport. */
+export function streamGlassRailFits(viewportWidth: number, contentWidth: number) {
+  return viewportWidth > 0 && contentWidth > 0 && contentWidth <= viewportWidth + 0.5;
+}
+
 /** Give the two actions enough room for their scaled labels. The clear
  * button has a stable width independent of the selected stream count. */
 export function streamFilterActionLayout(contentWidth: number, fontScale: number) {

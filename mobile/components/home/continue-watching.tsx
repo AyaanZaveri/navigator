@@ -1,7 +1,7 @@
 import { HorizontalRail } from '@/components/media/horizontal-rail';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { Text } from '@/components/ui/text';
-import { MediaZoomSource } from '@/components/media/media-zoom-source';
+import { MediaZoomSource, useMediaZoomEnabled } from '@/components/media/media-zoom-source';
 import { useTitleQuery } from '@/lib/title-cache';
 import { preferredResumeArtwork, resumeArtwork, resumeArtworkCandidates, resumeCardLayout, type ResumeArtwork, type ResumeItem } from '@/lib/continue-watching';
 import { useExhaustedArtworkRetry } from '@/lib/use-exhausted-artwork-retry';
@@ -18,7 +18,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 const RESUME_INDICATOR_COLOR = '#dedede';
 
 const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: ResumeItem; width: number; onOpen: (item: ResumeItem) => void }) {
-  const motion = useCardPressMotion(item.id, 0.985);
+  const zoomEnabled = useMediaZoomEnabled();
+  const motion = useCardPressMotion(item.id, 0.985, !zoomEnabled);
   const [failed, setFailed] = useState<string[]>([]);
   const backdropHeight = Math.round(width * 9 / 16);
   const { data: detail } = useTitleQuery(item.type, item.id);
@@ -43,8 +44,8 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
     <Link href={resumeHref} push asChild>
       <Pressable accessibilityRole="button" accessibilityLabel={`Resume ${item.name}${item.caption ? ', ' + item.caption : ''}${item.duration ? ', ' + remaining + ' minutes left' : ''}`}
         onPressIn={motion.onPressIn} onPressOut={motion.onPressOut} onPress={() => { triggerHaptic('selection'); onOpen(item); }} style={{ width }}>
-        <Animated.View style={motion.style}>
-          <MediaZoomSource>
+        <Animated.View style={zoomEnabled ? undefined : motion.style}>
+          <MediaZoomSource enabled={zoomEnabled} radius={styles.card.borderRadius}>
             <View collapsable={false} style={StyleSheet.flatten([styles.card, { minHeight: backdropHeight }])}>
               {layers.map(uri => <View key={uri} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: uri === current ? 1 : 0 }]}>
                 <ProgressiveArtwork uri={uri} quality="episode" episodeBlurPlacement="lower" backgroundColor={THEME.dark.card} retainOnBlur revealImmediately
