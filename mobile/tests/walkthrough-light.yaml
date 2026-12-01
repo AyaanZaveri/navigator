@@ -156,8 +156,8 @@ appId: app.navigator.mobile
     timeout: 15000
 - assertVisible:
     text: "Play S01E02"
-# Play from the top of the show. Returning from stream selection reveals
-# the selected card without another vertical or horizontal swipe.
+# Play again from the title controls. Returning keeps the current scroll
+# position and the selected episode.
 - tapOn:
     id: detail-play
 - extendedWaitUntil:
@@ -167,9 +167,11 @@ appId: app.navigator.mobile
 - tapOn:
     point: '50%,8%'
 - extendedWaitUntil:
-    visible:
-      id: 'episode-card-1-2'
-    timeout: 15000
+    notVisible:
+      id: sign-in-stremio
+    timeout: 10000
+- assertVisible:
+    text: "Play S01E02"
 - tapOn:
     id: title-detail-back
 - tapOn: Settings
