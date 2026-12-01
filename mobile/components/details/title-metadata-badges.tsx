@@ -1,4 +1,5 @@
 import { Text } from '@/components/ui/text';
+import { THEME } from '@/lib/theme';
 import { formatReleaseDate, normalizeRating, ratingLabel, type MediaEpisode, type MediaItem } from '@/lib/home-catalog';
 import { useColorScheme } from 'nativewind';
 import { Icon } from '@/components/ui/icon';
@@ -18,6 +19,7 @@ export function TitleMetadataBadges({ item, episode, isEpisode = !!episode, rott
   centered?: boolean;
 }) {
   const { colorScheme } = useColorScheme();
+  const starColor = THEME[colorScheme ?? 'light'].secondaryForeground;
   const seasonCount = item.seasons?.filter(row => row.number > 0).length ?? 0;
   const releaseDate = isEpisode ? formatReleaseDate(episode?.released) : formatReleaseDate(item.released ?? item.releaseInfo, item.year);
   const runtime = isEpisode ? episode?.runtime : item.runtime;
@@ -30,7 +32,7 @@ export function TitleMetadataBadges({ item, episode, isEpisode = !!episode, rott
       {isEpisode ? <>
         {episode && <MediaRatingBadge item={episode} light={colorScheme !== 'dark'} />}
         {otherEpisodeRating && <DetailChip accessible accessibilityLabel={`${episode?.ratingSource ?? 'Episode'} rating ${otherEpisodeRating} out of 10`}>
-          <Icon as={Star} size={12} className="text-secondary-foreground" /><Text>{otherEpisodeRating}</Text>
+          <Icon as={Star} size={12} color={starColor} fill={starColor} /><Text>{otherEpisodeRating}</Text>
         </DetailChip>}
       </> : <>
         <MediaRatingBadge item={item} light={colorScheme !== 'dark'} />
