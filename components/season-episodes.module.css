@@ -161,7 +161,8 @@
 .episodeWatched :global([data-slot="watched-indicator"]) {
   bottom: auto;
   top: 8px;
-  --watched-check: #262626;
+  --watched-check: #303034;
+  color: #dedede;
 }
 
 .episodeInfo {
