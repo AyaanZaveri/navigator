@@ -195,5 +195,17 @@ test('movie, series and episode routes mount a single detail tree and defer artw
   assert.match(module, /const detail = require/);
   assert.match(detail, /transparentWhileLoading revealArrival=\{!displayedArt\}/);
   assert.doesNotMatch(detail, /artworkReady && <TitleIdentity/);
-  assert.match(detail, /artworkReady && <Animated.View entering=\{Platform.OS === 'web' \? undefined : FadeIn.duration\(120\).reduceMotion\(ReduceMotion.System\)/);
+  assert.match(detail, /artworkReady && <Animated.View entering=\{android \? FadeIn.duration\(120\).reduceMotion\(ReduceMotion.System\) : undefined/);
+  assert.match(detail, /<GlassMaterialProvider ready=\{detailGlassReady\}>/);
+});
+
+test('zoom detail screens reserve the native zoom gesture instead of generic full-screen pop', () => {
+  const layout = readFileSync(new URL('../app/_layout.tsx', import.meta.url), 'utf8');
+  const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
+  assert.match(layout, /const titleGestureOptions = nativeZoomEnabled \? \{ fullScreenGestureEnabled: false \} : undefined/);
+  for (const name of ['movie/[id]', 'series/[id]/index', 'series/[id]/[season]/[episode]']) {
+    assert.ok(layout.includes('<Stack.Screen name="' + name + '" options={titleGestureOptions} />'), name);
+  }
+  assert.match(detail, /gestureEnabled: !streamScreenVisible && !playback/);
+  assert.match(detail, /const detailGlassReady = secondaryReady && focused && !streamScreenVisible && !playback/);
 });

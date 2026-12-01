@@ -12,6 +12,7 @@ import { TitleMetadataBadges } from './title-metadata-badges';
 import type { StreamSelector as StreamSelectorComponent } from './stream-selector';
 import { streamScreenIdentity } from '@/lib/stream-screen';
 import { useMediaZoomEnabled } from '@/components/media/media-zoom-source';
+import { GlassAvailabilityProvider, GlassMaterialProvider } from '@/components/effects/glass-surface';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import type { CatalogPlayerProps } from '@/components/playback/player-types';
 import { buildPlayerMetadata, type PlayerMetadata } from '@/lib/player-presentation';
@@ -180,6 +181,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
     if (Platform.OS === 'ios') navigation.setOptions({ gestureEnabled: !streamScreenVisible && !playback });
   }, [navigation, playback, streamScreenVisible]);
   const focused = useIsFocused();
+  const detailGlassReady = secondaryReady && focused && !streamScreenVisible && !playback;
   // Prepare the optional stream UI only after the native title transition.
   // The Play and episode actions can still open it before this idle warm-up.
   useEffect(() => {
@@ -306,7 +308,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
             <TitleIdentity item={item} logo={logo} logoUnavailable={logoUnavailable} light={light} width={bodyWidth} roomy={roomy} left={left} right={right}
               hidden={header.visibility.title} animatedStyle={header.largeTitleStyle} onLayout={header.onTitleLayout} />
           </View>
-          {artworkReady && <Animated.View entering={Platform.OS === 'web' ? undefined : FadeIn.duration(120).reduceMotion(ReduceMotion.System)} style={{ paddingLeft: left, paddingRight: right }}>
+          {artworkReady && <Animated.View entering={android ? FadeIn.duration(120).reduceMotion(ReduceMotion.System) : undefined} style={{ paddingLeft: left, paddingRight: right }}>
             <View className="self-center" style={{ width: bodyWidth, gap: roomy ? 32 : 20 }}>
               <View testID="title-detail-content" style={{ width: '100%', gap: 20, maxWidth: roomy ? 680 : undefined, alignSelf: roomy ? 'flex-start' : 'center' }}>
                   <TitleMetadataBadges item={item} rottenTomatoes={rottenTomatoes} centered={!roomy} />
@@ -346,6 +348,8 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
     <View ref={menuHost.root} collapsable={false} testID="title-detail-page" className="flex-1 bg-background">
       {/* On Android opacity zero still traverses the covered artwork render tree.
           Native display:none skips that work without unmounting the detail page. */}
+      <GlassAvailabilityProvider>
+      <GlassMaterialProvider ready={detailGlassReady}>
       <BlurTargetView ref={blurTarget} style={{ flex: 1, display: android && playback ? 'none' : 'flex' }} pointerEvents={streamScreenVisible || playback ? 'none' : 'auto'} accessibilityElementsHidden={streamScreenVisible || !!playback} importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}>
       {android ? <GestureDetector gesture={scrollGesture}>{detailScroll}</GestureDetector> : detailScroll}
       </BlurTargetView>
@@ -364,9 +368,11 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
             : logoUnavailable && <Text role="heading" className="text-base leading-5 font-nav-semibold" style={{ textAlign: leadingCompact ? I18nManager.isRTL ? 'right' : 'left' : 'center' }} numberOfLines={2}>{item.name}</Text>}
         </Animated.View>}
       </View>
+      </GlassMaterialProvider>
+      </GlassAvailabilityProvider>
       <PortalHost name={menuHost.name} />
       {artworkReady && streamRequest && <StreamSelector key={streamRequest.sequence} target={streamRequest.target}
-        episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} animateEntrance={secondaryReady} />}
+        episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} animateEntrance={secondaryReady} materialReady={secondaryReady} />}
       {playback && <ActiveCatalogPlayer title={playback.title} metadata={playback.metadata} source={playback.source} resumePosition={playback.resumePosition} onProgress={reportProgress} onClose={() => setPlayback(undefined)} />}
     </View>
     </BottomSheetModalProvider>

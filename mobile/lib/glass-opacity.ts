@@ -1,6 +1,5 @@
-/** Native UIVisualEffectView must release its material at zero opacity.
- * Expo recommends restoring it immediately when the wrapper becomes visible. */
-export function glassStyleForOpacity(opacity: number): 'regular' | 'none' {
-  'worklet';
-  return opacity > 0.01 ? 'regular' : 'none';
+/** Never create native glass before the ancestor transition has settled.
+ * Once installed, retain its host while clearing the material for an exit. */
+export function glassSurfacePhase(ready: boolean, mounted: boolean): 'fallback' | 'native' | 'retiring' {
+  return ready ? 'native' : mounted ? 'retiring' : 'fallback';
 }

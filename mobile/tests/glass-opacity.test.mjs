@@ -1,24 +1,38 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { glassStyleForOpacity } from '../lib/glass-opacity.ts';
+import { glassSurfacePhase } from '../lib/glass-opacity.ts';
 
-test('native glass detaches at zero opacity and returns on every reopening', () => {
-  assert.deepEqual([0, .005, .01, .02, .5, 1, .5, .01, 0, .02, 1].map(glassStyleForOpacity),
-    ['none', 'none', 'none', 'regular', 'regular', 'regular', 'regular', 'none', 'none', 'regular', 'regular']);
+test('native glass mounts only after settling, retires without an unmount, and starts fresh on each reopen', () => {
+  assert.equal(glassSurfacePhase(false, false), 'fallback');
+  assert.equal(glassSurfacePhase(true, false), 'native');
+  assert.equal(glassSurfacePhase(true, true), 'native');
+  assert.equal(glassSurfacePhase(false, true), 'retiring');
+  assert.equal(glassSurfacePhase(false, false), 'fallback');
+  assert.equal(glassSurfacePhase(true, false), 'native');
 });
 
-test('stream page and nested filter opacity use the shared material threshold on the UI runtime', () => {
+test('native material mounts at rest, clears before retiring and bypasses animated native props', () => {
   const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
   const glass = read('components/effects/glass-surface.tsx');
   const page = read('components/details/stream-page-transition.tsx');
   const filter = read('components/details/stream-filter-actions.tsx');
-  assert.match(glass, /Animated.createAnimatedComponent\(GlassView\)/);
-  assert.match(glass, /useDerivedValue\(\(\) => \(parentOpacity\?\.get\(\) \?\? 1\) \* opacity.get\(\)\)/);
-  assert.match(glass, /useDerivedValue\(\(\) => glassStyleForOpacity\(effectiveOpacity.get\(\)\)\)/);
-  assert.match(glass, /glassEffectStyle: material.get\(\)/);
-  assert.match(glass, /<AnimatedGlassView \{\.\.\.props\} animatedProps=\{animatedProps\}/);
-  assert.match(glass, /if \(transitionMaterial\) return <FadingGlassView/);
-  assert.match(page, /<GlassOpacityProvider opacity=\{progress\}>\{children\}/);
-  assert.match(filter, /<GlassOpacityProvider opacity=\{visibility\}><GlassButton testID="stream-clear-filters"/);
+  const selector = read('components/details/stream-selector.tsx');
+  assert.doesNotMatch(glass, /Animated\.createAnimatedComponent\(GlassView\)/);
+  assert.match(glass, /GlassMaterialContext\.Provider value=\{parentReady && ready\}/);
+  assert.match(glass, /if \(phase === 'fallback'\) \{[\s\S]*return <View/);
+  assert.match(glass, /glassEffectStyle=\{ready \? 'regular' : 'none'\}/);
+  assert.match(page, /GlassMaterialProvider ready=\{materialReady && glassReady && !closing\}/);
+  assert.match(page, /if \(closing && !android\)[\s\S]*requestAnimationFrame/);
+  assert.match(page, /scheduleOnRN\(setGlassReady, true\)/);
+  assert.match(selector, /<StreamPageTransition[^>]*materialReady=\{materialReady\}/);
+  assert.match(filter, /GlassMaterialProvider ready=\{active && glassReady\}/);
+});
+
+test('transition and accessibility fallbacks preserve selected and primary tints', () => {
+  const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+  const glass = read('components/effects/glass-surface.tsx');
+  const button = read('components/ui/glass-button.tsx');
+  assert.match(glass, /backgroundColor: tintColor \?\? \(surfaceAppearance === 'dark' \? '#252525cc' : '#ffffffd9'\)/);
+  assert.match(button, /fallbackStyle=\{\{ backgroundColor: glassTintColor \?\? theme.secondary, borderWidth: 0 \}\}>\s*<Button/);
 });

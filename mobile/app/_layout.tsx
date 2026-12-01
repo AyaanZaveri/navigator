@@ -6,6 +6,7 @@ import { restorePublicHome, persistPublicHome } from '@/lib/home-startup-cache-c
 import { getMetadataSettingsSnapshot, readMetadataSettings } from '@/lib/metadata-settings';
 import { readHomeAccountSnapshot } from '@/lib/stream-session';
 import { continueWatchingKey } from '@/lib/continue-watching';
+import { useMediaZoomEnabled } from '@/components/media/media-zoom-source';
 import { useAndroidPredictiveBack } from '@/lib/android-predictive-back';
 import { NAV_THEME } from '@/lib/theme';
 import { ThemeProvider } from 'expo-router/react-navigation';
@@ -47,6 +48,11 @@ void SplashScreen.preventAutoHideAsync().catch(() => {});
 export default function RootLayout() {
   useAndroidPredictiveBack();
   const { colorScheme } = useColorScheme();
+  const nativeZoomEnabled = useMediaZoomEnabled();
+  // iOS 26 enables the generic full-screen content-pop recognizer by
+  // default. Reserve title drags for UIKit's own zoom-dismiss recognizers.
+  // Edge Back and the toolbar remain available.
+  const titleGestureOptions = nativeZoomEnabled ? { fullScreenGestureEnabled: false } : undefined;
   const [cacheReady, setCacheReady] = useState(false);
   useEffect(() => {
     let active = true;
@@ -85,6 +91,9 @@ export default function RootLayout() {
             ) : (
               <Stack initialRouteName="(tabs)" screenOptions={{ headerShown: false, headerShadowVisible: false }}>
                 <Stack.Screen name="(tabs)" />
+                <Stack.Screen name="movie/[id]" options={titleGestureOptions} />
+                <Stack.Screen name="series/[id]/index" options={titleGestureOptions} />
+                <Stack.Screen name="series/[id]/[season]/[episode]" options={titleGestureOptions} />
                 <Stack.Screen name="design-system" options={{ headerShown: true, title: 'Design system' }} />
               </Stack>
             )}

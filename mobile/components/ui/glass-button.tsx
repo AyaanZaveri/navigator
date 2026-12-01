@@ -30,7 +30,7 @@ export function GlassButton({ surfaceStyle, glassAppearance, glassTintColor, and
         fallbackStyle={{ backgroundColor: glassTintColor ?? theme.secondary, borderWidth: 0 }}>{content}</GlassSurface>} />;
   }
   return <GlassSurface isInteractive={!props.disabled && !props.loading} appearance={glassAppearance} tintColor={glassTintColor} style={[{ borderRadius: 999, padding: 0 }, surfaceStyle]}
-    fallbackStyle={{ backgroundColor: theme.secondary, borderWidth: 0 }}>
+    fallbackStyle={{ backgroundColor: glassTintColor ?? theme.secondary, borderWidth: 0 }}>
     <Button {...props} variant="ghost" nativePressFeedback={nativeGlass} className={className} style={[{ backgroundColor: 'transparent', borderWidth: 0 }, props.style]} />
   </GlassSurface>;
 }

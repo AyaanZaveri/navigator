@@ -3,7 +3,7 @@ env:
   RESUME_TITLE: Tracker
 ---
 # Requires an already-installed, signed-in development client on Home.
-# Override RESUME_TITLE with a visible Continue Watching title as needed.
+# Override RESUME_TITLE with a visible Continue Watching series as needed.
 # The recording includes the native card push and both Back transitions.
 - setOrientation: LANDSCAPE_LEFT
 - extendedWaitUntil:
@@ -23,6 +23,7 @@ env:
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 1500
+- takeScreenshot: ipad-stream-initial-glass
 - tapOn:
     id: stream-selector-close
 - extendedWaitUntil:
@@ -33,6 +34,60 @@ env:
     id: title-detail-back
 - waitForAnimationToEnd:
     timeout: 1500
+- tapOn:
+    id: detail-play
+- extendedWaitUntil:
+    visible:
+      id: stream-selector
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 1500
+- takeScreenshot: ipad-stream-reopened-glass
+- tapOn:
+    id: stream-selector-close
+- extendedWaitUntil:
+    notVisible:
+      id: stream-selector
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 1500
+- takeScreenshot: ipad-title-returned-glass
+- scrollUntilVisible:
+    element:
+      id: 'episode-card-.*'
+    direction: DOWN
+- tapOn:
+    id: 'episode-card-.*'
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: stream-selector
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 1500
+- takeScreenshot: ipad-stream-episode-first
+- tapOn:
+    id: stream-selector-close
+- extendedWaitUntil:
+    notVisible:
+      id: stream-selector
+    timeout: 10000
+- tapOn:
+    id: 'episode-card-.*'
+    index: 1
+- extendedWaitUntil:
+    visible:
+      id: stream-selector
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 1500
+- takeScreenshot: ipad-stream-episode-second
+- tapOn:
+    id: stream-selector-close
+- extendedWaitUntil:
+    notVisible:
+      id: stream-selector
+    timeout: 10000
 - tapOn:
     id: title-detail-back
 - extendedWaitUntil:

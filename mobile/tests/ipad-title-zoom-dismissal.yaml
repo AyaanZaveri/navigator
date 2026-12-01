@@ -36,3 +36,37 @@ appId: app.navigator.mobile
 - waitForAnimationToEnd:
     timeout: 1500
 - stopRecording
+
+# Repeat for the poster route seen in the reported recording.
+- scrollUntilVisible:
+    element:
+      id: 'media-card-movie:tt.*'
+    direction: DOWN
+- tapOn:
+    id: 'media-card-movie:tt.*'
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: detail-play
+    timeout: 30000
+- assertVisible:
+    id: detail-like
+- takeScreenshot: ipad-poster-actions
+- startRecording: ipad-poster-zoom-dismissal
+- swipe:
+    start: '50%,20%'
+    end: '54%,25%'
+    duration: 650
+- waitForAnimationToEnd:
+    timeout: 1500
+- assertVisible:
+    id: title-detail-page
+- swipe:
+    start: '50%,20%'
+    end: '70%,85%'
+    duration: 900
+- extendedWaitUntil:
+    notVisible:
+      id: title-detail-page
+    timeout: 10000
+- stopRecording
