@@ -1,4 +1,4 @@
-import type { MediaItem, MediaType } from './home-catalog';
+import { mediaKey, type HomeSection, type MediaItem, type MediaType } from './home-catalog';
 
 export type SearchFilter = 'all' | MediaType;
 export type SearchPhase = 'idle' | 'loading' | 'error' | 'results' | 'empty' | 'filtered-empty';
@@ -22,6 +22,23 @@ export function searchToolbarLayout(availableWidth: number, fontScale = 1) {
   const filterWidth = horizontal ? 320 : Math.min(width, width >= 600 ? 360 * Math.max(1, fontScale) : 560);
   const fieldWidth = Math.min(560, horizontal ? width - filterWidth - gap : width);
   return { horizontal, gap, fieldWidth, filterWidth };
+}
+
+/** Prefer the actual trending movie feed, otherwise use Cinemeta's popular movies.
+ * Keep discovery separate from the current search and bound the number of posters. */
+export function searchDiscoverySection(trending: HomeSection | undefined, catalogs: HomeSection[] = []): HomeSection | undefined {
+  for (const section of [trending, catalogs.find(row => row.key === 'cinemeta-movie')]) {
+    if (!section) continue;
+    const seen = new Set<string>();
+    const mediaItems = section.mediaItems.filter(item => {
+      const key = mediaKey(item);
+      if (item.type !== 'movie' || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 12);
+    if (mediaItems.length) return { ...section, mediaItems };
+  }
+  return undefined;
 }
 
 /** Prefer an exact title match, then retain the provider order without another network request. */

@@ -96,6 +96,12 @@ appId: app.navigator.mobile
     id: search-input
 - assertNotVisible: Find your next watch
 - assertNotVisible: Browse titles
+- assertVisible:
+    id: search-discovery-heading
+- extendedWaitUntil:
+    visible:
+      id: 'media-card-movie:tt.*'
+    timeout: 30000
 - takeScreenshot: walkthrough-search-empty-dark
 - tapOn:
     id: search-input
@@ -106,6 +112,8 @@ appId: app.navigator.mobile
     visible:
       id: 'media-card-movie:tt16311594'
     timeout: 30000
+- assertNotVisible:
+    id: search-discovery-heading
 - takeScreenshot: walkthrough-search-f1
 - runFlow:
     when:
