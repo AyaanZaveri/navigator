@@ -47,7 +47,7 @@ test('the main detail actions are not gated on the transition, and the unopened 
   assert.match(detail, /<DetailActions[\s\S]*?onPlay=\{streamTarget \?/);
   assert.match(detail, /secondaryReady && !!item\.seasons\?\.length && <EpisodeRail/);
   assert.match(detail, /secondaryReady && !!credits\?\.length/);
-  assert.match(detail, /\{streamRequest && <StreamSelector/);
+  assert.match(detail, /\{artworkReady && streamRequest && <StreamSelector/);
   assert.doesNotMatch(detail, /item && streamRequest && <StreamSelector/);
 });
 
@@ -142,7 +142,7 @@ test('detail route commits a frame before initializing the full screen, and canc
   assert.equal(reveals, 1);
 });
 
-test('movie, series and episode routes share the immediate destination shell', () => {
+test('movie, series and episode routes mount a single detail tree and defer artwork, not title identity', () => {
   for (const path of ['movie/[id].tsx', 'series/[id]/index.tsx', 'series/[id]/[season]/[episode].tsx']) {
     const route = readFileSync(new URL(`../app/${path}`, import.meta.url), 'utf8');
     assert.match(route, /<MediaDetailRoute/);
@@ -151,21 +151,28 @@ test('movie, series and episode routes share the immediate destination shell', (
   const shell = readFileSync(new URL('../components/details/media-detail-route.tsx', import.meta.url), 'utf8');
   assert.match(shell, /afterFirstDetailFrame\(requestAnimationFrame, cancelAnimationFrame/);
   assert.match(shell, /onLayout=\{onLayout\}/);
-  assert.match(shell, /if \(!laidOut\) \{[\s\S]*?setTimeout\(onArrivalLayout, 150\)/);
-  assert.match(shell, /if \(ready\) \{\s*const \{ MediaDetailScreen: Detail \} = require/);
+  assert.match(shell, /if \(!laidOut\) \{[\s\S]*?setTimeout\(onLayout, 150\)/);
+  assert.match(shell, /const \{ MediaDetailScreen: Detail \} = loadDetailScreenModule\(\)/);
+  assert.doesNotMatch(shell, /<DetailArrival|<TitleWordmark|if \(ready\) \{/);
   // The experimental native stack keeps its header config last. Replacing the
   // route’s top-level native view can violate that invariant during mounting.
-  assert.match(shell, /return <View collapsable=\{false\}[^>]*>\{content\}<\/View>/);
+  assert.match(shell, /return <View collapsable=\{false\}[^>]*>[\s\S]*?<Detail [^>]*artworkReady=\{ready\}[^>]*\/>[\s\S]*?<\/View>/);
   assert.doesNotMatch(shell, /return <Detail(?:Arrival| \{)/);
   assert.match(shell, /getQueryData<MediaItem>\(titleSummaryKey\(props.type, props.id\)\)/);
-  assert.match(shell, /<BackControl/);
-  assert.match(shell, /item && logo && <TitleWordmark/);
   assert.doesNotMatch(shell, /<Text[^>]*>\{item.name\}<\/Text>/);
   assert.match(shell, /logoState = useTitleLogoState/);
   assert.match(shell, /const query = useTitleQuery\(props.type, props.id, cached\)/);
-  assert.ok(shell.indexOf('useTitleQuery(props.type') < shell.indexOf('if (ready) {'));
+  assert.ok(shell.indexOf('useTitleQuery(props.type') < shell.indexOf('return <View collapsable={false}'));
   assert.doesNotMatch(shell, /if \(ready && query|await .*query/);
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(detail, /import\s+\{\s*StreamSelector\s*\} from/);
   assert.match(detail, /logoUnavailable && !logo && titleFallback/);
+  assert.match(detail, /artworkReady && artworkLayers.map/);
+  const home = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  const module = readFileSync(new URL('../lib/detail-screen-module.ts', import.meta.url), 'utf8');
+  assert.match(home, /requestIdleCallback\(warmDetailScreenModule\)/);
+  assert.match(module, /const detail = require/);
+  assert.match(detail, /transparentWhileLoading revealArrival=\{!displayedArt\}/);
+  assert.doesNotMatch(detail, /artworkReady && <TitleIdentity/);
+  assert.match(detail, /artworkReady && <Animated.View entering=\{Platform.OS === 'web' \? undefined : FadeIn.duration\(120\).reduceMotion\(ReduceMotion.System\)/);
 });

@@ -1,6 +1,6 @@
 # Mobile title navigation
 
-Push the native route before loading full title metadata, artwork, or stream results. Keep one non-collapsible root view mounted while the arrival screen changes to the full detail tree. The Android experimental stack requires the native header configuration to remain its last direct child. Replacing the route root violated this requirement on a physical Pixel.
+Push the native route before loading full title metadata, artwork, or stream results. Keep one non-collapsible root view and the same title and toolbar mounted while the remaining detail content loads. The Android experimental stack requires the native header configuration to remain its last direct child. Replacing the route root violated this requirement on a physical Pixel.
 
 Reserve the title wordmark area during loading. Show the cached decoded logo when available. Use plain title text only if the preferred and fallback logo sources fail or are unavailable. This follows the loading behavior in [Nuvio's detail hero](https://github.com/NuvioMedia/NuvioMobile/blob/cmp-rewrite/composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/components/DetailHero.kt), without copying its interface.
 
@@ -31,3 +31,11 @@ A second wireless ADB test on the same Pixel and development client compared fou
 | Committed tap to full detail layout callback | 415 ms | 257 ms |
 
 Single follow-up checks opened a Home poster in 92ms, a Search movie in 106ms and Continue Watching in 92ms to the arrival layout callback. Continue Watching presented its stream selector. A Back action during the opening transition returned to Home. No timing markers remain in the source. These measurements demonstrate that source-screen render work contributes to navigation delay in this development session. They do not establish release-mode or iOS performance.
+
+## Frame continuity check
+
+A subsequent recording of the same Home poster opening on the Pixel showed the cached logo on the arrival view at frame 79, a missing logo at frame 80, and the replacement logo at frame 81. The cached backdrop appeared abruptly at frame 91.
+
+The route now mounts a single title and toolbar. The body attaches once after the initial layout with a 120ms opacity reveal. The first backdrop uses the existing artwork reveal curve even on a late cache hit; a late cache callback cannot cancel that reveal. A shared JavaScript module warms on idle without mounting an offscreen detail page.
+
+Reviewed 45 consecutive captured frames of the corrected poster opening, along with a featured-title recording. The logo remained continuous after its first appearance, controls entered once and the backdrop brightened gradually. Three warm featured-title layout callbacks occurred at 122ms, 122ms and 102ms after the tap. A Home poster took 132ms to its arrival layout and 276ms to its detail-content layout; the first featured title after a fresh app process took 215ms to arrival. Continue Watching also opened the stream selector. These are development-client observations only; no native rebuild or release-mode test was performed.

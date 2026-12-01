@@ -53,7 +53,7 @@ test('source changes reset the reveal while carousel compositing stays coordinat
   assert.match(composite, /const ready = trackLoad.current.settle\(part\)/);
   assert.match(composite, /if \(ready\) revealComposite\(\)/);
   assert.match(composite, /const timing = quality === 'episode' \? EPISODE_ARTWORK_REVEAL_TIMING : ARTWORK_REVEAL_TIMING/);
-  assert.match(composite, /reveal.set\(onReady \|\| revealImmediately \|\| skipReveal.current \|\| renderEngine === 'current' \? 1 : withTiming\(1, timing\)\)/);
+  assert.match(composite, /reveal.set\(onReady \|\| revealImmediately \|\| \(!fadeArrival && skipReveal.current\) \|\| renderEngine === 'current' \? 1 : withTiming\(1, timing\)\)/);
   assert.match(composite, /needsOffscreenAlphaCompositing=\{quality !== 'carousel' && !revealImmediately\}/);
   assert.match(read('../components/home/home-hero.tsx'), /reveal.set\(\(cached && !launchReveal\) \|\| reducedMotion \? 1 : withTiming\(1, ARTWORK_REVEAL_TIMING\)\)/);
   assert.match(read('../app/(tabs)/search.tsx'), /revealArtwork="new"/);
