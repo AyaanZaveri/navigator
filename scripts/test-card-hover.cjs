@@ -53,7 +53,16 @@ assert.equal(declaration(macArtwork, 'transform'), 'translateZ(0) scale(1)', 'Ke
 assert.equal(declaration(macHover, 'transform'), 'translateZ(0) scale(1.02)', 'Poster hover preserves the compositing transform while changing scale');
 assert.equal(rule(macHover).parent.params, '(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)', 'Touch and reduced motion do not trigger zoom');
 assert.equal(declaration(':global(html[data-native-platform="macos"]) .card[data-continue-watching]:hover .artwork', 'transform'), 'translateZ(0) scale(1)');
-assert.equal(declaration('.status [data-slot="watched-indicator"]', '--watched-check'), '#262626', 'The check does not sample the poster');
+assert.equal(declaration('.status [data-slot="watched-indicator"]', '--watched-check'), '#262626', 'The original poster badge does not sample the poster');
+const resumeBadge = '.card[data-continue-watching] .status [data-slot="watched-indicator"]';
+assert.equal(declaration(resumeBadge, 'color'), '#dedede', 'Use the same light fill as the progress indicator');
+assert.equal(declaration(resumeBadge, '--watched-check'), '#303034', 'Use a charcoal cutout check');
+const badgeMarkup = fs.readFileSync('components/watched-indicator.tsx', 'utf8');
+assert.match(badgeMarkup, /fillRule="evenodd" clipRule="evenodd"/, 'Preserve the original filled circle and cutout check geometry');
+
+assert.equal(declaration('.playButton:active', 'transform'), 'translateZ(0) scale(0.97)', 'Play itself gives the shared button press feedback');
+assert.equal(rule('.playButton:active').parent.params, '(prefers-reduced-motion: no-preference)', 'Reduced motion disables Play scaling');
+assert.match(declaration('.playButton', 'transition'), /transform var\(--duration-instant\)/, 'The press returns smoothly without changing the blur layers');
 
 const glass = '.artworkGlass';
 assert.equal(declaration(glass, 'pointer-events'), 'none', 'The progressive material cannot intercept card actions');
@@ -84,6 +93,9 @@ assert.equal(episodeDecl('.episodeArtworkSpace', 'aspect-ratio'), '100 / 46', 'E
 assert.equal(episodeDecl('.episodeArtwork', 'aspect-ratio'), '16 / 9', 'The sharp artwork retains its natural frame');
 assert.equal(episodeDecl('.episodeProgress', 'width'), '36px');
 assert.equal(episodeDecl('.episodeProgress', 'height'), '4px');
+assert.equal(episodeDecl('.episodeWatched :global([data-slot="watched-indicator"])', 'color'), '#dedede');
+assert.equal(episodeDecl('.episodeWatched :global([data-slot="watched-indicator"])', '--watched-check'), '#303034');
+
 assert.equal(episodeDecl('.episodeCard > a:focus-visible', 'outline'), 'var(--keyboard-focus-width) solid var(--ring)');
 assert.equal(episodeDecl('.episodeBody::before', 'background'), 'rgb(0 0 0 / 25%)');
 assert.equal(episodeDecl('.episodeBody::before', 'pointer-events'), 'none');
