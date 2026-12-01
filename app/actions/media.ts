@@ -7,7 +7,7 @@ import { readCatalog } from "@/lib/server/catalog-cache";
 import { cinemetaTitleArtwork, publicArtworkUrl } from "@/lib/artwork";
 import { resolveMediaArtwork, resolveArtworkList } from "@/lib/server/media-artwork";
 import { getMetadataProvider, type MetadataProvider } from "@/lib/server/metadata-provider";
-import { getTMDBArtwork, getTMDBBrandedBackdrop } from "@/lib/tmdb-artwork";
+import { getTMDBArtwork, getTMDBTextlessBackdrop } from "@/lib/tmdb-artwork";
 
 import type {
   StremioAddon,
@@ -1007,9 +1007,9 @@ export async function fetchResumeMovieYear(mediaItemId: string): Promise<number 
 // ─── Resume Items ────────────────────────────────────────────────
 // Stremio's continue watching is managed client-side or via libraryItems API.
 
-/** Optional branded art must never delay the library row or replace its
- * ordinary backdrop (which also supplies player and details artwork). */
-export async function fetchResumeBrandedBackdrops(titles: { id: string; type: "movie" | "series" }[]): Promise<Record<string, string>> {
+/** Prefer textless card artwork without delaying the library row or replacing
+ * the ordinary backdrop used by playback and details. */
+export async function fetchResumeTextlessBackdrops(titles: { id: string; type: "movie" | "series" }[]): Promise<Record<string, string>> {
   await getAuthData();
   const unique = new Map<string, { id: string; type: "movie" | "series" }>();
   if (!Array.isArray(titles)) return {};
@@ -1024,7 +1024,7 @@ export async function fetchResumeBrandedBackdrops(titles: { id: string; type: "m
   await Promise.all(Array.from({ length: Math.min(6, entries.length) }, async () => {
     while (next < entries.length) {
       const [key, title] = entries[next++];
-      const image = publicArtworkUrl(await getTMDBBrandedBackdrop(title.id, title.type).catch(() => undefined));
+      const image = publicArtworkUrl(await getTMDBTextlessBackdrop(title.id, title.type).catch(() => undefined));
       if (image) resolved[key] = image;
     }
   }));

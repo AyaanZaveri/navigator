@@ -85,6 +85,7 @@ test('large detail payloads cannot crowd out compact artwork for every resume ti
   for (const id of ids) {
     client.setQueryData(['title', 'series', id, 7], {
       id, type: 'series', name: 'Large series', brandedBackdrop: 'https://image.tmdb.org/t/p/w1280/example.jpg',
+      textlessBackdrop: 'https://image.tmdb.org/t/p/w1280/neutral.jpg',
       logo: 'https://image.tmdb.org/t/p/w500/logo.png', episodes: [{ description: 'x'.repeat(120_000) }],
     });
   }
@@ -96,6 +97,7 @@ test('large detail payloads cannot crowd out compact artwork for every resume ti
   for (const id of ids) {
     const artwork = restored.getQueryData(titleArtworkKey('series', id, 7));
     assert.equal(artwork.brandedBackdrop, 'https://image.tmdb.org/t/p/w1280/example.jpg');
+    assert.equal(artwork.textlessBackdrop, 'https://image.tmdb.org/t/p/w1280/neutral.jpg');
     assert.equal(artwork.logo, 'https://image.tmdb.org/t/p/w500/logo.png');
     assert.equal(artwork.episodes, undefined);
     assert.equal(restored.getQueryData(['title', 'series', id, 7]), undefined);

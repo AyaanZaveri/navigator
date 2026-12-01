@@ -31,6 +31,7 @@ export interface MediaItem {
   poster?: string;
   background?: string;
   brandedBackdrop?: string;
+  textlessBackdrop?: string;
   logo?: string;
   description?: string;
   year?: number;

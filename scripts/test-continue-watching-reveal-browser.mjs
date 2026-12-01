@@ -73,7 +73,10 @@ try {
         const intermediate=samples.filter(x=>x.state==='ready'&&x.opacity>.01&&x.opacity<endpoint-.01);
         check(intermediate.length>=3,name+': no visible intermediate backdrop frames: '+JSON.stringify(samples.slice(0,10)));
         check(Math.abs(opacity()-endpoint)<.001,name+': wrong final backdrop opacity');
-        check(!document.querySelector('#fixture [data-logo-ready]'),name+': a detached wordmark was overlaid');
+        const logo=document.querySelector('#fixture img[data-resume-wordmark]');
+        check(logo?.complete&&logo.dataset.artworkState==='ready'&&logo.src===mark,name+': separate wordmark failed to decode');
+        check(logo.getBoundingClientRect().width<=art().getBoundingClientRect().width*.78+1,name+': wordmark width exceeds the reserved slot');
+        check(logo.getBoundingClientRect().height<=art().getBoundingClientRect().height*.36+1,name+': wordmark height exceeds the reserved slot');
         const track=document.querySelector('#fixture [role="progressbar"]');
         const trackBox=track.getBoundingClientRect();
         check(trackBox.width===36&&trackBox.height===4,name+': native progress track dimensions changed');

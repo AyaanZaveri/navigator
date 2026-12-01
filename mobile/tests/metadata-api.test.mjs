@@ -71,6 +71,7 @@ test('TMDB movie details keep the IMDb identity and use TMDB artwork, credits an
   assert.equal(result.poster, 'https://image.tmdb.org/t/p/w500/poster.jpg');
   assert.equal(result.background, undefined);
   assert.equal(result.brandedBackdrop, 'https://image.tmdb.org/t/p/w1280/branded.jpg');
+  assert.equal(result.textlessBackdrop, 'https://image.tmdb.org/t/p/w1280/neutral.jpg');
   assert.equal(result.logo, 'https://image.tmdb.org/t/p/original/english.svg');
   assert.deepEqual(result.genres, ['Drama']);
   assert.equal(result.productionCompanies, undefined);
@@ -81,6 +82,28 @@ test('TMDB movie details keep the IMDb identity and use TMDB artwork, credits an
   assert.deepEqual(result.director, ['Director']);
   assert.deepEqual(result.writer, ['Writer']);
   assert.equal(result.imdbRating, undefined);
+});
+
+test('TMDB separates a localized default backdrop from neutral backdrop candidates', async (t) => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    const request = new URL(url);
+    if (request.pathname === '/3/find/tt123') return json({ movie_results: [{ id: 4 }], tv_results: [] });
+    return json({ id: 4, imdb_id: 'tt123', title: 'Movie name', backdrop_path: '/localized.jpg', images: { backdrops: [
+      { iso_639_1: 'en', file_path: '/first.jpg' },
+      { iso_639_1: 'en', file_path: '/localized.jpg', vote_average: 10 },
+      { file_path: '/unknown.jpg', vote_average: 10 },
+      { iso_639_1: null, file_path: '/lower-average.jpg', vote_average: 7, vote_count: 100, width: 3840 },
+      { iso_639_1: null, file_path: '/lower-count.jpg', vote_average: 8, vote_count: 1, width: 3840 },
+      { iso_639_1: null, file_path: '/narrower.jpg', vote_average: 8, vote_count: 10, width: 1280 },
+      { iso_639_1: null, file_path: '/neutral.jpg', vote_average: 8, vote_count: 10, width: 1920 },
+      { iso_639_1: null, file_path: '/same-score-later.jpg', vote_average: 8, vote_count: 10, width: 1920 },
+      { iso_639_1: null, file_path: '/not-raster.svg', vote_average: 10 },
+    ] } });
+  });
+  const result = await loadTMDBTitle('movie', 'tt123', 'read-token');
+  assert.equal(result.background, 'https://image.tmdb.org/t/p/w1280/localized.jpg');
+  assert.equal(result.brandedBackdrop, result.background);
+  assert.equal(result.textlessBackdrop, 'https://image.tmdb.org/t/p/w1280/neutral.jpg');
 });
 
 test('TMDB series details require the matching title and leave Cinemeta episode data available', async (t) => {

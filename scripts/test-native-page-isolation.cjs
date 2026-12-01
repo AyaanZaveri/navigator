@@ -48,7 +48,7 @@ const wordmarkVisibility = readyWordmark.nodes.find(node => node.prop === 'visib
 const mediaCard = postcss.parse(fs.readFileSync('components/media-card.module.css', 'utf8'));
 const pendingCard = mediaCard.nodes.find(node => node.selector?.includes('[data-resume-current="false"]'));
 assert.equal(pendingCard.nodes.find(node => node.prop === 'visibility')?.value, 'hidden',
-  'A pending branded card never exposes independent wordmark pixels');
+  'A pending textless backdrop does not replace decoded artwork prematurely');
 
 // Obtain the overscroll surface from the real hook after its bitmap is ready.
 let setup, frame, surface;

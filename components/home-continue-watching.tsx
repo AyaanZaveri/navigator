@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useMutationState, useQuery } from "@tanstack/react-query";
-import { fetchResumeItems, fetchResumeBrandedBackdrops } from "@/app/actions/media";
+import { fetchResumeItems, fetchResumeTextlessBackdrops } from "@/app/actions/media";
 import { continueWatchingCardKey, continueWatchingKey, continueWatchingOptions, continueWatchingRemovalKey } from "@/lib/media/continue-watching-query";
 import { WATCH_HISTORY_CHANGED } from "@/lib/watch-history";
 import { useStreamQueries } from "@/components/stream-query-provider";
@@ -23,12 +23,12 @@ export function ContinueWatchingSection() {
     });
     const visible = pendingRemovals.length ? (data ?? []).filter(item => !pendingRemovals.includes(continueWatchingCardKey(item))) : data ?? [];
     const items = visible.slice(0, 20);
-    const brandedTitles = items.flatMap(item => item.type === "movie" || item.type === "series" ? [{ id: item.id, type: item.type }] : [])
+    const artworkTitles = items.flatMap(item => item.type === "movie" || item.type === "series" ? [{ id: item.id, type: item.type }] : [])
         .sort((a, b) => a.id.localeCompare(b.id) || a.type.localeCompare(b.type));
-    const { data: branded } = useQuery({
-        queryKey: [...continueWatchingKey(scope), "branded-backdrops", brandedTitles],
-        queryFn: () => fetchResumeBrandedBackdrops(brandedTitles),
-        enabled: brandedTitles.length > 0,
+    const { data: textless } = useQuery({
+        queryKey: [...continueWatchingKey(scope), "textless-backdrops", artworkTitles],
+        queryFn: () => fetchResumeTextlessBackdrops(artworkTitles),
+        enabled: artworkTitles.length > 0,
         staleTime: 60_000, gcTime: 30 * 60_000, retry: false,
     });
     useEffect(() => {
@@ -52,7 +52,7 @@ export function ContinueWatchingSection() {
     return <>
         {artwork && <HomeInitialPalette primary={artwork.background} fallback={artwork.poster} />}
         <ContinueWatchingWarmup items={items}><MediaSection sectionName="Continue Watching" mediaItems={items} continueWatching revealArtwork
-            cardBackdrops={items.map(item => branded?.[`${item.type}:${item.id}`])} />
+            cardBackdrops={items.map(item => textless?.[`${item.type}:${item.id}`])} />
         </ContinueWatchingWarmup>
     </>;
 }

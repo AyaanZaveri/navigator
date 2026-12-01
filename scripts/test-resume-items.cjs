@@ -18,7 +18,7 @@ function setup(items, metadata = { id: 'tt0816692', name: 'Interstellar', type: 
   const calls = [], pending = [];
   const tmdb = { getTMDBArtwork: async (_id, _type, kind) =>
     tmdbConfigured && kind === 'backdrop' ? 'https://image.tmdb.org/t/p/original/backdrop.jpg' : undefined,
-    getTMDBBrandedBackdrop: async (id) => tmdbConfigured ? `https://image.tmdb.org/t/p/w1280/${id.replace(':', '_')}.jpg` : undefined };
+    getTMDBTextlessBackdrop: async (id) => tmdbConfigured ? `https://image.tmdb.org/t/p/w1280/${id.replace(':', '_')}.jpg` : undefined };
   const artworkResolver = load('lib/server/media-artwork.ts', { require: name => ({
     '@/lib/artwork': artwork, '@/lib/tmdb-artwork': tmdb, 'server-only': {},
   })[name] });
@@ -70,14 +70,14 @@ async function run() {
     assert.deepEqual(app.calls, ['library'], 'The critical row must not fetch full details, addons, episode lists or descriptions');
   } finally { app.release(); }
   const items = await request;
-  const branded = await app.actions.fetchResumeBrandedBackdrops([
+  const textless = await app.actions.fetchResumeTextlessBackdrops([
     { id: 'tt0816692', type: 'movie' }, { id: 'tmdb:42', type: 'series' }, { id: 'invalid-url', type: 'movie' },
     { id: 'tt0816692', type: 'movie' },
   ]);
-  assert.deepEqual({ ...branded }, {
+  assert.deepEqual({ ...textless }, {
     'movie:tt0816692': 'https://image.tmdb.org/t/p/w1280/tt0816692.jpg',
     'series:tmdb:42': 'https://image.tmdb.org/t/p/w1280/tmdb_42.jpg',
-  }, 'Branded results are optional, separate, and validated');
+  }, 'Textless results are optional, separate, and validated');
 
   assert.equal(items[0].resumePositionTicks, 600);
   assert.equal(items[0].resumeDurationSeconds, 7200);
