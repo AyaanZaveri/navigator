@@ -8,6 +8,7 @@ import { useHeroEdgeZoom } from '@/components/home/use-hero-edge-zoom';
 import { GlassButton } from '@/components/ui/glass-button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
+import { ShimmerText } from '@/components/ui/shimmer-text';
 import { TitleWordmark } from '@/components/media/title-wordmark';
 import { RevealingImage } from '@/components/media/revealing-image';
 import { detailCompactWordmarkLayout, detailIdentityGap } from '@/lib/detail-presentation';
@@ -208,7 +209,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   const emptyState = streamEmptyState(snapshot, hasFilters);
   const empty = emptyState.kind === 'loading' ? <>
     <View style={[body, styles.sectionHeading]}>
-      <Text className="shrink text-base font-nav-bold text-muted-foreground" accessibilityLiveRegion="polite">Finding streams…</Text>
+      <ShimmerText className="text-base font-nav-bold" color={theme.mutedForeground} highlightColor={theme.foreground} active={focused}>Finding streams…</ShimmerText>
     </View>
     {Array.from({ length: tabletColumns ? 3 : 2 }, (_, index) => <View key={index} style={[body, styles.streamRow]}><StreamCardSkeleton /></View>)}
   </> : <View style={[body, { alignItems: 'center', gap: 10, paddingTop: 32, paddingBottom: 24 }]}>
@@ -218,7 +219,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
     {hasFilters && <GlassButton androidVariant="secondary" className="rounded-full" haptic="selection" onPress={reset}><Text className="text-[15px] font-nav-semibold">Clear filters</Text></GlassButton>}
   </View>;
   const listHeader = <Animated.View style={android ? contentMotion : undefined}>
-        {!tabletColumns && <View style={[body, { minHeight: artworkHeight, paddingTop: toolbarHeight + 12, paddingBottom: 24, justifyContent: 'flex-end' }]}>
+        {!tabletColumns && <View style={[body, { minHeight: artworkHeight, paddingTop: toolbarHeight + 12, paddingBottom: movie ? 24 : 16, justifyContent: 'flex-end' }]}>
           {hasArtwork && !fullBackdrop && <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[styles.artworkStage, artworkMotion]}>
             <ProgressiveArtwork uri={artwork!} backgroundColor={theme.background} light={!dark} contentPosition="center" onError={() => setFailedArtwork(previous => [...previous, artwork!])} />
             <LinearGradient style={StyleSheet.absoluteFill} colors={['#000000a6', '#00000070', 'transparent', theme.background, theme.background]} locations={[0, .12, .46, .88, 1]} />
@@ -362,7 +363,7 @@ const styles = StyleSheet.create({
   tabletIdentity: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 16 },
   tabletTitleGroup: { alignItems: 'center', width: '100%', gap: detailIdentityGap(true) },
   tabletTitle: { alignItems: 'center', width: '100%' },
-  tabletDetailsGroup: { alignItems: 'center', width: '100%', gap: 12 },
+  tabletDetailsGroup: { alignItems: 'center', width: '100%', gap: 8 },
   tabletEpisode: { alignItems: 'center', gap: 4, width: '100%' },
   resultsPane: { minWidth: 0, flexShrink: 0 },
   artworkStage: { ...StyleSheet.absoluteFill, overflow: 'hidden', transformOrigin: 'center bottom' },

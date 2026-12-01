@@ -59,7 +59,7 @@ test('tablet episode badges sit below the episode title, while movies retain the
   const episode = screen.indexOf('style={styles.tabletEpisode}');
   assert.ok(title >= 0 && title < episode && episode < badges);
   assert.match(screen, /tabletTitleGroup: \{ alignItems: 'center', width: '100%', gap: detailIdentityGap\(true\) \}/);
-  assert.match(screen, /tabletDetailsGroup: \{ alignItems: 'center', width: '100%', gap: 12 \}/);
+  assert.match(screen, /tabletDetailsGroup: \{ alignItems: 'center', width: '100%', gap: 8 \}/);
   assert.match(screen, /!movie && \(episodeLabel \|\| identity\.episodeTitle\) && <View style=\{styles\.tabletEpisode\}/);
   assert.match(screen, /text-\[36px\] leading-\[42px\][^>]*>\{identity.episodeTitle\}/);
 });
