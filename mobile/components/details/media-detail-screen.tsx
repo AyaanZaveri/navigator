@@ -3,7 +3,6 @@ import { railRenderPolicy } from '@/lib/list-render-policy';
 import { continueWatchingKey } from '@/lib/continue-watching';
 import { stremioStreams } from '@/lib/stream-session';
 import { DetailActions } from './detail-actions';
-import { TitleBackdropGrabZones } from './title-backdrop-grab-zones';
 import { BackControl } from './back-control';
 import { EpisodeRail, episodeCode } from './episode-rail';
 import { DetailChip } from './detail-chip';
@@ -13,6 +12,7 @@ import { TitleMetadataBadges } from './title-metadata-badges';
 import type { StreamSelector as StreamSelectorComponent } from './stream-selector';
 import { streamScreenIdentity } from '@/lib/stream-screen';
 import { useMediaZoomEnabled } from '@/components/media/media-zoom-source';
+import { titleNativeGestureOptions } from '@/lib/title-navigation-gesture';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import type { CatalogPlayerProps } from '@/components/playback/player-types';
 import { buildPlayerMetadata, type PlayerMetadata } from '@/lib/player-presentation';
@@ -42,7 +42,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { PortalHost } from '@rn-primitives/portal';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useIsFocused, useNavigation, usePreventZoomTransitionDismissal, useRouter } from 'expo-router';
+import { useIsFocused, useNavigation, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { BlurTargetView } from 'expo-blur';
 import { useColorScheme } from 'nativewind';
@@ -137,13 +137,13 @@ const CastCreditCard = memo(function CastCreditCard({ person, layout }: { person
   </View>;
 });
 
-export function MediaDetailScreen({ type, id, episode, resumePosition, item, query, cached, secondaryReady, logoState, artworkReady, hasZoomSource }: MediaDetailParams & {
+export function MediaDetailScreen({ type, id, episode, resumePosition, item, query, cached, secondaryReady, logoState, artworkReady, nativeGestureReady }: MediaDetailParams & {
   item?: MediaItem;
   cached?: MediaItem;
   query: ReturnType<typeof useTitleQuery>;
   secondaryReady: boolean;
   artworkReady: boolean;
-  hasZoomSource: boolean;
+  nativeGestureReady: boolean;
   logoState: ReturnType<typeof useTitleLogoState>;
 }) {
   const router = useRouter();
@@ -151,6 +151,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
   const queryClient = useQueryClient();
   const { top, bottom, left, right } = useSafeAreaInsets();
   const { width, height, fontScale } = useWindowDimensions();
+  const nativeZoomEnabled = useMediaZoomEnabled();
   const availableWidth = width - left - right;
   const roomy = availableWidth >= 720;
   const isPad = Platform.OS === 'ios' && Platform.isPad;
@@ -179,8 +180,16 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
   // Full-screen streams and playback own Back while covering the detail route.
   const [playback, setPlayback] = useState<Extract<StreamPlayback, { kind: 'native' }> & { title: string; metadata: PlayerMetadata; resumePosition?: number; target?: StreamTarget }>();
   useLayoutEffect(() => {
-    if (Platform.OS === 'ios') navigation.setOptions({ gestureEnabled: !streamScreenVisible && !playback });
-  }, [navigation, playback, streamScreenVisible]);
+    if (Platform.OS !== 'ios') return;
+    // Expo's ZoomTransitionEnabler automatically blocks its UIKit recognizer
+    // when gestureEnabled is false. Leave custom dismissal bounds unset:
+    // that hook disables the native stack recognizer and overrides UIKit's
+    // default scroll/zoom arbitration, which caused edge-only behavior.
+    navigation.setOptions({
+      gestureEnabled: !streamScreenVisible && !playback && !menuHost.isOpen,
+      ...(nativeZoomEnabled ? titleNativeGestureOptions(Platform.Version, width, nativeGestureReady) : {}),
+    });
+  }, [navigation, playback, streamScreenVisible, menuHost.isOpen, nativeZoomEnabled, width, nativeGestureReady]);
   const focused = useIsFocused();
   // Prepare the optional stream UI only after the native title transition.
   // The Play and episode actions can still open it before this idle warm-up.
@@ -273,15 +282,6 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
   const reducedMotion = useReducedMotion();
   // The native zoom transition owns the pull-down dismissal on iOS.
   // Do not add a second artwork scale while UIKit is moving the title page.
-  const nativeZoomEnabled = useMediaZoomEnabled();
-  // Explicitly authorize the entire drawable title viewport, not only the
-  // system's leading edge gesture. Expo disables the competing stack
-  // recognizer while UIKit handles the source-anchored zoom.
-  usePreventZoomTransitionDismissal(nativeZoomEnabled ? {
-    unstable_dismissalBoundsRect: streamScreenVisible || playback || menuHost.isOpen
-      ? { maxX: 0, maxY: 0 }
-      : { minX: 0, minY: 0, maxX: width, maxY: height },
-  } : undefined);
   const edgeActive = !nativeZoomEnabled && focused && !!heroArt && !streamScreenVisible && !playback && !menuHost.isOpen;
   const { scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, edgeActive, artworkHeight);
   const measuredArtworkHeight = useSharedValue(artworkHeight);
@@ -359,9 +359,6 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
       <BlurTargetView ref={blurTarget} style={{ flex: 1, display: android && playback ? 'none' : 'flex' }} pointerEvents={streamScreenVisible || playback ? 'none' : 'auto'} accessibilityElementsHidden={streamScreenVisible || !!playback} importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}>
       {android ? <GestureDetector gesture={scrollGesture}>{detailScroll}</GestureDetector> : detailScroll}
       </BlurTargetView>
-      <TitleBackdropGrabZones enabled={nativeZoomEnabled && hasZoomSource && focused && !!heroArt && !streamScreenVisible && !playback && !menuHost.isOpen}
-        scrollY={scrollY} width={width} height={height} artworkHeight={artHeight} topInset={top} bottomInset={bottom}
-        leadingGutter={(I18nManager.isRTL ? right : left) + gutter} />
       <View pointerEvents={streamScreenVisible || playback ? 'none' : 'box-none'} accessibilityElementsHidden={streamScreenVisible || !!playback}
         importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, height: toolbar.toolbarHeight, display: android && playback ? 'none' : 'flex' }}>

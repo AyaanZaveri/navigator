@@ -1,6 +1,8 @@
 appId: app.navigator.mobile
 ---
-# Run on an iPadOS 18+ simulator with Reduce Motion disabled and Home open.
+# Run on an iPadOS 26+ simulator with Reduce Motion disabled and Home open.
+# The first gesture starts well inside the leading region, not on the edge.
+# The second title also exercises the default downward UIKit zoom pull.
 # A native zoom dismissal must follow the drag, cancel a small pull, and
 # return to its original hero after a committed pull. Review the video too.
 - setOrientation: LANDSCAPE_LEFT
@@ -19,7 +21,7 @@ appId: app.navigator.mobile
     timeout: 1500
 - swipe:
     start: '25%,20%'
-    end: '28%,24%'
+    end: '28%,20%'
     duration: 650
 - waitForAnimationToEnd:
     timeout: 1500
@@ -27,7 +29,7 @@ appId: app.navigator.mobile
     id: title-detail-back
 - swipe:
     start: '25%,20%'
-    end: '50%,75%'
+    end: '77%,22%'
     duration: 600
 - extendedWaitUntil:
     visible:
@@ -62,8 +64,8 @@ appId: app.navigator.mobile
 - assertVisible:
     id: title-detail-page
 - swipe:
-    start: '1.5%,68%'
-    end: '48%,72%'
+    start: '20%,18%'
+    end: '25%,77%'
     duration: 900
 - extendedWaitUntil:
     notVisible:

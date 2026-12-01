@@ -54,9 +54,8 @@ export default function RootLayout() {
   useAndroidPredictiveBack();
   const { colorScheme } = useColorScheme();
   const nativeZoomEnabled = useMediaZoomEnabled();
-  // iOS 26 enables the generic full-screen content-pop recognizer by
-  // default. Reserve title drags for UIKit's own zoom-dismiss recognizers.
-  // Edge Back and the toolbar remain available.
+  // Start source-anchored titles with the system zoom recognizer only. The
+  // detail route enables iOS 26's bounded native content-pop after arrival.
   const titleGestureOptions = nativeZoomEnabled ? { fullScreenGestureEnabled: false } : undefined;
   const [cacheReady, setCacheReady] = useState(false);
   useEffect(() => {
