@@ -216,13 +216,13 @@ test('stream rubber-banding moves the virtualized list content without moving it
   assert.match(screen, /renderEntry = useCallback\(.*<Animated\.View style=\{contentMotion\}/);
   assert.match(screen, /getItemType=\{item => item.kind\}/);
   assert.match(screen, /maxItemsInRecyclePool=\{12\}/);
-  assert.match(screen, /const edgeActive = focused && !isPad && hasArtwork && !filterPane/);
+  assert.match(screen, /const edgeActive = Platform.OS === 'android' && focused && !isPad && hasArtwork && !filterPane/);
   assert.match(screen, /useComposedEventHandler\(\[onScroll, onEdgeScroll\]\)/);
   assert.match(screen, /const \{ scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange \} = useHeroEdgeZoom/);
   assert.match(screen, /<AnimatedStreamList sections=\{sections\}/);
   assert.match(screen, /renderScrollComponent=\{renderScrollComponent\}/);
   assert.match(screen, /onScroll=\{scrollHandler\} onLayout=\{onScrollLayout\} onContentSizeChange=\{onContentSizeChange\}/);
-  assert.match(screen, /overScrollMode=\{hasArtwork \? 'never' : 'auto'\} alwaysBounceVertical=\{!isPad && hasArtwork\}/);
+  assert.match(screen, /overScrollMode=\{hasArtwork \? 'never' : 'auto'\} alwaysBounceVertical=\{android && !isPad && hasArtwork\}/);
   assert.match(screen, /heroEdgeZoomScale\(scrollY\.get\(\), edgeStretch\.get\(\), measuredArtworkHeight\.get\(\), android\)/);
   assert.match(screen, /transformOrigin: 'center bottom'/);
   assert.ok(screen.lastIndexOf('{toolbar}') > screen.lastIndexOf('ListFooterComponent='));
@@ -236,7 +236,9 @@ test('stream results reuse native glass on supported Apple devices with shared a
   const glass = readFileSync(new URL('../components/effects/glass-surface.tsx', import.meta.url), 'utf8');
   const chips = readFileSync(new URL('../components/details/stream-filter-chip.tsx', import.meta.url), 'utf8');
   const actions = readFileSync(new URL('../components/details/stream-filter-actions.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /<GlassAvailabilityProvider>/);
+  const root = readFileSync(new URL('../app/_layout.tsx', import.meta.url), 'utf8');
+  assert.match(root, /initializeLiquidGlassPreference\(\)/);
+  assert.doesNotMatch(screen, /<GlassAvailabilityProvider>/);
   assert.ok(screen.includes('<BackControl testID="stream-selector-close"'));
   for (const id of ['stream-refresh', 'stream-quality-filter']) {
     assert.ok(screen.includes(`<GlassButton testID="${id}"`));
@@ -251,8 +253,8 @@ test('stream results reuse native glass on supported Apple devices with shared a
   assert.match(actions, /<GlassButton testID="stream-clear-filters"/);
   assert.match(button, /if \(Platform.OS !== 'ios'\) return <Button/);
   assert.match(button, /wrapContent=\{content => <GlassSurface/);
-  assert.match(glass, /inherited !== undefined\) return/);
-  assert.match(glass, /!reduceTransparency && isGlassEffectAPIAvailable\(\) && isLiquidGlassAvailable\(\)/);
+  assert.match(glass, /inherited === undefined \? glassPreference.subscribe : noSubscription/);
+  assert.match(glass, /Platform.OS === 'ios' && isGlassEffectAPIAvailable\(\) && isLiquidGlassAvailable\(\)/);
 });
 
 
@@ -330,7 +332,7 @@ test('native glass can expand beyond its resting bounds without unclipping the s
   const glass = readFileSync(new URL('../components/effects/glass-surface.tsx', import.meta.url), 'utf8');
   const card = readFileSync(new URL('../components/details/stream-card.tsx', import.meta.url), 'utf8');
   const actions = readFileSync(new URL('../components/details/stream-filter-actions.tsx', import.meta.url), 'utf8');
-  assert.match(glass, /style: \[styles.surface, style, styles.nativeSurface\]/);
+  assert.match(glass, /style=\{\[styles.surface, style, styles.nativeSurface\]\}/);
   assert.match(glass, /nativeSurface: \{ overflow: 'visible' \}/);
   assert.match(card, /styles.card, \(!nativeGlass \|\| notice\) && styles.clippedCard/);
   assert.match(card, /clippedCard: \{ overflow: 'hidden' \}/);
@@ -349,7 +351,7 @@ test('compact glass owns its padding and the actions are separated from provider
   const glass = readFileSync(new URL('../components/ui/glass-button.tsx', import.meta.url), 'utf8');
   const button = readFileSync(new URL('../components/ui/button.tsx', import.meta.url), 'utf8');
   const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
-  assert.match(glass, /className=\{cn\(className, 'p-0'\)\}/);
+  assert.match(glass, /className=\{cn\(materialClassName, 'p-0'\)\}/);
   assert.match(button, /compact: 'min-h-10 px-3 py-2 gap-1\.5'/);
   assert.equal(cn('min-h-10 px-3 py-2 gap-1.5', cn('rounded-full min-w-12', 'p-0')), 'min-h-10 gap-1.5 rounded-full min-w-12 p-0');
   const [, railGap] = screen.match(/pillRail: \{ gap: (\d+), alignItems: 'center' \}/);

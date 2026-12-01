@@ -12,7 +12,6 @@ import { TitleMetadataBadges } from './title-metadata-badges';
 import type { StreamSelector as StreamSelectorComponent } from './stream-selector';
 import { streamScreenIdentity } from '@/lib/stream-screen';
 import { useMediaZoomEnabled } from '@/components/media/media-zoom-source';
-import { GlassAvailabilityProvider, GlassMaterialProvider } from '@/components/effects/glass-surface';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import type { CatalogPlayerProps } from '@/components/playback/player-types';
 import { buildPlayerMetadata, type PlayerMetadata } from '@/lib/player-presentation';
@@ -42,7 +41,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { PortalHost } from '@rn-primitives/portal';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useIsFocused, useNavigation, useRouter } from 'expo-router';
+import { useIsFocused, useNavigation, usePreventZoomTransitionDismissal, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { BlurTargetView } from 'expo-blur';
 import { useColorScheme } from 'nativewind';
@@ -181,7 +180,6 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
     if (Platform.OS === 'ios') navigation.setOptions({ gestureEnabled: !streamScreenVisible && !playback });
   }, [navigation, playback, streamScreenVisible]);
   const focused = useIsFocused();
-  const detailGlassReady = secondaryReady && focused && !streamScreenVisible && !playback;
   // Prepare the optional stream UI only after the native title transition.
   // The Play and episode actions can still open it before this idle warm-up.
   useEffect(() => {
@@ -274,6 +272,14 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
   // The native zoom transition owns the pull-down dismissal on iOS.
   // Do not add a second artwork scale while UIKit is moving the title page.
   const nativeZoomEnabled = useMediaZoomEnabled();
+  // Explicitly authorize the entire drawable title viewport, not only the
+  // system's leading edge gesture. Expo disables the competing stack
+  // recognizer while UIKit handles the source-anchored zoom.
+  usePreventZoomTransitionDismissal(nativeZoomEnabled ? {
+    unstable_dismissalBoundsRect: streamScreenVisible || playback || menuHost.isOpen
+      ? { maxX: 0, maxY: 0 }
+      : { minX: 0, minY: 0, maxX: width, maxY: height },
+  } : undefined);
   const edgeActive = !nativeZoomEnabled && focused && !!heroArt && !streamScreenVisible && !playback && !menuHost.isOpen;
   const { scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, edgeActive, artworkHeight);
   const measuredArtworkHeight = useSharedValue(artworkHeight);
@@ -348,8 +354,6 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
     <View ref={menuHost.root} collapsable={false} testID="title-detail-page" className="flex-1 bg-background">
       {/* On Android opacity zero still traverses the covered artwork render tree.
           Native display:none skips that work without unmounting the detail page. */}
-      <GlassAvailabilityProvider>
-      <GlassMaterialProvider ready={detailGlassReady}>
       <BlurTargetView ref={blurTarget} style={{ flex: 1, display: android && playback ? 'none' : 'flex' }} pointerEvents={streamScreenVisible || playback ? 'none' : 'auto'} accessibilityElementsHidden={streamScreenVisible || !!playback} importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}>
       {android ? <GestureDetector gesture={scrollGesture}>{detailScroll}</GestureDetector> : detailScroll}
       </BlurTargetView>
@@ -368,11 +372,9 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
             : logoUnavailable && <Text role="heading" className="text-base leading-5 font-nav-semibold" style={{ textAlign: leadingCompact ? I18nManager.isRTL ? 'right' : 'left' : 'center' }} numberOfLines={2}>{item.name}</Text>}
         </Animated.View>}
       </View>
-      </GlassMaterialProvider>
-      </GlassAvailabilityProvider>
       <PortalHost name={menuHost.name} />
       {artworkReady && streamRequest && <StreamSelector key={streamRequest.sequence} target={streamRequest.target}
-        episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} animateEntrance={secondaryReady} materialReady={secondaryReady} />}
+        episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} animateEntrance={secondaryReady} />}
       {playback && <ActiveCatalogPlayer title={playback.title} metadata={playback.metadata} source={playback.source} resumePosition={playback.resumePosition} onProgress={reportProgress} onClose={() => setPlayback(undefined)} />}
     </View>
     </BottomSheetModalProvider>

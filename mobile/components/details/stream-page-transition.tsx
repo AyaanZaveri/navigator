@@ -1,58 +1,145 @@
-import { GlassMaterialProvider } from '@/components/effects/glass-surface';
+import { streamDragExit, streamDragMotion, streamDragShouldDismiss, streamDismissIntent, streamDismissZone } from '@/lib/stream-dismiss-motion';
 import { streamPageDuration, streamPageMotion } from '@/lib/stream-page-motion';
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
-import Animated, { cancelAnimation, Easing, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Gesture, GestureDetector, type PanGesture } from 'react-native-gesture-handler';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, { cancelAnimation, Easing, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 const easeOut = Easing.bezier(0.23, 1, 0.32, 1);
+const settle = { stiffness: 340, damping: 34, mass: 1, reduceMotion: ReduceMotion.System };
 
-/** One stationary hit plane and one uniformly scaled presentation surface.
- * Android's native predictive Back owns the nested results view, so a
- * completed native gesture stays invisible even during this JS handoff. */
-export function StreamPageTransition({ animateEntrance, closing, onDismissed, materialReady = true, children }: {
-  animateEntrance: boolean; closing: boolean; onDismissed: () => void; materialReady?: boolean; children: ReactNode;
+const DismissPanContext = createContext<PanGesture | undefined>(undefined);
+export function useStreamDismissPan() { return useContext(DismissPanContext); }
+
+export type StreamDismissGeometry = {
+  scrollY: SharedValue<number>;
+  identityRight: SharedValue<number>;
+  filterPane: SharedValue<boolean>;
+};
+
+/** One retained page and stationary gesture host. On iOS the live glass
+ * hierarchy stays opaque and the whole page follows the finger. Android
+ * keeps its existing fade and native predictive Back preview. */
+export function StreamPageTransition({ animateEntrance, closing, onDismissed, onRequestClose, geometry, children }: {
+  animateEntrance: boolean; closing: boolean; onDismissed: () => void; onRequestClose: () => void;
+  geometry: StreamDismissGeometry; children: ReactNode;
 }) {
   const android = Platform.OS === 'android';
+  const ios = Platform.OS === 'ios';
+  const { width, height } = useWindowDimensions();
+  const { top } = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const progress = useSharedValue(animateEntrance && !reducedMotion ? 0 : 1);
-  const [glassReady, setGlassReady] = useState(!animateEntrance || reducedMotion);
+  const dragX = useSharedValue(0);
+  const dragY = useSharedValue(0);
+  const touchX = useSharedValue(0);
+  const touchY = useSharedValue(0);
+  const initialX = useSharedValue(0);
+  const initialY = useSharedValue(0);
+  const zone = useSharedValue(0);
+  const dragging = useSharedValue(false);
+  const committed = useSharedValue(false);
+  const { scrollY, identityRight, filterPane } = geometry;
   const dismissRef = useRef(onDismissed);
   useLayoutEffect(() => { dismissRef.current = onDismissed; }, [onDismissed]);
   const finish = useCallback(() => dismissRef.current(), []);
-  useLayoutEffect(() => {
-    const animate = () => {
-      if (reducedMotion) {
-        progress.set(closing ? 0 : 1);
-        if (closing) finish();
-        else setGlassReady(true);
+
+  const gesture = useMemo(() => Gesture.Pan()
+    .enabled(ios && !closing)
+    .manualActivation(true)
+    .maxPointers(1)
+    .shouldCancelWhenOutside(false)
+    .onTouchesDown((event, manager) => {
+      const touch = event.allTouches[0];
+      if (event.allTouches.length !== 1 || !touch || committed.get() || filterPane.get() || progress.get() < .999) {
+        manager.fail();
         return;
       }
-      progress.set(withTiming(closing ? 0 : 1, {
-        duration: streamPageDuration(android, closing), easing: easeOut, reduceMotion: ReduceMotion.System,
-      }, finished => {
-        if (finished && closing) scheduleOnRN(finish);
-        else if (finished) scheduleOnRN(setGlassReady, true);
-      }));
-    };
-    // The React commit first clears every live native material. Start the
-    // fade on the next frame, not while UIKit is still installing glass.
-    if (closing && !android) {
-      const frame = requestAnimationFrame(animate);
-      return () => { cancelAnimationFrame(frame); cancelAnimation(progress); };
+      touchX.set(touch.absoluteX);
+      touchY.set(touch.absoluteY);
+      const eligible = streamDismissZone(touch.absoluteX, touch.absoluteY, width, height, top, identityRight.get(), scrollY.get());
+      zone.set(eligible);
+      if (!eligible) manager.fail();
+    })
+    .onTouchesMove((event, manager) => {
+      if (dragging.get()) return;
+      const touch = event.allTouches[0];
+      if (event.allTouches.length !== 1 || !touch) { manager.fail(); return; }
+      const intent = streamDismissIntent(zone.get(), touch.absoluteX - touchX.get(), touch.absoluteY - touchY.get());
+      if (intent === 'activate') manager.activate();
+      else if (intent === 'fail') manager.fail();
+    })
+    .onStart(() => {
+      cancelAnimation(progress);
+      progress.set(1);
+      cancelAnimation(dragX);
+      cancelAnimation(dragY);
+      initialX.set(dragX.get());
+      initialY.set(dragY.get());
+      dragging.set(true);
+    })
+    .onUpdate(event => {
+      dragX.set(initialX.get() + event.absoluteX - touchX.get());
+      dragY.set(initialY.get() + event.absoluteY - touchY.get());
+    })
+    .onEnd((event, success) => {
+      if (success && streamDragShouldDismiss(dragX.get(), dragY.get(), event.velocityX, event.velocityY, width, height)) {
+        committed.set(true);
+        scheduleOnRN(onRequestClose);
+      }
+    })
+    .onFinalize((event, success) => {
+      if (dragging.get() && !committed.get()) {
+        dragX.set(withSpring(0, { ...settle, velocity: success ? event.velocityX : 0 }));
+        dragY.set(withSpring(0, { ...settle, velocity: success ? event.velocityY : 0 }));
+      }
+      dragging.set(false);
+    }), [ios, closing, committed, filterPane, progress, touchX, touchY, width, height, top, identityRight, scrollY, zone, dragging, dragX, dragY, initialX, initialY, onRequestClose]);
+
+  useLayoutEffect(() => {
+    if (reducedMotion) {
+      progress.set(closing ? 0 : 1);
+      if (closing) finish();
+      return;
     }
-    animate();
-    return () => cancelAnimation(progress);
-  }, [android, closing, reducedMotion, progress, finish]);
+    const timing = { duration: streamPageDuration(android, closing), easing: easeOut, reduceMotion: ReduceMotion.System };
+    if (closing && ios && committed.get()) {
+      // Continue from the current position, not the initial Back animation.
+      const exit = streamDragExit(dragX.get(), dragY.get(), width, height);
+      const horizontal = Math.abs(exit.x - dragX.get()) >= Math.abs(exit.y - dragY.get());
+      const done = (finished?: boolean) => {
+        'worklet';
+        if (finished) scheduleOnRN(finish);
+      };
+      dragX.set(withTiming(exit.x, timing, horizontal ? done : undefined));
+      dragY.set(withTiming(exit.y, timing, horizontal ? undefined : done));
+    } else {
+      progress.set(withTiming(closing ? 0 : 1, timing, finished => {
+        if (finished && closing) scheduleOnRN(finish);
+      }));
+    }
+    return () => { cancelAnimation(progress); cancelAnimation(dragX); cancelAnimation(dragY); };
+  }, [android, ios, closing, reducedMotion, progress, finish, committed, dragX, dragY, width, height]);
+
   const presentation = useAnimatedStyle(() => {
-    const motion = streamPageMotion(progress.get(), android, reducedMotion);
-    return { opacity: motion.opacity, borderRadius: motion.radius, transform: [{ scale: motion.scale }] };
+    const p = progress.get();
+    const motion = streamPageMotion(p, android, reducedMotion);
+    if (!ios) return { opacity: motion.opacity, borderRadius: motion.radius, transform: [{ scale: motion.scale }] };
+    const drag = streamDragMotion(dragX.get(), dragY.get(), width, height, reducedMotion);
+    // Never animate an ancestor's opacity on iOS: native UIVisualEffectView
+    // can disappear after an alpha transition, even when the page reaches 1.
+    return { borderRadius: Math.max(motion.radius, drag.radius), transform: [
+      { translateX: dragX.get() }, { translateY: dragY.get() + (1 - p) * height * 1.05 }, { scale: motion.scale * drag.scale },
+    ] };
   });
-  return <View collapsable={false} pointerEvents={closing ? 'box-only' : 'box-none'} style={styles.host}>
-    <Animated.View pointerEvents={closing ? 'none' : 'auto'} style={[styles.surface, presentation]}>
-      <GlassMaterialProvider ready={materialReady && glassReady && !closing}>{children}</GlassMaterialProvider>
+  const page = <View collapsable={false} pointerEvents={closing ? 'box-only' : 'box-none'} style={styles.host}>
+    <Animated.View collapsable={false} pointerEvents={closing ? 'none' : 'auto'} style={[styles.surface, presentation]}>
+      {children}
     </Animated.View>
   </View>;
+  return ios ? <DismissPanContext.Provider value={gesture}><GestureDetector gesture={gesture}>{page}</GestureDetector></DismissPanContext.Provider> : page;
 }
 
 const styles = StyleSheet.create({
