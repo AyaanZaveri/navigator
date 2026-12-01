@@ -22,18 +22,24 @@ export function MediaSectionSkeleton({ sectionName, continueWatching = false }: 
         <ul className={rowStyles.track}>
           {Array.from({ length: continueWatching ? 8 : 16 }, (_, index) => (
             <li key={index} className="flex-shrink-0">
-              <div data-media-skeleton-card="" className={`${cardStyles.card} ${cardStyles.skeletonCard} relative ${continueWatching ? "w-80" : "w-36"}`}>
+              <div data-media-skeleton-card="" data-continue-watching={continueWatching || undefined} className={`${cardStyles.card} ${cardStyles.skeletonCard} relative ${continueWatching ? "w-80" : "w-36"}`}>
                 <div data-media-skeleton-frame="" className={`${cardStyles.surface} relative w-full ${continueWatching ? "aspect-video" : "aspect-[2/3]"}`}>
                   <div className={`${cardStyles.frame} absolute inset-0 overflow-hidden`} />
+                  {continueWatching && (
+                    <div className={cardStyles.resumeMetadata} data-has-progress="">
+                      <Skeleton animated={false} data-media-skeleton-title="" className="h-3.5 w-3/4 rounded-full" />
+                      <Skeleton animated={false} data-media-skeleton-subtitle="" className="h-2.5 w-2/5 rounded-full" />
+                    </div>
+                  )}
                 </div>
-                <div className="px-1">
+                {!continueWatching && <div className="px-1">
                   <div className="mt-2.5 flex h-5 items-center">
                     <Skeleton animated={false} data-media-skeleton-title="" className="h-3.5 w-3/4 rounded-full" />
                   </div>
                   <div className="mt-0.5 flex h-4 items-center">
                     <Skeleton animated={false} data-media-skeleton-subtitle="" className="h-2.5 w-2/5 rounded-full" />
                   </div>
-                </div>
+                </div>}
               </div>
             </li>
           ))}
