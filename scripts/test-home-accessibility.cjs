@@ -32,6 +32,8 @@ assert.equal(tree.find(node => node.type === 'a').props['aria-label'], `View det
 assert.equal(tree.find(node => node.type === 'button').props['aria-label'], `Play ${movie.name}`);
 artwork = { background: '/background.jpg', poster: '/poster.jpg', logo: '/logo.png' };
 tree = render({ ...movie, progressPercent: 37, progressLabel: '12 minutes left' }, true);
+assert.deepEqual(tree.filter(node => node.type === 'a' || node.type === 'button').map(node => node.type), ['a', 'button'], 'Resume has exactly one Play button and one details link');
+assert.equal(tree.find(node => node.type === 'button').props['aria-label'], `Play ${movie.name}`);
 const progress = tree.find(node => node.props.role === 'progressbar');
 assert.equal(progress.props['aria-valuenow'], 37);
 assert.equal(progress.props['aria-valuetext'], '12 minutes left');

@@ -67,7 +67,8 @@ assert.match(declaration('.resumeBlurPlane[data-resume-blur="strong"]', '--resum
 const reduced = rules.find(item => item.selector === '.resumeBlurPlane' && item.parent.params === '(prefers-reduced-transparency: reduce)');
 assert.equal(reduced.nodes.find(node => node.prop === 'display').value, 'none');
 assert.equal(declaration('.resumeMetadata', 'pointer-events'), 'none', 'The details link remains clickable behind the metadata');
-assert.equal(declaration('.resumePlay', 'pointer-events'), 'auto');
+assert.equal(declaration('.resumeIndicator', 'pointer-events'), 'none', 'The inline status icon remains decorative');
+assert.equal(declaration('.playOverlay::before', 'background'), 'rgb(0 0 0 / 25%)', 'Darken the complete background without changing the blur crop');
 assert.equal(declaration('.resumeTrack', 'flex'), '0 0 36px', 'Match native track width');
 assert.equal(declaration('.resumeTrack', 'height'), '4px', 'Match native track height');
 console.log('PASS: undimmed native-style resume material, stable compositing, reduced transparency, inline progress and Play');
@@ -84,4 +85,15 @@ assert.equal(episodeDecl('.episodeArtwork', 'aspect-ratio'), '16 / 9', 'The shar
 assert.equal(episodeDecl('.episodeProgress', 'width'), '36px');
 assert.equal(episodeDecl('.episodeProgress', 'height'), '4px');
 assert.equal(episodeDecl('.episodeCard > a:focus-visible', 'outline'), 'var(--keyboard-focus-width) solid var(--ring)');
-console.log('PASS: episode artwork geometry, independent glass, compact progress and semantic focus');
+assert.equal(episodeDecl('.episodeBody::before', 'background'), 'rgb(0 0 0 / 25%)');
+assert.equal(episodeDecl('.episodeBody::before', 'pointer-events'), 'none');
+assert.equal(episodeDecl('.episodeBody::before', 'opacity'), '0', 'The complete material is undimmed at rest');
+assert.equal(episodeDecl('.episodeBody::before', 'z-index'), '1', 'The dim layer stays below episode copy and status');
+assert.equal(episodeDecl('.episodeInfo', 'z-index'), '2');
+assert.equal(episodeDecl('.episodePlayOverlay::before', 'display'), 'none', 'Avoid a second scrim with a hard edge above the copy');
+assert.equal(episodeDecl('.episodeCard:not([data-upcoming]):has(:focus-visible) .episodeBody::before', 'opacity'), '1');
+let episodeHover;
+episodeCss.walkRules(rule => { if (rule.selector === '.episodeCard:not([data-upcoming]):hover .episodeBody::before') episodeHover = rule; });
+assert.equal(episodeHover.parent.params, '(hover: hover) and (pointer: fine)');
+assert.equal(episodeHover.nodes.find(node => node.prop === 'opacity').value, '1');
+console.log('PASS: episode artwork geometry, independent glass, compact progress, hover scrim and semantic focus');

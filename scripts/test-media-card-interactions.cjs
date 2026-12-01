@@ -72,7 +72,11 @@ const resumeSeries = render(true, { item: { type: 'series', seasonNumber: 2, epi
 assert.ok(find(resumeSeries, node => Array.isArray(node.props?.children) && node.props.children.join('') === '19 min left'), 'Duration uses the exact library position instead of a rounded percentage');
 assert.ok(find(resumeSeries, node => node.props?.children === 'S2 • E3'), 'Native series caption');
 assert.equal(find(resumeSeries, node => node.props?.role === 'progressbar').props['aria-valuenow'], 24);
-assert.ok(find(resumeSeries, node => node.props?.className === 'resumePlay'), 'Play belongs inside the inline status row');
+const resumeOverlay = find(resumeSeries, node => node.props?.className?.split(' ').includes('playOverlay'));
+assert.ok(find(resumeOverlay, node => node.type === 'button' && node.props?.className?.split(' ').includes('playButton')), 'Resume uses the same centered Play action as ordinary posters');
+const indicator = find(resumeSeries, node => node.props?.className === 'resumeIndicator');
+assert.equal(indicator.type, 'span');
+assert.equal(indicator.props['aria-hidden'], 'true', 'Keep the Expo footer icon without a duplicate Play control');
 
 const brandedBackdrop = 'https://image.tmdb.org/t/p/w780/branded.jpg';
 const brandedResume = render(true, { cardBackdrop: brandedBackdrop });
