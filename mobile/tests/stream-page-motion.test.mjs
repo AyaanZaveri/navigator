@@ -29,7 +29,7 @@ test('a retained full-screen selector animates before it dismisses and does not 
   const detail = read('components/details/media-detail-screen.tsx');
   const close = selector.slice(selector.indexOf('const close = useCallback'), selector.indexOf('useEffect(() => {', selector.indexOf('const close = useCallback')));
   assert.match(close, /if \(pendingPlayback.current\) dismissed\(\);\s*else \{[\s\S]*?setScreenClosing\(true\)/);
-  assert.match(selector, /<StreamPageTransition animateEntrance=\{animateEntrance\} closing=\{screenClosing\} onDismissed=\{dismissed\}>\s*<StreamResultsScreen/);
+  assert.match(selector, /<StreamPageTransition animateEntrance=\{animateEntrance\} closing=\{screenClosing\} onDismissed=\{dismissed\} materialReady=\{materialReady\}>\s*<StreamResultsScreen/);
   assert.match(transition, /if \(finished && closing\) scheduleOnRN\(finish\)/);
   assert.match(transition, /return \(\) => cancelAnimation\(progress\)/);
   assert.match(transition, /transform: \[\{ scale: motion.scale \}\]/);

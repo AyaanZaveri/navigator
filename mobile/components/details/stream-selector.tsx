@@ -27,11 +27,12 @@ type StreamSelectorProps = {
   onScreenVisibilityChange: (visible: boolean) => void;
   onSelect: (playback: StreamPlayback) => void;
   animateEntrance: boolean;
+  materialReady?: boolean;
 };
 
 /** Mount only on a playback request. Each request owns its immutable target
  * and the selector's account/discovery lifecycle, including repeated taps. */
-export function StreamSelector({ target, episodeLabel, identity, onScreenVisibilityChange, onSelect, animateEntrance }: StreamSelectorProps) {
+export function StreamSelector({ target, episodeLabel, identity, onScreenVisibilityChange, onSelect, animateEntrance, materialReady = true }: StreamSelectorProps) {
   const client = useQueryClient();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
@@ -180,7 +181,7 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     </FloatingSheet>;
   }
 
-  return <StreamPageTransition animateEntrance={animateEntrance} closing={screenClosing} onDismissed={dismissed}>
+  return <StreamPageTransition animateEntrance={animateEntrance} closing={screenClosing} onDismissed={dismissed} materialReady={materialReady}>
     <StreamResultsScreen identity={identity} episodeLabel={episodeLabel} snapshot={snapshot}
       onClose={close} onSelect={select} onRetry={reload} />
   </StreamPageTransition>;

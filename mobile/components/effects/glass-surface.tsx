@@ -1,10 +1,9 @@
-import { glassStyleForOpacity } from '@/lib/glass-opacity';
+import { glassSurfacePhase } from '@/lib/glass-opacity';
 import { THEME } from '@/lib/theme';
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable, type GlassViewProps } from 'expo-glass-effect';
 import { useColorScheme } from 'nativewind';
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Platform, StyleSheet, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
-import Animated, { useAnimatedProps, useDerivedValue, type SharedValue } from 'react-native-reanimated';
 
 type GlassSurfaceProps = ViewProps & {
   isInteractive?: boolean;
@@ -14,29 +13,33 @@ type GlassSurfaceProps = ViewProps & {
 };
 
 const GlassAvailabilityContext = createContext<boolean | undefined>(undefined);
-const GlassOpacityContext = createContext<{
-  opacity: SharedValue<number>;
-  style: SharedValue<ReturnType<typeof glassStyleForOpacity>>;
-} | undefined>(undefined);
-const AnimatedGlassView = Animated.createAnimatedComponent(GlassView);
+const GlassMaterialContext = createContext<boolean | undefined>(undefined);
 
-/** Expo's opacity workaround: detach the material when its ancestor is
- * transparent, and reattach it as the same surface becomes visible. */
-export function GlassOpacityProvider({ opacity, children }: { opacity: SharedValue<number>; children: ReactNode }) {
-  const parentOpacity = useContext(GlassOpacityContext)?.opacity;
-  const effectiveOpacity = useDerivedValue(() => (parentOpacity?.get() ?? 1) * opacity.get());
-  // One shared style threshold per fading region. Native props change only
-  // when crossing the threshold, not on each frame for every stream card.
-  const style = useDerivedValue(() => glassStyleForOpacity(effectiveOpacity.get()));
-  const value = useMemo(() => ({ opacity: effectiveOpacity, style }), [effectiveOpacity, style]);
-  return <GlassOpacityContext.Provider value={value}>{children}</GlassOpacityContext.Provider>;
+/** Keep live UIVisualEffectView materials out of animated opacity groups.
+ * A nested surface can only activate once all its ancestor transitions settle. */
+export function GlassMaterialProvider({ ready, children }: { ready: boolean; children: ReactNode }) {
+  const parentReady = useContext(GlassMaterialContext) ?? true;
+  return <GlassMaterialContext.Provider value={parentReady && ready}>{children}</GlassMaterialContext.Provider>;
 }
 
-function FadingGlassView({ material, ...props }: GlassViewProps & { material: SharedValue<ReturnType<typeof glassStyleForOpacity>> }) {
-  const animatedProps = useAnimatedProps<GlassViewProps>(() => ({
-    glassEffectStyle: material.get(),
-  }));
-  return <AnimatedGlassView {...props} animatedProps={animatedProps} />;
+function TransitionGlassView({ ready, fallback, style, children, ...props }: GlassViewProps & {
+  ready: boolean;
+  fallback: StyleProp<ViewStyle>;
+}) {
+  const [mounted, setMounted] = useState(ready);
+  useLayoutEffect(() => {
+    if (ready) setMounted(true);
+  }, [ready]);
+  // Never install an effect into an invisible native view. After it has
+  // rendered, explicitly release the material before its ancestor fades.
+  // Keep the native host until dismissal so its children can finish the exit.
+  const phase = glassSurfacePhase(ready, mounted);
+  if (phase === 'fallback') {
+    const { isInteractive, tintColor, colorScheme, glassEffectStyle, ...viewProps } = props;
+    return <View {...viewProps} style={fallback}>{children}</View>;
+  }
+  return <GlassView {...props} style={ready ? style : fallback}
+    glassEffectStyle={ready ? 'regular' : 'none'}>{children}</GlassView>;
 }
 
 /** Resolve the transparency preference before presenting transient glass surfaces. */
@@ -71,13 +74,22 @@ export function GlassSurface({ children, style, isInteractive, tintColor, appear
   const surfaceAppearance = appearance ?? colorScheme ?? 'light';
   const theme = THEME[surfaceAppearance];
   const available = useLiquidGlassSurfaceAvailable();
-  const transitionMaterial = useContext(GlassOpacityContext)?.style;
+  const materialReady = useContext(GlassMaterialContext);
+  const fallback = [styles.surface, { backgroundColor: theme.card, borderColor: theme.border, borderWidth: StyleSheet.hairlineWidth }, style, fallbackStyle];
   if (available) {
     const glassProps = { ...props, isInteractive, tintColor, colorScheme: surfaceAppearance, style: [styles.surface, style, styles.nativeSurface] };
-    if (transitionMaterial) return <FadingGlassView {...glassProps} material={transitionMaterial}>{children}</FadingGlassView>;
+    if (materialReady !== undefined) {
+      // Approximate the resting material during a page fade. Keep explicit
+      // primary/selected button tints solid for contrast. Reduce Transparency
+      // still uses the regular (fully solid) fallback outside this branch.
+      const transitionFallback = [...fallback, {
+        backgroundColor: tintColor ?? (surfaceAppearance === 'dark' ? '#252525cc' : '#ffffffd9'),
+      }];
+      return <TransitionGlassView {...glassProps} ready={materialReady} fallback={transitionFallback}>{children}</TransitionGlassView>;
+    }
     return <GlassView {...glassProps} glassEffectStyle="regular">{children}</GlassView>;
   }
-  return <View {...props} style={[styles.surface, { backgroundColor: theme.card, borderColor: theme.border, borderWidth: StyleSheet.hairlineWidth }, style, fallbackStyle]}>{children}</View>;
+  return <View {...props} style={fallback}>{children}</View>;
 }
 
 const styles = StyleSheet.create({

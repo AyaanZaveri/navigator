@@ -1,12 +1,14 @@
 import { GlassButton } from '@/components/ui/glass-button';
-import { GlassOpacityProvider, useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
+import { GlassMaterialProvider, useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
 import { Text } from '@/components/ui/text';
 import { streamFilterActionLayout } from '@/lib/stream-screen';
 import { THEME } from '@/lib/theme';
 import { useColorScheme } from 'nativewind';
-import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { useLayoutEffect, useState } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
+import Animated, { cancelAnimation, Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+
+import { scheduleOnRN } from 'react-native-worklets';
 
 const ease = Easing.bezier(0.23, 1, 0.32, 1);
 const gap = 8;
@@ -25,13 +27,25 @@ export function StreamFilterActions({ count, active, contentWidth, fontScale, on
   const nativeGlass = useLiquidGlassSurfaceAvailable();
   const { inline, clearWidth } = streamFilterActionLayout(contentWidth, fontScale);
   const [clearHeight, setClearHeight] = useState(48);
+  const [glassReady, setGlassReady] = useState(active);
   // Keep the secondary action mounted. Like a filter chip's check slot, its
   // real layout width (or height when stacked) grows on every animation frame.
   const extent = useSharedValue(active ? 1 : 0);
   const visibility = useSharedValue(active ? 1 : 0);
-  useEffect(() => {
-    extent.set(withTiming(active ? 1 : 0, { duration: 240, easing: ease, reduceMotion: ReduceMotion.System }));
-    visibility.set(withTiming(active ? 1 : 0, { duration: active ? 180 : 120, easing: ease, reduceMotion: ReduceMotion.System }));
+  useLayoutEffect(() => {
+    if (!active) setGlassReady(false);
+    const animate = () => {
+      extent.set(withTiming(active ? 1 : 0, { duration: 240, easing: ease, reduceMotion: ReduceMotion.System }, finished => {
+        if (finished && active) scheduleOnRN(setGlassReady, true);
+      }));
+      visibility.set(withTiming(active ? 1 : 0, { duration: active ? 180 : 120, easing: ease, reduceMotion: ReduceMotion.System }));
+    };
+    if (!active && Platform.OS === 'ios') {
+      const frame = requestAnimationFrame(animate);
+      return () => { cancelAnimationFrame(frame); cancelAnimation(extent); cancelAnimation(visibility); };
+    }
+    animate();
+    return () => { cancelAnimation(extent); cancelAnimation(visibility); };
   }, [active, extent, visibility]);
   const slotStyle = useAnimatedStyle(() => ({
     width: inline ? (clearWidth + gap) * extent.get() : undefined,
@@ -52,9 +66,9 @@ export function StreamFilterActions({ count, active, contentWidth, fontScale, on
       importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}>
       <Animated.View style={[styles.clear, inline ? { width: clearWidth, end: 0, top: 0 } : { start: 0, end: 0, top: gap }, appearance]}
         onLayout={event => setClearHeight(Math.max(48, event.nativeEvent.layout.height))}>
-        <GlassOpacityProvider opacity={visibility}><GlassButton testID="stream-clear-filters" accessibilityLabel="Clear filters" androidVariant="secondary" className="rounded-full" haptic="selection" onPress={onClear}>
+        <GlassMaterialProvider ready={active && glassReady}><GlassButton testID="stream-clear-filters" accessibilityLabel="Clear filters" androidVariant="secondary" className="rounded-full" haptic="selection" onPress={onClear}>
           <Text className="shrink text-[15px] font-nav-semibold text-center" style={{ color: theme.foreground }}>Clear</Text>
-        </GlassButton></GlassOpacityProvider>
+        </GlassButton></GlassMaterialProvider>
       </Animated.View>
     </Animated.View>
   </View>;
