@@ -66,7 +66,7 @@ test('the active zoom card, real list cell and every Home ancestor outrank the h
   const hero = source('components/home/home-hero.tsx');
   const rail = source('components/media/horizontal-rail.tsx');
   const search = source('app/(tabs)/search.tsx');
-  const heroZ = Number(hero.match(/zIndex: Platform\.OS === 'ios' \? (\d+)/)?.[1]);
+  const heroZ = Number(hero.match(/zIndex: Platform\.OS === 'ios' \? \(zoomLayer.raised \? \d+ : (\d+)/)?.[1]);
   const zoomZ = Number(layer.match(/raised: \{ zIndex: (\d+) \}/)?.[1]);
   assert.ok(zoomZ > heroZ);
   assert.match(layer, /active\?\.cell === id/);
@@ -84,4 +84,18 @@ test('the active zoom card, real list cell and every Home ancestor outrank the h
     assert.match(card, /onPressIn=\{\(\) => \{ zoomLayer.prepare\(\); motion.onPressIn\(\); \}\}/);
     assert.match(card, /zIndex: zoomLayer.raised \? 1 : undefined/);
   }
+});
+
+test('featured title View links share the native interactive zoom with catalog and resume cards', () => {
+  const hero = source('components/home/home-hero.tsx');
+  const home = source('app/(tabs)/index.tsx');
+  assert.match(hero, /const zoomEnabled = useMediaZoomEnabled\(\)/);
+  assert.match(hero, /function HeroZoomTrigger[\s\S]*?return <Link\.AppleZoom>\{children\(onPress\)\}<\/Link\.AppleZoom>/);
+  assert.match(hero, /const renderHero = \(onPress[^\n]*\) => \(\s*<View collapsable=\{false\} testID="home-hero"/);
+  assert.match(hero, /if \(!zoomEnabled\) return renderHero\(\(\) => onOpen\(entry\)\)/);
+  assert.match(hero, /return <Link href=\{\{ pathname: entry.type === 'movie' \? '\/movie\/\[id\]' : '\/series\/\[id\]', params: \{ id: entry.id \} \}\} push asChild/);
+  assert.match(hero, /onPress=\{\(\) => \{ zoomLayer.activate\(\); onPrepare\(entry\); \}\}/);
+  assert.match(hero, /<HeroZoomTrigger>\{renderHero\}<\/HeroZoomTrigger>/);
+  assert.match(hero, /<GlassButton testID="hero-primary"[\s\S]*?onPress=\{onPress\}/);
+  assert.match(home, /<HomeHero[^>]*onPrepare=\{prepareTitle\}/);
 });

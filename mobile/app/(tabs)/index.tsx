@@ -116,7 +116,7 @@ export default function HomeScreen() {
   const heroGap = hasHero ? (roomy ? 16 : 8) : 0;
   const showCatalogPlaceholder = !sections.length && ((!!tmdbToken && tmdb.pending) || query.isPending);
   const hasCatalogFooter = showCatalogPlaceholder || (!!tmdbToken && tmdb.failed);
-  const hero = hasHero ? <HomeHero focused={focused} items={featured} onOpen={open} onArtworkChange={setArtworkUri} scrollY={scrollY} edgeStretch={edgeStretch} />
+  const hero = hasHero ? <HomeHero focused={focused} items={featured} onOpen={open} onPrepare={prepareTitle} onArtworkChange={setArtworkUri} scrollY={scrollY} edgeStretch={edgeStretch} />
     : heroPending ? <HomeLoadingHero layout={heroGeometry} /> : <View className="items-center justify-center gap-4 px-8" style={{ minHeight: 380, paddingTop: insets.top + 64 }}>
         {heroFailed ? <>
           <Text className="text-center text-xl font-nav-semibold">Featured titles are unavailable</Text><Text className="text-center text-muted-foreground">Check your connection and try again.</Text>
