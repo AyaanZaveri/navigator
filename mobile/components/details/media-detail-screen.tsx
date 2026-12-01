@@ -26,6 +26,7 @@ import { creditLabelWidth, detailArtworkHeight, detailArtworkLayers, detailArtwo
 import { episodeForSeason, mergeEpisodeFacts } from '@/lib/episode-card';
 import { castRailLayout, castRoleLineLimit, mergeCastCredits } from '@/lib/cast-credits';
 import { useEpisodeArtworkPrefetch } from '@/lib/episode-artwork-prefetch';
+import { useEpisodeGlassPrefetch } from '@/lib/episode-glass-prefetch';
 import type { MediaDetailParams } from './media-detail-route';
 import { THEME } from '@/lib/theme';
 import { detailResumePosition, detailStreamTarget, type EpisodeCoordinates, type StreamPlayback, type StreamTarget } from '@/lib/stream-selection';
@@ -260,6 +261,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
     return () => clearTimeout(timer);
   }, [secondaryReady, art, displayedArt, artPriorityExpired, artworkIdentity]);
   const glassActive = focused && !streamScreenVisible && !playback && (!!displayedArt || !art || artPriorityExpired);
+  useEpisodeGlassPrefetch(episodes, item?.background, availableWidth, fontScale, artworkReady && focused && !streamScreenVisible && !playback);
   useEpisodeArtworkPrefetch(episodes, item?.background, glassActive && secondaryReady);
   const { style: statusStyle, onScroll, scrollY } = useArtworkStatusBar(heroArt, light, focused && !playback && !streamScreenVisible, top, artworkHeight, false);
   const header = useCollapsibleHeader({ scrollY, toolbarHeight: toolbar.toolbarHeight, enabled: !!item,

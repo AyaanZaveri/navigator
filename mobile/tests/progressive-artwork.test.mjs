@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { test } from 'node:test';
 import { encode } from 'jpeg-js';
-import { artworkBlurLayers, croppedArtworkMask, createArtworkLoadTracker, createArtworkRevealSequence, episodeArtworkFade, episodeBlurMask, episodeScrimOpacity, lightArtworkAlpha, lightArtworkFade, reduceEpisodeArtworkMaterial, selectEpisodeArtworkMaterial } from '../lib/progressive-artwork.ts';
+import { artworkBlurLayers, croppedArtworkMask, createArtworkLoadTracker, createArtworkRevealSequence, episodeArtworkFade, episodePendingScrim, episodeBlurMask, episodeScrimOpacity, lightArtworkAlpha, lightArtworkFade, reduceEpisodeArtworkMaterial, selectEpisodeArtworkMaterial } from '../lib/progressive-artwork.ts';
 import { decodeEpisodeGlass, decodeEpisodeGlassInIdle, episodeGlassGeometry, episodeGlassPosition, extendEpisodePixels, renderEpisodeGlass } from '../lib/episode-glass.ts';
 import { artworkOpacity } from '../lib/hero-carousel.ts';
 import { artworkBrightness, artworkStatusBarStyle } from '../lib/artwork-status-bar.ts';
@@ -362,7 +362,7 @@ test('immediately revealed Android resume art uses a clipped precomposed lower p
   assert.match(artwork, /transition=\{revealResumeBase && !reducedMotion \? 180 : 0\}/);
   assert.match(artwork, /const overlayOpacity = useSharedValue\(revealImmediately && !resumePlane \? 1 : 0\)/);
   assert.match(artwork, /const instantResumeBlur = resumeBlurSeen && Date.now\(\) - baseDisplayedAt.current <= 34/);
-  assert.match(artwork, /const instant = resumePlane \? instantResumeBlur : revealImmediately \|\| \(cached && !fadeArrival\)/);
+  assert.match(artwork, /const instant = resumePlane \? instantResumeBlur\s+: standardEpisode \? revealImmediately \|\| \(cached && Date.now\(\) - baseDisplayedAt.current <= 34\)/);
   assert.match(artwork, /overlayOpacity.set\(instant \? 1 : withTiming\(1,/);
 });
 
@@ -373,4 +373,17 @@ test('a late detail backdrop fades even on a cache hit without snapping mid-reve
   assert.match(artwork, /baseCompositeReady.current && !fadeArrival/);
   assert.match(artwork, /!onReady && !fadeArrival\) groupOpacity.set\(1\)/);
   assert.match(artwork, /groupOpacity.set\(revealImmediately \|\| benchmark \|\| \(cached && !fadeArrival\) \? 1 : withTiming/);
+});
+
+test('pending glass feathers into the dark card surface at the real image edge', () => {
+  for (const seam of [0.35, 0.60, 0.85]) {
+    const { colors, locations } = episodePendingScrim(seam);
+    assert.equal(colors.length, locations.length);
+    assert.equal(colors[0], 'transparent');
+    assert.equal(colors.at(-2), '#171717');
+    assert.equal(colors.at(-1), '#171717');
+    assert.equal(locations.at(-2), seam);
+    assert.equal(locations.at(-1), 1);
+    assert.ok(locations.every((location, index) => index === 0 || location > locations[index - 1]));
+  }
 });

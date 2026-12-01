@@ -1,4 +1,5 @@
 import { requireOptionalNativeModule } from 'expo';
+import { queryOptions } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { Platform } from 'react-native';
 import { warmArtworkSource } from './artwork-prefetch';
@@ -48,4 +49,15 @@ export async function renderNativeArtwork(uri: string, spec: NativeArtworkSpec, 
     throw new Error('Native artwork returned an invalid raster');
   }
   return result;
+}
+
+/** Share the exact source/geometry query between preparation and the card. */
+export function nativeArtworkQueryOptions(uri: string, spec: NativeArtworkSpec, benchmark?: { instance: string; bypass: boolean }) {
+  return queryOptions({
+    queryKey: ['native-artwork', nativeArtworkCacheKey(uri, spec), benchmark?.instance ?? 'shared', benchmark?.bypass ?? false] as const,
+    queryFn: ({ signal }) => renderNativeArtwork(uri, spec, benchmark?.bypass ?? false, signal),
+    staleTime: benchmark ? 0 : Infinity,
+    gcTime: benchmark ? 0 : 5 * 60_000,
+    retry: false,
+  });
 }

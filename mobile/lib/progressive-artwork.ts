@@ -87,6 +87,16 @@ export function episodeBlurMask(start: number, end: number) {
   };
 }
 
+/** Feather the sharp still into the card surface while real glass is pending.
+ * Do not lift an empty lower surface into a rectangular gray veil. */
+export function episodePendingScrim(imageEnd: number) {
+  const end = Math.max(0.16, Math.min(0.98, Number.isFinite(imageEnd) ? imageEnd : 0.60));
+  return {
+    colors: ['transparent', 'transparent', 'rgba(23,23,23,0.35)', 'rgba(23,23,23,0.82)', '#171717', '#171717'] as [string, string, ...string[]],
+    locations: [0, end * 0.60, end * 0.80, end * 0.93, end, 1] as [number, number, ...number[]],
+  };
+}
+
 /** Unified frosted dark glass veil applied over both the blurred still and any
  * edge-clamped extension. Follows Apple TV's measured glass curve: transparent
  * over the upper still, lifting darks and softening highlights smoothly below. */

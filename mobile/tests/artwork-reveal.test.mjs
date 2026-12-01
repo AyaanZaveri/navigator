@@ -52,7 +52,7 @@ test('source changes reset the reveal while carousel compositing stays coordinat
   const composite = read('../components/effects/progressive-artwork.tsx');
   assert.match(composite, /const ready = trackLoad.current.settle\(part\)/);
   assert.match(composite, /if \(ready\) revealComposite\(\)/);
-  assert.match(composite, /const timing = quality === 'episode' \? EPISODE_ARTWORK_REVEAL_TIMING : ARTWORK_REVEAL_TIMING/);
+  assert.match(composite, /const timing = quality === 'episode' \? EPISODE_ARTWORK_REVEAL_TIMING : fadeArrival \? DETAIL_ARRIVAL_TIMING : ARTWORK_REVEAL_TIMING/);
   assert.match(composite, /reveal.set\(onReady \|\| revealImmediately \|\| \(!fadeArrival && skipReveal.current\) \|\| renderEngine === 'current' \? 1 : withTiming\(1, timing\)\)/);
   assert.match(composite, /needsOffscreenAlphaCompositing=\{quality !== 'carousel' && !revealImmediately\}/);
   assert.match(read('../components/home/home-hero.tsx'), /reveal.set\(\(cached && !launchReveal\) \|\| reducedMotion \? 1 : withTiming\(1, ARTWORK_REVEAL_TIMING\)\)/);
@@ -65,8 +65,8 @@ test('episode sharp artwork reveals without waiting for the separately resolved 
   assert.doesNotMatch(composite, /createArtworkRevealSequence\(layers.length \+ 1, episodeGlass\)/);
   assert.match(composite, /if \(baseSucceeded.current\) onDisplayed\?\.\(\)/);
   const material = composite.slice(composite.indexOf('function EpisodeArtworkMaterial'), composite.indexOf('export function ArtworkMask'));
-  assert.match(material, /episodeArtworkFade\(contentStart, brightness, imageEnd\)/);
-  assert.match(material, /glassOpacity.set\(immediate \|\| cached \? 1 : withTiming\(1, \{ \.\.\.ARTWORK_REVEAL_TIMING, duration: 180 \}\)\)/);
+  assert.match(material, /episodePendingScrim\(imageEnd\)/);
+  assert.match(material, /glassOpacity.set\(immediate \? 1 : withTiming\(1, \{ \.\.\.DETAIL_ARRIVAL_TIMING, duration: 180 \}\)\)/);
   assert.doesNotMatch(material, /contentFit="cover"|blurRadius=|setTimeout|baseReady/);
   assert.ok(EPISODE_ARTWORK_REVEAL_MS > ARTWORK_REVEAL_MS);
   assert.equal(EPISODE_ARTWORK_REVEAL_CURVE[1], 0, 'gradual onset');
