@@ -8,7 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
-import { triggerHaptic } from '@/lib/haptics';
+import { setHapticsEnabled, triggerHaptic, useHapticsPreference } from '@/lib/haptics';
+import { setAppearancePreference, useAppearancePreference } from '@/lib/appearance';
 import { PortalHost } from '@rn-primitives/portal';
 import { BlurTargetView } from 'expo-blur';
 import { Check, Moon, Search, Sun } from 'lucide-react-native';
@@ -19,10 +20,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /** Native design-system preview and regression-test route. */
 export default function FoundationScreen() {
-  const { colorScheme, setColorScheme } = useColorScheme();
-  const [appearance, setAppearance] = useState<'light' | 'dark' | 'system'>('system');
+  const { colorScheme } = useColorScheme();
+  const appearance = useAppearancePreference();
   const [sample, setSample] = useState('');
-  const [haptics, setHaptics] = useState(true);
+  const haptics = useHapticsPreference();
   const [confirmed, setConfirmed] = useState(false);
   const [sort, setSort] = useState('newest');
   const menuHost = useAnchoredMenuHost();
@@ -44,7 +45,7 @@ export default function FoundationScreen() {
             <View className="flex-row gap-2">
               {(['light', 'dark', 'system'] as const).map((mode) => (
                 <Button key={mode} testID={`appearance-${mode}`} variant="outline" containerClassName="flex-1" androidFeedback="scale" haptic={haptics ? 'selection' : 'none'}
-                  onPress={() => { setAppearance(mode); setColorScheme(mode); }} accessibilityLabel={`${mode} appearance`} accessibilityState={{ selected: appearance === mode }}>
+                  onPress={() => { void setAppearancePreference(mode); }} accessibilityLabel={`${mode} appearance`} accessibilityState={{ selected: appearance === mode }}>
                   {mode === appearance && <Icon as={Check} size={14} />}
                   <Text>{mode[0].toUpperCase() + mode.slice(1)}</Text>
                 </Button>
@@ -76,7 +77,7 @@ export default function FoundationScreen() {
               <Separator />
               <View className="min-h-12 flex-row items-center justify-between gap-4">
                 <View className="flex-1 gap-1"><Text className="font-nav-medium">Haptic feedback</Text><Text variant="muted">Try selection and action feedback.</Text></View>
-                <Switch testID="preview-haptics" checked={haptics} onCheckedChange={(next) => { if (next) triggerHaptic('selection'); setHaptics(next); }} accessibilityLabel="Haptic feedback" />
+                <Switch testID="preview-haptics" checked={haptics} onCheckedChange={(next) => { void setHapticsEnabled(next); if (next) triggerHaptic('selection'); }} accessibilityLabel="Haptic feedback" />
               </View>
             </CardContent>
           </Card>
