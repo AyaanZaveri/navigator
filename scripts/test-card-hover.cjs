@@ -75,6 +75,11 @@ assert.match(declaration('.resumeBlurPlane[data-resume-blur="soft"]', '--resume-
 assert.match(declaration('.resumeBlurPlane[data-resume-blur="strong"]', '--resume-blur-mask'), /transparent 78%.*black 100%/);
 const reduced = rules.find(item => item.selector === '.resumeBlurPlane' && item.parent.params === '(prefers-reduced-transparency: reduce)');
 assert.equal(reduced.nodes.find(node => node.prop === 'display').value, 'none');
+assert.equal(declaration('.resumeTitleOverlay', 'position'), 'absolute', 'Place the title independently of the metadata flow');
+assert.equal(declaration('.resumeTitleOverlay', 'inset'), '0', 'Use the full card as the wordmark bounds');
+assert.equal(declaration('.resumeTitleOverlay', 'justify-content'), 'center');
+assert.equal(declaration('.resumeTitleOverlay', 'align-items'), 'center');
+assert.equal(declaration('.resumeTitleOverlay', 'pointer-events'), 'none');
 assert.equal(declaration('.resumeMetadata', 'pointer-events'), 'none', 'The details link remains clickable behind the metadata');
 assert.equal(declaration('.resumeIndicator', 'pointer-events'), 'none', 'The inline status icon remains decorative');
 assert.equal(declaration('.playOverlay::before', 'background'), 'rgb(0 0 0 / 25%)', 'Darken the complete background without changing the blur crop');
