@@ -259,3 +259,65 @@
   outline: none;
   box-shadow: none;
 }
+
+/* A static lower material lets the still remain sharp above the copy.
+   The tint also works when backdrop filters are unavailable or disabled. */
+.artworkGlass {
+  position: absolute;
+  inset: 0;
+  z-index: 21;
+  pointer-events: none;
+  --glass-tint: linear-gradient(to bottom, transparent 40%, rgb(0 0 0 / 24%) 55%, rgb(0 0 0 / 78%) 80%, rgb(0 0 0 / 88%) 100%);
+}
+
+.artworkGlass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--glass-tint);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .artworkGlass::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 45%, rgb(0 0 0 / 12%) 55%, rgb(0 0 0 / 50%) 65%, #000 82%);
+    mask-image: linear-gradient(to bottom, transparent 45%, rgb(0 0 0 / 12%) 55%, rgb(0 0 0 / 50%) 65%, #000 82%);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .artworkGlass::before { display: none; }
+}
+
+.episodeGlass {
+  --glass-tint: linear-gradient(to bottom, transparent 48%, rgb(38 38 42 / 28%) 65%, rgb(38 38 42 / 82%) 88%, #26262a 100%);
+}
+
+.card[data-continue-watching] {
+  --media-card-radius: 12px;
+  --image-outline: rgb(255 255 255 / 14%);
+}
+
+.card[data-continue-watching] .wordmark {
+  bottom: 26%;
+}
+
+.resumeMetadata {
+  position: absolute;
+  inset-inline: 12px 34px;
+  bottom: 10px;
+  z-index: 41;
+  color: white;
+  pointer-events: none;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.resumeMetadata[data-has-progress] {
+  bottom: 20px;
+}

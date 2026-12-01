@@ -16,7 +16,6 @@ import { acquireSeriesSeason, peekSeriesSeason } from "@/lib/media/series-season
 import { useMetadataIntent, useSeasonMetadataIntent } from "@/components/metadata-preload";
 import { safeResumePosition } from "@/lib/media/resume-playback";
 import { observeCarouselControls } from "@/lib/media/carousel-controls";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CarouselAction } from "@/components/carousel-action";
 import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
@@ -136,6 +135,22 @@ function episodesToSeasons(episodes: Episode[]): Season[] {
     }));
 }
 
+function EpisodeCardPlaceholder() {
+  return (
+    <div className={styles.episodeBody}>
+      <Skeleton className="aspect-video w-full rounded-none" />
+      <div className={styles.episodeInfo}>
+        <Skeleton className="h-3 w-20" />
+        <Skeleton className="h-5 w-5/6" />
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-5/6" />
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-3 w-32" />
+      </div>
+    </div>
+  );
+}
+
 export function SeasonEpisodesPlaceholder({ hasEpisodeRoute = false }: { hasEpisodeRoute?: boolean }) {
   return (
     <LoadingPlaceholder className={`${styles.root} mt-3`} data-episode-overview={!hasEpisodeRoute || undefined}>
@@ -150,13 +165,8 @@ export function SeasonEpisodesPlaceholder({ hasEpisodeRoute = false }: { hasEpis
         className={`${styles.placeholderTrack} flex gap-4 overflow-hidden px-1 ${hasEpisodeRoute ? "mb-4" : "mb-8"}`}
       >
         {[1, 2, 3, 4, 5].map((item) => (
-          <div key={item} className={`${styles.placeholderCard} w-72 shrink-0 space-y-3 py-2`}>
-            <Skeleton className="aspect-video w-full rounded-lg" />
-            <div className="space-y-3">
-              <Skeleton className="h-5 w-full" />
-              <Skeleton className="h-4 w-5/6" />
-              <Skeleton className="h-6 w-16" />
-            </div>
+          <div key={item} className={`${styles.placeholderCard} w-72 shrink-0`}>
+            <EpisodeCardPlaceholder />
           </div>
         ))}
       </div>
@@ -481,18 +491,7 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
             >
               {[1, 2, 3, 4, 5].map((i) => (
                 <div key={i} className={`${styles.episodeCard} shrink-0 w-72`}>
-                  <div className={`${styles.episodeBody} space-y-3 py-2`}>
-                    <div className={`${artworkStyles.surface} relative aspect-video rounded-lg overflow-hidden bg-muted`}>
-                      <Skeleton className="w-full h-full" />
-                    </div>
-                    <div className="space-y-2">
-                      <Skeleton className="h-5 w-full" />
-                      <Skeleton className="h-4 w-5/6" />
-                      <div className="flex items-center gap-2 mt-2.5">
-                        <Skeleton className="h-6 w-16 rounded-md" />
-                      </div>
-                    </div>
-                  </div>
+                  <EpisodeCardPlaceholder />
                 </div>
               ))}
             </div>
@@ -627,14 +626,14 @@ const EpisodeCard = React.memo(function EpisodeCard({
         onBlur={metadataIntent.cancel}
         aria-current={isActive || undefined}
       >
-        <div className={`${styles.episodeBody} space-y-3 py-2`}>
+        <div className={`${styles.episodeBody} ${artworkStyles.surface} ${isActive ? "ring-2 ring-primary ring-offset-3 ring-offset-background" : ""}`}>
           {/* Episode Thumbnail */}
           <div
             data-episode-artwork=""
-            className={`${artworkStyles.surface} ${cardStyles.frame} relative aspect-video overflow-hidden ${isUpcoming ? "bg-gradient-to-br from-accent via-accent to-accent/70 border border-border/70" : "bg-muted"} ${isActive ? "ring-2 ring-primary ring-offset-3 ring-offset-background" : ""}`}
+            className={`${styles.episodeArtwork} relative aspect-video overflow-hidden`}
           >
             {isUpcoming ? (
-              <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm font-medium text-foreground/85">
+              <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm font-medium text-white/85">
                 This episode is still in the oven. Serving starts{" "}
                 {formattedReleaseDate ? `on ${formattedReleaseDate}` : "soon"}.
               </div>
@@ -648,11 +647,12 @@ const EpisodeCard = React.memo(function EpisodeCard({
                 onError={() => setImageFailure({ source: thumbnail, attempts: failedAttempts + 1 })}
               />
             ) : (
-              <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
-                <Play className="h-12 w-12" />
+              <div className="absolute inset-0 flex items-center justify-center text-white/60">
+                <Play aria-hidden="true" className="h-12 w-12" />
               </div>
             )}
 
+            {!isUpcoming && <div className={`${cardStyles.artworkGlass} ${cardStyles.episodeGlass}`} aria-hidden="true" />}
 
             <WatchedIndicator
               id={showId}
@@ -663,7 +663,7 @@ const EpisodeCard = React.memo(function EpisodeCard({
 
             {typeof episode.progressPercent === "number" &&
             episode.progressPercent > 0 ? (
-              <div className="absolute inset-x-2 bottom-2 h-1.5 rounded-full bg-white/30 backdrop-blur-sm overflow-hidden pointer-events-none">
+              <div className="absolute inset-x-2 bottom-2 z-30 h-1.5 rounded-full bg-white/30 backdrop-blur-sm overflow-hidden pointer-events-none">
                 <div
                   className="h-full rounded-full bg-white/80 transition-all"
                   style={{ width: `${episode.progressPercent}%` }}
@@ -673,32 +673,24 @@ const EpisodeCard = React.memo(function EpisodeCard({
           </div>
 
           {/* Episode Info */}
-          <div className={`${styles.episodeInfo} space-y-2`}>
-            <h3 className="font-semibold text-base leading-tight line-clamp-2 group-hover:text-primary transition-colors break-words pt-1">
+          <div className={styles.episodeInfo}>
+            <div className="text-xs font-medium uppercase tracking-wide text-white/80">S{episode.season} &bull; E{episode.episode}</div>
+            <h3 className="font-medium text-base leading-tight line-clamp-2 break-words">
               {episode.title || "Untitled episode"}
             </h3>
 
             {episode.overview && (
-              <p className="text-sm text-muted-foreground leading-relaxed line-clamp-3 break-words">
+              <p className="text-sm text-white/85 leading-snug line-clamp-3 break-words">
                 {episode.overview}
               </p>
             )}
 
-            <div className="flex items-center gap-2 flex-wrap mt-2.5">
-              <Badge variant="outline" className="text-xs bg-sidebar">
-                S{episode.season} &bull; E{episode.episode}
-              </Badge>
-              {formattedReleaseDate && (
-                <Badge variant="outline" className="text-xs bg-sidebar">
-                  {formattedReleaseDate}
-                </Badge>
-              )}
-            </div>
+            {formattedReleaseDate && <div className={styles.episodeFacts}>{formattedReleaseDate}</div>}
           </div>
         </div>
       </IntentLink>
       {!isUpcoming && (
-        <div className={cardStyles.playOverlay + " " + styles.episodePlayOverlay + " absolute inset-x-0 top-2 aspect-video flex items-center justify-center rounded-lg"}>
+        <div className={cardStyles.playOverlay + " " + styles.episodePlayOverlay + " absolute inset-x-0 top-2 aspect-video flex items-center justify-center"}>
           <button
             type="button"
             aria-label={"Play " + (episode.title || "Episode " + episode.episode)}

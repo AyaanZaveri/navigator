@@ -90,6 +90,17 @@ assert.equal(palettes.at(-1)[0], 'focus');
 const beforePointerFocus = palettes.length;
 render().props.onFocusCapture({ target: { matches: () => false } });
 assert.equal(palettes.length, beforePointerFocus, 'Mouse focus cannot bypass hover intent');
+const { load } = require('./test-support/react-hooks.cjs');
+const { MediaSectionSkeleton } = load('components/media-section-skeleton.tsx', {
+    '@/components/ui/skeleton': { Skeleton: 'skeleton' },
+    './media-card.module.css': { card: 'card', skeletonCard: 'skeletonCard', surface: 'surface', frame: 'frame', resumeMetadata: 'resumeMetadata' },
+    './media-section.module.css': { viewport: 'viewport', track: 'track' },
+});
+for (const resume of [false, true]) {
+    const placeholder = MediaSectionSkeleton({ sectionName: 'Fixture', continueWatching: resume });
+    const frame = find(placeholder, node => node.props?.['data-media-skeleton-frame'] === '');
+    assert.equal(Boolean(find(frame, node => node.props?.['data-media-skeleton-title'] === '')), resume, 'Loading cards reserve the same metadata placement as their resolved cards');
+}
 function hasSeparateResumeShade(node) {
     if (!node || typeof node !== 'object') return false;
     if (node.props?.className?.includes('bg-black/35')) return true;
@@ -105,7 +116,8 @@ for (const resume of [false, true]) {
         assert.ok(find(pressedSurface, node => node.type === 'button'), 'Play scales with the complete thumbnail');
         assert.ok(find(pressedSurface, node => Object.hasOwn(node.props ?? {}, 'aboveProgress')), 'The watched marker scales with the thumbnail');
         if (resume) assert.ok(find(pressedSurface, node => node.props?.role === 'progressbar'), 'Playback progress scales on the same plane');
-        assert.equal(find(pressedSurface, node => node.props?.children === 'Fixture'), undefined, 'Text below the thumbnail stays outside the transform');
+        assert.equal(Boolean(find(pressedSurface, node => node.props?.children === 'Fixture')), resume, 'Only resume metadata belongs inside the artwork press plane');
+        assert.equal(Boolean(find(pressedSurface, node => node.props?.className === 'artworkGlass')), resume, 'Only resume cards add the lower artwork material');
         assert.equal(card.props.children[0].props['data-pressed'], undefined, 'The details link remains a stable hit target');
         card.props[end]();
         assert.equal(surface(resume).props['data-pressed'], undefined, end + ' must clear press feedback');
