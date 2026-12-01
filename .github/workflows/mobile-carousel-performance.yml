@@ -1,7 +1,7 @@
 name: Android carousel performance
 on:
-  # The mobile branch may not yet contain this workflow on the default branch.
-  # Trigger once when the workflow is introduced, without running on all edits.
+  # Measure current Home on its own native runtime on relevant changes.
+  # Historical A/B comparisons are opt-in with a compatible baseline SHA.
   push:
     paths:
       - '.github/workflows/mobile-carousel-performance.yml'
@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       baseline_ref:
-        description: Baseline commit SHA from this branch (same native fingerprint)
+        description: Optional baseline commit SHA (same native fingerprint); omit to measure current Home only
         type: string
-        default: '1e9cecbb22316135a4b45ae97d3848c473499408'
+        default: ''
       full_swipe_suite:
         description: Include the full horizontal swipe traversal in addition to rail and scrolling tests
         type: boolean
@@ -48,24 +48,26 @@ jobs:
         run: bash scripts/configure-android-sdk.sh
       - name: Install Maestro
         run: bash scripts/install-maestro.sh
-      - name: Prepare controlled Home comparison on the baseline native runtime
+      - name: Prepare current Home measurement or controlled comparison
         env:
-          BASELINE_REF: ${{ inputs.baseline_ref || '1e9cecbb22316135a4b45ae97d3848c473499408' }}
+          BASELINE_REF: ${{ inputs.baseline_ref || '' }}
         run: |
-          [[ "$BASELINE_REF" =~ ^[a-f0-9]{40}$ ]] || { echo 'Use a full commit SHA'; exit 1; }
-          git merge-base --is-ancestor "$BASELINE_REF" "$GITHUB_SHA"
-          # Concurrent native work on the mobile branch must not change the
-          # runtime under a Home-only JavaScript performance comparison.
-          git diff --exit-code "$BASELINE_REF" "$GITHUB_SHA" -- package.json package-lock.json
           cp scripts/measure-android-carousel.py "$RUNNER_TEMP/measure-android-carousel.py"
           cp scripts/carousel-frame-probe.py "$RUNNER_TEMP/carousel-frame-probe.py"
-          git restore --source "$BASELINE_REF" --worktree -- .
+          if [ -n "$BASELINE_REF" ]; then
+            [[ "$BASELINE_REF" =~ ^[a-f0-9]{40}$ ]] || { echo 'Use a full commit SHA'; exit 1; }
+            git merge-base --is-ancestor "$BASELINE_REF" "$GITHUB_SHA"
+            # Never compare on a different set of native dependencies.
+            git diff --exit-code "$BASELINE_REF" "$GITHUB_SHA" -- package.json package-lock.json
+            git restore --source "$BASELINE_REF" --worktree -- .
+          fi
       - name: Compute native fingerprint
         id: fingerprint
         run: echo "hash=$(node scripts/dev-client-fingerprint.mjs android)" >> "$GITHUB_OUTPUT"
       - name: Verify baseline native fingerprint before building
+        if: github.event_name == 'workflow_dispatch' && inputs.baseline_ref != ''
         env:
-          BASELINE_REF: ${{ inputs.baseline_ref || '1e9cecbb22316135a4b45ae97d3848c473499408' }}
+          BASELINE_REF: ${{ inputs.baseline_ref || '' }}
           NATIVE_FINGERPRINT: ${{ steps.fingerprint.outputs.hash }}
         run: |
           [[ "$BASELINE_REF" =~ ^[a-f0-9]{40}$ ]] || { echo 'Use a full commit SHA'; exit 1; }
@@ -91,14 +93,20 @@ jobs:
           path: mobile/test-results/dev-client/android.apk
           if-no-files-found: error
           retention-days: 30
-      - name: Compare prior and current Home carousel on the same emulator
+      - name: Measure and verify Home carousel on Android
         env:
-          BASELINE_REF: ${{ inputs.baseline_ref || '1e9cecbb22316135a4b45ae97d3848c473499408' }}
+          BASELINE_REF: ${{ inputs.baseline_ref || '' }}
           FULL_SWIPE_SUITE: ${{ inputs.full_swipe_suite || false }}
         run: |
           set -euo pipefail
-          [[ "$BASELINE_REF" =~ ^[a-f0-9]{40}$ ]] || { echo 'Use a full commit SHA'; exit 1; }
-          git merge-base --is-ancestor "$BASELINE_REF" "$GITHUB_SHA"
+          variants=(candidate)
+          runtime_ref="$GITHUB_SHA"
+          if [ -n "$BASELINE_REF" ]; then
+            [[ "$BASELINE_REF" =~ ^[a-f0-9]{40}$ ]] || { echo 'Use a full commit SHA'; exit 1; }
+            git merge-base --is-ancestor "$BASELINE_REF" "$GITHUB_SHA"
+            variants=(baseline candidate)
+            runtime_ref="$BASELINE_REF"
+          fi
           harness="$RUNNER_TEMP/measure-android-carousel.py"
           probe="$RUNNER_TEMP/carousel-frame-probe.py"
           results="$PWD/test-results/carousel-performance"
@@ -128,18 +136,19 @@ jobs:
             return 1
           }
           status=0
-          for variant in baseline candidate; do
+          for variant in "${variants[@]}"; do
             if [ "$variant" = baseline ]; then ref="$BASELINE_REF"; else ref="$GITHUB_SHA"; fi
             mkdir -p "$results/$variant"
             echo "$ref" > "$results/$variant/source-commit.txt"
-            git restore --source "$BASELINE_REF" --worktree -- .
-            if [ "$variant" = candidate ]; then
+            git restore --source "$runtime_ref" --worktree -- .
+            if [ -n "$BASELINE_REF" ] && [ "$variant" = candidate ]; then
               git restore --source "$ref" --worktree -- 'app/(tabs)/index.tsx' components/home/home-hero.tsx components/home/use-hero-carousel.ts components/effects/progressive-artwork.tsx
             fi
-            echo "$BASELINE_REF" > "$results/$variant/native-runtime-commit.txt"
+            echo "$runtime_ref" > "$results/$variant/native-runtime-commit.txt"
             python3 "$harness" --instrument components/home/home-hero.tsx
             python3 "$probe" components/home/use-hero-carousel.ts
             python3 "$harness" --instrument-catalog lib/home-api.ts
+            npm run typecheck
             if [ "$(timeout 5 adb get-state 2>/dev/null || true)" = device ]; then
               adb shell pm clear app.navigator.mobile
               adb shell cmd uimode night yes
@@ -155,15 +164,20 @@ jobs:
             stop_metro
           done
           git restore --source "$GITHUB_SHA" --worktree -- .
-          python3 - "$results" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          python3 - "$results" "$BASELINE_REF" >> "$GITHUB_STEP_SUMMARY" <<'PY'
           import json, pathlib, sys
           folder = pathlib.Path(sys.argv[1])
-          print("## Android Home carousel comparison")
-          print("Both revisions use the baseline native runtime on the same API 35 emulator and debug APK. Candidate overlays only the changed Home and artwork JavaScript files. Jank is HWUI frame timing. UI callback cadence is comparable with the iOS probe, but is not presented-frame timing. Commit latency is React selection commit, not display latency. Vertical scrolling uses a controlled six-row catalog made from live Cinemeta items, not actual TMDB credentials.")
+          comparing = bool(sys.argv[2])
+          print("## Android Home carousel comparison" if comparing else "## Android Home carousel measurements")
+          if comparing:
+              print("Both revisions use the baseline native runtime on the same API 35 emulator and debug APK. Candidate overlays only the changed Home and artwork JavaScript files.")
+          else:
+              print("Current Home uses its own native runtime on the API 35 emulator and debug APK. No historical comparison was requested.")
+          print("Jank is HWUI frame timing. UI callback cadence is comparable with the iOS probe, but is not presented-frame timing. Commit latency is React selection commit, not display latency. Vertical scrolling uses a controlled six-row catalog made from live Cinemeta items, not actual TMDB credentials.")
           print()
           print("| Revision | Phase | Swipes | Jank | Median frame | Worst frame | Median release to commit | Median UI callback | HWUI gaps >50 ms | Verified rail endpoints |")
           print("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|")
-          for revision in ["baseline", "candidate"]:
+          for revision in (["baseline", "candidate"] if comparing else ["candidate"]):
               path = folder / revision / "results.json"
               if not path.exists():
                   print(f"\n{revision}: measurements unavailable.\n")
