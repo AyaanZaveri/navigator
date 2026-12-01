@@ -60,7 +60,7 @@ export function snapshotItems(items: MediaItem[], limit: number): MediaItem[] {
             mediaSourceId: id(item.mediaSourceId), seriesId: id(item.seriesId), episodeId: id(item.episodeId),
             episodeTitle: text(item.episodeTitle), showName: text(item.showName),
             seasonNumber: number(item.seasonNumber), episodeNumber: number(item.episodeNumber),
-            resumePositionTicks: number(item.resumePositionTicks), progressPercent: number(item.progressPercent),
+            resumePositionTicks: number(item.resumePositionTicks), resumeDurationSeconds: number(item.resumeDurationSeconds), progressPercent: number(item.progressPercent),
             progressLabel: text(item.progressLabel),
         }];
     });

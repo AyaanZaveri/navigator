@@ -9,7 +9,8 @@
 }
 
 /* Collection cards size to the scroll viewport, including its mobile bleed. */
-.viewport[data-landscape] { container-type: inline-size; }
+.viewport[data-landscape],
+.viewport[data-resume-rail] { container-type: inline-size; }
 
 .viewport::-webkit-scrollbar { display: none; }
 
@@ -26,6 +27,8 @@
   padding: 4px;
   list-style: none;
 }
+
+.viewport[data-resume-rail] .track { gap: 12px; }
 
 .skeletonHeading {
   height: 1.75rem;

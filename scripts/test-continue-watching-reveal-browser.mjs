@@ -22,7 +22,7 @@ const mocks = {
   '@/lib/media/playback-details': 'export const projectPlaybackDetails=x=>x',
   '@/lib/preload-tools': 'export const preloadPlayer=()=>{}',
   '@/components/home-palette-provider': 'export const useHomePaletteScene=()=>null',
-  '@/lib/artwork': 'export const mediaArtwork=x=>x; export const backdropVariantUrl=x=>x',
+  '@/lib/artwork': 'export const mediaArtwork=x=>x; export const backdropVariantUrl=x=>x; export const publicArtworkUrl=x=>x',
   '@/components/intent-link': 'export const IntentLink=()=>null',
   '@/contexts/MediaPlayerContext': 'export const usePlaybackActions=()=>({})',
   '@/lib/series-route': 'export const buildEpisodePath=()=>"/";export const parseSeriesRouteId=id=>({seriesId:id})',
@@ -53,28 +53,35 @@ try {
       };
       const art=()=>document.querySelector('#fixture img[data-prefetch-artwork]');
       const opacity=()=>{const image=art();return Number(getComputedStyle(image).opacity)*Number(getComputedStyle(image.parentElement).opacity)};
-      const logo=()=>document.querySelector('#fixture div[data-logo-ready]');
+      const blurPlanes=()=>[...document.querySelectorAll('#fixture [data-resume-blur] img')];
       async function exercise(name, mac, warm){
         document.documentElement.dataset.nativePlatform=mac?'macos':'web';
         const src=svg('#247e7a',name), mark=svg('#253e54','Logo');
         if(warm){const image=new Image();image.src=src;await nativeDecode.call(image)}
         decodeCalls=0;release=undefined;
-        const props={continueWatching:true,item:{id:name,type:'movie',name,background:src,logo:mark,progressPercent:20}};
+        const props={continueWatching:true,item:{id:name,type:'movie',name,background:src,logo:mark,progressPercent:20,resumePositionTicks:120,resumeDurationSeconds:600}};
         root.render(<MediaCard key={name} {...props}/>);
-        await until(()=>release&&art()?.complete&&logo(),name+': the real backdrop did not request decoding');
+        await until(()=>release&&art()?.complete&&blurPlanes().length===2,name+': the real backdrop did not request decoding');
         await delay(380); // longer than the old 300ms load-event animation
         check(art().dataset.artworkState==='loading'&&opacity()===0,name+': undecoded pixels started fading');
-        check(getComputedStyle(logo()).visibility==='hidden',name+': wordmark appeared ahead of the backdrop');
+        check(blurPlanes().every(image=>image.src===art().src),name+': blur planes do not use the same source');
         check(decodeCalls===1,name+': duplicate decodes');
         release();
         const samples=[]; const start=performance.now();
-        while(performance.now()-start<600){await frame();const image=art();samples.push({time:performance.now()-start,state:image.dataset.artworkState,opacity:opacity(),logo:Number(getComputedStyle(logo()).opacity)})}
-        const endpoint=mac ? 0.65 : 1;
+        while(performance.now()-start<600){await frame();const image=art();samples.push({time:performance.now()-start,state:image.dataset.artworkState,opacity:opacity()})}
+        const endpoint=1;
         const intermediate=samples.filter(x=>x.state==='ready'&&x.opacity>.01&&x.opacity<endpoint-.01);
         check(intermediate.length>=3,name+': no visible intermediate backdrop frames: '+JSON.stringify(samples.slice(0,10)));
         check(Math.abs(opacity()-endpoint)<.001,name+': wrong final backdrop opacity');
-        check(Number(getComputedStyle(logo()).opacity)===1,name+': wordmark did not settle');
-        const element=art();root.render(<MediaCard key={name} {...props} item={{...props.item,progressPercent:30}}/>);
+        check(!document.querySelector('#fixture [data-logo-ready]'),name+': a detached wordmark was overlaid');
+        const track=document.querySelector('#fixture [role="progressbar"]');
+        const trackBox=track.getBoundingClientRect();
+        check(trackBox.width===36&&trackBox.height===4,name+': native progress track dimensions changed');
+        check(track.getAttribute('aria-valuetext')==='8 minutes left',name+': remaining duration is missing');
+        const width=art().getBoundingClientRect().width;
+        const desiredWidth=innerWidth>=720?Math.min(360,(innerWidth-(innerWidth>=1024?56:48))/2.4):Math.min(264,Math.max(216,innerWidth*.64),innerWidth-32);
+        check(Math.abs(width-desiredWidth)<=1,name+': resume card width differs from Expo');
+        const element=art();root.render(<MediaCard key={name} {...props} item={{...props.item,progressPercent:30,resumePositionTicks:180}}/>);
         await frame();await frame();
         check(art()===element&&Math.abs(opacity()-endpoint)<.001&&decodeCalls===1,name+': metadata refresh replayed the reveal');
         results.push({name,decoded:decodeCalls,intermediateFrames:intermediate.length,endpoint,firstIntermediate:intermediate[0].opacity,lastIntermediate:intermediate.at(-1).opacity});

@@ -38,10 +38,8 @@ let volume;
 css.walkRules(rule => { if (rule.selector.includes('html[data-native-engine="exoplayer"]') && rule.selector.includes('media-player-volume-container')) volume = rule; });
 assert.equal(volume.nodes.find(node => node.prop === 'display').value, 'none');
 assert.ok(!volume.selector.includes(','), 'The volume removal is scoped to Android');
-for (const file of ['components/season-episodes.tsx', 'components/episode-card.tsx']) {
-  const source = fs.readFileSync(file, 'utf8');
-  assert.match(source, /artwork \+ " absolute inset-0 block w-full h-full object-contain"/, 'Episode stills have explicit bounds and retain their full contents');
-}
+assert.match(fs.readFileSync('components/episode-card.tsx', 'utf8'), /artwork \+ " absolute inset-0 block w-full h-full object-contain"/, 'Standalone episode stills retain explicit bounds');
+assert.match(fs.readFileSync('components/episode-glass-artwork.tsx', 'utf8'), /absolute inset-0 block w-full h-full object-cover/, 'Season stills fit the same 16:9 cover crop as the glass renderer');
 assert.match(fs.readFileSync('components/desktop/tracks.tsx', 'utf8'), /variant="player-control"/, 'Track buttons use the shared player control style');
 assert.match(fs.readFileSync('components/ui/button.tsx', 'utf8'), /"player-control": "[^"]*text-foreground/, 'Player controls retain the player foreground color');
 console.log('PASS: browser and native framing cycle, session routing, old-client fallback, Android-only volume removal, shared player track controls and bounded episode artwork');

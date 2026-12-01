@@ -222,6 +222,7 @@ export interface MediaItem {
   type: "movie" | "series" | "channel" | "tv";
   name: string;
   resumePositionTicks?: number;
+  resumeDurationSeconds?: number;
   streamUrl?: string;
   mediaSourceId?: string;
   seriesId?: string;

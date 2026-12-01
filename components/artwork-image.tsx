@@ -15,7 +15,8 @@ type Props = Omit<ComponentPropsWithRef<"img">, "src"> & {
   waitForDecode?: boolean;
   /** Fires after decoded pixels are ready, including cached images. */
   onReady?: () => void;
-  onUnavailable?: () => void;
+  /** The requested source, so multi-plane callers can use a stable handler. */
+  onUnavailable?: (source?: string) => void;
 };
 
 export function ArtworkPlaceholder({ label = "Artwork unavailable", className, ...props }: ComponentPropsWithoutRef<"span"> & { label?: string }) {
@@ -69,8 +70,8 @@ export function ArtworkImage({
   const fail = useCallback(() => {
     if (decodeAttempt.current?.key === key) decodeAttempt.current = null;
     setResult({ key, state: "error" });
-    onUnavailable?.();
-  }, [key, onUnavailable]);
+    onUnavailable?.(src);
+  }, [key, onUnavailable, src]);
 
   const attach = useCallback((image: HTMLImageElement | null) => {
     // A cached image can finish before hydration attaches load/error handlers.
