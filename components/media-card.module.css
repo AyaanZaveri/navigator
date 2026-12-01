@@ -298,7 +298,7 @@
 
 .resumeTitleArea {
   position: relative;
-  z-index: 41;
+  z-index: 22;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -352,33 +352,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-.resumePlay {
-  position: relative;
+.resumeIndicator {
   display: flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 12px;
   height: 12px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  pointer-events: auto;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-}
-
-.resumePlay::before {
-  content: "";
-  position: absolute;
-  inset: -6px;
-}
-
-.resumePlay:focus-visible {
-  outline: var(--keyboard-focus-width) solid var(--ring);
-  outline-offset: 4px;
-  border-radius: 2px;
+  pointer-events: none;
 }
 
 .resumeTrack {
@@ -400,8 +380,8 @@
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  /* Keep the entire source composition registered; do not zoom only the
-     sharp image against the fixed blur planes on hover. */
+  /* The shared Play scrim darkens the complete composite. Keep the sharp
+     artwork registered with the fixed blur planes instead of zooming it. */
   .card[data-continue-watching]:hover .artwork {
     transform: none;
   }
