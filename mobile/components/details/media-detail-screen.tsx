@@ -6,6 +6,7 @@ import { DetailActions } from './detail-actions';
 import { BackControl } from './back-control';
 import { EpisodeRail, episodeCode } from './episode-rail';
 import { DetailChip } from './detail-chip';
+import { Synopsis } from './synopsis';
 import { NetworkCredits } from './network-credits';
 import { TitleMetadataBadges } from './title-metadata-badges';
 import type { StreamSelector as StreamSelectorComponent } from './stream-selector';
@@ -15,7 +16,6 @@ import type { CatalogPlayerProps } from '@/components/playback/player-types';
 import { buildPlayerMetadata, type PlayerMetadata } from '@/lib/player-presentation';
 import { Button } from '@/components/ui/button';
 import { useAnchoredMenuHost } from '@/components/ui/anchored-menu';
-import { Icon } from '@/components/ui/icon';
 import { TitleWordmark } from '@/components/media/title-wordmark';
 import { RevealingImage } from '@/components/media/revealing-image';
 import { Text } from '@/components/ui/text';
@@ -23,12 +23,12 @@ import { validMediaId, type MediaCastMember, type MediaEpisode, type MediaItem }
 import { artworkCandidates } from '@/lib/artwork-quality';
 import { useExhaustedArtworkRetry } from '@/lib/use-exhausted-artwork-retry';
 import { creditLabelWidth, detailArtworkHeight, detailArtworkLayers, detailArtworkOverlap, detailCompactWordmarkLayout, detailIdentityGap, detailWordmarkSize } from '@/lib/detail-presentation';
-import { mergeEpisodeFacts } from '@/lib/episode-card';
+import { episodeForSeason, mergeEpisodeFacts } from '@/lib/episode-card';
 import { castRailLayout, castRoleLineLimit, mergeCastCredits } from '@/lib/cast-credits';
 import { useEpisodeArtworkPrefetch } from '@/lib/episode-artwork-prefetch';
 import type { MediaDetailParams } from './media-detail-route';
 import { THEME } from '@/lib/theme';
-import { detailStreamTarget, type StreamPlayback, type StreamTarget } from '@/lib/stream-selection';
+import { detailResumePosition, detailStreamTarget, type EpisodeCoordinates, type StreamPlayback, type StreamTarget } from '@/lib/stream-selection';
 import { titleLogoBounds, useEpisodeSeasonFacts, useRottenTomatoesRating, useSeriesCast, type useTitleLogoState, type useTitleQuery, type TitleLogo } from '@/lib/title-cache';
 import { useArtworkStatusBar } from '@/lib/use-artwork-status-bar';
 import { artworkToolbarMetrics } from '@/lib/collapsible-header';
@@ -41,11 +41,10 @@ import { PortalHost } from '@rn-primitives/portal';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused, useNavigation, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { BlurTargetView } from 'expo-blur';
 import { useColorScheme } from 'nativewind';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { FadeIn, FadeOut, ReduceMotion, useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
@@ -135,18 +134,6 @@ const CastCreditCard = memo(function CastCreditCard({ person, layout }: { person
   </View>;
 });
 
-function Synopsis({ description }: { description: string }) {
-  const [expanded, setExpanded] = useState(false);
-  const [clamped, setClamped] = useState(false);
-  return (
-    <View className="gap-1">
-      <Text className="absolute left-0 right-0 opacity-0 text-[15px] leading-[23px]" accessible={false} importantForAccessibility="no-hide-descendants" onTextLayout={event => { setClamped(event.nativeEvent.lines.length > 3); }}>{description}</Text>
-      <Text className="text-[15px] leading-[23px]" numberOfLines={expanded ? undefined : 3}>{description}</Text>
-      {clamped && <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(value => !value)} hitSlop={8} className="self-start min-h-9 flex-row items-center gap-1.5"><Text className="text-sm font-nav-medium text-muted-foreground">{expanded ? 'Read less' : 'Read more'}</Text><Icon as={expanded ? ChevronUp : ChevronDown} className="text-muted-foreground" size={14} /></Pressable>}
-    </View>
-  );
-}
-
 export function MediaDetailScreen({ type, id, episode, resumePosition, item, query, cached, secondaryReady, logoState, artworkReady }: MediaDetailParams & {
   item?: MediaItem;
   cached?: MediaItem;
@@ -168,7 +155,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
   const bodyWidth = Math.max(1, availableWidth - 2 * gutter);
   const castLayout = useMemo(() => castRailLayout(fontScale, roomy), [fontScale, roomy]);
   const renderCast = useCallback(({ item: person }: { item: MediaCastMember }) => <CastCreditCard person={person} layout={castLayout} />, [castLayout]);
-  const artHeight = detailArtworkHeight(width, height, roomy, !!episode);
+  const artHeight = detailArtworkHeight(width, height, roomy);
   const artworkOverlap = detailArtworkOverlap(roomy, height);
   const artworkHeight = artHeight + artworkOverlap - 4;
   const toolbar = artworkToolbarMetrics(top, fontScale, gutter, isPad);
@@ -178,6 +165,8 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
   const menuHost = useAnchoredMenuHost();
   const { blurTarget } = menuHost;
   const [chosenSeason, setChosenSeason] = useState<number | undefined>(episode?.season);
+  const [selectedEpisode, setSelectedEpisode] = useState<EpisodeCoordinates | undefined>(episode);
+  const [railFocus, setRailFocus] = useState<EpisodeCoordinates | undefined>(episode);
   const [streamRequest, setStreamRequest] = useState<{ target: StreamTarget; sequence: number } | undefined>(() => {
     const target = resumePosition && resumePosition > 0 && Number.isFinite(resumePosition) ? detailStreamTarget(type, id, episode) : null;
     return target ? { target, sequence: 1 } : undefined;
@@ -202,11 +191,14 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
   const season = chosenSeason ?? item?.seasons?.find(row => row.number > 0)?.number ?? item?.seasons?.[0]?.number ?? 1;
   const seasonFacts = useEpisodeSeasonFacts(item, season, secondaryReady);
   const episodes = useMemo(() => mergeEpisodeFacts(item?.episodes?.filter(row => row.season === season) ?? [], seasonFacts), [item, season, seasonFacts]);
-  const firstEpisode = episodes[0];
-  const playEpisode = episode ?? firstEpisode;
-  // An episode card is a direct playback action, not a new page or a persistent selection.
-  const currentEpisode = episode ? (episode.season === season ? episodes : item?.episodes)?.find(row => row.season === episode.season && row.number === episode.number) : undefined;
-  const streamTarget = detailStreamTarget(type, id, episode, firstEpisode);
+  const playEpisode = episodeForSeason(episodes, season, selectedEpisode);
+  const streamTarget = detailStreamTarget(type, id, undefined, playEpisode);
+  const changeSeason = useCallback((next: number) => {
+    if (next === season) return;
+    setChosenSeason(next);
+    setSelectedEpisode(undefined);
+    setRailFocus(undefined);
+  }, [season]);
   const requestLabel = streamRequest?.target.type === 'series'
     ? episodeCode({ season: streamRequest.target.season, number: streamRequest.target.episode }) : undefined;
   const streamIdentity = streamScreenIdentity(item, streamRequest?.target, episodes, rottenTomatoes);
@@ -222,7 +214,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
   }), [item?.name, item?.type, item?.year, requestLabel, streamIdentity.artwork, streamIdentity.episodeTitle, streamIdentity.fallbackArtwork, streamIdentity.titleLogo]);
   const playStream = useCallback((selection: StreamPlayback) => {
     if (selection.kind === 'native') {
-      setPlayback({ ...selection, title: playbackTitle ?? 'Playback', metadata: playbackMetadata, target: streamRequest?.target, resumePosition: Number.isFinite(resumePosition) && resumePosition! > 0 && (streamRequest?.target.type === 'movie' || (streamRequest?.target.type === 'series' && streamRequest.target.season === episode?.season && streamRequest.target.episode === episode?.number)) ? resumePosition : undefined });
+      setPlayback({ ...selection, title: playbackTitle ?? 'Playback', metadata: playbackMetadata, target: streamRequest?.target, resumePosition: detailResumePosition(streamRequest?.target, episode, resumePosition) });
     } else {
       void Linking.openURL(selection.uri).catch(() => Alert.alert('Could not open the link'));
     }
@@ -240,13 +232,21 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
   }, []);
   const openEpisodeStreams = useCallback((entry: MediaEpisode) => {
     const target = detailStreamTarget('series', id, undefined, entry);
-    if (target) openStreams(target);
+    if (target) {
+      setSelectedEpisode({ season: entry.season, number: entry.number });
+      setRailFocus(undefined);
+      openStreams(target);
+    }
   }, [id, openStreams]);
+  const shuffleEpisode = useCallback((entry: MediaEpisode) => {
+    openEpisodeStreams(entry);
+    setRailFocus({ season: entry.season, number: entry.number });
+  }, [openEpisodeStreams]);
   const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
   const canonicalBackdrop = validMediaId(id) ? `https://images.metahub.space/background/medium/${id}/img` : undefined;
-  const detailCandidates = artworkCandidates([currentEpisode?.thumbnail, item?.background, canonicalBackdrop, item?.poster], 'full');
+  const detailCandidates = artworkCandidates([item?.background, canonicalBackdrop, item?.poster], 'full');
   const art = detailCandidates.find(uri => !failedArtwork.includes(uri));
-  const artworkIdentity = JSON.stringify([type, id, episode?.season, episode?.number]);
+  const artworkIdentity = JSON.stringify([type, id]);
   const [displayedArtwork, setDisplayedArtwork] = useState<{ identity: string; uri: string }>();
   const [expiredArtworkIdentity, setExpiredArtworkIdentity] = useState<string>();
   const displayedArt = displayedArtwork?.identity === artworkIdentity && !failedArtwork.includes(displayedArtwork.uri) ? displayedArtwork.uri : undefined;
@@ -303,18 +303,17 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
           {artworkReady && <Animated.View entering={Platform.OS === 'web' ? undefined : FadeIn.duration(120).reduceMotion(ReduceMotion.System)} style={{ paddingLeft: left, paddingRight: right }}>
             <View className="self-center" style={{ width: bodyWidth, gap: roomy ? 32 : 20 }}>
               <View testID="title-detail-content" style={{ width: '100%', gap: 20, maxWidth: roomy ? 680 : undefined, alignSelf: roomy ? 'flex-start' : 'center' }}>
-                  {currentEpisode && <Text testID="episode-detail-name" className="text-xl font-nav-semibold" style={{ textAlign: roomy ? 'auto' : 'center' }}>{episodeCode(currentEpisode)} · {currentEpisode.name}</Text>}
-                  <TitleMetadataBadges item={item} episode={currentEpisode} isEpisode={!!episode} rottenTomatoes={rottenTomatoes} centered={!roomy} />
+                  <TitleMetadataBadges item={item} rottenTomatoes={rottenTomatoes} centered={!roomy} />
                   <View style={{ width: '100%', maxWidth: roomy ? 460 : undefined, alignSelf: roomy ? 'flex-start' : 'center' }}>
-                    <DetailActions item={item} episode={playEpisode} episodes={episodes} onShuffle={openEpisodeStreams}
+                    <DetailActions item={item} episode={playEpisode} episodes={episodes} onShuffle={shuffleEpisode}
                       onPlay={streamTarget ? () => openStreams(streamTarget) : undefined} />
                   </View>
-                  {!(currentEpisode?.description || item.description) && query.isFetching
+                  {!item.description && query.isFetching
                     ? <ActivityIndicator color={theme.mutedForeground} accessibilityLabel="Loading title details" />
-                    : <Synopsis key={currentEpisode?.id ?? item.id} description={currentEpisode?.description || item.description || 'No description is available.'} />}
+                    : <Synopsis key={item.id} description={item.description || 'No description is available.'} />}
                   {!!(item.genres?.length || item.director?.length || item.writer?.length) && <TitleCredits item={item} fontScale={fontScale} width={roomy ? Math.min(bodyWidth, 680) : bodyWidth} />}
               </View>
-              {secondaryReady && !!item.seasons?.length && <EpisodeRail item={item} season={season} onSeason={setChosenSeason} episodes={episodes} onPressEpisode={openEpisodeStreams} loading={query.isFetching && !episodes.length} artworkActive={glassActive}
+              {secondaryReady && !!item.seasons?.length && <EpisodeRail item={item} season={season} onSeason={changeSeason} episodes={episodes} focusEpisode={railFocus} onPressEpisode={openEpisodeStreams} loading={query.isFetching && !episodes.length} artworkActive={glassActive}
                 overlayHost={menuHost} />}
               {secondaryReady && !!credits?.length && <View className="gap-3">
                 <Text role="heading" className="text-xl font-nav-semibold">Cast</Text>

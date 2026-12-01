@@ -215,10 +215,10 @@ export function detailCompactWordmarkLayout(safeWidth: number, gutter: number, r
 }
 
 /** Give movie and series artwork more room on tall compact screens. */
-export function detailArtworkHeight(width: number, height: number, roomy: boolean, episode: boolean) {
+export function detailArtworkHeight(width: number, height: number, roomy: boolean) {
   if (roomy) return Math.min(520, Math.max(260, Math.min(height * 0.55, width * 0.52)));
   const compactHeight = Math.min(400, Math.max(288, width * 0.96));
-  if (episode || height <= width) return compactHeight;
+  if (height <= width) return compactHeight;
   return Math.max(compactHeight, Math.min(480, width * 1.16, height * 0.54));
 }
 

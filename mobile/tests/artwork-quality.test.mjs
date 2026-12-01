@@ -115,7 +115,7 @@ test('episode glass requests only a bounded trusted JPEG of the same artwork', (
 test('all display surfaces and prefetch paths select artwork through the shared policy', () => {
   const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
   assert.match(read('components/home/home-hero.tsx'), /heroArtworkCandidates\(item, android\)/);
-  assert.match(read('components/details/media-detail-screen.tsx'), /artworkCandidates\(\[currentEpisode\?\.thumbnail, item\?\.background, canonicalBackdrop, item\?\.poster\], 'full'\)/);
+  assert.match(read('components/details/media-detail-screen.tsx'), /artworkCandidates\(\[item\?\.background, canonicalBackdrop, item\?\.poster\], 'full'\)/);
   assert.match(read('components/details/stream-results-screen.tsx'), /artworkCandidates\(\[identity\.artwork, identity\.fallbackArtwork\], 'full'\)/);
   assert.match(read('components/details/episode-card.tsx'), /artworkCandidates\(\[episode\.thumbnail, fallback\], 'episode'\)/);
   assert.match(read('lib/episode-card.ts'), /displayArtworkUrl\(episode\.thumbnail, 'episode'\)/);

@@ -50,9 +50,16 @@ test('the detail screen reuses the shared badge row and passes the critic score 
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   const badges = readFileSync(new URL('../components/details/title-metadata-badges.tsx', import.meta.url), 'utf8');
   assert.match(detail, /streamScreenIdentity\(item, streamRequest\?\.target, episodes, rottenTomatoes\)/);
-  assert.match(detail, /<TitleMetadataBadges item=\{item\} episode=\{currentEpisode\}/);
+  assert.match(detail, /<TitleMetadataBadges item=\{item\} rottenTomatoes=\{rottenTomatoes\}/);
   assert.match(badges, /<MediaRatingBadge/);
   assert.match(badges, /<RottenTomatoesRatingBadge/);
   assert.match(badges, /<ContentRatingBadge/);
-  assert.match(badges, /formatReleaseDate\(episode\?\.released \?\? item\.released/);
+  assert.match(badges, /isEpisode \? formatReleaseDate\(episode\?\.released\)/);
+  assert.match(badges, /isEpisode \? episode\?\.runtime : item\.runtime/);
+  assert.match(badges, /<MediaRatingBadge item=\{episode\}/);
+  assert.match(badges, /normalizeRating\(episode.rating\)/);
+  assert.doesNotMatch(detail, /episode-detail-name|currentEpisode/);
+  const streams = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
+  assert.match(streams, /!tabletColumns && !movie && <View[\s\S]*?<TitleMetadataBadges \{\.\.\.identity.metadata\}/);
+  assert.match(streams, /<Synopsis description=\{identity.description\}/);
 });

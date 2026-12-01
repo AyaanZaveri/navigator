@@ -61,19 +61,24 @@ test('direct episode playback uses the tapped episode instead of the default Pla
   assert.deepEqual(detailStreamTarget('series', 'tt123', direct, first), { id: 'tt123', type: 'series', season: 2, episode: 5 });
 });
 
-test('episode taps and Shuffle open a fresh stream request without changing the route or rail position', () => {
+test('episode taps retain the show and rail; Shuffle focuses its chosen episode', () => {
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   const rail = readFileSync(new URL('../components/details/episode-rail.tsx', import.meta.url), 'utf8');
   const stream = readFileSync(new URL('../components/details/stream-selector.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(detail, /router\.push\(|setRequestedEpisode|streamSelector\.current/);
   assert.match(detail, /detailStreamTarget\('series', id, undefined, entry\)/);
-  assert.match(detail, /onShuffle=\{openEpisodeStreams\}/);
+  assert.match(detail, /onShuffle=\{shuffleEpisode\}/);
   assert.match(detail, /onPressEpisode=\{openEpisodeStreams\}/);
   assert.match(detail, /setStreamRequest\(previous => \(\{ target, sequence: \(previous\?\.sequence \?\? 0\) \+ 1 \}\)\)/);
   assert.match(detail, /<StreamSelector key=\{streamRequest.sequence\} target=\{streamRequest.target\}/);
   assert.match(detail, /episodeLabel=\{requestLabel\}/);
   assert.match(stream, /const \[open, setOpen\] = useState\(true\)/);
-  assert.doesNotMatch(rail, /scrollToIndex|selectedIndex/);
+  assert.match(detail, /setSelectedEpisode\(\{ season: entry.season, number: entry.number \}\);\s*setRailFocus\(undefined\);\s*openStreams\(target\)/);
+  assert.match(detail, /const playEpisode = episodeForSeason\(episodes, season, selectedEpisode\)/);
+  assert.match(detail, /setChosenSeason\(next\);\s*setSelectedEpisode\(undefined\);\s*setRailFocus\(undefined\)/);
+  assert.match(rail, /episodeFocusIndex\(episodes, focusEpisode\)/);
+  assert.match(rail, /initialScrollIndex=\{focusIndex > 0 \? focusIndex : undefined\}/);
+  assert.match(rail, /scrollToIndex\(\{ index: focusIndex, animated: false \}\)/);
 });
 
 
@@ -143,11 +148,16 @@ test('detail route commits a frame before initializing the full screen, and canc
 });
 
 test('movie, series and episode routes mount a single detail tree and defer artwork, not title identity', () => {
-  for (const path of ['movie/[id].tsx', 'series/[id]/index.tsx', 'series/[id]/[season]/[episode].tsx']) {
+  for (const path of ['movie/[id].tsx', 'series/[id]/index.tsx']) {
     const route = readFileSync(new URL(`../app/${path}`, import.meta.url), 'utf8');
     assert.match(route, /<MediaDetailRoute/);
     assert.doesNotMatch(route, /media-detail-screen/);
   }
+  const legacy = readFileSync(new URL('../app/series/[id]/[season]/[episode].tsx', import.meta.url), 'utf8');
+  assert.match(legacy, /export \{ default \} from '\.\.\/index'/);
+  const seriesRoute = readFileSync(new URL('../app/series/[id]/index.tsx', import.meta.url), 'utf8');
+  assert.match(seriesRoute, /parseEpisodeCoordinates\(season, episode\)/);
+  assert.match(seriesRoute, /episode=\{selection\} resumePosition=/);
   const shell = readFileSync(new URL('../components/details/media-detail-route.tsx', import.meta.url), 'utf8');
   assert.match(shell, /afterFirstDetailFrame\(requestAnimationFrame, cancelAnimationFrame/);
   assert.match(shell, /onLayout=\{onLayout\}/);

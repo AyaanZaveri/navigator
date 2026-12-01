@@ -32,6 +32,7 @@ import { StreamCard, StreamCardSkeleton } from './stream-card';
 import { BackControl } from './back-control';
 import { StreamFilterChip } from './stream-filter-chip';
 import { StreamFilterActions } from './stream-filter-actions';
+import { Synopsis } from './synopsis';
 import { TitleMetadataBadges } from './title-metadata-badges';
 import { streamTabletColumns } from '@/lib/stream-tablet-layout';
 
@@ -182,6 +183,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   const contrastBack = hasArtwork && !fullBackdrop && !headerVisibility.surface && !filterPane;
   const heading = identity.episodeTitle || identity.title;
   const titleSubtitle = identity.episodeTitle ? identity.title : undefined;
+  const showSynopsisFallback = !movie && !!identity.description && !identity.metadata?.episode?.description?.trim();
   const toolbar = <View pointerEvents="box-none" style={[styles.toolbar, {
     height: toolbarHeight, paddingTop: toolbarPaddingTop, paddingBottom: toolbarPaddingBottom,
     paddingLeft: left + gutter, paddingRight: right + gutter,
@@ -232,6 +234,11 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
               {titleSubtitle && <Text className="text-base text-muted-foreground">{titleSubtitle}</Text>}
             </>}
           </Animated.View>
+        </View>}
+        {!tabletColumns && !movie && <View style={[body, { gap: 12, paddingBottom: 20 }]}>
+          {identity.metadata && <TitleMetadataBadges {...identity.metadata} />}
+          {showSynopsisFallback && <Text variant="muted">About the show</Text>}
+          {!!identity.description && <Synopsis description={identity.description} />}
         </View>}
         <View style={[body, { gap: 8, paddingBottom: 4 }]}>
           <StreamProviderRail body={body}>
@@ -297,7 +304,10 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
             {identity.metadata && <TitleMetadataBadges {...identity.metadata} centered />}
           </View>}
         </View>
-        {!!identity.description && <Text className="text-[15px] leading-[23px] text-center" numberOfLines={6} accessibilityLabel={identity.description}>{identity.description}</Text>}
+        {showSynopsisFallback && <Text variant="muted" className="text-center">About the show</Text>}
+        {!!identity.description && (movie
+          ? <Text className="text-[15px] leading-[23px] text-center" numberOfLines={6} accessibilityLabel={identity.description}>{identity.description}</Text>
+          : <Text className="text-[15px] leading-[23px] text-center">{identity.description}</Text>)}
       </ScrollView>}
       <View testID={tabletColumns ? 'stream-tablet-results' : undefined} style={tabletColumns ? [styles.resultsPane, {
         width: tabletColumns.rightWidth + glassPressInset * 2,

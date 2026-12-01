@@ -4,7 +4,7 @@ import { ratingLabel, type MediaItem } from '@/lib/home-catalog';
 import { View } from 'react-native';
 import { IMDbWordmark } from '@/components/ui/imdb-wordmark';
 
-export function MediaRatingBadge({ item, light }: { item: MediaItem; light: boolean }) {
+export function MediaRatingBadge({ item, light }: { item: Pick<MediaItem, 'imdbRating'>; light: boolean }) {
   const rating = ratingLabel(item);
   if (!rating) return null;
   return (

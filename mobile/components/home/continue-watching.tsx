@@ -38,7 +38,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
   const progress = item.duration > 0 ? Math.min(1, item.position / item.duration) : 0;
   const remaining = Math.max(0, Math.ceil((item.duration - item.position) / 60));
   const resumeHref: Href = item.target.type === 'series'
-    ? { pathname: '/series/[id]/[season]/[episode]', params: { id: item.id, season: String(item.target.season), episode: String(item.target.episode), resume: String(item.position) } }
+    ? { pathname: '/series/[id]', params: { id: item.id, season: String(item.target.season), episode: String(item.target.episode), resume: String(item.position) } }
     : { pathname: '/movie/[id]', params: { id: item.id, resume: String(item.position) } };
   return (
     <Link href={resumeHref} push asChild>

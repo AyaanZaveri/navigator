@@ -49,5 +49,5 @@ test('card callbacks prepare cached title data without also pushing a route', ()
   assert.match(home, /<ContinueWatching[^>]*onOpen=\{openResume\}/);
   assert.match(search, /<MediaCard[^>]*onOpen=\{open\}/);
   const resumeCard = source('components/home/continue-watching.tsx');
-  assert.match(resumeCard, /pathname: '\/series\/\[id\]\/\[season\]\/\[episode\]'[^\n]*resume: String\(item\.position\)/);
+  assert.match(resumeCard, /pathname: '\/series\/\[id\]'[^\n]*resume: String\(item\.position\)/);
 });

@@ -10,11 +10,14 @@ const episodes = [
 ];
 const item = { id: 'tt123', type: 'series', name: 'Series', poster: 'poster', episodes };
 
-test('the requested episode supplies the stream screen header and fallback artwork', () => {
-  assert.deepEqual(streamScreenIdentity(item, { id: 'tt123', type: 'series', season: 1, episode: 2 }, [episodes[0]]), {
-    title: 'Series', type: 'series', episodeTitle: 'Second', artwork: 'second-still', fallbackArtwork: 'poster',
-    metadata: { item, episode: episodes[1], isEpisode: true },
+test('the requested episode supplies the header but never replaces the series artwork', () => {
+  const series = { ...item, background: 'https://image.tmdb.org/t/p/w780/series.jpg' };
+  assert.deepEqual(streamScreenIdentity(series, { id: 'tt123', type: 'series', season: 1, episode: 2 }, [episodes[0]]), {
+    title: 'Series', type: 'series', episodeTitle: 'Second', artwork: 'https://image.tmdb.org/t/p/w1280/series.jpg', fallbackArtwork: 'poster',
+    metadata: { item: series, episode: episodes[1], isEpisode: true },
   });
+  assert.equal(streamScreenIdentity(item, { id: 'tt123', type: 'series', season: 1, episode: 2 }, episodes).artwork, 'poster');
+  assert.equal(streamScreenIdentity({ ...item, poster: undefined }, { id: 'tt123', type: 'series', season: 1, episode: 2 }, episodes).artwork, undefined);
   assert.equal(streamScreenIdentity(item, { id: 'tt123', type: 'series', season: 2, episode: 2 }, episodes).artwork, 'poster');
   assert.equal(streamScreenIdentity(item, { id: 'tt123', type: 'movie' }, episodes).episodeTitle, undefined);
 });

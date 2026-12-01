@@ -2,7 +2,7 @@ import type { VideoSourceObject } from 'expo-video';
 import { validMediaId, type MediaType } from './home-catalog';
 
 export type StreamTarget = { id: string; type: 'movie' } | { id: string; type: 'series'; season: number; episode: number };
-type EpisodeCoordinates = { season: number; number: number };
+export type EpisodeCoordinates = { season: number; number: number };
 
 export function detailStreamTarget(type: MediaType, id: string, routeEpisode?: EpisodeCoordinates, selectedEpisode?: EpisodeCoordinates): StreamTarget | null {
   if (!validMediaId(id)) return null;
@@ -15,6 +15,20 @@ export function detailStreamTarget(type: MediaType, id: string, routeEpisode?: E
 export function validEpisode(season: number, episode: number) {
   return Number.isSafeInteger(season) && season >= 0 && season <= 10000 &&
     Number.isSafeInteger(episode) && episode >= 1 && episode <= 10000;
+}
+
+/** The show route accepts episode coordinates as optional navigation context. */
+export function parseEpisodeCoordinates(season: unknown, episode: unknown): EpisodeCoordinates | undefined {
+  if (typeof season !== 'string' || typeof episode !== 'string' || !/^\d+$/.test(season) || !/^\d+$/.test(episode)) return undefined;
+  const s = Number(season), e = Number(episode);
+  return validEpisode(s, e) ? { season: s, number: e } : undefined;
+}
+
+/** Resume time belongs only to the original movie or exact episode. */
+export function detailResumePosition(target: StreamTarget | undefined, initialEpisode: EpisodeCoordinates | undefined, position?: number): number | undefined {
+  if (typeof position !== 'number' || !Number.isFinite(position) || position <= 0 || !target) return undefined;
+  if (target.type === 'movie' || (target.season === initialEpisode?.season && target.episode === initialEpisode.number)) return position;
+  return undefined;
 }
 
 export type StreamChoice = {
