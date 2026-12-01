@@ -99,7 +99,7 @@
   opacity: 0;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transition: opacity var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
+  transition: opacity var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out), transform var(--duration-instant) var(--ease-out);
 }
 
 /* Keyboard focus reveals the action without moving the poster or title. */
@@ -134,6 +134,14 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .playButton {
+    transform: translateZ(0) scale(1);
+  }
+
+  .playButton:active {
+    transform: translateZ(0) scale(0.97);
+  }
+
   .artwork {
     transition: transform var(--duration-instant) var(--ease-out);
   }
@@ -289,6 +297,8 @@
 .card[data-continue-watching] .status [data-slot="watched-indicator"] {
   top: 8px;
   bottom: auto;
+  --watched-check: #303034;
+  color: #dedede;
 }
 
 .resumeSurface {
