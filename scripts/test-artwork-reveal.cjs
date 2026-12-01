@@ -59,5 +59,5 @@ let mac;
 card.walkRules(rule => { if (rule.selector === ':global(html[data-native-platform="macos"]) .card[data-continue-watching] .artwork') mac = rule; });
 assert.equal(mac, undefined, 'All platforms reveal the original artwork at full opacity');
 const retained = card.nodes.find(node => node.type === 'rule' && node.selector.includes('[data-resume-current="false"]'));
-assert.equal(retained.nodes.find(node => node.prop === 'visibility').value, 'hidden', 'A pending branded plane stays behind the decoded current backdrop');
-console.log('PASS: artwork readiness, full opacity endpoint and pending branded artwork isolation');
+assert.equal(retained.nodes.find(node => node.prop === 'visibility').value, 'hidden', 'A pending textless plane stays behind the decoded current backdrop');
+console.log('PASS: artwork readiness, full opacity endpoint and pending textless artwork isolation');
