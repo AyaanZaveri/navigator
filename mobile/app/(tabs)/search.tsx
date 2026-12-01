@@ -6,9 +6,12 @@ import { SearchFilters } from '@/components/search/search-filters';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
+import { homeDiscoveryOptions, homeTMDBRowOptions } from '@/lib/home-discovery-queries';
+import { TMDB_HOME_FEEDS } from '@/lib/metadata-api';
+import { useMetadataSettings } from '@/lib/metadata-settings';
 import { searchTitles } from '@/lib/home-api';
 import { mediaKey, type MediaItem } from '@/lib/home-catalog';
-import { searchGridLayout, searchPhase, searchPresentation, searchToolbarLayout, type SearchFilter } from '@/lib/search-presentation';
+import { searchDiscoverySection, searchGridLayout, searchPhase, searchPresentation, searchToolbarLayout, type SearchFilter } from '@/lib/search-presentation';
 import { THEME } from '@/lib/theme';
 import { rememberTitleSummary, useTitlePrefetch } from '@/lib/title-cache';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -42,6 +45,24 @@ export default function SearchScreen() {
   const router = useRouter();
   const client = useQueryClient();
   const editedTerm = value.trim();
+  const idle = !editedTerm;
+  const metadata = useMetadataSettings();
+  const tmdbToken = metadata.provider === 'tmdb' ? metadata.tmdbToken : undefined;
+  const catalogs = useQuery({ ...homeDiscoveryOptions(), enabled: idle && metadata.status !== 'loading' });
+  const trending = useQuery({
+    ...homeTMDBRowOptions(client, metadata.titleRevision, TMDB_HOME_FEEDS[0], tmdbToken),
+    enabled: idle && !!tmdbToken,
+  });
+  const discovery = useMemo(() => idle ? searchDiscoverySection(tmdbToken ? trending.data : undefined, catalogs.data?.sections) : undefined,
+    [idle, tmdbToken, trending.data, catalogs.data?.sections]);
+  const discoveryPaused = catalogs.fetchStatus === 'paused' || (!!tmdbToken && trending.fetchStatus === 'paused');
+  const discoveryPending = !discovery && !discoveryPaused && (metadata.status === 'loading' || catalogs.isPending || (!!tmdbToken && trending.isPending));
+  const discoveryFailed = catalogs.isError || (!!tmdbToken && trending.isError);
+  const discoveryRefreshFailed = !!discovery && (discovery.key === 'tmdb-trending-movies' ? trending.isError : catalogs.isError);
+  const retryDiscovery = () => {
+    void catalogs.refetch();
+    if (tmdbToken) void trending.refetch();
+  };
   useEffect(() => {
     if (editedTerm === term) return;
     const timer = setTimeout(() => setTerm(editedTerm), 300);
@@ -56,6 +77,7 @@ export default function SearchScreen() {
   const toolbar = searchToolbarLayout(contentWidth - gutter * 2, fontScale);
   const presentation = useMemo(() => searchPresentation(term === editedTerm ? query.data ?? EMPTY : EMPTY, filter, term), [term, editedTerm, query.data, filter]);
   const phase = searchPhase(value, term, query.isPending, query.isError, presentation.counts.all, presentation.items.length);
+  const visibleItems = phase === 'idle' ? discovery?.mediaItems ?? EMPTY : phase === 'results' ? presentation.items : EMPTY;
   const showFilters = phase === 'results' || phase === 'filtered-empty' || phase === 'empty';
   const scrollToTop = useCallback(() => list.current?.scrollToOffset({ offset: 0, animated: false }), []);
   const changeText = useCallback((next: string) => {
@@ -76,9 +98,9 @@ export default function SearchScreen() {
 
   return (
     <View testID="search-page" className="flex-1 bg-background" style={{ paddingTop: top, paddingLeft: left, paddingRight: right }}>
-      <FocusedSearchPrefetch items={phase === 'results' ? presentation.items : EMPTY} />
+      <FocusedSearchPrefetch items={visibleItems} />
       <View className="flex-1" onLayout={({ nativeEvent }) => setMeasuredWidth(nativeEvent.layout.width)}>
-        <View style={{ paddingHorizontal: gutter, paddingTop: 12, paddingBottom: 20, gap: 24 }}>
+        <View style={{ paddingHorizontal: gutter, paddingTop: 12, paddingBottom: 24, gap: 16 }}>
           <Text role="heading" className="text-3xl font-nav-semibold tracking-tight">Search</Text>
           <View style={{ flexDirection: toolbar.horizontal ? 'row' : 'column', alignItems: toolbar.horizontal ? 'center' : 'flex-start', gap: toolbar.horizontal ? toolbar.gap : 16 }}>
             <View style={{ width: toolbar.fieldWidth }}>
@@ -89,13 +111,31 @@ export default function SearchScreen() {
             </View>}
           </View>
         </View>
-        <FlatList ref={list} key={columns} testID="search-results" data={phase === 'results' ? presentation.items : EMPTY}
+        <FlatList ref={list} key={columns} testID="search-results" data={visibleItems}
           keyExtractor={mediaKey} CellRendererComponent={Platform.OS === 'ios' ? MediaZoomCell : undefined} numColumns={columns} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
           contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           contentContainerStyle={{ paddingHorizontal: gutter, paddingBottom: 24 }}
           columnWrapperStyle={columns > 1 ? { gap: columnGap } : undefined}
           ItemSeparatorComponent={RowSeparator} renderItem={renderItem} {...resultRenderPolicy(columns * 3)}
-          ListEmptyComponent={phase === 'idle' ? null : <View className="items-center justify-center gap-3 px-2 py-8" style={styles.empty}>
+          ListHeaderComponent={phase === 'idle' ? <Text testID="search-discovery-heading" role="heading" className="text-xl font-nav-semibold tracking-tight pb-3">
+            {discovery?.sectionName ?? (tmdbToken ? 'Trending movies' : 'Popular movies')}
+          </Text> : null}
+          ListFooterComponent={phase === 'idle' && discoveryRefreshFailed ? (
+            <View className="items-start gap-2 pt-6">
+              <Text variant="muted">Could not refresh movies.</Text>
+              <Button variant="secondary" onPress={retryDiscovery}><Text>Try again</Text></Button>
+            </View>
+          ) : null}
+          ListEmptyComponent={phase === 'idle' ? discoveryPending ? (
+            <View accessibilityRole="progressbar" accessibilityLabel="Loading movies" style={{ flexDirection: 'row', gap: columnGap }}>
+              {Array.from({ length: columns }, (_, index) => <View key={index} className="bg-muted rounded-[10px]" style={{ width: cardWidth, aspectRatio: 2 / 3 }} />)}
+            </View>
+          ) : (
+            <View className="items-start gap-3 py-3">
+              <Text variant="muted" accessibilityLiveRegion="polite">{discoveryPaused ? 'Connect to the internet to load movies.' : discoveryFailed ? 'Movies are unavailable.' : 'No movies to show. Search for a title.'}</Text>
+              {(discoveryFailed || discoveryPaused) && <Button variant="secondary" onPress={retryDiscovery}><Text>Try again</Text></Button>}
+            </View>
+          ) : <View className="items-center justify-center gap-3 px-2 py-8" style={styles.empty}>
             {phase === 'loading' ? <>
               <ActivityIndicator color={theme.foreground} />
               <Text variant="muted" accessibilityLiveRegion="polite">Searching titles…</Text>

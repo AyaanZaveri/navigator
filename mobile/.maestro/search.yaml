@@ -8,7 +8,13 @@ appId: app.navigator.mobile
 - tapOn: Search
 - assertVisible:
     id: search-input
-- assertVisible: 'Find your next watch'
+- assertNotVisible: 'Find your next watch'
+- assertVisible:
+    id: search-discovery-heading
+- extendedWaitUntil:
+    visible:
+      id: 'media-card-movie:tt.*'
+    timeout: 30000
 - takeScreenshot: search-empty
 - tapOn:
     id: search-input
@@ -18,16 +24,47 @@ appId: app.navigator.mobile
     visible:
       id: 'media-card-series:tt22202452'
     timeout: 30000
-- assertVisible:
-    id: search-filter-all
+- assertNotVisible:
+    id: search-discovery-heading
+- runFlow:
+    when:
+      notVisible:
+        id: search-filter-all
+    commands:
+      - assertVisible:
+          text: 'All(,.*)?'
 - assertNotVisible: 'Results for.*'
 - takeScreenshot: search-results
-- tapOn:
-    id: search-filter-movie
+- runFlow:
+    when:
+      visible:
+        id: search-filter-movie
+    commands:
+      - tapOn:
+          id: search-filter-movie
+- runFlow:
+    when:
+      notVisible:
+        id: search-filter-movie
+    commands:
+      - tapOn:
+          text: "Movies(,.*)?"
 - assertNotVisible:
     id: 'media-card-series:tt22202452'
-- tapOn:
-    id: search-filter-series
+- runFlow:
+    when:
+      visible:
+        id: search-filter-series
+    commands:
+      - tapOn:
+          id: search-filter-series
+- runFlow:
+    when:
+      notVisible:
+        id: search-filter-series
+    commands:
+      - tapOn:
+          text: "TV shows(,.*)?"
 - assertVisible:
     id: 'media-card-series:tt22202452'
 - takeScreenshot: search-series-filter
@@ -41,6 +78,12 @@ appId: app.navigator.mobile
     id: search-input
 - tapOn:
     id: search-clear
-- assertVisible: 'Find your next watch'
+- assertNotVisible: 'Find your next watch'
+- assertVisible:
+    id: search-discovery-heading
+- extendedWaitUntil:
+    visible:
+      id: 'media-card-movie:tt.*'
+    timeout: 30000
 - assertNotVisible:
     id: 'media-card-series:tt22202452'

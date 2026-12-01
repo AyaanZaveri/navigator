@@ -9,8 +9,8 @@ import { Text } from '@/components/ui/text';
 import { rememberTitleSummary, useTitlePrefetch } from '@/lib/title-cache';
 import { stremioStreams } from '@/lib/stream-session';
 import { useMetadataSettings } from '@/lib/metadata-settings';
-import { loadTMDBHomeHero, loadTMDBHomeRow, TMDB_HOME_FEEDS } from '@/lib/metadata-api';
-import { loadHome } from '@/lib/home-api';
+import { loadTMDBHomeHero, TMDB_HOME_FEEDS } from '@/lib/metadata-api';
+import { homeDiscoveryOptions, homeTMDBRowOptions } from '@/lib/home-discovery-queries';
 import type { HomeSection, MediaItem } from '@/lib/home-catalog';
 import { heroEdgeContentTranslation, heroLayout } from '@/lib/hero-presentation';
 import { useArtworkStatusBar } from '@/lib/use-artwork-status-bar';
@@ -49,7 +49,7 @@ export default function HomeScreen() {
   const theme = THEME[colorScheme ?? 'light'];
   const metadata = useMetadataSettings();
   const tmdbToken = metadata.provider === 'tmdb' ? metadata.tmdbToken : undefined;
-  const query = useQuery({ queryKey: ['home-discovery', 'featured-v1'], queryFn: ({ signal }) => loadHome(signal), enabled: metadata.status !== 'loading', staleTime: 5 * 60 * 1000, retry: 2, retryDelay: attempt => Math.min(1000 * 2 ** attempt, 4000) });
+  const query = useQuery({ ...homeDiscoveryOptions(), enabled: metadata.status !== 'loading' });
   const heroQuery = useQuery({
     queryKey: ['home-tmdb-hero', metadata.titleRevision],
     queryFn: ({ signal }) => loadTMDBHomeHero(tmdbToken!, signal),
@@ -58,19 +58,7 @@ export default function HomeScreen() {
     retry: false,
   });
   const tmdb = useQueries({
-    queries: TMDB_HOME_FEEDS.map(feed => ({
-      queryKey: ['home-tmdb', metadata.titleRevision, feed.key],
-      queryFn: ({ signal }: { signal: AbortSignal }) => {
-        const key = ['home-tmdb', metadata.titleRevision, feed.key];
-        const cached = queryClient.getQueryData<HomeSection>(key);
-        return loadTMDBHomeRow(feed, tmdbToken!, signal, cached?.mediaItems.length ? undefined : section => {
-          if (!signal.aborted) queryClient.setQueryData(key, section);
-        });
-      },
-      enabled: !!tmdbToken,
-      staleTime: 5 * 60 * 1000,
-      retry: false,
-    })),
+    queries: TMDB_HOME_FEEDS.map(feed => homeTMDBRowOptions(queryClient, metadata.titleRevision, feed, tmdbToken)),
     combine: results => ({
       sections: results.flatMap(result => result.data?.mediaItems.length ? [result.data] : []),
       pending: results.some(result => result.isPending),

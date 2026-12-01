@@ -42,6 +42,12 @@ appId: app.navigator.mobile
     timeout: 30000
 - assertNotVisible: Find your next watch
 - assertNotVisible: Browse titles
+- assertVisible:
+    id: search-discovery-heading
+- extendedWaitUntil:
+    visible:
+      id: 'media-card-movie:tt.*'
+    timeout: 30000
 - tapOn:
     id: search-input
 - inputText: F1
@@ -50,6 +56,8 @@ appId: app.navigator.mobile
     visible:
       id: 'media-card-movie:tt16311594'
     timeout: 30000
+- assertNotVisible:
+    id: search-discovery-heading
 - setOrientation: LANDSCAPE_LEFT
 - waitForAnimationToEnd:
     timeout: 1200
@@ -79,8 +87,8 @@ appId: app.navigator.mobile
     id: search-clear
 - assertNotVisible: Find your next watch
 - assertNotVisible: Browse titles
-- assertNotVisible:
-    id: 'media-card-movie:tt16311594'
+- assertVisible:
+    id: search-discovery-heading
 - tapOn:
     id: search-input
 - inputText: Breaking Bad
