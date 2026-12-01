@@ -22,8 +22,9 @@ import { Text } from '@/components/ui/text';
 import { validMediaId, type MediaCastMember, type MediaEpisode, type MediaItem } from '@/lib/home-catalog';
 import { artworkCandidates } from '@/lib/artwork-quality';
 import { useExhaustedArtworkRetry } from '@/lib/use-exhausted-artwork-retry';
+import { episodeRailReturnOffset } from '@/lib/detail-navigation';
 import { creditLabelWidth, detailArtworkHeight, detailArtworkLayers, detailArtworkOverlap, detailCompactWordmarkLayout, detailIdentityGap, detailWordmarkSize } from '@/lib/detail-presentation';
-import { episodeForSeason, mergeEpisodeFacts } from '@/lib/episode-card';
+import { episodeFocusIndex, episodeForSeason, mergeEpisodeFacts } from '@/lib/episode-card';
 import { castRailLayout, castRoleLineLimit, mergeCastCredits } from '@/lib/cast-credits';
 import { useEpisodeArtworkPrefetch } from '@/lib/episode-artwork-prefetch';
 import { useEpisodeGlassPrefetch } from '@/lib/episode-glass-prefetch';
@@ -45,7 +46,7 @@ import { StatusBar } from 'expo-status-bar';
 import { BlurTargetView } from 'expo-blur';
 import { useColorScheme } from 'nativewind';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { FadeIn, FadeOut, ReduceMotion, useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
@@ -168,6 +169,10 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
   const [chosenSeason, setChosenSeason] = useState<number | undefined>(episode?.season);
   const [selectedEpisode, setSelectedEpisode] = useState<EpisodeCoordinates | undefined>(episode);
   const [railFocus, setRailFocus] = useState<EpisodeCoordinates | undefined>(episode);
+  const [returnEpisode, setReturnEpisode] = useState<EpisodeCoordinates>();
+  const revealEpisodeOnReturn = useCallback((target?: StreamTarget) => {
+    if (target?.type === 'series') setReturnEpisode({ season: target.season, number: target.episode });
+  }, []);
   const [streamRequest, setStreamRequest] = useState<{ target: StreamTarget; sequence: number } | undefined>(() => {
     const target = resumePosition && resumePosition > 0 && Number.isFinite(resumePosition) ? detailStreamTarget(type, id, episode) : null;
     return target ? { target, sequence: 1 } : undefined;
@@ -199,6 +204,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
     setChosenSeason(next);
     setSelectedEpisode(undefined);
     setRailFocus(undefined);
+    setReturnEpisode(undefined);
   }, [season]);
   const requestLabel = streamRequest?.target.type === 'series'
     ? episodeCode({ season: streamRequest.target.season, number: streamRequest.target.episode }) : undefined;
@@ -217,9 +223,14 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
     if (selection.kind === 'native') {
       setPlayback({ ...selection, title: playbackTitle ?? 'Playback', metadata: playbackMetadata, target: streamRequest?.target, resumePosition: detailResumePosition(streamRequest?.target, episode, resumePosition) });
     } else {
+      revealEpisodeOnReturn(streamRequest?.target);
       void Linking.openURL(selection.uri).catch(() => Alert.alert('Could not open the link'));
     }
-  }, [playbackMetadata, playbackTitle, resumePosition, streamRequest, episode]);
+  }, [playbackMetadata, playbackTitle, resumePosition, streamRequest, episode, revealEpisodeOnReturn]);
+  const closePlayback = useCallback(() => {
+    revealEpisodeOnReturn(playback?.target);
+    setPlayback(undefined);
+  }, [playback?.target, revealEpisodeOnReturn]);
   const reportProgress = useCallback((position: number, duration: number, ended: boolean) => {
     if (!item || !playback?.target) return;
     void stremioStreams.saveResumePosition(item, playback.target, position, duration, ended)
@@ -229,6 +240,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
   const openStreams = useCallback((target: StreamTarget) => {
     // Mount a fresh selector with the exact requested target even if it is the
     // same episode as the last request. Never present a stale ref after setState.
+    setReturnEpisode(undefined);
     setStreamRequest(previous => ({ target, sequence: (previous?.sequence ?? 0) + 1 }));
   }, []);
   const openEpisodeStreams = useCallback((entry: MediaEpisode) => {
@@ -270,6 +282,42 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
   const reducedMotion = useReducedMotion();
   const edgeActive = focused && !!heroArt && !streamScreenVisible && !playback && !menuHost.isOpen;
   const { scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, edgeActive, artworkHeight);
+  const detailScrollRef = useRef<ScrollView>(null);
+  const [viewportHeight, setViewportHeight] = useState(0);
+  const [contentHeight, setContentHeight] = useState(0);
+  const [bodyTop, setBodyTop] = useState<number>();
+  const [railBounds, setRailBounds] = useState<{ top: number; height: number }>();
+  const onDetailLayout = useCallback((event: LayoutChangeEvent) => {
+    onScrollLayout(event);
+    if (type === 'series') setViewportHeight(event.nativeEvent.layout.height);
+  }, [onScrollLayout, type]);
+  const onDetailContentSize = useCallback((width: number, height: number) => {
+    onContentSizeChange(width, height);
+    if (type === 'series') setContentHeight(height);
+  }, [onContentSizeChange, type]);
+  const onBodyLayout = useCallback((event: LayoutChangeEvent) => setBodyTop(event.nativeEvent.layout.y), []);
+  const onRailLayout = useCallback((event: LayoutChangeEvent) => {
+    const { y, height } = event.nativeEvent.layout;
+    setRailBounds(previous => previous?.top === y && previous.height === height ? previous : { top: y, height });
+  }, []);
+  // Wait for the selected episode and current layout (including after the
+  // player restores orientation). Reposition once, without animating through
+  // the entire show page or interrupting an already visible episode.
+  useEffect(() => {
+    if (!returnEpisode || !focused || streamScreenVisible || playback || bodyTop === undefined || !railBounds ||
+        railBounds.height <= 0 || viewportHeight <= toolbar.toolbarHeight + bottom || contentHeight <= 0 ||
+        episodeFocusIndex(episodes, returnEpisode) < 0) return;
+    const frame = requestAnimationFrame(() => {
+      setRailFocus(returnEpisode);
+      const offset = episodeRailReturnOffset({
+        railTop: bodyTop + railBounds.top, railHeight: railBounds.height,
+        scrollOffset: scrollY.get(), viewportHeight, contentHeight, toolbarHeight: toolbar.toolbarHeight, bottomInset: bottom,
+      });
+      if (offset !== null) detailScrollRef.current?.scrollTo({ y: offset, animated: false });
+      setReturnEpisode(undefined);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [returnEpisode, focused, streamScreenVisible, playback, bodyTop, railBounds, viewportHeight, contentHeight, episodes, scrollY, toolbar.toolbarHeight, bottom]);
   const measuredArtworkHeight = useSharedValue(artworkHeight);
   const onArtworkLayout = useCallback((event: LayoutChangeEvent) => measuredArtworkHeight.set(event.nativeEvent.layout.height), [measuredArtworkHeight]);
   const contentMotion = useAnimatedStyle(() => ({
@@ -284,8 +332,8 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
   const castArtwork = useCallback((person: MediaCastMember) => artworkCandidates([person.image], 'portrait')[0], []);
   const castReadAhead = useRailArtworkReadAhead(credits ?? [], castArtwork);
   const detailScroll = (
-      <Animated.ScrollView testID="title-detail-scroll" contentContainerStyle={{ paddingBottom: bottom + 24 }} style={{ flex: 1, backgroundColor: theme.background }}
-        showsVerticalScrollIndicator={false} onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
+      <Animated.ScrollView ref={detailScrollRef} testID="title-detail-scroll" contentContainerStyle={{ paddingBottom: bottom + 24 }} style={{ flex: 1, backgroundColor: theme.background }}
+        showsVerticalScrollIndicator={false} onScroll={scrollHandler} onLayout={onDetailLayout} onContentSizeChange={onDetailContentSize} scrollEventThrottle={16}
         contentInsetAdjustmentBehavior="never" overScrollMode={heroArt ? 'never' : 'auto'} alwaysBounceVertical={!!heroArt}>
         <Animated.View testID="title-detail-scroll-content" collapsable={false} style={contentMotion}>
         {item ? <>
@@ -302,7 +350,8 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
             <TitleIdentity item={item} logo={logo} logoUnavailable={logoUnavailable} light={light} width={bodyWidth} roomy={roomy} left={left} right={right}
               hidden={header.visibility.title} animatedStyle={header.largeTitleStyle} onLayout={header.onTitleLayout} />
           </View>
-          {artworkReady && <Animated.View entering={Platform.OS === 'web' ? undefined : FadeIn.duration(120).reduceMotion(ReduceMotion.System)} style={{ paddingLeft: left, paddingRight: right }}>
+          {artworkReady && <Animated.View entering={Platform.OS === 'web' ? undefined : FadeIn.duration(120).reduceMotion(ReduceMotion.System)} onLayout={type === 'series' ? onBodyLayout : undefined} style={{ paddingLeft: left, paddingRight: right }}>
+            {/* The centered body starts at y=0 within the horizontally padded container. */}
             <View className="self-center" style={{ width: bodyWidth, gap: roomy ? 32 : 20 }}>
               <View testID="title-detail-content" style={{ width: '100%', gap: 20, maxWidth: roomy ? 680 : undefined, alignSelf: roomy ? 'flex-start' : 'center' }}>
                   <TitleMetadataBadges item={item} rottenTomatoes={rottenTomatoes} centered={!roomy} />
@@ -315,7 +364,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
                     : <Synopsis key={item.id} description={item.description || 'No description is available.'} />}
                   {!!(item.genres?.length || item.director?.length || item.writer?.length) && <TitleCredits item={item} fontScale={fontScale} width={roomy ? Math.min(bodyWidth, 680) : bodyWidth} />}
               </View>
-              {secondaryReady && !!item.seasons?.length && <EpisodeRail item={item} season={season} onSeason={changeSeason} episodes={episodes} focusEpisode={railFocus} onPressEpisode={openEpisodeStreams} loading={query.isFetching && !episodes.length} artworkActive={glassActive}
+              {secondaryReady && !!item.seasons?.length && <EpisodeRail item={item} season={season} onSeason={changeSeason} episodes={episodes} focusEpisode={railFocus} onLayout={onRailLayout} onPressEpisode={openEpisodeStreams} loading={query.isFetching && !episodes.length} artworkActive={glassActive}
                 overlayHost={menuHost} />}
               {secondaryReady && !!credits?.length && <View className="gap-3">
                 <Text role="heading" className="text-xl font-nav-semibold">Cast</Text>
@@ -362,8 +411,8 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
       </View>
       <PortalHost name={menuHost.name} />
       {artworkReady && streamRequest && <StreamSelector key={streamRequest.sequence} target={streamRequest.target}
-        episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} />}
-      {playback && <ActiveCatalogPlayer title={playback.title} metadata={playback.metadata} source={playback.source} resumePosition={playback.resumePosition} onProgress={reportProgress} onClose={() => setPlayback(undefined)} />}
+        episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} onDismiss={revealEpisodeOnReturn} />}
+      {playback && <ActiveCatalogPlayer title={playback.title} metadata={playback.metadata} source={playback.source} resumePosition={playback.resumePosition} onProgress={reportProgress} onClose={closePlayback} />}
     </View>
     </BottomSheetModalProvider>
   );

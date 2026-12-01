@@ -25,11 +25,12 @@ type StreamSelectorProps = {
   identity: StreamIdentity;
   onScreenVisibilityChange: (visible: boolean) => void;
   onSelect: (playback: StreamPlayback) => void;
+  onDismiss: (target: StreamTarget) => void;
 };
 
 /** Mount only on a playback request. Each request owns its immutable target
  * and the selector's account/discovery lifecycle, including repeated taps. */
-export function StreamSelector({ target, episodeLabel, identity, onScreenVisibilityChange, onSelect }: StreamSelectorProps) {
+export function StreamSelector({ target, episodeLabel, identity, onScreenVisibilityChange, onSelect, onDismiss }: StreamSelectorProps) {
   const client = useQueryClient();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
@@ -84,7 +85,8 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     const playback = pendingPlayback.current;
     pendingPlayback.current = null;
     if (playback) onSelect(playback);
-  }, [cancelRequests, onSelect]);
+    else onDismiss(target);
+  }, [cancelRequests, onSelect, onDismiss, target]);
   const close = useCallback(() => {
     cancelRequests();
     Keyboard.dismiss();
