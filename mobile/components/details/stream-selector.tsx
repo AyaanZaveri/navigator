@@ -1,7 +1,7 @@
 import { SignInDialog } from './sign-in-dialog';
 import { StreamSignIn } from './stream-sign-in';
 import { StreamTabletSheet } from './stream-tablet-sheet';
-import { StreamPageTransition } from './stream-page-transition';
+import { StreamPageTransition, type StreamDismissGeometry } from './stream-page-transition';
 import { StreamResultsScreen } from './stream-results-screen';
 import { presentStreamSnapshot, type StreamIdentity } from '@/lib/stream-screen';
 import { Button } from '@/components/ui/button';
@@ -19,6 +19,7 @@ import { useColorScheme } from 'nativewind';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Keyboard, Platform, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSharedValue } from 'react-native-reanimated';
 
 type StreamSelectorProps = {
   target: StreamTarget;
@@ -27,17 +28,20 @@ type StreamSelectorProps = {
   onScreenVisibilityChange: (visible: boolean) => void;
   onSelect: (playback: StreamPlayback) => void;
   animateEntrance: boolean;
-  materialReady?: boolean;
 };
 
 /** Mount only on a playback request. Each request owns its immutable target
  * and the selector's account/discovery lifecycle, including repeated taps. */
-export function StreamSelector({ target, episodeLabel, identity, onScreenVisibilityChange, onSelect, animateEntrance, materialReady = true }: StreamSelectorProps) {
+export function StreamSelector({ target, episodeLabel, identity, onScreenVisibilityChange, onSelect, animateEntrance }: StreamSelectorProps) {
   const client = useQueryClient();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const dragScrollY = useSharedValue(0);
+  const dragIdentityRight = useSharedValue(0);
+  const dragFilterPane = useSharedValue(false);
+  const dismissGeometry: StreamDismissGeometry = { scrollY: dragScrollY, identityRight: dragIdentityRight, filterPane: dragFilterPane };
   const sheet = useRef<BottomSheetModal>(null);
   const discoveryRequest = useRef<AbortController | null>(null);
   const refreshBaseline = useRef<StreamSnapshot | undefined>(undefined);
@@ -181,8 +185,8 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     </FloatingSheet>;
   }
 
-  return <StreamPageTransition animateEntrance={animateEntrance} closing={screenClosing} onDismissed={dismissed} materialReady={materialReady}>
-    <StreamResultsScreen identity={identity} episodeLabel={episodeLabel} snapshot={snapshot}
+  return <StreamPageTransition animateEntrance={animateEntrance} closing={screenClosing} onDismissed={dismissed} onRequestClose={close} geometry={dismissGeometry}>
+    <StreamResultsScreen dismissGeometry={dismissGeometry} identity={identity} episodeLabel={episodeLabel} snapshot={snapshot}
       onClose={close} onSelect={select} onRetry={reload} />
   </StreamPageTransition>;
 }

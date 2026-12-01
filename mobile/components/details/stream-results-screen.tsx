@@ -3,7 +3,6 @@ import { resultRenderPolicy } from '@/lib/list-render-policy';
 import { useAndroidStreamBackPreview } from '@/lib/android-predictive-back';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { artworkCandidates } from '@/lib/artwork-quality';
-import { GlassAvailabilityProvider } from '@/components/effects/glass-surface';
 import { useHeroEdgeZoom } from '@/components/home/use-hero-edge-zoom';
 import { GlassButton } from '@/components/ui/glass-button';
 import { Icon } from '@/components/ui/icon';
@@ -23,9 +22,9 @@ import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { RefreshCw, SearchX, SlidersHorizontal } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { forwardRef, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BackHandler, Platform, ScrollView, SectionList, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewProps } from 'react-native';
-import { GestureDetector, type ComposedGesture } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector, type ComposedGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { useCollapsibleHeader } from '@/lib/use-collapsible-header';
@@ -35,6 +34,7 @@ import { StreamFilterChip } from './stream-filter-chip';
 import { StreamFilterActions } from './stream-filter-actions';
 import { Synopsis } from './synopsis';
 import { TitleMetadataBadges } from './title-metadata-badges';
+import { useStreamDismissPan, type StreamDismissGeometry } from './stream-page-transition';
 import { streamTabletColumns, streamTabletSynopsisLines } from '@/lib/stream-tablet-layout';
 
 const AnimatedFlashStreamList = Animated.createAnimatedComponent(FlashList<StreamEntry>);
@@ -51,13 +51,16 @@ function StreamProviderRail({ body, children }: { body: { paddingLeft: number; p
   const [viewportWidth, setViewportWidth] = useState(0);
   const [contentWidth, setContentWidth] = useState(0);
   const fits = ios && streamGlassRailFits(viewportWidth, contentWidth);
-  return <ScrollView horizontal showsHorizontalScrollIndicator={false}
+  const dismissPan = useStreamDismissPan();
+  const nativeScroll = useMemo(() => dismissPan ? Gesture.Native().requireExternalGestureToFail(dismissPan) : undefined, [dismissPan]);
+  const rail = <ScrollView horizontal showsHorizontalScrollIndicator={false}
     onLayout={ios ? event => setViewportWidth(event.nativeEvent.layout.width) : undefined}
     onContentSizeChange={ios ? content => setContentWidth(content) : undefined}
     style={[styles.pillScroll, ios && { marginStart: -pressInset, marginEnd: -pressInset, marginVertical: -glassRailVerticalInset }, fits && styles.unclippedRail]}
     contentContainerStyle={[styles.pillRail, ios && { paddingStart: Math.max(0, pressInset - 4), paddingEnd: pressInset, paddingVertical: glassRailVerticalInset }]}>
     {children}
   </ScrollView>;
+  return nativeScroll ? <GestureDetector gesture={nativeScroll}>{rail}</GestureDetector> : rail;
 }
 
 // Translate individual recycled cells at the overscroll edge instead of
@@ -85,7 +88,8 @@ const StreamResultRow = memo(function StreamResultRow({ stream, body, onSelect }
   return <View style={[body, styles.streamRow]}><StreamCard stream={stream} action={playback?.kind} onSelect={select} /></View>;
 });
 
-export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose, onSelect, onRetry }: {
+export function StreamResultsScreen({ dismissGeometry, identity, episodeLabel, snapshot, onClose, onSelect, onRetry }: {
+  dismissGeometry: StreamDismissGeometry;
   identity: StreamIdentity;
   episodeLabel?: string;
   snapshot: StreamSnapshot;
@@ -123,12 +127,16 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   const centerMovie = movie && !filterPane && !tabletColumns;
   const focused = useIsFocused();
   const backPreviewView = useAndroidStreamBackPreview(focused, filterPane);
-  const scrollY = useSharedValue(0);
+  const { scrollY, identityRight, filterPane: dragFilterPane } = dismissGeometry;
+  useLayoutEffect(() => {
+    identityRight.set(tabletColumns ? left + tabletColumns.inset + tabletColumns.leftWidth : 0);
+    dragFilterPane.set(filterPane);
+  }, [identityRight, dragFilterPane, filterPane, left, tabletColumns?.inset, tabletColumns?.leftWidth]);
   const { surfaceStyle, compactTitleStyle, largeTitleStyle, visibility: headerVisibility, onTitleLayout } = useCollapsibleHeader({
     scrollY, toolbarHeight, initialTitleBounds: { top: Math.max(0, artworkHeight - 100), height: 80 }, forceCollapsed: filterPane, enabled: !tabletColumns,
   });
   const onScroll = useAnimatedScrollHandler(event => { scrollY.set(event.contentOffset.y); });
-  const edgeActive = focused && !isPad && hasArtwork && !filterPane;
+  const edgeActive = Platform.OS === 'android' && focused && !isPad && hasArtwork && !filterPane;
   const { scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, edgeActive, artworkHeight);
   const android = Platform.OS === 'android';
   const reducedMotion = useReducedMotion();
@@ -140,6 +148,13 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
     transform: [{ translateY: heroEdgeContentTranslation(edgeStretch.get(), android && edgeActive && !reducedMotion) }],
   }));
   const scrollHandler = useComposedEventHandler([onScroll, onEdgeScroll]);
+  const dismissPan = useStreamDismissPan();
+  // Let the pan decide intent first. It fails within 14 points for normal
+  // scrolling, allowing the native list to take over without a JS roundtrip.
+  const iosScrollGesture = useMemo(() => dismissPan ? Gesture.Simultaneous(Gesture.Native().requireExternalGestureToFail(dismissPan)) : undefined, [dismissPan]);
+  const renderIosScrollComponent = useCallback((props: ScrollViewProps) => (
+    iosScrollGesture ? <ElasticStreamScroll {...props} gesture={iosScrollGesture} /> : <ScrollView {...props} />
+  ), [iosScrollGesture]);
   const renderScrollComponent = useCallback((props: ScrollViewProps) => (
     <ElasticStreamScroll {...props} gesture={scrollGesture} />
   ), [scrollGesture]);
@@ -283,7 +298,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
           </StreamProviderRail>
         </View>
       </Animated.View>;
-  return <GlassAvailabilityProvider><View ref={backPreviewView} collapsable={false} testID="stream-selector" accessibilityViewIsModal onAccessibilityEscape={back} style={[StyleSheet.absoluteFill, { backgroundColor: theme.background, zIndex: 10 }]}>
+  return <View ref={backPreviewView} collapsable={false} testID="stream-selector" accessibilityViewIsModal onAccessibilityEscape={back} style={[StyleSheet.absoluteFill, { backgroundColor: theme.background, zIndex: 10 }]}>
     {fullBackdrop && <View testID="stream-ipad-backdrop" pointerEvents="none" accessible={false}
       importantForAccessibility="no-hide-descendants" style={styles.artworkStage}>
       <RevealingImage key={artwork} source={artwork} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition="center"
@@ -336,15 +351,16 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
       contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}
       renderScrollComponent={renderScrollComponent}
       onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
-      overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={!isPad && hasArtwork}
+      overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={android && !isPad && hasArtwork}
       contentContainerStyle={{ paddingBottom: bottom + 20 }}
       ListHeaderComponent={listHeader}
       ListEmptyComponent={<Animated.View style={contentMotion}>{empty}</Animated.View>}
     /> : <AnimatedStreamList sections={sections} keyExtractor={stream => keys.get(stream)!} stickySectionHeadersEnabled={false}
       contentInsetAdjustmentBehavior="never"
+      renderScrollComponent={renderIosScrollComponent}
       {...resultRenderPolicy(8)} showsVerticalScrollIndicator={false}
       onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
-      overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={!isPad && hasArtwork}
+      overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={android && !isPad && hasArtwork}
       contentContainerStyle={{ paddingTop: tabletColumns ? glassRailVerticalInset : 0, paddingBottom: bottom + 20 }}
       ListHeaderComponent={listHeader}
       renderSectionHeader={({ section }) => <View style={[body, styles.sectionHeading]}>
@@ -356,7 +372,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
       </View>
     </View>
     {toolbar}
-  </View></GlassAvailabilityProvider>;
+  </View>;
 }
 
 const styles = StyleSheet.create({

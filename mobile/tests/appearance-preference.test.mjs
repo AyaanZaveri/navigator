@@ -88,7 +88,7 @@ test('a storage write failure keeps the live selection and does not block later 
 test('startup waits for both preferences and both appearance controls use the shared store', () => {
   const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
   const root = read('../app/_layout.tsx');
-  assert.match(root, /const startupReady = Promise\.all\(\[startupCache, initializeAppearancePreference\(\), initializeHapticsPreference\(\)\]\)/);
+  assert.match(root, /const startupReady = Promise\.all\(\[startupCache, initializeAppearancePreference\(\), initializeHapticsPreference\(\), initializeLiquidGlassPreference\(\)\]\)/);
   assert.match(root, /startupReady\.then\(\(\) => \{[\s\S]*?setCacheReady\(true\)/);
   assert.match(root, /if \(!loaded \|\| !cacheReady\) return null;/);
   for (const path of ['../app/(tabs)/settings.tsx', '../app/design-system.tsx']) {

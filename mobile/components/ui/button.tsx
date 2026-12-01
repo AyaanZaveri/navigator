@@ -94,7 +94,7 @@ function Button({
         role="button"
         disabled={inert}
         accessibilityState={{ ...accessibilityState, disabled: !!inert, busy: loading }}
-        className={cn(buttonVariants({ variant, size }), nativeRipple ? 'overflow-hidden' : !nativePressFeedback && buttonPressedVariants[variant ?? 'default'], inert && 'opacity-50', className)}
+        className={cn(buttonVariants({ variant, size }), nativeRipple ? 'overflow-hidden' : !nativePressFeedback && buttonPressedVariants[variant ?? 'default'], inert && !nativePressFeedback && 'opacity-50', className)}
         style={nativePressFeedback ? [style, styles.nativePressHost] : style}
         onPressIn={(event) => {
           if (!nativeRipple && !nativePressFeedback) pressed.set(withTiming(pressScale(Platform.OS, reduceMotion, androidFeedback), {

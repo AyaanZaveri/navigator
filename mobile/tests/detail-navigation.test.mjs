@@ -196,7 +196,7 @@ test('movie, series and episode routes mount a single detail tree and defer artw
   assert.match(detail, /transparentWhileLoading revealArrival=\{!displayedArt\}/);
   assert.doesNotMatch(detail, /artworkReady && <TitleIdentity/);
   assert.match(detail, /artworkReady && <Animated.View entering=\{android \? FadeIn.duration\(120\).reduceMotion\(ReduceMotion.System\) : undefined/);
-  assert.match(detail, /<GlassMaterialProvider ready=\{detailGlassReady\}>/);
+  assert.doesNotMatch(detail, /GlassMaterialProvider|detailGlassReady/);
 });
 
 test('zoom detail screens reserve the native zoom gesture instead of generic full-screen pop', () => {
@@ -207,5 +207,6 @@ test('zoom detail screens reserve the native zoom gesture instead of generic ful
     assert.ok(layout.includes('<Stack.Screen name="' + name + '" options={titleGestureOptions} />'), name);
   }
   assert.match(detail, /gestureEnabled: !streamScreenVisible && !playback/);
-  assert.match(detail, /const detailGlassReady = secondaryReady && focused && !streamScreenVisible && !playback/);
+  assert.match(detail, /usePreventZoomTransitionDismissal\(nativeZoomEnabled \? \{/);
+  assert.match(detail, /streamScreenVisible \|\| playback \|\| menuHost.isOpen\s*\? \{ maxX: 0, maxY: 0 \}\s*: \{ minX: 0, minY: 0, maxX: width, maxY: height \}/);
 });

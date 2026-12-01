@@ -43,8 +43,20 @@ env:
 - waitForAnimationToEnd:
     timeout: 1500
 - takeScreenshot: ipad-stream-reopened-glass
-- tapOn:
-    id: stream-selector-close
+# Start inside the backdrop, not on the hardware edge. A short drag must
+# cancel and a larger drag must track and dismiss the retained selector.
+- swipe:
+    start: '5%,42%'
+    end: '7%,44%'
+    duration: 650
+- waitForAnimationToEnd:
+    timeout: 1500
+- assertVisible:
+    id: stream-selector
+- swipe:
+    start: '5%,42%'
+    end: '39%,65%'
+    duration: 900
 - extendedWaitUntil:
     notVisible:
       id: stream-selector
@@ -82,8 +94,10 @@ env:
 - waitForAnimationToEnd:
     timeout: 1500
 - takeScreenshot: ipad-stream-episode-second
-- tapOn:
-    id: stream-selector-close
+- swipe:
+    start: '24%,13%'
+    end: '31%,70%'
+    duration: 950
 - extendedWaitUntil:
     notVisible:
       id: stream-selector

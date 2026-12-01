@@ -535,7 +535,13 @@ test('Android native scrolling keeps the release event when a drag crosses the v
   for (const path of ['../app/(tabs)/index.tsx', '../components/details/media-detail-screen.tsx', '../components/details/stream-results-screen.tsx']) {
     const screen = readFileSync(new URL(path, import.meta.url), 'utf8');
     assert.match(screen, /const \{ scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange \} = useHeroEdgeZoom/);
-    assert.doesNotMatch(screen, /Gesture\.Native\(/);
+    if (path.endsWith('stream-results-screen.tsx')) {
+      // The extra native handlers exist only inside the iOS dismissal
+      // context. Android continues with useHeroEdgeZoom's native gesture.
+      assert.match(screen, /dismissPan \? Gesture.Native\(\).requireExternalGestureToFail\(dismissPan\)/);
+      assert.match(screen, /dismissPan \? Gesture.Simultaneous\(Gesture.Native\(\).requireExternalGestureToFail\(dismissPan\)\)/);
+      assert.match(screen, /renderScrollComponent=\{renderScrollComponent\}/);
+    } else assert.doesNotMatch(screen, /Gesture\.Native\(/);
   }
 });
 

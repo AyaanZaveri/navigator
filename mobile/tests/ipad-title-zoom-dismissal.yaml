@@ -18,16 +18,16 @@ appId: app.navigator.mobile
 - waitForAnimationToEnd:
     timeout: 1500
 - swipe:
-    start: '50%,20%'
-    end: '54%,25%'
+    start: '8%,20%'
+    end: '12%,25%'
     duration: 650
 - waitForAnimationToEnd:
     timeout: 1500
 - assertVisible:
     id: title-detail-back
 - swipe:
-    start: '50%,20%'
-    end: '70%,85%'
+    start: '8%,20%'
+    end: '30%,85%'
     duration: 600
 - extendedWaitUntil:
     visible:

@@ -16,13 +16,16 @@ export function GlassButton({ surfaceStyle, glassAppearance, glassTintColor, and
   const nativeGlass = useLiquidGlassSurfaceAvailable();
   const theme = THEME[glassAppearance ?? colorScheme ?? 'light'];
   if (Platform.OS !== 'ios') return <Button {...props} variant={androidVariant} className={className} />;
+  // Native glass owns the pressed state. A caller's solid active tint or
+  // opacity would cover the effect (or fade its ancestor in compact buttons).
+  const materialClassName = nativeGlass ? className?.split(/\s+/).filter(token => !token.includes('active:')).join(' ') : className;
   if (props.size === 'compact' || props.size === 'icon-compact') {
     // Keep the 40-point material inside the shared 48-point touch target.
     // The icon and label must be children of the native effect view so UIKit
     // enlarges them with the glass, rather than leaving stationary siblings.
     // Remove the Button variant's px/py utilities rather than overriding
     // padding shorthand: NativeWind can emit individual edge properties.
-    return <Button {...props} variant="ghost" nativePressFeedback={nativeGlass} className={cn(className, 'p-0')}
+    return <Button {...props} variant="ghost" nativePressFeedback={nativeGlass} className={cn(materialClassName, 'p-0')}
       style={[{ backgroundColor: 'transparent', borderWidth: 0 }, props.style]}
       wrapContent={content => <GlassSurface pointerEvents={nativeGlass ? "auto" : "none"} accessible={false} isInteractive={!props.disabled && !props.loading}
         appearance={glassAppearance} tintColor={glassTintColor}
@@ -31,7 +34,7 @@ export function GlassButton({ surfaceStyle, glassAppearance, glassTintColor, and
   }
   return <GlassSurface isInteractive={!props.disabled && !props.loading} appearance={glassAppearance} tintColor={glassTintColor} style={[{ borderRadius: 999, padding: 0 }, surfaceStyle]}
     fallbackStyle={{ backgroundColor: glassTintColor ?? theme.secondary, borderWidth: 0 }}>
-    <Button {...props} variant="ghost" nativePressFeedback={nativeGlass} className={className} style={[{ backgroundColor: 'transparent', borderWidth: 0 }, props.style]} />
+    <Button {...props} variant="ghost" nativePressFeedback={nativeGlass} className={materialClassName} style={[{ backgroundColor: 'transparent', borderWidth: 0 }, props.style]} />
   </GlassSurface>;
 }
 

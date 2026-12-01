@@ -1,6 +1,7 @@
 import '@/global.css';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { GlassAvailabilityProvider, initializeLiquidGlassPreference } from '@/components/effects/glass-surface';
 import { initializeAppearancePreference } from '@/lib/appearance';
 import { initializeHapticsPreference } from '@/lib/haptics';
 import { primeCachedHeroLogo } from '@/lib/title-cache';
@@ -45,7 +46,7 @@ const startupCache = Promise.all([
   }),
 ]).catch(() => {});
 
-const startupReady = Promise.all([startupCache, initializeAppearancePreference(), initializeHapticsPreference()]);
+const startupReady = Promise.all([startupCache, initializeAppearancePreference(), initializeHapticsPreference(), initializeLiquidGlassPreference()]);
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -83,6 +84,7 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
+      <GlassAvailabilityProvider>
       <ThemeProvider value={NAV_THEME[colorScheme ?? 'light']}>
         <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
         <QueryClientProvider client={queryClient}>
@@ -105,6 +107,7 @@ export default function RootLayout() {
           </BottomSheetModalProvider>
         </QueryClientProvider>
       </ThemeProvider>
+      </GlassAvailabilityProvider>
     </GestureHandlerRootView>
   );
 }
