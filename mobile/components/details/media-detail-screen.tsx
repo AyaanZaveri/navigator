@@ -360,7 +360,8 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
       {android ? <GestureDetector gesture={scrollGesture}>{detailScroll}</GestureDetector> : detailScroll}
       </BlurTargetView>
       <TitleBackdropGrabZones enabled={nativeZoomEnabled && hasZoomSource && focused && !!heroArt && !streamScreenVisible && !playback && !menuHost.isOpen}
-        scrollY={scrollY} width={width} artworkHeight={artHeight} topInset={top} />
+        scrollY={scrollY} width={width} height={height} artworkHeight={artHeight} topInset={top} bottomInset={bottom}
+        leadingGutter={(I18nManager.isRTL ? right : left) + gutter} />
       <View pointerEvents={streamScreenVisible || playback ? 'none' : 'box-none'} accessibilityElementsHidden={streamScreenVisible || !!playback}
         importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, height: toolbar.toolbarHeight, display: android && playback ? 'none' : 'flex' }}>
