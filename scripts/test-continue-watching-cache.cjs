@@ -35,15 +35,15 @@ const { continueWatchingOptions, continueWatchingCardKey } = load('lib/media/con
 const cachedItems = [{id:'tt1',type:'movie',name:'Known',year:2014},{id:'tt2',type:'movie',name:'Missing'}];
 let refreshed=0, listener, pendingRemovals=[];
 let cachedAtMount = cachedItems;
-let brandedResult = {};
+let textlessResult = {};
 let resumeResult = { data: cachedItems, isPending: false, refetch: () => { refreshed++; } };
 const loadSection = h => load('components/home-continue-watching.tsx', {
     './media-section.module.css': { track: 'track' },
     './media-card.module.css': { card: 'card', surface: 'surface', frame: 'frame' },
  react:h.react,'react/jsx-runtime':h.jsx,
- '@tanstack/react-query':{...require('@tanstack/react-query'),useMutationState:()=>pendingRemovals,useQuery:options=>options.queryKey[2]==='branded-backdrops'?{data:brandedResult}:resumeResult},
+ '@tanstack/react-query':{...require('@tanstack/react-query'),useMutationState:()=>pendingRemovals,useQuery:options=>options.queryKey[2]==='textless-backdrops'?{data:textlessResult}:resumeResult},
  '@/components/stream-query-provider':{useStreamQueries:()=>({scope:'user:session',client:{getQueryData:()=>cachedAtMount}})},
- '@/app/actions/media':{fetchResumeItems(){},fetchResumeBrandedBackdrops(){}},
+ '@/app/actions/media':{fetchResumeItems(){},fetchResumeTextlessBackdrops(){}},
  '@/components/continue-watching-warmup':{ContinueWatchingWarmup:'warmup'},
  '@/components/home-palette-provider':{HomeInitialPalette:'palette'},
  '@/components/media-section':{MediaSection:'row'}, '@/components/ui/skeleton':{Skeleton:'skeleton'},
@@ -55,10 +55,10 @@ const tree=h.render(ContinueWatchingSection);h.flush();
 const nodes=node=>!node||typeof node!=='object'?[]:[node,...[node.props?.children].flat(Infinity).flatMap(nodes)];
 const row=nodes(tree).find(node=>node.type==='row');
 assert.equal(row.props.revealArtwork,true,'A newly mounted cached row fades its artwork like an episode card');
-assert.equal(row.props.cardBackdrops[0], undefined, 'Missing branded artwork never blocks the resume row');
-brandedResult = { 'movie:tt1': 'https://image.tmdb.org/t/p/w1280/title.jpg' };
-assert.equal(nodes(h.render(ContinueWatchingSection)).find(node => node.type === 'row').props.cardBackdrops[0], brandedResult['movie:tt1'],
-    'Title-bearing artwork updates the same cards without changing library state');
+assert.equal(row.props.cardBackdrops[0], undefined, 'Missing textless artwork never blocks the resume row');
+textlessResult = { 'movie:tt1': 'https://image.tmdb.org/t/p/w1280/textless.jpg' };
+assert.equal(nodes(h.render(ContinueWatchingSection)).find(node => node.type === 'row').props.cardBackdrops[0], textlessResult['movie:tt1'],
+    'Textless artwork updates the same cards without changing library state');
 listener({ detail: { playback: 'progress' } });
 listener({ detail: { playback: 'start' } });
 assert.equal(refreshed,0,'Heartbeats do not read the full library again');

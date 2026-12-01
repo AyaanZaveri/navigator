@@ -23,7 +23,7 @@ import { useContinueWatchingWarmup } from "@/components/continue-watching-warmup
 
 const RESUME_IMAGE_SIZES = "(min-width: 1024px) 360px, (min-width: 720px) min(360px, calc((100vw - 48px) / 2.4)), min(264px, max(216px, 64vw))";
 
-type ResumeArtworkPlane = { owner: string; uri: string; srcSet?: string; branded: boolean; reveal: boolean };
+type ResumeArtworkPlane = { owner: string; uri: string; srcSet?: string; preferred: boolean; reveal: boolean };
 
 function resumeImageSet(source: string) {
   return source.startsWith("https://image.tmdb.org/t/p/")
@@ -100,20 +100,22 @@ export function MediaCard({
   const [failedImages, setFailedImages] = useState<string[]>([]);
   const backdrop = backdropVariantUrl(artwork.background, 780);
   const wide = continueWatching || landscape;
-  const brandedBackdrop = continueWatching && cardBackdrop ? publicArtworkUrl(cardBackdrop) : undefined;
-  const candidates = continueWatching ? [brandedBackdrop, backdrop, artwork.poster]
+  const textlessBackdrop = continueWatching && cardBackdrop ? backdropVariantUrl(publicArtworkUrl(cardBackdrop), 780) : undefined;
+  // Posters typically include embedded title text. Do not layer a separate
+  // logo over them when a landscape backdrop is unavailable.
+  const candidates = continueWatching ? [textlessBackdrop, backdrop]
     : landscape ? [publicArtworkUrl(cardBackdrop), backdrop, artwork.poster] : [suppliedPoster, artwork.poster];
   const candidate = candidates.find((source): source is string => !!source && !failedImages.includes(source));
   const [presentedResumeArtwork, setPresentedResumeArtwork] = useState<ResumeArtworkPlane | undefined>(undefined);
   // Match the native card: keep a decoded image during metadata refreshes,
-  // replacing ordinary artwork only after a title-bearing backdrop displays.
+  // replacing ordinary artwork only after a textless backdrop displays.
   const retainedResumeArtwork = continueWatching && presentedResumeArtwork?.owner === originalTitleId && !failedImages.includes(presentedResumeArtwork.uri)
     ? presentedResumeArtwork : undefined;
   const requestedResumeArtwork = continueWatching && candidate ? {
-    owner: originalTitleId, uri: candidate, srcSet: candidate === artwork.poster ? undefined : resumeImageSet(candidate),
-    branded: candidate === brandedBackdrop, reveal: !retainedResumeArtwork,
+    owner: originalTitleId, uri: candidate, srcSet: resumeImageSet(candidate),
+    preferred: candidate === textlessBackdrop, reveal: !retainedResumeArtwork,
   } : undefined;
-  const preferredResumeArtwork = retainedResumeArtwork && (retainedResumeArtwork.branded || !requestedResumeArtwork?.branded)
+  const preferredResumeArtwork = retainedResumeArtwork && (retainedResumeArtwork.preferred || !requestedResumeArtwork?.preferred)
     ? retainedResumeArtwork : requestedResumeArtwork;
   const currentResumeArtwork = retainedResumeArtwork ?? preferredResumeArtwork;
   const pendingResumeArtwork = preferredResumeArtwork?.uri !== currentResumeArtwork?.uri ? preferredResumeArtwork : undefined;
@@ -123,6 +125,8 @@ export function MediaCard({
   const failImage = useCallback((source?: string) => {
     if (source) setFailedImages(previous => previous.includes(source) ? previous : [...previous, source]);
   }, [setFailedImages]);
+  const [failedLogo, setFailedLogo] = useState<string | undefined>(undefined);
+  const resumeLogo = continueWatching && artwork.logo !== failedLogo ? artwork.logo : undefined;
   const [pressed, setPressed] = useState(false);
   const subtitle = typeof item.year === "number" && item.year >= 1888 ? item.year.toString() : item.releaseInfo || "";
   const resumeCaption = item.type === "series"
@@ -182,7 +186,7 @@ export function MediaCard({
         if (event.pointerType !== "mouse" || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
         warmOnIntent();
         homeScene?.hover(paletteOwner.current, {
-          primary: continueWatching ? (currentResumeArtwork?.branded ? currentResumeArtwork.uri : artwork.background) : artwork.poster,
+          primary: continueWatching ? (currentResumeArtwork?.preferred ? currentResumeArtwork.uri : artwork.background) : artwork.poster,
           fallback: continueWatching ? artwork.poster : artwork.background,
         });
       }}
@@ -199,7 +203,7 @@ export function MediaCard({
         if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
         warmOnIntent();
         homeScene?.focus(paletteOwner.current, {
-          primary: continueWatching ? (currentResumeArtwork?.branded ? currentResumeArtwork.uri : artwork.background) : artwork.poster,
+          primary: continueWatching ? (currentResumeArtwork?.preferred ? currentResumeArtwork.uri : artwork.background) : artwork.poster,
           fallback: continueWatching ? artwork.poster : artwork.background,
         });
       }}
@@ -219,8 +223,8 @@ export function MediaCard({
               <ArtworkImage
                 reveal={plane.reveal} waitForDecode src={plane.uri} srcSet={plane.srcSet} sizes={RESUME_IMAGE_SIZES}
                 width={320} height={180} loading="lazy" data-prefetch-artwork=""
-                onReady={() => setPresentedResumeArtwork(previous => previous?.owner === plane.owner && previous.branded
-                  && !plane.branded && !failedImages.includes(previous.uri) ? previous
+                onReady={() => setPresentedResumeArtwork(previous => previous?.owner === plane.owner && previous.preferred
+                  && !plane.preferred && !failedImages.includes(previous.uri) ? previous
                   : previous?.owner === plane.owner && previous.uri === plane.uri ? previous : plane)}
                 onUnavailable={failImage}
                 alt="" className={`${styles.artwork} block w-full h-full object-cover`} draggable={false}
@@ -270,7 +274,13 @@ export function MediaCard({
         </div>
         {continueWatching && <>
           <div className={styles.resumeTitleArea}>
-            {!imageUrl && <span className={styles.resumeFallbackTitle}>{item.name}</span>}
+            {resumeLogo ? (
+              <div className={styles.resumeWordmarkSlot} aria-hidden="true">
+                <ArtworkImage key={resumeLogo} src={resumeLogo} alt="" waitForDecode reveal="late"
+                  data-resume-wordmark="" className={styles.resumeWordmark} draggable={false} loading="lazy"
+                  onUnavailable={setFailedLogo} />
+              </div>
+            ) : <span className={styles.resumeFallbackTitle} aria-hidden="true">{item.name}</span>}
           </div>
           <div className={styles.resumeMetadata}>
             <div className={styles.resumeStatus}>
