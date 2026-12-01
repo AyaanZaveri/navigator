@@ -47,7 +47,8 @@ test('the main detail actions are not gated on the transition, and the unopened 
   assert.match(detail, /<DetailActions[\s\S]*?onPlay=\{streamTarget \?/);
   assert.match(detail, /secondaryReady && !!item\.seasons\?\.length && <EpisodeRail/);
   assert.match(detail, /secondaryReady && !!credits\?\.length/);
-  assert.match(detail, /item && streamRequest && <StreamSelector/);
+  assert.match(detail, /\{streamRequest && <StreamSelector/);
+  assert.doesNotMatch(detail, /item && streamRequest && <StreamSelector/);
 });
 
 
@@ -115,4 +116,49 @@ test('browsing titles does not initialize the native playback component graph', 
   assert.doesNotMatch(detail, /import\s+\{\s*CatalogPlayer\s*\} from/);
   assert.match(detail, /function ActiveCatalogPlayer\(props: CatalogPlayerProps\)[\s\S]*?require\('@\/components\/playback\/catalog-player'\)/);
   assert.match(detail, /playback && <ActiveCatalogPlayer/);
+});
+
+test('detail route commits a frame before initializing the full screen, and cancels on exit', async () => {
+  const { afterFirstDetailFrame } = await import('../lib/detail-navigation.ts');
+  let next = 0;
+  const frames = new Map();
+  let reveals = 0;
+  const schedule = callback => { frames.set(++next, callback); return next; };
+  const cancel = handle => frames.delete(handle);
+  const frame = () => {
+    const callbacks = [...frames.values()];
+    frames.clear();
+    callbacks.forEach(callback => callback());
+  };
+  const stop = afterFirstDetailFrame(schedule, cancel, () => reveals++);
+  frame();
+  assert.equal(reveals, 0);
+  stop();
+  frame();
+  assert.equal(reveals, 0);
+  afterFirstDetailFrame(schedule, cancel, () => reveals++);
+  frame();
+  frame();
+  assert.equal(reveals, 1);
+});
+
+test('movie, series and episode routes share the immediate destination shell', () => {
+  for (const path of ['movie/[id].tsx', 'series/[id]/index.tsx', 'series/[id]/[season]/[episode].tsx']) {
+    const route = readFileSync(new URL(`../app/${path}`, import.meta.url), 'utf8');
+    assert.match(route, /<MediaDetailRoute/);
+    assert.doesNotMatch(route, /media-detail-screen/);
+  }
+  const shell = readFileSync(new URL('../components/details/media-detail-route.tsx', import.meta.url), 'utf8');
+  assert.match(shell, /afterFirstDetailFrame\(requestAnimationFrame, cancelAnimationFrame/);
+  assert.match(shell, /onLayout=\{onLayout\}/);
+  assert.match(shell, /if \(!laidOut\) \{[\s\S]*?setTimeout\(onArrivalLayout, 150\)/);
+  assert.match(shell, /if \(ready\) \{\s*const \{ MediaDetailScreen: Detail \} = require/);
+  assert.match(shell, /getQueryData<MediaItem>\(titleSummaryKey\(props.type, props.id\)\)/);
+  assert.match(shell, /<BackControl/);
+  assert.match(shell, /const query = useTitleQuery\(props.type, props.id, cached\)/);
+  assert.ok(shell.indexOf('useTitleQuery(props.type') < shell.indexOf('if (ready) {'));
+  assert.doesNotMatch(shell, /if \(ready && query|await .*query/);
+  const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(detail, /import\s+\{\s*StreamSelector\s*\} from/);
+  assert.match(detail, /!logo && titleFallback/);
 });

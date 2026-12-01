@@ -13,6 +13,7 @@ import type { StreamPlayback, StreamSnapshot, StreamTarget } from '@/lib/stream-
 import { signInPresentation, signInSheetLayout } from '@/lib/stream-sheet';
 import { THEME } from '@/lib/theme';
 import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
+import { useQueryClient } from '@tanstack/react-query';
 import { useColorScheme } from 'nativewind';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Keyboard, Platform, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
@@ -29,6 +30,7 @@ type StreamSelectorProps = {
 /** Mount only on a playback request. Each request owns its immutable target
  * and the selector's account/discovery lifecycle, including repeated taps. */
 export function StreamSelector({ target, episodeLabel, identity, onScreenVisibilityChange, onSelect }: StreamSelectorProps) {
+  const client = useQueryClient();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
   const { width, height } = useWindowDimensions();
@@ -41,7 +43,10 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
   const preferredPresentation = signInPresentation(width, insets);
   const [accountPresentation, setAccountPresentation] = useState<'sheet' | 'dialog'>(preferredPresentation);
   const [tabletClosing, setTabletClosing] = useState(false);
-  const [snapshot, setSnapshot] = useState(emptyStreamSnapshot);
+  // A confirmed cached account can present an empty loading screen immediately.
+  // Discovery still reads the current secure session and verifies the account;
+  // no previous stream URL, account data or authorization is reused here.
+  const [snapshot, setSnapshot] = useState(() => emptyStreamSnapshot(client.getQueryData<boolean>(['stremio-account-status']) === true));
   const [retry, setRetry] = useState(0);
   const pendingPlayback = useRef<StreamPlayback | null>(null);
   const targetId = target.id;
@@ -99,6 +104,9 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     const publish = (result: StreamSnapshot) => {
       if (controller.signal.aborted) return;
       setSnapshot(presentStreamSnapshot(result, refreshBaseline.current));
+      if (result.signedIn !== null && client.getQueryData(['stremio-account-status']) !== result.signedIn) {
+        client.setQueryData(['stremio-account-status'], result.signedIn);
+      }
       if (result.complete) refreshBaseline.current = undefined;
     };
     void stremioStreams.loadStreamSnapshot(requestTarget, controller.signal, publish).catch(() => {
@@ -108,10 +116,10 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
       controller.abort();
       if (discoveryRequest.current === controller) discoveryRequest.current = null;
     };
-  }, [open, retry, targetId, targetType, targetSeason, targetEpisode]);
+  }, [client, open, retry, targetId, targetType, targetSeason, targetEpisode]);
   useEffect(() => {
-    // Resolve the local account state before showing the account form or stream screen. A guest
-    // never sees the stream header while SecureStore is loading.
+    // With an unknown account, resolve the local state before showing the
+    // account form or streams. A previously confirmed account can show loading.
     if (screenVisible) { visible.current = false; return; }
     if (!open || !ready || tabletSheet || accountDialog || visible.current || !sheet.current) return;
     visible.current = true;

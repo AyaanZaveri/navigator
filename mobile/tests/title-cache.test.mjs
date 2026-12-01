@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { createPrefetchScheduler, rememberTitleSummary, selectPrefetchTitles, titleQueryOptions, titleSummaryKey } from '../lib/title-cache-core.ts';
 
 const title = (id, type = 'movie', fields = {}) => ({ id, type, name: id, ...fields });
@@ -135,10 +135,10 @@ test('prefetch queue bounds running work, shares overlapping requests and remove
   assert.deepEqual(started, ['a', 'b', 'c']);
 });
 
-test('Home prefetches every hero with its actual carousel URL rather than the detail URL', () => {
+test('focused Home prefetches every hero with its actual carousel URL and releases queued work on exit', () => {
   const hero = readFileSync(new URL('../components/home/home-hero.tsx', import.meta.url), 'utf8');
   const cache = readFileSync(new URL('../lib/title-cache.ts', import.meta.url), 'utf8');
-  assert.match(hero, /useTitlePrefetch\(items, items.length, 'carousel'\)/);
+  assert.match(hero, /useTitlePrefetch\(focused \? items : \[\], items.length, 'carousel'\)/);
   assert.match(cache, /heroArtworkCandidates\(summary, Platform.OS === 'android'\)/);
   assert.match(cache, /warmBackdrop\(client, heroArtworkCandidates/);
   assert.match(cache, /warmLogo\(client, summary.logo, usage === 'carousel' \? heroLogoFallback\(summary.id\)/);
@@ -191,4 +191,29 @@ test('hero logos retry native load errors, use independent fallback art, and ret
   assert.match(hero, /!logo && unavailable/);
   assert.doesNotMatch(hero.slice(hero.indexOf('function Wordmark'), hero.indexOf('function HeroMetadata')), /setTimeout/);
   assert.match(cache, /!logo && primaryExhausted && \(!hasAlternate \|\| fallback.isError \|\| fallback.data === null\)/);
+});
+
+
+test('a tapped title remains identifiable while a cold detail request is pending', async t => {
+  const client = new QueryClient();
+  const summary = title('tt123', 'movie', { name: 'Known movie', year: 2020 });
+  rememberTitleSummary(client, summary);
+  let finish;
+  const response = new Promise(resolve => { finish = resolve; });
+  t.mock.method(globalThis, 'fetch', () => response);
+  const observer = new QueryObserver(client, {
+    ...titleQueryOptions('movie', summary.id),
+    placeholderData: client.getQueryData(titleSummaryKey('movie', summary.id)),
+  });
+  const unsubscribe = observer.subscribe(() => {});
+  try {
+    assert.equal(observer.getCurrentResult().isFetching, true);
+    assert.equal(observer.getCurrentResult().isPlaceholderData, true);
+    assert.equal(observer.getCurrentResult().data.name, 'Known movie');
+    const full = client.fetchQuery(titleQueryOptions('movie', summary.id));
+    finish(Response.json({ meta: { ...summary, description: 'Loaded description' } }));
+    await full;
+    assert.equal(observer.getCurrentResult().isPlaceholderData, false);
+    assert.equal(observer.getCurrentResult().data.description, 'Loaded description');
+  } finally { unsubscribe(); client.clear(); }
 });

@@ -8,7 +8,7 @@ import { EpisodeRail, episodeCode } from './episode-rail';
 import { DetailChip } from './detail-chip';
 import { NetworkCredits } from './network-credits';
 import { TitleMetadataBadges } from './title-metadata-badges';
-import { StreamSelector } from './stream-selector';
+import type { StreamSelector as StreamSelectorComponent } from './stream-selector';
 import { streamScreenIdentity } from '@/lib/stream-screen';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import type { CatalogPlayerProps } from '@/components/playback/player-types';
@@ -19,17 +19,17 @@ import { Icon } from '@/components/ui/icon';
 import { TitleWordmark } from '@/components/media/title-wordmark';
 import { RevealingImage } from '@/components/media/revealing-image';
 import { Text } from '@/components/ui/text';
-import { validMediaId, type MediaCastMember, type MediaEpisode, type MediaItem, type MediaType } from '@/lib/home-catalog';
+import { validMediaId, type MediaCastMember, type MediaEpisode, type MediaItem } from '@/lib/home-catalog';
 import { artworkCandidates, heroLogoFallback } from '@/lib/artwork-quality';
 import { useExhaustedArtworkRetry } from '@/lib/use-exhausted-artwork-retry';
-import { creditLabelWidth, detailArtworkHeight, detailArtworkLayers, detailArtworkOverlap, detailCompactWordmarkLayout, detailIdentityGap, detailWordmarkSize, mergeTitleDetails } from '@/lib/detail-presentation';
+import { creditLabelWidth, detailArtworkHeight, detailArtworkLayers, detailArtworkOverlap, detailCompactWordmarkLayout, detailIdentityGap, detailWordmarkSize } from '@/lib/detail-presentation';
 import { mergeEpisodeFacts } from '@/lib/episode-card';
 import { castRailLayout, castRoleLineLimit, mergeCastCredits } from '@/lib/cast-credits';
 import { useEpisodeArtworkPrefetch } from '@/lib/episode-artwork-prefetch';
-import { waitForDetailTransition } from '@/lib/detail-navigation';
+import type { MediaDetailParams } from './media-detail-route';
 import { THEME } from '@/lib/theme';
 import { detailStreamTarget, type StreamPlayback, type StreamTarget } from '@/lib/stream-selection';
-import { titleLogoBounds, titleSummaryKey, useEpisodeSeasonFacts, useRottenTomatoesRating, useSeriesCast, useTitleLogoState, useTitleQuery, type TitleLogo } from '@/lib/title-cache';
+import { titleLogoBounds, useEpisodeSeasonFacts, useRottenTomatoesRating, useSeriesCast, useTitleLogoState, type useTitleQuery, type TitleLogo } from '@/lib/title-cache';
 import { useArtworkStatusBar } from '@/lib/use-artwork-status-bar';
 import { artworkToolbarMetrics } from '@/lib/collapsible-header';
 import { useCollapsibleHeader } from '@/lib/use-collapsible-header';
@@ -48,46 +48,27 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, { FadeIn, FadeOut, ReduceMotion, useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import Animated, { FadeOut, ReduceMotion, useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 
-/** Playback is optional while browsing. Do not initialize its native modules,
- * gesture handlers and overlay code when a title route is first evaluated. */
+/** Stream and playback components are optional while browsing. */
+function StreamSelector(props: React.ComponentProps<typeof StreamSelectorComponent>) {
+  const { StreamSelector: Selector } = require('./stream-selector') as typeof import('./stream-selector');
+  return <Selector {...props} />;
+}
+
 function ActiveCatalogPlayer(props: CatalogPlayerProps) {
   const { CatalogPlayer } = require('@/components/playback/catalog-player') as typeof import('@/components/playback/catalog-player');
   return <CatalogPlayer {...props} />;
 }
 
-function useSecondaryDetailReady() {
-  // Native Stack and Android ExperimentalStack share this event contract.
-  const navigation = useNavigation<{
-    canGoBack(): boolean;
-    addListener(name: 'transitionEnd', listener: (event: { data: { closing: boolean } }) => void): () => void;
-  }>();
-  const reducedMotion = useReducedMotion();
-  const [ready, setReady] = useState(() => Platform.OS === 'web' || reducedMotion || !navigation.canGoBack());
-  useLayoutEffect(() => {
-    if (ready) return;
-    return waitForDetailTransition(
-      listener => navigation.addListener('transitionEnd', listener),
-      callback => {
-        const timer = setTimeout(callback, 500);
-        return () => clearTimeout(timer);
-      },
-      () => setReady(true),
-    );
-  }, [navigation, ready]);
-  return ready;
-}
-
-function TitleIdentity({ item, logo, logoUnavailable, width, roomy, left, right, light, hidden, animatedStyle, onLayout }: {
-  item: MediaItem; logo?: TitleLogo; logoUnavailable: boolean; width: number; roomy: boolean; left: number; right: number; light: boolean;
+function TitleIdentity({ item, logo, width, roomy, left, right, light, hidden, animatedStyle, onLayout }: {
+  item: MediaItem; logo?: TitleLogo; width: number; roomy: boolean; left: number; right: number; light: boolean;
   hidden: boolean; animatedStyle: ReturnType<typeof useCollapsibleHeader>['largeTitleStyle']; onLayout: (event: LayoutChangeEvent) => void;
 }) {
   const size = detailWordmarkSize(width, roomy, logo && logo.image.width / logo.image.height, titleLogoBounds(logo));
   const logoUri = logo?.uri ?? item.logo;
   const lateArrival = useRef(!logo).current;
-  const titleFallback = <Animated.View entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)}
-    exiting={FadeOut.duration(160).reduceMotion(ReduceMotion.System)} style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }]}>
+  const titleFallback = <Animated.View exiting={FadeOut.duration(160).reduceMotion(ReduceMotion.System)} style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }]}>
     <Text className="text-[32px] font-nav-semibold tracking-tight leading-[37px]" style={{ textAlign: roomy ? 'auto' : 'center' }} role="heading">{item.name}</Text>
   </Animated.View>;
   return (
@@ -100,7 +81,7 @@ function TitleIdentity({ item, logo, logoUnavailable, width, roomy, left, right,
       onLayout={onLayout}
       style={[{ width, alignSelf: 'center', alignItems: roomy ? 'flex-start' : 'center', justifyContent: 'flex-end', marginLeft: left, marginRight: right }, animatedStyle]}>
       <View style={logo ? size : { width: Math.min(width, size.width), minHeight: size.height }}>
-        {logoUnavailable && !logo && titleFallback}
+        {!logo && titleFallback}
         {logo && <TitleWordmark logo={logo} uri={logoUri} light={light} slot={size} canvasWidth={Math.min(width * 0.96, roomy ? 520 : width)}
           alignment={{ x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 1 }} revealArrival={lateArrival} />}
       </View>
@@ -166,10 +147,14 @@ function Synopsis({ description }: { description: string }) {
   );
 }
 
-export function MediaDetailScreen({ type, id, episode, resumePosition }: { type: MediaType; id: string; resumePosition?: number; episode?: { season: number; number: number } }) {
+export function MediaDetailScreen({ type, id, episode, resumePosition, item, query, cached, secondaryReady }: MediaDetailParams & {
+  item?: MediaItem;
+  cached?: MediaItem;
+  query: ReturnType<typeof useTitleQuery>;
+  secondaryReady: boolean;
+}) {
   const router = useRouter();
   const navigation = useNavigation();
-  const secondaryReady = useSecondaryDetailReady();
   const queryClient = useQueryClient();
   const { top, bottom, left, right } = useSafeAreaInsets();
   const { width, height, fontScale } = useWindowDimensions();
@@ -202,11 +187,15 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
     if (Platform.OS === 'ios') navigation.setOptions({ gestureEnabled: !streamScreenVisible && !playback });
   }, [navigation, playback, streamScreenVisible]);
   const focused = useIsFocused();
-  const cached = queryClient.getQueryData<MediaItem>(titleSummaryKey(type, id));
-  const query = useTitleQuery(type, id, cached);
+  // Prepare the optional stream UI only after the native title transition.
+  // The Play and episode actions can still open it before this idle warm-up.
+  useEffect(() => {
+    if (!secondaryReady || !focused || typeof requestIdleCallback !== 'function') return;
+    const handle = requestIdleCallback(() => { require('./stream-selector'); });
+    return () => cancelIdleCallback(handle);
+  }, [secondaryReady, focused]);
   const rottenTomatoes = useRottenTomatoesRating(type, id);
-  const item = useMemo(() => mergeTitleDetails(cached, query.data), [cached, query.data]);
-  const { logo, unavailable: logoUnavailable } = useTitleLogoState(item?.logo, item ? heroLogoFallback(item.id) : undefined);
+  const { logo } = useTitleLogoState(item?.logo, item ? heroLogoFallback(item.id) : undefined);
   const compactLogo = detailCompactWordmarkLayout(availableWidth, gutter, roomy, logo && logo.image.width / logo.image.height, titleLogoBounds(logo), leadingCompact);
   const season = chosenSeason ?? item?.seasons?.find(row => row.number > 0)?.number ?? item?.seasons?.[0]?.number ?? 1;
   const seasonFacts = useEpisodeSeasonFacts(item, season, secondaryReady);
@@ -306,7 +295,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
               {!light && <LinearGradient style={StyleSheet.absoluteFill} colors={['rgba(0,0,0,0.44)', 'transparent', 'transparent', theme.background, theme.background]} locations={[0, 0.32, 0.62, 0.96, 1]} />}
             </Animated.View>}
             {heroArt && <View pointerEvents="none" style={{ position: 'absolute', start: 0, end: 0, bottom: -artworkOverlap, height: 5, backgroundColor: theme.background }} />}
-            <TitleIdentity item={item} logo={logo} logoUnavailable={logoUnavailable} light={light} width={bodyWidth} roomy={roomy} left={left} right={right}
+            <TitleIdentity item={item} logo={logo} light={light} width={bodyWidth} roomy={roomy} left={left} right={right}
               hidden={header.visibility.title} animatedStyle={header.largeTitleStyle} onLayout={header.onTitleLayout} />
           </View>
           <View style={{ paddingLeft: left, paddingRight: right }}>
@@ -318,7 +307,9 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
                     <DetailActions item={item} episode={playEpisode} episodes={episodes} onShuffle={openEpisodeStreams}
                       onPlay={streamTarget ? () => openStreams(streamTarget) : undefined} />
                   </View>
-                  <Synopsis key={currentEpisode?.id ?? item.id} description={currentEpisode?.description || item.description || 'No description is available.'} />
+                  {!(currentEpisode?.description || item.description) && query.isFetching
+                    ? <ActivityIndicator color={theme.mutedForeground} accessibilityLabel="Loading title details" />
+                    : <Synopsis key={currentEpisode?.id ?? item.id} description={currentEpisode?.description || item.description || 'No description is available.'} />}
                   {!!(item.genres?.length || item.director?.length || item.writer?.length) && <TitleCredits item={item} fontScale={fontScale} width={roomy ? Math.min(bodyWidth, 680) : bodyWidth} />}
               </View>
               {secondaryReady && !!item.seasons?.length && <EpisodeRail item={item} season={season} onSeason={setChosenSeason} episodes={episodes} onPressEpisode={openEpisodeStreams} loading={query.isFetching && !episodes.length} artworkActive={glassActive}
@@ -336,7 +327,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
             </View>
           </View>
         </> : <View className="items-center justify-center gap-4 px-6" style={{ paddingTop: top + 120 }}>
-          {query.isPending && validMediaId(id) ? <ActivityIndicator color={theme.foreground} /> : <><Text className="text-xl font-nav-semibold">Title unavailable</Text><Button onPress={goBack}><Text>Go home</Text></Button></>}
+          {query.isPending && validMediaId(id) ? <ActivityIndicator color={theme.foreground} accessibilityLabel="Loading title details" /> : <><Text className="text-xl font-nav-semibold">Title unavailable</Text>{validMediaId(id) && <Button onPress={() => void query.refetch()}><Text>Try again</Text></Button>}<Button variant="secondary" onPress={goBack}><Text>Go back</Text></Button></>}
         </View>}
         </Animated.View>
       </Animated.ScrollView>
@@ -363,11 +354,11 @@ export function MediaDetailScreen({ type, id, episode, resumePosition }: { type:
           style={[{ position: 'absolute', top: toolbar.toolbarPaddingTop, bottom: toolbar.toolbarPaddingBottom,
             left: left + compactLogo.inset, right: right + compactLogo.inset, alignItems: leadingCompact ? 'flex-start' : 'center', justifyContent: 'center' }, header.compactTitleStyle]}>
           {logo ? <TitleWordmark logo={logo} uri={logo.uri ?? item.logo} light={light} reveal={false} slot={{ width: compactLogo.width, height: compactLogo.height }} alignment={{ x: leadingCompact ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 0.5 }} />
-            : logoUnavailable && <Text role="heading" className="text-base leading-5 font-nav-semibold" style={{ textAlign: leadingCompact ? I18nManager.isRTL ? 'right' : 'left' : 'center' }} numberOfLines={2}>{item.name}</Text>}
+            : <Text role="heading" className="text-base leading-5 font-nav-semibold" style={{ textAlign: leadingCompact ? I18nManager.isRTL ? 'right' : 'left' : 'center' }} numberOfLines={2}>{item.name}</Text>}
         </Animated.View>}
       </View>
       <PortalHost name={menuHost.name} />
-      {item && streamRequest && <StreamSelector key={streamRequest.sequence} target={streamRequest.target}
+      {streamRequest && <StreamSelector key={streamRequest.sequence} target={streamRequest.target}
         episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} />}
       {playback && <ActiveCatalogPlayer title={playback.title} metadata={playback.metadata} source={playback.source} resumePosition={playback.resumePosition} onProgress={reportProgress} onClose={() => setPlayback(undefined)} />}
     </View>
