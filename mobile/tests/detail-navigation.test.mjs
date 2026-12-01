@@ -213,14 +213,23 @@ test('zoom detail screens reserve the native zoom gesture instead of generic ful
 
 test('native title zoom has a real backdrop grab area outside the scroll view', async () => {
   const { titleBackdropGrabLayout } = await import('../lib/title-backdrop-grab.ts');
-  for (const [width, height, inset] of [[1366, 580, 24], [390, 330, 54]]) {
-    const zones = titleBackdropGrabLayout(width, height, inset);
-    assert.equal(zones.top.top, inset);
-    assert.ok(zones.top.height >= 64);
-    assert.ok(zones.left.width >= 48);
-    assert.ok(zones.right.left + zones.right.width === width);
-    assert.ok(zones.left.top + zones.left.height <= height - Math.min(160, height * .28));
-    assert.ok(zones.left.width + zones.right.width < width / 2, 'middle stays scrollable');
+  for (const [width, height, artwork, top, bottom, gutter] of [
+    [1024, 1366, 580, 24, 20, 32],
+    [1366, 1024, 580, 24, 20, 32],
+    [390, 844, 330, 54, 34, 16],
+  ]) {
+    const zones = titleBackdropGrabLayout(width, height, artwork, top, bottom, gutter);
+    assert.equal(zones.top.top, top);
+    assert.ok(zones.leadingArtwork.width >= width * .38, 'upper-leading area is much wider than the edge strip');
+    assert.ok(zones.leadingArtwork.top + zones.leadingArtwork.height >= artwork * .75);
+    assert.equal(zones.leadingBody.top, top);
+    assert.equal(zones.leadingBody.top + zones.leadingBody.height, height - bottom);
+    assert.ok(zones.leadingBody.width < gutter, 'body strip never overlaps a rail or action');
+    assert.ok(zones.trailingArtwork.left > zones.leadingArtwork.width, 'middle stays scrollable');
+    assert.equal(zones.trailingArtwork.left + zones.trailingArtwork.width, width);
+    const rtl = titleBackdropGrabLayout(width, height, artwork, top, bottom, gutter, true);
+    assert.equal(rtl.leadingArtwork.left + rtl.leadingArtwork.width, width);
+    assert.equal(rtl.leadingBody.left + rtl.leadingBody.width, width);
   }
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   const zones = readFileSync(new URL('../components/details/title-backdrop-grab-zones.tsx', import.meta.url), 'utf8');
@@ -228,6 +237,8 @@ test('native title zoom has a real backdrop grab area outside the scroll view', 
   assert.match(route, /useState\(hasActiveMediaZoomSource\)/);
   assert.match(detail, /<\/BlurTargetView>\s*<TitleBackdropGrabZones enabled=\{nativeZoomEnabled && hasZoomSource && focused/);
   assert.match(zones, /scrollY.get\(\) <= 4/);
-  assert.match(zones, /if \(!enabled \|\| !atStart\) return null/);
+  assert.match(zones, /if \(!enabled\) return null/);
+  assert.match(zones, /atStart \|\| edge === 'leadingBody'/);
+  assert.match(route, /if \(focused && hasActiveMediaZoomSource\(\)\) setHasZoomSource\(true\)/);
   assert.match(zones, /collapsable=\{false\}\s*pointerEvents="auto"/);
 });

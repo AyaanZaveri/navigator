@@ -6,7 +6,7 @@ import { loadDetailScreenModule } from '@/lib/detail-screen-module';
 import type { MediaItem, MediaType } from '@/lib/home-catalog';
 import { titleSummaryKey, useTitleLogoState, useTitleQuery } from '@/lib/title-cache';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigation } from 'expo-router';
+import { Link, useIsFocused, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -50,7 +50,13 @@ export function MediaDetailRoute(props: MediaDetailParams) {
   const item = useMemo(() => mergeTitleDetails(cached, query.data), [cached, query.data]);
   const logoState = useTitleLogoState(item?.logo, item ? heroLogoFallback(item.id) : undefined);
   const secondaryReady = useSecondaryDetailReady();
-  const [hasZoomSource] = useState(hasActiveMediaZoomSource);
+  const [hasZoomSource, setHasZoomSource] = useState(hasActiveMediaZoomSource);
+  const focused = useIsFocused();
+  // A preloaded route can mount before a Link raises its artwork source.
+  // Capture it on actual focus as well, then retain it for this route.
+  useLayoutEffect(() => {
+    if (focused && hasActiveMediaZoomSource()) setHasZoomSource(true);
+  }, [focused]);
   const navigation = useNavigation<{
     addListener(name: 'transitionEnd', listener: (event: { data: { closing: boolean } }) => void): () => void;
   }>();
