@@ -29,8 +29,8 @@ def instrument(root):
             'const open = useCallback((item: MediaItem) => {\n    console.log(`NAVIGATOR_TITLE_NAV press ${item.type}:${item.id} ${Date.now()} hero`);\n    prepareTitle(item);')
     replace(root / 'components/details/media-detail-route.tsx', 'testID="title-detail-arrival" onLayout={onLayout}',
             'testID="title-detail-arrival" onLayout={() => { if (item) console.log(`NAVIGATOR_TITLE_NAV arrival ${item.type}:${item.id} ${Date.now()} layout`); onLayout(); }}')
-    replace(root / 'components/details/media-detail-screen.tsx', 'testID="title-detail-page" className="flex-1 bg-background"',
-            'testID="title-detail-page" onLayout={() => console.log(`NAVIGATOR_TITLE_NAV detail ${type}:${id} ${Date.now()} layout`)} className="flex-1 bg-background"')
+    replace(root / 'components/details/media-detail-screen.tsx', 'testID="title-detail-content" style=',
+            'testID="title-detail-content" onLayout={() => console.log(`NAVIGATOR_TITLE_NAV detail ${type}:${id} ${Date.now()} layout`)} style=')
 
 
 def report(log):
@@ -49,11 +49,14 @@ def report(log):
                 continue
             if event == 'arrival' and sample['arrival_ms'] is None:
                 sample['arrival_ms'] = elapsed
-            elif event == 'detail':
+            elif event == 'detail' and sample['detail_ms'] is None:
                 sample['detail_ms'] = elapsed
+            # With one mounted tree, the two native layout callbacks can
+            # arrive in either order in the same commit.
+            if sample['arrival_ms'] is not None and sample['detail_ms'] is not None:
                 samples.append(pending.pop(identity))
     samples.extend(pending.values())
-    completed = [sample for sample in samples if sample['arrival_ms'] is not None and sample['detail_ms'] is not None and sample['arrival_ms'] <= sample['detail_ms']]
+    completed = [sample for sample in samples if sample['arrival_ms'] is not None and sample['detail_ms'] is not None]
     return {
         'measurement': 'Committed JS tap to native layout callback, not first presented frame',
         'sample_count': len(completed),

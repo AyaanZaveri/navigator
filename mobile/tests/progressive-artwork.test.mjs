@@ -362,6 +362,15 @@ test('immediately revealed Android resume art uses a clipped precomposed lower p
   assert.match(artwork, /transition=\{revealResumeBase && !reducedMotion \? 180 : 0\}/);
   assert.match(artwork, /const overlayOpacity = useSharedValue\(revealImmediately && !resumePlane \? 1 : 0\)/);
   assert.match(artwork, /const instantResumeBlur = resumeBlurSeen && Date.now\(\) - baseDisplayedAt.current <= 34/);
-  assert.match(artwork, /const instant = resumePlane \? instantResumeBlur : revealImmediately \|\| cached/);
+  assert.match(artwork, /const instant = resumePlane \? instantResumeBlur : revealImmediately \|\| \(cached && !fadeArrival\)/);
   assert.match(artwork, /overlayOpacity.set\(instant \? 1 : withTiming\(1,/);
+});
+
+
+test('a late detail backdrop fades even on a cache hit without snapping mid-reveal', () => {
+  const artwork = readFileSync(new URL('../components/effects/progressive-artwork.tsx', import.meta.url), 'utf8');
+  assert.equal((artwork.match(/const fadeArrival = useRef\(revealArrival\).current/g) ?? []).length, 2);
+  assert.match(artwork, /baseCompositeReady.current && !fadeArrival/);
+  assert.match(artwork, /!onReady && !fadeArrival\) groupOpacity.set\(1\)/);
+  assert.match(artwork, /groupOpacity.set\(revealImmediately \|\| benchmark \|\| \(cached && !fadeArrival\) \? 1 : withTiming/);
 });

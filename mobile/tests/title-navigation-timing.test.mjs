@@ -37,3 +37,17 @@ test('timing reports distinguish arrival from content layout and retain incomple
     assert.match(result.measurement, /not first presented frame/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+
+test('layout callbacks from one native commit can arrive in either order', () => {
+  const root = mkdtempSync(join(tmpdir(), 'navigator-title-timing-order-'));
+  try {
+    const log = join(root, 'metro.log'), output = join(root, 'timing.json');
+    writeFileSync(log, `LOG NAVIGATOR_TITLE_NAV press movie:tt1 1796000000000 poster\nLOG NAVIGATOR_TITLE_NAV detail movie:tt1 1796000000040 layout\nLOG NAVIGATOR_TITLE_NAV arrival movie:tt1 1796000000041 layout\n`);
+    execFileSync('python3', [script, 'report', log, output]);
+    const result = JSON.parse(readFileSync(output, 'utf8'));
+    assert.equal(result.sample_count, 1);
+    assert.equal(result.arrival_median_ms, 41);
+    assert.equal(result.detail_median_ms, 40);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

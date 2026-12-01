@@ -48,7 +48,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, { FadeOut, ReduceMotion, useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, ReduceMotion, useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 
 /** Stream and playback components are optional while browsing. */
 function StreamSelector(props: React.ComponentProps<typeof StreamSelectorComponent>) {
@@ -147,11 +147,12 @@ function Synopsis({ description }: { description: string }) {
   );
 }
 
-export function MediaDetailScreen({ type, id, episode, resumePosition, item, query, cached, secondaryReady, logoState }: MediaDetailParams & {
+export function MediaDetailScreen({ type, id, episode, resumePosition, item, query, cached, secondaryReady, logoState, artworkReady }: MediaDetailParams & {
   item?: MediaItem;
   cached?: MediaItem;
   query: ReturnType<typeof useTitleQuery>;
   secondaryReady: boolean;
+  artworkReady: boolean;
   logoState: ReturnType<typeof useTitleLogoState>;
 }) {
   const router = useRouter();
@@ -288,8 +289,8 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
         {item ? <>
           <View className="relative justify-end" style={{ minHeight: heroArt ? artHeight : top + 112, paddingTop: top + 48, paddingBottom: detailIdentityGap(roomy) }}>
             {heroArt && <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[{ position: 'absolute', top: 0, start: 0, end: 0, bottom: 4 - artworkOverlap, overflow: 'hidden', transformOrigin: 'center bottom' }, artworkMotion]}>
-              {artworkLayers.map(uri => <ProgressiveArtwork key={uri} uri={uri} backgroundColor={theme.background} light={light} contentPosition={{ top: '38%', left: '50%' }}
-                transparentWhileLoading
+              {artworkReady && artworkLayers.map(uri => <ProgressiveArtwork key={uri} uri={uri} backgroundColor={theme.background} light={light} contentPosition={{ top: '38%', left: '50%' }}
+                transparentWhileLoading revealArrival={!displayedArt}
                 revealImmediately={!!displayedArt && uri !== displayedArt}
                 onDisplayed={() => { if (uri === art) setDisplayedArtwork({ identity: artworkIdentity, uri }); }}
                 onError={() => setFailedArtwork(previous => previous.includes(uri) ? previous : [...previous, uri])} />)}
@@ -299,7 +300,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
             <TitleIdentity item={item} logo={logo} logoUnavailable={logoUnavailable} light={light} width={bodyWidth} roomy={roomy} left={left} right={right}
               hidden={header.visibility.title} animatedStyle={header.largeTitleStyle} onLayout={header.onTitleLayout} />
           </View>
-          <View style={{ paddingLeft: left, paddingRight: right }}>
+          {artworkReady && <Animated.View entering={Platform.OS === 'web' ? undefined : FadeIn.duration(120).reduceMotion(ReduceMotion.System)} style={{ paddingLeft: left, paddingRight: right }}>
             <View className="self-center" style={{ width: bodyWidth, gap: roomy ? 32 : 20 }}>
               <View testID="title-detail-content" style={{ width: '100%', gap: 20, maxWidth: roomy ? 680 : undefined, alignSelf: roomy ? 'flex-start' : 'center' }}>
                   {currentEpisode && <Text testID="episode-detail-name" className="text-xl font-nav-semibold" style={{ textAlign: roomy ? 'auto' : 'center' }}>{episodeCode(currentEpisode)} · {currentEpisode.name}</Text>}
@@ -326,7 +327,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
               {secondaryReady && item.type === 'series' && <NetworkCredits networks={item.networks} />}
               {query.isError && cached && <Text variant="muted">Showing cached title information.</Text>}
             </View>
-          </View>
+          </Animated.View>}
         </> : <View className="items-center justify-center gap-4 px-6" style={{ paddingTop: top + 120 }}>
           {query.isPending && validMediaId(id) ? <ActivityIndicator color={theme.foreground} accessibilityLabel="Loading title details" /> : <><Text className="text-xl font-nav-semibold">Title unavailable</Text>{validMediaId(id) && <Button onPress={() => void query.refetch()}><Text>Try again</Text></Button>}<Button variant="secondary" onPress={goBack}><Text>Go back</Text></Button></>}
         </View>}
@@ -359,7 +360,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
         </Animated.View>}
       </View>
       <PortalHost name={menuHost.name} />
-      {streamRequest && <StreamSelector key={streamRequest.sequence} target={streamRequest.target}
+      {artworkReady && streamRequest && <StreamSelector key={streamRequest.sequence} target={streamRequest.target}
         episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} />}
       {playback && <ActiveCatalogPlayer title={playback.title} metadata={playback.metadata} source={playback.source} resumePosition={playback.resumePosition} onProgress={reportProgress} onClose={() => setPlayback(undefined)} />}
     </View>

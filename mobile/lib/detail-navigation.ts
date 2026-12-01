@@ -27,7 +27,7 @@ export function waitForDetailTransition(
   };
 }
 
-/** Give the native screen a committed frame before mounting the full detail tree. */
+/** Give the native screen a committed frame before mounting additional detail content. */
 export function afterFirstDetailFrame(
   schedule: (callback: () => void) => number,
   cancel: (handle: number) => void,

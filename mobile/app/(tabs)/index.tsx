@@ -14,9 +14,10 @@ import type { HomeSection, MediaItem } from '@/lib/home-catalog';
 import { heroEdgeContentTranslation, heroLayout } from '@/lib/hero-presentation';
 import { useArtworkStatusBar } from '@/lib/use-artwork-status-bar';
 import { useDeferredScreenFocus } from '@/lib/use-deferred-screen-focus';
+import { detailScreenModuleLoaded, warmDetailScreenModule } from '@/lib/detail-screen-module';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Platform, View, useWindowDimensions } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useComposedEventHandler, useReducedMotion } from 'react-native-reanimated';
@@ -103,6 +104,14 @@ export default function HomeScreen() {
     router.push({ pathname: item.type === 'movie' ? '/movie/[id]' : '/series/[id]', params: { id: item.id } });
   }, [prepareTitle, router]);
   const hasHero = featured.length > 0;
+  const canWarmDetail = hasHero || sections.length > 0;
+  // Warm one shared JS module after Home is visible. Do not render offscreen
+  // native detail pages or perform the first evaluation inside the tap handler.
+  useEffect(() => {
+    if (!canWarmDetail || !focused || Platform.OS === 'web' || detailScreenModuleLoaded() || typeof requestIdleCallback !== 'function') return;
+    const handle = requestIdleCallback(warmDetailScreenModule);
+    return () => cancelIdleCallback(handle);
+  }, [canWarmDetail, focused]);
   const [artworkUri, setArtworkUri] = useState<string>();
   const heroGeometry = heroLayout(width, height, insets.left, insets.right);
   const artworkHeight = heroGeometry.height - 4;
