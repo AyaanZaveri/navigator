@@ -270,7 +270,33 @@
   border-radius: 12px 12px 0 0;
 }
 
+/* The episode overlay is only as tall as the artwork preview. Dim the
+   complete artwork and glass below the copy instead of ending the scrim
+   abruptly at the text boundary. */
 .episodePlayOverlay::before { display: none; }
+
+.episodeBody::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: rgb(0 0 0 / 25%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+.episodeCard:not([data-upcoming]):has(:focus-visible) .episodeBody::before {
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .episodeCard:not([data-upcoming]):hover .episodeBody::before { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .episodeBody::before { transition: none; }
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .episodeBody {

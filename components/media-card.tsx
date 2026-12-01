@@ -251,15 +251,13 @@ export function MediaCard({
             </div>
           )}
         </div>
-        {!continueWatching && (
-          <div className={`${styles.playOverlay} absolute inset-0 z-30 flex items-center justify-center`}>
-            <button type="button" aria-label={`Play ${item.episodeTitle || item.name}`}
-              onClick={handlePlayClick} onPointerEnter={preloadPlayer} onFocus={preloadPlayer}
-              className={`${styles.playButton} relative z-40 rounded-full p-3 backdrop-blur-md`} draggable={false}>
-              <Play className="h-6 w-6 text-white fill-white" aria-hidden="true" />
-            </button>
-          </div>
-        )}
+        <div className={`${styles.playOverlay} absolute inset-0 z-30 flex items-center justify-center`}>
+          <button type="button" aria-label={`Play ${item.episodeTitle || item.name}`}
+            onClick={handlePlayClick} onPointerEnter={preloadPlayer} onFocus={preloadPlayer}
+            className={`${styles.playButton} relative z-40 rounded-full p-3 backdrop-blur-md`} draggable={false}>
+            <Play className="h-6 w-6 text-white fill-white" aria-hidden="true" />
+          </button>
+        </div>
         <div className={`${styles.status} pointer-events-none absolute inset-0 z-40`}>
           <WatchedIndicator
             id={historyId}
@@ -276,11 +274,9 @@ export function MediaCard({
           </div>
           <div className={styles.resumeMetadata}>
             <div className={styles.resumeStatus}>
-              <button type="button" aria-label={`Play ${item.episodeTitle || item.name}`}
-                onClick={handlePlayClick} onPointerEnter={preloadPlayer} onFocus={preloadPlayer}
-                className={styles.resumePlay} draggable={false}>
-                <Play size={12} fill="currentColor" aria-hidden="true" />
-              </button>
+              <span className={styles.resumeIndicator} aria-hidden="true">
+                <Play size={12} fill="currentColor" />
+              </span>
               {progressPercent !== null && (
                 <div role="progressbar" aria-label={`${item.name} playback progress`} aria-valuemin={0} aria-valuemax={100}
                   aria-valuenow={progressPercent} aria-valuetext={remaining !== undefined ? `${remaining} minutes left` : item.progressLabel || undefined}
