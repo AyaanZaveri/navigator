@@ -200,4 +200,3 @@ export function renderEpisodeGlass(source: EpisodeGlassPixels, imageEnd: number)
     while (!next.done) next = steps.next();
     return next.value;
 }
-
