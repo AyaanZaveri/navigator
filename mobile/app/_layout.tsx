@@ -55,7 +55,7 @@ export default function RootLayout() {
   const { colorScheme } = useColorScheme();
   const nativeZoomEnabled = useMediaZoomEnabled();
   // Start source-anchored titles with the system zoom recognizer only. The
-  // detail route enables iOS 26's bounded native content-pop after arrival.
+  // detail route opts into the patched interior pan after native arrival.
   const titleGestureOptions = nativeZoomEnabled ? { fullScreenGestureEnabled: false } : undefined;
   const [cacheReady, setCacheReady] = useState(false);
   useEffect(() => {
