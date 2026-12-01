@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseResumeItems, isResumeBackdropAllowed, preferredResumeArtwork, resumeArtwork, resumeArtworkCandidates, resumeCardLayout } from '../lib/continue-watching.ts';
+import { parseResumeItems, preferredResumeArtwork, resumeArtwork, resumeArtworkCandidates, resumeCardLayout } from '../lib/continue-watching.ts';
 import { episodeCardLayout } from '../lib/episode-card.ts';
 import { createStreamClient } from '../lib/stream-api.ts';
 
@@ -62,42 +62,38 @@ test('progress writes preserve library membership and existing history, and clea
   assert.equal(saved[1].state.timeOffset, 0);
 });
 
-test('Continue Watching prefers textless artwork and excludes baked-in logos and posters', () => {
+test('Continue Watching prefers English branded artwork and falls back to ordinary backdrops without separate logos', () => {
   const item = parseResumeItems([series])[0];
   const detail = { ...item, brandedBackdrop: 'https://image.tmdb.org/t/p/w1280/branded.jpg',
-    textlessBackdrop: 'https://image.tmdb.org/t/p/w1280/textless.jpg',
-    background: 'https://image.tmdb.org/t/p/w1280/plain.jpg', logo: 'https://image.tmdb.org/t/p/original/logo.png',
-    poster: 'https://image.tmdb.org/t/p/w500/poster.jpg' };
-  assert.deepEqual(resumeArtwork(item, detail), { source: detail.textlessBackdrop, textless: true });
-  assert.deepEqual(resumeArtwork(item, detail, [detail.textlessBackdrop]), { source: detail.background, textless: false });
+    background: 'https://image.tmdb.org/t/p/w1280/plain.jpg', logo: 'https://image.tmdb.org/t/p/original/logo.png' };
+  assert.deepEqual(resumeArtwork(item, detail), { source: detail.brandedBackdrop, branded: true });
+  assert.deepEqual(resumeArtwork(item, detail, [detail.brandedBackdrop]), { source: detail.background, branded: false });
   assert.equal(resumeArtwork(item).source, item.background);
-  const branded = { ...item, background: 'https://image.tmdb.org/t/p/w780/branded.jpg', brandedBackdrop: detail.brandedBackdrop, poster: detail.poster };
-  assert.equal(isResumeBackdropAllowed(branded.background, branded, detail), false);
-  assert.equal(resumeArtwork(branded).source, undefined);
-  assert.equal(resumeArtwork({ ...item, background: undefined, poster: detail.poster }).source, undefined);
-  assert.deepEqual(resumeArtworkCandidates(item, detail), [detail.textlessBackdrop, detail.background, item.background]);
+  const cached = { ...item, brandedBackdrop: detail.brandedBackdrop };
+  assert.equal(resumeArtwork(cached).source, detail.brandedBackdrop);
+  assert.equal(resumeArtwork(cached, { ...detail, brandedBackdrop: 'https://image.tmdb.org/t/p/w1280/new.jpg' }).source, detail.brandedBackdrop);
+
 });
 
-test('resume artwork upgrades only to a confirmed textless backdrop and never downgrades a displayed one', () => {
-  const ordinary = { source: 'ordinary', textless: false };
-  const other = { source: 'other ordinary', textless: false };
-  const textless = { source: 'textless', textless: true };
-  const newTextless = { source: 'other textless', textless: true };
+test('resume artwork upgrades only to a branded backdrop and never downgrades a displayed branded one', () => {
+  const ordinary = { source: 'ordinary', branded: false };
+  const other = { source: 'other ordinary', branded: false };
+  const branded = { source: 'branded', branded: true };
+  const newBranded = { source: 'other branded', branded: true };
   assert.equal(preferredResumeArtwork(ordinary, undefined, []), ordinary);
   assert.equal(preferredResumeArtwork(other, ordinary, []), ordinary);
-  assert.equal(preferredResumeArtwork(textless, ordinary, []), textless);
-  assert.equal(preferredResumeArtwork(ordinary, textless, []), textless);
-  assert.equal(preferredResumeArtwork(newTextless, textless, []), textless);
-  assert.equal(preferredResumeArtwork(ordinary, textless, [textless.source]), ordinary);
+  assert.equal(preferredResumeArtwork(branded, ordinary, []), branded);
+  assert.equal(preferredResumeArtwork(ordinary, branded, []), branded);
+  assert.equal(preferredResumeArtwork(newBranded, branded, []), branded);
+  assert.equal(preferredResumeArtwork(ordinary, branded, [branded.source]), ordinary);
 });
 
 test('resume artwork uses the same candidate set for retry and rendering', () => {
   const item = parseResumeItems([series])[0];
   const detail = { ...item, brandedBackdrop: 'https://image.tmdb.org/t/p/w1280/branded.jpg',
-    textlessBackdrop: 'https://image.tmdb.org/t/p/w1280/textless.jpg', background: 'https://image.tmdb.org/t/p/w1280/plain.jpg' };
+    background: 'https://image.tmdb.org/t/p/w1280/plain.jpg' };
   const candidates = resumeArtworkCandidates(item, detail);
-  assert.equal(candidates[0], detail.textlessBackdrop);
-  assert.ok(!candidates.includes(detail.brandedBackdrop));
+  assert.equal(candidates[0], detail.brandedBackdrop);
   assert.ok(candidates.includes(item.background));
   assert.equal(new Set(candidates).size, candidates.length);
   assert.equal(resumeArtwork(item, detail, candidates).source, undefined);
@@ -132,21 +128,15 @@ test('fresh Continue Watching data survives focus changes and refreshes when pro
 });
 
 
-test('resume artwork keeps the previous safe image until a textless replacement displays', () => {
+test('resume artwork keeps the previous image until branded replacement displays', () => {
   const source = readFileSync(new URL('../components/home/continue-watching.tsx', import.meta.url), 'utf8');
   assert.match(source, /const \[presented, setPresented\] = useState<ResumeArtwork>\(\)/);
-  assert.match(source, /const current = safePresented\?\.source && !failed.includes\(safePresented.source\) \? safePresented.source : requested/);
+  assert.match(source, /const current = presented\?\.source && !failed.includes\(presented.source\) \? presented.source : requested/);
   assert.match(source, /const layers = current \? \(pending \? \[current, pending\] : \[current\]\) : \[\]/);
   assert.match(source, /key=\{uri\}/);
   assert.match(source, /onBaseDisplayed=\{\(\) => \{ if \(uri === requested\) setPresented\(previous => previous\?\.source === uri \? previous : preferred\); \}\}/);
-  assert.match(source, /isResumeBackdropAllowed\(presented.source, item, detail\)/);
-  assert.match(source, /<TitleWordmark[^>]+artworkShadow/);
-  assert.match(source, /useTitleLogoState\(logoUri,/);
-  assert.match(source, /heroLogoFallback\(item.id\)/);
-  assert.match(source, /onDisplayed=\{\(\) => setPresentedLogo\(logo\)\}/);
-  assert.match(source, /onError=\{\(\) => failLogo\(logo.uri\)\}/);
-  assert.match(source, /logoUnavailable && <Text[^>]+fallbackTitle/);
-  assert.match(source, /slot=\{\{ width: Math.min\(width \* 0.78, width - 32\), height: backdropHeight \* 0.36 \}\}/);
+  assert.match(source, /!current && <Text[^>]+fallbackTitle/);
+  assert.doesNotMatch(source, /useTitleLogo|TitleWordmark|displayedSource/);
 
 });
 
