@@ -14,6 +14,16 @@ export function searchGridLayout(width: number, fontScale = 1) {
   return { gutter, columns, cardWidth: (available - (columns - 1) * columnGap) / columns, columnGap };
 }
 
+/** Keep the field stable when filters appear, even in a resized tablet window. */
+export function searchToolbarLayout(availableWidth: number, fontScale = 1) {
+  const width = Math.max(1, availableWidth);
+  const gap = 20;
+  const horizontal = width >= 720 && fontScale <= 1.3;
+  const filterWidth = horizontal ? 320 : Math.min(width, width >= 600 ? 360 * Math.max(1, fontScale) : 560);
+  const fieldWidth = Math.min(560, horizontal ? width - filterWidth - gap : width);
+  return { horizontal, gap, fieldWidth, filterWidth };
+}
+
 /** Prefer an exact title match, then retain the provider order without another network request. */
 export function searchPresentation(items: MediaItem[], filter: SearchFilter, term = '') {
   const counts = { all: items.length, movie: 0, series: 0 };

@@ -94,6 +94,8 @@ appId: app.navigator.mobile
 - tapOn: Search
 - assertVisible:
     id: search-input
+- assertNotVisible: Find your next watch
+- assertNotVisible: Browse titles
 - takeScreenshot: walkthrough-search-empty-dark
 - tapOn:
     id: search-input
@@ -105,13 +107,37 @@ appId: app.navigator.mobile
       id: 'media-card-movie:tt16311594'
     timeout: 30000
 - takeScreenshot: walkthrough-search-f1
-- tapOn:
-    id: search-filter-series
+- runFlow:
+    when:
+      visible:
+        id: search-filter-series
+    commands:
+      - tapOn:
+          id: search-filter-series
+- runFlow:
+    when:
+      notVisible:
+        id: search-filter-series
+    commands:
+      - tapOn:
+          text: "TV shows(,.*)?"
 - waitForAnimationToEnd:
     timeout: 1000
 - takeScreenshot: walkthrough-search-series-dark
-- tapOn:
-    id: search-filter-movie
+- runFlow:
+    when:
+      visible:
+        id: search-filter-movie
+    commands:
+      - tapOn:
+          id: search-filter-movie
+- runFlow:
+    when:
+      notVisible:
+        id: search-filter-movie
+    commands:
+      - tapOn:
+          text: "Movies(,.*)?"
 - assertVisible:
     id: 'media-card-movie:tt16311594'
 - waitForAnimationToEnd:
