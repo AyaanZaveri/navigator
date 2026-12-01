@@ -1,3 +1,4 @@
+import { GlassOpacityProvider } from '@/components/effects/glass-surface';
 import { streamPageDuration, streamPageMotion } from '@/lib/stream-page-motion';
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
@@ -37,7 +38,7 @@ export function StreamPageTransition({ animateEntrance, closing, onDismissed, ch
   });
   return <View collapsable={false} pointerEvents={closing ? 'box-only' : 'box-none'} style={styles.host}>
     <Animated.View pointerEvents={closing ? 'none' : 'auto'} style={[styles.surface, presentation]}>
-      {children}
+      <GlassOpacityProvider opacity={progress}>{children}</GlassOpacityProvider>
     </Animated.View>
   </View>;
 }

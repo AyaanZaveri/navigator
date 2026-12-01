@@ -35,7 +35,7 @@ import { StreamFilterChip } from './stream-filter-chip';
 import { StreamFilterActions } from './stream-filter-actions';
 import { Synopsis } from './synopsis';
 import { TitleMetadataBadges } from './title-metadata-badges';
-import { streamTabletColumns } from '@/lib/stream-tablet-layout';
+import { streamTabletColumns, streamTabletSynopsisLines } from '@/lib/stream-tablet-layout';
 
 const AnimatedFlashStreamList = Animated.createAnimatedComponent(FlashList<StreamEntry>);
 const AnimatedStreamList = Animated.createAnimatedComponent(SectionList<StreamChoice, ReturnType<typeof groupStreamResults>[number]>);
@@ -109,7 +109,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   const { gutter, backGutter, contentWidth: singleContentWidth, toolbarHeight, toolbarPaddingTop, toolbarPaddingBottom, artworkHeight, paddingLeft, paddingRight } = streamScreenLayout(width, { top, left, right }, hasArtwork, height, fontScale, isPad);
   const movie = identity.type === 'movie';
   const safeWidth = width - left - right;
-  const tabletColumns = isPad ? streamTabletColumns(safeWidth, fontScale) : null;
+  const tabletColumns = isPad && height - toolbarHeight - bottom >= 280 * Math.max(1, fontScale) ? streamTabletColumns(safeWidth, fontScale) : null;
   const contentWidth = tabletColumns?.rightWidth ?? singleContentWidth;
   const logoUri = tabletColumns ? identity.titleLogo ?? identity.movieLogo : movie ? identity.movieLogo : undefined;
   const { logo, unavailable: logoUnavailable } = useTitleLogoState(logoUri);
@@ -128,7 +128,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
     scrollY, toolbarHeight, initialTitleBounds: { top: Math.max(0, artworkHeight - 100), height: 80 }, forceCollapsed: filterPane, enabled: !tabletColumns,
   });
   const onScroll = useAnimatedScrollHandler(event => { scrollY.set(event.contentOffset.y); });
-  const edgeActive = focused && hasArtwork && !filterPane;
+  const edgeActive = focused && !isPad && hasArtwork && !filterPane;
   const { scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, edgeActive, artworkHeight);
   const android = Platform.OS === 'android';
   const reducedMotion = useReducedMotion();
@@ -185,6 +185,12 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
   const heading = identity.episodeTitle || identity.title;
   const titleSubtitle = identity.episodeTitle ? identity.title : undefined;
   const showSynopsisFallback = !movie && !!identity.description && !identity.metadata?.episode?.description?.trim();
+  const [tabletTitleHeight, setTabletTitleHeight] = useState<number>();
+  const synopsisLines = streamTabletSynopsisLines(
+    height - toolbarHeight - bottom - 24,
+    tabletTitleHeight ?? tabletLogo.height + (movie ? 56 : 160) * Math.max(1, fontScale),
+    fontScale, movie, showSynopsisFallback,
+  );
   const toolbar = <View pointerEvents="box-none" style={[styles.toolbar, {
     height: toolbarHeight, paddingTop: toolbarPaddingTop, paddingBottom: toolbarPaddingBottom,
     paddingLeft: left + gutter, paddingRight: right + gutter,
@@ -278,38 +284,34 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
         </View>
       </Animated.View>;
   return <GlassAvailabilityProvider><View ref={backPreviewView} collapsable={false} testID="stream-selector" accessibilityViewIsModal onAccessibilityEscape={back} style={[StyleSheet.absoluteFill, { backgroundColor: theme.background, zIndex: 10 }]}>
-    {fullBackdrop && <Animated.View testID="stream-ipad-backdrop" pointerEvents="none" accessible={false}
-      importantForAccessibility="no-hide-descendants" onLayout={onArtworkLayout} style={[styles.artworkStage, artworkMotion]}>
+    {fullBackdrop && <View testID="stream-ipad-backdrop" pointerEvents="none" accessible={false}
+      importantForAccessibility="no-hide-descendants" style={styles.artworkStage}>
       <RevealingImage key={artwork} source={artwork} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition="center"
         cachePolicy="memory-disk" onError={() => setFailedArtwork(previous => [...previous, artwork!])} />
       <LinearGradient style={StyleSheet.absoluteFill}
         start={tabletColumns ? { x: 0, y: 0.5 } : undefined} end={tabletColumns ? { x: 1, y: 0.5 } : undefined}
         colors={dark ? ['#000000a8', '#000000c4', '#000000c4'] : ['#ffffffd2', '#ffffffd9', '#ffffffd9']}
         locations={[0, 0.35, 1]} />
-    </Animated.View>}
+    </View>}
     <StatusBar style={contrastBack || dark ? 'light' : 'dark'} />
     <View style={tabletColumns ? [styles.columns, { paddingLeft: left + tabletColumns.inset, paddingRight: right + tabletColumns.inset, gap: tabletColumns.gap }] : styles.fill}>
-      {tabletColumns && <ScrollView testID="stream-tablet-identity" style={{ width: tabletColumns.leftWidth }}
-        contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.tabletIdentity, { paddingTop: toolbarHeight, paddingBottom: bottom + 24 }]}>
-        <View style={styles.tabletTitleGroup}>
+      {tabletColumns && <View testID="stream-tablet-identity" style={[styles.tabletIdentity, { width: tabletColumns.leftWidth, paddingTop: toolbarHeight, paddingBottom: bottom + 24 }]}>
+        <View style={styles.tabletTitleGroup} onLayout={event => setTabletTitleHeight(event.nativeEvent.layout.height)}>
           <View testID="stream-selector-title" style={styles.tabletTitle}>
             {logo ? <TitleWordmark logo={logo} uri={logoUri} light={!dark} slot={tabletLogo} canvasWidth={tabletColumns.leftWidth} accessibilityLabel={identity.title} revealArrival={lateLogo} />
-              : !logoUnavailable ? <View style={tabletLogo} /> : <Text role="heading" className="text-[32px] leading-[37px] font-nav-semibold tracking-tight text-center">{identity.title}</Text>}
+              : !logoUnavailable ? <View style={tabletLogo} /> : <Text role="heading" className="text-[32px] leading-[37px] font-nav-semibold tracking-tight text-center" numberOfLines={3}>{identity.title}</Text>}
           </View>
           {((!movie && (episodeLabel || identity.episodeTitle)) || identity.metadata) && <View style={styles.tabletDetailsGroup}>
             {!movie && (episodeLabel || identity.episodeTitle) && <View style={styles.tabletEpisode}>
               {episodeLabel && <Text className="text-sm font-nav-semibold text-center text-foreground">{episodeLabel}</Text>}
-              {identity.episodeTitle && <Text role="heading" className="text-[36px] leading-[42px] font-nav-semibold tracking-tight text-center">{identity.episodeTitle}</Text>}
+              {identity.episodeTitle && <Text role="heading" className="text-[36px] leading-[42px] font-nav-semibold tracking-tight text-center" numberOfLines={3}>{identity.episodeTitle}</Text>}
             </View>}
             {identity.metadata && <TitleMetadataBadges {...identity.metadata} centered />}
           </View>}
         </View>
-        {showSynopsisFallback && <Text variant="muted" className="text-center">About the show</Text>}
-        {!!identity.description && (movie
-          ? <Text className="text-[15px] leading-[23px] text-center" numberOfLines={6} accessibilityLabel={identity.description}>{identity.description}</Text>
-          : <Text className="text-[15px] leading-[23px] text-center">{identity.description}</Text>)}
-      </ScrollView>}
+        {showSynopsisFallback && synopsisLines > 0 && <Text variant="muted" className="text-center">About the show</Text>}
+        {!!identity.description && synopsisLines > 0 && <Text className="text-[15px] leading-[23px] text-center" numberOfLines={synopsisLines} accessibilityLabel={identity.description}>{identity.description}</Text>}
+      </View>}
       <View testID={tabletColumns ? 'stream-tablet-results' : undefined} style={tabletColumns ? [styles.resultsPane, {
         width: tabletColumns.rightWidth + glassPressInset * 2,
         marginHorizontal: -glassPressInset,
@@ -334,7 +336,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
       contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}
       renderScrollComponent={renderScrollComponent}
       onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
-      overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={hasArtwork}
+      overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={!isPad && hasArtwork}
       contentContainerStyle={{ paddingBottom: bottom + 20 }}
       ListHeaderComponent={listHeader}
       ListEmptyComponent={<Animated.View style={contentMotion}>{empty}</Animated.View>}
@@ -342,7 +344,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
       contentInsetAdjustmentBehavior="never"
       {...resultRenderPolicy(8)} showsVerticalScrollIndicator={false}
       onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
-      overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={hasArtwork}
+      overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={!isPad && hasArtwork}
       contentContainerStyle={{ paddingTop: tabletColumns ? glassRailVerticalInset : 0, paddingBottom: bottom + 20 }}
       ListHeaderComponent={listHeader}
       renderSectionHeader={({ section }) => <View style={[body, styles.sectionHeading]}>
@@ -360,7 +362,7 @@ export function StreamResultsScreen({ identity, episodeLabel, snapshot, onClose,
 const styles = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
   columns: { flex: 1, flexDirection: 'row', alignItems: 'stretch' },
-  tabletIdentity: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 16 },
+  tabletIdentity: { flexShrink: 0, minHeight: 0, justifyContent: 'center', alignItems: 'center', gap: 16 },
   tabletTitleGroup: { alignItems: 'center', width: '100%', gap: detailIdentityGap(true) },
   tabletTitle: { alignItems: 'center', width: '100%' },
   tabletDetailsGroup: { alignItems: 'center', width: '100%', gap: 8 },
