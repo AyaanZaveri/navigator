@@ -125,28 +125,12 @@ function tmdbLogo(details: JsonRecord) {
   return undefined;
 }
 
-/** Identify a known localized backdrop so the separate-wordmark card can
- * exclude it, including when TMDB selected it as the default hero image. */
+/** Only English backdrops are eligible for title-in-artwork cards. Keep
+ * the ordinary backdrop unchanged for hero and detail views. */
 function tmdbBrandedBackdrop(details: JsonRecord) {
-  const candidates = rows(record(details.images)?.backdrops)
-    .filter(backdrop => typeof backdrop.iso_639_1 === 'string' && backdrop.iso_639_1 && image(backdrop.file_path, 'w1280'));
-  const preferred = candidates.find(backdrop => backdrop.file_path === details.backdrop_path)
-    ?? candidates.find(backdrop => backdrop.iso_639_1 === 'en');
-  return image(preferred?.file_path, 'w1280');
-}
-
-/** Prefer a confirmed language-neutral backdrop for artwork with a separate logo.
- * Preserve the provider's ordinary hero backdrop independently. */
-function tmdbTextlessBackdrop(details: JsonRecord) {
-  const score = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : 0;
-  const preferred = rows(record(details.images)?.backdrops)
-    .filter(backdrop => backdrop.iso_639_1 === null && typeof backdrop.file_path === 'string'
-      && /^\/[\w.-]+\.(png|jpg|jpeg|webp)$/i.test(backdrop.file_path))
-    // Match web's ranking; stable sort preserves TMDB order for ties.
-    .sort((a, b) => score(b.vote_average) - score(a.vote_average)
-      || score(b.vote_count) - score(a.vote_count)
-      || score(b.width) - score(a.width))[0];
-  return image(preferred?.file_path, 'w1280');
+  return rows(record(details.images)?.backdrops)
+    .filter(backdrop => backdrop.iso_639_1 === 'en' && image(backdrop.file_path, 'w1280'))
+    .map(backdrop => image(backdrop.file_path, 'w1280'))[0];
 }
 
 function tmdbNetworks(value: unknown) {
@@ -198,7 +182,6 @@ function tmdbTitle(details: JsonRecord, type: MediaType, id: string): MediaItem 
     poster: image(details.poster_path, 'w500'),
     background: image(details.backdrop_path, 'w1280'),
     brandedBackdrop: tmdbBrandedBackdrop(details),
-    textlessBackdrop: tmdbTextlessBackdrop(details),
     logo: tmdbLogo(details),
     description: nonBlank(details.overview),
     released,

@@ -23,9 +23,8 @@ all metadata and artwork requests on each app launch.
   fallback or replay cached reveals. Hero artwork can fall back to a
   smaller provider image, the independent public IMDb backdrop, or a poster.
   Show the selected hero's sharp image while its blur is composed. Continue
-  Watching uses a textless backdrop with a separate, centered wordmark.
-  Show title text only when the logo is unavailable or all logo sources fail.
-  Do not use a title-bearing backdrop or poster beneath the logo.
+  Watching uses one full backdrop and no temporary title or wordmark. Show
+  title text only when no artwork source is available.
 - Retry failed logo loads and preserve a displayed logo until replacement
   metadata and image pixels are ready.
 

@@ -3,11 +3,8 @@ import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { Text } from '@/components/ui/text';
 import { useMediaZoomLayer } from '@/components/media/media-zoom-layer';
 import { MediaZoomSource, useMediaZoomEnabled } from '@/components/media/media-zoom-source';
-import { TitleWordmark } from '@/components/media/title-wordmark';
-import { useTitleLogoState, useTitleQuery, type TitleLogo } from '@/lib/title-cache';
-import { heroLogoFallback } from '@/lib/artwork-quality';
-import { artworkUrl } from '@/lib/home-catalog';
-import { isResumeBackdropAllowed, preferredResumeArtwork, resumeArtwork, resumeArtworkCandidates, resumeCardLayout, type ResumeArtwork, type ResumeItem } from '@/lib/continue-watching';
+import { useTitleQuery } from '@/lib/title-cache';
+import { preferredResumeArtwork, resumeArtwork, resumeArtworkCandidates, resumeCardLayout, type ResumeArtwork, type ResumeItem } from '@/lib/continue-watching';
 import { useExhaustedArtworkRetry } from '@/lib/use-exhausted-artwork-retry';
 import { triggerHaptic } from '@/lib/haptics';
 import { THEME } from '@/lib/theme';
@@ -29,28 +26,17 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
   const backdropHeight = Math.round(width * 9 / 16);
   const { data: detail } = useTitleQuery(item.type, item.id);
   const candidate = resumeArtwork(item, detail, failed);
-  // Keep a displayed backdrop until its textless replacement can display.
-  // If refreshed metadata identifies it as title-bearing, remove it at once.
+  // A metadata refresh can replace an ordinary backdrop with title-bearing
+  // artwork. Only retain an image that actually displayed; a cold candidate
+  // should not delay the preferred backdrop if metadata arrives first.
   const [presented, setPresented] = useState<ResumeArtwork>();
-  const safePresented = presented?.source && isResumeBackdropAllowed(presented.source, item, detail) ? presented : undefined;
-  const preferred = preferredResumeArtwork(candidate, safePresented, failed);
+  const preferred = preferredResumeArtwork(candidate, presented, failed);
   const requested = preferred.source;
-  const current = safePresented?.source && !failed.includes(safePresented.source) ? safePresented.source : requested;
+  const current = presented?.source && !failed.includes(presented.source) ? presented.source : requested;
   const candidates = useMemo(() => resumeArtworkCandidates(item, detail), [item, detail]);
   useExhaustedArtworkRetry(item.type + ':' + item.id, candidates, failed, setFailed, !!current);
   const pending = requested && requested !== current ? requested : undefined;
   const layers = current ? (pending ? [current, pending] : [current]) : [];
-  const [presentedLogo, setPresentedLogo] = useState<TitleLogo>();
-  const [failedLogos, setFailedLogos] = useState<string[]>([]);
-  const logoUri = [presentedLogo?.uri, detail?.logo, item.logo].map(artworkUrl)
-    .find(uri => uri && !failedLogos.includes(uri));
-  const alternateLogoUri = heroLogoFallback(item.id);
-  const { logo: decodedLogo, unavailable: logoUnavailable } = useTitleLogoState(logoUri,
-    alternateLogoUri && !failedLogos.includes(alternateLogoUri) ? alternateLogoUri : undefined);
-  const logo = presentedLogo?.uri && !failedLogos.includes(presentedLogo.uri) ? presentedLogo : decodedLogo;
-  const failLogo = (uri: string | undefined) => {
-    if (uri) setFailedLogos(previous => previous.includes(uri) ? previous : [...previous, uri]);
-  };
   const progress = item.duration > 0 ? Math.min(1, item.position / item.duration) : 0;
   const remaining = Math.max(0, Math.ceil((item.duration - item.position) / 60));
   const resumeHref: Href = item.target.type === 'series'
@@ -69,11 +55,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
                   onError={() => setFailed(previous => previous.includes(uri) ? previous : [...previous, uri])} />
               </View>)}
               <View pointerEvents="none" style={[styles.titleArea, { minHeight: Math.round(backdropHeight * 0.55) }]}>
-                {logo ? <TitleWordmark key={logo.uri} logo={logo} uri={logo.uri} light={false} artworkShadow
-                  slot={{ width: Math.min(width * 0.78, width - 32), height: backdropHeight * 0.36 }}
-                  canvasWidth={width - 32}
-                  onDisplayed={() => setPresentedLogo(logo)} onError={() => failLogo(logo.uri)} />
-                  : logoUnavailable && <Text className="font-nav-semibold" style={styles.fallbackTitle} numberOfLines={2}>{item.name}</Text>}
+                {!current && <Text className="font-nav-semibold" style={styles.fallbackTitle} numberOfLines={2}>{item.name}</Text>}
               </View>
               <View style={styles.metadata}>
                 <View style={styles.resumeStatus}>
