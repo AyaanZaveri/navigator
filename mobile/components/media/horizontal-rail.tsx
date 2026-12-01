@@ -1,3 +1,4 @@
+import { MediaZoomCell } from '@/components/media/media-zoom-layer';
 import { useRailArtworkReadAhead } from '@/lib/rail-artwork-read-ahead';
 import { railRenderPolicy, type RailKind } from '@/lib/list-render-policy';
 import { useCallback, useEffect, useId, useMemo, useSyncExternalStore, type ReactElement } from 'react';
@@ -42,6 +43,7 @@ export function HorizontalRail<T>({ kind, data, viewport, itemWidth, gap, leadin
   useEffect(() => () => { if (activeCatalog === id) setActiveCatalog(); }, [id]);
   const Separator = useMemo(() => function RailSeparator() { return <View style={{ width: gap }} />; }, [gap]);
   return <FlatList horizontal showsHorizontalScrollIndicator={false} data={data} keyExtractor={keyExtractor} renderItem={renderItem}
+    CellRendererComponent={Platform.OS === 'ios' && (kind === 'resume' || kind === 'catalog') ? MediaZoomCell : undefined}
     onScrollBeginDrag={beginDrag} {...readAhead} ItemSeparatorComponent={Separator} contentContainerStyle={contentContainerStyle}
     // These two Home rails span the window. Let the enclosing vertical scroll
     // view own the real viewport edge rather than clipping the zoom source at

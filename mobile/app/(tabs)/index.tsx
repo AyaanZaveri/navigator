@@ -2,6 +2,7 @@ import { ContinueWatching } from '@/components/home/continue-watching';
 import { CONTINUE_WATCHING_STALE_MS, continueWatchingKey, type ResumeItem } from '@/lib/continue-watching';
 import { HomeHero } from '@/components/home/home-hero';
 import { useHeroEdgeZoom } from '@/components/home/use-hero-edge-zoom';
+import { MediaZoomSection } from '@/components/media/media-zoom-layer';
 import { MediaSection } from '@/components/media/media-section';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
@@ -81,7 +82,7 @@ export default function HomeScreen() {
   const openResume = useCallback((item: ResumeItem) => {
     rememberTitleSummary(queryClient, item);
   }, [queryClient]);
-  const resumeRail = accountQuery.data !== true ? null : resumeQuery.data?.length ? <View style={{ paddingTop: roomy ? 16 : 8, paddingBottom: 12 }}><ContinueWatching items={resumeQuery.data} onOpen={openResume} /></View> : resumeQuery.isError ? <View className="gap-2 px-4 py-3">
+  const resumeRail = accountQuery.data !== true ? null : resumeQuery.data?.length ? <MediaZoomSection style={{ paddingTop: roomy ? 16 : 8, paddingBottom: 12 }}><ContinueWatching items={resumeQuery.data} onOpen={openResume} /></MediaZoomSection> : resumeQuery.isError ? <View className="gap-2 px-4 py-3">
     <Text role="heading" className="text-xl font-nav-semibold">Continue Watching</Text>
     <Text variant="muted">Could not load Continue Watching.</Text>
     <Button variant="secondary" className="self-start" onPress={() => void resumeQuery.refetch()}><Text>Try again</Text></Button>
@@ -172,10 +173,10 @@ export default function HomeScreen() {
         <Animated.View testID="home-scroll-content" collapsable={false} style={contentMotion}>
           {hero}
           {resumeRail}
-          <View className="pb-2" style={{ gap: catalogGap, paddingTop: heroGap, backgroundColor: theme.background }}>
+          <MediaZoomSection className="pb-2" style={{ gap: catalogGap, paddingTop: heroGap, backgroundColor: theme.background }}>
             {sections.map(section => <MediaSection key={section.key} section={section} onOpen={prepareTitle} />)}
             {catalogFooter}
-          </View>
+          </MediaZoomSection>
         </Animated.View>
     </Animated.ScrollView>
   );

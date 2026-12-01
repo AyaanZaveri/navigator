@@ -97,11 +97,13 @@ test('returning to a show reveals the episode rail below the toolbar only when n
 test('stream cancellation and the restored player return to the requested episode, not the filter pane', () => {
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   const stream = readFileSync(new URL('../components/details/stream-selector.tsx', import.meta.url), 'utf8');
-  assert.match(stream, /if \(playback\) onSelect\(playback\);\s*else onDismiss\(target\)/);
+  assert.match(stream, /if \(playback\) onSelect\(playback\);\s*else if \(!closingScreen.current\) onDismiss\(target\)/);
   assert.match(detail, /onDismiss=\{revealEpisodeOnReturn\}/);
   assert.match(detail, /const closePlayback = useCallback\(\(\) => \{\s*revealEpisodeOnReturn\(playback\?\.target\);\s*setPlayback\(undefined\)/);
   assert.match(detail, /onClose=\{closePlayback\}/);
-  assert.match(detail, /!returnEpisode \|\| !focused \|\| streamScreenVisible \|\| playback/);
+  assert.match(detail, /!returnEpisode \|\| !focused \|\| playback/);
+  assert.match(detail, /onPrepareReturn=\{revealEpisodeOnReturn\}/);
+  assert.match(stream, /onPrepareReturn\(target\);\s*setScreenClosing\(true\)/);
   assert.match(detail, /episodeFocusIndex\(episodes, returnEpisode\) < 0/);
   assert.match(detail, /setRailFocus\(returnEpisode\)/);
   assert.match(detail, /detailScrollRef.current\?\.scrollTo\(\{ y: offset, animated: false \}\)/);
@@ -191,13 +193,13 @@ test('movie, series and episode routes mount a single detail tree and defer artw
   assert.doesNotMatch(shell, /<DetailArrival|<TitleWordmark|if \(ready\) \{/);
   // The experimental native stack keeps its header config last. Replacing the
   // route’s top-level native view can violate that invariant during mounting.
-  assert.match(shell, /return <View collapsable=\{false\}[^>]*>[\s\S]*?<Detail [^>]*artworkReady=\{ready\}[^>]*\/>[\s\S]*?<\/View>/);
+  assert.match(shell, /return <Link\.AppleZoomTarget><View collapsable=\{false\}[^>]*>[\s\S]*?<Detail [^>]*artworkReady=\{ready\}[^>]*\/>[\s\S]*?<\/View><\/Link\.AppleZoomTarget>/);
   assert.doesNotMatch(shell, /return <Detail(?:Arrival| \{)/);
   assert.match(shell, /getQueryData<MediaItem>\(titleSummaryKey\(props.type, props.id\)\)/);
   assert.doesNotMatch(shell, /<Text[^>]*>\{item.name\}<\/Text>/);
   assert.match(shell, /logoState = useTitleLogoState/);
   assert.match(shell, /const query = useTitleQuery\(props.type, props.id, cached\)/);
-  assert.ok(shell.indexOf('useTitleQuery(props.type') < shell.indexOf('return <View collapsable={false}'));
+  assert.ok(shell.indexOf('useTitleQuery(props.type') < shell.indexOf('return <Link.AppleZoomTarget><View collapsable={false}'));
   assert.doesNotMatch(shell, /if \(ready && query|await .*query/);
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(detail, /import\s+\{\s*StreamSelector\s*\} from/);

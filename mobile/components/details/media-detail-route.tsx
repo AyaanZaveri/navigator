@@ -1,3 +1,4 @@
+import { captureMediaZoomLayerRelease } from '@/components/media/media-zoom-layer';
 import { heroLogoFallback } from '@/lib/artwork-quality';
 import { mergeTitleDetails } from '@/lib/detail-presentation';
 import { afterFirstDetailFrame, waitForDetailTransition } from '@/lib/detail-navigation';
@@ -5,7 +6,7 @@ import { loadDetailScreenModule } from '@/lib/detail-screen-module';
 import type { MediaItem, MediaType } from '@/lib/home-catalog';
 import { titleSummaryKey, useTitleLogoState, useTitleQuery } from '@/lib/title-cache';
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigation } from 'expo-router';
+import { Link, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -49,6 +50,14 @@ export function MediaDetailRoute(props: MediaDetailParams) {
   const item = useMemo(() => mergeTitleDetails(cached, query.data), [cached, query.data]);
   const logoState = useTitleLogoState(item?.logo, item ? heroLogoFallback(item.id) : undefined);
   const secondaryReady = useSecondaryDetailReady();
+  const navigation = useNavigation<{
+    addListener(name: 'transitionEnd', listener: (event: { data: { closing: boolean } }) => void): () => void;
+  }>();
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const release = captureMediaZoomLayerRelease();
+    return navigation.addListener('transitionEnd', event => { if (event.data.closing) release(); });
+  }, [navigation]);
   const [ready, setReady] = useState(Platform.OS === 'web');
   const [laidOut, setLaidOut] = useState(false);
   const onLayout = useCallback(() => setLaidOut(true), []);
@@ -65,7 +74,9 @@ export function MediaDetailRoute(props: MediaDetailParams) {
   const { MediaDetailScreen: Detail } = loadDetailScreenModule();
   // Keep one non-collapsible route root and a single detail tree. On Android
   // the ExperimentalStack requires its native header config to remain last.
-  return <View collapsable={false} testID="title-detail-arrival" onLayout={onLayout} className="flex-1 bg-background">
+  // Expo adjusts the target rectangle to the actual source aspect ratio.
+  // Align to the persistent viewport, not a hero that can scroll offscreen.
+  return <Link.AppleZoomTarget><View collapsable={false} testID="title-detail-arrival" onLayout={onLayout} className="flex-1 bg-background">
     <Detail {...props} item={item} query={query} cached={cached} secondaryReady={secondaryReady} logoState={logoState} artworkReady={ready} />
-  </View>;
+  </View></Link.AppleZoomTarget>;
 }

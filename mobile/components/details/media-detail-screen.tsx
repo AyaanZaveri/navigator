@@ -304,7 +304,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
   // player restores orientation). Reposition once, without animating through
   // the entire show page or interrupting an already visible episode.
   useEffect(() => {
-    if (!returnEpisode || !focused || streamScreenVisible || playback || bodyTop === undefined || !railBounds ||
+    if (!returnEpisode || !focused || playback || bodyTop === undefined || !railBounds ||
         railBounds.height <= 0 || viewportHeight <= toolbar.toolbarHeight + bottom || contentHeight <= 0 ||
         episodeFocusIndex(episodes, returnEpisode) < 0) return;
     const frame = requestAnimationFrame(() => {
@@ -317,7 +317,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
       setReturnEpisode(undefined);
     });
     return () => cancelAnimationFrame(frame);
-  }, [returnEpisode, focused, streamScreenVisible, playback, bodyTop, railBounds, viewportHeight, contentHeight, episodes, scrollY, toolbar.toolbarHeight, bottom]);
+  }, [returnEpisode, focused, playback, bodyTop, railBounds, viewportHeight, contentHeight, episodes, scrollY, toolbar.toolbarHeight, bottom]);
   const measuredArtworkHeight = useSharedValue(artworkHeight);
   const onArtworkLayout = useCallback((event: LayoutChangeEvent) => measuredArtworkHeight.set(event.nativeEvent.layout.height), [measuredArtworkHeight]);
   const contentMotion = useAnimatedStyle(() => ({
@@ -391,10 +391,10 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
     <View ref={menuHost.root} collapsable={false} testID="title-detail-page" className="flex-1 bg-background">
       {/* On Android opacity zero still traverses the covered artwork render tree.
           Native display:none skips that work without unmounting the detail page. */}
-      <BlurTargetView ref={blurTarget} style={{ flex: 1, display: android && playback ? 'none' : 'flex' }} pointerEvents={playback ? 'none' : 'auto'} accessibilityElementsHidden={streamScreenVisible || !!playback} importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}>
+      <BlurTargetView ref={blurTarget} style={{ flex: 1, display: android && playback ? 'none' : 'flex' }} pointerEvents={streamScreenVisible || playback ? 'none' : 'auto'} accessibilityElementsHidden={streamScreenVisible || !!playback} importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}>
       {android ? <GestureDetector gesture={scrollGesture}>{detailScroll}</GestureDetector> : detailScroll}
       </BlurTargetView>
-      <View pointerEvents={playback ? 'none' : 'box-none'} accessibilityElementsHidden={streamScreenVisible || !!playback}
+      <View pointerEvents={streamScreenVisible || playback ? 'none' : 'box-none'} accessibilityElementsHidden={streamScreenVisible || !!playback}
         importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, height: toolbar.toolbarHeight, display: android && playback ? 'none' : 'flex' }}>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, header.surfaceStyle]} />
@@ -411,7 +411,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
       </View>
       <PortalHost name={menuHost.name} />
       {artworkReady && streamRequest && <StreamSelector key={streamRequest.sequence} target={streamRequest.target}
-        episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} onDismiss={revealEpisodeOnReturn} />}
+        episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} onDismiss={revealEpisodeOnReturn} onPrepareReturn={revealEpisodeOnReturn} animateEntrance={secondaryReady} />}
       {playback && <ActiveCatalogPlayer title={playback.title} metadata={playback.metadata} source={playback.source} resumePosition={playback.resumePosition} onProgress={reportProgress} onClose={closePlayback} />}
     </View>
     </BottomSheetModalProvider>
