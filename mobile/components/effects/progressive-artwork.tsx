@@ -367,11 +367,19 @@ function ArtworkEngine({ props, focused }: { props: ProgressiveArtworkProps; foc
   return <ArtworkComposite {...props} focused={focused} />;
 }
 
-export function ProgressiveArtwork(props: ProgressiveArtworkProps) {
-  const focused = useIsFocused();
-  // Retained Home cards must not exchange their compositing engine on tab blur.
-  // Detail routes retain the existing offscreen memory optimization.
-  const artworkActive = focused || !!props.retainOnBlur;
+function renderArtworkEngine(props: ProgressiveArtworkProps, artworkActive: boolean) {
   const blurMounted = artworkActive || props.quality === 'carousel';
   return <ArtworkEngine key={props.uri + ':' + blurMounted + ':' + (props.episodeImageEnd ?? '') + ':' + (props.renderEngine ?? 'auto') + ':glass-v6'} props={props} focused={artworkActive} />;
+}
+
+function FocusAwareArtwork(props: ProgressiveArtworkProps) {
+  return renderArtworkEngine(props, useIsFocused());
+}
+
+export function ProgressiveArtwork(props: ProgressiveArtworkProps) {
+  // Carousel and retained Home artwork use the same composition under both
+  // focus states. Do not subscribe each of their surfaces to navigation focus.
+  if (props.retainOnBlur || props.quality === 'carousel') return renderArtworkEngine(props, true);
+  // Ordinary detail artwork preserves its existing offscreen memory policy.
+  return <FocusAwareArtwork {...props} />;
 }

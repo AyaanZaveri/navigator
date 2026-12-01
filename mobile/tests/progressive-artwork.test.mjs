@@ -336,7 +336,9 @@ test('Continue Watching retains its composed backdrop across tab focus changes',
   const artwork = readFileSync(new URL('../components/effects/progressive-artwork.tsx', import.meta.url), 'utf8');
   assert.match(card, /<ProgressiveArtwork[^>]+retainOnBlur[^>]+revealImmediately/);
   assert.doesNotMatch(card, /<TitleWordmark|useTitleLogo/);
-  assert.match(artwork, /const artworkActive = focused \|\| !!props.retainOnBlur/);
+  assert.match(artwork, /if \(props.retainOnBlur \|\| props.quality === 'carousel'\) return renderArtworkEngine\(props, true\)/);
+  assert.match(artwork, /function FocusAwareArtwork[\s\S]*?renderArtworkEngine\(props, useIsFocused\(\)\)/);
+  assert.doesNotMatch(artwork.split('export function ProgressiveArtwork')[1], /useIsFocused\(/);
   assert.match(artwork, /const blurMounted = artworkActive \|\| props.quality === 'carousel'/);
   assert.match(artwork, /props=\{props\} focused=\{artworkActive\}/);
 });

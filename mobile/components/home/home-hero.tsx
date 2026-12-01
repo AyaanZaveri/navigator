@@ -16,7 +16,6 @@ import { rememberDisplayedArtwork, skipCachedArtworkReveal } from '@/lib/artwork
 import { ARTWORK_REVEAL_TIMING } from '@/components/media/revealing-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
-import { useIsFocused } from 'expo-router';
 import { ArrowRight } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -178,13 +177,12 @@ function SlideDot({ index, light, weights }: {
   </View>;
 }
 
-export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange, scrollY, edgeStretch }: { items: MediaItem[]; onOpen: (item: MediaItem) => void; onArtworkChange: (uri?: string) => void; scrollY: SharedValue<number>; edgeStretch: SharedValue<number> }) {
+export const HomeHero = memo(function HomeHero({ focused, items, onOpen, onArtworkChange, scrollY, edgeStretch }: { focused: boolean; items: MediaItem[]; onOpen: (item: MediaItem) => void; onArtworkChange: (uri?: string) => void; scrollY: SharedValue<number>; edgeStretch: SharedValue<number> }) {
   const { width, height } = useWindowDimensions();
   const { top, left, right } = useSafeAreaInsets();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
   const light = colorScheme !== 'dark';
-  const focused = useIsFocused();
   const { selection, artworkWeights, fullArtworkWeights, copyWeights, previewVisibility, previewHandoff, previewMounted, onRailPreviewReady, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady } = useHeroCarousel(items.length, width, focused, scrollY);
   const railMotion = useAnimatedStyle(() => ({ transform: [{ scale: railScale.get() }] }));
   const fullArtworkVisibility = useDerivedValue(() => previewVisibility.get() >= 1 && !previewHandoff.get() ? 0 : 1);
