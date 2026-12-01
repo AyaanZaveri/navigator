@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { streamTabletColumns } from '../lib/stream-tablet-layout.ts';
+import { streamTabletColumns, streamTabletSynopsisLines } from '../lib/stream-tablet-layout.ts';
 
 test('iPad split uses the safe width and maintains usable stream and title columns', () => {
   for (const width of [720, 744, 768, 834, 1024, 1194, 1366, 1600]) {
@@ -36,17 +36,18 @@ test('wide iPads have more space between the title and results without shrinking
 test('the iPad identity remains independent of the virtualized results and filters', () => {
   const screen = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
   assert.match(screen, /const isPad = Platform.OS === 'ios' && Platform.isPad/);
-  assert.match(screen, /isPad \? streamTabletColumns\(safeWidth, fontScale\)/);
-  assert.match(screen, /testID="stream-tablet-identity"/);
-  assert.match(screen, /tabletIdentity: \{ flexGrow: 1, justifyContent: 'center'/);
+  assert.match(screen, /isPad && height - toolbarHeight - bottom >= 280 \* Math.max\(1, fontScale\) \? streamTabletColumns\(safeWidth, fontScale\)/);
+  assert.match(screen, /<View testID="stream-tablet-identity"/);
+  assert.match(screen, /tabletIdentity: \{ flexShrink: 0, minHeight: 0, justifyContent: 'center'/);
   assert.match(screen, /identity.titleLogo \?\? identity.movieLogo/);
   assert.match(screen, /<TitleMetadataBadges \{\.\.\.identity.metadata\} centered/);
-  assert.match(screen, /numberOfLines=\{6\} accessibilityLabel=\{identity.description\}/);
+  assert.match(screen, /numberOfLines=\{synopsisLines\} accessibilityLabel=\{identity.description\}/);
   assert.match(screen, /enabled: !tabletColumns/);
   assert.match(screen, /\{!tabletColumns && <View style=\{\[body, \{ minHeight: artworkHeight/);
   const identity = screen.indexOf('testID="stream-tablet-identity"');
   const results = screen.indexOf("'stream-tablet-results'");
   assert.ok(identity < results);
+  assert.doesNotMatch(screen.slice(identity, results), /<ScrollView|contentContainerStyle=/);
   assert.ok(results < screen.indexOf('{filterPane ? <ScrollView'));
   assert.ok(results < screen.indexOf('<AnimatedStreamList sections='));
 });
@@ -62,4 +63,12 @@ test('tablet episode badges sit below the episode title, while movies retain the
   assert.match(screen, /tabletDetailsGroup: \{ alignItems: 'center', width: '100%', gap: 8 \}/);
   assert.match(screen, /!movie && \(episodeLabel \|\| identity\.episodeTitle\) && <View style=\{styles\.tabletEpisode\}/);
   assert.match(screen, /text-\[36px\] leading-\[42px\][^>]*>\{identity.episodeTitle\}/);
+});
+
+test('the fixed identity column fits the synopsis in the available height', () => {
+  assert.equal(streamTabletSynopsisLines(500, 200, 1, true, false), 6);
+  assert.equal(streamTabletSynopsisLines(500, 200, 1, false, false), 12);
+  assert.equal(streamTabletSynopsisLines(500, 200, 1, false, true), 10);
+  assert.equal(streamTabletSynopsisLines(400, 300, 1.5, false, false), 2);
+  assert.equal(streamTabletSynopsisLines(250, 280, 1, false, false), 0);
 });

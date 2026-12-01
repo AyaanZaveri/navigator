@@ -216,13 +216,13 @@ test('stream rubber-banding moves the virtualized list content without moving it
   assert.match(screen, /renderEntry = useCallback\(.*<Animated\.View style=\{contentMotion\}/);
   assert.match(screen, /getItemType=\{item => item.kind\}/);
   assert.match(screen, /maxItemsInRecyclePool=\{12\}/);
-  assert.match(screen, /const edgeActive = focused && hasArtwork && !filterPane/);
+  assert.match(screen, /const edgeActive = focused && !isPad && hasArtwork && !filterPane/);
   assert.match(screen, /useComposedEventHandler\(\[onScroll, onEdgeScroll\]\)/);
   assert.match(screen, /const \{ scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange \} = useHeroEdgeZoom/);
   assert.match(screen, /<AnimatedStreamList sections=\{sections\}/);
   assert.match(screen, /renderScrollComponent=\{renderScrollComponent\}/);
   assert.match(screen, /onScroll=\{scrollHandler\} onLayout=\{onScrollLayout\} onContentSizeChange=\{onContentSizeChange\}/);
-  assert.match(screen, /overScrollMode=\{hasArtwork \? 'never' : 'auto'\} alwaysBounceVertical=\{hasArtwork\}/);
+  assert.match(screen, /overScrollMode=\{hasArtwork \? 'never' : 'auto'\} alwaysBounceVertical=\{!isPad && hasArtwork\}/);
   assert.match(screen, /heroEdgeZoomScale\(scrollY\.get\(\), edgeStretch\.get\(\), measuredArtworkHeight\.get\(\), android\)/);
   assert.match(screen, /transformOrigin: 'center bottom'/);
   assert.ok(screen.lastIndexOf('{toolbar}') > screen.lastIndexOf('ListFooterComponent='));
@@ -264,7 +264,8 @@ test('iPad streams use one fixed full-window artwork layer behind results and fi
   const scrolling = screen.indexOf('{filterPane ? <ScrollView');
   assert.ok(fixed >= 0 && fixed < scrolling, 'Artwork remains behind both panes');
   assert.match(screen, /hasArtwork && !fullBackdrop && <Animated.View/);
-  assert.match(screen, /testID="stream-ipad-backdrop" pointerEvents="none" accessible=\{false\}/);
+  assert.match(screen, /<View testID="stream-ipad-backdrop" pointerEvents="none" accessible=\{false\}/);
+  assert.doesNotMatch(screen.slice(fixed, screen.indexOf('<StatusBar', fixed)), /artworkMotion|onArtworkLayout/);
   assert.match(screen, /source=\{artwork\} style=\{StyleSheet.absoluteFill\} contentFit="cover"/);
   assert.match(screen, /const contrastBack = hasArtwork && !fullBackdrop/);
 });
@@ -329,7 +330,7 @@ test('native glass can expand beyond its resting bounds without unclipping the s
   const glass = readFileSync(new URL('../components/effects/glass-surface.tsx', import.meta.url), 'utf8');
   const card = readFileSync(new URL('../components/details/stream-card.tsx', import.meta.url), 'utf8');
   const actions = readFileSync(new URL('../components/details/stream-filter-actions.tsx', import.meta.url), 'utf8');
-  assert.match(glass, /style=\{\[styles.surface, style, styles.nativeSurface\]\}/);
+  assert.match(glass, /style: \[styles.surface, style, styles.nativeSurface\]/);
   assert.match(glass, /nativeSurface: \{ overflow: 'visible' \}/);
   assert.match(card, /styles.card, \(!nativeGlass \|\| notice\) && styles.clippedCard/);
   assert.match(card, /clippedCard: \{ overflow: 'hidden' \}/);

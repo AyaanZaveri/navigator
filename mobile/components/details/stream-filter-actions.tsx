@@ -1,5 +1,5 @@
 import { GlassButton } from '@/components/ui/glass-button';
-import { useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
+import { GlassOpacityProvider, useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
 import { Text } from '@/components/ui/text';
 import { streamFilterActionLayout } from '@/lib/stream-screen';
 import { THEME } from '@/lib/theme';
@@ -52,9 +52,9 @@ export function StreamFilterActions({ count, active, contentWidth, fontScale, on
       importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}>
       <Animated.View style={[styles.clear, inline ? { width: clearWidth, end: 0, top: 0 } : { start: 0, end: 0, top: gap }, appearance]}
         onLayout={event => setClearHeight(Math.max(48, event.nativeEvent.layout.height))}>
-        <GlassButton testID="stream-clear-filters" accessibilityLabel="Clear filters" androidVariant="secondary" className="rounded-full" haptic="selection" onPress={onClear}>
+        <GlassOpacityProvider opacity={visibility}><GlassButton testID="stream-clear-filters" accessibilityLabel="Clear filters" androidVariant="secondary" className="rounded-full" haptic="selection" onPress={onClear}>
           <Text className="shrink text-[15px] font-nav-semibold text-center" style={{ color: theme.foreground }}>Clear</Text>
-        </GlassButton>
+        </GlassButton></GlassOpacityProvider>
       </Animated.View>
     </Animated.View>
   </View>;
