@@ -46,10 +46,9 @@ const hero = postcss.parse(fs.readFileSync('components/hero-wordmark.module.css'
 const readyWordmark = hero.nodes.find(node => node.selector === '.root[data-ready] .artwork');
 const wordmarkVisibility = readyWordmark.nodes.find(node => node.prop === 'visibility')?.value;
 const mediaCard = postcss.parse(fs.readFileSync('components/media-card.module.css', 'utf8'));
-const readyCard = mediaCard.nodes.find(node => node.selector?.includes(':has(') && node.selector.includes('.wordmark'));
-assert.equal(readyCard.nodes.find(node => node.prop === 'visibility')?.value, 'visible',
-  'Reproduce Continue Watching wordmarks becoming visible after each card image loads');
-
+const pendingCard = mediaCard.nodes.find(node => node.selector?.includes('[data-resume-current="false"]'));
+assert.equal(pendingCard.nodes.find(node => node.prop === 'visibility')?.value, 'hidden',
+  'A pending branded card never exposes independent wordmark pixels');
 
 // Obtain the overscroll surface from the real hook after its bitmap is ready.
 let setup, frame, surface;

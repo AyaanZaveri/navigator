@@ -20,6 +20,17 @@ import { WatchedIndicator } from "@/components/watched-indicator";
 import { MediaCardMenu, type CardPlayback } from "@/components/media-card-menu";
 import { useContinueWatchingWarmup } from "@/components/continue-watching-warmup";
 
+
+const RESUME_IMAGE_SIZES = "(min-width: 1024px) 360px, (min-width: 720px) min(360px, calc((100vw - 48px) / 2.4)), min(264px, max(216px, 64vw))";
+
+type ResumeArtworkPlane = { owner: string; uri: string; srcSet?: string; branded: boolean; reveal: boolean };
+
+function resumeImageSet(source: string) {
+  return source.startsWith("https://image.tmdb.org/t/p/")
+    ? ([300, 780, 1280] as const).map(width => `${backdropVariantUrl(source, width)} ${width}w`).join(", ")
+    : undefined;
+}
+
 export function MediaCard({
   item,
   continueWatching = false,
@@ -89,49 +100,42 @@ export function MediaCard({
   const [failedImages, setFailedImages] = useState<string[]>([]);
   const backdrop = backdropVariantUrl(artwork.background, 780);
   const wide = continueWatching || landscape;
-  const imageUrl = (wide ? [landscape ? publicArtworkUrl(cardBackdrop) : undefined, backdrop, artwork.poster] : [suppliedPoster, artwork.poster])
-    .find((source): source is string => !!source && !failedImages.includes(source));
-  const failImage = useCallback(() => {
-    if (imageUrl) setFailedImages(previous => previous.includes(imageUrl) ? previous : [...previous, imageUrl]);
-  }, [imageUrl]);
-  const imageSrcSet = continueWatching && imageUrl === backdrop && artwork.background?.startsWith("https://image.tmdb.org/t/p/")
-    ? ([300, 780, 1280] as const).map(width => `${backdropVariantUrl(artwork.background, width)} ${width}w`).join(", ") : undefined;
-  const [failedLogo, setFailedLogo] = useState<string | null>(null);
-  const [loadedLogo, setLoadedLogo] = useState<string | null>(null);
-  const logoDecode = useRef<{ image: HTMLImageElement; src: string } | null>(null);
-  const finishLogo = useCallback((image: HTMLImageElement) => {
-    const src = artwork.logo;
-    if (!src || !image.naturalWidth) return;
-    if (logoDecode.current?.image === image && logoDecode.current.src === src) return;
-    const attempt = { image, src };
-    logoDecode.current = attempt;
-    const ready = () => {
-      if (logoDecode.current === attempt && image.naturalWidth > 0) setLoadedLogo(src);
-    };
-    // A load event can precede pixel decoding. The wordmark must stay hidden
-    // until it can actually paint, including when the URL was already cached.
-    if (typeof image.decode === "function") {
-      void image.decode().then(ready, () => { if (image.complete) ready(); });
-    } else ready();
-  }, [artwork.logo]);
-  const attachLogo = useCallback((image: HTMLImageElement | null) => {
-    if (!image) { logoDecode.current = null; return; }
-    if (image.complete && image.naturalWidth > 0) finishLogo(image);
-  }, [finishLogo]);
+  const brandedBackdrop = continueWatching && cardBackdrop ? publicArtworkUrl(cardBackdrop) : undefined;
+  const candidates = continueWatching ? [brandedBackdrop, backdrop, artwork.poster]
+    : landscape ? [publicArtworkUrl(cardBackdrop), backdrop, artwork.poster] : [suppliedPoster, artwork.poster];
+  const candidate = candidates.find((source): source is string => !!source && !failedImages.includes(source));
+  const [presentedResumeArtwork, setPresentedResumeArtwork] = useState<ResumeArtworkPlane | undefined>(undefined);
+  // Match the native card: keep a decoded image during metadata refreshes,
+  // replacing ordinary artwork only after a title-bearing backdrop displays.
+  const retainedResumeArtwork = continueWatching && presentedResumeArtwork?.owner === originalTitleId && !failedImages.includes(presentedResumeArtwork.uri)
+    ? presentedResumeArtwork : undefined;
+  const requestedResumeArtwork = continueWatching && candidate ? {
+    owner: originalTitleId, uri: candidate, srcSet: candidate === artwork.poster ? undefined : resumeImageSet(candidate),
+    branded: candidate === brandedBackdrop, reveal: !retainedResumeArtwork,
+  } : undefined;
+  const preferredResumeArtwork = retainedResumeArtwork && (retainedResumeArtwork.branded || !requestedResumeArtwork?.branded)
+    ? retainedResumeArtwork : requestedResumeArtwork;
+  const currentResumeArtwork = retainedResumeArtwork ?? preferredResumeArtwork;
+  const pendingResumeArtwork = preferredResumeArtwork?.uri !== currentResumeArtwork?.uri ? preferredResumeArtwork : undefined;
+  const resumeLayers = currentResumeArtwork
+    ? (pendingResumeArtwork ? [currentResumeArtwork, pendingResumeArtwork] : [currentResumeArtwork]) : [];
+  const imageUrl = continueWatching ? currentResumeArtwork?.uri : candidate;
+  const failImage = useCallback((source?: string) => {
+    if (source) setFailedImages(previous => previous.includes(source) ? previous : [...previous, source]);
+  }, [setFailedImages]);
   const [pressed, setPressed] = useState(false);
-  const subtitle = continueWatching
-    ? item.progressLabel ||
-      (item.type === "movie"
-        ? (typeof item.year === "number" && item.year >= 1888
-            ? item.year.toString()
-            : item.releaseInfo || "")
-        : item.releaseInfo || "")
-    : (typeof item.year === "number" && item.year >= 1888
-        ? item.year.toString()
-        : item.releaseInfo || "");
-
-  const progressPercent = continueWatching && typeof item.progressPercent === "number" && Number.isFinite(item.progressPercent)
-    ? Math.min(100, Math.max(0, item.progressPercent)) : null;
+  const subtitle = typeof item.year === "number" && item.year >= 1888 ? item.year.toString() : item.releaseInfo || "";
+  const resumeCaption = item.type === "series"
+    ? item.progressLabel || (typeof item.seasonNumber === "number" && typeof item.episodeNumber === "number"
+      ? `S${item.seasonNumber} • E${item.episodeNumber}` : undefined) : undefined;
+  const duration = item.resumeDurationSeconds;
+  const position = item.resumePositionTicks;
+  const remaining = continueWatching && typeof duration === "number" && Number.isFinite(duration) && duration > 0
+    && typeof position === "number" && Number.isFinite(position) && position >= 0
+    ? Math.max(0, Math.ceil((duration - position) / 60)) : undefined;
+  const resumeProgress = remaining !== undefined ? position! / duration! * 100 : item.progressPercent;
+  const progressPercent = continueWatching && typeof resumeProgress === "number" && Number.isFinite(resumeProgress)
+    ? Math.min(100, Math.max(0, resumeProgress)) : null;
 
   const playCard = async (options?: CardPlayback, animateEntrance = true) => {
     if (item) {
@@ -178,7 +182,7 @@ export function MediaCard({
         if (event.pointerType !== "mouse" || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
         warmOnIntent();
         homeScene?.hover(paletteOwner.current, {
-          primary: continueWatching ? artwork.background : artwork.poster,
+          primary: continueWatching ? (currentResumeArtwork?.branded ? currentResumeArtwork.uri : artwork.background) : artwork.poster,
           fallback: continueWatching ? artwork.poster : artwork.background,
         });
       }}
@@ -195,76 +199,67 @@ export function MediaCard({
         if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
         warmOnIntent();
         homeScene?.focus(paletteOwner.current, {
-          primary: continueWatching ? artwork.background : artwork.poster,
+          primary: continueWatching ? (currentResumeArtwork?.branded ? currentResumeArtwork.uri : artwork.background) : artwork.poster,
           fallback: continueWatching ? artwork.poster : artwork.background,
         });
       }}
       className={`${styles.card} relative cursor-pointer select-none ${
-        continueWatching ? "w-80" : landscape ? styles.landscape : fullWidth ? "w-full" : "w-36"
+        continueWatching ? styles.resumeCard : landscape ? styles.landscape : fullWidth ? "w-full" : "w-36"
       }`}
     >
       <IntentLink href={linkHref} scroll={false} draggable={false}
         className={`${styles.detailsLink} absolute inset-0 z-10`}
         aria-label={`View details for ${item.name || "Untitled"}`} />
-      <div data-home-aurora-artwork="" className={`${styles.surface} relative w-full ${wide ? "aspect-video" : "aspect-[2/3]"}`}
+      <div data-home-aurora-artwork="" className={`${styles.surface} ${continueWatching ? styles.resumeSurface : ""} relative w-full ${wide ? "aspect-video" : "aspect-[2/3]"}`}
         data-pressed={pressed || undefined}>
         <div className={`${styles.frame} absolute inset-0 overflow-hidden`}>
-          {/* Definite bounds keep WebKit image heights inside the poster frame. */}
-          <div className={`${styles.artworkBounds} absolute inset-0`}>
-            {imageUrl ? (
+          {continueWatching ? resumeLayers.map(plane => (
+            <div key={plane.uri} data-resume-current={plane.uri === imageUrl}
+              className={`${styles.artworkBounds} absolute inset-0`}>
               <ArtworkImage
-                reveal={continueWatching || revealArtwork ? true : "late"}
-                waitForDecode={continueWatching}
-                src={imageUrl}
-                srcSet={imageSrcSet}
-                sizes={wide ? "320px" : undefined}
-                width={wide ? 320 : 144}
-                height={wide ? 180 : 216}
-                loading="lazy"
-                data-prefetch-artwork={continueWatching ? "" : undefined}
+                reveal={plane.reveal} waitForDecode src={plane.uri} srcSet={plane.srcSet} sizes={RESUME_IMAGE_SIZES}
+                width={320} height={180} loading="lazy" data-prefetch-artwork=""
+                onReady={() => setPresentedResumeArtwork(previous => previous?.owner === plane.owner && previous.branded
+                  && !plane.branded && !failedImages.includes(previous.uri) ? previous
+                  : previous?.owner === plane.owner && previous.uri === plane.uri ? previous : plane)}
                 onUnavailable={failImage}
-                alt=""
-                className={`${styles.artwork} block w-full h-full ${landscape && imageUrl === artwork.poster ? "object-contain" : "object-cover"}`}
-                draggable={false}
+                alt="" className={`${styles.artwork} block w-full h-full object-cover`} draggable={false}
               />
-            ) : (
-              <ArtworkPlaceholder className="w-full h-full" aria-hidden="true" />
-            )}
-          </div>
-
-          {continueWatching && <div className={styles.artworkGlass} aria-hidden="true" />}
-          {continueWatching && artwork.logo && failedLogo !== artwork.logo ? (
-            <div data-logo-ready={loadedLogo === artwork.logo ? "" : undefined}
-              className={`${styles.wordmark} absolute inset-0 z-25 pointer-events-none flex items-center justify-center px-6`}>
-              <img
-                ref={attachLogo}
-                src={artwork.logo}
-                loading="lazy"
-                decoding="async"
-                fetchPriority="low"
-                onLoad={event => finishLogo(event.currentTarget)}
-                onError={() => { logoDecode.current = null; setFailedLogo(artwork.logo!); }}
-                alt=""
-                aria-hidden="true"
-                className="max-h-[36%] max-w-[78%] w-auto object-contain drop-shadow-[0_4px_14px_rgba(0,0,0,0.95)]"
-                draggable={false}
-              />
+              <div className={styles.artworkGlass} aria-hidden="true">
+                {["soft", "strong"].map(layer => (
+                  <div className={styles.resumeBlurPlane} data-resume-blur={layer} key={layer}>
+                    <img src={plane.uri} srcSet={plane.srcSet} sizes={RESUME_IMAGE_SIZES}
+                      width={320} height={180} loading="lazy" decoding="async" alt="" draggable={false}
+                      className={styles.resumeBlurImage} />
+                  </div>
+                ))}
+              </div>
             </div>
-          ) : null}
+          )) : (
+            /* Definite bounds keep WebKit image heights inside the poster frame. */
+            <div className={`${styles.artworkBounds} absolute inset-0`}>
+              {imageUrl ? (
+                <ArtworkImage
+                  reveal={revealArtwork ? true : "late"} waitForDecode={false}
+                  src={imageUrl} sizes={landscape ? "320px" : undefined}
+                  width={landscape ? 320 : 144} height={landscape ? 180 : 216} loading="lazy"
+                  onUnavailable={failImage}
+                  alt="" className={`${styles.artwork} block w-full h-full ${landscape && imageUrl === artwork.poster ? "object-contain" : "object-cover"}`}
+                  draggable={false}
+                />
+              ) : <ArtworkPlaceholder className="w-full h-full" aria-hidden="true" />}
+            </div>
+          )}
         </div>
-        {/* Play button overlay */}
-        <div className={`${styles.playOverlay} absolute inset-0 z-30 flex items-center justify-center`}>
-          <button
-            type="button"
-            aria-label={`Play ${item.episodeTitle || item.name}`}
-            onClick={handlePlayClick}
-            onPointerEnter={preloadPlayer}
-            onFocus={preloadPlayer}
-            className={`${styles.playButton} relative z-40 rounded-full p-3 backdrop-blur-md`} draggable={false}
-          >
-            <Play className="h-6 w-6 text-white fill-white" aria-hidden="true" />
-          </button>
-        </div>
+        {!continueWatching && (
+          <div className={`${styles.playOverlay} absolute inset-0 z-30 flex items-center justify-center`}>
+            <button type="button" aria-label={`Play ${item.episodeTitle || item.name}`}
+              onClick={handlePlayClick} onPointerEnter={preloadPlayer} onFocus={preloadPlayer}
+              className={`${styles.playButton} relative z-40 rounded-full p-3 backdrop-blur-md`} draggable={false}>
+              <Play className="h-6 w-6 text-white fill-white" aria-hidden="true" />
+            </button>
+          </div>
+        )}
         <div className={`${styles.status} pointer-events-none absolute inset-0 z-40`}>
           <WatchedIndicator
             id={historyId}
@@ -274,21 +269,30 @@ export function MediaCard({
             aboveProgress={progressPercent !== null}
           />
 
-          {progressPercent !== null ? (
-            <div role="progressbar" aria-label={`${item.name} playback progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPercent} aria-valuetext={item.progressLabel || undefined} className="absolute inset-x-2 bottom-2 z-40 h-1.5 rounded-full bg-white/30 backdrop-blur-sm overflow-hidden pointer-events-none">
-              <div
-                className="h-full rounded-full bg-white/80"
-                style={{ width: `${progressPercent}%` }}
-              />
-            </div>
-          ) : null}
         </div>
-        {continueWatching && (
-          <div className={styles.resumeMetadata} data-has-progress={progressPercent !== null || undefined}>
-            <div className="truncate text-sm font-medium">{item.name}</div>
-            <div className="truncate text-xs text-white/80">{subtitleContent ?? subtitle}</div>
+        {continueWatching && <>
+          <div className={styles.resumeTitleArea}>
+            {!imageUrl && <span className={styles.resumeFallbackTitle}>{item.name}</span>}
           </div>
-        )}
+          <div className={styles.resumeMetadata}>
+            <div className={styles.resumeStatus}>
+              <button type="button" aria-label={`Play ${item.episodeTitle || item.name}`}
+                onClick={handlePlayClick} onPointerEnter={preloadPlayer} onFocus={preloadPlayer}
+                className={styles.resumePlay} draggable={false}>
+                <Play size={12} fill="currentColor" aria-hidden="true" />
+              </button>
+              {progressPercent !== null && (
+                <div role="progressbar" aria-label={`${item.name} playback progress`} aria-valuemin={0} aria-valuemax={100}
+                  aria-valuenow={progressPercent} aria-valuetext={remaining !== undefined ? `${remaining} minutes left` : item.progressLabel || undefined}
+                  className={styles.resumeTrack}>
+                  <div className={styles.resumeFill} style={{ width: `${progressPercent}%` }} />
+                </div>
+              )}
+              {!!resumeCaption && <span>{resumeCaption}</span>}
+            </div>
+            {remaining !== undefined && <span className={styles.resumeRemaining}>{remaining} min left</span>}
+          </div>
+        </>}
       </div>
       {!continueWatching && <div className="px-1">
         <div className={`mt-2.5 text-sm font-medium text-foreground ${titleLines === 2 ? "line-clamp-2 break-words leading-snug" : "truncate"}`}>

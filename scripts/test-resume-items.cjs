@@ -17,7 +17,8 @@ function setup(items, metadata = { id: 'tt0816692', name: 'Interstellar', type: 
   { tmdbConfigured = true, provider = 'auto' } = {}) {
   const calls = [], pending = [];
   const tmdb = { getTMDBArtwork: async (_id, _type, kind) =>
-    tmdbConfigured && kind === 'backdrop' ? 'https://image.tmdb.org/t/p/original/backdrop.jpg' : undefined };
+    tmdbConfigured && kind === 'backdrop' ? 'https://image.tmdb.org/t/p/original/backdrop.jpg' : undefined,
+    getTMDBBrandedBackdrop: async (id) => tmdbConfigured ? `https://image.tmdb.org/t/p/w1280/${id.replace(':', '_')}.jpg` : undefined };
   const artworkResolver = load('lib/server/media-artwork.ts', { require: name => ({
     '@/lib/artwork': artwork, '@/lib/tmdb-artwork': tmdb, 'server-only': {},
   })[name] });
@@ -69,7 +70,17 @@ async function run() {
     assert.deepEqual(app.calls, ['library'], 'The critical row must not fetch full details, addons, episode lists or descriptions');
   } finally { app.release(); }
   const items = await request;
+  const branded = await app.actions.fetchResumeBrandedBackdrops([
+    { id: 'tt0816692', type: 'movie' }, { id: 'tmdb:42', type: 'series' }, { id: 'invalid-url', type: 'movie' },
+    { id: 'tt0816692', type: 'movie' },
+  ]);
+  assert.deepEqual({ ...branded }, {
+    'movie:tt0816692': 'https://image.tmdb.org/t/p/w1280/tt0816692.jpg',
+    'series:tmdb:42': 'https://image.tmdb.org/t/p/w1280/tmdb_42.jpg',
+  }, 'Branded results are optional, separate, and validated');
+
   assert.equal(items[0].resumePositionTicks, 600);
+  assert.equal(items[0].resumeDurationSeconds, 7200);
   assert.equal(items[0].progressPercent, 8);
   assert.equal(items[0].streamUrl, raw.state.stream.url);
   assert.equal(items[0].subtitleFilename, 'Movie.mkv');
@@ -117,6 +128,7 @@ async function run() {
   assert.equal(filtered[0].seriesId, 'tt1442437');
   assert.equal(filtered[0].episodeTitle, 'Ringmaster Keifth', 'Reuse a supplied episode name without per-card metadata requests');
   assert.equal(filtered[0].resumePositionTicks, 180);
+  assert.equal(filtered[0].resumeDurationSeconds, 1200);
   assert.equal(filtered[0].progressPercent, 15);
   assert.equal(filtered[1].id, 'tt0816692');
   assert.equal((await setup([]).actions.fetchResumeItems()).length, 0);
@@ -164,6 +176,7 @@ async function run() {
       if (name === '@/app/actions/media') return { fetchResumeItems: async () => { resumeCalls++; return items; } };
       if (name === '@/app/actions/auth') return { getUser: async () => ({ _id: 'fixture-user' }), getInstalledAddons: async () => [] };
       if (name === '@/lib/home-catalogs') return { INITIAL_CATALOG_COUNT: 4, CATALOG_BATCH_SIZE: 2 };
+      if (name === '@/lib/server/home-hero') return { loadHomeHeroItems: async () => [] };
       return new Proxy({}, { get: (_, key) => key });
     },
   }).default;

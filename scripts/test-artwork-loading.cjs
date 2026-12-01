@@ -54,11 +54,11 @@ let card = cardHooks.render(cardFixture.MediaCard, posterProps);
 let poster = nodes(card).find(node => node.type === 'artwork-image');
 assert.equal(poster.props.waitForDecode, false, 'Ordinary posters retain their existing reveal behavior');
 assert.equal(poster.props.src, posterProps.item.poster, 'Search cards keep the same exact poster as suggestions');
-poster.props.onUnavailable();
+poster.props.onUnavailable(poster.props.src);
 card = cardHooks.render(cardFixture.MediaCard, posterProps);
 poster = nodes(card).find(node => node.type === 'artwork-image');
 assert.equal(poster.props.src, '/poster.jpg', 'A failed supplied poster falls back to the canonical resolver');
-poster.props.onUnavailable();
+poster.props.onUnavailable(poster.props.src);
 card = cardHooks.render(cardFixture.MediaCard, posterProps);
 assert.ok(!nodes(card).some(node => node.type === 'artwork-image'), 'Exhausted sources stop without a retry loop');
 card = cardHooks.render(cardFixture.MediaCard, { item: { ...posterProps.item, poster: 'https://image.tmdb.org/t/p/w500/new.jpg' } });
@@ -81,29 +81,30 @@ assert.equal(findResumeImage({ ...resumeProps, revealArtwork: false }).props.rev
   'Continue Watching uses the same first-paint reveal as episode cards, including cached metadata');
 assert.equal(findResumeImage(resumeProps).props.waitForDecode, true,
   'Continue Watching must not start its backdrop fade before pixels are decoded');
-const cachedLogoProps = { ...resumeProps, revealArtwork: false };
-const logo = () => nodes(resumeHooks.render(resumeCard.MediaCard, cachedLogoProps)).find(node => node.type === 'img');
-const wordmark = () => nodes(resumeHooks.render(resumeCard.MediaCard, cachedLogoProps)).find(node => node.props?.className?.includes('wordmark'));
-logo().props.ref({ complete: false, naturalWidth: 0 });
-assert.equal(wordmark().props['data-logo-ready'], undefined, 'The wordmark stays hidden while its image loads');
-const loadedLogo = { complete: true, naturalWidth: 500 };
-logo().props.onLoad({ currentTarget: loadedLogo });
-assert.equal(wordmark().props['data-logo-ready'], '', 'A delayed wordmark on a cached card must still reveal');
-logo().props.ref(loadedLogo);
-assert.equal(wordmark().props['data-logo-ready'], '', 'Reattaching a decoded wordmark does not interrupt its fade');
-const warmLogoProps = { ...cachedLogoProps, item: { ...cachedLogoProps.item, logo: 'https://image.tmdb.org/t/p/original/warm-logo.png' } };
-const warmLogo = () => nodes(resumeHooks.render(resumeCard.MediaCard, warmLogoProps)).find(node => node.type === 'img');
-const warmImage = { complete: true, naturalWidth: 500 };
-warmLogo().props.ref(warmImage);
-warmLogo().props.onLoad({ currentTarget: warmImage });
-const warmWordmark = nodes(resumeHooks.render(resumeCard.MediaCard, warmLogoProps)).find(node => node.props?.className?.includes('wordmark'));
-assert.equal(warmWordmark.props['data-logo-ready'], '');
-assert.equal(warmWordmark.props['data-logo-ready'], '', 'A cached logo has the same ready state as a new logo');
-assert.match(findResumeImage(resumeProps).props.srcSet, /w780\/wide.jpg 780w/);
-findResumeImage(resumeProps).props.onUnavailable();
+const base = findResumeImage(resumeProps);
+assert.match(base.props.srcSet, /w780\/wide.jpg 780w/);
+let tree = nodes(resumeHooks.render(resumeCard.MediaCard, resumeProps));
+const blurredCopies = tree.filter(node => node.props?.className === 'resumeBlurImage');
+assert.equal(blurredCopies.length, 2, 'Both native blur planes render the same source');
+assert.ok(blurredCopies.every(node => node.props.src === base.props.src && node.props.srcSet === base.props.srcSet));
+assert.ok(!tree.some(node => node.type === 'img' && node.props.src === resumeProps.item.logo), 'No detached wordmark on ordinary or branded resume artwork');
+base.props.onReady();
+const brandedProps = { ...resumeProps, cardBackdrop: 'https://image.tmdb.org/t/p/w1280/english.jpg' };
+const pendingBranded = nodes(resumeHooks.render(resumeCard.MediaCard, brandedProps)).filter(node => node.type === 'artwork-image');
+assert.equal(pendingBranded.length, 2, 'Retain decoded ordinary art while the branded image loads');
+assert.equal(pendingBranded[0].props.src, base.props.src);
+assert.equal(pendingBranded[1].props.src, brandedProps.cardBackdrop);
+assert.equal(pendingBranded[1].props.reveal, false, 'A replacement is ready before the previous composite disappears');
+pendingBranded[1].props.onReady();
+assert.equal(findResumeImage(brandedProps).props.src, brandedProps.cardBackdrop, 'Only decoded branded art replaces the existing plane');
+assert.equal(findResumeImage(resumeProps).props.src, brandedProps.cardBackdrop, 'A metadata refresh cannot downgrade branded artwork');
+findResumeImage(brandedProps).props.onUnavailable(findResumeImage(brandedProps).props.src);
+assert.equal(findResumeImage(brandedProps).props.src, base.props.src, 'A failed title-bearing image falls back to ordinary backdrop');
+findResumeImage(brandedProps).props.onReady();
+findResumeImage(brandedProps).props.onUnavailable(findResumeImage(brandedProps).props.src);
 const resumePoster = findResumeImage(resumeProps);
 assert.equal(resumePoster?.props.src, resumeProps.item.poster, 'A broken backdrop falls back to the poster');
-assert.equal(resumePoster.props.srcSet, undefined, 'Do not send the failed backdrop variants with the poster');
+assert.equal(resumePoster.props.srcSet, undefined, 'Do not send backdrop variants with a poster');
 const cinemetaBackdrop = 'https://images.metahub.space/background/medium/tt123/img';
 const cinemetaImage = findResumeImage({ ...resumeProps, item: { ...resumeProps.item, background: cinemetaBackdrop } });
 assert.equal(cinemetaImage.props.src, cinemetaBackdrop);
@@ -212,39 +213,6 @@ assert.equal(avatar.props.asChild, true);
 assert.equal(avatar.props.children.type, 'artwork-image');
 assert.equal(avatar.props.children.props.waitForDecode, true, 'Cast and add-on avatars use the actual decoded-image fade');
 assert.equal(avatar.props.children.props.style.backgroundColor, 'transparent', 'Preserve transparent icons');
-
-// A real decode can finish long after load. Keep the wordmark hidden until
-// the decode resolves, deduplicate ref/load notifications and ignore stale work.
-(async () => {
-  const fixture = hooks();
-  const { MediaCard } = load('components/media-card.tsx', {
-    ...dependencies, react: { ...React, ...fixture.react }, 'react/jsx-runtime': fixture.jsx,
-    '@/lib/artwork': load('lib/artwork.ts'),
-    '@/components/artwork-image': { ArtworkImage: 'artwork-image' },
-  });
-  const render = (props = resumeProps) => nodes(fixture.render(MediaCard, props));
-  const getImage = props => render(props).find(node => node.type === 'img');
-  const getWordmark = props => render(props).find(node => node.props?.className?.includes('wordmark'));
-  let finish, calls = 0;
-  const image = { complete: true, naturalWidth: 500, decode: () => { calls++; return new Promise(resolve => { finish = resolve; }); } };
-  getImage().props.ref(image);
-  getImage().props.onLoad({ currentTarget: image });
-  assert.equal(calls, 1, 'Ref and load share one decode');
-  assert.equal(getWordmark().props['data-logo-ready'], undefined, 'Load alone cannot expose the undecoded logo');
-  finish(); await Promise.resolve();
-  assert.equal(getWordmark().props['data-logo-ready'], '', 'Decoded logo can start the opacity transition');
-  let finishOld;
-  const oldProps = { ...resumeProps, item: { ...resumeProps.item, logo: 'https://image.tmdb.org/t/p/original/old.png' } };
-  const nextProps = { ...resumeProps, item: { ...resumeProps.item, logo: 'https://image.tmdb.org/t/p/original/new.png' } };
-  const oldImage = { complete: true, naturalWidth: 500, decode: () => new Promise(resolve => { finishOld = resolve; }) };
-  const oldRef = getImage(oldProps).props.ref;
-  oldRef(oldImage); oldRef(null);
-  getImage(nextProps).props.ref({ complete: true, naturalWidth: 500 });
-  finishOld(); await Promise.resolve();
-  assert.equal(getWordmark(nextProps).props['data-logo-ready'], '', 'A stale decode cannot replace the current logo');
-  fixture.unmount();
-  console.log('PASS: decoded logo readiness, duplicate notification protection and stale decode cancellation');
-})().catch(error => { console.error(error); process.exitCode = 1; });
 
 // The native load event and cached-image ref may precede actual decoding.
 (async () => {

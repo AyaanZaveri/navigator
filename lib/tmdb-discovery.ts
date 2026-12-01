@@ -437,7 +437,7 @@ export async function getTMDBEpisodes(seriesId: string, season: number, signal?:
         tmdbEpisodeId: episode.id, seriesId: `tmdb:${tmdbId}`, title: episode.name,
         name: episode.name, season: episode.season_number, episode: episode.episode_number,
         overview: episode.overview, thumbnail: tmdbImage(episode.still_path), released: episode.air_date,
-        communityRating: episode.vote_average, runtime: episode.runtime, source: "TMDB",
+        communityRating: episode.vote_count ? episode.vote_average : undefined, ratingSource: "TMDB", voteCount: episode.vote_count, runtime: episode.runtime, source: "TMDB",
         guestStars: episode.guest_stars?.map(person => ({ name: person.name, character: person.character })) || [],
         crew: episode.crew?.filter(person => ["Director", "Writer", "Story", "Teleplay"].includes(person.job || ""))
             .map(person => ({ name: person.name, job: person.job })) || [],

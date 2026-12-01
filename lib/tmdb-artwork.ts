@@ -13,7 +13,15 @@ export interface TMDBImage {
   width?: number;
 }
 
-export function selectArtwork(images: TMDBImage[] = [], kind: ArtworkKind): string | undefined {
+type ArtworkLookupKind = ArtworkKind | "branded-backdrop";
+
+export function selectArtwork(images: TMDBImage[] = [], kind: ArtworkLookupKind): string | undefined {
+  if (kind === "branded-backdrop") {
+    // Match Expo's title-bearing artwork selection. A backdrop without a
+    // confirmed English language is never a branded candidate.
+    const english = images.find(image => image.iso_639_1 === "en" && /^\/[\w.-]+\.(png|jpg|jpeg|webp)$/i.test(image.file_path));
+    return english ? `https://image.tmdb.org/t/p/w1280${english.file_path}` : undefined;
+  }
   const languageRank = (image: TMDBImage) => {
     const preferred = kind === "backdrop" || kind === "still" ? null : "en";
     return image.iso_639_1 === preferred ? 2
@@ -52,8 +60,12 @@ export async function getTMDBArtwork(
   return getTMDBArtworkWithToken(await getTMDBToken(), id, type, kind, season, episode);
 }
 
+export async function getTMDBBrandedBackdrop(id: string, type: "movie" | "series"): Promise<string | undefined> {
+  return getTMDBArtworkWithToken(await getTMDBToken(), id, type, "branded-backdrop");
+}
+
 export async function getTMDBArtworkWithToken(
-  token: string | undefined, id: string, type: "movie" | "series", kind: ArtworkKind,
+  token: string | undefined, id: string, type: "movie" | "series", kind: ArtworkLookupKind,
   season?: number, episode?: number,
 ): Promise<string | undefined> {
   if (!token) return undefined;
@@ -105,7 +117,7 @@ async function artworkData<T>(path: string, token: string): Promise<T | null> {
 }
 
 async function resolveArtwork(
-  id: string, type: "movie" | "series", kind: ArtworkKind, token: string,
+  id: string, type: "movie" | "series", kind: ArtworkLookupKind, token: string,
   season?: number, episode?: number,
 ): Promise<string | undefined> {
   const tmdbId = await resolveTMDBId(id, type, token);
@@ -124,7 +136,7 @@ async function resolveArtwork(
   const data = await artworkData<{ posters?: TMDBImage[]; backdrops?: TMDBImage[]; logos?: TMDBImage[] }>(
     `${mediaType}/${tmdbId}/images?include_image_language=en,null`, token,
   );
-  const images = kind === "poster" ? data?.posters : kind === "backdrop" ? data?.backdrops : data?.logos;
+  const images = kind === "poster" ? data?.posters : kind === "backdrop" || kind === "branded-backdrop" ? data?.backdrops : data?.logos;
   const selected = selectArtwork(images, kind);
   if (selected || kind !== "poster" || !data) return selected;
   // Regional titles may only have a poster in their original language. Keep

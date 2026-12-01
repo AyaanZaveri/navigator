@@ -61,6 +61,13 @@ async function run() {
   ];
   assert.equal(artwork.selectArtwork(candidates, 'logo'), 'https://image.tmdb.org/t/p/original/english.png');
   assert.equal(artwork.selectArtwork(candidates, 'backdrop'), 'https://image.tmdb.org/t/p/original/neutral.png');
+  assert.equal(artwork.selectArtwork(candidates, 'branded-backdrop'), 'https://image.tmdb.org/t/p/w1280/english.png');
+  assert.equal(artwork.selectArtwork(candidates.slice(0, 2), 'branded-backdrop'), undefined, 'Do not mistake a neutral backdrop for title-bearing art');
+  assert.equal(artwork.selectArtwork([
+    { file_path: '/first.jpg', iso_639_1: 'en', vote_average: 6 },
+    { file_path: '/second.jpg', iso_639_1: 'en', vote_average: 10 },
+  ], 'branded-backdrop'), 'https://image.tmdb.org/t/p/w1280/first.jpg', 'Match Expo provider order');
+
   assert.equal(candidates[0].file_path, '/french.png', 'Selection must not reorder the cached response');
   assert.equal(artwork.selectArtwork([], 'logo'), undefined);
   const rehearsalLogos = [

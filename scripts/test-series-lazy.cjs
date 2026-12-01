@@ -155,7 +155,7 @@ const episode = (season, number = 1) => ({ id: `tmdb:20:${season}:${number}`, ti
   const modules = new Proxy({
     react: { ...require('react'), ...h.react }, 'react/jsx-runtime': h.jsx,
     '@/contexts/account-context': { useAccountAccess: () => ({ authenticated: true }) },
-    '@/lib/artwork': { episodeThumbnailUrl: url => url, episodeHeroStillUrl: url => url },
+    '@/lib/artwork': { episodeThumbnailUrl: url => url, episodeHeroStillUrl: url => url, publicArtworkUrl: url => url },
     '@/lib/series-route': load('lib/series-route.ts'),
     '@/contexts/MediaPlayerContext': { usePlaybackActions: () => ({ playMedia() {} }) },
     '@/lib/media/resume-playback': load('lib/media/resume-playback.ts'),
@@ -247,6 +247,17 @@ const episode = (season, number = 1) => ({ id: `tmdb:20:${season}:${number}`, ti
   assert.equal(cardIntents[0].episodeNumber, 1);
   link.props.onPointerLeave();
   assert.equal(cardIntents[1], null);
+  const backdrop = 'https://image.tmdb.org/t/p/w1280/fallback.jpg';
+  const props = { ...episodeNode.props, backdrop, episode: { ...episodeNode.props.episode, thumbnail: undefined, runtime: 42, communityRating: 8.5, ratingSource: 'TMDB', progressPercent: 36 } };
+  const withFallback = cardHost.render(episodeNode.type.type, props);
+  const glass = find(withFallback, node => node.type === 'EpisodeGlassArtwork')[0];
+  assert.equal(glass.props.source, backdrop, 'Missing episode stills use the actual series backdrop');
+  assert.ok(find(withFallback, node => node.props?.['aria-valuenow'] === 36).length, 'Preserve episode progress as a compact accessible indicator');
+  assert.ok(find(withFallback, node => node.props?.['aria-label'] === 'TMDB rating 8.5 out of 10').length, 'Use an episode score and its real source');
+  assert.ok(find(withFallback, node => node.props?.children === '42 min').length, 'Surface episode runtime when provided');
+  glass.props.onUnavailable(glass.props.source);
+  const missing = cardHost.render(episodeNode.type.type, props);
+  assert.equal(find(missing, node => node.type === 'EpisodeGlassArtwork').length, 0, 'A failed fallback does not leave a stale glass surface');
   cardHost.unmount();
   console.log('PASS: lightweight overview/counts, single-episode headers without season requests, explicit specials, shared/retryable reads, auth, cancellation and on-demand season browsing.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

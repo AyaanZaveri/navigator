@@ -2,8 +2,8 @@
 
 import { useEffect } from "react";
 import { useMutationState, useQuery } from "@tanstack/react-query";
-import { fetchResumeItems, fetchResumeMovieYear } from "@/app/actions/media";
-import { continueWatchingCardKey, continueWatchingOptions, continueWatchingRemovalKey } from "@/lib/media/continue-watching-query";
+import { fetchResumeItems, fetchResumeBrandedBackdrops } from "@/app/actions/media";
+import { continueWatchingCardKey, continueWatchingKey, continueWatchingOptions, continueWatchingRemovalKey } from "@/lib/media/continue-watching-query";
 import { WATCH_HISTORY_CHANGED } from "@/lib/watch-history";
 import { useStreamQueries } from "@/components/stream-query-provider";
 import { ContinueWatchingWarmup } from "@/components/continue-watching-warmup";
@@ -13,12 +13,6 @@ import { Button } from "@/components/ui/button";
 import { MediaSectionSkeleton } from "@/components/media-section-skeleton";
 import { mediaArtwork } from "@/lib/artwork";
 
-function ResumeMovieYear({ id, scope }: { id: string; scope: string }) {
-    const { data } = useQuery({ queryKey: ["resume-movie-year", scope, id], queryFn: () => fetchResumeMovieYear(id),
-        staleTime: Infinity, gcTime: 30 * 60_000, retry: false });
-    return data?.toString() ?? null;
-}
-
 export function ContinueWatchingSection() {
     const queries = useStreamQueries();
     const scope = queries?.scope ?? "anonymous";
@@ -26,6 +20,16 @@ export function ContinueWatchingSection() {
     const pendingRemovals = useMutationState({
         filters: { mutationKey: continueWatchingRemovalKey(scope), exact: true, status: "pending" },
         select: mutation => mutation.state.variables,
+    });
+    const visible = pendingRemovals.length ? (data ?? []).filter(item => !pendingRemovals.includes(continueWatchingCardKey(item))) : data ?? [];
+    const items = visible.slice(0, 20);
+    const brandedTitles = items.flatMap(item => item.type === "movie" || item.type === "series" ? [{ id: item.id, type: item.type }] : [])
+        .sort((a, b) => a.id.localeCompare(b.id) || a.type.localeCompare(b.type));
+    const { data: branded } = useQuery({
+        queryKey: [...continueWatchingKey(scope), "branded-backdrops", brandedTitles],
+        queryFn: () => fetchResumeBrandedBackdrops(brandedTitles),
+        enabled: brandedTitles.length > 0,
+        staleTime: 60_000, gcTime: 30 * 60_000, retry: false,
     });
     useEffect(() => {
         const refresh = (event: Event) => {
@@ -43,15 +47,12 @@ export function ContinueWatchingSection() {
         <p role="alert" className="text-sm text-muted-foreground">Couldn’t load Continue Watching</p>
         <Button type="button" variant="outline" size="sm" onClick={() => { void refetch(); }} className="mt-2">Try again</Button>
     </section>;
-    const visible = pendingRemovals.length ? data.filter(item => !pendingRemovals.includes(continueWatchingCardKey(item))) : data;
-    const items = visible.slice(0, 20);
     if (items.length === 0) return null;
     const artwork = mediaArtwork(items[0]);
     return <>
         {artwork && <HomeInitialPalette primary={artwork.background} fallback={artwork.poster} />}
         <ContinueWatchingWarmup items={items}><MediaSection sectionName="Continue Watching" mediaItems={items} continueWatching revealArtwork
-            cardSubtitles={items.map(item => item.type === "movie" && !item.year && !item.releaseInfo
-                ? <ResumeMovieYear key={item.id} id={item.id} scope={scope} /> : undefined)} />
+            cardBackdrops={items.map(item => branded?.[`${item.type}:${item.id}`])} />
         </ContinueWatchingWarmup>
     </>;
 }

@@ -7,7 +7,7 @@ import { readCatalog } from "@/lib/server/catalog-cache";
 import { cinemetaTitleArtwork, publicArtworkUrl } from "@/lib/artwork";
 import { resolveMediaArtwork, resolveArtworkList } from "@/lib/server/media-artwork";
 import { getMetadataProvider, type MetadataProvider } from "@/lib/server/metadata-provider";
-import { getTMDBArtwork } from "@/lib/tmdb-artwork";
+import { getTMDBArtwork, getTMDBBrandedBackdrop } from "@/lib/tmdb-artwork";
 
 import type {
   StremioAddon,
@@ -1007,6 +1007,30 @@ export async function fetchResumeMovieYear(mediaItemId: string): Promise<number 
 // ─── Resume Items ────────────────────────────────────────────────
 // Stremio's continue watching is managed client-side or via libraryItems API.
 
+/** Optional branded art must never delay the library row or replace its
+ * ordinary backdrop (which also supplies player and details artwork). */
+export async function fetchResumeBrandedBackdrops(titles: { id: string; type: "movie" | "series" }[]): Promise<Record<string, string>> {
+  await getAuthData();
+  const unique = new Map<string, { id: string; type: "movie" | "series" }>();
+  if (!Array.isArray(titles)) return {};
+  for (const title of titles.slice(0, 24)) {
+    if (!title || typeof title.id !== "string" || !/^(tt\d+|tmdb:[1-9]\d*)$/.test(title.id)
+      || (title.type !== "movie" && title.type !== "series")) continue;
+    unique.set(`${title.type}:${title.id}`, title);
+  }
+  const entries = [...unique];
+  const resolved: Record<string, string> = {};
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(6, entries.length) }, async () => {
+    while (next < entries.length) {
+      const [key, title] = entries[next++];
+      const image = publicArtworkUrl(await getTMDBBrandedBackdrop(title.id, title.type).catch(() => undefined));
+      if (image) resolved[key] = image;
+    }
+  }));
+  return resolved;
+}
+
 export async function fetchResumeItems(): Promise<MediaItem[]> {
   try {
     const { authKey } = await getAuthData();
@@ -1107,6 +1131,7 @@ export async function fetchResumeItems(): Promise<MediaItem[]> {
         resumePositionTicks: toResumeSeconds(
           item?.state?.timeOffset
         ),
+        resumeDurationSeconds: toResumeSeconds(item?.state?.duration),
         progressPercent:
           Number(item?.state?.duration ?? 0) > 0
             ? Math.max(

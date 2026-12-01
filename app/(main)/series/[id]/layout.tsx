@@ -54,6 +54,7 @@ export default async function SeriesLayout({
           <div className="mt-8">
             <SeriesEpisodesRouteAware
               showId={show.id}
+              backdrop={show.background}
               prefetchedVideos={show.videos}
               prefetchedSeasons={show.seasons}
             />
