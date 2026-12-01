@@ -47,6 +47,5 @@
   ],
   "rules": {
     "@typescript-eslint/no-unused-vars": "warn"
-  },
-  "extends": "expo/tsconfig.base"
+  }
 }
