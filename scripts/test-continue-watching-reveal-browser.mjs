@@ -77,6 +77,9 @@ try {
         check(logo?.complete&&logo.dataset.artworkState==='ready'&&logo.src===mark,name+': separate wordmark failed to decode');
         check(logo.getBoundingClientRect().width<=art().getBoundingClientRect().width*.78+1,name+': wordmark width exceeds the reserved slot');
         check(logo.getBoundingClientRect().height<=art().getBoundingClientRect().height*.36+1,name+': wordmark height exceeds the reserved slot');
+        const logoBox=logo.getBoundingClientRect(), artBox=art().getBoundingClientRect();
+        check(Math.abs(logoBox.left+logoBox.width/2-artBox.left-artBox.width/2)<=1,name+': logo is not horizontally centered');
+        check(Math.abs(logoBox.top+logoBox.height/2-artBox.top-artBox.height/2)<=1,name+': logo is not vertically centered');
         const track=document.querySelector('#fixture [role="progressbar"]');
         const trackBox=track.getBoundingClientRect();
         check(trackBox.width===36&&trackBox.height===4,name+': native progress track dimensions changed');

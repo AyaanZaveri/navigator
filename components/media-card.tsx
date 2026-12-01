@@ -273,7 +273,8 @@ export function MediaCard({
 
         </div>
         {continueWatching && <>
-          <div className={styles.resumeTitleArea}>
+          <div className={styles.resumeTitleArea} aria-hidden="true" />
+          <div className={styles.resumeTitleOverlay} aria-hidden="true">
             {resumeLogo ? (
               <div className={styles.resumeWordmarkSlot} aria-hidden="true">
                 <ArtworkImage key={resumeLogo} src={resumeLogo} alt="" waitForDecode reveal="late"

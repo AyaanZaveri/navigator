@@ -307,15 +307,21 @@
 }
 
 .resumeTitleArea {
-  position: relative;
-  z-index: 22;
-  display: flex;
-  justify-content: center;
-  align-items: center;
   flex: 1 0 auto;
   width: 100%;
   aspect-ratio: 16 / 4.95;
   min-width: 0;
+}
+
+/* Center against the entire card, not the remaining space above progress. */
+.resumeTitleOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 22;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  pointer-events: none;
 }
 
 /* Keep the title within the sharp area and preserve its original aspect ratio.
@@ -330,7 +336,7 @@
   max-block-size: 100%;
 }
 
-.resumeTitleArea .resumeWordmark {
+.resumeTitleOverlay .resumeWordmark {
   display: block;
   max-inline-size: 100%;
   max-block-size: 100%;
