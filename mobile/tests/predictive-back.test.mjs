@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,33 @@ import { completedInteractiveBackCount } from '../scripts/verify-predictive-back
 const require = createRequire(import.meta.url);
 const project = fileURLToPath(new URL('..', import.meta.url));
 const modulePath = 'native/predictive-back/NavigatorPredictiveBackModule.kt';
+
+test('predictive Back CI fixture wraps the current stream session without modifying real account methods', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'navigator-predictive-fixture-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  mkdirSync(join(directory, 'scripts'));
+  mkdirSync(join(directory, 'lib'));
+  const script = join(directory, 'scripts', 'prepare-predictive-back-fixture.mjs');
+  const session = join(directory, 'lib', 'stream-session.ts');
+  copyFileSync(join(project, 'scripts', 'prepare-predictive-back-fixture.mjs'), script);
+  copyFileSync(join(project, 'lib', 'stream-session.ts'), session);
+  const original = readFileSync(session, 'utf8');
+  const run = (actions, runner) => spawnSync(process.execPath, [script], {
+    encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: actions, RUNNER_OS: runner },
+  });
+  assert.notEqual(run('false', 'Linux').status, 0);
+  assert.notEqual(run('true', 'macOS').status, 0);
+  assert.equal(readFileSync(session, 'utf8'), original, 'Outside Android CI, the script must not modify the session');
+  const result = run('true', 'Linux');
+  assert.equal(result.status, 0, result.stderr);
+  const patched = readFileSync(session, 'utf8');
+  assert.ok(patched.startsWith(original.replace('export const stremioStreams = {', 'const realStremioStreams = {')));
+  assert.match(patched, /export const stremioStreams = \{\s*\.\.\.realStremioStreams,\s*async loadStreamSnapshot/);
+  assert.match(patched, /args\[2\]\?\.\(fixture\);\s*return fixture;/);
+  const ts = require('typescript');
+  const transpiled = ts.transpileModule(patched, { fileName: session, reportDiagnostics: true });
+  assert.deepEqual(transpiled.diagnostics, []);
+});
 
 test('Android native development fingerprints include the actual inline Kotlin module', async () => {
   const extraSources = await inlineNativeSources(project, 'android');
