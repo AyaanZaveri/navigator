@@ -187,7 +187,7 @@ function harness(count = 100) {
   assert.equal((html.match(/data-home-catalog-placeholder=/g) || []).length, 50, 'All unready rows have a placeholder before hydration');
   assert.match(html, /data-media-skeleton-card=/, 'Fast-scroll placeholders contain actual rounded media card frames');
   assert.match(html, /data-media-skeleton-title=/, 'Pending card titles reserve their resolved text line');
-  assert.match(html, /data-media-skeleton-frame="" class="surface relative w-full aspect-\[2\/3\]"/);
+  assert.match(html, /data-media-skeleton-frame="" class="surface\s+relative w-full aspect-\[2\/3\]"/);
   assert.match(html, /data-media-skeleton-title="" class="h-3.5 w-3\/4 rounded-full"/);
   assert.match(html, /data-media-skeleton-subtitle="" class="h-2.5 w-2\/5 rounded-full"/);
   console.log('PASS: persistent in-flow catalog slots, stable skeleton space, continuous flick loading, destination priority, bounded requests, no Load more button, retry, and cancellation.');
