@@ -153,12 +153,19 @@ test('movie, series and episode routes share the immediate destination shell', (
   assert.match(shell, /onLayout=\{onLayout\}/);
   assert.match(shell, /if \(!laidOut\) \{[\s\S]*?setTimeout\(onArrivalLayout, 150\)/);
   assert.match(shell, /if \(ready\) \{\s*const \{ MediaDetailScreen: Detail \} = require/);
+  // The experimental native stack keeps its header config last. Replacing the
+  // route’s top-level native view can violate that invariant during mounting.
+  assert.match(shell, /return <View collapsable=\{false\}[^>]*>\{content\}<\/View>/);
+  assert.doesNotMatch(shell, /return <Detail(?:Arrival| \{)/);
   assert.match(shell, /getQueryData<MediaItem>\(titleSummaryKey\(props.type, props.id\)\)/);
   assert.match(shell, /<BackControl/);
+  assert.match(shell, /item && logo && <TitleWordmark/);
+  assert.doesNotMatch(shell, /<Text[^>]*>\{item.name\}<\/Text>/);
+  assert.match(shell, /logoState = useTitleLogoState/);
   assert.match(shell, /const query = useTitleQuery\(props.type, props.id, cached\)/);
   assert.ok(shell.indexOf('useTitleQuery(props.type') < shell.indexOf('if (ready) {'));
   assert.doesNotMatch(shell, /if \(ready && query|await .*query/);
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(detail, /import\s+\{\s*StreamSelector\s*\} from/);
-  assert.match(detail, /!logo && titleFallback/);
+  assert.match(detail, /logoUnavailable && !logo && titleFallback/);
 });
