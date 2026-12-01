@@ -315,12 +315,37 @@
   flex: 1 0 auto;
   width: 100%;
   aspect-ratio: 16 / 4.95;
-  padding-inline: 16px;
+  min-width: 0;
+}
+
+/* Keep the title within the sharp area and preserve its original aspect ratio.
+   20.25% of card width is 36% of a 16:9 image's height. */
+.resumeWordmarkSlot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  inline-size: 78%;
+  aspect-ratio: 78 / 20.25;
+  max-block-size: 100%;
+}
+
+.resumeTitleArea .resumeWordmark {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 100%;
+  inline-size: auto;
+  block-size: auto;
+  object-fit: contain;
+  background-color: transparent;
+  filter: drop-shadow(0 2px 7px rgb(0 0 0 / 75%));
 }
 
 .resumeFallbackTitle {
   color: white;
   text-align: center;
+  max-inline-size: 78%;
+  overflow-wrap: anywhere;
   font-size: 20px;
   font-weight: 600;
   line-height: 24px;

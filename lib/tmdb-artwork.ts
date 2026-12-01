@@ -13,14 +13,13 @@ export interface TMDBImage {
   width?: number;
 }
 
-type ArtworkLookupKind = ArtworkKind | "branded-backdrop";
+type ArtworkLookupKind = ArtworkKind | "textless-backdrop";
 
 export function selectArtwork(images: TMDBImage[] = [], kind: ArtworkLookupKind): string | undefined {
-  if (kind === "branded-backdrop") {
-    // Match Expo's title-bearing artwork selection. A backdrop without a
-    // confirmed English language is never a branded candidate.
-    const english = images.find(image => image.iso_639_1 === "en" && /^\/[\w.-]+\.(png|jpg|jpeg|webp)$/i.test(image.file_path));
-    return english ? `https://image.tmdb.org/t/p/w1280${english.file_path}` : undefined;
+  if (kind === "textless-backdrop") {
+    // TMDB marks textless backdrops with a null language. Keep the normal
+    // image ranking, but never select a tagged title-bearing image here.
+    return selectArtwork(images.filter(image => image.iso_639_1 === null), "backdrop");
   }
   const languageRank = (image: TMDBImage) => {
     const preferred = kind === "backdrop" || kind === "still" ? null : "en";
@@ -60,8 +59,8 @@ export async function getTMDBArtwork(
   return getTMDBArtworkWithToken(await getTMDBToken(), id, type, kind, season, episode);
 }
 
-export async function getTMDBBrandedBackdrop(id: string, type: "movie" | "series"): Promise<string | undefined> {
-  return getTMDBArtworkWithToken(await getTMDBToken(), id, type, "branded-backdrop");
+export async function getTMDBTextlessBackdrop(id: string, type: "movie" | "series"): Promise<string | undefined> {
+  return getTMDBArtworkWithToken(await getTMDBToken(), id, type, "textless-backdrop");
 }
 
 export async function getTMDBArtworkWithToken(
@@ -136,7 +135,7 @@ async function resolveArtwork(
   const data = await artworkData<{ posters?: TMDBImage[]; backdrops?: TMDBImage[]; logos?: TMDBImage[] }>(
     `${mediaType}/${tmdbId}/images?include_image_language=en,null`, token,
   );
-  const images = kind === "poster" ? data?.posters : kind === "backdrop" || kind === "branded-backdrop" ? data?.backdrops : data?.logos;
+  const images = kind === "poster" ? data?.posters : kind === "backdrop" || kind === "textless-backdrop" ? data?.backdrops : data?.logos;
   const selected = selectArtwork(images, kind);
   if (selected || kind !== "poster" || !data) return selected;
   // Regional titles may only have a poster in their original language. Keep

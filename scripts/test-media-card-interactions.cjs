@@ -79,9 +79,14 @@ assert.equal(indicator.type, 'span');
 assert.equal(indicator.props['aria-hidden'], 'true', 'Keep the Expo footer icon without a duplicate Play control');
 
 const brandedBackdrop = 'https://image.tmdb.org/t/p/w780/branded.jpg';
-const brandedResume = render(true, { cardBackdrop: brandedBackdrop });
-assert.equal(find(brandedResume, node => node.type === 'img').props.src, brandedBackdrop, 'English branded artwork leads the resume card');
-assert.equal(find(brandedResume, node => node.props?.['data-logo-ready'] !== undefined), undefined, 'Do not overlay a wordmark');
+const textlessBackdrop = 'https://image.tmdb.org/t/p/w780/textless.jpg';
+const logo = 'https://image.tmdb.org/t/p/original/logo.png';
+cardArtwork = { ...cardArtwork, logo };
+const cleanResume = render(true, { cardBackdrop: textlessBackdrop });
+assert.equal(find(cleanResume, node => node.type === 'img').props.src, `${textlessBackdrop}?width=780`, 'Textless artwork leads the resume card');
+assert.equal(find(cleanResume, node => node.props?.['data-resume-wordmark'] === '').props.src, logo, 'Render a separate wordmark');
+assert.equal(find(cleanResume, node => node.props?.className === 'resumeFallbackTitle'), undefined, 'Do not duplicate a loaded logo with text');
+cardArtwork = { poster: '/poster.jpg', background: backdrop };
 const collectionCard = render(false, { landscape: true, cardBackdrop: brandedBackdrop, titleLines: 2 });
 assert.match(collectionCard.props.className, /\blandscape\b/, 'Collections use their adaptive card width');
 assert.match(find(collectionCard, node => node.props?.className?.split(' ').includes('surface')).props.className, /aspect-video/);
@@ -129,7 +134,7 @@ for (const resume of [false, true]) {
         assert.ok(find(pressedSurface, node => node.type === 'button'), 'Play scales with the complete thumbnail');
         assert.ok(find(pressedSurface, node => Object.hasOwn(node.props ?? {}, 'aboveProgress')), 'The watched marker scales with the thumbnail');
         if (resume) assert.ok(find(pressedSurface, node => node.props?.role === 'progressbar'), 'Playback progress scales on the same plane');
-        assert.equal(Boolean(find(pressedSurface, node => node.props?.children === 'Fixture')), false, 'Artwork-bearing cards never duplicate the title inside the frame');
+        assert.equal(Boolean(find(pressedSurface, node => node.props?.className === 'resumeFallbackTitle' && node.props?.children === 'Fixture')), resume, 'A missing resume logo gets a title fallback, while ordinary catalog cards remain unchanged');
         assert.equal(Boolean(find(pressedSurface, node => node.props?.className === 'artworkGlass')), resume, 'Only resume cards add the lower artwork material');
         assert.equal(card.props.children[0].props['data-pressed'], undefined, 'The details link remains a stable hit target');
         card.props[end]();
