@@ -1,0 +1,46 @@
+appId: app.navigator.mobile
+env:
+  RESUME_TITLE: Tracker
+---
+# Requires an already-installed, signed-in development client on Home.
+# Override RESUME_TITLE with a visible Continue Watching title as needed.
+# The recording includes the native card push and both Back transitions.
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible:
+      id: hero-primary
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      text: "Resume ${RESUME_TITLE}.*"
+    timeout: 30000
+- startRecording: ipad-stream-transitions
+- tapOn:
+    text: "Resume ${RESUME_TITLE}.*"
+- extendedWaitUntil:
+    visible:
+      id: stream-selector
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 1500
+- tapOn:
+    id: stream-selector-close
+- extendedWaitUntil:
+    notVisible:
+      id: stream-selector
+    timeout: 10000
+- assertVisible:
+    id: title-detail-back
+- waitForAnimationToEnd:
+    timeout: 1500
+- tapOn:
+    id: title-detail-back
+- extendedWaitUntil:
+    visible:
+      text: "Resume ${RESUME_TITLE}.*"
+    timeout: 15000
+- assertVisible:
+    id: hero-primary
+- waitForAnimationToEnd:
+    timeout: 1500
+- stopRecording
