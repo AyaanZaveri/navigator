@@ -51,5 +51,5 @@ test('the native build compiles the patched source and invalidates the iOS clien
   assert.match(pkg.scripts.postinstall, /(?:^| && )node scripts\/patch-expo-glass-effect-ios\.cjs(?: && |$)/);
   assert.ok(pkg.expo.autolinking.ios.buildFromSource.includes('expo-glass-effect'));
   const fingerprint = readFileSync(new URL('../scripts/dev-client-fingerprint.mjs', import.meta.url), 'utf8');
-  assert.match(fingerprint, /: \['scripts\/patch-expo-glass-effect-ios\.cjs'\]/);
+  assert.match(fingerprint, /: \['scripts\/patch-expo-glass-effect-ios\.cjs'/);
 });

@@ -214,7 +214,7 @@ test('title routes preserve UIKit zoom arbitration and enable the native interio
   assert.doesNotMatch(detail, /usePreventZoomTransitionDismissal|TitleBackdropGrabZones/);
 });
 
-test('iOS 26 and later use the system content-pop recognizer within the leading 38 percent on all window sizes', async () => {
+test('iOS 26 title routes opt into the patched interior pan without enabling the ordinary content-pop recognizer', async () => {
   const { titleNativeGestureOptions } = await import('../lib/title-navigation-gesture.ts');
   for (const version of ['18.7', '25.0', '26.0', '27.1']) {
     assert.deepEqual(titleNativeGestureOptions(version, 1024, false), {
@@ -227,7 +227,7 @@ test('iOS 26 and later use the system content-pop recognizer within the leading 
   for (const version of ['26.0', '27.1']) {
     for (const width of [390, 720, 1024, 1366]) {
       const options = titleNativeGestureOptions(version, width, true);
-      assert.equal(options.fullScreenGestureEnabled, true);
+      assert.equal(options.fullScreenGestureEnabled, false);
       assert.deepEqual(options.gestureResponseDistance, { end: Math.round(width * .38) });
       assert.ok(options.gestureResponseDistance.end > 100);
       assert.equal(options.animation, undefined, 'do not replace UIKit zoom with a custom slide');
