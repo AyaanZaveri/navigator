@@ -1,3 +1,4 @@
+import { MediaZoomSection } from '@/components/media/media-zoom-layer';
 import { HorizontalRail } from '@/components/media/horizontal-rail';
 import { MediaCard } from '@/components/media/media-card';
 import { Text } from '@/components/ui/text';
@@ -5,7 +6,7 @@ import { artworkCandidates } from '@/lib/artwork-quality';
 import { cinemetaPoster, mediaKey, type HomeSection, type MediaItem } from '@/lib/home-catalog';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { memo, useCallback } from 'react';
-import { PixelRatio, View, useWindowDimensions } from 'react-native';
+import { PixelRatio, useWindowDimensions } from 'react-native';
 
 const GAP = 12;
 
@@ -21,11 +22,11 @@ export const MediaSection = memo(function MediaSection({ section, onOpen }: { se
     ?? artworkCandidates([item.background], 'full')[0], [cardWidth]);
   const renderItem = useCallback(({ item }: { item: MediaItem }) => <MediaCard item={item} width={cardWidth} onOpen={onOpen} revealArtwork="new" />, [cardWidth, onOpen]);
   return (
-    <View className="gap-3" testID={`catalog-${section.key}`}>
+    <MediaZoomSection className="gap-3" testID={`catalog-${section.key}`}>
       <Text role="heading" className={roomy ? "text-2xl font-nav-semibold tracking-tight" : "text-xl font-nav-semibold tracking-tight"} style={padding}>{section.sectionName}</Text>
       <HorizontalRail kind="catalog" data={section.mediaItems} keyExtractor={mediaKey} renderItem={renderItem}
         viewport={availableWidth} artworkForItem={artworkForItem} itemWidth={cardWidth} gap={GAP} leadingInset={padding.paddingLeft}
         contentContainerStyle={{ ...padding, paddingBottom: 4 }} />
-    </View>
+    </MediaZoomSection>
   );
 });

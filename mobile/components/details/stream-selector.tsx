@@ -1,6 +1,7 @@
 import { SignInDialog } from './sign-in-dialog';
 import { StreamSignIn } from './stream-sign-in';
 import { StreamTabletSheet } from './stream-tablet-sheet';
+import { StreamPageTransition } from './stream-page-transition';
 import { StreamResultsScreen } from './stream-results-screen';
 import { presentStreamSnapshot, type StreamIdentity } from '@/lib/stream-screen';
 import { Button } from '@/components/ui/button';
@@ -26,11 +27,13 @@ type StreamSelectorProps = {
   onScreenVisibilityChange: (visible: boolean) => void;
   onSelect: (playback: StreamPlayback) => void;
   onDismiss: (target: StreamTarget) => void;
+  onPrepareReturn: (target: StreamTarget) => void;
+  animateEntrance: boolean;
 };
 
 /** Mount only on a playback request. Each request owns its immutable target
  * and the selector's account/discovery lifecycle, including repeated taps. */
-export function StreamSelector({ target, episodeLabel, identity, onScreenVisibilityChange, onSelect, onDismiss }: StreamSelectorProps) {
+export function StreamSelector({ target, episodeLabel, identity, onScreenVisibilityChange, onSelect, onDismiss, onPrepareReturn, animateEntrance }: StreamSelectorProps) {
   const client = useQueryClient();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
@@ -41,6 +44,9 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
   const refreshBaseline = useRef<StreamSnapshot | undefined>(undefined);
   const visible = useRef(false);
   const [open, setOpen] = useState(true);
+  const [screenClosing, setScreenClosing] = useState(false);
+  const closingScreen = useRef(false);
+  const completedDismissal = useRef(false);
   const preferredPresentation = signInPresentation(width, insets);
   const [accountPresentation, setAccountPresentation] = useState<'sheet' | 'dialog'>(preferredPresentation);
   const [tabletClosing, setTabletClosing] = useState(false);
@@ -75,6 +81,8 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     refreshBaseline.current = undefined;
   }, []);
   const dismissed = useCallback(() => {
+    if (completedDismissal.current) return;
+    completedDismissal.current = true;
     visible.current = false;
     cancelRequests();
     Keyboard.dismiss();
@@ -85,16 +93,26 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     const playback = pendingPlayback.current;
     pendingPlayback.current = null;
     if (playback) onSelect(playback);
-    else onDismiss(target);
+    else if (!closingScreen.current) onDismiss(target);
   }, [cancelRequests, onSelect, onDismiss, target]);
   const close = useCallback(() => {
+    if (closingScreen.current || completedDismissal.current) return;
     cancelRequests();
     Keyboard.dismiss();
-    if (screenVisible) dismissed();
+    if (screenVisible) {
+      // Playback takes over the whole window. Only returning to the retained
+      // title needs the reverse page animation.
+      if (pendingPlayback.current) dismissed();
+      else {
+        closingScreen.current = true;
+        onPrepareReturn(target);
+        setScreenClosing(true);
+      }
+    }
     else if (tabletSheet && open && ready) setTabletClosing(true);
     else if (visible.current) sheet.current?.dismiss();
     else dismissed();
-  }, [cancelRequests, dismissed, open, ready, tabletSheet, screenVisible]);
+  }, [cancelRequests, dismissed, open, ready, tabletSheet, screenVisible, onPrepareReturn, target]);
 
   useEffect(() => {
     if (!open) return;
@@ -138,7 +156,7 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
   }, [open, screenVisible, close]);
 
   const select = useCallback((playback: StreamPlayback) => {
-    if (pendingPlayback.current || !open) return;
+    if (pendingPlayback.current || closingScreen.current || completedDismissal.current || !open) return;
     pendingPlayback.current = playback;
     close();
   }, [open, close]);
@@ -166,8 +184,10 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     </FloatingSheet>;
   }
 
-  return <StreamResultsScreen identity={identity} episodeLabel={episodeLabel} snapshot={snapshot}
-    onClose={close} onSelect={select} onRetry={reload} />;
+  return <StreamPageTransition animateEntrance={animateEntrance} closing={screenClosing} onDismissed={dismissed}>
+    <StreamResultsScreen identity={identity} episodeLabel={episodeLabel} snapshot={snapshot}
+      onClose={close} onSelect={select} onRetry={reload} />
+  </StreamPageTransition>;
 }
 
 const styles = StyleSheet.create({

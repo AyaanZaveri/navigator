@@ -1,4 +1,5 @@
 import { resultRenderPolicy } from '@/lib/list-render-policy';
+import { MediaZoomCell } from '@/components/media/media-zoom-layer';
 import { MediaCard } from '@/components/media/media-card';
 import { SearchField } from '@/components/search/search-field';
 import { SearchFilters } from '@/components/search/search-filters';
@@ -89,7 +90,7 @@ export default function SearchScreen() {
           </View>
         </View>
         <FlatList ref={list} key={columns} testID="search-results" data={phase === 'results' ? presentation.items : EMPTY}
-          keyExtractor={mediaKey} numColumns={columns} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+          keyExtractor={mediaKey} CellRendererComponent={Platform.OS === 'ios' ? MediaZoomCell : undefined} numColumns={columns} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
           contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           contentContainerStyle={{ paddingHorizontal: gutter, paddingBottom: 24 }}
           columnWrapperStyle={columns > 1 ? { gap: columnGap } : undefined}

@@ -23,8 +23,8 @@ def replace(path, before, after):
 
 def instrument(root):
     for filename, source in [('components/media/media-card.tsx', 'poster'), ('components/home/continue-watching.tsx', 'resume')]:
-        replace(root / filename, "onPress={() => { triggerHaptic('selection'); onOpen(item); }}",
-                "onPress={() => { console.log(`NAVIGATOR_TITLE_NAV press ${item.type}:${item.id} ${Date.now()} " + source + "`); triggerHaptic('selection'); onOpen(item); }}")
+        replace(root / filename, "onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }}",
+                "onPress={() => { console.log(`NAVIGATOR_TITLE_NAV press ${item.type}:${item.id} ${Date.now()} " + source + "`); zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }}")
     replace(root / 'app/(tabs)/index.tsx', 'const open = useCallback((item: MediaItem) => {\n    prepareTitle(item);',
             'const open = useCallback((item: MediaItem) => {\n    console.log(`NAVIGATOR_TITLE_NAV press ${item.type}:${item.id} ${Date.now()} hero`);\n    prepareTitle(item);')
     replace(root / 'components/details/media-detail-route.tsx', 'testID="title-detail-arrival" onLayout={onLayout}',

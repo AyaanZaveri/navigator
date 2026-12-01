@@ -51,3 +51,37 @@ test('card callbacks prepare cached title data without also pushing a route', ()
   const resumeCard = source('components/home/continue-watching.tsx');
   assert.match(resumeCard, /pathname: '\/series\/\[id\]'[^\n]*resume: String\(item\.position\)/);
 });
+
+test('native zoom aligns to the stable detail viewport, not the scrolling hero', () => {
+  const route = source('components/details/media-detail-route.tsx');
+  assert.match(route, /<Link\.AppleZoomTarget><View collapsable=\{false\} testID="title-detail-arrival"/);
+  assert.match(route, /<\/View><\/Link\.AppleZoomTarget>/);
+  const detail = source('components/details/media-detail-screen.tsx');
+  assert.doesNotMatch(detail, /<Link\.AppleZoomTarget>/);
+});
+
+test('the active zoom card, real list cell and every Home ancestor outrank the hero', () => {
+  const layer = source('components/media/media-zoom-layer.tsx');
+  const home = source('app/(tabs)/index.tsx');
+  const hero = source('components/home/home-hero.tsx');
+  const rail = source('components/media/horizontal-rail.tsx');
+  const search = source('app/(tabs)/search.tsx');
+  const heroZ = Number(hero.match(/zIndex: Platform\.OS === 'ios' \? (\d+)/)?.[1]);
+  const zoomZ = Number(layer.match(/raised: \{ zIndex: (\d+) \}/)?.[1]);
+  assert.ok(zoomZ > heroZ);
+  assert.match(layer, /active\?\.cell === id/);
+  assert.match(layer, /if \(!committed.current && active\?\.card === card\) select\(\)/);
+  assert.match(layer, /active\?\.sections.includes\(id\)/);
+  assert.match(layer, /\.\.\.ancestors, id/);
+  assert.match(layer, /style=\{\[style, raised && styles.raised\]\}/);
+  assert.match(home, /<MediaZoomSection[^>]*><ContinueWatching/);
+  assert.match(home, /<MediaZoomSection className="pb-2"[\s\S]*?<MediaSection/);
+  assert.match(source('components/media/media-section.tsx'), /<MediaZoomSection className="gap-3"/);
+  assert.match(rail, /CellRendererComponent=\{Platform.OS === 'ios'.*MediaZoomCell/);
+  assert.match(search, /CellRendererComponent=\{Platform.OS === 'ios' \? MediaZoomCell/);
+  for (const file of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
+    const card = source(file);
+    assert.match(card, /onPressIn=\{\(\) => \{ zoomLayer.prepare\(\); motion.onPressIn\(\); \}\}/);
+    assert.match(card, /zIndex: zoomLayer.raised \? 1 : undefined/);
+  }
+});

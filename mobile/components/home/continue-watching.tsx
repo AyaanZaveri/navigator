@@ -1,6 +1,7 @@
 import { HorizontalRail } from '@/components/media/horizontal-rail';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { Text } from '@/components/ui/text';
+import { useMediaZoomLayer } from '@/components/media/media-zoom-layer';
 import { MediaZoomSource, useMediaZoomEnabled } from '@/components/media/media-zoom-source';
 import { useTitleQuery } from '@/lib/title-cache';
 import { preferredResumeArtwork, resumeArtwork, resumeArtworkCandidates, resumeCardLayout, type ResumeArtwork, type ResumeItem } from '@/lib/continue-watching';
@@ -19,6 +20,7 @@ const RESUME_INDICATOR_COLOR = '#dedede';
 
 const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: ResumeItem; width: number; onOpen: (item: ResumeItem) => void }) {
   const zoomEnabled = useMediaZoomEnabled();
+  const zoomLayer = useMediaZoomLayer(zoomEnabled);
   const motion = useCardPressMotion(item.id, 0.985, !zoomEnabled);
   const [failed, setFailed] = useState<string[]>([]);
   const backdropHeight = Math.round(width * 9 / 16);
@@ -43,7 +45,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
   return (
     <Link href={resumeHref} push asChild>
       <Pressable accessibilityRole="button" accessibilityLabel={`Resume ${item.name}${item.caption ? ', ' + item.caption : ''}${item.duration ? ', ' + remaining + ' minutes left' : ''}`}
-        onPressIn={motion.onPressIn} onPressOut={motion.onPressOut} onPress={() => { triggerHaptic('selection'); onOpen(item); }} style={{ width }}>
+        onPressIn={() => { zoomLayer.prepare(); motion.onPressIn(); }} onPressOut={() => { motion.onPressOut(); zoomLayer.releasePress(); }} onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }} style={{ width, zIndex: zoomLayer.raised ? 1 : undefined }}>
         <Animated.View style={zoomEnabled ? undefined : motion.style}>
           <MediaZoomSource enabled={zoomEnabled} radius={styles.card.borderRadius}>
             <View collapsable={false} style={StyleSheet.flatten([styles.card, { minHeight: backdropHeight }])}>

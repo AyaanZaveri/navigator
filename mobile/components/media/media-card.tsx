@@ -1,4 +1,5 @@
 import { ArtworkImage } from '@/components/media/artwork-image';
+import { useMediaZoomLayer } from '@/components/media/media-zoom-layer';
 import { MediaZoomSource, useMediaZoomEnabled } from '@/components/media/media-zoom-source';
 import type { ArtworkReveal } from '@/components/media/revealing-image';
 import { Text } from '@/components/ui/text';
@@ -29,6 +30,7 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
   const subtitle = [year, showType ? type : undefined].filter(Boolean).join(' · ');
   const id = mediaKey(item);
   const zoomEnabled = useMediaZoomEnabled();
+  const zoomLayer = useMediaZoomLayer(zoomEnabled);
   const motion = useCardPressMotion(id, 0.97, !zoomEnabled);
   const canonicalPoster = cinemetaPoster(item.id);
   const [failedCanonical, setFailedCanonical] = useState<string>();
@@ -44,11 +46,11 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
 
   return (
     <Link href={{ pathname: item.type === 'movie' ? '/movie/[id]' : '/series/[id]', params: { id: item.id } }} push asChild>
-      <Pressable testID={`media-card-${id}`} role="button" accessibilityLabel={`${item.name}${subtitle ? `, ${subtitle}` : ''}`} accessibilityHint="Open title details" style={{ width }}
+      <Pressable testID={`media-card-${id}`} role="button" accessibilityLabel={`${item.name}${subtitle ? `, ${subtitle}` : ''}`} accessibilityHint="Open title details" style={{ width, zIndex: zoomLayer.raised ? 1 : undefined }}
         pressRetentionOffset={16}
-        onPressIn={motion.onPressIn}
-        onPressOut={motion.onPressOut}
-        onPress={() => { triggerHaptic('selection'); onOpen(item); }}>
+        onPressIn={() => { zoomLayer.prepare(); motion.onPressIn(); }}
+        onPressOut={() => { motion.onPressOut(); zoomLayer.releasePress(); }}
+        onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }}>
         <Animated.View style={zoomEnabled ? undefined : motion.style}>
           <MediaZoomSource enabled={zoomEnabled} radius={styles.poster.borderRadius}>
             <View collapsable={false} className="bg-muted" style={styles.poster}>
