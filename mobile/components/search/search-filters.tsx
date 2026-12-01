@@ -4,6 +4,7 @@ import { triggerHaptic } from '@/lib/haptics';
 import type { SearchFilter } from '@/lib/search-presentation';
 import { THEME } from '@/lib/theme';
 import { cn } from '@/lib/utils';
+import { requireOptionalNativeModule } from 'expo';
 import { useColorScheme } from 'nativewind';
 import { useEffect, useState } from 'react';
 import { I18nManager, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
@@ -16,11 +17,47 @@ const filters: { value: SearchFilter; label: string }[] = [
 ];
 const INSET = 4;
 
-export function SearchFilters({ value, counts, onChange }: {
+type SearchFiltersProps = {
   value: SearchFilter;
   counts: Record<SearchFilter, number>;
   onChange: (value: SearchFilter) => void;
-}) {
+};
+
+// Use the installed SwiftUI picker when the development client supports Expo UI.
+const nativeUIAvailable = Platform.OS === 'ios' && !!requireOptionalNativeModule('ExpoUI');
+const nativeHost = nativeUIAvailable ? require('@expo/ui') as typeof import('@expo/ui') : undefined;
+const swiftUI = nativeUIAvailable ? require('@expo/ui/swift-ui') as typeof import('@expo/ui/swift-ui') : undefined;
+const swiftModifiers = nativeUIAvailable ? require('@expo/ui/swift-ui/modifiers') as typeof import('@expo/ui/swift-ui/modifiers') : undefined;
+
+export function SearchFilters(props: SearchFiltersProps) {
+  if (nativeHost && swiftUI && swiftModifiers) return <NativeSearchFilters {...props} />;
+  return <FallbackSearchFilters {...props} />;
+}
+
+function NativeSearchFilters({ value, counts, onChange }: SearchFiltersProps) {
+  const { colorScheme } = useColorScheme();
+  const { Host } = nativeHost!;
+  const { Picker, Text: NativeText } = swiftUI!;
+  const { pickerStyle, tag, controlSize, accessibilityIdentifier, accessibilityLabel, frame } = swiftModifiers!;
+  return <Host matchContents={{ vertical: true }} colorScheme={colorScheme ?? 'light'} ignoreSafeArea="all" style={{ width: '100%' }}>
+    <Picker label="Result type" selection={value}
+      modifiers={[pickerStyle('segmented'), controlSize('large'), frame({ minHeight: 44 }), accessibilityIdentifier('search-filters')]}
+      onSelectionChange={(next: SearchFilter) => {
+        if (next !== value && filters.some(filter => filter.value === next)) {
+          triggerHaptic('selection');
+          onChange(next);
+        }
+      }}>
+      {filters.map(filter => <NativeText key={filter.value}
+        modifiers={[tag(filter.value), accessibilityIdentifier(`search-filter-${filter.value}`),
+          accessibilityLabel(`${filter.label}, ${counts[filter.value]} ${counts[filter.value] === 1 ? 'title' : 'titles'}`)]}>
+        {filter.label}
+      </NativeText>)}
+    </Picker>
+  </Host>;
+}
+
+function FallbackSearchFilters({ value, counts, onChange }: SearchFiltersProps) {
   const { colorScheme } = useColorScheme();
   const { fontScale } = useWindowDimensions();
   const theme = THEME[colorScheme ?? 'light'];

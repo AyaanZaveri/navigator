@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { searchGridLayout, searchPhase, searchPresentation } from '../lib/search-presentation.ts';
+import { searchGridLayout, searchPhase, searchPresentation, searchToolbarLayout } from '../lib/search-presentation.ts';
 
 const titles = [
   { id: 'tt1', name: 'First movie', type: 'movie' },
@@ -29,6 +29,23 @@ test('larger text uses fewer columns without overflowing narrow screens', () => 
   assert.equal(searchGridLayout(768, 2).columns, 3);
   const { gutter, columns, cardWidth, columnGap } = searchGridLayout(320, 2);
   assert.equal(2 * gutter + columns * cardWidth + (columns - 1) * columnGap, 320);
+});
+
+test('search controls remain stacked on phones and compact on wide iPad windows', () => {
+  for (const width of [288, 343, 398, 600, 719]) {
+    const layout = searchToolbarLayout(width);
+    assert.equal(layout.horizontal, false);
+    assert.ok(layout.fieldWidth <= width);
+    assert.ok(layout.filterWidth <= width);
+  }
+  for (const width of [720, 786, 960, 1302]) {
+    const layout = searchToolbarLayout(width);
+    assert.equal(layout.horizontal, true);
+    assert.equal(layout.filterWidth, 320);
+    assert.ok(layout.fieldWidth <= 560);
+    assert.ok(layout.fieldWidth + layout.gap + layout.filterWidth <= width);
+  }
+  assert.equal(searchToolbarLayout(960, 1.5).horizontal, false);
 });
 
 test('result filters preserve provider order and count returned media types', () => {

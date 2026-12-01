@@ -7,7 +7,7 @@ import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { searchTitles } from '@/lib/home-api';
 import { mediaKey, type MediaItem } from '@/lib/home-catalog';
-import { searchGridLayout, searchPhase, searchPresentation, type SearchFilter } from '@/lib/search-presentation';
+import { searchGridLayout, searchPhase, searchPresentation, searchToolbarLayout, type SearchFilter } from '@/lib/search-presentation';
 import { THEME } from '@/lib/theme';
 import { rememberTitleSummary, useTitlePrefetch } from '@/lib/title-cache';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -50,7 +50,9 @@ export default function SearchScreen() {
     queryKey: ['title-search', term], queryFn: ({ signal }) => searchTitles(term, signal),
     enabled: !!term && term === editedTerm, staleTime: 5 * 60 * 1000, retry: false,
   });
-  const { gutter, columns, cardWidth, columnGap } = searchGridLayout(measuredWidth || width - left - right, fontScale);
+  const contentWidth = measuredWidth || width - left - right;
+  const { gutter, columns, cardWidth, columnGap } = searchGridLayout(contentWidth, fontScale);
+  const toolbar = searchToolbarLayout(contentWidth - gutter * 2, fontScale);
   const presentation = useMemo(() => searchPresentation(term === editedTerm ? query.data ?? EMPTY : EMPTY, filter, term), [term, editedTerm, query.data, filter]);
   const phase = searchPhase(value, term, query.isPending, query.isError, presentation.counts.all, presentation.items.length);
   const showFilters = phase === 'results' || phase === 'filtered-empty' || phase === 'empty';
@@ -75,22 +77,24 @@ export default function SearchScreen() {
     <View testID="search-page" className="flex-1 bg-background" style={{ paddingTop: top, paddingLeft: left, paddingRight: right }}>
       <FocusedSearchPrefetch items={phase === 'results' ? presentation.items : EMPTY} />
       <View className="flex-1" onLayout={({ nativeEvent }) => setMeasuredWidth(nativeEvent.layout.width)}>
-        <View className="gap-2.5 pb-4 pt-3" style={{ paddingHorizontal: gutter }}>
+        <View style={{ paddingHorizontal: gutter, paddingTop: 12, paddingBottom: 20, gap: 24 }}>
           <Text role="heading" className="text-3xl font-nav-semibold tracking-tight">Search</Text>
-          <View style={{ width: '100%', maxWidth: 640 }}><SearchField value={value} onChangeText={changeText} onClear={clear} onSubmit={() => { setTerm(editedTerm); Keyboard.dismiss(); }} /></View>
-        </View>
-        {showFilters && <View className="pb-5" style={{ paddingHorizontal: gutter }}>
-          <View style={{ width: '100%', maxWidth: 640 }}>
-            <SearchFilters value={filter} counts={presentation.counts} onChange={changeFilter} />
+          <View style={{ flexDirection: toolbar.horizontal ? 'row' : 'column', alignItems: toolbar.horizontal ? 'center' : 'flex-start', gap: toolbar.horizontal ? toolbar.gap : 16 }}>
+            <View style={{ width: toolbar.fieldWidth }}>
+              <SearchField value={value} onChangeText={changeText} onClear={clear} onSubmit={() => { setTerm(editedTerm); Keyboard.dismiss(); }} />
+            </View>
+            {showFilters && <View style={{ width: toolbar.filterWidth }}>
+              <SearchFilters value={filter} counts={presentation.counts} onChange={changeFilter} />
+            </View>}
           </View>
-        </View>}
+        </View>
         <FlatList ref={list} key={columns} testID="search-results" data={phase === 'results' ? presentation.items : EMPTY}
           keyExtractor={mediaKey} numColumns={columns} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
           contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           contentContainerStyle={{ paddingHorizontal: gutter, paddingBottom: 24 }}
           columnWrapperStyle={columns > 1 ? { gap: columnGap } : undefined}
           ItemSeparatorComponent={RowSeparator} renderItem={renderItem} {...resultRenderPolicy(columns * 3)}
-          ListEmptyComponent={<View className="items-center justify-center gap-3 px-2 py-8" style={styles.empty}>
+          ListEmptyComponent={phase === 'idle' ? null : <View className="items-center justify-center gap-3 px-2 py-8" style={styles.empty}>
             {phase === 'loading' ? <>
               <ActivityIndicator color={theme.foreground} />
               <Text variant="muted" accessibilityLiveRegion="polite">Searching titles…</Text>
@@ -99,10 +103,10 @@ export default function SearchScreen() {
                 <Icon as={Search} size={24} className="text-muted-foreground" accessible={false} />
               </View>
               <Text role="heading" className="text-center text-xl font-nav-semibold tracking-tight" accessibilityLiveRegion="polite">
-                {phase === 'idle' ? 'Find your next watch' : phase === 'error' ? 'Search is unavailable' : phase === 'filtered-empty' ? 'No results for this type' : 'No titles found'}
+                {phase === 'error' ? 'Search is unavailable' : phase === 'filtered-empty' ? 'No results for this type' : 'No titles found'}
               </Text>
               <Text variant="muted" className="text-center" style={styles.description}>
-                {phase === 'idle' ? 'Search for a movie or TV show by title, or browse titles.' : phase === 'error' ? 'Check your connection and try again.' : phase === 'filtered-empty' ? 'Choose another result type.' : 'Try another title or spelling.'}
+                {phase === 'error' ? 'Check your connection and try again.' : phase === 'filtered-empty' ? 'Choose another result type.' : 'Try another title or spelling.'}
               </Text>
               <View className="flex-row flex-wrap justify-center gap-2 pt-1">
                 {phase === 'error' ? <Button variant="outline" onPress={() => void query.refetch()}><Text>Try again</Text></Button> : null}

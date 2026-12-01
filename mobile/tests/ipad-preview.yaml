@@ -40,6 +40,8 @@ appId: app.navigator.mobile
     visible:
       id: search-input
     timeout: 30000
+- assertNotVisible: Find your next watch
+- assertNotVisible: Browse titles
 - tapOn:
     id: search-input
 - inputText: F1
@@ -52,6 +54,10 @@ appId: app.navigator.mobile
 - waitForAnimationToEnd:
     timeout: 1200
 - takeScreenshot: ipad-search-landscape
+- tapOn:
+    text: "Movies(,.*)?"
+- assertVisible:
+    id: 'media-card-movie:tt16311594'
 - setOrientation: PORTRAIT
 - waitForAnimationToEnd:
     timeout: 1200
@@ -71,6 +77,10 @@ appId: app.navigator.mobile
     id: title-detail-back
 - tapOn:
     id: search-clear
+- assertNotVisible: Find your next watch
+- assertNotVisible: Browse titles
+- assertNotVisible:
+    id: 'media-card-movie:tt16311594'
 - tapOn:
     id: search-input
 - inputText: Breaking Bad
