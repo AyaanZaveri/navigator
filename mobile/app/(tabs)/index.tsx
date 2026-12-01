@@ -13,6 +13,7 @@ import { loadHome } from '@/lib/home-api';
 import type { HomeSection, MediaItem } from '@/lib/home-catalog';
 import { heroEdgeContentTranslation, heroLayout } from '@/lib/hero-presentation';
 import { useArtworkStatusBar } from '@/lib/use-artwork-status-bar';
+import { useDeferredScreenFocus } from '@/lib/use-deferred-screen-focus';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
@@ -27,6 +28,13 @@ import { HomeLoadingHero, HomeLoadingRail } from '@/components/home/home-loading
 
 const EMPTY_FEATURED: MediaItem[] = [];
 
+// The destination must own the status bar immediately, even while the source
+// retains its native artwork and gestures for the opening transition.
+function FocusedHomeStatusBar({ style }: { style: 'light' | 'dark' }) {
+  const focused = useIsFocused();
+  return focused ? <StatusBar style={style} /> : null;
+}
+
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -34,7 +42,7 @@ export default function HomeScreen() {
   const topTabBar = Platform.OS === 'ios' && Platform.isPad && roomy;
   const router = useRouter();
   const queryClient = useQueryClient();
-  const focused = useIsFocused();
+  const focused = useDeferredScreenFocus();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
   const metadata = useMetadataSettings();
@@ -110,7 +118,7 @@ export default function HomeScreen() {
   const heroGap = hasHero ? (roomy ? 16 : 8) : 0;
   const showCatalogPlaceholder = !sections.length && ((!!tmdbToken && tmdb.pending) || query.isPending);
   const hasCatalogFooter = showCatalogPlaceholder || (!!tmdbToken && tmdb.failed);
-  const hero = hasHero ? <HomeHero items={featured} onOpen={open} onArtworkChange={setArtworkUri} scrollY={scrollY} edgeStretch={edgeStretch} />
+  const hero = hasHero ? <HomeHero focused={focused} items={featured} onOpen={open} onArtworkChange={setArtworkUri} scrollY={scrollY} edgeStretch={edgeStretch} />
     : heroPending ? <HomeLoadingHero layout={heroGeometry} /> : <View className="items-center justify-center gap-4 px-8" style={{ minHeight: 380, paddingTop: insets.top + 64 }}>
         {heroFailed ? <>
           <Text className="text-center text-xl font-nav-semibold">Featured titles are unavailable</Text><Text className="text-center text-muted-foreground">Check your connection and try again.</Text>
@@ -164,7 +172,7 @@ export default function HomeScreen() {
   );
   return (
     <>
-    {focused && <StatusBar style={statusStyle} />}
+    <FocusedHomeStatusBar style={statusStyle} />
     {Platform.OS === 'android' ? <GestureDetector gesture={scrollGesture}>{androidScroll}</GestureDetector> : scroll}
     </>
   );

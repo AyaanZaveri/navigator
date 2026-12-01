@@ -21,6 +21,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 const EMPTY: MediaItem[] = [];
 const RowSeparator = () => <View style={styles.rowGap} />;
 
+// A focus event only affects prefetching; it need not redraw the result grid.
+function FocusedSearchPrefetch({ items }: { items: MediaItem[] }) {
+  const focused = useIsFocused();
+  useTitlePrefetch(focused ? items : EMPTY, 3);
+  return null;
+}
+
 export default function SearchScreen() {
   const { top, left, right } = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
@@ -33,7 +40,6 @@ export default function SearchScreen() {
   const list = useRef<FlatList<MediaItem>>(null);
   const router = useRouter();
   const client = useQueryClient();
-  const focused = useIsFocused();
   const editedTerm = value.trim();
   useEffect(() => {
     if (editedTerm === term) return;
@@ -47,7 +53,6 @@ export default function SearchScreen() {
   const { gutter, columns, cardWidth, columnGap } = searchGridLayout(measuredWidth || width - left - right, fontScale);
   const presentation = useMemo(() => searchPresentation(term === editedTerm ? query.data ?? EMPTY : EMPTY, filter, term), [term, editedTerm, query.data, filter]);
   const phase = searchPhase(value, term, query.isPending, query.isError, presentation.counts.all, presentation.items.length);
-  useTitlePrefetch(focused && phase === 'results' ? presentation.items : EMPTY, 3);
   const showFilters = phase === 'results' || phase === 'filtered-empty' || phase === 'empty';
   const scrollToTop = useCallback(() => list.current?.scrollToOffset({ offset: 0, animated: false }), []);
   const changeText = useCallback((next: string) => {
@@ -68,6 +73,7 @@ export default function SearchScreen() {
 
   return (
     <View testID="search-page" className="flex-1 bg-background" style={{ paddingTop: top, paddingLeft: left, paddingRight: right }}>
+      <FocusedSearchPrefetch items={phase === 'results' ? presentation.items : EMPTY} />
       <View className="flex-1" onLayout={({ nativeEvent }) => setMeasuredWidth(nativeEvent.layout.width)}>
         <View className="gap-2.5 pb-4 pt-3" style={{ paddingHorizontal: gutter }}>
           <Text role="heading" className="text-3xl font-nav-semibold tracking-tight">Search</Text>

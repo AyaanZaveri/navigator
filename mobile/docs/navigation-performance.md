@@ -17,3 +17,17 @@ Pixel 10 Pro XL, Android 17, existing Expo development client and live Metro sou
 | Continue Watching | 398 ms | 818 ms |
 
 All five paths opened the correct destination. Continue Watching also opened the signed-in stream selector. The featured, Search movie and Home poster recordings showed the logo without a temporary plain-text title. These checks do not establish iOS, iPadOS or release-mode performance. The temporary timing markers were removed after testing.
+
+## Source-screen focus optimization
+
+The Home screen previously subscribed directly to the router's focus context. On blur it rebuilt gesture handlers, removed neighboring hero compositions and changed native texture caching before the destination could render. Keep these resources stable during the native opening animation. Defer Home visual focus loss by 400ms, cancel this work on immediate return, and keep actual status-bar focus separate. Retained carousel and Continue Watching artwork no longer subscribe individually to focus. Search isolates prefetch focus from the result grid.
+
+A second wireless ADB test on the same Pixel and development client compared four repeated taps on the same featured title before and after the focus change. The first visit in each group includes the initial lazy detail mount. The native navigation animation was unchanged.
+
+| Median of four taps | Before | After |
+| --- | ---: | ---: |
+| Committed tap to first route render | 160 ms | 54 ms |
+| Committed tap to arrival layout callback | 262 ms | 105 ms |
+| Committed tap to full detail layout callback | 415 ms | 257 ms |
+
+Single follow-up checks opened a Home poster in 92ms, a Search movie in 106ms and Continue Watching in 92ms to the arrival layout callback. Continue Watching presented its stream selector. A Back action during the opening transition returned to Home. No timing markers remain in the source. These measurements demonstrate that source-screen render work contributes to navigation delay in this development session. They do not establish release-mode or iOS performance.
