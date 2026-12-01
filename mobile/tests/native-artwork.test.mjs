@@ -64,7 +64,11 @@ test('both native modules are linked through the existing inline Expo configurat
     assert.match(source, /AsyncFunction\("render"\)/);
     assert.match(source, /cacheHit/);
   }
-  assert.match(component, /renderNativeArtwork\(uri, spec/);
+  assert.match(component, /nativeArtworkQueryOptions\(uri, spec/);
+  const prefetch = readFileSync(new URL('../lib/episode-glass-prefetch.ts', import.meta.url), 'utf8');
+  assert.match(prefetch, /LEADING_CARD_LIMIT = 2/);
+  assert.match(prefetch, /prefetchQuery\(nativeArtworkQueryOptions\(uri, geometry\)\)/);
+  assert.match(component, /const size = props.renderSize \?\? measuredSize/);
   assert.match(component, /onNativeMetrics\?\.\(query.data\);[\s\S]*?onCompositeReady\?\.\(\)/);
   assert.match(component, /if \(explicitNative\) props.onCompositeError/);
 });

@@ -1,4 +1,4 @@
-import { artworkBlurLayers, croppedArtworkMask, createArtworkRevealSequence, episodeArtworkFade, episodeBlurMask, lightArtworkFade, reduceEpisodeArtworkMaterial, selectEpisodeArtworkMaterial, type ArtworkQuality, type EpisodeBlurPlacement } from '@/lib/progressive-artwork';
+import { artworkBlurLayers, croppedArtworkMask, createArtworkRevealSequence, episodeArtworkFade, episodePendingScrim, episodeBlurMask, lightArtworkFade, reduceEpisodeArtworkMaterial, selectEpisodeArtworkMaterial, type ArtworkQuality, type EpisodeBlurPlacement } from '@/lib/progressive-artwork';
 import { episodeGlassPosition } from '@/lib/episode-glass';
 import { EPISODE_ARTWORK_REVEAL_CURVE, EPISODE_ARTWORK_REVEAL_MS, rememberDisplayedArtwork, skipCachedArtworkReveal } from '@/lib/artwork-reveal';
 import MaskedView from '@react-native-masked-view/masked-view';
@@ -9,9 +9,14 @@ import { useEffect, useId, useReducer, useRef, useState, type ReactNode } from '
 import { Platform, StyleSheet, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { nativeArtworkAvailable, renderNativeArtwork, type NativeArtworkResult } from '@/lib/native-artwork';
+import { nativeArtworkAvailable, nativeArtworkQueryOptions, type NativeArtworkResult } from '@/lib/native-artwork';
 import { nativeArtworkCacheKey, nativeArtworkLowerFrame, nativeArtworkOverlay, nativeArtworkSpec, type NativeArtworkSpec } from '@/lib/native-artwork-spec';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+
+const DETAIL_ARRIVAL_TIMING = {
+  ...ARTWORK_REVEAL_TIMING,
+  easing: Easing.bezier(...EPISODE_ARTWORK_REVEAL_CURVE),
+};
 
 const EPISODE_ARTWORK_REVEAL_TIMING = {
   ...ARTWORK_REVEAL_TIMING,
@@ -37,6 +42,8 @@ interface ProgressiveArtworkProps {
   revealImmediately?: boolean;
   /** A visible detail page receives its first backdrop gradually, even on a cache hit. */
   revealArrival?: boolean;
+  /** Known geometry lets decoding start on mount, not after a layout roundtrip. */
+  renderSize?: { width: number; height: number };
   /** List cells reveal only new, cold artwork, not cache hits or remounts. */
   reveal?: 'new';
   /** Keep the composed artwork mounted on retained Home cards. */
@@ -88,7 +95,7 @@ function ArtworkComposite({
   const revealComposite = () => {
     // All layers are ready. Only the complete artwork group animates.
     // The parent carousel controls its own slide fade.
-    const timing = quality === 'episode' ? EPISODE_ARTWORK_REVEAL_TIMING : ARTWORK_REVEAL_TIMING;
+    const timing = quality === 'episode' ? EPISODE_ARTWORK_REVEAL_TIMING : fadeArrival ? DETAIL_ARRIVAL_TIMING : ARTWORK_REVEAL_TIMING;
     reveal.set(onReady || revealImmediately || (!fadeArrival && skipReveal.current) || renderEngine === 'current' ? 1 : withTiming(1, timing));
     onReady?.();
     if (baseSucceeded.current) onDisplayed?.();
@@ -135,9 +142,8 @@ function ArtworkComposite({
           </ArtworkMask>
         ))}
         {episodeGlass
-          ? <EpisodeArtworkMaterial contentStart={episodeContentStart}
-              imageEnd={episodeImageEnd ?? 0.60} brightness={episodeBrightness} glassUri={episodeGlassUri}
-              pending={episodeMaterialPending} immediate={renderEngine === 'current'} revealNew={revealMode === 'new'}
+          ? <EpisodeArtworkMaterial imageEnd={episodeImageEnd ?? 0.60} brightness={episodeBrightness} glassUri={episodeGlassUri}
+              pending={episodeMaterialPending} immediate={renderEngine === 'current'}
               onGlassReady={() => { glassReady.current = true; notifyComposite(); }}
               onGlassError={() => onCompositeError?.('Current glass image failed to display')} />
           : quality === 'episode'
@@ -148,41 +154,33 @@ function ArtworkComposite({
   );
 }
 
-function EpisodeArtworkMaterial({ contentStart, imageEnd, brightness, glassUri, pending, immediate, revealNew, onGlassReady, onGlassError }: {
-  contentStart: number;
+function EpisodeArtworkMaterial({ imageEnd, brightness, glassUri, pending, immediate, onGlassReady, onGlassError }: {
   imageEnd: number;
   brightness?: readonly (readonly number[])[] | null;
   glassUri?: string;
   pending: boolean;
   immediate?: boolean;
-  revealNew?: boolean;
   onGlassReady?: () => void;
   onGlassError?: () => void;
 }) {
   const [material, dispatch] = useReducer(reduceEpisodeArtworkMaterial, { pending, uri: glassUri, brightness }, selectEpisodeArtworkMaterial);
   // A slow derivative never delays the full-resolution still. Keep the
-  // temporary aligned tint until the correctly framed glass pixels display.
+  // dark feather until the correctly framed glass pixels display.
   useEffect(() => {
     dispatch({ type: 'sample', pending, uri: glassUri, brightness });
   }, [pending, glassUri, brightness]);
   const selected = material.status === 'loading' || material.status === 'ready' ? material : undefined;
   const glassOpacity = useSharedValue(0);
-  const glassCacheHit = useRef(false);
   const glassStyle = useAnimatedStyle(() => ({ opacity: glassOpacity.get() }));
   return <>
-    <LinearGradient style={StyleSheet.absoluteFill} {...episodeArtworkFade(contentStart, brightness, imageEnd)} />
+    <LinearGradient style={StyleSheet.absoluteFill} {...episodePendingScrim(imageEnd)} />
     {selected && <Animated.View style={[StyleSheet.absoluteFill, glassStyle]}>
       {/* No full-card cover image: both planes use the same 16:9 framing. */}
       <ArtworkMask start={episodeGlassPosition(0.40, imageEnd)} end={episodeGlassPosition(0.44, imageEnd)} soft>
         <Image source={{ uri: selected.uri }} style={StyleSheet.absoluteFill} contentFit="fill" cachePolicy="memory" transition={0}
-          onLoad={event => {
-            glassCacheHit.current = event.cacheType === 'memory' || event.cacheType === 'disk';
-            if (revealNew && glassCacheHit.current) glassOpacity.set(1);
-          }}
           onDisplay={() => {
             dispatch({ type: 'displayed', uri: selected.uri });
-            const cached = revealNew && skipCachedArtworkReveal(`composite:${selected.uri}`, glassCacheHit.current);
-            glassOpacity.set(immediate || cached ? 1 : withTiming(1, { ...ARTWORK_REVEAL_TIMING, duration: 180 }));
+            glassOpacity.set(immediate ? 1 : withTiming(1, { ...DETAIL_ARRIVAL_TIMING, duration: 180 }));
             onGlassReady?.();
           }}
           onError={() => { dispatch({ type: 'unavailable' }); onGlassError?.(); }} />
@@ -231,18 +229,13 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
   const instance = useId();
   const benchmark = props.benchmarkBypassCache !== undefined;
   const key = nativeArtworkCacheKey(uri, spec);
-  const query = useQuery({
-    queryKey: ['native-artwork', key, benchmark ? instance : 'shared', props.benchmarkBypassCache ?? false],
-    queryFn: ({ signal }) => renderNativeArtwork(uri, spec, props.benchmarkBypassCache ?? false, signal),
-    staleTime: benchmark ? 0 : Infinity,
-    gcTime: benchmark ? 0 : 5 * 60_000,
-    retry: false,
-  });
+  const query = useQuery(nativeArtworkQueryOptions(uri, spec, benchmark ? { instance, bypass: props.benchmarkBypassCache ?? false } : undefined));
   const baseReady = useRef(false);
   const baseCacheHit = useRef(false);
   const overlayReady = useRef(false);
   const finished = useRef(false);
   const failed = useRef(false);
+  const standardEpisode = spec.episodeTint && !benchmark;
   const resumePlane = quality === 'episode' && episodeBlurPlacement === 'lower' && !benchmark;
   const reducedMotion = useReducedMotion();
   // Fade the first late still using the image loader, rather than gating a
@@ -261,7 +254,7 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
   // composition is revealed. The derivative already has its own blur ramp.
   // Clip its lower region without a live mask, preserving the sharp upper image.
   const lowerFrame = nativeArtworkLowerFrame(spec, quality, Platform.OS, episodeBlurPlacement);
-  const timing = quality === 'episode' ? EPISODE_ARTWORK_REVEAL_TIMING : ARTWORK_REVEAL_TIMING;
+  const timing = quality === 'episode' ? EPISODE_ARTWORK_REVEAL_TIMING : fadeArrival ? DETAIL_ARRIVAL_TIMING : ARTWORK_REVEAL_TIMING;
   const fail = (reason: string) => {
     if (failed.current || finished.current) return;
     failed.current = true;
@@ -284,8 +277,12 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
       // on a disk hit, without fading the sharp image a second time.
       const instantResumeBlur = resumeBlurSeen && Date.now() - baseDisplayedAt.current <= 34;
       if (resumePlane) rememberDisplayedArtwork(resumeBlurKey);
-      const instant = resumePlane ? instantResumeBlur : revealImmediately || (cached && !fadeArrival);
-      overlayOpacity.set(instant ? 1 : withTiming(1, { ...ARTWORK_REVEAL_TIMING, duration: 180 }));
+      const instant = resumePlane ? instantResumeBlur
+        : standardEpisode ? revealImmediately || (cached && Date.now() - baseDisplayedAt.current <= 34)
+          : revealImmediately || (cached && !fadeArrival);
+      // Even a cached raster can arrive late. Do not snap it into a visible card.
+      const overlayTiming = standardEpisode || fadeArrival ? DETAIL_ARRIVAL_TIMING : ARTWORK_REVEAL_TIMING;
+      overlayOpacity.set(instant ? 1 : withTiming(1, { ...overlayTiming, duration: 180 }));
     }
     onNativeMetrics?.(query.data);
     onReady?.();
@@ -296,7 +293,7 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
     ? { position: 'absolute' as const, top: 0, left: 0, right: 0, height: episodeImageHeight }
     : StyleSheet.absoluteFill;
   const scrim = quality === 'episode'
-    ? <LinearGradient style={StyleSheet.absoluteFill} {...episodeArtworkFade(episodeContentStart, undefined, episodeImageEnd ?? 1, episodeBlurPlacement)} />
+    ? <LinearGradient style={StyleSheet.absoluteFill} {...(spec.episodeTint ? episodePendingScrim(episodeImageEnd ?? 0.60) : episodeArtworkFade(episodeContentStart, undefined, episodeImageEnd ?? 1, episodeBlurPlacement))} />
     : <ArtworkScrim light={light} prominentLightScrim={prominentLightScrim} />;
   return <View pointerEvents="none" accessible={false} style={[StyleSheet.absoluteFill,
     { backgroundColor: transparentWhileLoading ? 'transparent' : backgroundColor }]}>
@@ -310,8 +307,8 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
         }} onDisplay={() => {
           if (baseReady.current) return;
           baseReady.current = true;
+          baseDisplayedAt.current = Date.now();
           if (resumePlane) {
-            baseDisplayedAt.current = Date.now();
             rememberDisplayedArtwork(resumeBaseKey);
           }
           onBaseDisplayed?.(baseCacheHit.current);
@@ -340,12 +337,13 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
 }
 
 function NativeArtworkSurface({ props, onFailure }: { props: ProgressiveArtworkProps; onFailure: (reason: string) => void }) {
-  const [size, setSize] = useState<{ width: number; height: number }>();
+  const [measuredSize, setSize] = useState<{ width: number; height: number }>();
+  const size = props.renderSize ?? measuredSize;
   const spec = size && nativeArtworkSpec({ ...size, quality: props.quality ?? 'full', platform: Platform.OS,
     placement: props.episodeBlurPlacement, imageEnd: props.episodeImageEnd, contentPosition: props.contentPosition });
   return <View style={StyleSheet.absoluteFill} pointerEvents="none" onLayout={event => {
     const { width, height } = event.nativeEvent.layout;
-    if (width > 0 && height > 0) setSize(previous => previous?.width === width && previous.height === height ? previous : { width, height });
+    if (!props.renderSize && width > 0 && height > 0) setSize(previous => previous?.width === width && previous.height === height ? previous : { width, height });
   }}>
     {spec && <NativeArtworkComposite key={nativeArtworkCacheKey(props.uri, spec)} props={props} spec={spec} onFailure={onFailure} />}
   </View>;
