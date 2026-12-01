@@ -10,18 +10,19 @@ import { THEME } from '@/lib/theme';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { ActivityIndicator, FlatList, Platform, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, View, useWindowDimensions, type LayoutChangeEvent, type ViewToken } from 'react-native';
 
 export { episodeCode } from '@/components/details/episode-card';
 
 const CARD_GAP = 12;
 function EpisodeSeparator() { return <View style={{ width: CARD_GAP }} />; }
 
-export function EpisodeRail({ item, season, onSeason, episodes, onPressEpisode, focusEpisode, loading, overlayHost, artworkActive = true }: {
+export function EpisodeRail({ item, season, onSeason, episodes, onPressEpisode, focusEpisode, onLayout, loading, overlayHost, artworkActive = true }: {
   item: MediaItem; season: number; onSeason: (season: number) => void; episodes: MediaEpisode[];
   onPressEpisode: (episode: MediaEpisode) => void; loading?: boolean; artworkActive?: boolean;
   overlayHost: AnchoredMenuOverlayHost;
   focusEpisode?: EpisodeCoordinates;
+  onLayout?: (event: LayoutChangeEvent) => void;
 }) {
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
@@ -34,19 +35,27 @@ export function EpisodeRail({ item, season, onSeason, episodes, onPressEpisode, 
   const cardStride = cardLayout.width + CARD_GAP;
   const list = useRef<FlatList<MediaEpisode>>(null);
   const focusIndex = episodeFocusIndex(episodes, focusEpisode);
+  const focusId = episodes[focusIndex]?.id;
+  const visibleIds = useRef(new Set<string>());
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 90 }).current;
+  const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: ViewToken<MediaEpisode>[] }) => {
+    visibleIds.current = new Set(viewableItems.flatMap(token => token.isViewable ? [token.item.id] : []));
+  }, []);
   // An initial resume/deep link can arrive before the episode metadata.
   // Retry when the matching card becomes available. Ordinary taps never
-  // change the rail position; only an explicit initial focus or shuffle does.
+  // change the rail position while opening streams. On return, check whether
+  // the requested card is already visible before moving the horizontal list.
   useEffect(() => {
-    if (focusIndex < 0 || loading) return;
-    list.current?.scrollToIndex({ index: focusIndex, animated: false });
-  }, [focusIndex, focusEpisode, loading, season]);
+    if (focusIndex < 0 || !focusId || loading || visibleIds.current.has(focusId)) return;
+    list.current?.scrollToIndex({ index: focusIndex, animated: false, viewOffset: railGutter });
+  }, [focusIndex, focusId, focusEpisode, loading, season, railGutter]);
   const renderItem = useCallback(({ item: episode }: { item: MediaEpisode }) => <EpisodeCard episode={episode} layout={cardLayout} fallback={item.background} artworkActive={artworkActive} onPress={onPressEpisode} />, [cardLayout, item.background, artworkActive, onPressEpisode]);
   return (
-    <View testID="episode-carousel">
+    <View testID="episode-carousel" onLayout={onLayout}>
       <SeasonMenu seasons={item.seasons ?? []} season={season} onSeason={onSeason} overlayHost={overlayHost} />
       {loading ? <ActivityIndicator color={theme.foreground} /> : episodes.length ? <FlatList key={season} ref={list} initialScrollIndex={focusIndex > 0 ? focusIndex : undefined} horizontal data={episodes} keyExtractor={value => value.id} showsHorizontalScrollIndicator={false}
         {...railRenderPolicy('episode', episodes.length, availableWidth, cardStride, Platform.OS)}
+        onViewableItemsChanged={onViewableItemsChanged} viewabilityConfig={viewabilityConfig}
         ItemSeparatorComponent={EpisodeSeparator}
         getItemLayout={(_, index) => ({ length: cardLayout.width, offset: railGutter + cardStride * index, index })}
         contentContainerStyle={{ paddingHorizontal: railGutter, paddingBottom: 6 }} style={{ marginHorizontal: -railGutter }}
