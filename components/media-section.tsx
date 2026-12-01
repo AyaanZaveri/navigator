@@ -149,7 +149,7 @@ export function MediaSection({
         </div>}
       </div>
       {hasItems ? (
-        <div ref={viewportRef} data-media-row-viewport="" data-landscape={landscape || undefined} className={styles.viewport}
+        <div ref={viewportRef} data-media-row-viewport="" data-landscape={landscape || undefined} data-resume-rail={continueWatching || undefined} className={styles.viewport}
           role="region" aria-label={`${sectionName} titles`} tabIndex={-1}>
           <ul className={styles.track}>
             {mediaItems.map((item, index) => (

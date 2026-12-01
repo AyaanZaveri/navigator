@@ -18,18 +18,25 @@ export function MediaSectionSkeleton({ sectionName, continueWatching = false }: 
           </div>
         )}
       </div>
-      <div className={rowStyles.viewport} aria-hidden="true" data-media-skeleton-viewport="">
+      <div className={rowStyles.viewport} aria-hidden="true" data-media-skeleton-viewport="" data-resume-rail={continueWatching || undefined}>
         <ul className={rowStyles.track}>
           {Array.from({ length: continueWatching ? 8 : 16 }, (_, index) => (
             <li key={index} className="flex-shrink-0">
-              <div data-media-skeleton-card="" data-continue-watching={continueWatching || undefined} className={`${cardStyles.card} ${cardStyles.skeletonCard} relative ${continueWatching ? "w-80" : "w-36"}`}>
-                <div data-media-skeleton-frame="" className={`${cardStyles.surface} relative w-full ${continueWatching ? "aspect-video" : "aspect-[2/3]"}`}>
+              <div data-media-skeleton-card="" data-continue-watching={continueWatching || undefined} className={`${cardStyles.card} ${cardStyles.skeletonCard} relative ${continueWatching ? cardStyles.resumeCard : "w-36"}`}>
+                <div data-media-skeleton-frame="" className={`${cardStyles.surface} ${continueWatching ? cardStyles.resumeSurface : ""} relative w-full ${continueWatching ? "aspect-video" : "aspect-[2/3]"}`}>
                   <div className={`${cardStyles.frame} absolute inset-0 overflow-hidden`} />
                   {continueWatching && (
-                    <div className={cardStyles.resumeMetadata} data-has-progress="">
-                      <Skeleton animated={false} data-media-skeleton-title="" className="h-3.5 w-3/4 rounded-full" />
-                      <Skeleton animated={false} data-media-skeleton-subtitle="" className="h-2.5 w-2/5 rounded-full" />
-                    </div>
+                    <>
+                      <div className={cardStyles.resumeTitleArea} />
+                      <div className={cardStyles.resumeMetadata}>
+                        <div className={cardStyles.resumeStatus}>
+                          <Skeleton animated={false} className="size-3 rounded-full" />
+                          <Skeleton animated={false} data-media-skeleton-title="" className="h-1 w-9 rounded-full" />
+                          <Skeleton animated={false} data-media-skeleton-subtitle="" className="h-3 w-12 rounded-full" />
+                        </div>
+                        <Skeleton animated={false} className="h-3 w-14 rounded-full" />
+                      </div>
+                    </>
                   )}
                 </div>
                 {!continueWatching && <div className="px-1">

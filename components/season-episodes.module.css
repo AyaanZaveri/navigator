@@ -26,7 +26,7 @@
     overscroll-behavior-x: contain;
   }
   .episodeTrack {
-    gap: .875rem;
+    gap: .75rem;
     margin-bottom: 0;
     padding-left: max(1rem, env(safe-area-inset-left, 0px));
     padding-right: max(1rem, env(safe-area-inset-right, 0px));
@@ -38,64 +38,243 @@
     margin-bottom: 0;
     padding-left: max(1rem, env(safe-area-inset-left, 0px));
     padding-right: max(1rem, env(safe-area-inset-right, 0px));
-    gap: .875rem;
-  }
-  .episodeCard,
-  .placeholderCard {
-    width: min(17rem, 76vw);
+    gap: .75rem;
   }
 }
 
-/* The artwork fades into the same dark surface as its episode information. */
+/* Expo episodeCardLayout: 216–264px compact, 216–272px roomy. */
 .episodeCard,
 .placeholderCard {
   --media-card-radius: 12px;
+  width: min(calc(100vw - 32px), clamp(216px, 64vw, 264px));
   padding-block: 8px;
 }
 
+@media (min-width: 720px) {
+  .episodeCard,
+  .placeholderCard {
+    width: min(calc(100vw - 32px), clamp(216px, 20vw, 272px));
+  }
+}
+
 .episodeCard > a {
+  display: block;
   height: 100%;
+  border-radius: 12px;
+}
+.episodeCard > a:focus-visible {
+  outline: var(--keyboard-focus-width) solid var(--ring);
+  outline-offset: 2px;
 }
 
 .episodeBody {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   height: 100%;
   border-radius: 12px;
-  background: #26262a;
+  background: #171717;
   color: #fff;
   overflow: hidden;
-  outline: 1px solid rgb(255 255 255 / 14%);
-  outline-offset: -1px;
+}
+
+.episodeBody::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border: 1px solid #ffffff1f;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+/* Geometry is defined by the spacer and copy, never the artwork's status. */
+.episodeArtworkSpace {
+  position: relative;
+  z-index: 2;
+  aspect-ratio: 100 / 46;
+  flex-shrink: 0;
+}
+
+.episodeMaterial {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
 }
 
 .episodeArtwork {
-  isolation: isolate;
-  flex-shrink: 0;
-  background: #26262a;
+  position: absolute;
+  inset: 0 0 auto;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+}
+
+.episodeStill {
+  object-position: center;
+}
+
+/* While the derived image is pending, softly feather the sharp still into
+   the dark card. The completed renderer supplies the actual lower pixels. */
+.episodeArtwork::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent 60%, #17171759 80%, #171717d1 93%, #171717 100%);
+  transition: opacity 180ms cubic-bezier(.4, 0, .2, 1);
+}
+
+.episodeGlassCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms cubic-bezier(.4, 0, .2, 1);
+}
+
+.episodeMaterial[data-glass-ready] .episodeGlassCanvas { opacity: 1; }
+.episodeMaterial[data-glass-ready] .episodeArtwork::after { opacity: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .episodeGlassCanvas,
+  .episodeArtwork::after { transition: none; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .episodeGlassCanvas { display: none; }
+  .episodeMaterial[data-glass-ready] .episodeArtwork::after { opacity: 1; }
+}
+
+.episodePlaceholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #a3a3a3;
+}
+
+.episodeWatched :global([data-slot="watched-indicator"]) {
+  bottom: auto;
+  top: 8px;
+  --watched-check: #262626;
 }
 
 .episodeInfo {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 12px 12px;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 12px 10px;
   white-space: normal;
   flex: 1;
-  min-height: 10.25rem;
+  min-height: 8.3125rem;
+}
+
+.episodeCopy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.episodeEyebrow,
+.episodeTitle,
+.episodeDescription {
+  text-shadow: 0 1px 3px #0008;
+}
+
+.episodeEyebrow {
+  color: #e5e5e5;
+  font-size: .75rem;
+  line-height: .9375rem;
+  font-weight: 500;
+  letter-spacing: .4px;
+}
+
+.episodeTitle {
+  color: white;
+  font-size: 1rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.episodeDescription {
+  color: #dedede;
+  font-size: .875rem;
+  line-height: 1.125rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .episodeFacts {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 2px;
+  color: #dedede;
+  font-size: .8125rem;
+  line-height: 1.125rem;
+}
+
+.episodeFacts > span {
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
-  margin-top: auto;
-  padding-top: 4px;
-  color: rgb(255 255 255 / 80%);
-  font-size: 12px;
-  line-height: 16px;
+}
+
+.episodeFacts > span:not(.episodeProgress) + span::before {
+  content: "•";
+  color: #c7c7c7;
+  font-weight: 700;
+}
+
+.episodeProgress {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #ffffff40;
+}
+
+.episodeProgress > span {
+  height: 100%;
+  border-radius: 2px;
+  background: #dedede;
+}
+
+.imdbIcon {
+  width: 20px;
+  height: 13px;
+  background: currentColor;
+  mask: url("/logo/imdb-black.svg") center / contain no-repeat;
+  -webkit-mask: url("/logo/imdb-black.svg") center / contain no-repeat;
 }
 
 .episodePlayOverlay {
+  aspect-ratio: 100 / 46;
   border-radius: 12px 12px 0 0;
+}
+
+.episodePlayOverlay::before { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .episodeBody {
+    transition: transform var(--duration-instant) var(--ease-out);
+  }
+  .episodeCard:has(a:active) .episodeBody { transform: scale(.985); }
 }

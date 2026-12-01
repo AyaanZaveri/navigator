@@ -34,8 +34,8 @@
   box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--shadow-artwork);
 }
 
-/* Fade the stable backdrop plane, not the newly decoded and independently
-   zooming image. The wordmark, shade and progress bar remain separate. */
+/* Fade the complete stable artwork composite after its sharp source decodes.
+   The progress and copy remain separate. */
 .card[data-continue-watching] .artworkBounds:has(.artwork[data-artwork-state="loading"]) {
   opacity: 0;
 }
@@ -51,24 +51,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .card[data-continue-watching] .artworkBounds:has(.artwork[data-artwork-revealing]) { transition-duration: 100ms; }
-}
-
-/* Match the title-page wordmark: keep one stable opacity transition, and
-   only reveal when both the decoded logo and its artwork are ready. */
-.wordmark {
-  visibility: hidden;
-  opacity: 0;
-}
-.frame:has(.artwork[data-artwork-state="ready"]) .wordmark[data-logo-ready] {
-  visibility: visible;
-  opacity: 1;
-  transition: opacity 300ms var(--ease-out);
-}
-@starting-style {
-  .frame:has(.artwork[data-artwork-state="ready"]) .wordmark[data-logo-ready] { opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .frame:has(.artwork[data-artwork-state="ready"]) .wordmark[data-logo-ready] { transition-duration: 100ms; }
 }
 
 .playOverlay {
@@ -190,37 +172,7 @@
   .playButton { transition: none; }
 }
 
-/* A static shade has the same appearance as brightness(0.65), without asking
-   WebKit to recompose a filtered image beneath the logo and blur as it zooms. */
-.card[data-continue-watching] .frame::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 20;
-  pointer-events: none;
-  background: rgb(0 0 0 / 35%);
-}
-
-/* WKWebView can briefly composite the zooming image above the separate shade
-   at hover boundaries. Keep the same 65% brightness in the image's own alpha
-   instead, against an opaque black backing inside the artwork link. Keep the
-   backing off the frame's translucent border; the wordmark stays undimmed. */
-:global(html[data-native-platform="macos"]) .card[data-continue-watching] .frame > .artworkBounds {
-  background-color: #000;
-}
-
-:global(html[data-native-platform="macos"]) .card[data-continue-watching] .frame::before {
-  content: none;
-}
-
-:global(html[data-native-platform="macos"]) .card[data-continue-watching] .artwork {
-  /* Share the same endpoint with the load reveal. A literal opacity here
-     overrides pending pixels, then snaps from the animation's 1 back to .65. */
-  --artwork-opacity: 0.65;
-}
-
-/* Keep the same compositing transform at both endpoints. Hover changes only
-   scale, instead of creating/removing the image plane below the wordmark. */
+/* Keep the same compositing transform at both poster hover endpoints. */
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   :global(html[data-native-platform="macos"]) .artwork {
     transform: translateZ(0) scale(1);
@@ -230,13 +182,6 @@
     transform: translateZ(0) scale(1.02);
   }
 }
-
-/* Keep the small filtered logo composited before hover starts. Its layer must
-   not be rebuilt when WebKit promotes the zooming artwork underneath it. */
-:global(html[data-native-platform="macos"]) .wordmark {
-  transform: translateZ(0);
-}
-
 
 .detailsLink {
   display: block;
@@ -260,14 +205,16 @@
   box-shadow: none;
 }
 
-/* A static lower material lets the still remain sharp above the copy.
-   The tint also works when backdrop filters are unavailable or disabled. */
+/* Match the native lower-artwork profile (two independently masked source
+   planes, iPad Gaussian sigmas 3pt and 11pt). No backdrop filter or black
+   base shade: the image itself supplies the color and detail. The soft
+   masks sample the native smoothstep curve at .2, .5 and .8. */
 .artworkGlass {
   position: absolute;
   inset: 0;
   z-index: 21;
   pointer-events: none;
-  --glass-tint: linear-gradient(to bottom, transparent 40%, rgb(0 0 0 / 24%) 55%, rgb(0 0 0 / 78%) 80%, rgb(0 0 0 / 88%) 100%);
+  --glass-tint: linear-gradient(to bottom, transparent 66%, rgb(48 48 52 / 16%) 77%, rgb(48 48 52 / 38%) 89%, rgb(48 48 52 / 54%) 99%, rgb(48 48 52 / 56%) 100%);
 }
 
 .artworkGlass::after {
@@ -277,47 +224,188 @@
   background: var(--glass-tint);
 }
 
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .artworkGlass::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
-    -webkit-mask-image: linear-gradient(to bottom, transparent 45%, rgb(0 0 0 / 12%) 55%, rgb(0 0 0 / 50%) 65%, #000 82%);
-    mask-image: linear-gradient(to bottom, transparent 45%, rgb(0 0 0 / 12%) 55%, rgb(0 0 0 / 50%) 65%, #000 82%);
-  }
+.resumeBlurPlane {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  -webkit-mask-image: var(--resume-blur-mask);
+  mask-image: var(--resume-blur-mask);
+}
+
+.resumeBlurImage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(var(--resume-blur-radius));
+}
+
+/* The same source and cover geometry keep the levels in exact registration.
+   The first ramp runs from 70% to 86%, the second from 78% to 100%. */
+.resumeBlurPlane[data-resume-blur="soft"] {
+  --resume-blur-radius: 3px;
+  --resume-blur-mask: linear-gradient(to bottom, transparent 70%, rgb(0 0 0 / 10.4%) 73.2%, rgb(0 0 0 / 50%) 78%, rgb(0 0 0 / 89.6%) 82.8%, black 86%);
+}
+
+.resumeBlurPlane[data-resume-blur="strong"] {
+  --resume-blur-radius: 11px;
+  --resume-blur-mask: linear-gradient(to bottom, transparent 78%, rgb(0 0 0 / 10.4%) 82.4%, rgb(0 0 0 / 50%) 89%, rgb(0 0 0 / 89.6%) 95.6%, black 100%);
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .artworkGlass::before { display: none; }
+  .resumeBlurPlane { display: none; }
+  .card[data-continue-watching] .artworkGlass {
+    --glass-tint: linear-gradient(to bottom, transparent 66%, rgb(48 48 52 / 75%) 82%, #303034 100%);
+  }
 }
 
-.episodeGlass {
-  --glass-tint: linear-gradient(to bottom, transparent 48%, rgb(38 38 42 / 28%) 65%, rgb(38 38 42 / 82%) 88%, #26262a 100%);
+/* At roomy widths the Expo iPad rail fits about 2.4 cards, capped at 360pt.
+   Compact widths use the same episode-card width rule as the native app. */
+.resumeCard {
+  inline-size: min(100cqi, max(1px, min(264px, max(216px, 64vw), calc(100vw - 32px))));
+}
+
+@media (min-width: 720px) {
+  .resumeCard { inline-size: min(100cqi, 360px, calc((100vw - 48px) / 2.4)); }
+}
+
+@media (min-width: 1024px) {
+  .resumeCard { inline-size: min(100cqi, 360px, calc((100vw - 56px) / 2.4)); }
 }
 
 .card[data-continue-watching] {
   --media-card-radius: 12px;
-  --image-outline: rgb(255 255 255 / 14%);
+  --image-outline: rgb(255 255 255 / 12%);
 }
 
-.card[data-continue-watching] .wordmark {
-  bottom: 26%;
+.card[data-continue-watching] .frame {
+  background-color: #171717;
+}
+
+.card[data-continue-watching] .artworkBounds[data-resume-current="false"] {
+  visibility: hidden;
+}
+
+.card[data-continue-watching] .status [data-slot="watched-indicator"] {
+  top: 8px;
+  bottom: auto;
+}
+
+.resumeSurface {
+  display: flex;
+  flex-direction: column;
+}
+
+.resumeTitleArea {
+  position: relative;
+  z-index: 41;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex: 1 0 auto;
+  width: 100%;
+  aspect-ratio: 16 / 4.95;
+  padding-inline: 16px;
+}
+
+.resumeFallbackTitle {
+  color: white;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 24px;
+  text-shadow: 0 1px 5px rgb(0 0 0 / 70%);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .resumeMetadata {
-  position: absolute;
-  inset-inline: 12px 34px;
-  bottom: 10px;
+  position: relative;
   z-index: 41;
-  color: white;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 4px;
+  min-width: 0;
+  padding: 6px 12px 12px;
+  color: #dedede;
+  font-size: 13px;
+  line-height: 18px;
   pointer-events: none;
-  display: grid;
-  gap: 2px;
+}
+
+.resumeStatus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 4px;
   min-width: 0;
 }
 
-.resumeMetadata[data-has-progress] {
-  bottom: 20px;
+.resumeRemaining {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.resumePlay {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 12px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.resumePlay::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.resumePlay:focus-visible {
+  outline: var(--keyboard-focus-width) solid var(--ring);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+.resumeTrack {
+  flex: 0 0 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 25%);
+  overflow: hidden;
+}
+
+.resumeFill {
+  height: 100%;
+  background: #dedede;
+  border-radius: inherit;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .card[data-continue-watching] .surface[data-pressed="true"] { transform: scale(0.985); }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  /* Keep the entire source composition registered; do not zoom only the
+     sharp image against the fixed blur planes on hover. */
+  .card[data-continue-watching]:hover .artwork {
+    transform: none;
+  }
+  :global(html[data-native-platform="macos"]) .card[data-continue-watching]:hover .artwork {
+    transform: translateZ(0) scale(1);
+  }
 }

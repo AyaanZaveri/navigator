@@ -50,9 +50,9 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync('components/media-card.tsx
 }).outputText, context);
 function render(continueWatching = false, options = {}) {
     stateIndex = 0;
-    return context.exports.MediaCard({ continueWatching, ...options, item: { id: 'tt123', name: 'Fixture', type: 'movie', progressPercent: 42, resumePositionTicks: 30, streamUrl: 'https://example.test/movie.mp4' } }).props.children;
+    return context.exports.MediaCard({ continueWatching, ...options, item: { id: 'tt123', name: 'Fixture', type: 'movie', progressPercent: 42, resumePositionTicks: 30, streamUrl: 'https://example.test/movie.mp4', ...options.item } }).props.children;
 }
-assert.equal(render(true).props['data-continue-watching'], true, 'Resume cards opt into stable brightness styling');
+assert.equal(render(true).props['data-continue-watching'], true, 'Resume cards opt into native-style artwork composition');
 function find(node, predicate) {
     if (!node || typeof node !== 'object') return;
     if (predicate(node)) return node;
@@ -62,13 +62,22 @@ function find(node, predicate) {
 }
 const surface = (resume = false) => find(render(resume), node => node.props?.className?.split(' ').includes('surface'));
 const thumbnail = find(render(true), node => node.type === 'img');
-assert.equal(thumbnail.props.sizes, '320px');
+assert.match(thumbnail.props.sizes, /360px.*720px/, 'Resume artwork follows the responsive iPad card widths');
 assert.equal(thumbnail.props.src, `${backdrop}?width=780`);
 assert.equal(thumbnail.props.width, 320);
 assert.equal(thumbnail.props.height, 180);
 assert.ok(thumbnail.props.srcSet.includes('width=1280 1280w'));
 assert.equal(render().props['data-continue-watching'], undefined, 'Regular posters retain normal hover styling');
+const resumeSeries = render(true, { item: { type: 'series', seasonNumber: 2, episodeNumber: 3, resumePositionTicks: 360, resumeDurationSeconds: 1500 } });
+assert.ok(find(resumeSeries, node => Array.isArray(node.props?.children) && node.props.children.join('') === '19 min left'), 'Duration uses the exact library position instead of a rounded percentage');
+assert.ok(find(resumeSeries, node => node.props?.children === 'S2 • E3'), 'Native series caption');
+assert.equal(find(resumeSeries, node => node.props?.role === 'progressbar').props['aria-valuenow'], 24);
+assert.ok(find(resumeSeries, node => node.props?.className === 'resumePlay'), 'Play belongs inside the inline status row');
+
 const brandedBackdrop = 'https://image.tmdb.org/t/p/w780/branded.jpg';
+const brandedResume = render(true, { cardBackdrop: brandedBackdrop });
+assert.equal(find(brandedResume, node => node.type === 'img').props.src, brandedBackdrop, 'English branded artwork leads the resume card');
+assert.equal(find(brandedResume, node => node.props?.['data-logo-ready'] !== undefined), undefined, 'Do not overlay a wordmark');
 const collectionCard = render(false, { landscape: true, cardBackdrop: brandedBackdrop, titleLines: 2 });
 assert.match(collectionCard.props.className, /\blandscape\b/, 'Collections use their adaptive card width');
 assert.match(find(collectionCard, node => node.props?.className?.split(' ').includes('surface')).props.className, /aspect-video/);
@@ -116,7 +125,7 @@ for (const resume of [false, true]) {
         assert.ok(find(pressedSurface, node => node.type === 'button'), 'Play scales with the complete thumbnail');
         assert.ok(find(pressedSurface, node => Object.hasOwn(node.props ?? {}, 'aboveProgress')), 'The watched marker scales with the thumbnail');
         if (resume) assert.ok(find(pressedSurface, node => node.props?.role === 'progressbar'), 'Playback progress scales on the same plane');
-        assert.equal(Boolean(find(pressedSurface, node => node.props?.children === 'Fixture')), resume, 'Only resume metadata belongs inside the artwork press plane');
+        assert.equal(Boolean(find(pressedSurface, node => node.props?.children === 'Fixture')), false, 'Artwork-bearing cards never duplicate the title inside the frame');
         assert.equal(Boolean(find(pressedSurface, node => node.props?.className === 'artworkGlass')), resume, 'Only resume cards add the lower artwork material');
         assert.equal(card.props.children[0].props['data-pressed'], undefined, 'The details link remains a stable hit target');
         card.props[end]();

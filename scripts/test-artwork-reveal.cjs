@@ -46,7 +46,7 @@ assert.doesNotMatch(image.props.className, /reveal/, 'An image that finishes out
 const artwork = postcss.parse(fs.readFileSync('components/artwork-image.module.css', 'utf8'));
 let endpoint;
 artwork.walkAtRules('keyframes', rule => { if (rule.params === 'artwork-reveal') endpoint = rule.nodes.find(node => node.selector === 'to').nodes.find(node => node.prop === 'opacity').value; });
-assert.equal(endpoint, 'var(--artwork-opacity, 1)', 'The reveal must finish at the macOS dimmed opacity, without a bright frame');
+assert.equal(endpoint, 'var(--artwork-opacity, 1)', 'The shared image reveal honors its endpoint');
 const card = postcss.parse(fs.readFileSync('components/media-card.module.css', 'utf8'));
 const backdropSelector = '.card[data-continue-watching] .artworkBounds:has(.artwork[data-artwork-revealing])';
 const backdrop = card.nodes.find(node => node.type === 'rule' && node.selector === backdropSelector);
@@ -57,9 +57,7 @@ assert.ok(card.nodes.some(node => node.name === 'starting-style' && node.nodes.s
 assert.ok(card.nodes.some(node => node.name === 'media' && node.params === '(prefers-reduced-motion: reduce)' && node.nodes.some(rule => rule.selector === backdropSelector && rule.nodes.some(decl => decl.prop === 'transition-duration' && decl.value === '100ms'))), 'Reduce backdrop motion with the system preference');
 let mac;
 card.walkRules(rule => { if (rule.selector === ':global(html[data-native-platform="macos"]) .card[data-continue-watching] .artwork') mac = rule; });
-assert.equal(mac.nodes.find(node => node.prop === '--artwork-opacity')?.value, '0.65');
-assert.equal(mac.nodes.find(node => node.prop === 'opacity'), undefined, 'No platform selector can override the shared pending opacity');
-const ready = card.nodes.find(node => node.type === 'rule' && node.selector.includes('[data-logo-ready]'));
-assert.equal(ready.nodes.find(node => node.prop === 'transition').value, 'opacity 300ms var(--ease-out)', 'Wordmarks use the title-page opacity transition');
-assert.ok(card.nodes.some(node => node.type === 'atrule' && node.name === 'starting-style'), 'First-paint logos also fade');
-console.log('PASS: artwork readiness, macOS opacity endpoint, pending opacity, and wordmark transition');
+assert.equal(mac, undefined, 'All platforms reveal the original artwork at full opacity');
+const retained = card.nodes.find(node => node.type === 'rule' && node.selector.includes('[data-resume-current="false"]'));
+assert.equal(retained.nodes.find(node => node.prop === 'visibility').value, 'hidden', 'A pending branded plane stays behind the decoded current backdrop');
+console.log('PASS: artwork readiness, full opacity endpoint and pending branded artwork isolation');

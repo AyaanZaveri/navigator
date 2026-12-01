@@ -10,7 +10,7 @@ const query = load('lib/media/continue-watching-query.ts');
 const account = 'account:1';
 const catalogKey = 'addon-' + 'a'.repeat(64);
 const artwork = 'https://image.tmdb.org/t/p/w500/poster.jpg';
-const movie = { id: 'tt123', type: 'movie', name: 'Saved title', poster: artwork, resumePositionTicks: 25,
+const movie = { id: 'tt123', type: 'movie', name: 'Saved title', poster: artwork, resumePositionTicks: 25, resumeDurationSeconds: 1234,
     background: 'https://image.tmdb.org/t/p/w500/private.jpg?token=should-not-persist',
     streamUrl: 'https://stream.test/private', addonTransportUrl: 'https://addon.test/token', subtitleFilename: 'private' };
 const result = (item, key = catalogKey) => ({ key, result: { status: 'ready', section: item && { key, sectionName: 'Favorites', mediaItems: [item] } } });
@@ -43,6 +43,7 @@ async function run() {
     const restored = await reopened.restoreHomeSnapshot(account);
     assert.equal(restored.catalogs[0].data.mediaItems[0].poster, artwork);
     assert.equal(restored.resume.data[0].resumePositionTicks, 25);
+    assert.equal(restored.resume.data[0].resumeDurationSeconds, 1234, 'Keep precise remaining duration in a restored resume card');
     assert.equal(restored.hero.data[0].logo, heroItem.logo, 'Store the resolved wordmark alongside the cached hero');
     assert.doesNotMatch(JSON.stringify(restored), /should-not-persist|stream\.test|addon\.test|subtitleFilename/);
 
