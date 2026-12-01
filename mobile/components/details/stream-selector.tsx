@@ -26,14 +26,12 @@ type StreamSelectorProps = {
   identity: StreamIdentity;
   onScreenVisibilityChange: (visible: boolean) => void;
   onSelect: (playback: StreamPlayback) => void;
-  onDismiss: (target: StreamTarget) => void;
-  onPrepareReturn: (target: StreamTarget) => void;
   animateEntrance: boolean;
 };
 
 /** Mount only on a playback request. Each request owns its immutable target
  * and the selector's account/discovery lifecycle, including repeated taps. */
-export function StreamSelector({ target, episodeLabel, identity, onScreenVisibilityChange, onSelect, onDismiss, onPrepareReturn, animateEntrance }: StreamSelectorProps) {
+export function StreamSelector({ target, episodeLabel, identity, onScreenVisibilityChange, onSelect, animateEntrance }: StreamSelectorProps) {
   const client = useQueryClient();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
@@ -93,8 +91,7 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     const playback = pendingPlayback.current;
     pendingPlayback.current = null;
     if (playback) onSelect(playback);
-    else if (!closingScreen.current) onDismiss(target);
-  }, [cancelRequests, onSelect, onDismiss, target]);
+  }, [cancelRequests, onSelect]);
   const close = useCallback(() => {
     if (closingScreen.current || completedDismissal.current) return;
     cancelRequests();
@@ -105,14 +102,13 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
       if (pendingPlayback.current) dismissed();
       else {
         closingScreen.current = true;
-        onPrepareReturn(target);
         setScreenClosing(true);
       }
     }
     else if (tabletSheet && open && ready) setTabletClosing(true);
     else if (visible.current) sheet.current?.dismiss();
     else dismissed();
-  }, [cancelRequests, dismissed, open, ready, tabletSheet, screenVisible, onPrepareReturn, target]);
+  }, [cancelRequests, dismissed, open, ready, tabletSheet, screenVisible]);
 
   useEffect(() => {
     if (!open) return;

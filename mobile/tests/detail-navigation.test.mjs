@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { detailStreamTarget } from '../lib/stream-selection.ts';
-import { episodeRailReturnOffset, waitForDetailTransition } from '../lib/detail-navigation.ts';
+import { waitForDetailTransition } from '../lib/detail-navigation.ts';
 
 function transitionHarness() {
   let listener;
@@ -78,35 +78,18 @@ test('episode taps retain the show and rail; Shuffle focuses its chosen episode'
   assert.match(detail, /setChosenSeason\(next\);\s*setSelectedEpisode\(undefined\);\s*setRailFocus\(undefined\)/);
   assert.match(rail, /episodeFocusIndex\(episodes, focusEpisode\)/);
   assert.match(rail, /initialScrollIndex=\{focusIndex > 0 \? focusIndex : undefined\}/);
-  assert.match(rail, /scrollToIndex\(\{ index: focusIndex, animated: false, viewOffset: railGutter \}\)/);
-  assert.match(rail, /visibleIds.current.has\(focusId\)/);
+  assert.match(rail, /scrollToIndex\(\{ index: focusIndex, animated: false \}\)/);
 });
 
 
-test('returning to a show reveals the episode rail below the toolbar only when needed', () => {
-  const layout = { railTop: 950, railHeight: 300, scrollOffset: 0, viewportHeight: 800, contentHeight: 1500, toolbarHeight: 72, bottomInset: 24 };
-  assert.equal(episodeRailReturnOffset(layout), 700); // Clamped to the bottom of the content.
-  assert.equal(episodeRailReturnOffset({ ...layout, contentHeight: 2000 }), 870);
-  assert.equal(episodeRailReturnOffset({ ...layout, scrollOffset: 700 }), null);
-  assert.equal(episodeRailReturnOffset({ ...layout, scrollOffset: 1000, contentHeight: 2000 }), 870);
-  assert.equal(episodeRailReturnOffset({ ...layout, railHeight: 1000, contentHeight: 2500 }), 870);
-  assert.equal(episodeRailReturnOffset({ ...layout, viewportHeight: 0 }), null);
-  assert.equal(episodeRailReturnOffset({ ...layout, railHeight: 0 }), null);
-});
-
-test('stream cancellation and the restored player return to the requested episode, not the filter pane', () => {
+test('closing streams or playback preserves the title scroll position and selected episode', () => {
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   const stream = readFileSync(new URL('../components/details/stream-selector.tsx', import.meta.url), 'utf8');
-  assert.match(stream, /if \(playback\) onSelect\(playback\);\s*else if \(!closingScreen.current\) onDismiss\(target\)/);
-  assert.match(detail, /onDismiss=\{revealEpisodeOnReturn\}/);
-  assert.match(detail, /const closePlayback = useCallback\(\(\) => \{\s*revealEpisodeOnReturn\(playback\?\.target\);\s*setPlayback\(undefined\)/);
-  assert.match(detail, /onClose=\{closePlayback\}/);
-  assert.match(detail, /!returnEpisode \|\| !focused \|\| playback/);
-  assert.match(detail, /onPrepareReturn=\{revealEpisodeOnReturn\}/);
-  assert.match(stream, /onPrepareReturn\(target\);\s*setScreenClosing\(true\)/);
-  assert.match(detail, /episodeFocusIndex\(episodes, returnEpisode\) < 0/);
-  assert.match(detail, /setRailFocus\(returnEpisode\)/);
-  assert.match(detail, /detailScrollRef.current\?\.scrollTo\(\{ y: offset, animated: false \}\)/);
+  assert.doesNotMatch(detail, /returnEpisode|revealEpisodeOnReturn|detailScrollRef|episodeRailReturnOffset/);
+  assert.doesNotMatch(stream, /onPrepareReturn/);
+  assert.match(detail, /onClose=\{\(\) => setPlayback\(undefined\)\}/);
+  assert.match(detail, /const playEpisode = episodeForSeason\(episodes, season, selectedEpisode\)/);
+  assert.match(stream, /<StreamPageTransition animateEntrance=\{animateEntrance\} closing=\{screenClosing\} onDismissed=\{dismissed\}/);
 });
 
 test('only network credits appear below cast and omit unavailable metadata', () => {
