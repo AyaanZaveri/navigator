@@ -1,4 +1,4 @@
-import { captureMediaZoomLayerRelease, hasActiveMediaZoomSource } from '@/components/media/media-zoom-layer';
+import { captureMediaZoomLayerRelease } from '@/components/media/media-zoom-layer';
 import { heroLogoFallback } from '@/lib/artwork-quality';
 import { mergeTitleDetails } from '@/lib/detail-presentation';
 import { afterFirstDetailFrame, waitForDetailTransition } from '@/lib/detail-navigation';
@@ -6,7 +6,7 @@ import { loadDetailScreenModule } from '@/lib/detail-screen-module';
 import type { MediaItem, MediaType } from '@/lib/home-catalog';
 import { titleSummaryKey, useTitleLogoState, useTitleQuery } from '@/lib/title-cache';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useIsFocused, useNavigation } from 'expo-router';
+import { Link, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -18,7 +18,7 @@ export type MediaDetailParams = {
   episode?: { season: number; number: number };
 };
 
-function useSecondaryDetailReady() {
+function useSecondaryDetailReady(fallbackMs = 500, enabled = true) {
   // Subscribe on the route so the opening transition cannot finish before
   // secondary content begins listening.
   const navigation = useNavigation<{
@@ -26,18 +26,18 @@ function useSecondaryDetailReady() {
     addListener(name: 'transitionEnd', listener: (event: { data: { closing: boolean } }) => void): () => void;
   }>();
   const reducedMotion = useReducedMotion();
-  const [ready, setReady] = useState(() => Platform.OS === 'web' || reducedMotion || !navigation.canGoBack());
+  const [ready, setReady] = useState(() => !enabled || Platform.OS === 'web' || reducedMotion || !navigation.canGoBack());
   useLayoutEffect(() => {
     if (ready) return;
     return waitForDetailTransition(
       listener => navigation.addListener('transitionEnd', listener),
       callback => {
-        const timer = setTimeout(callback, 500);
+        const timer = setTimeout(callback, fallbackMs);
         return () => clearTimeout(timer);
       },
       () => setReady(true),
     );
-  }, [navigation, ready]);
+  }, [navigation, ready, fallbackMs]);
   return ready;
 }
 
@@ -50,13 +50,10 @@ export function MediaDetailRoute(props: MediaDetailParams) {
   const item = useMemo(() => mergeTitleDetails(cached, query.data), [cached, query.data]);
   const logoState = useTitleLogoState(item?.logo, item ? heroLogoFallback(item.id) : undefined);
   const secondaryReady = useSecondaryDetailReady();
-  const [hasZoomSource, setHasZoomSource] = useState(hasActiveMediaZoomSource);
-  const focused = useIsFocused();
-  // A preloaded route can mount before a Link raises its artwork source.
-  // Capture it on actual focus as well, then retain it for this route.
-  useLayoutEffect(() => {
-    if (focused && hasActiveMediaZoomSource()) setHasZoomSource(true);
-  }, [focused]);
+  // A rapid swipe during a UIKit zoom can fall through to a noninteractive
+  // pop. Keep the interior recognizer disabled until the native arrival.
+  // The timeout covers restored routes and missing native transition events.
+  const nativeGestureReady = useSecondaryDetailReady(1200, Platform.OS === 'ios' && Number.parseInt(String(Platform.Version), 10) >= 26);
   const navigation = useNavigation<{
     addListener(name: 'transitionEnd', listener: (event: { data: { closing: boolean } }) => void): () => void;
   }>();
@@ -84,6 +81,6 @@ export function MediaDetailRoute(props: MediaDetailParams) {
   // Expo adjusts the target rectangle to the actual source aspect ratio.
   // Align to the persistent viewport, not a hero that can scroll offscreen.
   return <Link.AppleZoomTarget><View collapsable={false} testID="title-detail-arrival" onLayout={onLayout} className="flex-1 bg-background">
-    <Detail {...props} item={item} query={query} cached={cached} secondaryReady={secondaryReady} logoState={logoState} artworkReady={ready} hasZoomSource={hasZoomSource} />
+    <Detail {...props} item={item} query={query} cached={cached} secondaryReady={secondaryReady} logoState={logoState} artworkReady={ready} nativeGestureReady={nativeGestureReady} />
   </View></Link.AppleZoomTarget>;
 }

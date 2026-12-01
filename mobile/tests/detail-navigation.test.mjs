@@ -199,46 +199,38 @@ test('movie, series and episode routes mount a single detail tree and defer artw
   assert.doesNotMatch(detail, /GlassMaterialProvider|detailGlassReady/);
 });
 
-test('zoom detail screens reserve the native zoom gesture instead of generic full-screen pop', () => {
+test('title routes preserve UIKit zoom arbitration and enable the native interior recognizer only after arrival', () => {
   const layout = readFileSync(new URL('../app/_layout.tsx', import.meta.url), 'utf8');
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
+  const route = readFileSync(new URL('../components/details/media-detail-route.tsx', import.meta.url), 'utf8');
   assert.match(layout, /const titleGestureOptions = nativeZoomEnabled \? \{ fullScreenGestureEnabled: false \} : undefined/);
   for (const name of ['movie/[id]', 'series/[id]/index', 'series/[id]/[season]/[episode]']) {
     assert.ok(layout.includes('<Stack.Screen name="' + name + '" options={titleGestureOptions} />'), name);
   }
-  assert.match(detail, /gestureEnabled: !streamScreenVisible && !playback/);
-  assert.match(detail, /usePreventZoomTransitionDismissal\(nativeZoomEnabled \? \{/);
-  assert.match(detail, /streamScreenVisible \|\| playback \|\| menuHost.isOpen\s*\? \{ maxX: 0, maxY: 0 \}\s*: \{ minX: 0, minY: 0, maxX: width, maxY: height \}/);
+  assert.match(detail, /gestureEnabled: !streamScreenVisible && !playback && !menuHost.isOpen/);
+  assert.match(detail, /titleNativeGestureOptions\(Platform.Version, width, nativeGestureReady\)/);
+  assert.match(route, /const nativeGestureReady = useSecondaryDetailReady\(1200, Platform.OS === 'ios'/);
+  assert.match(route, /nativeGestureReady=\{nativeGestureReady\}/);
+  assert.doesNotMatch(detail, /usePreventZoomTransitionDismissal|TitleBackdropGrabZones/);
 });
 
-test('native title zoom has a real backdrop grab area outside the scroll view', async () => {
-  const { titleBackdropGrabLayout } = await import('../lib/title-backdrop-grab.ts');
-  for (const [width, height, artwork, top, bottom, gutter] of [
-    [1024, 1366, 580, 24, 20, 32],
-    [1366, 1024, 580, 24, 20, 32],
-    [390, 844, 330, 54, 34, 16],
-  ]) {
-    const zones = titleBackdropGrabLayout(width, height, artwork, top, bottom, gutter);
-    assert.equal(zones.top.top, top);
-    assert.ok(zones.leadingArtwork.width >= width * .38, 'upper-leading area is much wider than the edge strip');
-    assert.ok(zones.leadingArtwork.top + zones.leadingArtwork.height >= artwork * .75);
-    assert.equal(zones.leadingBody.top, top);
-    assert.equal(zones.leadingBody.top + zones.leadingBody.height, height - bottom);
-    assert.ok(zones.leadingBody.width < gutter, 'body strip never overlaps a rail or action');
-    assert.ok(zones.trailingArtwork.left > zones.leadingArtwork.width, 'middle stays scrollable');
-    assert.equal(zones.trailingArtwork.left + zones.trailingArtwork.width, width);
-    const rtl = titleBackdropGrabLayout(width, height, artwork, top, bottom, gutter, true);
-    assert.equal(rtl.leadingArtwork.left + rtl.leadingArtwork.width, width);
-    assert.equal(rtl.leadingBody.left + rtl.leadingBody.width, width);
+test('iOS 26 and later use the system content-pop recognizer within the leading 38 percent on all window sizes', async () => {
+  const { titleNativeGestureOptions } = await import('../lib/title-navigation-gesture.ts');
+  for (const version of ['18.7', '25.0', '26.0', '27.1']) {
+    assert.deepEqual(titleNativeGestureOptions(version, 1024, false), {
+      fullScreenGestureEnabled: false, gestureResponseDistance: undefined,
+    });
   }
-  const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
-  const zones = readFileSync(new URL('../components/details/title-backdrop-grab-zones.tsx', import.meta.url), 'utf8');
-  const route = readFileSync(new URL('../components/details/media-detail-route.tsx', import.meta.url), 'utf8');
-  assert.match(route, /useState\(hasActiveMediaZoomSource\)/);
-  assert.match(detail, /<\/BlurTargetView>\s*<TitleBackdropGrabZones enabled=\{nativeZoomEnabled && hasZoomSource && focused/);
-  assert.match(zones, /scrollY.get\(\) <= 4/);
-  assert.match(zones, /if \(!enabled\) return null/);
-  assert.match(zones, /atStart \|\| edge === 'leadingBody'/);
-  assert.match(route, /if \(focused && hasActiveMediaZoomSource\(\)\) setHasZoomSource\(true\)/);
-  assert.match(zones, /collapsable=\{false\}\s*pointerEvents="auto"/);
+  assert.deepEqual(titleNativeGestureOptions('18.7', 1024, true), {
+    fullScreenGestureEnabled: false, gestureResponseDistance: undefined,
+  });
+  for (const version of ['26.0', '27.1']) {
+    for (const width of [390, 720, 1024, 1366]) {
+      const options = titleNativeGestureOptions(version, width, true);
+      assert.equal(options.fullScreenGestureEnabled, true);
+      assert.deepEqual(options.gestureResponseDistance, { end: Math.round(width * .38) });
+      assert.ok(options.gestureResponseDistance.end > 100);
+      assert.equal(options.animation, undefined, 'do not replace UIKit zoom with a custom slide');
+    }
+  }
 });
