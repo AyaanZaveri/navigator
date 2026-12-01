@@ -7,6 +7,7 @@ import type { StremioVideo, MediaItem } from "@/types/stremio";
 
 interface SeriesEpisodesRouteAwareProps {
   showId: string;
+  routeId?: string;
   backdrop?: string;
   prefetchedVideos?: StremioVideo[];
   prefetchedSeasons?: MediaItem["seasons"];
@@ -21,6 +22,7 @@ function toPositiveInt(value: string | undefined, minimum = 1): number | undefin
 
 export function SeriesEpisodesRouteAware({
   showId,
+  routeId = showId,
   backdrop,
   prefetchedVideos,
   prefetchedSeasons,
@@ -36,6 +38,7 @@ export function SeriesEpisodesRouteAware({
   return (
     <SeasonEpisodes
       showId={showId}
+      routeId={routeId}
       backdrop={backdrop}
       prefetchedVideos={prefetchedVideos}
       initialSeasons={prefetchedSeasons}

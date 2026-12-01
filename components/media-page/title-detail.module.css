@@ -1,3 +1,22 @@
+/* The link keeps its hit target and focus ring fixed. Only its artwork
+   moves, so a pointer near the edge cannot lose the press as it scales. */
+@media (prefers-reduced-motion: no-preference) {
+    .wordmarkLink > * {
+        transform: translateZ(0) scale(1);
+        transition: transform 150ms var(--ease-out);
+    }
+
+    .wordmarkLink:active > * {
+        transform: translateZ(0) scale(0.97);
+    }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .wordmarkLink:hover:not(:active) > * {
+        transform: translateZ(0) scale(1.01);
+    }
+}
+
 /* The phone overview has one artwork plane and one identity. Desktop and the
    individual episode route retain their established layout. */
 .posterFallback, .loadingActions { display: none; }

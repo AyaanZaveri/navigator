@@ -5,18 +5,14 @@ import type { MediaItem } from "@/types/stremio";
 import artworkStyles from "./detail-artwork.module.css";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
-import { TvIcon } from "lucide-react";
-import { IntentLink } from "@/components/intent-link";
 
 // Shared by real details and the inert sample so responsive geometry stays aligned.
 export function EpisodeDetailsView({
-  titleId, showHref, showName, title, seasonNumber, episodeNumber,
+  titleId, title, seasonNumber, episodeNumber,
   released, rating, ratingMedia, thumbnail, actions, description, inertSample = false,
 }: {
   titleId?: string;
   inertSample?: boolean;
-  showHref?: string;
-  showName: string;
   title: string;
   seasonNumber: number;
   episodeNumber: number;
@@ -39,23 +35,6 @@ export function EpisodeDetailsView({
 
         <div className="flex min-w-0 flex-col gap-6 text-start">
           <div className="flex min-w-0 flex-col items-center gap-3 text-center @4xl:items-start @4xl:text-start">
-            <nav
-              aria-label="Episode context"
-              className="flex min-w-0 flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm font-medium text-muted-foreground @4xl:justify-start"
-            >
-              {showHref ? <IntentLink
-                href={showHref}
-                draggable={false}
-                className="inline-flex min-w-0 max-w-full items-center gap-2 transition-colors hover:text-foreground"
-              >
-                <TvIcon aria-hidden="true" className="relative -top-[0.5px] size-3.5 shrink-0" />
-                <span className="min-w-0 break-words">{showName}</span>
-              </IntentLink> : <span className="inline-flex min-w-0 max-w-full items-center gap-2">
-                <TvIcon aria-hidden="true" className="relative -top-[0.5px] size-3.5 shrink-0" />
-                <span className="min-w-0 break-words">{showName}</span>
-              </span>}
-            </nav>
-
             <h1
               id={titleId}
               className="min-w-0 break-words text-3xl font-semibold leading-tight text-foreground text-balance @lg:text-4xl @5xl:text-5xl"

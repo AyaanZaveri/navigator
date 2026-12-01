@@ -33,7 +33,6 @@ const { EpisodeDetailsBoundary } = load('components/media-page/episode-details-b
     '@/components/episode-description': { EpisodeDescription: native('p') },
     '@/components/episode-hero-thumbnail': { EpisodeHeroThumbnail: native('img') },
     '@/components/media-page/play-button': { MediaPlayButton: native('button') },
-    '@/lib/series-route': { buildSeriesPath: id => `/series/${id}` },
     'next/navigation': { redirect() { throw Error('Unexpected redirect'); } },
     '../../_shared/series-data': { getSeriesEpisodeSelectionData: async () => {
       reads++;
@@ -54,6 +53,7 @@ const { EpisodeDetailsBoundary } = load('components/media-page/episode-details-b
   assert.equal(loaded.type, view.EpisodeDetailsView);
   assert.equal(loaded.props.title, 'Basketball');
   assert.equal(loaded.props.actions.props.media.mediaSourceId, 'tt1442437:8:16');
+  assert.equal(loaded.props.actions.props.media.showName, 'Modern Family', 'Playback identity is still available');
   assert.equal(loaded.props.actions.props.media.resumePositionTicks, 690000000);
   assert.equal(loaded.props.description.props.text, 'Episode description');
 
@@ -62,7 +62,7 @@ const { EpisodeDetailsBoundary } = load('components/media-page/episode-details-b
   function Details() {
     if (!ready) throw waiting;
     return React.createElement(view.EpisodeDetailsView, {
-      titleId: 'episode-title', showHref: '/series/tt1442437', showName: 'Modern Family',
+      titleId: 'episode-title',
       title: 'Basketball', seasonNumber: 8, episodeNumber: 16, ratingMedia: { imdbRating: '8.5' },
       thumbnail: React.createElement('img', { src: '/real-still.jpg', alt: 'Basketball' }),
       actions: React.createElement('button', null, 'Resume'),
@@ -96,7 +96,7 @@ const { EpisodeDetailsBoundary } = load('components/media-page/episode-details-b
   assert.deepEqual(errors, []);
   assert.match(html, /Basketball/);
   assert.match(html, /id="episode-title"/);
-  assert.match(html, /\/series\/tt1442437/);
+  assert.doesNotMatch(html, /<nav[^>]*aria-label="Episode context"|Television series|Modern Family/, 'Episode details have no duplicate series row');
   assert.match(html, /Resume/);
   assert.match(html, /<img[^>]*src="\/logo\/imdb-black\.svg"/, "Loaded details retain the actual rating logo");
   assert.equal(html.match(/min-h-\[3lh\]/g)?.length, 1, 'Only the loading sample reserves description height');
