@@ -1,10 +1,11 @@
 import { BackControl } from './back-control';
-import { Text } from '@/components/ui/text';
+import { TitleWordmark } from '@/components/media/title-wordmark';
+import { heroLogoFallback } from '@/lib/artwork-quality';
 import { artworkToolbarMetrics } from '@/lib/collapsible-header';
-import { detailArtworkHeight, detailIdentityGap, mergeTitleDetails } from '@/lib/detail-presentation';
+import { detailArtworkHeight, detailIdentityGap, detailWordmarkSize, mergeTitleDetails } from '@/lib/detail-presentation';
 import { afterFirstDetailFrame, waitForDetailTransition } from '@/lib/detail-navigation';
 import type { MediaItem, MediaType } from '@/lib/home-catalog';
-import { titleSummaryKey, useTitleQuery } from '@/lib/title-cache';
+import { titleLogoBounds, titleSummaryKey, useTitleLogoState, useTitleQuery, type TitleLogo } from '@/lib/title-cache';
 import { THEME } from '@/lib/theme';
 import { useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useNavigation, useRouter } from 'expo-router';
@@ -52,6 +53,7 @@ export function MediaDetailRoute(props: MediaDetailParams) {
   const cached = client.getQueryData<MediaItem>(titleSummaryKey(props.type, props.id));
   const query = useTitleQuery(props.type, props.id, cached);
   const item = useMemo(() => mergeTitleDetails(cached, query.data), [cached, query.data]);
+  const logoState = useTitleLogoState(item?.logo, item ? heroLogoFallback(item.id) : undefined);
   const secondaryReady = useSecondaryDetailReady();
   const [ready, setReady] = useState(Platform.OS === 'web');
   const [laidOut, setLaidOut] = useState(false);
@@ -66,14 +68,19 @@ export function MediaDetailRoute(props: MediaDetailParams) {
     }
     return afterFirstDetailFrame(requestAnimationFrame, cancelAnimationFrame, () => setReady(true));
   }, [ready, laidOut, onArrivalLayout]);
+  let content;
   if (ready) {
     const { MediaDetailScreen: Detail } = require('./media-detail-screen') as typeof import('./media-detail-screen');
-    return <Detail {...props} item={item} query={query} cached={cached} secondaryReady={secondaryReady} />;
+    content = <Detail {...props} item={item} query={query} cached={cached} secondaryReady={secondaryReady} logoState={logoState} />;
+  } else {
+    content = <DetailArrival item={item} logo={logoState.logo} episode={props.episode} onLayout={onArrivalLayout} />;
   }
-  return <DetailArrival item={item} episode={props.episode} onLayout={onArrivalLayout} />;
+  // The Android ExperimentalStack requires its native header config to be
+  // the last direct child. Keep the same non-collapsible root for both stages.
+  return <View collapsable={false} className="flex-1 bg-background">{content}</View>;
 }
 
-function DetailArrival({ item, episode, onLayout }: { item?: MediaItem; episode?: MediaDetailParams['episode']; onLayout: () => void }) {
+function DetailArrival({ item, logo, episode, onLayout }: { item?: MediaItem; logo?: TitleLogo; episode?: MediaDetailParams['episode']; onLayout: () => void }) {
   const router = useRouter();
   const focused = useIsFocused();
   const { top, left, right } = useSafeAreaInsets();
@@ -84,14 +91,20 @@ function DetailArrival({ item, episode, onLayout }: { item?: MediaItem; episode?
   const isPad = Platform.OS === 'ios' && Platform.isPad;
   const gutter = roomy ? 32 : 16;
   const toolbar = artworkToolbarMetrics(top, fontScale, gutter, isPad);
+  const bodyWidth = Math.max(1, width - left - right - gutter * 2);
+  const slot = detailWordmarkSize(bodyWidth, roomy, logo && logo.image.width / logo.image.height, titleLogoBounds(logo));
   return <View testID="title-detail-arrival" onLayout={onLayout} className="flex-1 bg-background">
     {focused && <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />}
     <View style={{ position: 'absolute', zIndex: 1, top: toolbar.toolbarPaddingTop,
       ...(isPad && roomy && I18nManager.isRTL ? { right: right + toolbar.backGutter } : { left: left + toolbar.backGutter }) }}>
       <BackControl testID="title-detail-back" collapsed onBack={() => router.canGoBack() ? router.back() : router.replace('/')} />
     </View>
-    <View style={{ minHeight: detailArtworkHeight(width, height, roomy, !!episode), justifyContent: 'flex-end', paddingLeft: left + gutter, paddingRight: right + gutter, paddingBottom: detailIdentityGap(roomy) }}>
-      {item && <Text testID="title-detail-arrival-name" role="heading" className="text-[32px] font-nav-semibold tracking-tight leading-[37px]" style={{ textAlign: roomy ? 'auto' : 'center' }}>{item.name}</Text>}
+    <View style={{ minHeight: detailArtworkHeight(width, height, roomy, !!episode), justifyContent: 'flex-end', alignItems: roomy ? 'flex-start' : 'center', paddingLeft: left + gutter, paddingRight: right + gutter, paddingBottom: detailIdentityGap(roomy) }}>
+      {/* Keep the logo slot empty while the image loads. Do not flash text
+          before replacing it with a wordmark. Reuse an already decoded logo. */}
+      {item && logo && <TitleWordmark logo={logo} uri={logo.uri ?? item.logo} light={colorScheme !== 'dark'}
+        slot={slot} canvasWidth={Math.min(bodyWidth * 0.96, roomy ? 520 : bodyWidth)} reveal={false}
+        accessibilityLabel={item.name} alignment={{ x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 1 }} />}
     </View>
     {!item && <ActivityIndicator accessibilityLabel="Loading title details" color={theme.foreground} />}
   </View>;

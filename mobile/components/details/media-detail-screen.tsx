@@ -20,7 +20,7 @@ import { TitleWordmark } from '@/components/media/title-wordmark';
 import { RevealingImage } from '@/components/media/revealing-image';
 import { Text } from '@/components/ui/text';
 import { validMediaId, type MediaCastMember, type MediaEpisode, type MediaItem } from '@/lib/home-catalog';
-import { artworkCandidates, heroLogoFallback } from '@/lib/artwork-quality';
+import { artworkCandidates } from '@/lib/artwork-quality';
 import { useExhaustedArtworkRetry } from '@/lib/use-exhausted-artwork-retry';
 import { creditLabelWidth, detailArtworkHeight, detailArtworkLayers, detailArtworkOverlap, detailCompactWordmarkLayout, detailIdentityGap, detailWordmarkSize } from '@/lib/detail-presentation';
 import { mergeEpisodeFacts } from '@/lib/episode-card';
@@ -29,7 +29,7 @@ import { useEpisodeArtworkPrefetch } from '@/lib/episode-artwork-prefetch';
 import type { MediaDetailParams } from './media-detail-route';
 import { THEME } from '@/lib/theme';
 import { detailStreamTarget, type StreamPlayback, type StreamTarget } from '@/lib/stream-selection';
-import { titleLogoBounds, useEpisodeSeasonFacts, useRottenTomatoesRating, useSeriesCast, useTitleLogoState, type useTitleQuery, type TitleLogo } from '@/lib/title-cache';
+import { titleLogoBounds, useEpisodeSeasonFacts, useRottenTomatoesRating, useSeriesCast, type useTitleLogoState, type useTitleQuery, type TitleLogo } from '@/lib/title-cache';
 import { useArtworkStatusBar } from '@/lib/use-artwork-status-bar';
 import { artworkToolbarMetrics } from '@/lib/collapsible-header';
 import { useCollapsibleHeader } from '@/lib/use-collapsible-header';
@@ -61,8 +61,8 @@ function ActiveCatalogPlayer(props: CatalogPlayerProps) {
   return <CatalogPlayer {...props} />;
 }
 
-function TitleIdentity({ item, logo, width, roomy, left, right, light, hidden, animatedStyle, onLayout }: {
-  item: MediaItem; logo?: TitleLogo; width: number; roomy: boolean; left: number; right: number; light: boolean;
+function TitleIdentity({ item, logo, logoUnavailable, width, roomy, left, right, light, hidden, animatedStyle, onLayout }: {
+  item: MediaItem; logo?: TitleLogo; logoUnavailable: boolean; width: number; roomy: boolean; left: number; right: number; light: boolean;
   hidden: boolean; animatedStyle: ReturnType<typeof useCollapsibleHeader>['largeTitleStyle']; onLayout: (event: LayoutChangeEvent) => void;
 }) {
   const size = detailWordmarkSize(width, roomy, logo && logo.image.width / logo.image.height, titleLogoBounds(logo));
@@ -81,7 +81,7 @@ function TitleIdentity({ item, logo, width, roomy, left, right, light, hidden, a
       onLayout={onLayout}
       style={[{ width, alignSelf: 'center', alignItems: roomy ? 'flex-start' : 'center', justifyContent: 'flex-end', marginLeft: left, marginRight: right }, animatedStyle]}>
       <View style={logo ? size : { width: Math.min(width, size.width), minHeight: size.height }}>
-        {!logo && titleFallback}
+        {logoUnavailable && !logo && titleFallback}
         {logo && <TitleWordmark logo={logo} uri={logoUri} light={light} slot={size} canvasWidth={Math.min(width * 0.96, roomy ? 520 : width)}
           alignment={{ x: roomy ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 1 }} revealArrival={lateArrival} />}
       </View>
@@ -147,11 +147,12 @@ function Synopsis({ description }: { description: string }) {
   );
 }
 
-export function MediaDetailScreen({ type, id, episode, resumePosition, item, query, cached, secondaryReady }: MediaDetailParams & {
+export function MediaDetailScreen({ type, id, episode, resumePosition, item, query, cached, secondaryReady, logoState }: MediaDetailParams & {
   item?: MediaItem;
   cached?: MediaItem;
   query: ReturnType<typeof useTitleQuery>;
   secondaryReady: boolean;
+  logoState: ReturnType<typeof useTitleLogoState>;
 }) {
   const router = useRouter();
   const navigation = useNavigation();
@@ -195,7 +196,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
     return () => cancelIdleCallback(handle);
   }, [secondaryReady, focused]);
   const rottenTomatoes = useRottenTomatoesRating(type, id);
-  const { logo } = useTitleLogoState(item?.logo, item ? heroLogoFallback(item.id) : undefined);
+  const { logo, unavailable: logoUnavailable } = logoState;
   const compactLogo = detailCompactWordmarkLayout(availableWidth, gutter, roomy, logo && logo.image.width / logo.image.height, titleLogoBounds(logo), leadingCompact);
   const season = chosenSeason ?? item?.seasons?.find(row => row.number > 0)?.number ?? item?.seasons?.[0]?.number ?? 1;
   const seasonFacts = useEpisodeSeasonFacts(item, season, secondaryReady);
@@ -295,7 +296,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
               {!light && <LinearGradient style={StyleSheet.absoluteFill} colors={['rgba(0,0,0,0.44)', 'transparent', 'transparent', theme.background, theme.background]} locations={[0, 0.32, 0.62, 0.96, 1]} />}
             </Animated.View>}
             {heroArt && <View pointerEvents="none" style={{ position: 'absolute', start: 0, end: 0, bottom: -artworkOverlap, height: 5, backgroundColor: theme.background }} />}
-            <TitleIdentity item={item} logo={logo} light={light} width={bodyWidth} roomy={roomy} left={left} right={right}
+            <TitleIdentity item={item} logo={logo} logoUnavailable={logoUnavailable} light={light} width={bodyWidth} roomy={roomy} left={left} right={right}
               hidden={header.visibility.title} animatedStyle={header.largeTitleStyle} onLayout={header.onTitleLayout} />
           </View>
           <View style={{ paddingLeft: left, paddingRight: right }}>
@@ -354,7 +355,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
           style={[{ position: 'absolute', top: toolbar.toolbarPaddingTop, bottom: toolbar.toolbarPaddingBottom,
             left: left + compactLogo.inset, right: right + compactLogo.inset, alignItems: leadingCompact ? 'flex-start' : 'center', justifyContent: 'center' }, header.compactTitleStyle]}>
           {logo ? <TitleWordmark logo={logo} uri={logo.uri ?? item.logo} light={light} reveal={false} slot={{ width: compactLogo.width, height: compactLogo.height }} alignment={{ x: leadingCompact ? I18nManager.isRTL ? 1 : 0 : 0.5, y: 0.5 }} />
-            : <Text role="heading" className="text-base leading-5 font-nav-semibold" style={{ textAlign: leadingCompact ? I18nManager.isRTL ? 'right' : 'left' : 'center' }} numberOfLines={2}>{item.name}</Text>}
+            : logoUnavailable && <Text role="heading" className="text-base leading-5 font-nav-semibold" style={{ textAlign: leadingCompact ? I18nManager.isRTL ? 'right' : 'left' : 'center' }} numberOfLines={2}>{item.name}</Text>}
         </Animated.View>}
       </View>
       <PortalHost name={menuHost.name} />
