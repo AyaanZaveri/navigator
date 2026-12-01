@@ -1,3 +1,9 @@
+.root {
+  min-inline-size: 0;
+  inline-size: 100%;
+  container-type: inline-size;
+}
+
 .seasonTrigger {
   --select-trigger-surface: color-mix(in oklab, var(--card) 50%, transparent);
 }
@@ -9,7 +15,6 @@
 /* Keep the horizontal episode carousel on phones so 16:9 stills and metadata
    stay proportional and the next card peeks in from the trailing edge. */
 @media (width < 48rem) {
-  .root { margin-top: 0; }
   .seasonHeader {
     margin-bottom: 1rem;
     padding-inline: 0;
@@ -42,18 +47,26 @@
   }
 }
 
-/* Expo episodeCardLayout: 216–264px compact, 216–272px roomy. */
+/* Keep Expo's compact density, then let the available rail width determine
+   when desktop has enough room for larger, more readable episode cards. */
 .episodeCard,
 .placeholderCard {
   --media-card-radius: 12px;
-  width: min(calc(100vw - 32px), clamp(216px, 64vw, 264px));
+  inline-size: min(100cqi, clamp(216px, 64vw, 264px));
   padding-block: 8px;
 }
 
-@media (min-width: 720px) {
+@container (min-width: 720px) {
   .episodeCard,
   .placeholderCard {
-    width: min(calc(100vw - 32px), clamp(216px, 20vw, 272px));
+    inline-size: min(100cqi, clamp(216px, 20cqi, 272px));
+  }
+}
+
+@container (min-width: 900px) {
+  .episodeCard,
+  .placeholderCard {
+    inline-size: clamp(300px, 24cqi, 336px);
   }
 }
 
@@ -116,14 +129,14 @@
   object-position: center;
 }
 
-/* While the derived image is pending, softly feather the sharp still into
-   the dark card. The completed renderer supplies the actual lower pixels. */
+/* Keep the dark feather underneath both the pending and completed material.
+   The derivative fades over this stable backing, just like Expo. Fading the
+   feather out independently reveals a bright seam/empty gray region. */
 .episodeArtwork::after {
   content: "";
   position: absolute;
   inset: 0;
   background: linear-gradient(to bottom, transparent 60%, #17171759 80%, #171717d1 93%, #171717 100%);
-  transition: opacity 180ms cubic-bezier(.4, 0, .2, 1);
 }
 
 .episodeGlassCanvas {
@@ -133,20 +146,39 @@
   height: 100%;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 180ms cubic-bezier(.4, 0, .2, 1);
+}
+
+/* A finite reveal has a zero-opacity first frame even when a cached canvas
+   becomes ready before a style calculation. Never animate the text or blur
+   radius. Cached layers that arrive together can skip the derivative reveal. */
+.episodeMaterial:has(.episodeStill[data-artwork-revealing]) {
+  animation: episode-material-reveal 500ms cubic-bezier(.4, 0, .2, 1) backwards;
+}
+
+.episodeStill[data-artwork-revealing] {
+  animation: none;
 }
 
 .episodeMaterial[data-glass-ready] .episodeGlassCanvas { opacity: 1; }
-.episodeMaterial[data-glass-ready] .episodeArtwork::after { opacity: 0; }
+
+.episodeMaterial[data-glass-ready][data-glass-reveal="fade"] .episodeGlassCanvas {
+  animation: episode-material-reveal 180ms cubic-bezier(.4, 0, .2, 1) backwards;
+}
+
+@keyframes episode-material-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .episodeGlassCanvas,
-  .episodeArtwork::after { transition: none; }
+  .episodeMaterial:has(.episodeStill[data-artwork-revealing]),
+  .episodeMaterial[data-glass-ready][data-glass-reveal="fade"] .episodeGlassCanvas {
+    animation: none;
+  }
 }
 
 @media (prefers-reduced-transparency: reduce) {
   .episodeGlassCanvas { display: none; }
-  .episodeMaterial[data-glass-ready] .episodeArtwork::after { opacity: 1; }
 }
 
 .episodePlaceholder {
@@ -186,9 +218,8 @@
 }
 
 .episodeEyebrow,
-.episodeTitle,
-.episodeDescription {
-  text-shadow: 0 1px 3px #0008;
+.episodeTitle {
+  text-shadow: 0 1px 2px rgb(0 0 0 / 26%);
 }
 
 .episodeEyebrow {

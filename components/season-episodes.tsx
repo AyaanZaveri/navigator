@@ -153,8 +153,8 @@ function EpisodeCardPlaceholder() {
 
 export function SeasonEpisodesPlaceholder({ hasEpisodeRoute = false }: { hasEpisodeRoute?: boolean }) {
   return (
-    <LoadingPlaceholder className={`${styles.root} mt-3`} data-episode-overview={!hasEpisodeRoute || undefined}>
-      <div className={`${styles.seasonHeader} mb-6 flex items-center justify-between gap-4 px-1`}>
+    <LoadingPlaceholder className={styles.root} data-episode-overview={!hasEpisodeRoute || undefined}>
+      <div className={`${styles.seasonHeader} mb-4 flex items-center justify-between gap-4 px-1`}>
         <Skeleton className="h-9 w-48 max-w-full" />
         <div className={`${styles.carouselControls} flex gap-2`}>
           <Skeleton className="size-8 rounded-full" />
@@ -423,7 +423,9 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
   }, [showId]);
 
   const scrollEpisodes = (direction: -1 | 1, keyboard: boolean) => {
-    viewportRef.current?.scrollBy({ left: direction * 300, behavior: episodeScrollBehavior(!keyboard) });
+    const card = scrollContentRef.current?.querySelector<HTMLElement>("[data-episode-id]");
+    const step = (card?.clientWidth || 288) + 12;
+    viewportRef.current?.scrollBy({ left: direction * step, behavior: episodeScrollBehavior(!keyboard) });
   };
 
   if (loading) {
@@ -437,8 +439,8 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
   }
 
   return (
-    <div data-episode-overview={!hasEpisodeRoute || undefined} className={`${styles.root} mt-3`}>
-      <div className={`${styles.seasonHeader} mb-6 flex flex-wrap items-center justify-between gap-4 px-1`}>
+    <div data-episode-overview={!hasEpisodeRoute || undefined} className={styles.root}>
+      <div className={`${styles.seasonHeader} mb-4 flex flex-wrap items-center justify-between gap-4 px-1`}>
         <div className={`${styles.seasonSelect} w-48 min-w-0 max-w-full`}>
           <Select
             label="Season"
