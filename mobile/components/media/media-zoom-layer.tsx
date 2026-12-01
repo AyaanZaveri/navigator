@@ -40,6 +40,9 @@ export function useMediaZoomLayer(enabled: boolean) {
   return { prepare, activate, releasePress, raised };
 }
 
+/** The artwork link raised a source before navigating to the title. */
+export function hasActiveMediaZoomSource() { return active !== undefined; }
+
 /** Release only the source belonging to this native route after its pop. */
 export function captureMediaZoomLayerRelease() {
   const owner = active;

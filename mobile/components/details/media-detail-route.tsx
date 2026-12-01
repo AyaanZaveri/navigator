@@ -1,4 +1,4 @@
-import { captureMediaZoomLayerRelease } from '@/components/media/media-zoom-layer';
+import { captureMediaZoomLayerRelease, hasActiveMediaZoomSource } from '@/components/media/media-zoom-layer';
 import { heroLogoFallback } from '@/lib/artwork-quality';
 import { mergeTitleDetails } from '@/lib/detail-presentation';
 import { afterFirstDetailFrame, waitForDetailTransition } from '@/lib/detail-navigation';
@@ -50,6 +50,7 @@ export function MediaDetailRoute(props: MediaDetailParams) {
   const item = useMemo(() => mergeTitleDetails(cached, query.data), [cached, query.data]);
   const logoState = useTitleLogoState(item?.logo, item ? heroLogoFallback(item.id) : undefined);
   const secondaryReady = useSecondaryDetailReady();
+  const [hasZoomSource] = useState(hasActiveMediaZoomSource);
   const navigation = useNavigation<{
     addListener(name: 'transitionEnd', listener: (event: { data: { closing: boolean } }) => void): () => void;
   }>();
@@ -77,6 +78,6 @@ export function MediaDetailRoute(props: MediaDetailParams) {
   // Expo adjusts the target rectangle to the actual source aspect ratio.
   // Align to the persistent viewport, not a hero that can scroll offscreen.
   return <Link.AppleZoomTarget><View collapsable={false} testID="title-detail-arrival" onLayout={onLayout} className="flex-1 bg-background">
-    <Detail {...props} item={item} query={query} cached={cached} secondaryReady={secondaryReady} logoState={logoState} artworkReady={ready} />
+    <Detail {...props} item={item} query={query} cached={cached} secondaryReady={secondaryReady} logoState={logoState} artworkReady={ready} hasZoomSource={hasZoomSource} />
   </View></Link.AppleZoomTarget>;
 }

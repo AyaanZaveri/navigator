@@ -210,3 +210,24 @@ test('zoom detail screens reserve the native zoom gesture instead of generic ful
   assert.match(detail, /usePreventZoomTransitionDismissal\(nativeZoomEnabled \? \{/);
   assert.match(detail, /streamScreenVisible \|\| playback \|\| menuHost.isOpen\s*\? \{ maxX: 0, maxY: 0 \}\s*: \{ minX: 0, minY: 0, maxX: width, maxY: height \}/);
 });
+
+test('native title zoom has a real backdrop grab area outside the scroll view', async () => {
+  const { titleBackdropGrabLayout } = await import('../lib/title-backdrop-grab.ts');
+  for (const [width, height, inset] of [[1366, 580, 24], [390, 330, 54]]) {
+    const zones = titleBackdropGrabLayout(width, height, inset);
+    assert.equal(zones.top.top, inset);
+    assert.ok(zones.top.height >= 64);
+    assert.ok(zones.left.width >= 48);
+    assert.ok(zones.right.left + zones.right.width === width);
+    assert.ok(zones.left.top + zones.left.height <= height - Math.min(160, height * .28));
+    assert.ok(zones.left.width + zones.right.width < width / 2, 'middle stays scrollable');
+  }
+  const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
+  const zones = readFileSync(new URL('../components/details/title-backdrop-grab-zones.tsx', import.meta.url), 'utf8');
+  const route = readFileSync(new URL('../components/details/media-detail-route.tsx', import.meta.url), 'utf8');
+  assert.match(route, /useState\(hasActiveMediaZoomSource\)/);
+  assert.match(detail, /<\/BlurTargetView>\s*<TitleBackdropGrabZones enabled=\{nativeZoomEnabled && hasZoomSource && focused/);
+  assert.match(zones, /scrollY.get\(\) <= 4/);
+  assert.match(zones, /if \(!enabled \|\| !atStart\) return null/);
+  assert.match(zones, /collapsable=\{false\}\s*pointerEvents="auto"/);
+});

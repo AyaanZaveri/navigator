@@ -47,11 +47,49 @@ export function streamDragShouldDismiss(x: number, y: number, vx: number, vy: nu
   return distance >= threshold || (distance >= 28 && distance + Math.max(0, velocity) * .13 >= threshold);
 }
 
-export function streamDragExit(x: number, y: number, width: number, height: number) {
+/** Keep a strip of the page in view even during a very long drag. The
+ * rubber band is continuous at the soft limit and never hides the page. */
+export function streamDragOffset(x: number, y: number, width: number, height: number) {
   'worklet';
-  const distance = Math.max(1, Math.hypot(x, y));
+  const distance = Math.hypot(x, y);
+  if (distance === 0) return { x: 0, y: 0 };
   const ux = x / distance;
   const uy = y / distance;
-  const travel = Math.min(width / Math.max(.001, Math.abs(ux)), height / Math.max(.001, Math.abs(uy))) * 1.1;
+  const limit = Math.min(width * .68 / Math.max(.001, Math.abs(ux)), height * .68 / Math.max(.001, Math.abs(uy)));
+  const soft = limit * .78;
+  if (distance <= soft) return { x, y };
+  const room = Math.max(1, limit - soft);
+  const travel = soft + room * (1 - Math.exp(-(distance - soft) / room));
   return { x: ux * travel, y: uy * travel };
+}
+
+/** Target just beyond the viewport at the final scale, not a whole extra
+ * screen of invisible travel. Use the same progress for position and size. */
+export function streamDragExit(x: number, y: number, width: number, height: number, scale = .68) {
+  'worklet';
+  const distance = Math.hypot(x, y);
+  const ux = distance > 0 ? x / distance : 0;
+  const uy = distance > 0 ? y / distance : 1;
+  const travel = Math.min(
+    (width * (1 + scale) / 2 + 8) / Math.max(.001, Math.abs(ux)),
+    (height * (1 + scale) / 2 + 8) / Math.max(.001, Math.abs(uy)),
+  );
+  return { x: ux * travel, y: uy * travel };
+}
+
+export const STREAM_DRAG_RELEASE_DURATION = 380;
+
+export function streamDragReleaseMotion(x: number, y: number, progress: number, width: number, height: number, reducedMotion: boolean) {
+  'worklet';
+  const p = Math.max(0, Math.min(1, progress));
+  const initial = streamDragMotion(x, y, width, height, reducedMotion);
+  const finalScale = reducedMotion ? 1 : .68;
+  const finalRadius = reducedMotion ? 0 : 28;
+  const exit = streamDragExit(x, y, width, height, finalScale);
+  return {
+    x: x + (exit.x - x) * p,
+    y: y + (exit.y - y) * p,
+    scale: initial.scale + (finalScale - initial.scale) * p,
+    radius: initial.radius + (finalRadius - initial.radius) * p,
+  };
 }
