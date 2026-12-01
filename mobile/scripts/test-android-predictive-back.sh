@@ -50,10 +50,20 @@ if [[ "$result" == 0 && "$flow" == *android-back-full.yaml ]]; then
   sleep 3
   adb logcat -d -v brief -s CoreBackPreview:D '*:S' > "$out/system-back-before.log"
   adb shell input swipe 6 800 460 800 800
-  sleep 2
-  adb shell dumpsys window windows > "$out/root-back-window.txt"
+  # Android 16's windows-only dump omits mCurrentFocus. Read the full
+  # WindowManager dump and allow the launcher transition to settle, while
+  # still requiring actual window focus and a new committed system preview.
+  launcher_focused=0
+  for _ in $(seq 1 10); do
+    timeout 10 adb shell dumpsys window > "$out/root-back-window.txt" || true
+    if grep -F 'mCurrentFocus' "$out/root-back-window.txt" | grep -F "$launcher/"; then
+      launcher_focused=1
+      break
+    fi
+    sleep 1
+  done
   adb logcat -d -v brief -s CoreBackPreview:D '*:S' > "$out/system-back-after.log"
-  grep -F 'mCurrentFocus' "$out/root-back-window.txt" | grep -F "$launcher" || result=1
+  [[ "$launcher_focused" == 1 ]] || result=1
   # Only count new system events from this final swipe, not prior route gestures.
   python3 - "$out/system-back-before.log" "$out/system-back-after.log" <<'PY' || result=1
 import pathlib, sys

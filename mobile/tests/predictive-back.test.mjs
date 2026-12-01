@@ -96,6 +96,15 @@ test('CI requires evidence of an actual outgoing screen transform, not only Back
 });
 
 
+test('CI root Back verification reads the full window dump and requires launcher focus plus a committed preview', () => {
+  const script = readFileSync(new URL('../scripts/test-android-predictive-back.sh', import.meta.url), 'utf8');
+  assert.match(script, /adb shell dumpsys window > "\$out\/root-back-window\.txt"/);
+  assert.doesNotMatch(script, /adb shell dumpsys window windows/);
+  assert.match(script, /grep -F 'mCurrentFocus'[^\n]*grep -F "\$launcher\/"/);
+  assert.match(script, /\[\[ "\$launcher_focused" == 1 \]\] \|\| result=1/);
+  assert.match(script, /'backType=1' in line and 'triggerBack=true' in line/);
+});
+
 test('root Home hands Back to Android while other tabs and overlays retain React handling', () => {
   const source = readFileSync(new URL(`../${modulePath}`, import.meta.url), 'utf8');
   const javascript = readFileSync(new URL('../lib/android-predictive-back.ts', import.meta.url), 'utf8');
