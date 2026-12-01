@@ -1,5 +1,7 @@
 import { ArtworkScrim, ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import { GlassSurface } from '@/components/effects/glass-surface';
+import { useMediaZoomEnabled } from '@/components/media/media-zoom-source';
+import { useMediaZoomLayer } from '@/components/media/media-zoom-layer';
 import { GlassButton } from '@/components/ui/glass-button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
@@ -16,10 +18,11 @@ import { rememberDisplayedArtwork, skipCachedArtworkReveal } from '@/lib/artwork
 import { ARTWORK_REVEAL_TIMING } from '@/components/media/revealing-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
+import { Link } from 'expo-router';
 import { ArrowRight } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { I18nManager, PixelRatio, Platform, Pressable, StyleSheet, Text as NativeText, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { I18nManager, PixelRatio, Platform, Pressable, StyleSheet, Text as NativeText, View, useWindowDimensions, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { interpolateColor, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -177,9 +180,21 @@ function SlideDot({ index, light, weights }: {
   </View>;
 }
 
-export const HomeHero = memo(function HomeHero({ focused, items, onOpen, onArtworkChange, scrollY, edgeStretch }: { focused: boolean; items: MediaItem[]; onOpen: (item: MediaItem) => void; onArtworkChange: (uri?: string) => void; scrollY: SharedValue<number>; edgeStretch: SharedValue<number> }) {
+/** The featured View button triggers the link, but UIKit zooms the whole
+ * stable hero rectangle rather than the small button. The pan and rail keep
+ * their own gesture ownership, outside the link's actual hit target. */
+function HeroZoomTrigger({ children, onPress }: {
+  children: (onPress?: (event: GestureResponderEvent) => void) => ReactElement;
+  onPress?: (event: GestureResponderEvent) => void;
+}) {
+  return <Link.AppleZoom>{children(onPress)}</Link.AppleZoom>;
+}
+
+export const HomeHero = memo(function HomeHero({ focused, items, onOpen, onPrepare, onArtworkChange, scrollY, edgeStretch }: { focused: boolean; items: MediaItem[]; onOpen: (item: MediaItem) => void; onPrepare: (item: MediaItem) => void; onArtworkChange: (uri?: string) => void; scrollY: SharedValue<number>; edgeStretch: SharedValue<number> }) {
   const { width, height } = useWindowDimensions();
   const { top, left, right } = useSafeAreaInsets();
+  const zoomEnabled = useMediaZoomEnabled();
+  const zoomLayer = useMediaZoomLayer(zoomEnabled);
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
   const light = colorScheme !== 'dark';
@@ -232,8 +247,8 @@ export const HomeHero = memo(function HomeHero({ focused, items, onOpen, onArtwo
     return [{ key: mediaKey(item) + ':' + (uri ?? ''), index, uri }];
   });
   const fullArtwork = slides.map(({ key, index, uri }) => <ArtworkLayer key={'full:' + key} background={uri} index={index} current={index === selection} light={light} weights={fullArtworkWeights} cacheComposite={android && focused} onArtworkReady={onArtworkReady} onArtworkError={onArtworkError} />);
-  return (
-    <View collapsable={false} testID="home-hero" style={{ minHeight: layout.height, paddingTop: top + 24, paddingBottom: layout.bottomGap, backgroundColor: theme.background, zIndex: Platform.OS === 'ios' ? 1 : undefined }} className="relative justify-end">
+  const renderHero = (onPress?: (event: GestureResponderEvent) => void) => (
+    <View collapsable={false} testID="home-hero" style={{ minHeight: layout.height, paddingTop: top + 24, paddingBottom: layout.bottomGap, backgroundColor: theme.background, zIndex: Platform.OS === 'ios' ? (zoomLayer.raised ? 10 : 1) : undefined }} className="relative justify-end">
       {/* Clip only the artwork. Native glass shadows must fall naturally
           beyond the hero so they do not end in a visible horizontal seam. */}
       <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[styles.artworkStage, artworkMotion]}>
@@ -263,7 +278,9 @@ export const HomeHero = memo(function HomeHero({ focused, items, onOpen, onArtwo
           {items.map((item, index) => <CopyLayer key={mediaKey(item)} summary={item} index={index} current={index === selection} light={light} weights={copyWeights} offsets={copyOffsets} layout={layout} onHeight={onCopyHeight} />)}
         </View>
         <View style={{ marginTop: layout.actionGap }}>
-          <GlassButton testID="hero-primary" size="default" androidVariant="default" glassAppearance={light ? 'dark' : 'light'} glassTintColor={light ? '#0a0a0a' : '#ffffff'} haptic="impact" onPress={() => onOpen(entry)} accessibilityLabel={`View ${entry.name}`} className="rounded-full min-h-12 min-w-[128px] px-6">
+          <GlassButton testID="hero-primary" size="default" androidVariant="default" glassAppearance={light ? 'dark' : 'light'} glassTintColor={light ? '#0a0a0a' : '#ffffff'} haptic="impact"
+            onPressIn={zoomLayer.prepare} onPressOut={zoomLayer.releasePress}
+            onPress={onPress} accessibilityLabel={`View ${entry.name}`} className="rounded-full min-h-12 min-w-[128px] px-6">
             <Text className="text-[17px] font-nav-semibold" style={{ color: theme.background }}>View</Text><Icon as={ArrowRight} color={theme.background} size={20} strokeWidth={2.25} />
           </GlassButton>
         </View>
@@ -282,6 +299,11 @@ export const HomeHero = memo(function HomeHero({ focused, items, onOpen, onArtwo
       </View>
     </View>
   );
+  if (!zoomEnabled) return renderHero(() => onOpen(entry));
+  return <Link href={{ pathname: entry.type === 'movie' ? '/movie/[id]' : '/series/[id]', params: { id: entry.id } }} push asChild
+    onPress={() => { zoomLayer.activate(); onPrepare(entry); }}>
+    <HeroZoomTrigger>{renderHero}</HeroZoomTrigger>
+  </Link>;
 });
 
 const styles = StyleSheet.create({

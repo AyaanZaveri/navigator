@@ -12,7 +12,7 @@ const script = join(mobile, 'scripts/measure-title-navigation.py');
 test('preview-only timing instrumentation matches every live title navigation entry point', () => {
   const root = mkdtempSync(join(tmpdir(), 'navigator-title-timing-'));
   try {
-    const files = ['components/media/media-card.tsx', 'components/home/continue-watching.tsx', 'app/(tabs)/index.tsx', 'components/details/media-detail-route.tsx', 'components/details/media-detail-screen.tsx'];
+    const files = ['components/media/media-card.tsx', 'components/home/continue-watching.tsx', 'components/home/home-hero.tsx', 'app/(tabs)/index.tsx', 'components/details/media-detail-route.tsx', 'components/details/media-detail-screen.tsx'];
     for (const file of files) {
       mkdirSync(dirname(join(root, file)), { recursive: true });
       copyFileSync(join(mobile, file), join(root, file));

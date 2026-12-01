@@ -1,0 +1,38 @@
+appId: app.navigator.mobile
+---
+# Run on an iPadOS 18+ simulator with Reduce Motion disabled and Home open.
+# A native zoom dismissal must follow the drag, cancel a small pull, and
+# return to its original hero after a committed pull. Review the video too.
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible:
+      id: hero-primary
+    timeout: 30000
+- startRecording: ipad-title-zoom-dismissal
+- tapOn:
+    id: hero-primary
+- extendedWaitUntil:
+    visible:
+      id: title-detail-back
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 1500
+- swipe:
+    start: '50%,20%'
+    end: '54%,25%'
+    duration: 650
+- waitForAnimationToEnd:
+    timeout: 1500
+- assertVisible:
+    id: title-detail-back
+- swipe:
+    start: '50%,20%'
+    end: '70%,85%'
+    duration: 600
+- extendedWaitUntil:
+    visible:
+      id: hero-primary
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 1500
+- stopRecording

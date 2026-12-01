@@ -11,6 +11,7 @@ import { NetworkCredits } from './network-credits';
 import { TitleMetadataBadges } from './title-metadata-badges';
 import type { StreamSelector as StreamSelectorComponent } from './stream-selector';
 import { streamScreenIdentity } from '@/lib/stream-screen';
+import { useMediaZoomEnabled } from '@/components/media/media-zoom-source';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import type { CatalogPlayerProps } from '@/components/playback/player-types';
 import { buildPlayerMetadata, type PlayerMetadata } from '@/lib/player-presentation';
@@ -268,7 +269,10 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
     initialTitleBounds: { top: Math.max(0, artHeight - 130 - detailIdentityGap(roomy)), height: 130 } });
   const android = Platform.OS === 'android';
   const reducedMotion = useReducedMotion();
-  const edgeActive = focused && !!heroArt && !streamScreenVisible && !playback && !menuHost.isOpen;
+  // The native zoom transition owns the pull-down dismissal on iOS.
+  // Do not add a second artwork scale while UIKit is moving the title page.
+  const nativeZoomEnabled = useMediaZoomEnabled();
+  const edgeActive = !nativeZoomEnabled && focused && !!heroArt && !streamScreenVisible && !playback && !menuHost.isOpen;
   const { scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, edgeActive, artworkHeight);
   const measuredArtworkHeight = useSharedValue(artworkHeight);
   const onArtworkLayout = useCallback((event: LayoutChangeEvent) => measuredArtworkHeight.set(event.nativeEvent.layout.height), [measuredArtworkHeight]);
@@ -286,7 +290,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
   const detailScroll = (
       <Animated.ScrollView testID="title-detail-scroll" contentContainerStyle={{ paddingBottom: bottom + 24 }} style={{ flex: 1, backgroundColor: theme.background }}
         showsVerticalScrollIndicator={false} onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
-        contentInsetAdjustmentBehavior="never" overScrollMode={heroArt ? 'never' : 'auto'} alwaysBounceVertical={!!heroArt}>
+        contentInsetAdjustmentBehavior="never" overScrollMode={heroArt ? 'never' : 'auto'} alwaysBounceVertical={!!heroArt && !nativeZoomEnabled}>
         <Animated.View testID="title-detail-scroll-content" collapsable={false} style={contentMotion}>
         {item ? <>
           <View className="relative justify-end" style={{ minHeight: heroArt ? artHeight : top + 112, paddingTop: top + 48, paddingBottom: detailIdentityGap(roomy) }}>
