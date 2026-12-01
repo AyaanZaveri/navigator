@@ -6,7 +6,7 @@ const dependencies = {
     react: { Suspense: 'suspense' },
     'next/navigation': { redirect: () => { throw Error('Unexpected redirect'); } },
     'next/link': { default: 'link' },
-    'lucide-react': { Star: 'star', TvIcon: 'tv' },
+    'lucide-react': { Star: 'star' },
     '@/components/ui/badge': { Badge: 'badge' },
 };
 const { MediaRatingBadge } = load('components/media-page/media-rating-badge.tsx', dependencies);
@@ -106,7 +106,7 @@ async function main() {
         ...dependencies, './detail-artwork.module.css': {}, './media-rating-badge': { MediaRatingBadge }, './content-rating-badge': { ContentRatingBadge },
         './rotten-tomatoes-rating-badge': { RottenTomatoesRatingBadge },
     });
-    const episodeView = episode.EpisodeDetailsView({ showName: title.name, title: 'Pilot', seasonNumber: 1, episodeNumber: 1, ratingMedia: show });
+    const episodeView = episode.EpisodeDetailsView({ title: 'Pilot', seasonNumber: 1, episodeNumber: 1, ratingMedia: show });
     assertTMDB(episodeView);
     assertCertification(episodeView, 'TV-14');
     assert.equal(find(episodeView, ContentRatingBadge).props.series, true);

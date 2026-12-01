@@ -10,8 +10,9 @@ import { buildSeriesPath } from "@/lib/series-route";
 import type { MediaItem } from "@/types/stremio";
 import type { ReactNode } from "react";
 
-export function SeriesDetailsFrame({ show, children, cast, companies, recommendations }: {
+export function SeriesDetailsFrame({ show, routeId = show.id, children, cast, companies, recommendations }: {
   show: MediaItem;
+  routeId?: string;
   children: ReactNode;
   cast?: ReactNode;
   companies?: ReactNode;
@@ -42,10 +43,10 @@ export function SeriesDetailsFrame({ show, children, cast, companies, recommenda
             {show.logo && (
               <div className={`${backdropStyles.wordmarkRegion} ${titleStyles.wordmark}`}>
                 <IntentLink
-                  href={buildSeriesPath(show.id)}
+                  href={buildSeriesPath(routeId)}
                   draggable={false}
                   aria-label={`Go to ${show.name} series page`}
-                  className="pointer-events-auto block w-[min(15rem,65%)] [--hero-wordmark-height:4rem] md:w-[min(48rem,75%)] md:[--hero-wordmark-height:7rem] motion-safe:transition-[transform] motion-safe:duration-150 motion-safe:ease-[var(--ease-out)] motion-safe:[transform:translateZ(0)_scale(1)] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:[transform:translateZ(0)_scale(1.01)]"
+                  className={`${titleStyles.wordmarkLink} pointer-events-auto block w-[min(15rem,65%)] [--hero-wordmark-height:4rem] md:w-[min(48rem,75%)] md:[--hero-wordmark-height:7rem]`}
                 >
                   <HeroWordmark
                     src={show.logo}

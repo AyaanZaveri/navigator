@@ -3,7 +3,6 @@ import { EpisodeDetailsView } from "@/components/media-page/episode-details-view
 import { EpisodeDetailsBoundary } from "@/components/media-page/episode-details-boundary";
 import { EpisodeDetailsSample } from "@/components/media-page/episode-details-sample";
 import { redirect } from "next/navigation";
-import { buildSeriesPath } from "@/lib/series-route";
 import { getSeriesEpisodeSelectionData } from "../../_shared/series-data";
 import { EpisodeDescription } from "@/components/episode-description";
 import { EpisodeHeroThumbnail } from "@/components/episode-hero-thumbnail";
@@ -47,8 +46,6 @@ async function LoadedEpisodeDetails({ params }: EpisodePageProps) {
   return (
     <MetadataHydration media={show} episode={episodeRecord || undefined}><EpisodeDetailsView
       titleId="episode-title"
-      showHref={buildSeriesPath(id)}
-      showName={show.name}
       title={selectedEpisodeTitle}
       seasonNumber={seasonNumber}
       episodeNumber={episodeNumber}

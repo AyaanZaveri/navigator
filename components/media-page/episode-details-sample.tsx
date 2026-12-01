@@ -8,7 +8,6 @@ export function EpisodeDetailsSample() {
   return (
     <EpisodeDetailsView
       inertSample
-      showName="Television series"
       title="An unexpected turn"
       seasonNumber={1}
       episodeNumber={12}

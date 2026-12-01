@@ -45,15 +45,16 @@ export default async function SeriesLayout({
 
     return (
       <PlaybackPageProvider media={show}>
-      <SeriesDetailsFrame show={show}
+      <SeriesDetailsFrame show={show} routeId={parsed.seriesId}
         cast={<Suspense fallback={null}><CastSection id={show.id} type="series" names={show.cast} /></Suspense>}
         companies={<Suspense fallback={null}><ProductionCompanies id={show.tmdbId ? `tmdb:${show.tmdbId}` : show.id} type="series" /></Suspense>}
         recommendations={<Suspense fallback={null}><SimilarShows showId={show.id} /></Suspense>}>
         <SeriesOverviewPlaybackProvider show={show}>
           {children}
-          <div className="mt-5">
+          <div className="mt-5" data-series-episode-rail="">
             <SeriesEpisodesRouteAware
               showId={show.id}
+              routeId={parsed.seriesId}
               backdrop={show.background}
               prefetchedVideos={show.videos}
               prefetchedSeasons={show.seasons}

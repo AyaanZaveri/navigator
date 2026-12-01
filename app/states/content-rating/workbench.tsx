@@ -34,7 +34,6 @@ function Detail({ id }: { id: StateId }) {
     return <SeriesDetailsFrame show={title}>
         {id.startsWith("episode-") ? <EpisodeDetailsView
             titleId="episode-title"
-            showName={title.name}
             title={episode.title ?? ""}
             seasonNumber={1}
             episodeNumber={1}

@@ -14,6 +14,7 @@ import { acquireSeriesSeason, peekSeriesSeason } from "@/lib/media/series-season
 import { useMetadataIntent, useSeasonMetadataIntent } from "@/components/metadata-preload";
 import { safeResumePosition } from "@/lib/media/resume-playback";
 import { observeCarouselControls } from "@/lib/media/carousel-controls";
+import { captureEpisodeRailAnchor } from "@/lib/media/episode-rail-anchor";
 import { Button } from "@/components/ui/button";
 import { CarouselAction } from "@/components/carousel-action";
 import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
@@ -39,6 +40,7 @@ import { WatchedIndicator } from "@/components/watched-indicator";
 
 interface SeasonEpisodesProps {
   showId: string;
+  routeId?: string;
   backdrop?: string;
   prefetchedVideos?: StremioVideo[];
   initialSeasons?: Season[];
@@ -176,6 +178,7 @@ export function SeasonEpisodesPlaceholder({ hasEpisodeRoute = false }: { hasEpis
 
 export const SeasonEpisodes = React.memo(function SeasonEpisodes({
   showId,
+  routeId = showId,
   backdrop,
   prefetchedVideos,
   initialSeasons,
@@ -232,6 +235,7 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
   const episodesBottomSpacingClass = hasEpisodeRoute ? "mb-4" : "mb-8";
   const lastScrolledEpisodeRef = useRef<string | null>(null);
   const pointerSelectionRef = useRef<string | null>(null);
+  const overviewAnchorRef = useRef<{ routeId: string; key: string; anchor: NonNullable<ReturnType<typeof captureEpisodeRailAnchor>> } | null>(null);
   const scrollContentRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const [carouselPosition, setCarouselPosition] = useState({ overflow: false, start: true, end: true });
@@ -413,6 +417,24 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
     lastScrolledEpisodeRef.current = identity;
   }, [episodes, episodesLoading, showId, currentSeasonNumber, currentEpisodeNumber, selectedSeason]);
 
+  useLayoutEffect(() => {
+    const selection = overviewAnchorRef.current;
+    if (!selection) return;
+    if (selection.routeId !== routeId || (hasEpisodeRoute && selection.key !== `${currentSeasonNumber}:${currentEpisodeNumber}`)) {
+      selection.anchor.release();
+      overviewAnchorRef.current = null;
+      return;
+    }
+    if (!hasEpisodeRoute) return;
+    selection.anchor.restoreAfterNavigation();
+    return () => {
+      selection.anchor.release();
+      if (overviewAnchorRef.current === selection) overviewAnchorRef.current = null;
+    };
+  }, [hasEpisodeRoute, routeId, currentSeasonNumber, currentEpisodeNumber]);
+
+  useEffect(() => () => overviewAnchorRef.current?.anchor.release(), []);
+
   const handleEpisodeSelection = useCallback((event: React.MouseEvent<HTMLAnchorElement>, key: string) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
       return;
@@ -420,7 +442,15 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
     const identity = `${showId}:${key}`;
     pointerSelectionRef.current = event.detail > 0 && identity !== lastScrolledEpisodeRef.current
       ? identity : null;
-  }, [showId]);
+    // Selecting from the series overview replaces the entire details header.
+    // Preserve the persistent rail rather than jumping to the new short hero.
+    if (!hasEpisodeRoute) {
+      overviewAnchorRef.current?.anchor.release();
+      const rail = event.currentTarget?.closest<HTMLElement>("[data-series-episode-rail]");
+      const anchor = rail ? captureEpisodeRailAnchor(rail) : null;
+      overviewAnchorRef.current = anchor ? { routeId, key, anchor } : null;
+    }
+  }, [showId, routeId, hasEpisodeRoute]);
 
   const scrollEpisodes = (direction: -1 | 1, keyboard: boolean) => {
     const card = scrollContentRef.current?.querySelector<HTMLElement>("[data-episode-id]");
@@ -528,6 +558,7 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
                     resumePositionTicks: resumePosition,
                   } : episode}
                   showId={showId}
+                  routeId={routeId}
                   backdrop={backdrop}
                   onSelect={handleEpisodeSelection}
                   previewPlayback={previewPlayback}
@@ -554,6 +585,7 @@ function episodeScrollBehavior(animate: boolean): ScrollBehavior {
 const EpisodeCard = React.memo(function EpisodeCard({
   episode,
   showId,
+  routeId,
   backdrop,
   onSelect,
   previewPlayback = false,
@@ -561,6 +593,7 @@ const EpisodeCard = React.memo(function EpisodeCard({
 }: {
   episode: Episode;
   showId: string;
+  routeId: string;
   backdrop?: string;
   onSelect: (event: React.MouseEvent<HTMLAnchorElement>, key: string) => void;
   isActive?: boolean;
@@ -632,7 +665,7 @@ const EpisodeCard = React.memo(function EpisodeCard({
       data-episode-key={episodeKey}
     >
       <IntentLink
-        href={buildEpisodePath(showId, episode.season, episode.episode)}
+        href={buildEpisodePath(routeId, episode.season, episode.episode)}
         className="block"
         draggable={false}
         scroll={false}

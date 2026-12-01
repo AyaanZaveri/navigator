@@ -153,6 +153,8 @@ const episode = (season, number = 1) => ({ id: `tmdb:20:${season}:${number}`, ti
     closest: () => ({ querySelector: () => viewport }),
     querySelector: () => ({ clientWidth: cardWidth, getBoundingClientRect: () => ({ left: 220 - viewport.scrollLeft }) }),
   };
+  let capturedAnchors = 0, restoredAnchors = 0, releasedAnchors = 0;
+  const railAnchor = {};
   const modules = new Proxy({
     react: { ...require('react'), ...h.react }, 'react/jsx-runtime': h.jsx,
     '@/contexts/account-context': { useAccountAccess: () => ({ authenticated: true }) },
@@ -161,6 +163,13 @@ const episode = (season, number = 1) => ({ id: `tmdb:20:${season}:${number}`, ti
     '@/contexts/MediaPlayerContext': { usePlaybackActions: () => ({ playMedia() {} }) },
     '@/lib/media/resume-playback': load('lib/media/resume-playback.ts'),
     '@/lib/media/carousel-controls': load('lib/media/carousel-controls.ts', {}, { window: windowFixture }),
+    '@/lib/media/episode-rail-anchor': {
+      captureEpisodeRailAnchor(rail) {
+        assert.equal(rail, railAnchor);
+        capturedAnchors++;
+        return { restoreAfterNavigation() { restoredAnchors++; }, release() { releasedAnchors++; } };
+      },
+    },
     '@/components/metadata-preload': { useSeasonMetadataIntent: () => () => {}, useMetadataIntent: media => ({
       start() { cardIntents.push(media); }, cancel() { cardIntents.push(null); },
     }) },
@@ -178,8 +187,9 @@ const episode = (season, number = 1) => ({ id: `tmdb:20:${season}:${number}`, ti
   const find = (node, predicate) => !node || typeof node !== 'object' ? [] : [...(predicate(node) ? [node] : []), ...[].concat(node.props?.children ?? []).flatMap(child => find(child, predicate))];
   let trackRef;
   let currentEpisodeNumber = 1;
+  let hasEpisodeRoute = false;
   const render = () => {
-    const tree = h.render(SeasonEpisodes.type, { showId: 'tmdb:20', initialSeasons: seasonList, currentSeasonNumber: 20, currentEpisodeNumber, prefetchedVideos: embeddedVideos });
+    const tree = h.render(SeasonEpisodes.type, { showId: 'tmdb:20', routeId: 'tt20', initialSeasons: seasonList, currentSeasonNumber: 20, currentEpisodeNumber, hasEpisodeRoute, prefetchedVideos: embeddedVideos });
     if (trackRef) trackRef.current = null;
     trackRef = find(tree, node => node.type === 'div' && node.props?.ref && node.props.className?.includes('w-max'))[0]?.props.ref;
     if (trackRef) trackRef.current = track;
@@ -191,15 +201,23 @@ const episode = (season, number = 1) => ({ id: `tmdb:20:${season}:${number}`, ti
   assert.equal(scrolls[0].behavior, 'instant', 'The selected episode is positioned before paint');
   const selectEpisode = (number, event) => {
     const card = find(tree, node => node.props?.episode?.episode === number)[0];
-    card.props.onSelect({ button: 0, ...event }, `20:${number}`);
+    card.props.onSelect({ button: 0, currentTarget: { closest: () => railAnchor }, ...event }, `20:${number}`);
     const previousScrollCount = scrolls.length;
     currentEpisodeNumber = number;
+    hasEpisodeRoute = true;
     tree = render();
     assert.equal(scrolls.length, previousScrollCount + 1, 'Center the selection exactly once');
     return scrolls.at(-1).behavior;
   };
+  const overviewCard = find(tree, node => node.props?.episode?.episode === 2)[0];
+  overviewCard.props.onSelect({ button: 0, detail: 1, metaKey: true, currentTarget: { closest: () => railAnchor } }, '20:2');
+  assert.equal(capturedAnchors, 0, 'Opening another tab does not arm a vertical anchor');
   assert.equal(selectEpisode(2, { detail: 1 }), 'smooth', 'Center the clicked episode with a slide');
+  assert.equal(capturedAnchors, 1, 'The first selection captures the rail from the series overview');
+  assert.equal(restoredAnchors, 1, 'The destination restores the vertical position exactly once');
   assert.equal(selectEpisode(3, { detail: 0 }), 'instant', 'Keyboard selection centers immediately');
+  assert.equal(capturedAnchors, 1, 'Later episode changes retain the existing navigation behavior');
+  assert.equal(releasedAnchors, 1, 'Navigation cleans up the previous rail anchor');
   reducedMotion = true;
   assert.equal(selectEpisode(1, { detail: 1 }), 'instant', 'Reduced motion skips the selection slide');
   reducedMotion = false;
@@ -244,6 +262,7 @@ const episode = (season, number = 1) => ({ id: `tmdb:20:${season}:${number}`, ti
   Object.assign(modules.react, cardHost.react);
   const card = cardHost.render(episodeNode.type.type, episodeNode.props);
   const link = find(card, node => node.type === 'IntentLink')[0];
+  assert.equal(link.props.href, '/series/tt20/1/1', 'Episode links retain the route identity, even when metadata uses a different series ID');
   link.props.onPointerEnter({ pointerType: 'mouse' });
   assert.equal(cardIntents[0].id, 'tmdb:20');
   assert.equal(cardIntents[0].seasonNumber, 1);
