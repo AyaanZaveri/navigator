@@ -61,3 +61,17 @@ const card = fs.readFileSync('components/media-card.tsx', 'utf8');
 assert.match(card, /<\/button>\s*<\/div>\s*<div className=\{`\$\{styles\.status\}[^`]*z-40`\}>\s*<WatchedIndicator/, 'Status paints above the scrim and outside its layer');
 assert.equal(declaration('.status [data-slot="watched-indicator"]', '--watched-check'), '#262626', 'The check does not sample the dimmed poster');
 console.log('PASS: fixed base shade, stable macOS wordmark and backdrop transform endpoints, gated hover zoom and Play dimming');
+
+const glass = '.artworkGlass';
+assert.equal(declaration(glass, 'pointer-events'), 'none', 'The progressive material cannot intercept card actions');
+assert.match(declaration(glass, '--glass-tint'), /linear-gradient.*transparent/, 'The upper artwork stays sharp and the lower artwork has a fallback tint');
+assert.equal(declaration('.artworkGlass::before', 'backdrop-filter'), 'blur(16px)');
+assert.match(declaration('.artworkGlass::before', 'mask-image'), /transparent 45%.*#000 82%/, 'The blur builds gradually towards the metadata');
+const reduced = rules.find(item => item.selector === '.artworkGlass::before' && item.parent.params === '(prefers-reduced-transparency: reduce)');
+assert.equal(reduced.nodes.find(node => node.prop === 'display').value, 'none');
+assert.equal(declaration('.resumeMetadata', 'pointer-events'), 'none', 'The details link remains clickable behind the text');
+assert.ok(Number(declaration('.resumeMetadata', 'z-index')) > Number(declaration(glass, 'z-index')), 'Metadata paints above the glass');
+const season = fs.readFileSync('components/season-episodes.tsx', 'utf8');
+assert.match(season, /!isUpcoming && <div className=\{\`\$\{cardStyles\.artworkGlass\} \$\{cardStyles\.episodeGlass\}/, 'Episode cards share the progressive material, except for unreleased episodes');
+assert.match(season, /styles\.episodeBody[^\n]+ring-2 ring-primary/, 'Selected episodes outline the whole integrated card');
+console.log('PASS: masked lower artwork material, readability fallback, reduced transparency and integrated episode selection');
