@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createStreamClient } from '../lib/stream-api.ts';
+import { createStreamClient, emptyStreamSnapshot } from '../lib/stream-api.ts';
 
 const target = { type: 'series', id: 'tt123', season: 2, episode: 3 };
 const api = 'https://api.strem.io/api';
@@ -249,4 +249,25 @@ test('Home loads installed movie and series catalogs in manifest order without s
   assert.ok(calls.slice(1).every(call => call.options.body === undefined && call.options.credentials === 'omit'));
   await client.signOut();
   assert.deepEqual(await client.loadHomeCatalogs(), []);
+});
+
+
+test('a cached signed-in hint opens empty loading results but cannot authorize discovery', async () => {
+  const loading = emptyStreamSnapshot(true);
+  assert.equal(loading.signedIn, true);
+  assert.equal(loading.complete, false);
+  assert.deepEqual(loading.streams, []);
+  assert.deepEqual(loading.addons, []);
+  assert.equal(emptyStreamSnapshot().signedIn, null);
+  let verify;
+  const client = createStreamClient({
+    read: () => new Promise(resolve => { verify = resolve; }),
+    write: async () => {}, clear: async () => {},
+  }, async () => { throw new Error('No network request without a session'); });
+  const discovery = client.loadStreamSnapshot(target);
+  await Promise.resolve();
+  verify(null);
+  const result = await discovery;
+  assert.equal(result.signedIn, false);
+  assert.equal(result.complete, true);
 });

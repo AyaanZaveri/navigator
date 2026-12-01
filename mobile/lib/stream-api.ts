@@ -28,7 +28,7 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 const text = (value: unknown) => typeof value === 'string' && value.trim() ? value : undefined;
-export const emptyStreamSnapshot = (): StreamSnapshot => ({ streams: [], addons: [], pending: 0, total: 0, complete: false, signedIn: null });
+export const emptyStreamSnapshot = (knownSignedIn = false): StreamSnapshot => ({ streams: [], addons: [], pending: 0, total: 0, complete: false, signedIn: knownSignedIn ? true : null });
 
 async function json(fetcher: StreamFetch, url: string, init: RequestInit, parent: AbortSignal | undefined, timeoutMs: number, source: string) {
   const controller = new AbortController();

@@ -26,3 +26,15 @@ export function waitForDetailTransition(
     cancelFallback();
   };
 }
+
+/** Give the native screen a committed frame before mounting the full detail tree. */
+export function afterFirstDetailFrame(
+  schedule: (callback: () => void) => number,
+  cancel: (handle: number) => void,
+  reveal: () => void,
+): Cancel {
+  let handle = schedule(() => {
+    handle = schedule(reveal);
+  });
+  return () => cancel(handle);
+}

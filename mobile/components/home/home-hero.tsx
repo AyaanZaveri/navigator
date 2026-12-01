@@ -214,7 +214,7 @@ export const HomeHero = memo(function HomeHero({ items, onOpen, onArtworkChange,
     return () => clearTimeout(timer);
   }, [focused, activeArtwork, activeCandidates, entry]);
   useLayoutEffect(() => { onArtworkChange(activeArtwork); }, [activeArtwork, onArtworkChange]);
-  useTitlePrefetch(items, items.length, 'carousel');
+  useTitlePrefetch(focused ? items : [], items.length, 'carousel');
   const [copyHeights, setCopyHeights] = useState<Record<number, number>>({});
   const onCopyHeight = useCallback((index: number, height: number) => {
     setCopyHeights(previous => previous[index] === height ? previous : { ...previous, [index]: height });
