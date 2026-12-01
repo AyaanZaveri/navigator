@@ -25,6 +25,7 @@ on:
       - 'mobile/scripts/prepare-adaptive-playback-fixtures.py'
       - 'mobile/scripts/patch-expo-video-android.cjs'
       - 'mobile/scripts/test-native-playback.sh'
+      - 'mobile/scripts/catalog-timeline-action.py'
       - 'mobile/package*.json'
       - 'mobile/app.json'
       - 'mobile/app.config.js'

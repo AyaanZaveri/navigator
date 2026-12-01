@@ -9,6 +9,27 @@ case "$platform:$engine" in android:expo|ios:expo|ios:aether) ;; *) exit 2 ;; es
 folder="${NAVIGATOR_PLAYBACK_RESULTS:-test-results/playback}"
 mkdir -p "$folder"
 result=0
+open_ios_lab() {
+  local destination=$1 attempt ready
+  for attempt in 1 2 3; do
+    ready="$destination/readiness-$attempt"
+    mkdir -p "$ready"
+    xcrun simctl terminate "$device" app.navigator.mobile 2>/dev/null || true
+    # A retry can foreground the app before sending the deep link if
+    # SpringBoard did not launch it on the first attempt.
+    if [ "$attempt" != 1 ]; then
+      xcrun simctl launch "$device" app.navigator.mobile >> "$ready/launch.log" 2>&1 || true
+    fi
+    if xcrun simctl openurl "$device" 'navigator-mobile:///playback-lab' 2>&1 | tee -a "$ready/launch.log" &&
+      maestro test --device "$device" -e TARGET_ID=playback-lab --format junit --output "$ready/report.xml" \
+        --test-output-dir "$ready" --debug-output "$ready" tests/capture-ready.yaml | tee "$ready/maestro.log"; then
+      return 0
+    fi
+    sleep 2
+  done
+  echo "Playback lab did not open after three attempts: $destination" >&2
+  return 1
+}
 run_case() {
   local fixture=$1 flow=$2
   local destination="$folder/$fixture"
@@ -18,8 +39,7 @@ run_case() {
   if [ "$platform" = ios ]; then
     # A cold deep link bypasses the floating tab bar and does not erase the
     # simulator's system permissions between cases.
-    xcrun simctl terminate "$device" app.navigator.mobile 2>/dev/null || true
-    if ! xcrun simctl openurl "$device" 'navigator-mobile:///playback-lab'; then
+    if ! open_ios_lab "$destination"; then
       result=1
       return
     fi
@@ -96,42 +116,29 @@ run_android_catalog_scrub() {
     return
   fi
 
-  local coords=''
-  for attempt in 1 2 3; do
+  local coords='' action='' x1 x2 y
+  for attempt in 1 2 3 4 5; do
     if timeout 15 adb -s "$device" shell uiautomator dump /sdcard/navigator-timeline.xml >/dev/null 2>&1 \
-      && timeout 15 adb -s "$device" shell cat /sdcard/navigator-timeline.xml > "$destination/timeline-hierarchy.xml" 2>/dev/null; then
-      coords=$(python3 - "$destination/timeline-hierarchy.xml" <<'PY'
-import re, sys
-from xml.etree import ElementTree as ET
-root = ET.parse(sys.argv[1]).getroot()
-for node in root.iter("node"):
-    rid = node.attrib.get("resource-id", "")
-    desc = node.attrib.get("content-desc", "")
-    if rid.endswith("catalog-player-timeline") or "Playback timeline" in desc:
-        m = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
-        if m:
-            l, t, r, b = map(int, m.groups())
-            w = max(1, r - l)
-            x1 = l + int(w * 0.20)
-            x2 = l + int(w * 0.78)
-            y = (t + b) // 2
-            print(f"{x1} {x2} {y}")
-            sys.exit(0)
-sys.exit(1)
-PY
-      ) && break
+      && timeout 15 adb -s "$device" shell cat /sdcard/navigator-timeline.xml > "$destination/timeline-hierarchy.xml" 2>/dev/null \
+      && coords=$(python3 scripts/catalog-timeline-action.py "$destination/timeline-hierarchy.xml"); then
+      read -r action x1 x2 y <<< "$coords"
+      if [ "$action" = scrub ]; then break; fi
+      if [ "$action" = dismiss ]; then
+        cp "$destination/timeline-hierarchy.xml" "$destination/immersive-onboarding.xml"
+        adb -s "$device" shell input tap "$x1" "$x2"
+      fi
     fi
+    action=''
     sleep 1
   done
 
-  if [ -z "$coords" ]; then
+  if [ "$action" != scrub ]; then
     echo "Could not locate catalog-player-timeline bounds for $fixture" >&2
     timeout 15 adb -s "$device" exec-out screencap -p > "$destination/timeline-missing.png" || true
     result=1
     return
   fi
 
-  read -r x1 x2 y <<< "$coords"
   echo "Scrubbing $fixture timeline from ($x1,$y) to ($x2,$y)"
   adb -s "$device" shell input swipe "$x1" "$y" "$x2" "$y" 5000 &
   local swipe_pid=$!
