@@ -9,6 +9,7 @@ import json
 import shutil
 import struct
 import subprocess
+from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
 from PIL import Image, ImageCms
 
@@ -169,6 +170,34 @@ def generate_windows():
     (OUT / 'windows/Navigator.ico').write_bytes(struct.pack('<HHH', 0, 1, len(pngs)) + b''.join(entries) + b''.join(pngs))
 
 
+
+def generate_mobile_ios():
+    # Reuse the detailed Figma macOS artwork, but expand its 824px tile to
+    # the entire iOS canvas. iOS applies its own shape and outer effects.
+    # Do not copy the compatibility tile, which has transparent inset pixels.
+    root = ET.Element(f'{{{SVG_NS}}}svg', {
+        'width': '1024', 'height': '1024', 'viewBox': '100 100 824 824', 'fill': 'none',
+    })
+    defs = deepcopy(DEFS)
+    artwork = deepcopy(MASKED)
+    del artwork.attrib['mask']
+    # Keep the original ship gradients, inner shadow and glow. Remove only
+    # noise displacement from the two background light fields: the unmasked
+    # edge must not contain the speckling from the macOS texture filters.
+    background_filters = {
+        node.attrib['filter'].removeprefix('url(#').removesuffix(')')
+        for node in artwork if node.find(f'{{{SVG_NS}}}circle') is not None
+    }
+    for definition in defs:
+        if definition.attrib.get('id') in background_filters:
+            clean_filters(definition)
+    root.extend((defs, artwork))
+    with TemporaryDirectory(prefix='navigator-ios-icon-') as directory:
+        source = Path(directory) / 'navigator-ios.svg'
+        write(source, element_text(root))
+        render(source, ROOT / 'mobile/assets/images/icon-ios.png', 1024, opaque=True)
+
+
 def generate():
     # Modern Apple sources: opaque, square background and crisp transparent mark.
     bg_defs = deepcopy(DEFS)
@@ -211,6 +240,7 @@ def generate():
     write(catalog / 'Contents.json', json.dumps({'images': [{'filename': 'Navigator-1024.png', 'idiom': 'universal', 'platform': 'ios', 'size': '1024x1024'}], 'info': {'author': 'xcode', 'version': 1}}, indent=2) + '\n')
     render(OUT / 'ios/navigator-1024.svg', ROOT / 'app/apple-icon.png', 180, opaque=True)
 
+    generate_mobile_ios()
     generate_android()
 
     generate_windows()
@@ -220,12 +250,15 @@ def generate():
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--android-only', action='store_true', help='Regenerate only Android resources')
-    parser.add_argument('--windows-only', action='store_true', help='Regenerate only Windows resources')
+    platform = parser.add_mutually_exclusive_group()
+    platform.add_argument('--android-only', action='store_true', help='Regenerate only Android resources')
+    platform.add_argument('--windows-only', action='store_true', help='Regenerate only Windows resources')
+    platform.add_argument('--mobile-ios-only', action='store_true', help='Regenerate only the Expo iOS icon')
     args = parser.parse_args()
-    if args.android_only and args.windows_only:
-        parser.error('Choose only one platform-only option')
-    if args.windows_only:
+    if args.mobile_ios_only:
+        generate_mobile_ios()
+        print('Generated the full-bleed Expo iOS icon.')
+    elif args.windows_only:
         generate_windows()
         print('Generated Windows icon resources.')
     elif args.android_only:

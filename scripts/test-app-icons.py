@@ -32,6 +32,15 @@ catalog = ICONS / 'ios/AppIcon.appiconset'
 for entry in json.loads((catalog / 'Contents.json').read_text())['images']:
     check_png(catalog / entry['filename'], 1024, opaque=True, mode='RGB')
 check_png(ROOT / 'app/apple-icon.png', 180, opaque=True)
+# The Expo project must not feed its transparent macOS compatibility-style
+# icon to Apple's asset compiler. All four edges must be dark artwork.
+mobile_config = json.loads((ROOT / 'mobile/app.json').read_text())['expo']
+assert mobile_config['ios']['icon'] == './assets/images/icon-ios.png'
+mobile_ios_icon = ROOT / 'mobile' / mobile_config['ios']['icon']
+check_png(mobile_ios_icon, 1024, opaque=True, mode='RGB')
+with Image.open(mobile_ios_icon) as image:
+    for edge in ((0, 0, 1024, 1), (0, 1023, 1024, 1024), (0, 0, 1, 1024), (1023, 0, 1024, 1024)):
+        assert all(max(image.getpixel((x, y))) < 160 for x in range(edge[0], edge[2]) for y in range(edge[1], edge[3])), f'Unexpected bright or white border: {edge}'
 play = ICONS / 'android/play-store-512.png'
 check_png(play, 512, opaque=True, mode='RGBA')
 assert play.stat().st_size <= 1024 * 1024, 'Play Store PNG exceeds 1MB'
