@@ -127,8 +127,13 @@ appId: app.navigator.mobile
     timeout: 10000
 - assertVisible:
     id: 'episode-card-1-2'
-- assertNotVisible:
-    id: episode-detail-name
+- scrollUntilVisible:
+    element:
+      id: detail-play
+    direction: UP
+    timeout: 15000
+- assertVisible:
+    text: "Play S01E02"
 - tapOn:
     id: title-detail-back
 - tapOn: Settings

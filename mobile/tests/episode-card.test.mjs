@@ -2,7 +2,21 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createPrefetchScheduler } from '../lib/title-cache-core.ts';
-import { episodeArtworkUrls, episodeCardLayout, episodeMetadataParts, mergeEpisodeFacts } from '../lib/episode-card.ts';
+import { episodeArtworkUrls, episodeCardLayout, episodeFocusIndex, episodeForSeason, episodeMetadataParts, mergeEpisodeFacts } from '../lib/episode-card.ts';
+
+test('resume focuses the exact episode even with specials, missing numbers or late metadata', () => {
+  const episodes = [{ id: 'a', season: 4, number: 2, name: 'First' }, { id: 'b', season: 4, number: 18, name: 'The Wow Factor' }];
+  const selected = { season: 4, number: 18 };
+  assert.equal(episodeFocusIndex([], selected), -1);
+  assert.equal(episodeFocusIndex(episodes, selected), 1);
+  assert.equal(episodeFocusIndex(episodes, { season: 5, number: 18 }), -1);
+  assert.equal(episodeFocusIndex(episodes, { season: 4, number: 1 }), -1);
+  assert.equal(episodeFocusIndex(episodes), -1);
+  assert.deepEqual(episodeForSeason([], 4, selected), selected);
+  assert.deepEqual(episodeForSeason(episodes, 4, selected), selected);
+  assert.deepEqual(episodeForSeason(episodes, 4, { season: 3, number: 18 }), episodes[0]);
+  assert.equal(episodeForSeason(episodes, 5, selected), undefined);
+});
 
 test('selected-season prefetch includes every trusted still, deduplicates and warms the shared fallback', () => {
   const fallback = 'https://images.metahub.space/background/medium/tt1/img';

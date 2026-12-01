@@ -1,6 +1,8 @@
 import { Text } from '@/components/ui/text';
-import { formatReleaseDate, type MediaEpisode, type MediaItem } from '@/lib/home-catalog';
+import { formatReleaseDate, normalizeRating, ratingLabel, type MediaEpisode, type MediaItem } from '@/lib/home-catalog';
 import { useColorScheme } from 'nativewind';
+import { Icon } from '@/components/ui/icon';
+import { Star } from 'lucide-react-native';
 import { View } from 'react-native';
 import { ContentRatingBadge } from './content-rating-badge';
 import { DetailChip } from './detail-chip';
@@ -17,15 +19,23 @@ export function TitleMetadataBadges({ item, episode, isEpisode = !!episode, rott
 }) {
   const { colorScheme } = useColorScheme();
   const seasonCount = item.seasons?.filter(row => row.number > 0).length ?? 0;
-  const releaseDate = formatReleaseDate(episode?.released ?? item.released ?? item.releaseInfo, item.year);
-  const runtime = episode?.runtime || item.runtime;
+  const releaseDate = isEpisode ? formatReleaseDate(episode?.released) : formatReleaseDate(item.released ?? item.releaseInfo, item.year);
+  const runtime = isEpisode ? episode?.runtime : item.runtime;
+  const otherEpisodeRating = isEpisode && episode && !ratingLabel(episode) ? normalizeRating(episode.rating) : undefined;
   return (
     <View className="flex-row flex-wrap items-center gap-2" style={{ justifyContent: centered ? 'center' : 'flex-start', maxWidth: '100%' }}>
       {releaseDate && <DetailChip><Text>{releaseDate}</Text></DetailChip>}
       {item.type === 'series' && seasonCount > 0 && !isEpisode && <DetailChip><Text>{seasonCount} {seasonCount === 1 ? 'Season' : 'Seasons'}</Text></DetailChip>}
       {(item.type === 'movie' || isEpisode) && runtime && <DetailChip><Text>{runtime}</Text></DetailChip>}
-      <MediaRatingBadge item={item} light={colorScheme !== 'dark'} />
-      <RottenTomatoesRatingBadge score={rottenTomatoes} />
+      {isEpisode ? <>
+        {episode && <MediaRatingBadge item={episode} light={colorScheme !== 'dark'} />}
+        {otherEpisodeRating && <DetailChip accessible accessibilityLabel={`${episode?.ratingSource ?? 'Episode'} rating ${otherEpisodeRating} out of 10`}>
+          <Icon as={Star} size={12} className="text-secondary-foreground" /><Text>{otherEpisodeRating}</Text>
+        </DetailChip>}
+      </> : <>
+        <MediaRatingBadge item={item} light={colorScheme !== 'dark'} />
+        <RottenTomatoesRatingBadge score={rottenTomatoes} />
+      </>}
       <ContentRatingBadge rating={item.contentRating} />
     </View>
   );

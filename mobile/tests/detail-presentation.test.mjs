@@ -44,13 +44,12 @@ test('compact detail wordmarks are centered with symmetric clearance for Back', 
 });
 
 test('movie and series artwork grows on tall phones without crowding shorter screens', () => {
-  assert.equal(detailArtworkHeight(449, 1000, false, false), 480);
-  assert.ok(Math.abs(detailArtworkHeight(390, 844, false, false) - 452.4) < 1e-9);
-  assert.equal(detailArtworkHeight(360, 640, false, false), 345.6);
-  assert.equal(detailArtworkHeight(320, 568, false, false), 307.2);
-  assert.equal(detailArtworkHeight(449, 1000, false, true), 400);
-  assert.equal(detailArtworkHeight(700, 400, false, false), 400);
-  assert.equal(detailArtworkHeight(1024, 768, true, false), 768 * 0.55);
+  assert.equal(detailArtworkHeight(449, 1000, false), 480);
+  assert.ok(Math.abs(detailArtworkHeight(390, 844, false) - 452.4) < 1e-9);
+  assert.equal(detailArtworkHeight(360, 640, false), 345.6);
+  assert.equal(detailArtworkHeight(320, 568, false), 307.2);
+  assert.equal(detailArtworkHeight(700, 400, false), 400);
+  assert.equal(detailArtworkHeight(1024, 768, true), 768 * 0.55);
 });
 
 test('the spacious tablet backdrop fades farther below the logo without changing content layout', () => {

@@ -2,13 +2,14 @@ import { railRenderPolicy } from '@/lib/list-render-policy';
 import { EpisodeCard } from '@/components/details/episode-card';
 import { SeasonMenu } from '@/components/details/season-menu';
 import type { AnchoredMenuOverlayHost } from '@/components/ui/anchored-menu';
-import { episodeCardLayout } from '@/lib/episode-card';
+import { episodeCardLayout, episodeFocusIndex } from '@/lib/episode-card';
 import { Text } from '@/components/ui/text';
 import { type MediaEpisode, type MediaItem } from '@/lib/home-catalog';
+import type { EpisodeCoordinates } from '@/lib/stream-selection';
 import { THEME } from '@/lib/theme';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ActivityIndicator, FlatList, Platform, View, useWindowDimensions } from 'react-native';
 
 export { episodeCode } from '@/components/details/episode-card';
@@ -16,10 +17,11 @@ export { episodeCode } from '@/components/details/episode-card';
 const CARD_GAP = 12;
 function EpisodeSeparator() { return <View style={{ width: CARD_GAP }} />; }
 
-export function EpisodeRail({ item, season, onSeason, episodes, onPressEpisode, loading, overlayHost, artworkActive = true }: {
+export function EpisodeRail({ item, season, onSeason, episodes, onPressEpisode, focusEpisode, loading, overlayHost, artworkActive = true }: {
   item: MediaItem; season: number; onSeason: (season: number) => void; episodes: MediaEpisode[];
   onPressEpisode: (episode: MediaEpisode) => void; loading?: boolean; artworkActive?: boolean;
   overlayHost: AnchoredMenuOverlayHost;
+  focusEpisode?: EpisodeCoordinates;
 }) {
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
@@ -30,11 +32,20 @@ export function EpisodeRail({ item, season, onSeason, episodes, onPressEpisode, 
   const cardLayout = useMemo(() => episodeCardLayout(availableWidth, fontScale), [availableWidth, fontScale]);
   const railGutter = roomy ? 6 : 16;
   const cardStride = cardLayout.width + CARD_GAP;
+  const list = useRef<FlatList<MediaEpisode>>(null);
+  const focusIndex = episodeFocusIndex(episodes, focusEpisode);
+  // An initial resume/deep link can arrive before the episode metadata.
+  // Retry when the matching card becomes available. Ordinary taps never
+  // change the rail position; only an explicit initial focus or shuffle does.
+  useEffect(() => {
+    if (focusIndex < 0 || loading) return;
+    list.current?.scrollToIndex({ index: focusIndex, animated: false });
+  }, [focusIndex, focusEpisode, loading, season]);
   const renderItem = useCallback(({ item: episode }: { item: MediaEpisode }) => <EpisodeCard episode={episode} layout={cardLayout} fallback={item.background} artworkActive={artworkActive} onPress={onPressEpisode} />, [cardLayout, item.background, artworkActive, onPressEpisode]);
   return (
     <View testID="episode-carousel">
       <SeasonMenu seasons={item.seasons ?? []} season={season} onSeason={onSeason} overlayHost={overlayHost} />
-      {loading ? <ActivityIndicator color={theme.foreground} /> : episodes.length ? <FlatList key={season} horizontal data={episodes} keyExtractor={value => value.id} showsHorizontalScrollIndicator={false}
+      {loading ? <ActivityIndicator color={theme.foreground} /> : episodes.length ? <FlatList key={season} ref={list} initialScrollIndex={focusIndex > 0 ? focusIndex : undefined} horizontal data={episodes} keyExtractor={value => value.id} showsHorizontalScrollIndicator={false}
         {...railRenderPolicy('episode', episodes.length, availableWidth, cardStride, Platform.OS)}
         ItemSeparatorComponent={EpisodeSeparator}
         getItemLayout={(_, index) => ({ length: cardLayout.width, offset: railGutter + cardStride * index, index })}

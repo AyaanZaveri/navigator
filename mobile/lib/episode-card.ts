@@ -2,6 +2,7 @@ import { formatReleaseDate, normalizeRating, ratingLabel, type MediaEpisode } fr
 import { displayArtworkUrl } from './artwork-quality';
 import type { TMDBEpisodeFacts } from './metadata-api';
 import type { MetadataFact } from './metadata-facts';
+import type { EpisodeCoordinates } from './stream-selection';
 
 /** Keep a useful preview of the next episode on phones and fit more cards on
  * tablets. Reserve the copy area for title, synopsis and available facts. */
@@ -20,6 +21,17 @@ export function episodeCardLayout(availableWidth: number, fontScale: number) {
   return { width, artworkHeight, imageHeight, copyHeight, titleLines };
 }
 
+
+/** Locate by coordinates rather than assuming episode numbers are contiguous. */
+export function episodeFocusIndex(episodes: readonly MediaEpisode[], target?: EpisodeCoordinates) {
+  return target ? episodes.findIndex(row => row.season === target.season && row.number === target.number) : -1;
+}
+
+/** Retain the requested episode while browsing its season, including a
+ * resume target whose metadata has not arrived yet. */
+export function episodeForSeason(episodes: readonly MediaEpisode[], season: number, selected?: EpisodeCoordinates): EpisodeCoordinates | undefined {
+  return selected?.season === season ? selected : episodes.find(row => row.season === season);
+}
 
 /** All stills in the selected season, in rail order, plus a shared fallback. */
 export function episodeArtworkUrls(episodes: readonly MediaEpisode[], fallback?: string): string[] {

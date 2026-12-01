@@ -43,7 +43,7 @@ export function streamEmptyState(snapshot: StreamSnapshot, hasFilters: boolean) 
 export function streamScreenIdentity(item: MediaItem | undefined, target: StreamTarget | undefined, seasonEpisodes: readonly MediaEpisode[], rottenTomatoes?: number | null): StreamIdentity {
   const matches = (row: MediaEpisode) => target?.type === 'series' && row.season === target.season && row.number === target.episode;
   const episode = seasonEpisodes.find(matches) ?? item?.episodes?.find(matches);
-  const fallbackArtwork = resizeBackdrop(item?.background, 1280) ?? item?.poster;
+  const backdrop = resizeBackdrop(item?.background, 1280);
   const type = target?.type ?? item?.type;
   const description = episode?.description?.trim() || item?.description?.trim();
   return {
@@ -59,8 +59,8 @@ export function streamScreenIdentity(item: MediaItem | undefined, target: Stream
       ...(rottenTomatoes !== undefined ? { rottenTomatoes } : {}),
     } } : {}),
     episodeTitle: episode?.name,
-    artwork: episode?.thumbnail ?? fallbackArtwork,
-    fallbackArtwork: episode?.thumbnail && episode.thumbnail !== fallbackArtwork ? fallbackArtwork : undefined,
+    artwork: backdrop ?? item?.poster,
+    fallbackArtwork: backdrop && backdrop !== item?.poster ? item?.poster : undefined,
   };
 }
 

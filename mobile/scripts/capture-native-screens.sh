@@ -84,7 +84,7 @@ wait_for_screen() {
   case "$route" in
     '') target=hero-primary ;;
     movie/*) target=title-detail-name ;;
-    series/*/*/*) target=episode-detail-name ;;
+    series/*/*/*) target=detail-play ;;
     series/*) target=title-detail-name ;;
     search) target=search-input ;;
     settings) target=settings-page ;;
@@ -121,7 +121,7 @@ mode=$dark
 capture home-dark '' || result=1
 capture movie-detail 'movie/tt0088763' || result=1
 capture series-detail 'series/tt12324366' || result=1
-capture episode-detail 'series/tt12324366/1/1' || result=1
+capture episode-selection 'series/tt12324366/1/1' || result=1
 capture search 'search' || result=1
 capture settings 'settings' || result=1
 mode=$light

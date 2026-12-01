@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detailStreamTarget, filterStreams, getAvailableStreamFilterGroups, getStreamCardMetadata, getStreamFilterTags, getStreamPlayback, getStreamPresentation, matchesStreamFilters, retainAvailableStreamFilters } from '../lib/stream-selection.ts';
+import { detailResumePosition, detailStreamTarget, filterStreams, getAvailableStreamFilterGroups, getStreamCardMetadata, getStreamFilterTags, getStreamPlayback, getStreamPresentation, matchesStreamFilters, parseEpisodeCoordinates, retainAvailableStreamFilters } from '../lib/stream-selection.ts';
 import { streamTargetId } from '../lib/stream-api.ts';
 import { getStreamFilterTags as getWebStreamFilterTags } from '../../lib/media/stream-release-info.ts';
 
-test('Play keeps movie, series overview and episode route identities distinct', () => {
+test('Play keeps movie and exact episode stream targets distinct', () => {
   const active = { season: 2, number: 3 };
   const route = { season: 0, number: 4 };
   assert.equal(streamTargetId(detailStreamTarget('movie', 'tt123', undefined, active)), 'tt123');
@@ -14,6 +14,23 @@ test('Play keeps movie, series overview and episode route identities distinct', 
   assert.equal(detailStreamTarget('series', 'tt123'), null);
   assert.equal(detailStreamTarget('series', 'tt123', { season: 1, number: 0 }, active), null);
   assert.equal(detailStreamTarget('movie', 'invalid'), null);
+});
+
+test('show navigation accepts exact episode coordinates, including specials, and rejects invalid links', () => {
+  assert.deepEqual(parseEpisodeCoordinates('4', '18'), { season: 4, number: 18 });
+  assert.deepEqual(parseEpisodeCoordinates('0', '1'), { season: 0, number: 1 });
+  for (const [season, episode] of [[undefined, '1'], ['','1'], ['1','0'], ['-1','1'], ['1','1.5'], ['1','10001'], [['1'], '2']]) {
+    assert.equal(parseEpisodeCoordinates(season, episode), undefined);
+  }
+});
+
+test('choosing another episode never inherits the original resume position', () => {
+  const initial = { season: 4, number: 18 };
+  assert.equal(detailResumePosition(detailStreamTarget('series', 'tt123', initial), initial, 235), 235);
+  assert.equal(detailResumePosition(detailStreamTarget('series', 'tt123', { season: 4, number: 19 }), initial, 235), undefined);
+  assert.equal(detailResumePosition(detailStreamTarget('series', 'tt123', { season: 1, number: 18 }), initial, 235), undefined);
+  assert.equal(detailResumePosition(detailStreamTarget('movie', 'tt123'), undefined, 235), 235);
+  assert.equal(detailResumePosition(detailStreamTarget('movie', 'tt123'), undefined, Infinity), undefined);
 });
 
 test('stream filters use OR within a group and AND across groups', () => {

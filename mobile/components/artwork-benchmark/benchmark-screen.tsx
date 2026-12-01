@@ -43,7 +43,7 @@ function profilesFor(width: number, height: number): Profile[] {
   const roomy = width >= 720;
   return [
     { id: 'carousel', quality: 'carousel', width, height: Math.round(heroLayout(width, height, 0, 0).height - 4) },
-    { id: 'detail', quality: 'full', width, height: Math.round(detailArtworkHeight(width, height, roomy, false) + detailArtworkOverlap(roomy, height) - 4), contentPosition: { top: '38%', left: '50%' } },
+    { id: 'detail', quality: 'full', width, height: Math.round(detailArtworkHeight(width, height, roomy) + detailArtworkOverlap(roomy, height) - 4), contentPosition: { top: '38%', left: '50%' } },
     { id: 'resume', quality: 'episode', placement: 'lower', width: layout.width, height: Math.round(layout.width * 0.45) + 36 },
     { id: 'episode', quality: 'episode', placement: 'standard', width: layout.width, height: episodeHeight,
       imageHeight: layout.imageHeight, imageEnd: episodeGlassGeometry(layout.imageHeight, episodeHeight), contentStart: layout.artworkHeight / episodeHeight },
