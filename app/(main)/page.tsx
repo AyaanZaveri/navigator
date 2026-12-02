@@ -11,7 +11,7 @@ import { HomeFeatured, HomeHeroSkeleton } from "@/components/home-hero";
 import { loadHomeHeroItems } from "@/lib/server/home-hero";
 import { createHash } from "node:crypto";
 import type { HomeCatalogEntry, HomeCatalogSection, InitialHomeCatalog } from "@/lib/home-catalogs";
-import { CATALOG_BATCH_SIZE, INITIAL_CATALOG_COUNT } from "@/lib/home-catalogs";
+import { CATALOG_BATCH_SIZE, INITIAL_CATALOG_COUNT, listsOnHome } from "@/lib/home-catalogs";
 import type { StremioAddonCatalog } from "@/types/stremio";
 import { Suspense } from "react";
 import homeStyles from "./home-page.module.css";
@@ -37,7 +37,7 @@ async function buildCatalogEntries(): Promise<HomeCatalogEntry[]> {
   const addons = await getInstalledAddons(true);
 
   const catalogEntries = addons.flatMap((addon) =>
-    (addon.manifest.catalogs || []).map((catalog: StremioAddonCatalog) => ({
+    (addon.manifest.catalogs || []).filter(listsOnHome).map((catalog: StremioAddonCatalog) => ({
       addonTransportUrl: addon.transportUrl,
       catalogId: catalog.id,
       catalogType: catalog.type,
