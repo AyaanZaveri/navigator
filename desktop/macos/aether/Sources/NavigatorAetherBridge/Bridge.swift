@@ -18,9 +18,12 @@ final class PlaybackBridge {
     private var session: String?
     private var loadTask: Task<Void, Never>?
     private var seekTask: Task<Void, Never>?
-    /// Keyframe stills for the seek bar, read from the source by a dedicated
-    /// extractor. One decode runs at a time and the newest hover goes next.
+    /// Keyframe stills for the seek bar. Indexed MKV/MP4 H.264/HEVC streams use
+    /// parallel HTTP keep-alive reads and VideoToolbox hardware decode; other
+    /// streams fall back to AetherEngine's resident cache and FrameExtractor.
     private var source: (url: URL, headers: [String: String])?
+    private var stillCache = StillCache()
+    private var keyframePreviewer: KeyframePreviewer?
     private var stills: FrameExtractor?
     private var stillWanted: (request: Int, at: Double)?
     private var stillWorker: Task<Void, Never>?
@@ -82,6 +85,11 @@ final class PlaybackBridge {
         stillWarm = nil
         stillWanted = nil
         source = nil
+        stillCache.clear()
+        if let previewer = keyframePreviewer {
+            keyframePreviewer = nil
+            Task { await previewer.shutdown() }
+        }
         if let extractor = stills {
             stills = nil
             Task { await extractor.shutdown() }
@@ -164,11 +172,13 @@ final class PlaybackBridge {
                   let request = message["request"] as? Int else {
                 // The pointer left the bar. A decode in flight finishes as a cached frame.
                 stillWanted = nil
+                if let previewer = keyframePreviewer {
+                    Task { await previewer.cancelWanted() }
+                }
                 Task { await engine.releaseScrubPreviewDecoders() }
                 return
             }
-            stillWanted = (request, at)
-            runStills()
+            handleThumbnail(request: request, at: at)
         case "preview-warm":
             // The controls appeared, so a hover may follow. Reopen a closed decoder now.
             warmStills(decode: false)
@@ -232,12 +242,47 @@ final class PlaybackBridge {
         if let timer { RunLoop.main.add(timer, forMode: .common) }
     }
 
-    private typealias Still = (image: CGImage, position: Double, range: Range<Double>?)
+    private func ensureKeyframePreviewer() -> KeyframePreviewer? {
+        if let keyframePreviewer { return keyframePreviewer }
+        guard let source else { return nil }
+        let token = generation
+        let previewer = KeyframePreviewer(
+            url: source.url,
+            headers: source.headers,
+            maxWidth: 448,
+            onResult: { [weak self] still, matchedRequest in
+                Task { @MainActor [weak self] in
+                    guard let self, self.generation == token else { return }
+                    self.stillCache.insert(still)
+                    if let matchedRequest {
+                        if self.stillWanted?.request == matchedRequest {
+                            self.stillWanted = nil
+                        }
+                        self.emitStillResult(request: matchedRequest, still)
+                    } else if let pending = self.stillWanted,
+                              let range = still.range, range.contains(pending.at) {
+                        self.stillWanted = nil
+                        self.emitStillResult(request: pending.request, still)
+                    } else {
+                        self.emitStillResult(request: nil, still)
+                    }
+                }
+            },
+            onMiss: { [weak self] request, _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.generation == token else { return }
+                    if self.stillWanted?.request == request {
+                        self.runFallbackStills()
+                    }
+                }
+            }
+        )
+        keyframePreviewer = previewer
+        return previewer
+    }
 
-    /// A session-independent extractor. AetherEngine's own extractor skips
-    /// every still until playback reports several healthy buffer ticks, which
-    /// shows "Preview unavailable" after each seek. Startup is protected here
-    /// by waiting for the first frame and by `yieldToPlayback()`.
+    /// Fallback extractor for streams without an indexed H.264/HEVC keyframe
+    /// table (HLS, fragmented MP4, VP9, unindexed MKV).
     private func stillExtractor() -> FrameExtractor? {
         if let stills { return stills }
         guard let source else { return nil }
@@ -247,40 +292,117 @@ final class PlaybackBridge {
     }
 
     private func warmStills(decode: Bool) {
-        guard ready, stillWarm == nil, !engine.scrubPreviewDrawsInView, let extractor = stillExtractor() else { return }
+        guard ready, stillWarm == nil, !engine.scrubPreviewDrawsInView else { return }
         let token = generation
         let target = engine.duration.isFinite && engine.duration > 0 ? engine.duration / 2 : nil
+        let previewer = ensureKeyframePreviewer()
         stillWarm = Task { [weak self] in
             await self?.yieldToPlayback()
             guard let self, self.generation == token else { return }
-            // Opening is idempotent and resets the extractor's idle close.
+            if let previewer, await previewer.prepare(decodeWarmFrame: decode) {
+                if self.generation == token { self.stillWarm = nil }
+                return
+            }
+            guard self.generation == token, let extractor = self.stillExtractor() else { return }
             await extractor.prewarm()
-            // The first decode also starts the hardware decoder and colour conversion.
-            // A hover in flight owns the extractor; never cancel it for a warm-up.
             if decode, let target, self.generation == token, self.stillWorker == nil,
-               let image = await extractor.thumbnail(at: target, maxWidth: 448), self.generation == token {
-                self.emitStill(request: nil, (image, target, nil))
+               let image = await extractor.thumbnail(at: target, maxWidth: 448), self.generation == token,
+               let still = await Self.encodeStillOffMain(image: image, position: target, range: nil),
+               self.generation == token {
+                self.stillCache.insert(still, fallbackSeconds: target)
+                self.emitStillResult(request: nil, still)
             }
             if self.generation == token { self.stillWarm = nil }
         }
     }
 
-    /// Newest hover wins, but a decode in flight is never thrown away: it is
-    /// shown as a frame while the pointer moves, then the newest target runs.
-    private func runStills() {
+    private func handleThumbnail(request: Int, at seconds: Double) {
+        let started = ProcessInfo.processInfo.systemUptime
+        if let cached = stillCache.get(at: seconds) {
+            stillWanted = nil
+            if let previewer = keyframePreviewer {
+                Task { await previewer.cancelWanted() }
+            }
+            trace("cache-hit at=\(Int(seconds))", since: started)
+            emitStillResult(request: request, cached)
+            return
+        }
+        stillWanted = (request, seconds)
+        let token = generation
+        // Prefer zero-network resident media when already buffered in AetherEngine.
+        if engine.residentRanges.contains(where: { $0.contains(seconds) }) {
+            Task { [weak self] in
+                guard let self, self.generation == token else { return }
+                let resident = await self.engine.scrubPreviewFrame(
+                    atSeconds: seconds, refined: false, maxWidth: 448, isCancelled: { false }
+                )
+                guard self.generation == token else { return }
+                if let frame = resident,
+                   let encoded = await Self.encodeStillOffMain(
+                       image: frame.image, position: frame.actualSeconds, range: frame.validRange
+                   ), self.generation == token {
+                    self.stillCache.insert(encoded, fallbackSeconds: seconds)
+                    if frame.validRange?.contains(seconds) != false {
+                        if self.stillWanted?.request == request {
+                            self.stillWanted = nil
+                            self.emitStillResult(request: request, encoded)
+                        } else {
+                            self.emitStillResult(request: nil, encoded)
+                        }
+                        return
+                    }
+                    self.emitStillResult(request: nil, encoded)
+                }
+                guard self.stillWanted?.request == request else { return }
+                self.dispatchIndexedOrFallback(request: request, seconds: seconds)
+            }
+            return
+        }
+        dispatchIndexedOrFallback(request: request, seconds: seconds)
+    }
+
+    private func dispatchIndexedOrFallback(request: Int, seconds: Double) {
+        if loaded, !engine.scrubPreviewDrawsInView, let previewer = ensureKeyframePreviewer() {
+            let token = generation
+            Task { [weak self] in
+                let handled = await previewer.request(id: request, seconds: seconds)
+                guard !handled else { return }
+                await MainActor.run { [weak self] in
+                    guard let self, self.generation == token, self.stillWanted?.request == request else { return }
+                    self.runFallbackStills()
+                }
+            }
+            return
+        }
+        runFallbackStills()
+    }
+
+    /// Fallback worker for resident segments and unindexed containers.
+    /// Newest hover wins, and completed work is cached and shown while moving.
+    private func runFallbackStills() {
         guard stillWorker == nil else { return }
         let token = generation
         stillWorker = Task { [weak self] in
             while true {
                 guard let self, self.generation == token else { return }
                 guard let want = self.stillWanted else { self.stillWorker = nil; return }
-                let still = await self.still(at: want.at)
+                if let cached = self.stillCache.get(at: want.at) {
+                    if self.stillWanted?.request == want.request {
+                        self.stillWanted = nil
+                        self.emitStillResult(request: want.request, cached)
+                    }
+                    continue
+                }
+                let still = await self.fallbackStill(at: want.at)
                 guard self.generation == token else { return }
+                if let still {
+                    self.stillCache.insert(still, fallbackSeconds: want.at)
+                }
                 if self.stillWanted?.request == want.request {
                     self.stillWanted = nil
-                    self.emitStill(request: want.request, still)
+                    self.emitStillResult(request: want.request, still)
                 } else if let still {
-                    self.emitStill(request: nil, still)
+                    self.emitStillResult(request: nil, still)
                 }
             }
         }
@@ -293,32 +415,44 @@ final class PlaybackBridge {
         FileHandle.standardError.write(Data("PREVIEW_TRACE \(text()) \(ms)ms\n".utf8))
     }
 
-    private func still(at seconds: Double) async -> Still? {
+    private nonisolated static func encodeStillOffMain(
+        image: CGImage,
+        position: Double,
+        range: Range<Double>?
+    ) async -> StillResult? {
+        await Task.detached(priority: .userInitiated) {
+            guard let jpeg = StillImageEncoder.jpeg(from: image, quality: 0.72) else { return nil }
+            // Align position to range.lowerBound when an interval is known so
+            // frontend range caching accepts the interval.
+            let pos = range?.lowerBound ?? position
+            return StillResult(position: pos, range: range, jpeg: jpeg)
+        }.value
+    }
+
+    private func fallbackStill(at seconds: Double) async -> StillResult? {
         let started = ProcessInfo.processInfo.systemUptime
-        defer { trace("total at=\(Int(seconds))", since: started) }
-        // Resident media first: exact keyframe times, no second connection.
+        defer { trace("fallback total at=\(Int(seconds))", since: started) }
+        // Resident media first: exact segment times, no second connection.
         let resident = await engine.scrubPreviewFrame(atSeconds: seconds, refined: false, maxWidth: 448, isCancelled: { false })
         trace("resident at=\(Int(seconds)) hit=\(resident != nil) range=\(String(describing: resident?.validRange))", since: started)
         if let frame = resident {
             let range: Range<Double>? = frame.validRange
-            if range?.contains(seconds) != false { return (frame.image, frame.actualSeconds, range) }
-            // A still-ladder rung from another segment. Show it while the exact keyframe decodes.
-            emitStill(request: nil, (frame.image, frame.actualSeconds, range))
+            if let encoded = await Self.encodeStillOffMain(image: frame.image, position: frame.actualSeconds, range: range) {
+                if range?.contains(seconds) != false { return encoded }
+                // A still-ladder rung from another segment. Cache and show it while the target decodes.
+                stillCache.insert(encoded)
+                emitStillResult(request: nil, encoded)
+            }
         }
         // Dolby Vision without a base layer needs the compositor. Report time only.
         guard loaded, !engine.scrubPreviewDrawsInView, let extractor = stillExtractor() else { return nil }
         let yielded = ProcessInfo.processInfo.systemUptime
         await yieldToPlayback()
         trace("yield at=\(Int(seconds)) phase=\(String(describing: engine.playbackPhase))", since: yielded)
-        // Keyframe mode: one decoded picture per hover. Frame-accurate previews
-        // decode the whole GOP, which takes seconds for long-GOP 4K releases.
-        // FFmpeg's Matroska seek parses every cluster to the end of the file when
-        // the target resolves to the last cue, which took 3.7 s on a CDN-like
-        // origin. Read the end credits from a keyframe at least 12 s earlier.
         let duration = engine.duration
         let read = duration.isFinite && duration > 60 ? min(seconds, duration - 12) : seconds
         guard let image = await extractor.thumbnail(at: read, maxWidth: 448) else { return nil }
-        return (image, seconds, nil)
+        return await Self.encodeStillOffMain(image: image, position: seconds, range: nil)
     }
 
     /// Briefly defer source reads while playback starts or refills after a seek.
@@ -331,12 +465,12 @@ final class PlaybackBridge {
         }
     }
 
-    private func emitStill(request: Int?, _ still: Still?) {
+    private func emitStillResult(request: Int?, _ still: StillResult?) {
         var result: [String: Any] = ["position": NSNull(), "src": NSNull()]
         if let request { result["request"] = request }
-        if let still, let jpeg = NSBitmapImageRep(cgImage: still.image).representation(using: .jpeg, properties: [.compressionFactor: 0.72]) {
+        if let still {
             result["position"] = still.position
-            result["src"] = "data:image/jpeg;base64," + jpeg.base64EncodedString()
+            result["src"] = still.dataURL
             if let range = still.range { result["range"] = ["start": range.lowerBound, "end": range.upperBound] }
         } else if request == nil {
             return

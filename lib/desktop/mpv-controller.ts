@@ -95,7 +95,7 @@ export class MpvController extends EventTarget {
       const image = new Image(); image.src = src;
       void image.decode?.().catch(() => {});
       this.decodedPreviews.set(position, image);
-      while (this.decodedPreviews.size > 24) this.decodedPreviews.delete(this.decodedPreviews.keys().next().value!);
+      while (this.decodedPreviews.size > 36) this.decodedPreviews.delete(this.decodedPreviews.keys().next().value!);
     }
   }
   private previewOwner?: "scrub" | "chapter";

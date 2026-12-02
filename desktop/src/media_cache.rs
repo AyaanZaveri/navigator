@@ -12,9 +12,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-const CAPACITY: usize = 64 << 20;
+const CAPACITY: usize = 72 << 20;
+const PREVIEW_RESERVE: usize = 8 << 20;
 const CHUNK: usize = 64 << 10;
 const MAX_PIECES: usize = 4096;
+/// Minimum upstream fetch size for keyframe-sized preview reads (>= 64 KiB)
+/// so a keyframe larger than the initial container guess avoids a second RTT.
+const PREVIEW_READAHEAD_TRIGGER: u64 = 64 << 10;
+const PREVIEW_MIN_FETCH: u64 = 320 << 10;
 // Thumbnail workers and the relay share the same concurrency budget.
 pub(crate) const PREVIEW_READ_SLOTS: usize = 3;
 const PREVIEW_WAIT: Duration = Duration::from_millis(150);
@@ -49,6 +54,7 @@ struct Piece {
 struct Bytes {
     pieces: BTreeMap<u64, Piece>,
     bytes: usize,
+    playback_bytes: usize,
     clock: u64,
 }
 impl Bytes {
@@ -64,6 +70,14 @@ impl Bytes {
     }
     fn next(&self, at: u64) -> Option<u64> {
         self.pieces.range(at..).next().map(|(start, _)| *start)
+    }
+    fn remove_key(&mut self, key: u64) {
+        if let Some(piece) = self.pieces.remove(&key) {
+            self.bytes -= piece.data.len();
+            if piece.playback {
+                self.playback_bytes -= piece.data.len();
+            }
+        }
     }
     fn put(&mut self, at: u64, data: &[u8], playback: bool, capacity: usize) {
         if data.is_empty() || data.len() > capacity {
@@ -88,7 +102,28 @@ impl Bytes {
             .map(|(start, _)| *start)
             .collect();
         for key in replaced {
-            self.bytes -= self.pieces.remove(&key).unwrap().data.len();
+            self.remove_key(key);
+        }
+        // Reserve headroom for preview bytes in production-sized caches so
+        // sustained playback never blocks preview read-ahead from caching.
+        let playback_cap = if capacity > PREVIEW_RESERVE * 2 {
+            capacity - PREVIEW_RESERVE
+        } else {
+            capacity
+        };
+        if playback {
+            while self.playback_bytes + data.len() > playback_cap {
+                let oldest = self
+                    .pieces
+                    .iter()
+                    .filter(|(_, piece)| piece.playback)
+                    .min_by_key(|(_, piece)| piece.used)
+                    .map(|(key, _)| *key);
+                let Some(oldest) = oldest else {
+                    break;
+                };
+                self.remove_key(oldest);
+            }
         }
         while self.bytes + data.len() > capacity || self.pieces.len() >= MAX_PIECES {
             let oldest = self
@@ -100,10 +135,13 @@ impl Bytes {
             let Some(oldest) = oldest else {
                 return;
             }; // Previews never evict playback bytes.
-            self.bytes -= self.pieces.remove(&oldest).unwrap().data.len();
+            self.remove_key(oldest);
         }
         self.clock = self.clock.wrapping_add(1);
         self.bytes += data.len();
+        if playback {
+            self.playback_bytes += data.len();
+        }
         self.pieces.insert(
             at,
             Piece {
@@ -303,6 +341,9 @@ impl MediaSource {
             headers: headers.clone(),
             agent: ureq::Agent::config_builder()
                 .http_status_as_error(false)
+                .max_idle_connections(16)
+                .max_idle_connections_per_host(8)
+                .max_idle_age(Duration::from_secs(60))
                 .timeout_connect(Some(Duration::from_secs(5)))
                 .timeout_recv_response(Some(Duration::from_secs(10)))
                 .timeout_per_read(Some(Duration::from_secs(10)))
@@ -462,23 +503,27 @@ struct Request {
     authorization: Option<String>,
 }
 fn request(socket: &mut TcpStream) -> io::Result<Request> {
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(512);
+    let mut chunk = [0_u8; 4096];
     let started = Instant::now();
-    for _ in 0..8192 {
+    loop {
         let left = Duration::from_secs(3).saturating_sub(started.elapsed());
         if left.is_zero() {
             return Err(invalid());
         }
         socket.set_read_timeout(Some(left))?;
-        let mut byte = [0];
-        socket.read_exact(&mut byte)?;
-        bytes.push(byte[0]);
-        if bytes.ends_with(b"\r\n\r\n") {
+        let n = socket.read(&mut chunk)?;
+        if n == 0 {
+            return Err(invalid());
+        }
+        if bytes.len() + n > 8192 {
+            return Err(invalid());
+        }
+        bytes.extend_from_slice(&chunk[..n]);
+        if let Some(pos) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+            bytes.truncate(pos + 4);
             break;
         }
-    }
-    if !bytes.ends_with(b"\r\n\r\n") {
-        return Err(invalid());
     }
     let text = std::str::from_utf8(&bytes).map_err(|_| invalid())?;
     let mut lines = text.split("\r\n");
@@ -645,7 +690,8 @@ fn relay(
     source: &Shared,
     response: ureq::http::Response<ureq::Body>,
     start: u64,
-    end: u64,
+    write_end: u64,
+    fetch_end: u64,
     preview: bool,
     reading: &Reading<'_>,
 ) -> io::Result<()> {
@@ -653,13 +699,15 @@ fn relay(
     let mut reader = response.into_body().into_reader();
     let mut at = start;
     let mut bytes = [0_u8; CHUNK];
-    while at <= end && !source.closed.load(Ordering::Acquire) {
-        let len = (end - at).saturating_add(1).min(CHUNK as u64) as usize;
+    let mut signaled_eof = false;
+    while at <= fetch_end && !source.closed.load(Ordering::Acquire) {
+        let len = (fetch_end - at).saturating_add(1).min(CHUNK as u64) as usize;
         let n = reader.read(&mut bytes[..len])?;
         if n == 0 || source.closed.load(Ordering::Acquire) {
             return Err(invalid());
         }
         source.remember(at, &bytes[..n], !preview);
+        let prev = at;
         at += n as u64;
         {
             let mut state = source.state.lock().unwrap();
@@ -667,7 +715,21 @@ fn relay(
                 f.next = at;
             }
         }
-        socket.write_all(&bytes[..n])?;
+        if prev <= write_end {
+            let write_len = (write_end - prev).saturating_add(1).min(n as u64) as usize;
+            socket.write_all(&bytes[..write_len])?;
+            // Release the loopback reader immediately once its requested range is
+            // complete, while any preview read-ahead finishes caching in-flight.
+            if at > write_end && write_end < fetch_end && !signaled_eof {
+                let _ = socket.shutdown(Shutdown::Write);
+                signaled_eof = true;
+            }
+        }
+    }
+    // ureq only returns a keep-alive connection to its pool when read() observes
+    // EOF after Content-Length is fulfilled. This performs zero network I/O.
+    if at > fetch_end {
+        let _ = reader.read(&mut [0_u8; 1]);
     }
     Ok(())
 }
@@ -769,10 +831,23 @@ fn serve(
                     state.bytes.next(at).unwrap_or(u64::MAX)
                 };
                 let last = end.min(next.saturating_sub(1));
-                let reading = flight(source, at, last, preview)?;
+                let request_len = end.saturating_sub(start).saturating_add(1);
+                let fetch_end = if preview
+                    && request_len >= PREVIEW_READAHEAD_TRIGGER
+                    && last == end
+                    && last.saturating_sub(at).saturating_add(1) < PREVIEW_MIN_FETCH
+                {
+                    at.saturating_add(PREVIEW_MIN_FETCH - 1)
+                        .min(entity.size - 1)
+                        .min(next.saturating_sub(1))
+                        .max(last)
+                } else {
+                    last
+                };
+                let reading = flight(source, at, fetch_end, preview)?;
                 let response = source.open(
                     "GET",
-                    Some(&format!("bytes={at}-{last}")),
+                    Some(&format!("bytes={at}-{fetch_end}")),
                     entity.validator(),
                     preview,
                 )?;
@@ -781,13 +856,13 @@ fn serve(
                 };
                 if response.status().as_u16() != 206
                     || actual_start != at
-                    || actual_end != last
+                    || actual_end != fetch_end
                     || unsafe_type(&response)
                 {
                     return Err(invalid());
                 }
                 source.entity(new)?;
-                relay(&mut socket, source, response, at, last, preview, &reading)?;
+                relay(&mut socket, source, response, at, last, fetch_end, preview, &reading)?;
                 at = last + 1;
             }
         }
@@ -840,7 +915,7 @@ fn serve(
         return Ok(());
     }
     if let Some((_, start, end)) = described {
-        relay(&mut socket, source, response, start, end, preview, &reading)
+        relay(&mut socket, source, response, start, end, end, preview, &reading)
     } else {
         // Unknown-size and error responses are passed through, never accumulated.
         let mut reader = response.body_mut().as_reader();
@@ -1353,5 +1428,124 @@ pub(crate) mod tests {
             assert!(bytes.starts_with(&format!("HTTP/1.1 {status}")), "{bytes}");
         }
         assert_eq!(origin.requests.load(Ordering::SeqCst), 0);
+    }
+    #[test]
+    fn upstream_keep_alive_reuses_connections_and_preview_readahead_avoids_second_rtt() {
+        let expected: Vec<u8> = (0..(512 * 1024))
+            .map(|i| ((i * 73 + 19) % 251) as u8)
+            .collect();
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let connections = Arc::new(AtomicUsize::new(0));
+        let requests = Arc::new(AtomicUsize::new(0));
+        let stopped = Arc::new(AtomicBool::new(false));
+        let (conn_count, req_count, stop, body) = (
+            connections.clone(),
+            requests.clone(),
+            stopped.clone(),
+            expected.clone(),
+        );
+        let server = std::thread::spawn(move || {
+            for socket in listener.incoming() {
+                if stop.load(Ordering::Acquire) {
+                    break;
+                }
+                let Ok(mut socket) = socket else { break };
+                conn_count.fetch_add(1, Ordering::SeqCst);
+                let _ = socket.set_read_timeout(Some(Duration::from_secs(2)));
+                let _ = socket.set_write_timeout(Some(Duration::from_secs(2)));
+                loop {
+                    let Ok(req) = request(&mut socket) else {
+                        break;
+                    };
+                    req_count.fetch_add(1, Ordering::SeqCst);
+                    let range = Range::parse(req.range.as_deref()).unwrap();
+                    let (start, end) = range.bounds(body.len() as u64).unwrap();
+                    let slice = &body[start as usize..=end as usize];
+                    let status = if range == Range::All {
+                        "200 OK"
+                    } else {
+                        "206 Partial Content"
+                    };
+                    let mut head = format!(
+                        "HTTP/1.1 {status}\r\nAccept-Ranges: bytes\r\nContent-Type: video/x-matroska\r\nContent-Length: {}\r\nConnection: keep-alive\r\n",
+                        slice.len()
+                    );
+                    if range != Range::All {
+                        head.push_str(&format!(
+                            "Content-Range: bytes {start}-{end}/{}\r\n",
+                            body.len()
+                        ));
+                    }
+                    head.push_str("\r\n");
+                    if socket.write_all(head.as_bytes()).is_err()
+                        || socket.write_all(slice).is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+        });
+        let source = MediaSource::new(&format!("http://{address}/video.mkv"), &Headers::new())
+            .unwrap();
+        // Establish entity via playback range read.
+        assert_eq!(
+            get(&source.playback_url(), Some("bytes=0-1023")).1,
+            expected[..1024]
+        );
+        // Simulate a 96 KiB MKV keyframe initial guess followed by a tail read up to 240 KiB.
+        let first_end = 1024 + 96 * 1024 - 1;
+        assert_eq!(
+            get(
+                &source.preview_url(),
+                Some(&format!("bytes=1024-{first_end}"))
+            )
+            .1,
+            expected[1024..=first_end]
+        );
+        let tail_start = first_end + 1;
+        let tail_end = 1024 + 240 * 1024 - 1;
+        assert_eq!(
+            get(
+                &source.preview_url(),
+                Some(&format!("bytes={tail_start}-{tail_end}"))
+            )
+            .1,
+            expected[tail_start..=tail_end]
+        );
+        // Third distinct read further in the file should still reuse the same keep-alive socket.
+        assert_eq!(
+            get(&source.preview_url(), Some("bytes=400000-401023")).1,
+            expected[400000..=401023]
+        );
+        assert_eq!(
+            requests.load(Ordering::SeqCst),
+            3,
+            "96 KiB preview read-ahead must satisfy the follow-up tail read from RAM"
+        );
+        assert_eq!(
+            connections.load(Ordering::SeqCst),
+            1,
+            "Upstream range requests must reuse the pooled HTTP/1.1 keep-alive connection"
+        );
+        drop(source);
+        stopped.store(true, Ordering::Release);
+        let _ = TcpStream::connect(address);
+        let _ = server.join();
+    }
+    #[test]
+    fn preview_reserve_prevents_full_playback_cache_from_blocking_preview_bytes() {
+        let mut cache = Bytes::default();
+        let cap = 24 << 20; // > 2 * PREVIEW_RESERVE (16 MiB), playback cap = 16 MiB.
+        let chunk = vec![7_u8; 4 << 20];
+        for i in 0..6_u64 {
+            cache.put(i * (4 << 20), &chunk, true, cap);
+        }
+        assert!(cache.playback_bytes <= cap - PREVIEW_RESERVE);
+        cache.put(100 << 20, &[42_u8; 256 << 10], false, cap);
+        assert!(
+            cache.get(100 << 20).is_some(),
+            "Preview bytes must still cache after playback reaches its cap"
+        );
     }
 }

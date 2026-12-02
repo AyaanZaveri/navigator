@@ -9,9 +9,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The thumbs session frees its decoders after ten idle seconds. A warm hint
-/// after this long renders one keyframe so they are open again for a hover.
-const WARM_AFTER: Duration = Duration::from_secs(8);
+/// Keep the lightweight single-frame decoders warm across brief pauses and
+/// control hides. A warm hint after this interval reopens them if they idled out.
+const KEEP_DECODERS: Duration = Duration::from_secs(45);
+const WARM_AFTER: Duration = Duration::from_secs(35);
 
 type Emit = Arc<dyn Fn(Value) + Send + Sync>;
 #[derive(Clone, Copy)]
@@ -82,14 +83,17 @@ impl Previews {
                     max_requests: Some(2048),
                     ..Options::default()
                 };
+                let workers = std::thread::available_parallelism()
+                    .map_or(2, |count| count.get().clamp(2, 4));
                 let settings = Settings {
                     width: 448,
                     quality: 72,
-                    // The image server owns the 256-entry, 16 MiB cache. Keep
+                    // The image server owns the 512-entry, 16 MiB cache. Keep
                     // a few working JPEGs in the decoder so late fetches cannot
                     // evict its current frame and trigger a duplicate download.
                     cache: if opened.images.is_some() { 4 } else { 96 },
-                    workers: 2,
+                    workers,
+                    keep_decoders: KEEP_DECODERS,
                     // Give the latest target a slot when two older range reads stall.
                     fetches: crate::media_cache::PREVIEW_READ_SLOTS,
                     ..Settings::default()

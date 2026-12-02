@@ -17,6 +17,29 @@ struct BridgeTests {
         #expect(parent.subviews.isEmpty)
     }
 
+    @Test func stillCacheIntervalsAndBounds() {
+        var cache = StillCache(maxEntries: 2, maxBytes: 10)
+        let a = StillResult(position: 10.0, range: 10.0..<20.0, jpeg: Data([1, 2, 3, 4]))
+        let b = StillResult(position: 20.0, range: 20.0..<30.0, jpeg: Data([5, 6, 7, 8]))
+        cache.insert(a)
+        cache.insert(b)
+        // Intra-GOP hit promotes `a` to MRU.
+        #expect(cache.get(at: 14.5)?.position == 10.0)
+        #expect(cache.get(at: 20.0)?.position == 20.0)
+        #expect(cache.get(at: 14.5)?.position == 10.0)
+        // Inserting `c` evicts LRU `b`.
+        let c = StillResult(position: 30.0, range: 30.0..<40.0, jpeg: Data([9, 10, 11, 12]))
+        cache.insert(c)
+        #expect(cache.get(at: 25.0) == nil)
+        #expect(cache.get(at: 12.0)?.position == 10.0)
+        #expect(cache.get(at: 35.0)?.position == 30.0)
+        // Fallback stills without a range key on whole-second buckets.
+        let unindexed = StillResult(position: 50.4, range: nil, jpeg: Data([1, 2]))
+        cache.insert(unindexed, fallbackSeconds: 50.4)
+        #expect(cache.get(at: 50.9)?.position == 50.4)
+        #expect(cache.get(at: 51.0) == nil)
+    }
+
     @MainActor
     private final class Events {
         var messages: [[String: Any]] = []
@@ -204,8 +227,14 @@ struct BridgeTests {
             let bytes = try #require(Data(base64Encoded: String(jpeg.dropFirst(prefix.count))))
             let decoded = try #require(NSBitmapImageRep(data: bytes))
             #expect(decoded.pixelsWide > 0 && decoded.pixelsWide <= 448)
-            #expect(abs((reply["position"] as? Double ?? -1) - target) < 0.1)
-            #expect(reply["range"] == nil, "An independent preview must not claim a resident interval")
+            let actualPos = try #require(reply["position"] as? Double)
+            if let range = reply["range"] as? [String: Double],
+               let start = range["start"], let end = range["end"] {
+                #expect(abs(actualPos - start) < 0.001)
+                #expect(start <= target && target < end)
+            } else {
+                #expect(abs(actualPos - target) < 0.1)
+            }
             #expect(abs((events.state["position"] as? Double ?? -1) - clock) < 0.5)
             #expect(events.state["paused"] as? Bool == true)
             print("Aether distant preview: target=\(target), JPEG=\(bytes.count) bytes, elapsed=\(Date().timeIntervalSince(started))s")
@@ -275,6 +304,10 @@ struct BridgeTests {
         let first = try await hover(200)
         try row("first-hover", ["ms": first.ms, "image": first.image])
         check("first-hover", first, under: 1500)
+        // Same 10-second keyframe interval as 200 s: must hit the native cache instantly.
+        let intraGop = try await hover(204)
+        try row("cached-intra-gop", ["ms": intraGop.ms, "image": intraGop.image])
+        check("cached-intra-gop", intraGop, under: 50)
         var later: [Double] = []
         for target in [240.0, 90, 300, 150, 270, 120] {
             let result = try await hover(target)
@@ -318,6 +351,9 @@ struct BridgeTests {
         let afterIdle = try await hover(180)
         try row("after-idle", ["ms": afterIdle.ms, "image": afterIdle.image])
         check("after-idle", afterIdle, under: 1500)
+        let afterIdleUncached = try await hover(45)
+        try row("after-idle-uncached", ["ms": afterIdleUncached.ms, "image": afterIdleUncached.image])
+        check("after-idle-uncached", afterIdleUncached, under: 1500)
         let median = later.sorted()[later.count / 2]
         try row("summary", ["firstMs": first.ms, "laterMedianMs": median, "failures": failures])
         try send("stop")
