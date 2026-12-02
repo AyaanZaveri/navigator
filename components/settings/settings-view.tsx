@@ -36,7 +36,7 @@ import {
 import { isSmallModelProvider, latestSmallModel, OPENAI_DEFAULT_BASE_URL, type ModelsDevModel } from "@/lib/models-dev";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { getArtworkSettings, saveArtworkToken, removeArtworkToken, saveMetadataProvider, type ArtworkSettingsState } from "@/app/actions/artwork-settings";
+import { getArtworkSettings, saveArtworkToken, removeArtworkToken, saveMetadataProvider, savePreferAddonMetadata, type ArtworkSettingsState } from "@/app/actions/artwork-settings";
 import { getMDBListSettings, saveMDBListKey, removeMDBListKey, type MDBListSettingsState } from "@/app/actions/mdblist-settings";
 import { continueWatchingKey } from "@/lib/media/continue-watching-query";
 import { invalidateSeriesSeasons } from "@/lib/media/series-season";
@@ -341,7 +341,7 @@ function MDBListSettings() {
 
 function ArtworkSettings() {
     const queries = useStreamQueries();
-    const [state, setState] = useState<ArtworkSettingsState>({ configured: false, personal: false, provider: "auto" });
+    const [state, setState] = useState<ArtworkSettingsState>({ configured: false, personal: false, provider: "auto", preferAddonMetadata: false });
     const { value: token, setValue: setToken, persist: persistToken } = useConnectionCredential("tmdb");
     const [loading, setLoading] = useState(true);
     const [pending, setPending] = useState<"save" | "remove" | "provider" | null>(null);
@@ -360,7 +360,7 @@ function ArtworkSettings() {
         return () => { active = false; window.removeEventListener(CONNECTION_CREDENTIALS_EVENT, load); };
     }, []);
 
-    async function update(operation: "save" | "remove" | ArtworkSettingsState["provider"]) {
+    async function update(operation: "save" | "remove" | ArtworkSettingsState["provider"] | boolean) {
         const changingProvider = operation !== "save" && operation !== "remove";
         const showError = changingProvider ? setProviderError : setError;
         setPending(changingProvider ? "provider" : operation);
@@ -369,7 +369,7 @@ function ArtworkSettings() {
         setStatus("");
         try {
             const result = operation === "save" ? await saveArtworkToken(token)
-                : operation === "remove" ? await removeArtworkToken() : await saveMetadataProvider(operation);
+                : operation === "remove" ? await removeArtworkToken() : typeof operation === "boolean" ? await savePreferAddonMetadata(operation) : await saveMetadataProvider(operation);
             if (!result.success) { showError(result.error); return; }
             queries?.metadata.invalidate();
             invalidateSeriesSeasons();
@@ -379,7 +379,7 @@ function ArtworkSettings() {
             }
             setState(result);
             if (operation === "save" || operation === "remove") persistToken(operation === "save" ? token.trim() : "");
-            setStatus(operation === "save" ? "Token saved" : operation === "remove" ? "Token removed" : "Metadata provider saved");
+            setStatus(operation === "save" ? "Token saved" : operation === "remove" ? "Token removed" : typeof operation === "boolean" ? "Metadata preference saved" : "Metadata provider saved");
         } catch {
             showError("Couldn’t save the setting. Check your connection and try again.");
         } finally { setPending(null); }
@@ -401,6 +401,15 @@ function ArtworkSettings() {
                 onValueChange={value => {
                     if (value === "auto" || value === "tmdb" || value === "cinemeta") void update(value);
                 }} />
+            <Field orientation="horizontal">
+                <FieldContent>
+                    <FieldLabel htmlFor="prefer-addon-metadata">Prefer add-on metadata</FieldLabel>
+                    <FieldDescription id="prefer-addon-metadata-description">Use artwork and title details from your add-ons when available.</FieldDescription>
+                </FieldContent>
+                <Switch id="prefer-addon-metadata" checked={state.preferAddonMetadata}
+                    aria-describedby={providerError ? "prefer-addon-metadata-description metadata-provider-error" : "prefer-addon-metadata-description"} disabled={loading || !!pending}
+                    onCheckedChange={enabled => void update(enabled)} />
+            </Field>
             {providerError && <p id="metadata-provider-error" role="alert" className="text-sm text-destructive">{providerError}</p>}
             <form autoComplete="off" data-form-type="other" className="min-w-0" aria-busy={loading || !!pending} onSubmit={(event) => { event.preventDefault(); if (!pending && token.trim()) void update("save"); }}>
                 <FieldGroup className="gap-4">

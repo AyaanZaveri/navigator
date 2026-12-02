@@ -97,7 +97,7 @@ async function main() {
         },
         '@/app/actions/search': { searchItems: async () => { throw new Error('Add-on search is forbidden'); } },
         '@/lib/tmdb-credentials': { getTMDBToken: async () => token },
-        '@/lib/server/metadata-provider': { getMetadataProvider: async () => 'auto' },
+        '@/lib/server/metadata-provider': { getMetadataProvider: async () => 'auto', getPreferAddonMetadata: async () => false },
         '@/lib/server/metadata-identity': { metadataIdentity: async () => ({ scope: 'fixture', revision: 'tmdb' }) },
         '@/lib/server/auth': { getAuthData: async () => ({ authKey: 'fixture' }) },
         '@/lib/server/outbound-fetch': { outboundFetch: async () => { throw new Error('Unexpected add-on metadata request'); } },

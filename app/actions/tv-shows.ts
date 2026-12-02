@@ -10,7 +10,8 @@ import type { MediaItem, StremioMetaResponse
 } from "@/types/stremio";
 import { getAuthData } from "@/lib/server/auth";
 import { getInstalledAddons } from "./auth";
-import { getMetadataProvider, type MetadataProvider } from "@/lib/server/metadata-provider";
+import { getMetadataProvider, getPreferAddonMetadata, type MetadataProvider } from "@/lib/server/metadata-provider";
+import { getTMDBToken } from "@/lib/tmdb-credentials";
 import { parseSeriesRouteId } from "@/lib/series-route";
 
 // ─── Helpers ─────────────────────────────────────────────────────
@@ -42,21 +43,33 @@ async function readCinemetaSeries(seriesId: string, signal?: AbortSignal) {
   return await cinemetaMetadata("series", seriesId, signal);
 }
 
-async function readSeriesVideos(seriesId: string, provider: MetadataProvider, signal?: AbortSignal) {
+async function readSeriesVideos(seriesId: string, provider: MetadataProvider, signal?: AbortSignal, preferAddonMetadata = false) {
   const fromCinemeta = () => readCinemetaSeries(seriesId, signal)
     .catch(() => { signal?.throwIfAborted(); return null; });
-  if (provider === "cinemeta") {
+  if (!preferAddonMetadata && provider !== "auto") {
     const meta = await fromCinemeta();
     if (meta?.videos?.length) return meta.videos;
   }
-  if (/^tmdb:/.test(seriesId)) return [];
+  if (/^tmdb:/.test(seriesId)) {
+    if (!preferAddonMetadata) return [];
+    const { resolveTMDBPlaybackId } = await import("@/lib/tmdb-discovery");
+    seriesId = await resolveTMDBPlaybackId(seriesId, "series", signal).catch(() => seriesId);
+    if (/^tmdb:/.test(seriesId)) return [];
+  }
   const addons = await getInstalledAddons();
   for (const addon of addons) {
     if (!addon.manifest.resources.some(resource => (typeof resource === "string" ? resource : resource.name) === "meta")) continue;
     const data = await fetchAddonResource<StremioMetaResponse>(addon.transportUrl, `meta/series/${seriesId}.json`, signal);
     if (data?.meta?.videos?.length) return data.meta.videos;
   }
-  return provider === "cinemeta" ? [] : (await fromCinemeta())?.videos ?? [];
+  return (preferAddonMetadata && provider === "cinemeta") || provider === "auto" ? (await fromCinemeta())?.videos ?? [] : [];
+}
+
+async function seriesMetadataPreference() {
+  const [provider, token, preferAddonMetadata] = await Promise.all([
+    getMetadataProvider(), getTMDBToken(), getPreferAddonMetadata(),
+  ]);
+  return { provider: provider !== "cinemeta" && token ? "tmdb" as const : "cinemeta" as const, preferAddonMetadata };
 }
 
 // ─── Seasons ─────────────────────────────────────────────────────
@@ -72,19 +85,19 @@ export interface Season {
 export async function fetchSeasons(seriesId: string, signal?: AbortSignal): Promise<Season[]> {
   try {
     seriesId = parseSeriesRouteId(seriesId).seriesId;
-    const provider = await getMetadataProvider();
-    if (provider === "tmdb" || (provider !== "cinemeta" && /^tmdb:/.test(seriesId))) {
+    const { provider, preferAddonMetadata } = await seriesMetadataPreference();
+    if (!preferAddonMetadata && provider === "tmdb") {
       const { getTMDBSeasons } = await import("@/lib/tmdb-discovery");
       const seasons = await getTMDBSeasons(seriesId, signal).catch(() => { signal?.throwIfAborted(); return []; });
       if (seasons.length) return seasons;
     }
-    const videos = await readSeriesVideos(seriesId, provider, signal);
+    const videos = await readSeriesVideos(seriesId, provider, signal, preferAddonMetadata);
     const seasonMap = new Map<number, number>();
     for (const video of videos) {
       const number = video.season ?? 1;
       seasonMap.set(number, (seasonMap.get(number) || 0) + 1);
     }
-    if (seasonMap.size === 0 && provider === "cinemeta" && /^tmdb:/.test(seriesId)) {
+    if (seasonMap.size === 0 && (provider === "tmdb" || /^tmdb:/.test(seriesId))) {
       const { getTMDBSeasons } = await import("@/lib/tmdb-discovery");
       return await getTMDBSeasons(seriesId, signal);
     }
@@ -123,7 +136,7 @@ export async function fetchEpisodes(
 ): Promise<Episode[]> {
   try {
     seriesId = parseSeriesRouteId(seriesId).seriesId;
-    const provider = await getMetadataProvider();
+    const { provider, preferAddonMetadata } = await seriesMetadataPreference();
     const nativeTMDBId = /^tmdb:/.test(seriesId);
     const fromTMDB = async () => {
       const { getTMDBSeasons, getTMDBEpisodes, mapTMDBSeasons } = await import("@/lib/tmdb-discovery");
@@ -132,15 +145,18 @@ export async function fetchEpisodes(
       return (await mapTMDBSeasons(seasons.filter(season => season.number > 0).map(season => season.number),
         number => getTMDBEpisodes(seriesId, number, signal), signal)).flat();
     };
-    if (provider === "tmdb" || (provider !== "cinemeta" && nativeTMDBId)) {
+    if (!preferAddonMetadata && provider === "tmdb") {
       const episodes = await fromTMDB().catch(() => { signal?.throwIfAborted(); return []; });
       if (episodes.length) return nativeTMDBId ? episodes : episodes.map(episode => ({
         ...episode, id: `${seriesId}:${episode.season}:${episode.episode}`, seriesId,
       }));
     }
 
-    const videos = await readSeriesVideos(seriesId, provider, signal);
-    if (!videos.length && provider === "cinemeta" && nativeTMDBId) return await fromTMDB();
+    const videos = await readSeriesVideos(seriesId, provider, signal, preferAddonMetadata);
+    if (!videos.length && (provider === "tmdb" || nativeTMDBId)) {
+      const episodes = await fromTMDB();
+      return nativeTMDBId ? episodes : episodes.map(episode => ({ ...episode, id: `${seriesId}:${episode.season}:${episode.episode}`, seriesId }));
+    }
     const selected = seasonNumber === undefined ? videos : videos.filter(video => (video.season ?? 1) === seasonNumber);
     return Promise.all(selected.map(async video => ({
       id: nativeTMDBId ? `${seriesId}:${video.season ?? 1}:${video.episode ?? 1}` : video.id,
@@ -177,9 +193,10 @@ export async function fetchEpisodeDetails(seriesId: string, season: number, epis
   const { metadataIdentity } = await import("@/lib/server/metadata-identity");
   const { serverMetadataCache, opaqueMetadataIdentity } = await import("@/lib/server/metadata-cache");
   const { episodeEnvelope } = await import("@/lib/media/metadata");
-  const { scope, revision, provider } = await metadataIdentity();
+  const { scope, revision, provider, preferAddonMetadata, tmdbConfigured } = await metadataIdentity();
   return serverMetadataCache.read(opaqueMetadataIdentity([scope, revision, "episode", seriesId, season, episode]), async sharedSignal => {
-    const item = await fetchEpisodeDetailsUncached(seriesId, season, episode, provider, sharedSignal);
+    const selected = provider === "auto" ? (tmdbConfigured ? "tmdb" : "cinemeta") : provider;
+    const item = await fetchEpisodeDetailsUncached(seriesId, season, episode, selected, sharedSignal, preferAddonMetadata);
     if (item) episodeEnvelope(item, seriesId, Date.now());
     return item;
   }, signal);
@@ -190,10 +207,11 @@ async function fetchEpisodeDetailsUncached(
   season: number,
   episode: number,
   provider: MetadataProvider,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  preferAddonMetadata = false,
 ): Promise<Episode | null> {
   seriesId = parseSeriesRouteId(seriesId).seriesId;
-  if (provider !== "cinemeta") {
+  if (!preferAddonMetadata && provider !== "cinemeta") {
     try {
       // A single canonical episode lookup also repairs unnamed add-on/resume entries.
       const { getTMDBEpisode } = await import("@/lib/tmdb-discovery");

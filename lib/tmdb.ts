@@ -1,11 +1,11 @@
 import "server-only";
 
-export async function fetchTMDB<T>(path: string, token: string): Promise<T | null> {
+export async function fetchTMDB<T>(path: string, token: string, signal?: AbortSignal): Promise<T | null> {
   try {
     const response = await fetch(`https://api.themoviedb.org/3/${path}`, {
       redirect: "manual", headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
       next: { revalidate: 86400 },
-      signal: AbortSignal.timeout(3000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(3000)]) : AbortSignal.timeout(3000),
     });
     return response.ok ? await response.json() as T : null;
   } catch {
