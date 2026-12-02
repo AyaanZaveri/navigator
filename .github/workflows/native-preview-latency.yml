@@ -29,6 +29,7 @@ env:
   FIXTURE_LATENCY_MS: "60"
   FIXTURE_BYTES_PER_SECOND: "25000000"
   NAVIGATOR_PREVIEW_STRICT: ${{ (github.event_name == 'push' || inputs.strict) && '1' || '0' }}
+  NAVIGATOR_PREVIEW_TRACE: "1"
   NAVIGATOR_PREVIEW_WARM: ${{ (github.event_name == 'push' || inputs.warm) && '1' || '0' }}
 
 jobs:

@@ -286,9 +286,20 @@ final class PlaybackBridge {
         }
     }
 
+    private static let trace = ProcessInfo.processInfo.environment["NAVIGATOR_PREVIEW_TRACE"] == "1"
+    private func trace(_ text: @autoclosure () -> String, since start: Double) {
+        guard Self.trace else { return }
+        let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+        FileHandle.standardError.write(Data("PREVIEW_TRACE \(text()) \(ms)ms\n".utf8))
+    }
+
     private func still(at seconds: Double) async -> Still? {
+        let started = ProcessInfo.processInfo.systemUptime
+        defer { trace("total at=\(Int(seconds))", since: started) }
         // Resident media first: exact keyframe times, no second connection.
-        if let frame = await engine.scrubPreviewFrame(atSeconds: seconds, refined: false, maxWidth: 448, isCancelled: { false }) {
+        let resident = await engine.scrubPreviewFrame(atSeconds: seconds, refined: false, maxWidth: 448, isCancelled: { false })
+        trace("resident at=\(Int(seconds)) hit=\(resident != nil) range=\(String(describing: resident?.validRange))", since: started)
+        if let frame = resident {
             let range: Range<Double>? = frame.validRange
             if range?.contains(seconds) != false { return (frame.image, frame.actualSeconds, range) }
             // A still-ladder rung from another segment. Show it while the exact keyframe decodes.
@@ -296,7 +307,9 @@ final class PlaybackBridge {
         }
         // Dolby Vision without a base layer needs the compositor. Report time only.
         guard loaded, !engine.scrubPreviewDrawsInView, let extractor = stillExtractor() else { return nil }
+        let yielded = ProcessInfo.processInfo.systemUptime
         await yieldToPlayback()
+        trace("yield at=\(Int(seconds)) phase=\(String(describing: engine.playbackPhase))", since: yielded)
         // Keyframe mode: one decoded picture per hover. Frame-accurate previews
         // decode the whole GOP, which takes seconds for long-GOP 4K releases.
         guard let image = await extractor.thumbnail(at: seconds, maxWidth: 448) else { return nil }
