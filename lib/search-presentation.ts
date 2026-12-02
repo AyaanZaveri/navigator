@@ -25,6 +25,11 @@ export interface SearchResultSet {
     person: SearchResultPage;
 }
 
+export type SearchInitialEvent =
+    | { kind: "provider"; filter: SearchMediaFilter; page: SearchResultPage; provider: "TMDB" | "Cinemeta"; partial?: true }
+    | { kind: "addon"; items: MediaItem[] }
+    | { kind: "error"; filter: SearchMediaFilter; message: string };
+
 export function searchMediaFilter(value?: string): SearchMediaFilter {
     return value === "movie" || value === "series" || value === "person" ? value : "all";
 }
