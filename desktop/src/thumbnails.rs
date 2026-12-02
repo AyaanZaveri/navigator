@@ -6,8 +6,12 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex, Weak},
-    time::Duration,
+    time::{Duration, Instant},
 };
+
+/// The thumbs session frees its decoders after ten idle seconds. A warm hint
+/// after this long renders one keyframe so they are open again for a hover.
+const WARM_AFTER: Duration = Duration::from_secs(8);
 
 type Emit = Arc<dyn Fn(Value) + Send + Sync>;
 #[derive(Clone, Copy)]
@@ -21,6 +25,10 @@ struct State {
     expected: Option<u64>,
     closed: bool,
     unavailable: bool,
+    /// Keyframe time of a warm-up render, published as a cached frame only.
+    warm: Option<u64>,
+    warm_cursor: usize,
+    last_use: Instant,
 }
 struct Shared {
     state: Mutex<State>,
@@ -57,6 +65,9 @@ impl Previews {
                 expected: None,
                 closed: false,
                 unavailable: false,
+                warm: None,
+                warm_cursor: 0,
+                last_use: Instant::now(),
             }),
         });
         let opened = shared.clone();
@@ -92,10 +103,18 @@ impl Previews {
                     return;
                 }
                 match result {
-                    Ok(decoder) => state.decoder = Some(decoder),
+                    Ok(decoder) => {
+                        state.warm_cursor = decoder.keyframes().entries.len() / 2;
+                        state.decoder = Some(decoder);
+                    }
                     Err(_) => state.unavailable = true,
                 }
                 let result = answer(&mut state, &opened);
+                // Render one keyframe now: the first hover then finds an open
+                // connection, decoder, colour table and image server.
+                if state.wanted.is_none() {
+                    warm(&mut state);
+                }
                 drop(state);
                 if let Some((request, image)) = result {
                     send(&opened, Some(request), image);
@@ -107,8 +126,16 @@ impl Previews {
     pub fn session(&self) -> &str {
         &self.shared.session
     }
+    /// Reopens decoders that idled out, without disturbing a hover.
+    pub fn warm(&self) {
+        let mut state = self.shared.state.lock().unwrap();
+        if state.wanted.is_none() && state.last_use.elapsed() >= WARM_AFTER {
+            warm(&mut state);
+        }
+    }
     pub fn want(&self, request: u64, position: Option<f64>) {
         let mut state = self.shared.state.lock().unwrap();
+        state.last_use = Instant::now();
         state.wanted = position.map(|seconds| Request {
             id: request,
             position: (seconds * 1000.0) as u64,
@@ -118,6 +145,21 @@ impl Previews {
         drop(state);
         if let Some((request, image)) = result {
             send(&self.shared, Some(request), image);
+        }
+    }
+}
+/// Renders a keyframe the session has not cached, spread across the title.
+fn warm(state: &mut State) {
+    let Some(decoder) = state.decoder.as_ref() else { return };
+    let count = decoder.keyframes().entries.len();
+    for _ in 0..3.min(count) {
+        let index = state.warm_cursor % count;
+        state.warm_cursor = index + count / 7 + 1;
+        let time = decoder.keyframes().entries[index].time_ms;
+        if decoder.want(time, None).is_none() {
+            state.warm = Some(time);
+            state.last_use = Instant::now();
+            return;
         }
     }
 }
@@ -158,17 +200,22 @@ fn publish(weak: &Weak<Shared>, image: Arc<Thumbnail>) {
     let Some(shared) = weak.upgrade() else {
         return;
     };
-    let (wanted, current) = {
-        let state = shared.state.lock().unwrap();
+    let (wanted, current, warmed) = {
+        let mut state = shared.state.lock().unwrap();
         if state.closed {
             return;
         }
-        (state.wanted, state.expected == Some(image.time_ms))
+        state.last_use = Instant::now();
+        let warmed = state.warm.take_if(|time| *time == image.time_ms).is_some();
+        (state.wanted, state.expected == Some(image.time_ms), warmed)
     };
     // Retain useful completed work even when the pointer has moved on.
     let image = picture(&shared, &image);
     if let Some(wanted) = wanted {
         send(&shared, current.then_some(wanted), Some(image));
+    } else if warmed {
+        // The frontend fetches and caches it, which warms its image path too.
+        send(&shared, None, Some(image));
     }
 }
 fn send(shared: &Shared, request: Option<Request>, image: Option<Picture>) {

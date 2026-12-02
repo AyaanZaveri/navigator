@@ -14,7 +14,7 @@ on:
         type: boolean
         default: true
   push:
-    branches: [preview-latency]
+    branches: [preview-latency, 'preview-latency-*']
 
 permissions:
   contents: read
@@ -28,8 +28,8 @@ env:
   FIXTURE_CONNECT_MS: "150"
   FIXTURE_LATENCY_MS: "60"
   FIXTURE_BYTES_PER_SECOND: "25000000"
-  NAVIGATOR_PREVIEW_STRICT: "0"
-  NAVIGATOR_PREVIEW_WARM: "0"
+  NAVIGATOR_PREVIEW_STRICT: ${{ (github.event_name == 'push' || inputs.strict) && '1' || '0' }}
+  NAVIGATOR_PREVIEW_WARM: ${{ (github.event_name == 'push' || inputs.warm) && '1' || '0' }}
 
 jobs:
   measure:
@@ -77,8 +77,24 @@ jobs:
         run: |
           node scripts/fetch-desktop-libs.mjs
           export NAVIGATOR_TEST_LIBMPV="$PWD/desktop/vendor/macos-aarch64/libmpv.2.dylib"
+          cargo test --release --manifest-path desktop/Cargo.toml --locked -- protocol thumbnails
           cargo test --release --manifest-path desktop/Cargo.toml --locked headless_preview_latency -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/latency.log"
       - name: Summarize
         if: always()
         shell: bash
         run: python3 scripts/summarize-preview-latency.py "$RUNNER_TEMP/latency.log" | tee -a "$GITHUB_STEP_SUMMARY"
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.7.0
+          cache: npm
+      - run: npm ci
+      - run: node scripts/test-desktop.cjs
+      - run: node scripts/test-native-preview-cache.cjs
+      - run: npx tsc --noEmit --pretty false
