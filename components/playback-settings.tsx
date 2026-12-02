@@ -58,8 +58,8 @@ export function PlaybackSettings() {
         </Field>
         <Field orientation="horizontal">
           <FieldContent>
-            <FieldLabel htmlFor="episode-open-streams">Choose a source when opening an episode</FieldLabel>
-            <FieldDescription id="episode-open-streams-description">Open the stream list when you select an episode. Playback still resumes where you left off.</FieldDescription>
+            <FieldLabel htmlFor="episode-open-streams">Choose a source for episodes</FieldLabel>
+            <FieldDescription id="episode-open-streams-description">Selecting an episode, or pressing Play or Resume, opens the stream list first. Playback still resumes where you left off.</FieldDescription>
           </FieldContent>
           <Switch id="episode-open-streams" aria-describedby="episode-open-streams-description" checked={playbackPreferences.openStreamsOnEpisodeSelect}
             onCheckedChange={openStreamsOnEpisodeSelect => updatePlaybackPreferences({ openStreamsOnEpisodeSelect })} />
