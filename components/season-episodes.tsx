@@ -34,6 +34,8 @@ import { buildEpisodePath } from "@/lib/series-route";
 import { episodeThumbnailUrl, episodeHeroStillUrl, publicArtworkUrl } from "@/lib/artwork";
 import type { StremioVideo } from "@/types/stremio";
 import { usePlaybackActions } from "@/contexts/MediaPlayerContext";
+import { useSettings } from "@/contexts/settings-context";
+import { requestEpisodeStreamDrawer } from "@/lib/media/episode-stream-intent";
 import cardStyles from "./media-card.module.css";
 import styles from "./season-episodes.module.css";
 import { WatchedIndicator } from "@/components/watched-indicator";
@@ -444,10 +446,13 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
 
   useEffect(() => () => episodeAnchorRef.current?.anchor.release(), []);
 
+  const { playbackPreferences: { openStreamsOnEpisodeSelect } } = useSettings();
   const handleEpisodeSelection = useCallback((event: React.MouseEvent<HTMLAnchorElement>, key: string) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
       return;
     }
+    // The episode page still opens as usual. Ask it to show the stream list too.
+    if (openStreamsOnEpisodeSelect && !previewPlayback) requestEpisodeStreamDrawer(key);
     const identity = `${showId}:${key}`;
     pointerSelectionRef.current = event.detail > 0 && identity !== lastScrolledEpisodeRef.current
       ? identity : null;
@@ -459,7 +464,7 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
       const anchor = rail ? captureEpisodeRailAnchor(rail) : null;
       episodeAnchorRef.current = anchor ? { routeId, key, anchor } : null;
     }
-  }, [showId, routeId, hasEpisodeRoute, currentSeasonNumber, currentEpisodeNumber]);
+  }, [showId, routeId, hasEpisodeRoute, currentSeasonNumber, currentEpisodeNumber, openStreamsOnEpisodeSelect, previewPlayback]);
 
   const scrollEpisodes = (direction: -1 | 1, keyboard: boolean) => {
     const card = scrollContentRef.current?.querySelector<HTMLElement>("[data-episode-id]");

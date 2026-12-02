@@ -56,6 +56,14 @@ export function PlaybackSettings() {
           <Switch id="episode-prefetch" checked={playbackPreferences.episodePrefetch}
             onCheckedChange={episodePrefetch => updatePlaybackPreferences({ episodePrefetch })} />
         </Field>
+        <Field orientation="horizontal">
+          <FieldContent>
+            <FieldLabel htmlFor="episode-open-streams">Choose a source when opening an episode</FieldLabel>
+            <FieldDescription id="episode-open-streams-description">Open the stream list when you select an episode. Playback still resumes where you left off.</FieldDescription>
+          </FieldContent>
+          <Switch id="episode-open-streams" aria-describedby="episode-open-streams-description" checked={playbackPreferences.openStreamsOnEpisodeSelect}
+            onCheckedChange={openStreamsOnEpisodeSelect => updatePlaybackPreferences({ openStreamsOnEpisodeSelect })} />
+        </Field>
       </FieldGroup>
     </section>
     <PlaybackLanguageSettings kind="audio" />

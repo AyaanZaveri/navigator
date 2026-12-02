@@ -10,8 +10,10 @@ const audio = load('lib/media/audio-language.ts');
 const subtitles = load('lib/media/subtitle-preference.ts', { './audio-language': audio });
 const appearance = load('lib/subtitle-appearance.ts');
 const plain = value => JSON.parse(JSON.stringify(value));
-const defaults = { keyboardSeekBackwardSeconds: 10, keyboardSeekForwardSeconds: 10, continueWatchingPrefetch: true, metadataPrefetch: true, episodeAutoplay: true, episodePrefetch: true, autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, mediaFlowMode: 'off', mediaFlowUrl: '', mediaFlowPassword: '', audioLanguage: 'en', subtitleLanguage: 'en', subtitleMode: 'normal', subtitlesEnabledByDefault: false };
+const defaults = { keyboardSeekBackwardSeconds: 10, keyboardSeekForwardSeconds: 10, continueWatchingPrefetch: true, metadataPrefetch: true, episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false, autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: 'mpv', mediaFlowMode: 'off', mediaFlowUrl: '', mediaFlowPassword: '', audioLanguage: 'en', subtitleLanguage: 'en', subtitleMode: 'normal', subtitlesEnabledByDefault: false };
 assert.deepEqual(plain(preferences.readPlaybackPreferences()), defaults);
+assert.equal(preferences.normalizePlaybackPreferences({ openStreamsOnEpisodeSelect: true }).openStreamsOnEpisodeSelect, true);
+assert.equal(preferences.normalizePlaybackPreferences({ openStreamsOnEpisodeSelect: 'yes' }).openStreamsOnEpisodeSelect, false);
 assert.equal(preferences.normalizePlaybackPreferences({ keyboardSeekBackwardSeconds: NaN }).keyboardSeekBackwardSeconds, 10);
 assert.equal(preferences.normalizePlaybackPreferences({ keyboardSeekForwardSeconds: '5' }).keyboardSeekForwardSeconds, 10);
 assert.equal(preferences.normalizePlaybackPreferences({ keyboardSeekBackwardSeconds: 0 }).keyboardSeekBackwardSeconds, 1);
@@ -342,6 +344,7 @@ function mountPlaybackSettings(desktop) {
     '@/contexts/settings-context': { useSettings: () => ({ playbackPreferences: gpuSettings,
       updatePlaybackPreferences(patch) { patches.push(patch); gpuSettings = { ...gpuSettings, ...patch }; } }) },
     '@/components/arc/switch/switch': { Switch: 'Switch' },
+    '@/components/arc/select/select': { Select: 'Select' },
     '@/components/ui/field': { Field: 'Field', FieldGroup: 'FieldGroup', FieldLabel: 'FieldLabel', FieldDescription: 'FieldDescription', FieldContent: 'FieldContent' },
     '@/app/(main)/settings/settings.module.css': {},
     '@/components/arc/number-field/number-field': { NumberField: 'NumberField' },
@@ -356,6 +359,10 @@ function mountPlaybackSettings(desktop) {
 }
 const renderWebSettings = mountPlaybackSettings();
 const switches = () => find(renderWebSettings(), node => node.type === 'Switch');
+assert.equal(switches().find(node => node.props.id === 'episode-open-streams').props.checked, false);
+switches().find(node => node.props.id === 'episode-open-streams').props.onCheckedChange(true);
+assert.deepEqual(plain(patches.at(-1)), { openStreamsOnEpisodeSelect: true });
+patches.length = 0; gpuSettings = { ...gpuSettings, openStreamsOnEpisodeSelect: false };
 switches().find(node => node.props.id === 'hdr-output').props.onCheckedChange(true);
 switches().find(node => node.props.id === 'webgpu-playback').props.onCheckedChange(false);
 const hdrSwitch = switches().find(node => node.props.id === 'hdr-output');
@@ -433,3 +440,19 @@ for (const [platform, capabilities] of [
   assert.equal(gpuSettings.nativeHdrPeakNits, null);
 }
 console.log('PASS: native HDR is automatic by default, with a separate peak target and capability-gated settings');
+
+{
+  let clock = 1000;
+  const intent = load('lib/media/episode-stream-intent.ts', {}, { Date: { now: () => clock } });
+  const heard = []; const stop = intent.subscribeEpisodeStreamDrawer(() => heard.push(1));
+  assert.equal(intent.consumeEpisodeStreamDrawer('1:2'), false);
+  intent.requestEpisodeStreamDrawer(intent.episodeStreamKey(1, 2));
+  assert.equal(heard.length, 1);
+  assert.equal(intent.consumeEpisodeStreamDrawer('1:3'), false, 'another episode keeps the request');
+  assert.equal(intent.consumeEpisodeStreamDrawer('1:2'), true);
+  assert.equal(intent.consumeEpisodeStreamDrawer('1:2'), false, 'a request opens the drawer once');
+  intent.requestEpisodeStreamDrawer('1:2'); clock += 60_000;
+  assert.equal(intent.consumeEpisodeStreamDrawer('1:2'), false, 'stale requests expire');
+  stop();
+  console.log('PASS: episode stream drawer request opens once for the selected episode and expires');
+}
