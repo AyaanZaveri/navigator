@@ -26,6 +26,8 @@ async function main() {
   let subtitleTransportFetch;
   let tmdbSearchFixtures;
   let streamLookups = 0;
+  const playbackProgressReads = [];
+  let playbackProgress = null;
   let episodeMetadataUnavailable = false;
   const movieFixture = { id: 123, title: 'Example', overview: 'A TMDB synopsis.', release_date: '2020-01-02', vote_average: 8, vote_count: 10, poster_path: '/poster.jpg', media_type: 'movie' };
   async function tmdbFetch(input, init) {
@@ -86,6 +88,7 @@ async function main() {
     '@/app/actions/media': {
       fetchMediaDetails: async () => { throw new Error('Add-on metadata is forbidden'); },
       getStreamAddonTargets: async () => { streamLookups++; return []; }, fetchStreamsFromAddon: async () => [],
+      fetchPlaybackProgress: async (...args) => { playbackProgressReads.push(args); return playbackProgress; },
     },
     './auth': { getInstalledAddons: async () => [] },
     '@/lib/server/metadata-identity': { metadataIdentity: async () => ({
@@ -351,6 +354,29 @@ async function main() {
   assert.equal(play.streamUrl, undefined, 'Ordinary playback lets the player discover streams');
   assert.equal(streamLookups, 0, 'playMedia must not enumerate streams');
   assert.deepEqual(tmdbRequests.slice(beforePlay).map(call => call.url.pathname).sort(), ['/3/tv/114294/external_ids', '/3/tv/114294/season/1/episode/1'], 'Fetch only the requested episode metadata, never season/episode lists');
+  const chosenUrl = 'https://example.test/chosen.mp4';
+  playbackProgress = { videoId: 'tt13623608:1:1', resumePositionTicks: 754, totalDuration: 1800 };
+  const chosenEpisode = await tools.playMedia.execute({ mediaId: 'tmdb:114294:1:1', mediaName: 'The Curse', mediaType: 'Episode', streamUrl: chosenUrl }, playOptions);
+  assert.equal(chosenEpisode.streamUrl, chosenUrl);
+  assert.equal(chosenEpisode.mediaSourceId, 'tt13623608:1:1');
+  assert.equal(chosenEpisode.resumePositionTicks, 754, 'A specific Navigator stream resumes the selected episode');
+  const [selectedId, selectedVideo, aliases] = playbackProgressReads.at(-1);
+  assert.equal(selectedId, 'tt13623608');
+  assert.equal(selectedVideo, 'tt13623608:1:1');
+  assert.equal(aliases.tmdbId, 114294);
+  assert.equal(aliases.imdbId, 'tt13623608');
+  playbackProgress = { ...playbackProgress, videoId: 'tt13623608:1:2' };
+  const wrongEpisode = await tools.playMedia.execute({ mediaId: 'tmdb:114294:1:1', mediaName: 'The Curse', mediaType: 'Episode', streamUrl: chosenUrl }, playOptions);
+  assert.equal(wrongEpisode.resumePositionTicks, undefined);
+  playbackProgress = { videoId: 'tt123', resumePositionTicks: 1123, totalDuration: 7200 };
+  const chosenMovie = await tools.playMedia.execute({ mediaId: 'tmdb:123', mediaName: 'Example', mediaType: 'Movie', streamUrl: chosenUrl }, playOptions);
+  assert.equal(chosenMovie.streamUrl, chosenUrl);
+  assert.equal(chosenMovie.resumePositionTicks, 1123);
+  const readCount = playbackProgressReads.length;
+  const restartMovie = await tools.playMedia.execute({ mediaId: 'tmdb:123', mediaName: 'Example', mediaType: 'Movie', streamUrl: chosenUrl, fromStart: true }, playOptions);
+  assert.equal(restartMovie.resumePositionTicks, 0);
+  assert.equal(playbackProgressReads.length, readCount, 'An explicit restart must not restore old progress');
+  playbackProgress = null;
   const phases = [], playerCalls = [];
   const { resolvePlayback } = load('lib/media/resolve-playback.ts');
   await resolvePlayback({ id: play.seriesId, name: play.mediaName, type: 'series', mediaSourceId: play.mediaSourceId,

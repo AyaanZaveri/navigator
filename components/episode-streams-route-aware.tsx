@@ -78,6 +78,9 @@ export function EpisodeStreamsRouteAware({
       episodeTitle: selectedEpisodeTitle,
       seasonNumber,
       episodeNumber,
+      // Never inherit a show's saved offset when projecting another episode.
+      resumePositionTicks: selectedEpisode.resumePositionTicks,
+      resumeDurationSeconds: undefined,
       type: "series",
       name: selectedEpisodeTitle,
       description: selectedEpisode.overview || show.description,
