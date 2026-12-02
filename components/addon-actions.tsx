@@ -7,6 +7,7 @@ import { getInstalledAddonLinks, uninstallAddon } from "@/app/actions/addons";
 import { Button } from "@/components/ui/button";
 import { ADDON_COPY_CONFIRMATION_MS, AddonShareContent, type AddonShareState } from "@/components/addon-share-content";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { desktopBridge } from "@/lib/desktop/bridge";
 import type { AddonListItem } from "@/lib/addons";
 import styles from "./addons-list.module.css";
 import { useStreamQueries } from "@/components/stream-query-provider";
@@ -88,12 +89,28 @@ export function AddonActions({ addon, onUninstalled, onRemovalFocus }: { addon: 
         } finally { setRemoving(false); }
     }
 
+    // A link opened by the desktop app leaves the app, so the system browser
+    // requests it without the session. Resolve the page here and open that.
+    async function openSettings(event: React.MouseEvent<HTMLAnchorElement>) {
+        configuring.current = true;
+        if (!desktopBridge()) return;
+        event.preventDefault();
+        try {
+            const response = await fetch(`/api/addons/${addon.id}/configure`, { headers: { Accept: "application/json" }, cache: "no-store" });
+            const data = await response.json().catch(() => null) as { url?: string } | null;
+            if (!response.ok || !data?.url) throw new Error("Settings unavailable");
+            window.open(data.url, "_blank", "noopener,noreferrer");
+        } catch {
+            toast.error("Couldn’t open settings. Try again.");
+        }
+    }
+
     return (
         <div className={styles.actions}>
             <div className={styles.primaryActions}>
                 {addon.configurable && (
                     <Button asChild variant="outline" size="sm">
-                        <a draggable={false} href={`/api/addons/${addon.id}/configure`} onClick={() => { configuring.current = true; }} target="_blank" rel="noopener noreferrer" aria-label={`Settings for ${addon.name} (opens in a new tab)`}>
+                        <a draggable={false} href={`/api/addons/${addon.id}/configure`} onClick={openSettings} target="_blank" rel="noopener noreferrer" aria-label={`Settings for ${addon.name} (opens in a new tab)`}>
                             <Settings data-icon="inline-start" aria-hidden="true" />Settings
                         </a>
                     </Button>
