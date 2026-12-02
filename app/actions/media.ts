@@ -5,9 +5,9 @@ import { outboundFetch } from "@/lib/server/outbound-fetch";
 import { readCatalog } from "@/lib/server/catalog-cache";
 import { listsOnHome } from "@/lib/home-catalogs";
 
-import { cinemetaTitleArtwork, publicArtworkUrl } from "@/lib/artwork";
+import { cinemetaTitleArtwork, publicArtworkUrl, providerArtworkUrl } from "@/lib/artwork";
 import { resolveMediaArtwork, resolveArtworkList } from "@/lib/server/media-artwork";
-import { getMetadataProvider, type MetadataProvider } from "@/lib/server/metadata-provider";
+import { getMetadataProvider, getPreferAddonMetadata, type MetadataProvider } from "@/lib/server/metadata-provider";
 import { getTMDBArtwork, getTMDBTextlessBackdrop } from "@/lib/tmdb-artwork";
 
 import type {
@@ -239,11 +239,10 @@ export async function fetchMediaDetails(mediaItemId: string, type: string = "mov
   const { metadataIdentity } = await import("@/lib/server/metadata-identity");
   const { serverMetadataCache, opaqueMetadataIdentity } = await import("@/lib/server/metadata-cache");
   const { titleEnvelope } = await import("@/lib/media/metadata");
-  const { scope, revision, provider, tmdbConfigured } = await metadataIdentity();
-  const preferConfiguredProvider = provider === "tmdb" || (provider === "auto" && !options?.playback);
-  const preferredProvider = preferConfiguredProvider ? (tmdbConfigured ? "tmdb" : "cinemeta") : provider;
+  const { scope, revision, provider, tmdbConfigured, preferAddonMetadata } = await metadataIdentity();
+  const preferredProvider = provider === "auto" || provider === "tmdb" ? (tmdbConfigured ? "tmdb" : "cinemeta") : provider;
   return serverMetadataCache.read(opaqueMetadataIdentity([scope, revision, "title", mediaItemId, type, Boolean(options?.playback)]), async sharedSignal => {
-    let item = await fetchMediaDetailsUncached(mediaItemId, type, sharedSignal, preferredProvider, options);
+    let item = await fetchMediaDetailsUncached(mediaItemId, type, sharedSignal, preferredProvider, options, preferAddonMetadata);
     // Age ratings are optional. Do not add a provider lookup to playback startup.
     if (item && !options?.playback && (type === "movie" || type === "series") && item.type === type) {
       // Optional score and age-rating enrichment run together. Neither may
@@ -268,6 +267,7 @@ async function fetchMediaDetailsUncached(
   signal: AbortSignal,
   provider: MetadataProvider,
   options?: { playback?: boolean },
+  preferAddonMetadata = false,
 ): Promise<MediaItem | null> {
   try {
     const builtInDetails = async (id = mediaItemId) => {
@@ -284,20 +284,20 @@ async function fetchMediaDetailsUncached(
     if (/^tmdb:[1-9]\d*$/.test(mediaItemId) && (type === "movie" || type === "series")) {
       if (options?.playback) await getAuthData();
       const { tmdbMediaItem, resolveTMDBPlaybackId } = await import("@/lib/tmdb-discovery");
-      if (provider === "cinemeta" || (options?.playback && provider !== "tmdb")) {
+      if (preferAddonMetadata || provider === "cinemeta" || (options?.playback && provider !== "tmdb")) {
         try {
           const resolved = await resolveTMDBPlaybackId(mediaItemId, type, signal);
           if (resolved !== mediaItemId) {
-            const details = options?.playback && provider !== "cinemeta"
+            const details = preferAddonMetadata || (options?.playback && provider !== "cinemeta")
               ? await fetchMediaDetails(resolved, type, signal, options)
               : await builtInDetails(resolved);
-            if (details) return provider === "cinemeta" ? { ...details, tmdbId: Number(mediaItemId.slice(5)), imdbId: resolved } : details;
+            if (details) return provider === "cinemeta" || preferAddonMetadata ? { ...details, tmdbId: Number(mediaItemId.slice(5)), imdbId: resolved } : details;
           }
         } catch { signal?.throwIfAborted(); }
       }
       return await tmdbMediaItem(mediaItemId, type, signal);
     }
-    if (/^tt\d+$/.test(mediaItemId) && (type === "movie" || type === "series")) {
+    if (!preferAddonMetadata && /^tt\d+$/.test(mediaItemId) && (type === "movie" || type === "series")) {
       if (provider === "cinemeta") {
         const details = await builtInDetails().catch(() => { signal.throwIfAborted(); return null; });
         if (details) return details;
@@ -306,8 +306,18 @@ async function fetchMediaDetailsUncached(
         const { tmdbMediaItem } = await import("@/lib/tmdb-discovery");
         const details = await tmdbMediaItem(mediaItemId, type, signal).catch(() => { signal.throwIfAborted(); return null; });
         if (details) return options?.playback ? { ...details, id: mediaItemId } : details;
+        const fallback = await builtInDetails().catch(() => { signal.throwIfAborted(); return null; });
+        if (fallback) return fallback;
       }
     }
+    const preferredFallback = async () => {
+      if (provider === "tmdb" && (type === "movie" || type === "series")) {
+        const { tmdbMediaItem } = await import("@/lib/tmdb-discovery");
+        const details = await tmdbMediaItem(mediaItemId, type, signal).catch(() => { signal.throwIfAborted(); return null; });
+        if (details) return options?.playback ? { ...details, id: mediaItemId } : details;
+      }
+      return builtInDetails();
+    };
     const addons = await getInstalledAddons();
 
     // Try addons that support meta for this type  
@@ -326,7 +336,9 @@ async function fetchMediaDetailsUncached(
         throw new Error("Addon did not return metadata.");
       }
 
-      return resolveMediaArtwork(fullMetaToMediaItem(data.meta, addon.transportUrl), true);
+      return resolveMediaArtwork(fullMetaToMediaItem(data.meta, addon.transportUrl), true,
+        async (id, mediaType, kind) => (provider === "cinemeta" ? cinemetaTitleArtwork(id, kind) : undefined)
+          ?? await getTMDBArtwork(id, mediaType, kind) ?? cinemetaTitleArtwork(id, kind));
     });
 
     if (options?.playback) {
@@ -346,7 +358,7 @@ async function fetchMediaDetailsUncached(
       const settled = Promise.allSettled(arrivals).then(() => merged);
       const result = await Promise.race([complete.then(async item => item || await settled), settled]);
       if (result || (type !== "movie" && type !== "series")) return result;
-      const builtIn = await builtInDetails().catch(() => { signal?.throwIfAborted(); return null; });
+      const builtIn = await preferredFallback().catch(() => { signal?.throwIfAborted(); return null; });
       if (builtIn) return builtIn;
       const { tmdbMediaItem } = await import("@/lib/tmdb-discovery");
       return await tmdbMediaItem(mediaItemId, type, signal);
@@ -374,7 +386,7 @@ async function fetchMediaDetailsUncached(
 
     if (type !== "movie") {
       const item = await Promise.any(metaRequests).catch(() => null);
-      return item ? await withCompleteDescription(item) : await builtInDetails();
+      return item ? await withCompleteDescription(item) : await preferredFallback();
     }
 
     const usableMetaResult = await Promise.any(
@@ -396,7 +408,7 @@ async function fetchMediaDetailsUncached(
         result.status === "fulfilled" && hasText(result.value.name)
     );
 
-    return fallbackMeta ? await withCompleteDescription(fallbackMeta.value) : await builtInDetails();
+    return fallbackMeta ? await withCompleteDescription(fallbackMeta.value) : await preferredFallback();
   } catch (error) {
     signal?.throwIfAborted();
     console.error("Failed to fetch media details:", error);
@@ -535,9 +547,10 @@ export async function fetchLibraryItems(
       }
     }));
     const allItems = results.flat();
+    const { normalizeAddonTitles } = await import("@/lib/server/addon-metadata");
 
     return {
-      items: await resolveArtworkList(allItems.slice(0, limit)),
+      items: await normalizeAddonTitles(allItems.slice(0, limit)),
       totalRecordCount: allItems.length,
       incomplete,
     };
@@ -1195,8 +1208,13 @@ export async function fetchResumeItems(): Promise<MediaItem[]> {
         };
       });
 
-    const provider = await getMetadataProvider();
-    return resolveArtworkList(resumeItems, true, async (id, type, kind) => {
+    const [provider, preferAddonMetadata] = await Promise.all([getMetadataProvider(), getPreferAddonMetadata()]);
+    const providerImage = (url?: string) => url && providerArtworkUrl(url) ? url : undefined;
+    const displayItems = preferAddonMetadata ? resumeItems : resumeItems.map(item =>
+      /^(tt\d+|tmdb:[1-9]\d*)$/.test(item.seriesId || item.id)
+        ? { ...item, poster: providerImage(item.poster), background: providerImage(item.background), logo: providerImage(item.logo) }
+        : item);
+    return resolveArtworkList(displayItems, true, async (id, type, kind) => {
       const fallback = cinemetaTitleArtwork(id, kind);
       if (provider === "cinemeta" && fallback) return fallback;
       return await getTMDBArtwork(id, type, kind) ?? fallback;

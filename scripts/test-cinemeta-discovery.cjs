@@ -25,7 +25,7 @@ async function main() {
     const service = load('lib/discovery.ts', {
         'server-only': {}, '@/lib/cinemeta': cinemeta,
         '@/lib/tmdb-credentials': { getTMDBToken: async () => token },
-        '@/lib/server/metadata-provider': { getMetadataProvider: async () => provider },
+        '@/lib/server/metadata-provider': { getMetadataProvider: async () => provider, getPreferAddonMetadata: async () => false },
         '@/lib/tmdb-discovery': { searchTMDBCatalog: async () => ({ results: [], totalPages: 5 }) },
     });
     assert.equal(await service.hasTMDBDiscovery(), false);
@@ -61,14 +61,22 @@ async function main() {
     const still = 'https://episodes.metahub.space/tt9140554/1/3/w780.jpg';
     const tmdbReads = [];
     const certificationReads = [];
+    let preferAddonMetadata = false, addonAvailable = false;
     const core = {
         'server-only': {}, '@/lib/artwork': artwork,
-        './auth': { getInstalledAddons: async () => [] },
+        './auth': { getInstalledAddons: async () => addonAvailable ? [{ transportUrl: 'https://addon.test/manifest.json', manifest: { resources: ['meta'] } }] : [] },
         '@/lib/server/auth': { getAuthData: async () => ({ authKey: 'fixture' }) },
-        '@/lib/server/catalog-cache': {}, '@/lib/server/media-artwork': {},
-        '@/lib/server/outbound-fetch': { outboundFetch: async () => { throw new Error('Unexpected add-on request'); } },
-        '@/lib/server/metadata-provider': { getMetadataProvider: async () => provider },
-        '@/lib/server/metadata-identity': { metadataIdentity: async () => ({ scope: 'account', revision: `${provider}:${Boolean(token)}`, provider, tmdbConfigured: Boolean(token) }) },
+        '@/lib/server/catalog-cache': {}, '@/lib/server/media-artwork': { resolveMediaArtwork: async item => item },
+        '@/lib/tmdb-credentials': { getTMDBToken: async () => token },
+        '@/lib/server/outbound-fetch': { outboundFetch: async () => {
+            if (!addonAvailable) throw new Error('Unexpected add-on request');
+            return { ok: true, json: async () => ({ meta: {
+                id: seriesId, type: 'series', name: 'Add-on title', poster: 'https://bingecat.com/ui/artwork-cache/poster/title.jpg',
+                videos: [{ id: `${seriesId}:1:3`, title: 'Add-on episode', season: 1, episode: 3 }],
+            } }) };
+        } },
+        '@/lib/server/metadata-provider': { getMetadataProvider: async () => provider, getPreferAddonMetadata: async () => preferAddonMetadata },
+        '@/lib/server/metadata-identity': { metadataIdentity: async () => ({ scope: 'account', revision: `${provider}:${Boolean(token)}:${preferAddonMetadata}`, provider, tmdbConfigured: Boolean(token), preferAddonMetadata }) },
         '@/lib/server/metadata-cache': load('lib/server/metadata-cache.ts', { 'server-only': {} }, { Buffer }),
         '@/lib/tmdb-artwork': { getTMDBArtwork: async () => undefined },
         '@/lib/cinemeta': { cinemetaMetadata: async (_type, id) => id === seriesId ? {
@@ -118,6 +126,15 @@ async function main() {
     assert.equal((await tv.fetchEpisodes(seriesId, 1))[0].id, `${seriesId}:1:3`, 'Provider changes preserve IDs used for watch history');
     assert.equal((await tv.fetchEpisodeDetails(seriesId, 1, 3)).title, 'TMDB episode');
     assert.equal((await (await episodesRoute.GET(seasonUrl(seriesId))).json())[0].title, 'TMDB episode');
+    addonAvailable = true;
+    assert.equal((await media.fetchMediaDetails(seriesId, 'series')).name, 'TMDB title');
+    preferAddonMetadata = true;
+    assert.equal((await media.fetchMediaDetails(seriesId, 'series')).name, 'Add-on title');
+    assert.equal((await media.fetchMediaDetails('tmdb:84958', 'series')).name, 'Add-on title', 'Opt-in works for native TMDB routes too');
+    assert.equal((await tv.fetchEpisodes(seriesId, 1))[0].title, 'Add-on episode');
+    assert.equal((await tv.fetchEpisodeDetails(seriesId, 1, 3)).title, 'Add-on episode');
+    preferAddonMetadata = false;
+    assert.equal((await media.fetchMediaDetails(seriesId, 'series')).name, 'TMDB title');
     console.log('PASS: provider switches cover title headers, playback details, legacy IDs, seasons, episode lists, stills, autoplay and metadata caches.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

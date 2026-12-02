@@ -34,7 +34,7 @@ function setup(items, metadata = { id: 'tt0816692', name: 'Interstellar', type: 
       };
       if (name === '@/lib/server/catalog-cache') return {};
       if (name === '@/lib/server/media-artwork') return artworkResolver;
-      if (name === '@/lib/server/metadata-provider') return { getMetadataProvider: async () => provider };
+      if (name === '@/lib/server/metadata-provider') return { getMetadataProvider: async () => provider, getPreferAddonMetadata: async () => false };
       if (name === '@/lib/tmdb-artwork') return tmdb;
       if (name === '@/lib/artwork') return artwork;
             if (name === '@/lib/series-route') return load('lib/series-route.ts');
