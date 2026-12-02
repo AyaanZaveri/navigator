@@ -52,6 +52,11 @@ async function run() {
     assert.equal(await credentials.getTMDBToken(), undefined, "Desktop artwork must not depend on .env");
     assert.equal((await settings.getArtworkSettings()).configured, false);
     assert.equal((await settings.getArtworkSettings()).provider, "auto");
+    assert.equal((await settings.getArtworkSettings()).preferAddonMetadata, false, "Existing installs default to canonical metadata");
+    assert.equal((await settings.savePreferAddonMetadata("true")).success, false);
+    assert.equal((await settings.savePreferAddonMetadata(true)).preferAddonMetadata, true);
+    assert.equal((await settings.getArtworkSettings()).preferAddonMetadata, true);
+    assert.equal((await settings.savePreferAddonMetadata(false)).preferAddonMetadata, false);
     assert.equal((await settings.saveMetadataProvider("tmdb")).success, false);
     assert.equal((await settings.saveMetadataProvider("invalid")).success, false);
     for (const bad of ["", " \n ", "bad\r\nheader", "x".repeat(2049)]) {
@@ -98,6 +103,7 @@ async function run() {
     assert.equal((await settings.saveArtworkToken("unauthenticated")).success, false);
     assert.equal((await settings.removeArtworkToken()).success, false);
     assert.equal((await settings.saveMetadataProvider("auto")).success, false);
+    assert.equal((await settings.savePreferAddonMetadata(true)).success, false);
     assert.equal(requests.length, requestCount);
     assert.equal(writes.length, writeCount);
     assert.equal(await credentials.getTMDBToken(), "hosted-fallback", "Guests use the hosted key even when a previous account's token remains saved");

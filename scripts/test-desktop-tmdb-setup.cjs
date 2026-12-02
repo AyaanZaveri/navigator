@@ -8,10 +8,15 @@ function fixture({ platform = 'windows', configured = false, token, path = '/', 
     let signIns = 0;
     const toast = (title, options) => notifications.push({ title, ...options });
     toast.dismiss = id => dismissed.push(id);
+    toast.custom = render => {
+        const { props } = render();
+        notifications.push({ action: { label: props.actionLabel, onClick: props.onAction } });
+    };
     const { DesktopTmdbSetupPrompt } = load('components/desktop-tmdb-setup-prompt.tsx', {
         react: host.react,
         'next/navigation': { usePathname: () => path, useRouter: () => router },
         sonner: { toast },
+        '@/components/tmdb-setup-toast': { TmdbSetupToast: 'tmdb-setup-toast' },
         '@/lib/desktop/bridge': { desktopBridge: () => platform ? { platform } : undefined },
         '@/contexts/account-context': { useAccountAccess: () => ({ authenticated, requestSignIn: () => signIns++ }) },
         '@/app/actions/artwork-settings': { getDiscoveryAvailability: async () => { checks++; await request; if (error) throw Error('offline'); return configured; } },

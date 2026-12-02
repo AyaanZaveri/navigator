@@ -14,7 +14,7 @@ export function publicArtworkUrl(source?: string): string | undefined {
 
 /** Only provider CDN images may be sent to the third-party image service.
  * Add-on hosted artwork loads directly and is never disclosed to it. */
-function providerArtworkUrl(source: string): boolean {
+export function providerArtworkUrl(source: string): boolean {
   return tmdbImageUrl.test(source) || cinemetaArtworkUrl.test(source) || cinemetaStillUrl.test(source);
 }
 

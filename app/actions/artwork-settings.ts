@@ -5,9 +5,9 @@ import { revalidatePath } from "next/cache";
 import { getUser } from "@/app/actions/auth";
 import { cookieRequiresHttps } from "@/lib/cookie-policy";
 import { getTMDBToken, TMDB_TOKEN_COOKIE } from "@/lib/tmdb-credentials";
-import { getMetadataProvider, METADATA_PROVIDER_COOKIE, type MetadataProvider } from "@/lib/server/metadata-provider";
+import { getMetadataProvider, getPreferAddonMetadata, METADATA_PROVIDER_COOKIE, PREFER_ADDON_METADATA_COOKIE, type MetadataProvider } from "@/lib/server/metadata-provider";
 
-export type ArtworkSettingsState = { configured: boolean; personal: boolean; provider: MetadataProvider };
+export type ArtworkSettingsState = { configured: boolean; personal: boolean; provider: MetadataProvider; preferAddonMetadata: boolean };
 export type ArtworkSettingsResult =
   | ({ success: true } & ArtworkSettingsState)
   | { success: false; error: string };
@@ -20,7 +20,7 @@ export async function getDiscoveryAvailability(): Promise<boolean> {
 export async function getArtworkSettings(): Promise<ArtworkSettingsState> {
     if (!await getUser()) throw new Error("Sign in to manage artwork settings.");
     const personal = !!(await cookies()).get(TMDB_TOKEN_COOKIE)?.value;
-    return { configured: !!await getTMDBToken(), personal, provider: await getMetadataProvider() };
+    return { configured: !!await getTMDBToken(), personal, provider: await getMetadataProvider(), preferAddonMetadata: await getPreferAddonMetadata() };
 }
 
 export async function saveMetadataProvider(provider: MetadataProvider): Promise<ArtworkSettingsResult> {
@@ -35,7 +35,7 @@ export async function saveMetadataProvider(provider: MetadataProvider): Promise<
         maxAge: 365 * 24 * 60 * 60,
     });
     revalidatePath("/", "layout");
-    return { success: true, provider, configured: Boolean(token), personal: !!jar.get(TMDB_TOKEN_COOKIE)?.value };
+    return { success: true, provider, preferAddonMetadata: await getPreferAddonMetadata(), configured: Boolean(token), personal: !!jar.get(TMDB_TOKEN_COOKIE)?.value };
 }
 
 export async function saveArtworkToken(input: string): Promise<ArtworkSettingsResult> {
@@ -64,12 +64,23 @@ export async function saveArtworkToken(input: string): Promise<ArtworkSettingsRe
         maxAge: 365 * 24 * 60 * 60,
     });
     revalidatePath("/", "layout");
-    return { success: true, configured: true, personal: true, provider: await getMetadataProvider() };
+    return { success: true, configured: true, personal: true, provider: await getMetadataProvider(), preferAddonMetadata: await getPreferAddonMetadata() };
 }
 
 export async function removeArtworkToken(): Promise<ArtworkSettingsResult> {
     if (!await getUser()) return { success: false, error: "Sign in again to remove your TMDB token" };
     (await cookies()).delete(TMDB_TOKEN_COOKIE);
     revalidatePath("/", "layout");
-    return { success: true, configured: !!await getTMDBToken(), personal: false, provider: await getMetadataProvider() };
+    return { success: true, configured: !!await getTMDBToken(), personal: false, provider: await getMetadataProvider(), preferAddonMetadata: await getPreferAddonMetadata() };
+}
+
+export async function savePreferAddonMetadata(enabled: boolean): Promise<ArtworkSettingsResult> {
+    if (!await getUser()) return { success: false, error: "Sign in again to change metadata settings" };
+    if (typeof enabled !== "boolean") return { success: false, error: "Invalid metadata preference" };
+    (await cookies()).set(PREFER_ADDON_METADATA_COOKIE, enabled ? "1" : "0", {
+        path: "/", httpOnly: true, secure: cookieRequiresHttps(), sameSite: "lax",
+        maxAge: 365 * 24 * 60 * 60,
+    });
+    revalidatePath("/", "layout");
+    return { success: true, ...await getArtworkSettings() };
 }
