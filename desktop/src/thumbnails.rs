@@ -6,8 +6,13 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex, Weak},
-    time::Duration,
+    time::{Duration, Instant},
 };
+
+/// Keep the lightweight single-frame decoders warm across brief pauses and
+/// control hides. A warm hint after this interval reopens them if they idled out.
+const KEEP_DECODERS: Duration = Duration::from_secs(45);
+const WARM_AFTER: Duration = Duration::from_secs(35);
 
 type Emit = Arc<dyn Fn(Value) + Send + Sync>;
 #[derive(Clone, Copy)]
@@ -21,6 +26,14 @@ struct State {
     expected: Option<u64>,
     closed: bool,
     unavailable: bool,
+    /// Keyframe time of a warm-up render, published as a cached frame only.
+    warm: Option<u64>,
+    warm_cursor: usize,
+    /// Speculative adjacent keyframe times cached silently in ImageServer.
+    prefetched: Vec<u64>,
+    last_index: Option<usize>,
+    direction: isize,
+    last_use: Instant,
 }
 struct Shared {
     state: Mutex<State>,
@@ -57,6 +70,12 @@ impl Previews {
                 expected: None,
                 closed: false,
                 unavailable: false,
+                warm: None,
+                warm_cursor: 0,
+                prefetched: Vec::new(),
+                last_index: None,
+                direction: 0,
+                last_use: Instant::now(),
             }),
         });
         let opened = shared.clone();
@@ -71,14 +90,17 @@ impl Previews {
                     max_requests: Some(2048),
                     ..Options::default()
                 };
+                let workers = std::thread::available_parallelism()
+                    .map_or(2, |count| count.get().clamp(2, 4));
                 let settings = Settings {
                     width: 448,
                     quality: 72,
-                    // The image server owns the 256-entry, 16 MiB cache. Keep
+                    // The image server owns the 512-entry, 16 MiB cache. Keep
                     // a few working JPEGs in the decoder so late fetches cannot
                     // evict its current frame and trigger a duplicate download.
                     cache: if opened.images.is_some() { 4 } else { 96 },
-                    workers: 2,
+                    workers,
+                    keep_decoders: KEEP_DECODERS,
                     // Give the latest target a slot when two older range reads stall.
                     fetches: crate::media_cache::PREVIEW_READ_SLOTS,
                     ..Settings::default()
@@ -92,10 +114,18 @@ impl Previews {
                     return;
                 }
                 match result {
-                    Ok(decoder) => state.decoder = Some(decoder),
+                    Ok(decoder) => {
+                        state.warm_cursor = decoder.keyframes().entries.len() / 2;
+                        state.decoder = Some(decoder);
+                    }
                     Err(_) => state.unavailable = true,
                 }
                 let result = answer(&mut state, &opened);
+                // Render one keyframe now: the first hover then finds an open
+                // connection, decoder, colour table and image server.
+                if state.wanted.is_none() {
+                    warm(&mut state);
+                }
                 drop(state);
                 if let Some((request, image)) = result {
                     send(&opened, Some(request), image);
@@ -107,8 +137,16 @@ impl Previews {
     pub fn session(&self) -> &str {
         &self.shared.session
     }
+    /// Reopens decoders that idled out, without disturbing a hover.
+    pub fn warm(&self) {
+        let mut state = self.shared.state.lock().unwrap();
+        if state.wanted.is_none() && state.last_use.elapsed() >= WARM_AFTER {
+            warm(&mut state);
+        }
+    }
     pub fn want(&self, request: u64, position: Option<f64>) {
         let mut state = self.shared.state.lock().unwrap();
+        state.last_use = Instant::now();
         state.wanted = position.map(|seconds| Request {
             id: request,
             position: (seconds * 1000.0) as u64,
@@ -118,6 +156,21 @@ impl Previews {
         drop(state);
         if let Some((request, image)) = result {
             send(&self.shared, Some(request), image);
+        }
+    }
+}
+/// Renders a keyframe the session has not cached, spread across the title.
+fn warm(state: &mut State) {
+    let Some(decoder) = state.decoder.as_ref() else { return };
+    let count = decoder.keyframes().entries.len();
+    for _ in 0..3.min(count) {
+        let index = state.warm_cursor % count;
+        state.warm_cursor = index + count / 7 + 1;
+        let time = decoder.keyframes().entries[index].time_ms;
+        if decoder.want(time, None).is_none() {
+            state.warm = Some(time);
+            state.last_use = Instant::now();
+            return;
         }
     }
 }
@@ -134,6 +187,39 @@ fn picture(shared: &Shared, image: &Thumbnail) -> Picture {
         .unwrap_or_else(|| format!("data:image/jpeg;base64,{}", STANDARD.encode(&image.jpeg)));
     (image.time_ms, src)
 }
+/// Speculatively fetches one adjacent keyframe in the scrub direction into
+/// ImageServer while the decoder is otherwise idle, without emitting events.
+fn prefetch_adjacent(state: &mut State, shared: &Shared, current_index: usize) {
+    if state.direction == 0 {
+        return;
+    }
+    let Some(decoder) = state.decoder.as_ref() else {
+        return;
+    };
+    let Some(next_index) = current_index.checked_add_signed(state.direction) else {
+        return;
+    };
+    let Some(entry) = decoder.keyframes().entries.get(next_index) else {
+        return;
+    };
+    let time = entry.time_ms;
+    if state.prefetched.contains(&time)
+        || shared
+            .images
+            .as_ref()
+            .is_some_and(|images| images.cached(time).is_some())
+    {
+        return;
+    }
+    if let Some(image) = decoder.want(time, None) {
+        let _ = picture(shared, &image);
+    } else {
+        if state.prefetched.len() >= 4 {
+            state.prefetched.remove(0);
+        }
+        state.prefetched.push(time);
+    }
+}
 fn answer(state: &mut State, shared: &Shared) -> Option<(Request, Option<Picture>)> {
     let wanted = state.wanted?;
     if state.unavailable {
@@ -142,33 +228,72 @@ fn answer(state: &mut State, shared: &Shared) -> Option<(Request, Option<Picture
     let decoder = state.decoder.as_ref()?;
     let index = decoder.keyframes().at(wanted.position);
     let time = decoder.keyframes().entries.get(index)?.time_ms;
+    if let Some(prev) = state.last_index
+        && prev != index
+    {
+        // Only engage directional lookahead during contiguous scrubbing
+        // (1 to 3 keyframes apart), not on random jumps across the timeline.
+        if index.abs_diff(prev) <= 3 {
+            state.direction = if index > prev { 1 } else { -1 };
+        } else {
+            state.direction = 0;
+        }
+    }
+    state.last_index = Some(index);
     state.expected = Some(time);
     if let Some(src) = shared
         .images
         .as_ref()
         .and_then(|images| images.cached(time))
     {
+        prefetch_adjacent(state, shared, index);
         return Some((wanted, Some((time, src))));
     }
-    decoder
-        .want(wanted.position, None)
-        .map(|image| (wanted, Some(picture(shared, &image))))
+    decoder.want(wanted.position, None).map(|image| {
+        let pic = picture(shared, &image);
+        prefetch_adjacent(state, shared, index);
+        (wanted, Some(pic))
+    })
 }
 fn publish(weak: &Weak<Shared>, image: Arc<Thumbnail>) {
     let Some(shared) = weak.upgrade() else {
         return;
     };
-    let (wanted, current) = {
-        let state = shared.state.lock().unwrap();
+    let (wanted, current, warmed, prefetched, next_prefetch) = {
+        let mut state = shared.state.lock().unwrap();
         if state.closed {
             return;
         }
-        (state.wanted, state.expected == Some(image.time_ms))
+        state.last_use = Instant::now();
+        let warmed = state.warm.take_if(|time| *time == image.time_ms).is_some();
+        let prefetched = state
+            .prefetched
+            .iter()
+            .position(|time| *time == image.time_ms)
+            .map(|idx| state.prefetched.remove(idx))
+            .is_some();
+        let current = state.expected == Some(image.time_ms);
+        let next_prefetch = (current && state.wanted.is_some())
+            .then(|| state.decoder.as_ref().map(|d| d.keyframes().at(image.time_ms)))
+            .flatten();
+        (state.wanted, current, warmed, prefetched, next_prefetch)
     };
     // Retain useful completed work even when the pointer has moved on.
-    let image = picture(&shared, &image);
+    let pic = picture(&shared, &image);
+    if let Some(idx) = next_prefetch {
+        let mut state = shared.state.lock().unwrap();
+        if !state.closed && state.expected == Some(image.time_ms) && state.wanted.is_some() {
+            prefetch_adjacent(&mut state, &shared, idx);
+        }
+    }
+    if prefetched && !current {
+        return;
+    }
     if let Some(wanted) = wanted {
-        send(&shared, current.then_some(wanted), Some(image));
+        send(&shared, current.then_some(wanted), Some(pic));
+    } else if warmed {
+        // The frontend fetches and caches it, which warms its image path too.
+        send(&shared, None, Some(pic));
     }
 }
 fn send(shared: &Shared, request: Option<Request>, image: Option<Picture>) {

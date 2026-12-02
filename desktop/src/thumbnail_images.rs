@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-const CAPACITY: usize = 256;
+const CAPACITY: usize = 512;
 const MAX_BYTES: usize = 16 << 20;
 
 struct Connection(Arc<AtomicUsize>);
@@ -107,7 +107,7 @@ impl ImageServer {
                         .spawn(move || {
                             let _slot = slot;
                             if !stopped.load(Ordering::Acquire) {
-                                let _ = serve(socket, address, &path, &cache);
+                                let _ = serve(socket, address, &path, &cache, &stopped);
                             }
                         });
                 }
@@ -154,54 +154,90 @@ fn serve(
     address: SocketAddr,
     prefix: &str,
     images: &Mutex<Images>,
+    stopped: &AtomicBool,
 ) -> io::Result<()> {
-    socket.set_read_timeout(Some(Duration::from_millis(250)))?;
+    socket.set_nodelay(true)?;
     socket.set_write_timeout(Some(Duration::from_secs(1)))?;
-    let mut header = Vec::new();
-    let mut buffer = [0; 1024];
-    while !header.windows(4).any(|w| w == b"\r\n\r\n") {
-        let n = socket.read(&mut buffer)?;
-        if n == 0 || header.len() + n > 4096 {
-            return Ok(());
-        }
-        header.extend_from_slice(&buffer[..n]);
-    }
-    let Ok(header) = std::str::from_utf8(&header) else {
-        return Ok(());
-    };
-    let mut lines = header.split("\r\n");
-    let parts: Vec<_> = lines.next().unwrap_or("").split_whitespace().collect();
-    let hosts: Vec<_> = lines
-        .filter_map(|line| line.split_once(':'))
-        .filter(|(name, _)| name.eq_ignore_ascii_case("host"))
-        .map(|(_, value)| value.trim())
-        .collect();
-    let mut status = "404 Not Found";
-    let mut image = None;
-    if parts.len() == 3 && parts[2] == "HTTP/1.1" && hosts == [address.to_string()] {
-        if matches!(parts[0], "GET" | "HEAD") {
-            if let Some(time) = parts[1]
-                .strip_prefix(prefix)
-                .and_then(|s| s.strip_suffix(".jpg"))
-                .and_then(|s| s.parse::<u64>().ok())
-            {
-                image = images.lock().unwrap().get(time);
-                if image.is_some() {
-                    status = "200 OK";
-                }
-            }
+    let host_expected = address.to_string();
+    let mut buffer = [0_u8; 2048];
+    let mut header = Vec::with_capacity(512);
+    let mut handled = 0_u32;
+    while handled < 128 && !stopped.load(Ordering::Acquire) {
+        let timeout = if handled == 0 {
+            Duration::from_millis(250)
         } else {
-            status = "405 Method Not Allowed";
+            Duration::from_secs(2)
+        };
+        socket.set_read_timeout(Some(timeout))?;
+        let mut header_end = header.windows(4).position(|w| w == b"\r\n\r\n");
+        while header_end.is_none() {
+            let n = match socket.read(&mut buffer) {
+                Ok(0) => return Ok(()),
+                Ok(n) => n,
+                Err(_) => return Ok(()),
+            };
+            if header.len() + n > 4096 {
+                return Ok(());
+            }
+            header.extend_from_slice(&buffer[..n]);
+            header_end = header.windows(4).position(|w| w == b"\r\n\r\n");
         }
-    }
-    let bytes = image.as_deref().unwrap_or(&[]);
-    write!(
-        socket,
-        "HTTP/1.1 {status}\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
-        bytes.len()
-    )?;
-    if parts.first() != Some(&"HEAD") {
-        socket.write_all(bytes)?;
+        let end = header_end.unwrap() + 4;
+        let Ok(text) = std::str::from_utf8(&header[..end]) else {
+            return Ok(());
+        };
+        let mut lines = text.split("\r\n");
+        let parts: Vec<_> = lines.next().unwrap_or("").split_whitespace().collect();
+        let mut hosts = Vec::new();
+        let mut wants_keep_alive = false;
+        for (name, value) in lines.filter_map(|line| line.split_once(':')) {
+            let value = value.trim();
+            if name.eq_ignore_ascii_case("host") {
+                hosts.push(value);
+            } else if name.eq_ignore_ascii_case("connection") {
+                wants_keep_alive = value
+                    .split(',')
+                    .any(|token| token.trim().eq_ignore_ascii_case("keep-alive"));
+            }
+        }
+        let mut status = "404 Not Found";
+        let mut image = None;
+        if parts.len() == 3 && parts[2] == "HTTP/1.1" && hosts == [host_expected.as_str()] {
+            if matches!(parts[0], "GET" | "HEAD") {
+                if let Some(time) = parts[1]
+                    .strip_prefix(prefix)
+                    .and_then(|s| s.strip_suffix(".jpg"))
+                    .and_then(|s| s.parse::<u64>().ok())
+                {
+                    image = images.lock().unwrap().get(time);
+                    if image.is_some() {
+                        status = "200 OK";
+                    }
+                }
+            } else {
+                status = "405 Method Not Allowed";
+            }
+        }
+        let keep_alive = wants_keep_alive && status == "200 OK" && handled + 1 < 128;
+        let connection = if keep_alive { "keep-alive" } else { "close" };
+        let bytes = image.as_deref().unwrap_or(&[]);
+        let head = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: {connection}\r\n\r\n",
+            bytes.len()
+        );
+        if parts.first() == Some(&"HEAD") || bytes.is_empty() {
+            socket.write_all(head.as_bytes())?;
+        } else {
+            let mut packet = Vec::with_capacity(head.len() + bytes.len());
+            packet.extend_from_slice(head.as_bytes());
+            packet.extend_from_slice(bytes);
+            socket.write_all(&packet)?;
+        }
+        header.drain(..end);
+        handled += 1;
+        if !keep_alive {
+            break;
+        }
     }
     Ok(())
 }
