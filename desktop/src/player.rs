@@ -816,8 +816,8 @@ mod tests {
             while let Ok(value) = inbox.try_recv() { seen.borrow_mut().push(value); }
         }
         let stopped = Instant::now();
-        let last = seen.borrow().iter().find(|v| v["type"] == "thumbnail" && v["request"] == request).cloned()
-            .map(|value| (value, stopped)).or_else(|| wait(request, Duration::from_secs(6)));
+        let early = seen.borrow().iter().find(|v| v["type"] == "thumbnail" && v["request"] == request).cloned();
+        let last = early.map(|value| (value, stopped)).or_else(|| wait(request, Duration::from_secs(6)));
         let settle = last.as_ref().map_or(6000.0, |(_, at)| (*at - stopped).as_secs_f64() * 1000.0);
         let motion_image = last.as_ref().is_some_and(|(value, _)| value["src"].is_string());
         let shown = seen.borrow()[motion..].iter()
