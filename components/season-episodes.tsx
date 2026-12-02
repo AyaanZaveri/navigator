@@ -239,6 +239,15 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
   const scrollContentRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const [carouselPosition, setCarouselPosition] = useState({ overflow: false, start: true, end: true });
+  const focusEpisodeIndex = useMemo(() => {
+    if (selectedSeason === currentSeasonNumber && currentEpisodeNumber) {
+      const activeIndex = episodes.findIndex(
+        (episode) => episode.season === currentSeasonNumber && episode.episode === currentEpisodeNumber
+      );
+      if (activeIndex >= 0) return activeIndex;
+    }
+    return 0;
+  }, [episodes, selectedSeason, currentSeasonNumber, currentEpisodeNumber]);
 
   useLayoutEffect(() => {
     const track = episodesLoading ? null : scrollContentRef.current;
@@ -546,7 +555,7 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
             ref={scrollContentRef}
             className={`${styles.episodeTrack} flex w-max gap-3 ${episodesBottomSpacingClass} px-4`}
           >
-            {episodes.map((episode) => {
+            {episodes.map((episode, index) => {
               const saved = progress && (episode.id === progress.videoId ||
                 (episode.season === progressEpisode?.season && episode.episode === progressEpisode.episode));
               return (
@@ -562,6 +571,7 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
                   backdrop={backdrop}
                   onSelect={handleEpisodeSelection}
                   previewPlayback={previewPlayback}
+                  glassPriority={Math.abs(index - focusEpisodeIndex)}
                   isActive={
                     selectedSeason === currentSeasonNumber &&
                     episode.season === currentSeasonNumber &&
@@ -589,6 +599,7 @@ const EpisodeCard = React.memo(function EpisodeCard({
   backdrop,
   onSelect,
   previewPlayback = false,
+  glassPriority = 100,
   isActive = false,
 }: {
   episode: Episode;
@@ -596,6 +607,7 @@ const EpisodeCard = React.memo(function EpisodeCard({
   routeId: string;
   backdrop?: string;
   onSelect: (event: React.MouseEvent<HTMLAnchorElement>, key: string) => void;
+  glassPriority?: number;
   isActive?: boolean;
   previewPlayback?: boolean;
 }) {
@@ -678,7 +690,7 @@ const EpisodeCard = React.memo(function EpisodeCard({
       >
         <div className={styles.episodeBody}>
           {!isUpcoming && imageSrc && (
-            <EpisodeGlassArtwork source={imageSrc} imageSrc={imageSrc} alt="" onUnavailable={failArtwork} />
+            <EpisodeGlassArtwork source={imageSrc} imageSrc={imageSrc} alt="" priority={glassPriority} onUnavailable={failArtwork} />
           )}
           <div className={styles.episodeArtworkSpace}>
             {isUpcoming ? (

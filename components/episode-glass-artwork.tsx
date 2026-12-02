@@ -3,16 +3,19 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArtworkImage } from "@/components/artwork-image";
 import { episodeGlassGeometry, episodeGlassPosition } from "@/lib/episode-glass";
-import { requestEpisodeGlass, type EpisodeGlassImage } from "@/lib/episode-glass-client";
+import { peekEpisodeGlass, requestEpisodeGlass, type EpisodeGlassImage } from "@/lib/episode-glass-client";
 import styles from "./season-episodes.module.css";
 
-// A retained derivative can appear immediately with a freshly displayed
-// still. Anything late must dissolve, even when its pixels came from cache.
-// Store weak identities so this history never keeps an evicted bitmap alive.
+// Reveal the sharp still and calibrated glass together whenever the derivative
+// finishes with or shortly after decode, avoiding a flat gray pending frame.
+// Store weak identities so display history never retains an evicted bitmap.
 const displayedGlass = new WeakSet<EpisodeGlassImage>();
 const SIMULTANEOUS_DISPLAY_MS = 34;
+const GLASS_REVEAL_WAIT_MS = 220;
 
-type GlassPresentation = { key: string; reveal: "fade" | "instant" };
+type RevealMode = "fade" | "instant";
+type GlassPresentation = { key: string; reveal: RevealMode };
+type MaterialRelease = { uri: string; at: number; reveal: RevealMode };
 
 function episodeMask(imageEnd: number) {
     const start = episodeGlassPosition(0.40, imageEnd);
@@ -31,27 +34,41 @@ function episodeMask(imageEnd: number) {
 
 /** The sharp 16:9 still and the calibrated, edge-extended glass are separate
  * planes. A worker makes one static image, not a live backdrop filter. */
-export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable }: {
+export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable, priority = 100 }: {
     source: string;
     imageSrc: string;
     alt: string;
-    onUnavailable: (source?: string) => void;
+    onUnavailable: (_source?: string) => void;
+    priority?: number;
 }) {
     const layer = useRef<HTMLDivElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
     const drawnBitmap = useRef<{ key: string; glass: EpisodeGlassImage; canvas: HTMLCanvasElement } | undefined>(undefined);
+    const activeRequest = useRef<{ key: string; setPriority?: (_priority: number) => void } | undefined>(undefined);
+    const releasedRef = useRef<MaterialRelease | undefined>(undefined);
+    const priorityRef = useRef(priority);
     const [imageEnd, setImageEnd] = useState(0);
     const [reduceTransparency, setReduceTransparency] = useState(false);
-    const [ready, setReady] = useState<{ uri: string; displayedAt: number }>();
-    const [result, setResult] = useState<{ key: string; glass: EpisodeGlassImage }>();
+    const [ready, setReady] = useState<{ uri: string; decodedAt: number }>();
+    const [released, setReleased] = useState<MaterialRelease>();
+    const [result, setResult] = useState<{ key: string; glass: EpisodeGlassImage | null }>();
     const [drawn, setDrawn] = useState<GlassPresentation>();
+    const [canvasFailedKey, setCanvasFailedKey] = useState<string>();
     const key = JSON.stringify([source, imageSrc, imageEnd]);
     const stillIdentity = useMemo(() => ({}), [imageSrc]);
     const committedFrame = useRef({ source, imageSrc, key, stillIdentity });
     const sharpReady = ready?.uri === imageSrc;
-    const preparedGlass = result?.key === key ? result.glass : undefined;
+    const cachedGlass = !reduceTransparency && imageEnd ? peekEpisodeGlass?.(source, imageEnd) : undefined;
+    const preparedGlass = cachedGlass ?? (result?.key === key ? result.glass ?? undefined : undefined);
+    const glassUnavailable = (result?.key === key && result.glass === null) || canvasFailedKey === key;
     const glass = sharpReady ? preparedGlass : undefined;
+    const materialRelease = sharpReady && released?.uri === imageSrc ? released : undefined;
     const presentation = !reduceTransparency && sharpReady && drawn?.key === key ? drawn : undefined;
+
+    useLayoutEffect(() => {
+        priorityRef.current = priority;
+        if (activeRequest.current?.key === key) activeRequest.current.setPriority?.(priority);
+    }, [key, priority]);
 
     useLayoutEffect(() => {
         const previous = committedFrame.current;
@@ -61,20 +78,29 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable }: {
         // even if a resize or source switch returns to a previously drawn key.
         drawnBitmap.current = undefined;
         setDrawn(undefined);
-        if (previous.imageSrc !== imageSrc) setReady(undefined);
-        if (previous.source !== source || previous.imageSrc !== imageSrc) setResult(undefined);
+        setCanvasFailedKey(undefined);
+        if (previous.imageSrc !== imageSrc) {
+            releasedRef.current = undefined;
+            setReady(undefined);
+            setReleased(undefined);
+        }
+        if (previous.source !== source || previous.imageSrc !== imageSrc || previous.key !== key) {
+            setResult(undefined);
+        }
     }, [source, imageSrc, key, stillIdentity]);
 
     const onStillReady = useCallback(() => {
         if (!layer.current || committedFrame.current.stillIdentity !== stillIdentity) return;
-        setReady(previous => previous?.uri === imageSrc ? previous : { uri: imageSrc, displayedAt: Date.now() });
+        setReady(previous => previous?.uri === imageSrc ? previous : { uri: imageSrc, decodedAt: Date.now() });
     }, [imageSrc, stillIdentity]);
     const onStillUnavailable = useCallback(() => {
         // A cached image error can fire from its ref before the parent's
         // layout effect commits the new identity. Check after that commit.
         queueMicrotask(() => {
             if (!layer.current || committedFrame.current.stillIdentity !== stillIdentity) return;
+            releasedRef.current = undefined;
             setReady(previous => previous?.uri === imageSrc ? undefined : previous);
+            setReleased(previous => previous?.uri === imageSrc ? undefined : previous);
             onUnavailable(imageSrc);
         });
     }, [imageSrc, onUnavailable, stillIdentity]);
@@ -103,17 +129,22 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable }: {
 
     useEffect(() => {
         // Queue derivatives for all mounted cards, including those outside the
-        // rail viewport. Presentation still waits for the matching sharp still.
+        // rail viewport, ordered by priority from the active/leading card outward.
         if (!imageEnd || preparedGlass || reduceTransparency) return;
         // CSS also hides the canvas immediately, including changes before the
         // preference subscription commits.
         if (window.matchMedia("(prefers-reduced-transparency: reduce)").matches) return;
         let current = true;
-        const request = requestEpisodeGlass(source, imageEnd);
+        const request = requestEpisodeGlass(source, imageEnd, priorityRef.current);
+        activeRequest.current = { key, setPriority: request.setPriority };
         void request.result.then(value => {
-            if (current && value) setResult({ key, glass: value });
+            if (current) setResult({ key, glass: value ?? null });
         });
-        return () => { current = false; request.release(); };
+        return () => {
+            current = false;
+            if (activeRequest.current?.key === key) activeRequest.current = undefined;
+            request.release();
+        };
     }, [source, imageEnd, key, preparedGlass, reduceTransparency]);
 
     useLayoutEffect(() => {
@@ -126,28 +157,68 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable }: {
         try {
             target.width = glass.width; target.height = glass.height;
             const context = target.getContext("2d");
-            if (!context) return;
+            if (!context) {
+                // eslint-disable-next-line react-hooks/set-state-in-effect
+                setCanvasFailedKey(key);
+                return;
+            }
             context.putImageData(new ImageData(new Uint8ClampedArray(glass.data), glass.width, glass.height), 0, 0);
         } catch {
+            setCanvasFailedKey(key);
             return; // The sharp still and dark feather remain available.
         }
-        const elapsed = Date.now() - ready.displayedAt;
-        const instant = displayedGlass.has(glass) && elapsed >= 0 && elapsed <= SIMULTANEOUS_DISPLAY_MS;
+        const now = Date.now();
+        const wasDisplayed = displayedGlass.has(glass);
         displayedGlass.add(glass);
         drawnBitmap.current = { key, glass, canvas: target };
-        // Commit the presentation only after the external canvas has pixels,
-        // synchronously before paint so an empty canvas cannot flash.
-        // eslint-disable-next-line react-hooks/set-state-in-effect
+        if (releasedRef.current?.uri !== imageSrc) {
+            // Sharp still and calibrated glass arrive together before paint:
+            // reveal them as one finished composite without a flat gray stage.
+            const elapsed = now - ready.decodedAt;
+            const syncRemount = wasDisplayed && elapsed >= 0 && elapsed <= SIMULTANEOUS_DISPLAY_MS;
+            const nextRelease: MaterialRelease = { uri: imageSrc, at: now, reveal: syncRemount ? "instant" : "fade" };
+            releasedRef.current = nextRelease;
+            // Commit both states synchronously before paint so an empty canvas cannot flash.
+            setReleased(nextRelease);
+            setDrawn({ key, reveal: "instant" });
+            return;
+        }
+        const elapsed = now - releasedRef.current.at;
+        const instant = wasDisplayed && elapsed >= 0 && elapsed <= SIMULTANEOUS_DISPLAY_MS;
         setDrawn({ key, reveal: instant ? "instant" : "fade" });
-    }, [glass, key, ready, reduceTransparency]);
+    }, [glass, imageSrc, key, ready, reduceTransparency]);
+
+    useLayoutEffect(() => {
+        if (!sharpReady || releasedRef.current?.uri === imageSrc) return;
+        const reduced = reduceTransparency || window.matchMedia("(prefers-reduced-transparency: reduce)").matches;
+        if (!reduced && !glassUnavailable && imageEnd) return;
+        const nextRelease: MaterialRelease = { uri: imageSrc, at: Date.now(), reveal: "fade" };
+        releasedRef.current = nextRelease;
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setReleased(nextRelease);
+    }, [sharpReady, imageSrc, reduceTransparency, glassUnavailable, imageEnd]);
+
+    useEffect(() => {
+        if (!sharpReady || releasedRef.current?.uri === imageSrc) return;
+        if (reduceTransparency || glassUnavailable || !imageEnd || preparedGlass) return;
+        const timer = setTimeout(() => {
+            if (committedFrame.current.stillIdentity !== stillIdentity || releasedRef.current?.uri === imageSrc) return;
+            const nextRelease: MaterialRelease = { uri: imageSrc, at: Date.now(), reveal: "fade" };
+            releasedRef.current = nextRelease;
+            setReleased(nextRelease);
+        }, GLASS_REVEAL_WAIT_MS);
+        return () => clearTimeout(timer);
+    }, [sharpReady, imageSrc, reduceTransparency, glassUnavailable, imageEnd, preparedGlass, stillIdentity]);
 
     const mask = episodeMask(imageEnd);
     return (
         <div ref={layer} className={styles.episodeMaterial}
+            data-material-pending={!materialRelease ? "" : undefined}
+            data-material-reveal={materialRelease?.reveal}
             data-glass-ready={presentation ? true : undefined}
             data-glass-reveal={presentation?.reveal} aria-hidden="true">
             <div data-episode-artwork="" className={styles.episodeArtwork}>
-                <ArtworkImage key={imageSrc} src={imageSrc} loading="eager" alt={alt}
+                <ArtworkImage key={imageSrc} src={imageSrc} loading="eager" fetchPriority={priority <= 1 ? "high" : "auto"} alt={alt}
                     width={320} height={180} draggable={false} waitForDecode reveal="late"
                     className={styles.episodeStill + " absolute inset-0 block w-full h-full object-cover"}
                     onReady={onStillReady} onUnavailable={onStillUnavailable} />
