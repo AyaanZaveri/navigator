@@ -243,10 +243,17 @@
   background: var(--glass-tint);
 }
 
+/* Each blur copy stays hidden, unfiltered and unmasked until its own pixels
+   decode. Adding the filter and mask then makes WebKit paint a new result. */
 .resumeBlurPlane {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  visibility: hidden;
+}
+
+.resumeBlurPlane[data-blur-ready] {
+  visibility: visible;
   -webkit-mask-image: var(--resume-blur-mask);
   mask-image: var(--resume-blur-mask);
 }
@@ -256,6 +263,9 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.resumeBlurPlane[data-blur-ready] .resumeBlurImage {
   filter: blur(var(--resume-blur-radius));
 }
 
@@ -446,6 +456,15 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .card[data-continue-watching] .surface[data-pressed="true"] { transform: scale(0.985); }
+  /* Keep one compositing layer at both press endpoints on macOS. Otherwise
+     WebKit creates and drops a layer for the scale and repaints the blur
+     copies, which makes the blur blink. */
+  :global(html[data-native-platform="macos"]) .card[data-continue-watching] .surface {
+    transform: translateZ(0) scale(1);
+  }
+  :global(html[data-native-platform="macos"]) .card[data-continue-watching] .surface[data-pressed="true"] {
+    transform: translateZ(0) scale(0.985);
+  }
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
