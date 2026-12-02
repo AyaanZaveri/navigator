@@ -13,7 +13,10 @@ import { formatResumePosition, resumePlaybackTarget, type ResumeEpisode, type Re
 import { WATCH_HISTORY_CHANGED } from "@/lib/watch-history";
 import { WatchToggleButton } from "@/components/media-page/watch-toggle-button";
 import { ShuffleEpisodeButton } from "@/components/media-page/shuffle-episode-button";
+import { usePathname, useRouter } from "next/navigation";
 import { useAccountAccess } from "@/contexts/account-context";
+import { useSettings } from "@/contexts/settings-context";
+import { episodeStreamKey, requestEpisodeStreamDrawer } from "@/lib/media/episode-stream-intent";
 import { useSeriesOverviewPlayback } from "@/components/series-overview-playback";
 import type { MediaItem } from "@/types/stremio";
 
@@ -23,6 +26,9 @@ export function MediaPlayButton({ media, titleIds, episodes, previewProgress }: 
 }) {
     const { authenticated, requestSignIn } = useAccountAccess();
     const { playMedia } = usePlaybackActions();
+    const { playbackPreferences: { openStreamsOnEpisodeSelect } } = useSettings();
+    const router = useRouter();
+    const pathname = usePathname();
     const id = media.seriesId || media.id;
     const sourceId = media.mediaSourceId;
     const { imdbId, tmdbId } = titleIds ?? {};
@@ -72,6 +78,18 @@ export function MediaPlayButton({ media, titleIds, episodes, previewProgress }: 
         ? `S${String(target.seasonNumber).padStart(2, "0")}E${String(target.episodeNumber).padStart(2, "0")}`
         : resume ? `from ${formatResumePosition(target.resumePositionTicks!)}` : "";
 
+    // With "Choose a source", Play and Resume open the episode's stream list.
+    // The saved position still applies when a stream is picked there.
+    const showRoute = /^\/series\/[^/]+/.exec(pathname)?.[0];
+    const chooseSource = authenticated && openStreamsOnEpisodeSelect && previewProgress === undefined
+        && media.type === "series" && !!showRoute
+        && target.seasonNumber !== undefined && target.episodeNumber !== undefined;
+    const chooseEpisodeSource = () => {
+        const destination = `${showRoute}/${target.seasonNumber}/${target.episodeNumber}`;
+        requestEpisodeStreamDrawer(episodeStreamKey(target.seasonNumber!, target.episodeNumber!));
+        if (pathname.replace(/\/$/, "") !== destination) router.push(destination);
+    };
+
     return (
         <div data-media-play-actions="" className="mt-3 flex max-w-full flex-wrap items-center gap-2">
             <Button
@@ -82,7 +100,7 @@ export function MediaPlayButton({ media, titleIds, episodes, previewProgress }: 
                 disabled={authenticated && checkingProgress}
                 aria-busy={(authenticated && checkingProgress) || undefined}
                 aria-label={!authenticated ? `Sign in to play ${media.name}` : `${resume ? "Resume" : "Play"} ${media.name}${context ? ` ${context}` : ""}`}
-                onClick={() => authenticated ? previewProgress === undefined && playMedia(target) : requestSignIn()}
+                onClick={() => !authenticated ? requestSignIn() : chooseSource ? chooseEpisodeSource() : previewProgress === undefined && playMedia(target)}
             >
                 <Play aria-hidden="true" data-icon="inline-start" className="size-4 fill-current" />
                 <span>
