@@ -33,7 +33,7 @@ function paintGlass(canvas: HTMLCanvasElement, image: HTMLImageElement, profile:
     const sourceWidth = width / scale, sourceHeight = height / scale;
     const sx = (image.naturalWidth - sourceWidth) / 2;
     const sy = (image.naturalHeight - sourceHeight) * (profile === "hero" ? .24 : .5);
-    const target = canvas.getContext("2d");
+    const target = canvas.getContext("2d", { willReadFrequently: true });
     const base = canvas.ownerDocument.createElement("canvas");
     const composite = canvas.ownerDocument.createElement("canvas");
     const scratch = canvas.ownerDocument.createElement("canvas");
