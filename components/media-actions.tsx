@@ -26,6 +26,7 @@ import { getAddonStreamErrorMessage } from "@/lib/media/fetch-addon-streams";
 import { useStreamQueries } from "@/components/stream-query-provider";
 import { projectPlaybackDetails } from "@/lib/media/playback-details";
 import { resumePlaybackTarget, safeResumePosition, type ResumeProgress } from "@/lib/media/resume-playback";
+import { consumeEpisodeStreamDrawer, episodeStreamKey, subscribeEpisodeStreamDrawer } from "@/lib/media/episode-stream-intent";
 import { WATCH_HISTORY_CHANGED } from "@/lib/watch-history";
 import type { MediaToPlay } from "@/lib/atoms";
 import { useAccountAccess } from "@/contexts/account-context";
@@ -166,6 +167,36 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
     setDrawerMounted(false);
     afterClose.current = null;
   }, [activeId, activeType]);
+
+  // "Choose a source when opening an episode": the episode card asks for the
+  // stream list. The request can arrive before or after this page updates.
+  const episodeKey = activeMedia?.type === "series" && activeMedia.seasonNumber !== undefined && activeMedia.episodeNumber !== undefined
+    ? episodeStreamKey(activeMedia.seasonNumber, activeMedia.episodeNumber) : undefined;
+  // The page can still swap its media id right after it mounts, which resets
+  // the drawer above. Keep honoring a request for this episode briefly.
+  const requestedOpen = useRef<{ key: string; until: number } | null>(null);
+  const showRequestedDrawer = useCallback(() => {
+    if (typeof window !== "undefined") setMobileDrawer(window.matchMedia("(max-width: 639px)").matches);
+    setStreamSearchQuery("");
+    setSelectedAddon("all");
+    setStreamFilters([]);
+    resetResultWindow();
+    setDrawerMounted(true);
+    setDrawerOpen(true);
+  }, []);
+  const openRequestedDrawer = useCallback(() => {
+    if (preview || switchingStream || !episodeKey) return;
+    if (consumeEpisodeStreamDrawer(episodeKey)) {
+      requestedOpen.current = { key: episodeKey, until: Date.now() + 3_000 };
+      showRequestedDrawer();
+    } else if (requestedOpen.current?.key === episodeKey && requestedOpen.current.until > Date.now()) {
+      showRequestedDrawer();
+    }
+  }, [episodeKey, preview, switchingStream, showRequestedDrawer]);
+  useEffect(() => {
+    openRequestedDrawer();
+    return subscribeEpisodeStreamDrawer(openRequestedDrawer);
+  }, [openRequestedDrawer, activeId]);
 
   useEffect(() => {
     if (switchingStream || typeof window === "undefined") return;
