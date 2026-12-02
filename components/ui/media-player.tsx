@@ -429,6 +429,15 @@ function MediaPlayerRootImpl(props: MediaPlayerRootProps) {
   React.useEffect(() => {
     setMacOSWindowControlsVisible(controlsVisible);
   }, [controlsVisible]);
+  // Visible controls mean a seek-bar hover may follow. Keep native preview
+  // decoders open meanwhile; they close about ten seconds after the last use.
+  React.useEffect(() => {
+    if (!controlsVisible) return;
+    const warm = () => (mediaRef.current as unknown as { controller?: { warmPreviews?: () => void } } | null)?.controller?.warmPreviews?.();
+    warm();
+    const timer = setInterval(warm, 8_000);
+    return () => clearInterval(timer);
+  }, [controlsVisible]);
   React.useEffect(() => () => {
     // Returning to browsing must always restore the native window buttons.
     setMacOSWindowControlsVisible(true);
