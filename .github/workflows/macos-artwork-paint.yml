@@ -6,6 +6,9 @@ on:
         type: choice
         options: [macos-15, macos-26]
         default: macos-26
+      css:
+        description: Extra fixture CSS for experiments
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -30,6 +33,7 @@ jobs:
       - run: node scripts/test-macos-artwork-paint.mjs
         env:
           NATIVE_INPUT: "1"
+          FIXTURE_CSS: ${{ inputs.css }}
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:

@@ -44,7 +44,7 @@ const componentCss=outputFiles.find(f=>f.path.endsWith('.css')).text;
 const {css:globalCss}=await postcss([tailwind()]).process(await readFile('app/globals.css','utf8'),{from:resolve('app/globals.css')});
 const worker=(await build({entryPoints:['lib/episode-glass.worker.ts'],bundle:true,format:'esm',write:false})).outputFiles[0].text;
 const html=`<!doctype html><html class="dark" data-native-platform="macos"><head><meta charset="utf-8"><style>${globalCss}\n${componentCss}
-body{margin:0;background:#151515}#page{height:100vh;overflow:auto;overflow-x:hidden}#phase{position:fixed;top:0;right:0;z-index:99999;background:#000;color:white;font:14px monospace;padding:6px;pointer-events:none}.fixture-rows{padding:0 24px}.fixture-spacer{height:1800px;background:#222}#episode-section{padding:50px 24px 0}</style></head><body><div id="phase">Preparing</div><div id="fixture"></div><script type="module" src="/fixture.js"></script></body></html>`;
+body{margin:0;background:#151515}#page{height:100vh;overflow:auto;overflow-x:hidden}#phase{position:fixed;top:0;right:0;z-index:99999;background:#000;color:white;font:14px monospace;padding:6px;pointer-events:none}.fixture-rows{padding:0 24px}.fixture-spacer{height:1800px;background:#222}#episode-section{padding:50px 24px 0}${process.env.FIXTURE_CSS||''}</style></head><body><div id="phase">Preparing</div><div id="fixture"></div><script type="module" src="/fixture.js"></script></body></html>`;
 function artwork(path){
   const index=Number(path.match(/\d+/)?.[0]||0);
   if(path.includes('logo')) return '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="90"><text x="12" y="68" font-size="65" fill="white" font-family="sans-serif" font-weight="bold">TITLE '+index+'</text></svg>';
