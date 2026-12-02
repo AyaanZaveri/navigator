@@ -743,6 +743,118 @@ mod tests {
         player.join();
     }
 
+    // Baseline builds have no warm command. A null hover is harmless.
+    fn preview_warm(session: String) -> Command { Command::Thumbnail { session, request: 0, position: None } }
+
+    /// Same hover scenarios as the Aether bridge's previewLatency test.
+    #[test]
+    #[ignore = "set NAVIGATOR_TEST_LIBMPV and NAVIGATOR_PREVIEW_LATENCY_FIXTURE"]
+    fn headless_preview_latency() {
+        let library = std::path::absolute(std::env::var("NAVIGATOR_TEST_LIBMPV").unwrap()).unwrap();
+        aiostreams_thumbs::library_dirs(vec![library.parent().unwrap().to_path_buf()]);
+        let strict = std::env::var("NAVIGATOR_PREVIEW_STRICT").as_deref() == Ok("1");
+        let mpv = Arc::new(Mpv::new(&library, &[("config", "no"), ("vo", "null"), ("ao", "null"), ("idle", "yes"), ("terminal", "no")]).unwrap());
+        let (send, inbox) = mpsc::channel::<Value>();
+        let mut player = Player::start(mpv.clone(), move |value| { let _ = send.send(value); }, |_, _| {}).unwrap();
+        let session = || "latency".to_string();
+        let row = |scenario: &str, mut value: Value| {
+            value["engine"] = json!("libmpv");
+            value["scenario"] = json!(scenario);
+            println!("PREVIEW_LATENCY {value}");
+        };
+        // Collects every message, so pictures shown during motion can be counted.
+        let seen = std::cell::RefCell::new(Vec::<Value>::new());
+        let wait = |request: u64, limit: Duration| -> Option<(Value, Instant)> {
+            let deadline = Instant::now() + limit;
+            loop {
+                let left = deadline.checked_duration_since(Instant::now())?;
+                let value = inbox.recv_timeout(left).ok()?;
+                seen.borrow_mut().push(value.clone());
+                if value["type"] == "thumbnail" && value["request"] == request { return Some((value, Instant::now())); }
+            }
+        };
+        let mut request = 0;
+        let mut failures = Vec::<String>::new();
+        let mut hover = |position: f64, failures: &mut Vec<String>, scenario: &str, limit: f64| -> (f64, bool) {
+            request += 1;
+            let started = Instant::now();
+            player.send(Command::Thumbnail { session: session(), request, position: Some(position) });
+            let (ms, image) = match wait(request, Duration::from_secs(6)) {
+                Some((value, at)) => ((at - started).as_secs_f64() * 1000.0, value["src"].is_string()),
+                None => (6000.0, false),
+            };
+            if !image || ms > limit { failures.push(format!("{scenario}: image={image} ms={ms:.0} limit={limit}")); }
+            (ms, image)
+        };
+        player.send(Command::Load { session: session(), url: std::env::var("NAVIGATOR_PREVIEW_LATENCY_FIXTURE").unwrap(), headers: BTreeMap::new(), start_position: 30.0 });
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let value = inbox.recv_timeout(deadline - Instant::now()).expect("Playback must become ready");
+            if value["type"] == "ready" { break; }
+        }
+        std::thread::sleep(Duration::from_secs(2));
+        let first = hover(200.0, &mut failures, "first-hover", 1500.0);
+        row("first-hover", json!({"ms": first.0, "image": first.1}));
+        let mut later = Vec::new();
+        for target in [240.0, 90.0, 300.0, 150.0, 270.0, 120.0] {
+            let result = hover(target, &mut failures, &format!("later-hover {target}"), 1500.0);
+            later.push(result.0);
+            row("later-hover", json!({"ms": result.0, "image": result.1, "target": target}));
+        }
+        drop(hover);
+        // Continuous motion: a request every 70 ms, as the pointer slides.
+        let mut request = request;
+        let motion = seen.borrow().len();
+        for step in 0..30 {
+            request += 1;
+            player.send(Command::Thumbnail { session: session(), request, position: Some(62.0 + step as f64 * 9.1) });
+            std::thread::sleep(Duration::from_millis(70));
+            while let Ok(value) = inbox.try_recv() { seen.borrow_mut().push(value); }
+        }
+        let stopped = Instant::now();
+        let last = seen.borrow().iter().find(|v| v["type"] == "thumbnail" && v["request"] == request).cloned()
+            .map(|value| (value, stopped)).or_else(|| wait(request, Duration::from_secs(6)));
+        let settle = last.as_ref().map_or(6000.0, |(_, at)| (*at - stopped).as_secs_f64() * 1000.0);
+        let motion_image = last.as_ref().is_some_and(|(value, _)| value["src"].is_string());
+        let shown = seen.borrow()[motion..].iter()
+            .filter(|v| (v["type"] == "thumbnail" || v["type"] == "thumbnail-frame") && v["src"].is_string()).count();
+        row("continuous-scrub", json!({"settleMs": settle, "image": motion_image, "picturesDuringMotion": shown}));
+        if !motion_image || settle > 1500.0 { failures.push(format!("continuous-scrub: image={motion_image} ms={settle:.0}")); }
+        if shown < 3 { failures.push(format!("continuous-scrub: only {shown} pictures during motion")); }
+        let mut hover = |position: f64, failures: &mut Vec<String>, scenario: &str, limit: f64| -> (f64, bool) {
+            request += 1;
+            let started = Instant::now();
+            player.send(Command::Thumbnail { session: session(), request, position: Some(position) });
+            let (ms, image) = match wait(request, Duration::from_secs(6)) {
+                Some((value, at)) => ((at - started).as_secs_f64() * 1000.0, value["src"].is_string()),
+                None => (6000.0, false),
+            };
+            if !image || ms > limit { failures.push(format!("{scenario}: image={image} ms={ms:.0} limit={limit}")); }
+            (ms, image)
+        };
+        // Hover straight after a seek, while the new position buffers.
+        // (The seek goes through a second sender; `hover` holds the player.)
+        let commands = player.sender();
+        commands.send(Command::Seek { session: session(), position: 250.0 }).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let after_seek = hover(100.0, &mut failures, "after-seek", 2500.0);
+        row("after-seek", json!({"ms": after_seek.0, "image": after_seek.1}));
+        // Controls hide while watching. Then the pointer comes back.
+        std::thread::sleep(Duration::from_secs(14));
+        if std::env::var("NAVIGATOR_PREVIEW_WARM").as_deref() == Ok("1") {
+            commands.send(preview_warm(session())).unwrap();
+            std::thread::sleep(Duration::from_millis(800));
+        }
+        let after_idle = hover(180.0, &mut failures, "after-idle", 1500.0);
+        row("after-idle", json!({"ms": after_idle.0, "image": after_idle.1}));
+        drop(hover);
+        later.sort_by(f64::total_cmp);
+        row("summary", json!({"firstMs": first.0, "laterMedianMs": later[later.len() / 2], "failures": failures}));
+        player.begin_shutdown();
+        player.join();
+        if strict { assert!(failures.is_empty(), "{failures:?}"); }
+    }
+
     #[test]
     #[ignore = "generated synthetic MKV fixtures and pinned libmpv required"]
     fn headless_webdl_preview_formats() {
