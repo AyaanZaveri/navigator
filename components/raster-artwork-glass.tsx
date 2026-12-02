@@ -33,22 +33,39 @@ function paintGlass(canvas: HTMLCanvasElement, image: HTMLImageElement, profile:
     const sourceWidth = width / scale, sourceHeight = height / scale;
     const sx = (image.naturalWidth - sourceWidth) / 2;
     const sy = (image.naturalHeight - sourceHeight) * (profile === "hero" ? .24 : .5);
-    const output = canvas.getContext("2d");
+    const target = canvas.getContext("2d");
+    const base = canvas.ownerDocument.createElement("canvas");
+    const composite = canvas.ownerDocument.createElement("canvas");
     const scratch = canvas.ownerDocument.createElement("canvas");
-    const small = canvas.ownerDocument.createElement("canvas");
-    const layer = scratch.getContext("2d"), sample = small.getContext("2d");
-    if (!output || !layer || !sample) return false;
-    canvas.width = scratch.width = width;
-    canvas.height = scratch.height = height;
+    const levels = [canvas.ownerDocument.createElement("canvas"), canvas.ownerDocument.createElement("canvas")];
+    const baseContext = base.getContext("2d"), output = composite.getContext("2d");
+    const layer = scratch.getContext("2d");
+    const samplers = levels.map(level => level.getContext("2d"));
+    if (!target || !baseContext || !output || !layer || !samplers[0] || !samplers[1]) return false;
+    base.width = composite.width = scratch.width = width;
+    base.height = composite.height = scratch.height = height;
+    baseContext.imageSmoothingQuality = "high";
+    baseContext.drawImage(image, sx, sy, sourceWidth, sourceHeight, 0, 0, width, height);
     for (const { radius, stops } of profiles[profile]) {
-        // Downsample and interpolate once into a static raster. This works
-        // with cross-origin artwork without pixel readback or another request.
+        // Interpolate through a series of small steps. A single large
+        // downsample in WebKit aliases high-frequency artwork into color
+        // bands instead of averaging it. No pixel readback or second fetch
+        // is needed, including for cross-origin images.
         const divisor = Math.max(1, radius * ratio * 2.2);
-        small.width = Math.max(2, Math.round(width / divisor));
-        small.height = Math.max(2, Math.round(height / divisor));
-        sample.imageSmoothingEnabled = true;
-        sample.imageSmoothingQuality = "high";
-        sample.drawImage(image, sx, sy, sourceWidth, sourceHeight, 0, 0, small.width, small.height);
+        const goalWidth = Math.max(2, Math.round(width / divisor));
+        const goalHeight = Math.max(2, Math.round(height / divisor));
+        let small = base, index = 0;
+        while (small.width > goalWidth || small.height > goalHeight) {
+            const next = levels[index];
+            next.width = Math.max(goalWidth, Math.ceil(small.width / 2));
+            next.height = Math.max(goalHeight, Math.ceil(small.height / 2));
+            const sampler = samplers[index]!;
+            sampler.imageSmoothingEnabled = true;
+            sampler.imageSmoothingQuality = "high";
+            sampler.drawImage(small, 0, 0, next.width, next.height);
+            small = next;
+            index = 1 - index;
+        }
         layer.clearRect(0, 0, width, height);
         layer.globalCompositeOperation = "source-over";
         layer.imageSmoothingEnabled = true;
@@ -70,6 +87,11 @@ function paintGlass(canvas: HTMLCanvasElement, image: HTMLImageElement, profile:
         layer.fillRect(0, 0, width, height);
         output.drawImage(scratch, 0, 0);
     }
+    // Publish only after the whole raster is ready. A failed responsive
+    // image upgrade must not clear the previously painted glass.
+    canvas.width = width;
+    canvas.height = height;
+    target.drawImage(composite, 0, 0);
     return true;
 }
 
