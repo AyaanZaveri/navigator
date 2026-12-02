@@ -34,6 +34,7 @@ const { outputFiles } = await build({
   outfile:'fixture.js',external:['/logo/*'],
   plugins:[{name:'fixture-integrations',setup(plugin){
     plugin.onResolve({filter:/^@\//}, ({path})=>Object.hasOwn(mocks,path)?{path,namespace:'mock'}:undefined);
+    plugin.onResolve({filter:/^\.\/artwork$/}, ({importer})=>importer.endsWith('/lib/episode-glass-client.ts')?{path:'@/lib/artwork',namespace:'mock'}:undefined);
     plugin.onLoad({filter:/.*/,namespace:'mock'},({path})=>({contents:mocks[path],loader:'jsx',resolveDir:process.cwd()}));
   }}],
 });

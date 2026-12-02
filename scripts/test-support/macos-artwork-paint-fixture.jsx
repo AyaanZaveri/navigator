@@ -35,6 +35,8 @@ async function main(){
   requestAnimationFrame(sample);
   await wait(2500);
   mark('episode-settled');await wait(700);
+  if(!document.querySelector('[data-episode-id]'))throw Error('Episode fixture did not render');
+  if(!document.querySelector('[data-glass-ready]'))throw Error('Episode derivative did not paint');
   mark('home-cold');
   root.render(<main id="page" data-page-scroll className={layout.viewport}><HomeHero items={items.slice(0,4)} resume={{slide:'series:tt100',rotation:false}}/><div className="fixture-rows"><MediaSection sectionName="Continue Watching" mediaItems={items} continueWatching/><div className="fixture-spacer"/></div></main>);
   await wait(2700);
