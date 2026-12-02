@@ -141,7 +141,7 @@ function Stage({ id }: { id: StateId }) {
             <SubtitleTimingPopover mode={audioTiming ? "audio" : "subtitle"} container={video.current?.closest<HTMLElement>('[data-slot="media-player"]')}
                 open={timingOpen && duration > 0} onOpenChange={setTimingOpen} seconds={delay} onChange={setDelay}
                 available={audioTiming || (captions && (timing?.available ?? true))} mediaRef={video} sourceKey={sample} />
-            <PlayerContextMenu stats={{ open: statsOpen, onOpenChange: open => {
+            <PlayerContextMenu pip stats={{ open: statsOpen, onOpenChange: open => {
                 if (open) setTimingOpen(false);
                 setStatsOpen(open);
             } }} />

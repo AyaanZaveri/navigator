@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { GlassesIcon, PauseIcon, PlayIcon } from "lucide-react";
+import { GlassesIcon, Maximize2Icon, Minimize2Icon, PauseIcon, PictureInPicture2Icon, PictureInPictureIcon, PlayIcon } from "lucide-react";
 import { MediaActionTypes, useMediaDispatch, useMediaSelector } from "media-chrome/react/media-store";
 import {
     DropdownMenu,
@@ -19,8 +19,10 @@ const nativeMenuTargets = 'input, textarea, select, [contenteditable]:not([conte
 
 /** Replaces the browser/WebView context menu over the player with Navigator's
  * own. Touch long-presses stay with the player's hold-to-speed gesture. */
-export function PlayerContextMenu({ stats }: {
+export function PlayerContextMenu({ stats, pip = false }: {
   stats: { open: boolean; onOpenChange(_open: boolean): void };
+  /** Offer Picture in picture only where the control bar does. */
+  pip?: boolean;
 }) {
     const anchorRef = useRef<HTMLSpanElement>(null);
     const [root, setRoot] = useState<HTMLElement | null>(null);
@@ -28,6 +30,16 @@ export function PlayerContextMenu({ stats }: {
     const { groupProps, highlightElement, resetHighlight } = useActionMenuHighlight();
     const dispatch = useMediaDispatch();
     const paused = useMediaSelector(state => state.mediaPaused ?? true);
+    const fullscreen = useMediaSelector(state => state.mediaIsFullscreen ?? false);
+    const inPip = useMediaSelector(state => state.mediaIsPip ?? false);
+    const pipUnavailable = useMediaSelector(state => Boolean(state.mediaPipUnavailable));
+
+    const togglePip = () => {
+        const video = root?.querySelector("video");
+        dispatch({ type: inPip ? MediaActionTypes.MEDIA_EXIT_PIP_REQUEST : MediaActionTypes.MEDIA_ENTER_PIP_REQUEST });
+        if (!video) return;
+        void (inPip ? document.exitPictureInPicture() : video.requestPictureInPicture()).catch(() => { /* The browser refused. The toolbar button reports the same case. */ });
+    };
 
     useEffect(() => {
         const player = anchorRef.current?.closest<HTMLElement>('[data-slot="media-player"]') ?? null;
@@ -71,6 +83,16 @@ export function PlayerContextMenu({ stats }: {
                         {paused ? <PlayIcon aria-hidden="true" /> : <PauseIcon aria-hidden="true" />}
                         {paused ? "Play" : "Pause"}
                     </DropdownMenuItem>
+                    <DropdownMenuItem data-card-menu-item="" className="focus:bg-transparent" onSelect={() => dispatch({
+                        type: fullscreen ? MediaActionTypes.MEDIA_EXIT_FULLSCREEN_REQUEST : MediaActionTypes.MEDIA_ENTER_FULLSCREEN_REQUEST,
+                    })}>
+                        {fullscreen ? <Minimize2Icon aria-hidden="true" /> : <Maximize2Icon aria-hidden="true" />}
+                        {fullscreen ? "Exit fullscreen" : "Fullscreen"}
+                    </DropdownMenuItem>
+                    {pip && <DropdownMenuItem data-card-menu-item="" className="focus:bg-transparent" disabled={pipUnavailable} onSelect={togglePip}>
+                        {inPip ? <PictureInPicture2Icon aria-hidden="true" /> : <PictureInPictureIcon aria-hidden="true" />}
+                        {inPip ? "Exit picture in picture" : "Picture in picture"}
+                    </DropdownMenuItem>}
                     <DropdownMenuItem data-card-menu-item="" className="focus:bg-transparent" onSelect={() => stats.onOpenChange(!stats.open)}>
                         <GlassesIcon aria-hidden="true" />
                         {stats.open ? "Hide stats for nerds" : "Stats for nerds"}
