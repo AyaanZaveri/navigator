@@ -24,7 +24,7 @@ const sample=()=>{
   const visible=cards.filter(c=>{const r=c.getBoundingClientRect();return r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight});
   const episodes=[...document.querySelectorAll('[data-episode-id]')].filter(c=>{const r=c.getBoundingClientRect();return r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight});
   frames.push({ms:Math.round(performance.now()-start),phase,scroll:page?.scrollTop||0,left:rail?.scrollLeft||0,count:cards.length,
-    cards:visible.map(c=>({box:box(c),images:[...c.querySelectorAll('img')].map(i=>({complete:i.complete,width:i.naturalWidth,state:i.dataset.artworkState,...describe(i)})),blur:[...c.querySelectorAll('[data-resume-blur]')].map(p=>({ready:p.dataset.blurReady||null,...describe(p),filter:getComputedStyle(p.firstElementChild).filter}))})),
+    cards:visible.map(c=>({box:box(c),images:[...c.querySelectorAll('img')].map(i=>({complete:i.complete,width:i.naturalWidth,state:i.dataset.artworkState,...describe(i)})),blur:[...c.querySelectorAll('[data-resume-blur],[data-artwork-glass]')].map(p=>({ready:p.dataset.glassPainted||p.dataset.blurReady||null,...describe(p),filter:p.firstElementChild?getComputedStyle(p.firstElementChild).filter:'none'}))})),
     episodes:episodes.map(c=>({box:box(c),title:describe(c.querySelector('h3')),material:c.querySelector('[data-material-reveal],[data-material-pending]')?.dataset,canvas:c.querySelector('canvas')?describe(c.querySelector('canvas')):null})),
     hero:[...document.querySelectorAll('[data-hero-backdrop-active=true]')].map(describe)});
   requestAnimationFrame(sample);
@@ -45,6 +45,10 @@ async function main(){
   const row=rail.closest('section');
   page.scrollTop=row.offsetTop-24;
   mark('resume-settled');await wait(900);
+  const allCards=[...rail.querySelectorAll('[data-continue-watching]')];
+  if(allCards.length!==20)throw Error('Continue Watching did not retain all 20 cells');
+  if(!allCards.every(c=>c.querySelector('[data-resume-wordmark]')?.dataset.artworkState==='ready'))throw Error('Offscreen wordmarks were not decoded before scrolling');
+  if(!allCards.every(c=>c.querySelector('[data-artwork-glass=resume]')?.dataset.glassPainted==='true'))throw Error('Not all resume rasters painted');
   mark('resume-press');
   const card=rail.querySelector('[data-continue-watching]');
   const pointer=type=>card.dispatchEvent(new PointerEvent(type,{pointerType:'mouse',button:0,isPrimary:true,bubbles:true}));

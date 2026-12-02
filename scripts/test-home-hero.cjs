@@ -77,7 +77,7 @@ const heroDependencies = {
   '@/components/home-snapshot-provider': { useHomeHeroSnapshot: () => snapshot },
   '@/components/intent-link': { IntentLink: 'intent-link' },
   '@/components/metadata-preload': { useMetadataIntent: media => ({ start() { metadataIntents.push(media.id); }, cancel() { metadataIntents.push(null); } }) },
-  '@/components/motion-primitives/progressive-blur': { ProgressiveBlur: 'progressive-blur' },
+  '@/components/raster-artwork-glass': { RasterArtworkGlass: 'glass-raster' },
   '@/components/ui/button': { Button: 'button' },
   '@/components/ui/tooltip': { Tooltip: 'tooltip', TooltipTrigger: 'tooltip-trigger', TooltipContent: 'tooltip-content' },
   '@/components/ui/skeleton': { Skeleton: 'skeleton' },
@@ -151,7 +151,7 @@ const backdropFor = source => tree.find(n => n.type === 'artwork-img' && n.props
 assert.equal(tree.find(n => n.props?.['aria-label'] === 'Featured title switcher').props['data-running'], 'false', 'The initial progress does not advance before artwork is ready');
 backdropFor(backdrop('heart')).props.onReady();
 tree = nodes(h.render(HomeHero, { items: heroItems }));
-assert.ok(tree.some(n => n.type === 'progressive-blur'), 'Uses Navigator ProgressiveBlur in the hero');
+assert.ok(tree.some(n => n.type === 'glass-raster' && n.props.profile === 'hero'), 'Each decoded hero slide retains a static glass raster');
 for (const layer of ['topScrim', 'contentScrim', 'stageFade']) {
   assert.ok(tree.some(n => n.props?.className === layer && n.props['data-header-backdrop-fade'] !== undefined), `${layer} participates in adaptive header logo sampling`);
 }

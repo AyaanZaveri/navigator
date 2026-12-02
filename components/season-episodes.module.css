@@ -366,3 +366,15 @@
   }
   .episodeCard:has(a:active) .episodeBody { transform: scale(.985); }
 }
+
+
+/* WKWebView can repaint sibling copy when a large material layer starts or
+   finishes an opacity animation. Keep copy independent and use a static
+   artwork handoff on macOS, including the press endpoint. */
+:global(html[data-native-platform="macos"]) .episodeMaterial,
+:global(html[data-native-platform="macos"]) .episodeMaterial:has(.episodeStill[data-artwork-revealing]),
+:global(html[data-native-platform="macos"]) .episodeMaterial[data-material-reveal="fade"],
+:global(html[data-native-platform="macos"]) .episodeMaterial[data-glass-ready][data-glass-reveal="fade"] .episodeGlassCanvas {
+  animation: none;
+}
+:global(html[data-native-platform="macos"]) .episodeCard:has(a:active) .episodeBody { transform: none; }

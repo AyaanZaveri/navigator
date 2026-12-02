@@ -71,7 +71,7 @@ const c = props('/still-c.jpg', 1);
 const d = props('/still-d.jpg', 2);
 const still = tree => tree.props.children[0].props.children;
 const glass = tree => tree.props.children[1];
-const picture = color => ({ width: 1, height: 1, data: new Uint8Array([color, color, color, 255]) });
+const picture = color => ({ width: 1, height: 100, data: new Uint8Array(Array.from({length:100}, () => [color, color, color, 255]).flat()) });
 const imageA = picture(60);
 const imageB = picture(72);
 const imageD = picture(84);
@@ -130,14 +130,7 @@ async function run() {
     assert.equal(still(tree).props.onUnavailable, originalErrorA, 'Metadata-only renders keep the native image ref stable');
     assert.equal(tree.props['data-material-pending'], '', 'Hold the newly decoded still briefly while glass renders so flat gray never flashes');
     pending(tree);
-    const mask = glass(tree).props.style.maskImage;
-    assert.equal(mask, glass(tree).props.style.WebkitMaskImage);
-    const seam = geometry.episodeGlassGeometry(Math.round(dimensions.clientWidth * 9 / 16), dimensions.clientHeight);
-    const start = geometry.episodeGlassPosition(.4, seam);
-    const end = geometry.episodeGlassPosition(.44, seam);
-    for (const [alpha, fraction] of [['10.4%', .2], ['50%', .5], ['89.6%', .8]]) {
-        assert.ok(mask.includes(`rgb(0 0 0 / ${alpha}) ${(start + (end - start) * fraction) * 100}%`), 'Expo mask samples retain their measured position and opacity');
-    }
+    assert.equal(glass(tree).props.style, undefined, 'No live CSS mask can invalidate a sibling text layer in WebKit');
     now = 80;
     requests[0].resolve(imageA);
     await Promise.resolve();
@@ -149,6 +142,10 @@ async function run() {
     shown(tree, 'instant');
     assert.equal(draws.length, 1);
     assert.equal(draws[0].pixels.data[0], 60);
+    assert.equal(draws[0].pixels.data[3], 0, 'Mask starts transparent in the sharp area');
+    assert.equal(draws[0].pixels.data.at(-1), 255, 'Mask reaches full opacity below the seam');
+    assert.ok(Array.from(draws[0].pixels.data).some((v, i) => i % 4 === 3 && v > 0 && v < 255), 'Baked mask preserves the transition ramp');
+    assert.equal(imageA.data[3], 255, 'Do not mutate the shared cached bitmap');
 
     // Metadata rerenders must not replay the fade or perform redundant work
     // on an already drawn canvas, regardless of visibility.

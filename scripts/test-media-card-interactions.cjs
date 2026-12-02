@@ -21,6 +21,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/series-route.ts', 'ut
 const context = { exports: {}, Element: TestElement, Node: TestNode, window: { matchMedia: () => ({ matches: finePointer }) }, require(name) {
     if (name === '@/components/media-card-menu') return { MediaCardMenu: 'card-menu' };
     if (name === '@/components/metadata-preload') return { useMetadataIntent: () => ({ start() {}, cancel() {} }) };
+    if (name === '@/components/raster-artwork-glass') return { RasterArtworkGlass: 'glass-raster' };
     if (name === '@/components/artwork-image') return { ArtworkImage: 'img' };
     if (name === '@/lib/preload-tools') return { preloadPlayer() {} };
     if (name === '@/lib/media/playback-details') return require('./test-support/playback-context.cjs').details;

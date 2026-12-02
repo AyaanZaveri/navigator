@@ -224,10 +224,7 @@
   box-shadow: none;
 }
 
-/* Match the native lower-artwork profile (two independently masked source
-   planes, iPad Gaussian sigmas 3pt and 11pt). No backdrop filter or black
-   base shade: the image itself supplies the color and detail. The soft
-   masks sample the native smoothstep curve at .2, .5 and .8. */
+/* A prepainted progressive raster sits under this stable neutral tint. */
 .artworkGlass {
   position: absolute;
   inset: 0;
@@ -243,46 +240,20 @@
   background: var(--glass-tint);
 }
 
-/* Each blur copy stays hidden, unfiltered and unmasked until its own pixels
-   decode. Adding the filter and mask then makes WebKit paint a new result. */
-.resumeBlurPlane {
+.resumeGlassRaster {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  z-index: 20;
+  pointer-events: none;
   visibility: hidden;
 }
 
-.resumeBlurPlane[data-blur-ready] {
-  visibility: visible;
-  -webkit-mask-image: var(--resume-blur-mask);
-  mask-image: var(--resume-blur-mask);
-}
-
-.resumeBlurImage {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.resumeBlurPlane[data-blur-ready] .resumeBlurImage {
-  filter: blur(var(--resume-blur-radius));
-}
-
-/* The same source and cover geometry keep the levels in exact registration.
-   The first ramp runs from 70% to 86%, the second from 78% to 100%. */
-.resumeBlurPlane[data-resume-blur="soft"] {
-  --resume-blur-radius: 3px;
-  --resume-blur-mask: linear-gradient(to bottom, transparent 70%, rgb(0 0 0 / 10.4%) 73.2%, rgb(0 0 0 / 50%) 78%, rgb(0 0 0 / 89.6%) 82.8%, black 86%);
-}
-
-.resumeBlurPlane[data-resume-blur="strong"] {
-  --resume-blur-radius: 11px;
-  --resume-blur-mask: linear-gradient(to bottom, transparent 78%, rgb(0 0 0 / 10.4%) 82.4%, rgb(0 0 0 / 50%) 89%, rgb(0 0 0 / 89.6%) 95.6%, black 100%);
-}
+.resumeGlassRaster[data-glass-painted] { visibility: visible; }
 
 @media (prefers-reduced-transparency: reduce) {
-  .resumeBlurPlane { display: none; }
+  .resumeGlassRaster { display: none; }
   .card[data-continue-watching] .artworkGlass {
     --glass-tint: linear-gradient(to bottom, transparent 66%, rgb(48 48 52 / 75%) 82%, #303034 100%);
   }
@@ -456,15 +427,11 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .card[data-continue-watching] .surface[data-pressed="true"] { transform: scale(0.985); }
-  /* Keep one compositing layer at both press endpoints on macOS. Otherwise
-     WebKit creates and drops a layer for the scale and repaints the blur
-     copies, which makes the blur blink. */
-  :global(html[data-native-platform="macos"]) .card[data-continue-watching] .surface {
-    transform: translateZ(0) scale(1);
-  }
+  /* Do not promote 20 permanent WebKit layers or redraw a raster on press. */
   :global(html[data-native-platform="macos"]) .card[data-continue-watching] .surface[data-pressed="true"] {
-    transform: translateZ(0) scale(0.985);
+    transform: none;
   }
+
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
@@ -473,7 +440,10 @@
   .card[data-continue-watching]:hover .artwork {
     transform: none;
   }
+  :global(html[data-native-platform="macos"]) .card[data-continue-watching] .artwork,
   :global(html[data-native-platform="macos"]) .card[data-continue-watching]:hover .artwork {
-    transform: translateZ(0) scale(1);
+    transform: none;
   }
 }
+
+:global(html[data-native-platform="macos"]) .card[data-continue-watching] .surface[data-pressed="true"] .playOverlay::before { background-color: rgb(0 0 0 / 18%); }
