@@ -190,7 +190,8 @@ def android(output):
 
 def select_simulator(family):
     available = json.loads(command(['xcrun', 'simctl', 'list', 'devices', 'available', '-j'], capture_output=True, text=True).stdout)
-    return next(device for devices in reversed(list(available['devices'].values())) for device in devices if device['name'].startswith(family))
+    from select_ios_simulator import select_simulator as select_compatible_device
+    return select_compatible_device(available, family)
 
 
 def ios(output, app, family):
