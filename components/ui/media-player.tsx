@@ -1142,6 +1142,11 @@ interface MediaPlayerVideoProps extends React.ComponentProps<"video"> {
   asChild?: boolean;
 }
 
+function isApplePlatform() {
+  const platform = desktopBridge()?.platform ?? globalThis.navigator?.platform ?? "";
+  return /mac|ios|iphone|ipad/i.test(platform);
+}
+
 function MediaPlayerVideo(props: MediaPlayerVideoProps) {
   const { asChild, ref, ...videoProps } = props;
 
@@ -1160,6 +1165,9 @@ function MediaPlayerVideo(props: MediaPlayerVideoProps) {
       props.onClick?.(event);
 
       if (event.defaultPrevented) return;
+      // macOS treats Control-click as a secondary click: WebKit fires
+      // contextmenu and then a primary click. The player context menu owns it.
+      if (event.ctrlKey && isApplePlatform()) return;
 
       const mediaElement = event.currentTarget;
       if (!mediaElement) return;
