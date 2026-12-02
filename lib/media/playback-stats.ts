@@ -33,6 +33,8 @@ export function readWebPlaybackStats(video: WebGpuVideo) {
         audioAheadMs: stats?.audioAheadMs,
         audioUnderflows: stats?.audioUnderflows,
         fallback: video.dataset.webgpuFallback,
+        // Why WebGPU dropped audio for this session, if it did.
+        audioUnavailable: video.dataset.webgpuAudio === "unavailable" ? video.dataset.webgpuReason ?? "unknown" : undefined,
         playing: !video.paused && !video.ended && !video.seeking,
     };
 }
