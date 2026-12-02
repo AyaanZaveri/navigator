@@ -19,8 +19,11 @@ remote_pidfile=/data/local/tmp/navigator-walkthrough.pid
 if [ "$platform" = ios ]; then
   if [ "$dev_client" = 1 ]; then app=${DEV_CLIENT_IOS_APP:?}; fi
   test -d "$app"
-  device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; groups=json.load(sys.stdin)["devices"]; print(next(item["udid"] for devices in reversed(list(groups.values())) for item in devices if item["name"].startswith("iPhone")))')
-  if [ "$dev_client" = 1 ]; then device=${DEV_CLIENT_IOS_DEVICE:?}; fi
+  if [ "$dev_client" = 1 ]; then
+    device=${DEV_CLIENT_IOS_DEVICE:?}
+  else
+    device=$(xcrun simctl list devices available -j | python3 scripts/select_ios_simulator.py iPhone)
+  fi
   xcrun simctl boot "$device" || true
   xcrun simctl bootstatus "$device" -b
   xcrun simctl status_bar "$device" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryLevel 100 || true

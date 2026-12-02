@@ -40,7 +40,7 @@ elif [ "$platform" = ios ]; then
   case "$family" in
     iPhone|iPad)
       app=${4:?Supply the simulator app to install}
-      device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; groups=json.load(sys.stdin)["devices"]; print(next(item["udid"] for devices in reversed(list(groups.values())) for item in devices if item["name"].startswith(sys.argv[1])))' "$family")
+      device=$(xcrun simctl list devices available -j | python3 scripts/select_ios_simulator.py "$family")
       xcrun simctl boot "$device" || true
       xcrun simctl bootstatus "$device" -b
       trap 'xcrun simctl shutdown "$device" || true' EXIT

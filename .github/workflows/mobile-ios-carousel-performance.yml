@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - '.github/workflows/mobile-ios-carousel-performance.yml'
+      - 'mobile/scripts/select_ios_simulator.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -58,7 +59,9 @@ jobs:
       - name: Warm iOS Metro bundle
         run: bash scripts/warm-ios-metro.sh
       - name: Launch current JavaScript in the native client
-        run: bash scripts/dev-client-ios.sh launch iPhone
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 scripts/select_ios_simulator.py iPhone)
+          bash scripts/dev-client-ios.sh launch "$device"
       - name: Measure and verify Home carousel swipes
         run: |
           results="$PWD/test-results/ios-carousel-performance"
