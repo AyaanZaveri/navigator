@@ -1391,7 +1391,6 @@ actor KeyframePreviewer {
 
     func cancelWanted() {
         wanted = nil
-        cancelPrefetch()
     }
 
     /// Updates directional lookahead when the main-actor StillCache answered a
@@ -1421,11 +1420,8 @@ actor KeyframePreviewer {
             maybePrefetchAdjacent(from: idx, index: index)
             return true
         }
-        // If a speculative prefetch is running for a different keyframe, free its
-        // connection immediately so the real hover has full bandwidth.
-        if let pf = prefetch, pf.keyframeIndex != idx {
-            cancelPrefetch()
-        }
+        // Let any in-flight speculative prefetch finish into cache rather than
+        // cancelling its HTTP/1.1 task, which would tear down the keep-alive socket.
         wanted = (id, idx)
         scheduleIdleRelease()
         pump()
@@ -1434,18 +1430,17 @@ actor KeyframePreviewer {
 
     private func recordDirection(_ idx: Int) {
         if let prev = lastRequestedIndex, idx != prev {
-            scrubDirection = idx > prev ? 1 : -1
+            let delta = idx - prev
+            // Only engage directional lookahead during contiguous scrubbing
+            // (1 to 3 keyframes apart). Random jumps across the timeline do not
+            // speculate, avoiding wasted work on warm keep-alive connections.
+            if abs(delta) <= 3 {
+                scrubDirection = delta > 0 ? 1 : -1
+            } else {
+                scrubDirection = 0
+            }
         }
         lastRequestedIndex = idx
-    }
-
-    private func cancelPrefetch() {
-        guard let pf = prefetch else { return }
-        pf.task.cancel()
-        if inFlight[pf.keyframeIndex] == pf.id {
-            inFlight.removeValue(forKey: pf.keyframeIndex)
-        }
-        prefetch = nil
     }
 
     private func ensureOpen() async -> Bool {
