@@ -27,7 +27,7 @@ jobs:
       matrix:
         api: [35, 36]
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: mobile
@@ -58,19 +58,52 @@ jobs:
       - name: Launch development client with current JavaScript
         env:
           NAVIGATOR_ANDROID_API_LEVEL: ${{ matrix.api }}
-        run: bash scripts/dev-client-android.sh launch
+          NAVIGATOR_EMULATOR_MEMORY: '4096'
+        run: |
+          bash scripts/start-android-emulator.sh navigator-ci
+          bash scripts/dev-client-android.sh launch
       - name: Verify predictive back gesture
         env:
           EXPECTED_API: ${{ matrix.api }}
+          NAVIGATOR_ANDROID_API_LEVEL: ${{ matrix.api }}
+          NAVIGATOR_EMULATOR_MEMORY: '4096'
         run: |
-          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "$EXPECTED_API"
-          bash scripts/test-android-predictive-back.sh tests/android-back-full.yaml
+          verify_gestures() {
+            [ "$(timeout 5 adb get-state 2>/dev/null || true)" = device ] || return 75
+            test "$(timeout 10 adb shell getprop ro.build.version.sdk | tr -d '\r')" = "$EXPECTED_API" || return 1
+            bash scripts/test-android-predictive-back.sh tests/android-back-full.yaml
+          }
+          result=0
+          verify_gestures || result=$?
+          # A disconnected emulator is not a completed gesture test. Preserve
+          # its evidence and allow one fresh emulator, never retry assertions.
+          if [ "$result" = 75 ]; then
+            mkdir -p test-results/predictive-back-attempt-1
+            if [ -d test-results/predictive-back ]; then
+              mv test-results/predictive-back test-results/predictive-back-attempt-1/results
+            fi
+            cp test-results/emulator.log test-results/predictive-back-attempt-1/emulator.log || true
+            if [ -f test-results/emulator.pid ]; then
+              pid=$(cat test-results/emulator.pid)
+              if [[ "$pid" =~ ^[0-9]+$ ]] && ps -p "$pid" -o comm= | grep -Eq 'qemu|emulator'; then
+                kill "$pid" 2>/dev/null || true
+              fi
+            fi
+            timeout 10 adb kill-server || true
+            sleep 3
+            bash scripts/start-android-emulator.sh navigator-ci
+            bash scripts/dev-client-android.sh launch
+            verify_gestures
+          else
+            exit "$result"
+          fi
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
           name: android-predictive-back-api-${{ matrix.api }}-results
           path: |
             mobile/test-results/predictive-back/
+            mobile/test-results/predictive-back-attempt-1/
             mobile/test-results/emulator.log
             mobile/test-results/emulator-startup-logcat.txt
             mobile/test-results/dev-client/metro.log

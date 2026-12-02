@@ -5,33 +5,46 @@ set -euo pipefail
 out=test-results/predictive-back
 mkdir -p "$out"
 app_id=app.navigator.mobile
-adb shell getprop ro.build.version.sdk | tee "$out/api-level.txt"
-adb shell settings get secure navigation_mode | tee "$out/navigation-mode.txt"
-adb shell dumpsys package "$app_id" > "$out/package.txt"
+device_connected() { [ "$(timeout 5 adb get-state 2>/dev/null || true)" = device ]; }
+# Distinguish a lost transport from a failing app assertion for the CI retry.
+require_device() {
+  if ! device_connected; then
+    echo 'Android emulator disconnected during predictive Back verification.' >&2
+    exit 75
+  fi
+}
+require_device
+timeout 10 adb shell getprop ro.build.version.sdk | tee "$out/api-level.txt"
+timeout 10 adb shell settings get secure navigation_mode | tee "$out/navigation-mode.txt"
+timeout 15 adb shell dumpsys package "$app_id" > "$out/package.txt"
 # Launch outside Maestro so a delayed launcher ANR cannot obscure the app.
 # For a development client the caller has already connected to Metro.
 if [[ $# == 0 ]]; then
-  adb shell pm clear "$app_id"
-  adb shell am start -W -n "$app_id/.MainActivity"
+  timeout 20 adb shell pm clear "$app_id"
+  timeout 20 adb shell am start -W -n "$app_id/.MainActivity"
 fi
 # Pixel Launcher can show an unrelated ANR while the app is already visible.
 # Stop only the launcher on the disposable emulator, never Navigator.
-adb shell am force-stop com.google.android.apps.nexuslauncher
-adb logcat -c
-adb shell screenrecord --time-limit 120 /sdcard/navigator-predictive-back.mp4 > "$out/screenrecord.log" 2>&1 &
+timeout 15 adb shell am force-stop com.google.android.apps.nexuslauncher
+timeout 10 adb logcat -c
+timeout 130 adb shell screenrecord --time-limit 120 /sdcard/navigator-predictive-back.mp4 > "$out/screenrecord.log" 2>&1 &
 recorder=$!
 cleanup() {
-  adb shell pkill -INT screenrecord || true
+  timeout 10 adb shell pkill -INT screenrecord || kill "$recorder" 2>/dev/null || true
   wait "$recorder" || true
-  adb pull /sdcard/navigator-predictive-back.mp4 "$out/gesture.mp4" || true
-  adb logcat -d -v brief > "$out/logcat.txt" || true
-  adb exec-out screencap -p > "$out/final-screen.png" || true
+  timeout 20 adb pull /sdcard/navigator-predictive-back.mp4 "$out/gesture.mp4" || true
+  timeout 15 adb logcat -d -v brief > "$out/logcat.txt" || true
+  timeout 15 adb exec-out screencap -p > "$out/final-screen.png" || true
 }
 trap cleanup EXIT
 result=0
 flow=${1:-tests/android-back-gestures.yaml}
-maestro test --format junit --output "$out/report.xml" --test-output-dir "$out" --debug-output "$out" "$flow" || result=$?
-adb logcat -d -v brief -s NavigatorBack:D '*:S' | tee "$out/native-back.log"
+maestro test --format junit --output "$out/report.xml" --test-output-dir "$out" --debug-output "$out" "$flow" 2>&1 | tee "$out/maestro.log" || result=$?
+require_device
+if ! timeout 15 adb logcat -d -v brief -s NavigatorBack:D '*:S' | tee "$out/native-back.log"; then
+  require_device
+  exit 1
+fi
 node --input-type=module - "$out/native-back.log" "$flow" <<'JS' || result=$?
 import { readFileSync } from 'node:fs';
 import { completedInteractiveBackCount } from './scripts/verify-predictive-back-log.mjs';
@@ -44,12 +57,12 @@ if (count < (full ? 5 : 3) || (full && overlays < 1)) process.exitCode = 1;
 JS
 # Root Home should leave the task via Android's own launcher preview.
 if [[ "$result" == 0 && "$flow" == *android-back-full.yaml ]]; then
-  launcher=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tr -d '\r' | tail -1 | cut -d/ -f1)
-  adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
-  adb shell am start -W -n "$app_id/.MainActivity"
+  launcher=$(timeout 10 adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tr -d '\r' | tail -1 | cut -d/ -f1)
+  timeout 20 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
+  timeout 20 adb shell am start -W -n "$app_id/.MainActivity"
   sleep 3
-  adb logcat -d -v brief -s CoreBackPreview:D '*:S' > "$out/system-back-before.log"
-  adb shell input swipe 6 800 460 800 800
+  timeout 15 adb logcat -d -v brief -s CoreBackPreview:D '*:S' > "$out/system-back-before.log"
+  timeout 10 adb shell input swipe 6 800 460 800 800
   # Android 16's windows-only dump omits mCurrentFocus. Read the full
   # WindowManager dump and allow the launcher transition to settle, while
   # still requiring actual window focus and a new committed system preview.
@@ -62,7 +75,8 @@ if [[ "$result" == 0 && "$flow" == *android-back-full.yaml ]]; then
     fi
     sleep 1
   done
-  adb logcat -d -v brief -s CoreBackPreview:D '*:S' > "$out/system-back-after.log"
+  timeout 15 adb logcat -d -v brief -s CoreBackPreview:D '*:S' > "$out/system-back-after.log"
+  require_device
   [[ "$launcher_focused" == 1 ]] || result=1
   # Only count new system events from this final swipe, not prior route gestures.
   python3 - "$out/system-back-before.log" "$out/system-back-after.log" <<'PY' || result=1
