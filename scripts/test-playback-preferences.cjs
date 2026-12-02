@@ -10,7 +10,7 @@ const audio = load('lib/media/audio-language.ts');
 const subtitles = load('lib/media/subtitle-preference.ts', { './audio-language': audio });
 const appearance = load('lib/subtitle-appearance.ts');
 const plain = value => JSON.parse(JSON.stringify(value));
-const defaults = { keyboardSeekBackwardSeconds: 10, keyboardSeekForwardSeconds: 10, continueWatchingPrefetch: true, metadataPrefetch: true, episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false, compactTitlePages: false, autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: 'mpv', mediaFlowMode: 'off', mediaFlowUrl: '', mediaFlowPassword: '', audioLanguage: 'en', subtitleLanguage: 'en', subtitleMode: 'normal', subtitlesEnabledByDefault: false };
+const defaults = { keyboardSeekBackwardSeconds: 10, keyboardSeekForwardSeconds: 10, continueWatchingPrefetch: true, metadataPrefetch: true, episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false, autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: 'mpv', mediaFlowMode: 'off', mediaFlowUrl: '', mediaFlowPassword: '', audioLanguage: 'en', subtitleLanguage: 'en', subtitleMode: 'normal', subtitlesEnabledByDefault: false };
 assert.deepEqual(plain(preferences.readPlaybackPreferences()), defaults);
 assert.equal(preferences.normalizePlaybackPreferences({ openStreamsOnEpisodeSelect: true }).openStreamsOnEpisodeSelect, true);
 assert.equal(preferences.normalizePlaybackPreferences({ openStreamsOnEpisodeSelect: 'yes' }).openStreamsOnEpisodeSelect, false);
@@ -20,11 +20,10 @@ assert.equal(preferences.normalizePlaybackPreferences({ keyboardSeekBackwardSeco
 assert.equal(preferences.normalizePlaybackPreferences({ keyboardSeekForwardSeconds: 120 }).keyboardSeekForwardSeconds, 60);
 assert.equal(preferences.normalizePlaybackPreferences({ keyboardSeekForwardSeconds: 12.6 }).keyboardSeekForwardSeconds, 13);
 assert.equal(preferences.normalizePlaybackPreferences({ keyboardSeekSeconds: 15, keyboardSeekForwardSeconds: 20 }).keyboardSeekForwardSeconds, 20);
-let compactAttribute;
 function mount() {
   const host = hooks();
   const context = load('contexts/settings-context.tsx', { react: host.react, 'react/jsx-runtime': host.jsx,
-    '@/lib/subtitle-appearance': appearance, '@/lib/media/playback-preferences': preferences }, { localStorage, document: { documentElement: { toggleAttribute: (name, on) => { compactAttribute = on; } } } });
+    '@/lib/subtitle-appearance': appearance, '@/lib/media/playback-preferences': preferences }, { localStorage });
   const render = () => host.render(context.SettingsProvider, { children: null });
   render(); host.flush(); render();
   return { get value() { return context.useSettings(); }, render };
