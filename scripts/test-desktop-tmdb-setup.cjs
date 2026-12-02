@@ -8,6 +8,11 @@ function fixture({ platform = 'windows', configured = false, token, path = '/', 
     let signIns = 0;
     const toast = (title, options) => notifications.push({ title, ...options });
     toast.dismiss = id => dismissed.push(id);
+    // The prompt renders its own toast body. Record its action like a standard toast action.
+    toast.custom = (render, options) => {
+        const { props } = render();
+        notifications.push({ ...options, action: { label: props.actionLabel, onClick: props.onAction }, close: props.onClose });
+    };
     const { DesktopTmdbSetupPrompt } = load('components/desktop-tmdb-setup-prompt.tsx', {
         react: host.react,
         'next/navigation': { usePathname: () => path, useRouter: () => router },
