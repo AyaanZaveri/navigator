@@ -231,7 +231,13 @@ fn answer(state: &mut State, shared: &Shared) -> Option<(Request, Option<Picture
     if let Some(prev) = state.last_index
         && prev != index
     {
-        state.direction = if index > prev { 1 } else { -1 };
+        // Only engage directional lookahead during contiguous scrubbing
+        // (1 to 3 keyframes apart), not on random jumps across the timeline.
+        if index.abs_diff(prev) <= 3 {
+            state.direction = if index > prev { 1 } else { -1 };
+        } else {
+            state.direction = 0;
+        }
     }
     state.last_index = Some(index);
     state.expected = Some(time);
