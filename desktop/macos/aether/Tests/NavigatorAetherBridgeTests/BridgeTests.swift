@@ -17,6 +17,29 @@ struct BridgeTests {
         #expect(parent.subviews.isEmpty)
     }
 
+    @Test func stillCacheIntervalsAndBounds() {
+        var cache = StillCache(maxEntries: 2, maxBytes: 10)
+        let a = StillResult(position: 10.0, range: 10.0..<20.0, jpeg: Data([1, 2, 3, 4]))
+        let b = StillResult(position: 20.0, range: 20.0..<30.0, jpeg: Data([5, 6, 7, 8]))
+        cache.insert(a)
+        cache.insert(b)
+        // Intra-GOP hit promotes `a` to MRU.
+        #expect(cache.get(at: 14.5)?.position == 10.0)
+        #expect(cache.get(at: 20.0)?.position == 20.0)
+        #expect(cache.get(at: 14.5)?.position == 10.0)
+        // Inserting `c` evicts LRU `b`.
+        let c = StillResult(position: 30.0, range: 30.0..<40.0, jpeg: Data([9, 10, 11, 12]))
+        cache.insert(c)
+        #expect(cache.get(at: 25.0) == nil)
+        #expect(cache.get(at: 12.0)?.position == 10.0)
+        #expect(cache.get(at: 35.0)?.position == 30.0)
+        // Fallback stills without a range key on whole-second buckets.
+        let unindexed = StillResult(position: 50.4, range: nil, jpeg: Data([1, 2]))
+        cache.insert(unindexed, fallbackSeconds: 50.4)
+        #expect(cache.get(at: 50.9)?.position == 50.4)
+        #expect(cache.get(at: 51.0) == nil)
+    }
+
     @MainActor
     private final class Events {
         var messages: [[String: Any]] = []
@@ -204,8 +227,14 @@ struct BridgeTests {
             let bytes = try #require(Data(base64Encoded: String(jpeg.dropFirst(prefix.count))))
             let decoded = try #require(NSBitmapImageRep(data: bytes))
             #expect(decoded.pixelsWide > 0 && decoded.pixelsWide <= 448)
-            #expect(abs((reply["position"] as? Double ?? -1) - target) < 0.1)
-            #expect(reply["range"] == nil, "An independent preview must not claim a resident interval")
+            let actualPos = try #require(reply["position"] as? Double)
+            if let range = reply["range"] as? [String: Double],
+               let start = range["start"], let end = range["end"] {
+                #expect(abs(actualPos - start) < 0.001)
+                #expect(start <= target && target < end)
+            } else {
+                #expect(abs(actualPos - target) < 0.1)
+            }
             #expect(abs((events.state["position"] as? Double ?? -1) - clock) < 0.5)
             #expect(events.state["paused"] as? Bool == true)
             print("Aether distant preview: target=\(target), JPEG=\(bytes.count) bytes, elapsed=\(Date().timeIntervalSince(started))s")
@@ -215,6 +244,120 @@ struct BridgeTests {
         try await Task.sleep(for: .milliseconds(300))
         #expect(!events.messages.contains { $0["type"] as? String == "thumbnail" && $0["request"] as? Int == 3 })
         try send("stop")
+    }
+
+    /// Real hover patterns against a remote-like origin. The same scenarios run
+    /// on the libmpv path in player.rs. Rows go to the step summary; with
+    /// NAVIGATOR_PREVIEW_STRICT=1 every final hover must show a picture quickly.
+    @Test func previewLatency() async throws {
+        guard let source = ProcessInfo.processInfo.environment["NAVIGATOR_PREVIEW_LATENCY_FIXTURE"],
+              let url = URL(string: source) else { return }
+        let strict = ProcessInfo.processInfo.environment["NAVIGATOR_PREVIEW_STRICT"] == "1"
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 360), styleMask: [.titled], backing: .buffered, defer: false)
+        let parent = try #require(window.contentView)
+        let events = Events()
+        let bridge = try PlaybackBridge(parent: parent, callback: events.callback, context: Unmanaged.passUnretained(events).toOpaque())
+        defer { bridge.close(); window.orderOut(nil) }
+        window.orderFront(nil)
+        func send(_ type: String, _ fields: [String: Any] = [:]) throws {
+            var value = fields
+            value["type"] = type
+            value["session"] = "latency"
+            bridge.command(try JSONSerialization.data(withJSONObject: value))
+        }
+        var request = 0
+        func row(_ scenario: String, _ fields: [String: Any]) throws {
+            var value = fields
+            value["engine"] = "aether"
+            value["scenario"] = scenario
+            let data = try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+            print("PREVIEW_LATENCY \(String(decoding: data, as: UTF8.self))")
+        }
+        func reply(_ id: Int) -> [String: Any]? {
+            events.messages.last { $0["type"] as? String == "thumbnail" && $0["request"] as? Int == id }
+        }
+        /// Sends one hover and waits as the frontend does, for at most six seconds.
+        func hover(_ position: Double) async throws -> (ms: Double, image: Bool) {
+            request += 1
+            let id = request
+            let started = ProcessInfo.processInfo.systemUptime
+            try send("thumbnail", ["request": id, "position": position])
+            try await events.waitFor({ reply(id) != nil }, seconds: 6)
+            let ms = ((events.thumbnailArrivals[id] ?? ProcessInfo.processInfo.systemUptime) - started) * 1000
+            return (ms, (reply(id)?["src"] as? String)?.hasPrefix("data:image/jpeg;base64,") == true)
+        }
+        var failures: [String] = []
+        func check(_ scenario: String, _ result: (ms: Double, image: Bool), under limit: Double) {
+            if !result.image || result.ms > limit {
+                failures.append("\(scenario): image=\(result.image) ms=\(Int(result.ms)) limit=\(Int(limit))")
+            }
+        }
+
+        try send("load", ["url": url.absoluteString, "startPosition": 30.0])
+        try await events.waitFor({ events.has("ready") || events.has("error") }, seconds: 60)
+        try #require(!events.has("error"))
+        try row("ready", ["route": events.state["route"] ?? NSNull(), "decoder": events.state["videoDecoder"] ?? NSNull()])
+        // A person reaches the seek bar a moment after the picture appears.
+        try await Task.sleep(for: .seconds(2))
+
+        let first = try await hover(200)
+        try row("first-hover", ["ms": first.ms, "image": first.image])
+        check("first-hover", first, under: 1500)
+        // Same 10-second keyframe interval as 200 s: must hit the native cache instantly.
+        let intraGop = try await hover(204)
+        try row("cached-intra-gop", ["ms": intraGop.ms, "image": intraGop.image])
+        check("cached-intra-gop", intraGop, under: 50)
+        var later: [Double] = []
+        for target in [240.0, 90, 300, 150, 270, 120] {
+            let result = try await hover(target)
+            later.append(result.ms)
+            try row("later-hover", ["ms": result.ms, "image": result.image, "target": target])
+            check("later-hover \(target)", result, under: 1500)
+        }
+
+        // Continuous motion: a request every 70 ms, as the pointer slides.
+        let motionStart = events.messages.count
+        for step in 0..<30 {
+            request += 1
+            try send("thumbnail", ["request": request, "position": 62.0 + Double(step) * 9.1])
+            try await Task.sleep(for: .milliseconds(70))
+        }
+        let last = request
+        let stopped = ProcessInfo.processInfo.systemUptime
+        try await events.waitFor({ reply(last) != nil }, seconds: 6)
+        let settle = ((events.thumbnailArrivals[last] ?? ProcessInfo.processInfo.systemUptime) - stopped) * 1000
+        let shown = events.messages[motionStart...].filter {
+            ["thumbnail", "thumbnail-frame"].contains($0["type"] as? String ?? "") && $0["src"] is String
+        }.count
+        let motionImage = (reply(last)?["src"] as? String) != nil
+        try row("continuous-scrub", ["settleMs": settle, "image": motionImage, "picturesDuringMotion": shown])
+        check("continuous-scrub", (settle, motionImage), under: 1500)
+        if shown < 3 { failures.append("continuous-scrub: only \(shown) pictures during motion") }
+
+        // Hover straight after a seek, while the new position buffers.
+        try send("seek", ["position": 250.0])
+        try await Task.sleep(for: .milliseconds(200))
+        let afterSeek = try await hover(100)
+        try row("after-seek", ["ms": afterSeek.ms, "image": afterSeek.image])
+        check("after-seek", afterSeek, under: 2500)
+
+        // Controls hide while watching. Then the pointer comes back.
+        try await Task.sleep(for: .seconds(14))
+        if ProcessInfo.processInfo.environment["NAVIGATOR_PREVIEW_WARM"] == "1" {
+            try send("preview-warm")
+            try await Task.sleep(for: .milliseconds(800))
+        }
+        let afterIdle = try await hover(180)
+        try row("after-idle", ["ms": afterIdle.ms, "image": afterIdle.image])
+        check("after-idle", afterIdle, under: 1500)
+        let afterIdleUncached = try await hover(45)
+        try row("after-idle-uncached", ["ms": afterIdleUncached.ms, "image": afterIdleUncached.image])
+        check("after-idle-uncached", afterIdleUncached, under: 1500)
+        let median = later.sorted()[later.count / 2]
+        try row("summary", ["firstMs": first.ms, "laterMedianMs": median, "failures": failures])
+        try send("stop")
+        if strict { #expect(failures.isEmpty, "\(failures)") }
     }
 
     @Test func thumbnailSpeedComparison() async throws {

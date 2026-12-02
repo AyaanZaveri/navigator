@@ -3,8 +3,10 @@
 use crate::{
     player::Player,
     protocol::{Command, NativeEngine},
+    thumbnail_images::ImageServer,
     wake_lock::WakeLock,
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use libloading::Library;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, ffi::c_void, path::PathBuf};
@@ -112,6 +114,7 @@ struct Active {
     subtitle_delay: f64,
     audio_delay: f64,
     fit: Value,
+    images: Option<ImageServer>,
 }
 
 pub struct Router {
@@ -191,6 +194,10 @@ impl Router {
                     json!({"type":"load","session":session,"url":url,"headers":headers,
                     "startPosition":start_position,"audioLanguage":self.audio_language}),
                 );
+                let mut token = [0_u8; 16];
+                let images = getrandom::getrandom(&mut token).ok().and_then(|_| {
+                    ImageServer::start(token.iter().map(|b| format!("{b:02x}")).collect()).ok()
+                });
                 self.active = Some(Active {
                     session,
                     url,
@@ -204,6 +211,7 @@ impl Router {
                     subtitle_delay: 0.0,
                     audio_delay: 0.0,
                     fit: json!("fit"),
+                    images,
                 });
                 return;
             }
@@ -272,12 +280,33 @@ impl Router {
 
     /// Returns the events which should reach the frontend. Automatic only
     /// retries once; explicit selection reports the engine error.
-    pub fn accept_aether(&mut self, value: Value, mpv: &Player) -> Vec<Value> {
+    pub fn accept_aether(&mut self, mut value: Value, mpv: &Player) -> Vec<Value> {
         let Some(active) = &mut self.active else {
             return vec![];
         };
         if value["session"].as_str() != Some(&active.session) {
             return vec![];
+        }
+        // Serve Aether JPEG stills from the local ImageServer so WebKit fetches
+        // binary JPEGs over loopback instead of parsing 25 KB base64 JS strings.
+        if matches!(value["type"].as_str(), Some("thumbnail" | "thumbnail-frame"))
+            && let (Some(images), Some(pos), Some(src)) = (
+                active.images.as_ref(),
+                value["position"].as_f64().filter(|p| p.is_finite() && *p >= 0.0),
+                value["src"].as_str(),
+            )
+            && let Some(b64) = src.strip_prefix("data:image/jpeg;base64,")
+        {
+            let time_ms = (pos * 1000.0).round() as u64;
+            let url = images.cached(time_ms).or_else(|| {
+                STANDARD
+                    .decode(b64)
+                    .ok()
+                    .and_then(|jpeg| images.insert(time_ms, &jpeg))
+            });
+            if let Some(url) = url {
+                value["src"] = json!(url);
+            }
         }
         if value["type"] == "state" {
             if let Some(position) = value["state"]["position"].as_f64() {
