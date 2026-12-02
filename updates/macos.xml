@@ -4,7 +4,7 @@
     <title>Navigator for macOS</title>
     <language>en</language>
     <item>
-      <title>Navigator 0.7.6</title>
+      <title>Navigator 0.7.7</title>
       <description>&lt;!doctype html&gt;
 &lt;html lang=&quot;en&quot;&gt;
 &lt;head&gt;
@@ -23,11 +23,11 @@ p { margin: 0; }
 &lt;body&gt;&lt;p&gt;Update Navigator, then reopen it with your existing sign-in and settings.&lt;/p&gt;&lt;/body&gt;
 &lt;/html&gt;</description>
       <sparkle:minimumSystemVersion>13.5</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/AyaanZaveri/navigator/releases/download/release-v0.7.6/Navigator-0.7.6-macos-arm64.zip"
-        sparkle:version="0.7.6" sparkle:shortVersionString="0.7.6"
-        sparkle:edSignature="OocaXkumC0Nroa+J0ctsJZ9QF/Nx+62oCqibfUWKhUjq8U4m9cPQMm672ZijILjpV8tQ4uyPJlQGzcSyiw64Aw==" length="114111940" type="application/octet-stream" />
+      <enclosure url="https://github.com/AyaanZaveri/navigator/releases/download/release-v0.7.7/Navigator-0.7.7-macos-arm64.zip"
+        sparkle:version="0.7.7" sparkle:shortVersionString="0.7.7"
+        sparkle:edSignature="q/ceN+04daSWZv2B6ZHwKuJOnCAMLs5yMwpWE/JwzhEdQs73Ci5mdxhcI8kLPVpu3TYc4MfKIZCAsA5IlJbaDQ==" length="114239326" type="application/octet-stream" />
       <sparkle:deltas>
-        <enclosure url="https://github.com/AyaanZaveri/navigator/releases/download/release-v0.7.6/Navigator-0.7.6-macos-arm64-from-0.7.5.delta" sparkle:version="0.7.6" sparkle:deltaFrom="0.7.5" sparkle:edSignature="upd79kzHmzIu4EdczkKl/qcaUuaJKF99bLMi1wslbpXXkSb3PKBflTwo8SZW+9cCbl6n6M7Fy690IR7QS4wHAQ==" length="729222" type="application/octet-stream" />
+        <enclosure url="https://github.com/AyaanZaveri/navigator/releases/download/release-v0.7.7/Navigator-0.7.7-macos-arm64-from-0.7.6.delta" sparkle:version="0.7.7" sparkle:deltaFrom="0.7.6" sparkle:edSignature="H3DrIKdqmSur1AiI9akEBFdakH40lbADa4KMjiH1HbzpQnMpTkMm1Fn317G/5Lvfi9PqHo+1EHMu5/u20hKqAw==" length="1670974" type="application/octet-stream" />
       </sparkle:deltas>
     </item>
   </channel>
