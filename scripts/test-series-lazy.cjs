@@ -157,6 +157,7 @@ const episode = (season, number = 1) => ({ id: `tmdb:20:${season}:${number}`, ti
   const railAnchor = {};
   const modules = new Proxy({
     react: { ...require('react'), ...h.react }, 'react/jsx-runtime': h.jsx,
+    './season-episodes.module.css': new Proxy({}, { get: (_, key) => key === '__esModule' ? undefined : key }),
     '@/contexts/account-context': { useAccountAccess: () => ({ authenticated: true }) },
     '@/lib/artwork': { episodeThumbnailUrl: url => url, episodeHeroStillUrl: url => url, publicArtworkUrl: url => url },
     '@/lib/series-route': load('lib/series-route.ts'),
@@ -281,6 +282,14 @@ const episode = (season, number = 1) => ({ id: `tmdb:20:${season}:${number}`, ti
   const glass = find(withFallback, node => node.type === 'EpisodeGlassArtwork')[0];
   assert.equal(glass.props.source, backdrop, 'Missing episode stills use the actual series backdrop');
   assert.ok(find(withFallback, node => node.props?.['aria-valuenow'] === 36).length, 'Preserve episode progress as a compact accessible indicator');
+  const footer = find(withFallback, node => node.props?.className === 'episodeFooter')[0];
+  assert.ok(footer, 'Episode metadata ends in a dedicated footer');
+  assert.ok(find(footer.props.children[0], node => node.props?.['aria-valuenow'] === 36).length, 'Progress remains in the leading facts cell');
+  const badge = find(footer.props.children[1], node => node.type === 'WatchedIndicator')[0];
+  assert.ok(badge, 'The watched circle lives in a separate trailing cell');
+  assert.equal(badge.props.id, props.showId);
+  assert.equal(badge.props.videoId, props.episode.id, 'Watch status uses this episode, not the whole series');
+  assert.equal(badge.props.type, 'series');
   assert.ok(find(withFallback, node => node.props?.['aria-label'] === 'TMDB rating 8.5 out of 10').length, 'Use an episode score and its real source');
   assert.ok(find(withFallback, node => node.props?.children === '42 min').length, 'Surface episode runtime when provided');
   glass.props.onUnavailable(glass.props.source);

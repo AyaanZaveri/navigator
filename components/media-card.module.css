@@ -1,6 +1,14 @@
 .card {
   min-width: 0;
   --media-card-radius: calc(var(--radius, 0.625rem) - 2px);
+  /* Shared glass badge: keep the progress-colored circle opaque, while a
+     soft charcoal check lets a little of the artwork color come through. */
+  --watched-glass-fill: #dedede;
+  --watched-glass-check: rgb(83 83 86 / 84%);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .card { --watched-glass-check: #535356; }
 }
 
 .skeletonCard {
@@ -297,8 +305,8 @@
 .card[data-continue-watching] .status [data-slot="watched-indicator"] {
   top: 8px;
   bottom: auto;
-  --watched-check: #303034;
-  color: #dedede;
+  --watched-check: var(--watched-glass-check);
+  color: var(--watched-glass-fill);
 }
 
 .resumeSurface {

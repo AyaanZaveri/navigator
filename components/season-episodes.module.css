@@ -191,10 +191,10 @@
 }
 
 .episodeWatched :global([data-slot="watched-indicator"]) {
-  bottom: auto;
-  top: 8px;
-  --watched-check: #303034;
-  color: #dedede;
+  position: static;
+  display: block;
+  --watched-check: var(--watched-glass-check);
+  color: var(--watched-glass-fill);
 }
 
 .episodeInfo {
@@ -251,7 +251,18 @@
   overflow-wrap: anywhere;
 }
 
+/* Reserve the trailing status column before watched history arrives. Facts
+   wrap in their own track, so the badge never obscures progress or dates. */
+.episodeFooter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20px;
+  min-block-size: 20px;
+  align-items: end;
+  gap: 6px;
+}
+
 .episodeFacts {
+  min-inline-size: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -263,6 +274,8 @@
 }
 
 .episodeFacts > span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   display: inline-flex;
   align-items: center;
   gap: 4px;
