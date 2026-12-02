@@ -3,47 +3,77 @@ const { load, hooks } = require('./test-support/react-hooks.cjs');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const globals = { Error, Request, Response, URL, URLSearchParams, ReadableStream, TextEncoder, TextDecoder, AbortController, AbortSignal };
 (async () => {
-  let upstream, finish, fail;
+  let upstream, finish, fail, addonSignal, publishAddon, finishAddon;
+  let holdAddons = false;
   const calls = [];
   const { GET } = load('app/api/search/suggestions/route.ts', {
-    '@/lib/addon-search': { searchAddonCatalogs: async () => [], mergeAddonResults: (addons, provider) => [...addons, ...provider] },
+    '@/lib/addon-search': { searchAddonCatalogs: async (_query, signal, _type, publish) => {
+      addonSignal = signal; publishAddon = publish;
+      if (!holdAddons) return [];
+      return new Promise(resolve => {
+        finishAddon = () => resolve([]);
+        signal.addEventListener('abort', finishAddon, { once: true });
+      });
+    } },
     '@/lib/discovery': { searchDiscovery: (query, signal) => {
       calls.push(query); upstream = signal;
       return new Promise((resolve, reject) => { finish = resolve; fail = reject;
         signal.addEventListener('abort', () => reject(signal.reason), { once: true }); });
     } },
-    '@/app/actions/search': new Proxy({}, { get() { throw Error('Search must never call a Stremio add-on'); } }),
   }, globals);
+  const read = async reader => {
+    const { value, done } = await reader.read();
+    return done ? null : JSON.parse(new TextDecoder().decode(value));
+  };
   for (const query of ['', '   ', 'a'.repeat(301)]) {
     assert.equal((await GET(new Request(`http://app/api/search/suggestions?${new URLSearchParams({ q: query })}`))).status, 400);
   }
   assert.equal(calls.length, 0);
   for (const query of ['f1', 'it', 'x']) {
-    const shortSearch = GET(new Request(`http://app/api/search/suggestions?q=${query}`));
-    await tick();
+    const shortResponse = await GET(new Request(`http://app/api/search/suggestions?q=${query}`));
     assert.equal(calls.at(-1), query, 'Short titles must reach TMDB');
     finish({ provider: 'TMDB', results: [{ id: 'tmdb:911430', type: 'movie', name: query }] });
-    const shortResponse = await shortSearch;
     assert.equal(shortResponse.status, 200);
     assert.equal(JSON.parse(await shortResponse.text()).sections[0].items[0].name, query);
   }
-  calls.length = 0;
-  const pending = GET(new Request('http://app/api/search/suggestions?q=Interstellar'));
-  await tick();
-  assert.deepEqual(calls, ['Interstellar'], 'One TMDB multi-search, with no add-on fan-out or per-result lookups');
-  finish({ provider: 'TMDB', results: [{ id: 'tmdb:157336', type: 'movie', name: 'Interstellar' }] });
-  const response = await pending;
+  calls.length = 0; holdAddons = true;
+  const response = await GET(new Request('http://app/api/search/suggestions?q=Interstellar'));
+  assert.deepEqual(calls, ['Interstellar'], 'Use one TMDB multi-search independently of installed add-ons');
   assert.equal(response.headers.get('cache-control'), 'private, no-store');
-  const message = JSON.parse(await response.text());
-  assert.equal(message.sections[0].items[0].id, 'tmdb:157336');
+  assert.equal(response.headers.get('x-accel-buffering'), 'no');
+  const reader = response.body.getReader();
+  finish({ provider: 'TMDB', results: [{ id: 'tmdb:157336', type: 'movie', name: 'Interstellar' }] });
+  assert.equal((await read(reader)).sections[0].items[0].id, 'tmdb:157336', 'Provider must publish before add-ons finish');
+  publishAddon([{ id: 'tt0816692', type: 'movie', name: 'Interstellar' }]);
+  assert.equal((await read(reader)).sections[0].items[0].id, 'tt0816692', 'Publish each add-on batch independently');
+  publishAddon([{ id: 'tt1111111', type: 'series', name: 'Another result' }]);
+  assert.equal((await read(reader)).sections[0].items[0].id, 'tt1111111');
+  finishAddon(); assert.equal(await read(reader), null);
+
   const request = new AbortController();
-  const cancelledSearch = GET(new Request('http://app/api/search/suggestions?q=test', { signal: request.signal }));
-  await tick(); request.abort();
-  assert.equal((await cancelledSearch).status, 503);
+  const cancelledResponse = await GET(new Request('http://app/api/search/suggestions?q=test', { signal: request.signal }));
+  const cancelledReader = cancelledResponse.body.getReader();
+  request.abort();
+  assert.equal(await read(cancelledReader), null);
   assert.equal(upstream.aborted, true, 'Replaced queries cancel the TMDB request');
-  const unavailable = GET(new Request('http://app/api/search/suggestions?q=test'));
-  await tick(); fail(Error('Add a TMDB read access token in Connection settings'));
-  assert.match((await (await unavailable).json()).error, /TMDB read access token/);
+  assert.equal(addonSignal.aborted, true, 'Replaced queries cancel add-on requests');
+
+  const cancelledBody = await GET(new Request('http://app/api/search/suggestions?q=test'));
+  await cancelledBody.body.cancel();
+  assert.equal(upstream.aborted, true, 'Disconnecting the reader cancels provider work');
+  assert.equal(addonSignal.aborted, true, 'Disconnecting the reader cancels add-on work');
+
+  const unavailable = await GET(new Request('http://app/api/search/suggestions?q=test'));
+  const unavailableReader = unavailable.body.getReader();
+  publishAddon([{ id: 'tt2222222', type: 'movie', name: 'Add-on result' }]);
+  assert.equal((await read(unavailableReader)).sections[0].items[0].name, 'Add-on result', 'Add-ons can publish before the provider');
+  fail(Error('TMDB unavailable')); finishAddon();
+  assert.equal(await read(unavailableReader), null, 'A provider failure must not erase successful add-on results');
+
+  holdAddons = false;
+  const failed = await GET(new Request('http://app/api/search/suggestions?q=test'));
+  fail(Error('Add a TMDB read access token in Connection settings'));
+  assert.match(JSON.parse(await failed.text()).error, /TMDB read access token/);
 
   const encoder = new TextEncoder();
   const results = [];
@@ -66,7 +96,7 @@ const globals = { Error, Request, Response, URL, URLSearchParams, ReadableStream
   const actions = load('app/actions/search.ts', {
     '@/lib/server/auth': { getAuthData: async () => ({ authKey: 'fixture-only' }) },
     '@/lib/server/outbound-fetch': { outboundFetch: 'fixture-fetch' },
-    react: { cache: fn => fn }, '@/lib/artwork': { publicArtworkUrl: () => '/poster' }, '@/lib/server/media-artwork': { resolveArtworkList: async items => items },
+    react: { cache: fn => fn }, '@/lib/artwork': { publicArtworkUrl: () => '/poster' }, '@/lib/server/media-artwork': { resolveArtworkList: async items => items }, '@/lib/server/addon-metadata': { normalizeAddonTitles: async items => items },
     './auth': { getInstalledAddons: async () => [{ transportUrl: 'https://addon.test', manifest: {
       id: 'one', name: 'One', catalogs: [{ id: 'top', type: 'movie', extra: [{ name: 'search' }] }],
     } }] },
@@ -82,6 +112,7 @@ const globals = { Error, Request, Response, URL, URLSearchParams, ReadableStream
 
   const h = hooks(), timers = new Map(), intentTimers = new Map(), suggestions = [], warmups = [], prefetched = [], prefetchKinds = [], metadata = [], metadataDetails = [];
   let allowed = true, playerVisible = false;
+  let progressivePublish, progressiveFinish;
   let timerId = 0;
   const { SearchBar } = load('components/search-component.tsx', {
     react: h.react, 'react/jsx-runtime': h.jsx,
@@ -92,6 +123,10 @@ const globals = { Error, Request, Response, URL, URLSearchParams, ReadableStream
     'next/navigation': { useRouter: () => ({ prefetch: (href, options) => { prefetched.push(href); prefetchKinds.push(options?.kind); } }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() },
     '@/lib/search-catalog-stream': { fetchSearchSuggestions: async (query, publish, signal) => {
       suggestions.push({ query, signal });
+      if (query === 'progressive') {
+        progressivePublish = publish;
+        return new Promise(resolve => { progressiveFinish = resolve; });
+      }
       publish([{ catalogType: 'multi', items: query === 'amazing race' ? [
         { id: 'tmdb:30957', type: 'series', name: 'The Amazing Race', communityRating: 6.9, poster: '/poster.jpg', background: '/backdrop.jpg' },
         { id: 'tmdb:45665', type: 'series', name: 'The Amazing Race Australia', communityRating: 8.3 },
@@ -164,6 +199,22 @@ const globals = { Error, Request, Response, URL, URLSearchParams, ReadableStream
   assert.equal(timers.size, 0, 'Blank input must not schedule a search');
   assert.equal(intentTimers.size, 0, 'Changing the query cancels pending metadata');
   assert.equal(suggestions[0].signal.aborted, true);
+  tree.props.onValueChange('progressive'); tree = render();
+  const [timer, run] = Array.from(timers.entries()).at(-1);
+  timers.delete(timer);
+  const streamed = run();
+  progressivePublish([{ key: 'tmdb', items: [{ id: 'tmdb:42', type: 'movie', name: 'First', year: 2021 }] }]);
+  tree = render();
+  assert.equal(tree.props.items[0].id, 'movie:tmdb:42', 'Render a provider result while another source is pending');
+  assert.ok(tree.props.loading, 'Keep the loading state while more results can arrive');
+  progressivePublish([{ key: 'addons', items: [{ id: 'tt1234567', tmdbId: 42, type: 'movie', name: 'First', year: 2021 }, { id: 'tt7654321', type: 'series', name: 'Second' }] }]);
+  tree = render();
+  assert.deepEqual(Array.from(tree.props.items, item => item.id), ['movie:tt1234567', 'series:tt7654321'], 'Streaming aliases do not create duplicate suggestions');
+  tree.props.onValueChange('new query'); tree = render();
+  progressivePublish([{ key: 'addons', items: [{ id: 'tt0000001', type: 'movie', name: 'Stale' }] }]);
+  progressiveFinish(); await streamed; tree = render();
+  assert.equal(tree.props.items.length, 0, 'Old queries cannot publish late suggestions');
+  assert.ok(tree.props.loading, 'Completion of an old query cannot clear a new query’s loading state');
   h.unmount();
   console.log('PASS: public TMDB suggestions, native result ordering, one-request lookup, cancellation, token errors, split UTF-8 chunks and reader cleanup.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

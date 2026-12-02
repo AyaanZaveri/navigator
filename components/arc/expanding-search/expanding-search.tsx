@@ -234,7 +234,8 @@ export function ExpandingSearch({ label, items, suggestions = [], suggestionsLab
   const query = value ?? innerQuery;
   const setQuery = (next: string) => { setInnerQuery(next); onValueChange?.(next); };
   useImperativeHandle(ref, () => inputRef.current!, []);
-  const [active, setActive] = useState(-1);
+  // Keep the selected result by ID when streaming results change their order.
+  const [active, setActive] = useState<string | null | undefined>(null);
   const open = useRef(persistent);
   const size = useRef({ collapsed: FALLBACK_SIZE, expanded: expandedWidth });
   const width = useMotionValue(FALLBACK_SIZE);
@@ -301,12 +302,12 @@ export function ExpandingSearch({ label, items, suggestions = [], suggestionsLab
     if (!open.current) return;
     if (persistent) {
       setFocused(false);
-      setActive(-1);
+      setActive(null);
       if (returnFocus) inputRef.current?.blur();
       return;
     }
     open.current = false;
-    flushSync(() => { setExpanded(false); setFocused(false); setQuery(""); setActive(-1); });
+    flushSync(() => { setExpanded(false); setFocused(false); setQuery(""); setActive(null); });
     if (returnFocus) buttonRef.current?.focus({ preventScroll: true });
     morphTo(size.current.collapsed);
     onExpandedChange?.(false);
@@ -317,7 +318,7 @@ export function ExpandingSearch({ label, items, suggestions = [], suggestionsLab
   const mode: Mode | null = !trimmed ? (suggestions.length ? "suggestions" : null) : trimmed.length < minQueryLength ? null : results.length ? "results" : loading ? "loading" : "empty";
   const groups = useMemo<Group[]>(() => mode === "suggestions" ? [{ name: suggestionsLabel, items: suggestions }] : mode === "results" ? groupBy(results, items) : [], [mode, suggestions, suggestionsLabel, results, items]);
   const flat = groups.flatMap(group => group.items);
-  const activeIndex = Math.min(active, flat.length - 1);
+  const activeIndex = active === undefined ? (flat.length ? 0 : -1) : flat.findIndex(item => item.id === active);
   const activeItem = flat[activeIndex];
   const optionId = (item: ExpandingSearchItem) => `${id}-${mode}-${item.id}`;
   const listboxId = `${id}-${mode}-listbox`;
@@ -349,7 +350,8 @@ export function ExpandingSearch({ label, items, suggestions = [], suggestionsLab
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
       keyboard.current = true;
-      setActive(activeIndex < 0 ? (step > 0 ? 0 : flat.length - 1) : (activeIndex + step + flat.length) % flat.length);
+      const index = activeIndex < 0 ? (step > 0 ? 0 : flat.length - 1) : (activeIndex + step + flat.length) % flat.length;
+      setActive(flat[index]?.id ?? null);
     } else if (event.key === "Enter" && activeItem) {
       event.preventDefault();
       choose(activeItem);
@@ -372,7 +374,7 @@ export function ExpandingSearch({ label, items, suggestions = [], suggestionsLab
         data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other"
         initial={false} animate={{ opacity: expanded ? 1 : 0 }}
         transition={expanded ? { duration: reduced ? .15 : .2, ease: enter, delay: reduced ? 0 : .08 } : { duration: reduced ? .1 : .08, ease: standard }}
-        onChange={event => { const next = event.target.value; setQuery(next); setActive(!filterResults ? -1 : next.trim() ? 0 : -1); keyboard.current = false; }}
+        onChange={event => { const next = event.target.value; setQuery(next); setActive(filterResults && next.trim() ? undefined : null); keyboard.current = false; }}
         onFocus={() => setFocused(true)}
         onBlur={() => {
           // Switching windows keeps the search as it was; the field refocuses on return.
@@ -385,7 +387,7 @@ export function ExpandingSearch({ label, items, suggestions = [], suggestionsLab
       <AnimatePresence initial={false}>
         {expanded && query && <motion.button key="clear" type="button" tabIndex={-1} className={styles.clear} aria-label="Clear search"
           onMouseDown={event => event.preventDefault()}
-          onClick={() => { setQuery(""); setActive(-1); inputRef.current?.focus({ preventScroll: true }); }}
+          onClick={() => { setQuery(""); setActive(null); inputRef.current?.focus({ preventScroll: true }); }}
           initial={clearHidden} animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
           exit={{ ...clearHidden, transition: { duration: reduced ? .1 : motionTokens.duration.instant, ease: standard } }}
           transition={reduced ? { duration: .15 } : { ...motionTokens.spring.snappy, opacity: { duration: motionTokens.duration.fast }, filter: { duration: motionTokens.duration.fast } }} draggable={false}>
@@ -405,7 +407,7 @@ export function ExpandingSearch({ label, items, suggestions = [], suggestionsLab
                 ? <div className={styles.empty} role="status"><p className={styles.emptyTitle}>Searching…</p></div>
                 : mode === "empty"
                 ? <div className={styles.empty}><p className={styles.emptyTitle}>No results for “{trimmed}”</p><p className={styles.emptyHint}>{emptyHint}</p></div>
-                : <Listbox id={listboxId} label={mode === "suggestions" ? suggestionsLabel : `Results for ${trimmed}`} groups={groups} query={mode === "results" ? trimmed : ""} activeIndex={activeIndex} optionId={optionId} reduced={reduced} keyboard={keyboard} onHover={setActive} onChoose={choose} />}
+                : <Listbox id={listboxId} label={mode === "suggestions" ? suggestionsLabel : `Results for ${trimmed}`} groups={groups} query={mode === "results" ? trimmed : ""} activeIndex={activeIndex} optionId={optionId} reduced={reduced} keyboard={keyboard} onHover={index => setActive(flat[index]?.id ?? null)} onChoose={choose} />}
             </motion.div>
         </AnimatePresence>
       </Panel>}
