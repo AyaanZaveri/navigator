@@ -109,6 +109,19 @@ export function MediaCard({
   const [presentedResumeArtwork, setPresentedResumeArtwork] = useState<ResumeArtworkPlane | undefined>(undefined);
   // Sources whose sharp image has decoded. The blur planes mount only then.
   const [decodedResumeArtwork, setDecodedResumeArtwork] = useState<string[]>([]);
+  // Blur copies whose own pixels have decoded. On macOS, WebKit can keep an
+  // empty filter result for a masked image that decodes after it attaches.
+  // Applying the blur and mask only after decode forces a fresh paint.
+  const [paintedResumeBlur, setPaintedResumeBlur] = useState<string[]>([]);
+  const watchResumeBlur = (id: string) => (image: HTMLImageElement | null) => {
+    if (!image || paintedResumeBlur.includes(id)) return;
+    const done = () => {
+      if (image.isConnected && image.complete && image.naturalWidth > 0)
+        setPaintedResumeBlur(previous => previous.includes(id) ? previous : [...previous, id]);
+    };
+    if (typeof image.decode === "function") void image.decode().then(done, done);
+    else if (image.complete) done();
+  };
   // Match the native card: keep a decoded image during metadata refreshes,
   // replacing ordinary artwork only after a textless backdrop displays.
   const retainedResumeArtwork = continueWatching && presentedResumeArtwork?.owner === originalTitleId && !failedImages.includes(presentedResumeArtwork.uri)
@@ -240,8 +253,9 @@ export function MediaCard({
                   for the visible plane, after the same source has decoded. */}
               <div className={styles.artworkGlass} aria-hidden="true">
                 {plane.uri === imageUrl && decodedResumeArtwork.includes(plane.uri) && ["soft", "strong"].map(layer => (
-                  <div className={styles.resumeBlurPlane} data-resume-blur={layer} key={layer}>
-                    <img src={plane.uri} srcSet={plane.srcSet} sizes={RESUME_IMAGE_SIZES}
+                  <div className={styles.resumeBlurPlane} data-resume-blur={layer} key={layer}
+                    data-blur-ready={paintedResumeBlur.includes(`${plane.uri} ${layer}`) || undefined}>
+                    <img ref={watchResumeBlur(`${plane.uri} ${layer}`)} src={plane.uri} srcSet={plane.srcSet} sizes={RESUME_IMAGE_SIZES}
                       width={320} height={180} loading="eager" decoding="async" alt="" draggable={false}
                       className={styles.resumeBlurImage} />
                   </div>
