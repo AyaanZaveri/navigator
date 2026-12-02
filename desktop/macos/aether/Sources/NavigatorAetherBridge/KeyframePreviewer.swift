@@ -226,7 +226,7 @@ private actor RangeFetcher {
         self.activeURL = url
         self.headers = headers
         let config = URLSessionConfiguration.ephemeral
-        config.httpMaximumConnectionsPerHost = 4
+        config.httpMaximumConnectionsPerHost = 5
         config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         config.urlCache = nil
         config.timeoutIntervalForRequest = 4
@@ -1298,8 +1298,9 @@ private final class HardwareKeyframeDecoder: @unchecked Sendable {
 // MARK: - Parallel Keyframe Previewer
 
 /// Parallel HTTP keep-alive keyframe fetcher + VideoToolbox hardware decoder.
-/// Runs up to 3 concurrent keyframe fetches so continuous scrubbing keeps up
-/// with pointer motion without cancelling useful work in flight.
+/// Runs up to 3 normal concurrent keyframe fetches plus 1 preemptable express
+/// slot reserved exclusively for the newest hovered target so stopping at any
+/// position starts fetching immediately with zero queue wait.
 actor KeyframePreviewer {
     private let fetcher: RangeFetcher
     private let maxWidth: Int
@@ -1312,19 +1313,26 @@ actor KeyframePreviewer {
     private var unavailable = false
     private var shutDown = false
 
-    private var guessBytes: UInt64 = 512 * 1024
+    private var guessBytes: UInt64 = 160 * 1024
     private var observedSizes: [UInt64] = []
     private static let traceEnabled = ProcessInfo.processInfo.environment["NAVIGATOR_PREVIEW_TRACE"] == "1"
 
     private var wanted: (request: Int, keyframeIndex: Int)?
-    private var inFlight: Set<Int> = []
+    private var inFlight: [Int: UInt64] = [:]
+    private var nextTaskID: UInt64 = 1
+    private var express: (id: UInt64, keyframeIndex: Int, task: Task<Void, Never>)?
+    private var prefetch: (id: UInt64, keyframeIndex: Int, task: Task<Void, Never>)?
+    private var lastRequestedIndex: Int?
+    private var scrubDirection = 0
     private var recent: [Int: StillResult] = [:]
     private var recentOrder: [Int] = []
     private var activeFetches = 0
     private var idleTask: Task<Void, Never>?
     private var warmCursor = 0
 
-    private let onResult: @Sendable (StillResult, Int?) -> Void
+    /// `(still, matchedRequestID, cacheOnly)`. When `cacheOnly` is true, the
+    /// caller caches the still without emitting an unsolicited preview frame.
+    private let onResult: @Sendable (StillResult, Int?, Bool) -> Void
     private let onMiss: @Sendable (Int, Double) -> Void
     private var wantedSeconds: Double = 0
 
@@ -1332,7 +1340,7 @@ actor KeyframePreviewer {
         url: URL,
         headers: [String: String],
         maxWidth: Int = 448,
-        onResult: @escaping @Sendable (StillResult, Int?) -> Void,
+        onResult: @escaping @Sendable (StillResult, Int?, Bool) -> Void,
         onMiss: @escaping @Sendable (Int, Double) -> Void
     ) {
         self.fetcher = RangeFetcher(url: url, headers: headers)
@@ -1347,7 +1355,12 @@ actor KeyframePreviewer {
         idleTask = nil
         openTask?.cancel()
         openTask = nil
+        express?.task.cancel()
+        express = nil
+        prefetch?.task.cancel()
+        prefetch = nil
         wanted = nil
+        inFlight.removeAll()
         await fetcher.shutdown()
         if let decoder {
             self.decoder = nil
@@ -1362,13 +1375,13 @@ actor KeyframePreviewer {
         let ok = await ensureOpen()
         guard ok, !shutDown, let index, let decoder else { return false }
         scheduleIdleRelease()
-        if decodeWarmFrame, wanted == nil, activeFetches == 0, !index.entries.isEmpty {
+        if decodeWarmFrame, wanted == nil, activeFetches == 0, express == nil, !index.entries.isEmpty {
             let idx = warmCursor % index.entries.count
             warmCursor = (idx + max(1, index.entries.count / 7)) % index.entries.count
             if let still = await fetchAndDecode(keyframeIndex: idx, index: index, decoder: decoder) {
                 if !shutDown {
                     rememberRecent(idx, still)
-                    onResult(still, nil)
+                    onResult(still, nil, false)
                 }
             }
             scheduleIdleRelease()
@@ -1378,6 +1391,19 @@ actor KeyframePreviewer {
 
     func cancelWanted() {
         wanted = nil
+        cancelPrefetch()
+    }
+
+    /// Updates directional lookahead when the main-actor StillCache answered a
+    /// hover immediately, so scrubbing along cached frames pre-warms the next
+    /// uncached keyframe ahead of the pointer.
+    func noteCachedHit(at seconds: Double) {
+        wanted = nil
+        guard !shutDown, let index else { return }
+        let idx = index.index(at: seconds)
+        recordDirection(idx)
+        scheduleIdleRelease()
+        maybePrefetchAdjacent(from: idx, index: index)
     }
 
     /// Requests the keyframe covering `seconds`. Returns false when this source
@@ -1387,16 +1413,39 @@ actor KeyframePreviewer {
         wantedSeconds = seconds
         guard await ensureOpen(), !shutDown, let index else { return false }
         let idx = index.index(at: seconds)
+        recordDirection(idx)
         if let hit = recent[idx] {
             wanted = nil
             scheduleIdleRelease()
-            onResult(hit, id)
+            onResult(hit, id, false)
+            maybePrefetchAdjacent(from: idx, index: index)
             return true
+        }
+        // If a speculative prefetch is running for a different keyframe, free its
+        // connection immediately so the real hover has full bandwidth.
+        if let pf = prefetch, pf.keyframeIndex != idx {
+            cancelPrefetch()
         }
         wanted = (id, idx)
         scheduleIdleRelease()
         pump()
         return true
+    }
+
+    private func recordDirection(_ idx: Int) {
+        if let prev = lastRequestedIndex, idx != prev {
+            scrubDirection = idx > prev ? 1 : -1
+        }
+        lastRequestedIndex = idx
+    }
+
+    private func cancelPrefetch() {
+        guard let pf = prefetch else { return }
+        pf.task.cancel()
+        if inFlight[pf.keyframeIndex] == pf.id {
+            inFlight.removeValue(forKey: pf.keyframeIndex)
+        }
+        prefetch = nil
     }
 
     private func ensureOpen() async -> Bool {
@@ -1431,26 +1480,103 @@ actor KeyframePreviewer {
         unavailable = true
     }
 
+    private func allocTaskID() -> UInt64 {
+        let id = nextTaskID
+        nextTaskID &+= 1
+        return id
+    }
+
     private func pump() {
         guard !shutDown, let index, let decoder else { return }
         guard let current = wanted else { return }
-        guard activeFetches < maxConcurrentFetches, !inFlight.contains(current.keyframeIndex) else { return }
-
         let targetIdx = current.keyframeIndex
+        guard inFlight[targetIdx] == nil else { return }
+
         let reqID = current.request
         let reqSeconds = wantedSeconds
-        inFlight.insert(targetIdx)
-        activeFetches += 1
+        let tid = allocTaskID()
 
-        Task {
-            let still = await self.fetchAndDecode(keyframeIndex: targetIdx, index: index, decoder: decoder)
-            self.finishFetch(keyframeIndex: targetIdx, requestID: reqID, requestSeconds: reqSeconds, still: still)
+        if activeFetches < maxConcurrentFetches {
+            inFlight[targetIdx] = tid
+            activeFetches += 1
+            Task {
+                let still = await self.fetchAndDecode(keyframeIndex: targetIdx, index: index, decoder: decoder)
+                self.finishFetch(
+                    taskID: tid, keyframeIndex: targetIdx, requestID: reqID,
+                    requestSeconds: reqSeconds, slot: .normal, still: still
+                )
+            }
+            return
         }
+
+        // All 3 normal slots are busy with earlier keyframes along the scrub path.
+        // Preempt the dedicated 4th express slot for the newest hovered target so
+        // stopping on any position starts fetching immediately with zero wait.
+        if let old = express {
+            old.task.cancel()
+            if inFlight[old.keyframeIndex] == old.id {
+                inFlight.removeValue(forKey: old.keyframeIndex)
+            }
+            express = nil
+        }
+        inFlight[targetIdx] = tid
+        let task = Task {
+            let still = await self.fetchAndDecode(keyframeIndex: targetIdx, index: index, decoder: decoder)
+            self.finishFetch(
+                taskID: tid, keyframeIndex: targetIdx, requestID: reqID,
+                requestSeconds: reqSeconds, slot: .express, still: still
+            )
+        }
+        express = (tid, targetIdx, task)
     }
 
-    private func finishFetch(keyframeIndex: Int, requestID: Int, requestSeconds: Double, still: StillResult?) {
-        inFlight.remove(keyframeIndex)
-        activeFetches -= 1
+    private enum FetchSlot {
+        case normal
+        case express
+        case prefetch
+    }
+
+    private func maybePrefetchAdjacent(from keyframeIndex: Int, index: KeyframeIndex) {
+        guard !shutDown, wanted == nil, activeFetches == 0, express == nil, prefetch == nil,
+              scrubDirection != 0, let decoder else { return }
+        let nextIdx = keyframeIndex + scrubDirection
+        guard nextIdx >= 0, nextIdx < index.entries.count,
+              recent[nextIdx] == nil, inFlight[nextIdx] == nil else { return }
+        let tid = allocTaskID()
+        inFlight[nextIdx] = tid
+        let task = Task {
+            let still = await self.fetchAndDecode(keyframeIndex: nextIdx, index: index, decoder: decoder)
+            self.finishFetch(
+                taskID: tid, keyframeIndex: nextIdx, requestID: -1,
+                requestSeconds: 0, slot: .prefetch, still: still
+            )
+        }
+        prefetch = (tid, nextIdx, task)
+    }
+
+    private func finishFetch(
+        taskID: UInt64,
+        keyframeIndex: Int,
+        requestID: Int,
+        requestSeconds: Double,
+        slot: FetchSlot,
+        still: StillResult?
+    ) {
+        let wasCancelled: Bool
+        switch slot {
+        case .normal:
+            activeFetches -= 1
+            wasCancelled = false
+        case .express:
+            wasCancelled = express?.id != taskID
+            if express?.id == taskID { express = nil }
+        case .prefetch:
+            wasCancelled = prefetch?.id != taskID
+            if prefetch?.id == taskID { prefetch = nil }
+        }
+        if inFlight[keyframeIndex] == taskID {
+            inFlight.removeValue(forKey: keyframeIndex)
+        }
         guard !shutDown else { return }
         scheduleIdleRelease()
 
@@ -1459,11 +1585,14 @@ actor KeyframePreviewer {
             if let current = wanted, current.keyframeIndex == keyframeIndex {
                 let matchedID = current.request
                 wanted = nil
-                onResult(still, matchedID)
+                onResult(still, matchedID, false)
             } else {
-                onResult(still, nil)
+                onResult(still, nil, slot == .prefetch)
             }
-        } else if let current = wanted, current.request == requestID {
+            if wanted == nil, let index {
+                maybePrefetchAdjacent(from: keyframeIndex, index: index)
+            }
+        } else if !wasCancelled, slot != .prefetch, let current = wanted, current.request == requestID {
             wanted = nil
             onMiss(requestID, requestSeconds)
         }
@@ -1511,7 +1640,8 @@ actor KeyframePreviewer {
         if observedSizes.count >= 32 { observedSizes.removeFirst() }
         observedSizes.append(size)
         if observedSizes.count < 4 {
-            guessBytes = max(guessBytes, min(2 * 1024 * 1024, size * 5 / 4))
+            let adapted = max(128 * 1024, min(2 * 1024 * 1024, size * 7 / 5))
+            guessBytes = observedSizes.count == 1 ? adapted : max(guessBytes, adapted)
             return
         }
         let sorted = observedSizes.sorted()
@@ -1530,7 +1660,7 @@ actor KeyframePreviewer {
     }
 
     private func releaseIdleDecoder() async {
-        guard !shutDown, activeFetches == 0, wanted == nil, let decoder else { return }
+        guard !shutDown, activeFetches == 0, express == nil, prefetch == nil, wanted == nil, let decoder else { return }
         await decoder.releaseDecoder()
     }
 }

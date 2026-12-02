@@ -250,7 +250,7 @@ final class PlaybackBridge {
             url: source.url,
             headers: source.headers,
             maxWidth: 448,
-            onResult: { [weak self] still, matchedRequest in
+            onResult: { [weak self] still, matchedRequest, cacheOnly in
                 Task { @MainActor [weak self] in
                     guard let self, self.generation == token else { return }
                     self.stillCache.insert(still)
@@ -263,7 +263,7 @@ final class PlaybackBridge {
                               let range = still.range, range.contains(pending.at) {
                         self.stillWanted = nil
                         self.emitStillResult(request: pending.request, still)
-                    } else {
+                    } else if !cacheOnly {
                         self.emitStillResult(request: nil, still)
                     }
                 }
@@ -321,7 +321,7 @@ final class PlaybackBridge {
         if let cached = stillCache.get(at: seconds) {
             stillWanted = nil
             if let previewer = keyframePreviewer {
-                Task { await previewer.cancelWanted() }
+                Task { await previewer.noteCachedHit(at: seconds) }
             }
             trace("cache-hit at=\(Int(seconds))", since: started)
             emitStillResult(request: request, cached)
