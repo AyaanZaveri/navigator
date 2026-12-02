@@ -1,19 +1,40 @@
-"""Small HTTP byte-range origin for a generated CI media fixture."""
+"""Small HTTP byte-range origin for generated CI media fixtures.
+
+Optional environment variables simulate a remote origin:
+FIXTURE_CONNECT_MS (first request on a connection), FIXTURE_LATENCY_MS
+(every request) and FIXTURE_BYTES_PER_SECOND (per connection).
+"""
 import http.server
+import os
 import pathlib
 import re
 import sys
+import time
 
 root = pathlib.Path(sys.argv[1])
 port = int(sys.argv[2])
+CONNECT = int(os.environ.get("FIXTURE_CONNECT_MS", "0")) / 1000
+LATENCY = int(os.environ.get("FIXTURE_LATENCY_MS", "0")) / 1000
+RATE = int(os.environ.get("FIXTURE_BYTES_PER_SECOND", "0"))
+NAME = re.compile(r"/[A-Za-z0-9-]+\.mkv")
 
 
 class FixtureHandler(http.server.BaseHTTPRequestHandler):
+    # Keep-alive makes connection setup a cost paid once, as with a real CDN.
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
     def serve(self, send_body):
-        if self.path not in {"/fixture.mkv", "/fixture-hdr.mkv", "/fixture-vp9.mkv", "/fixture-long.mkv"}:
+        path = root / self.path.removeprefix("/")
+        if not NAME.fullmatch(self.path) or not path.is_file():
             self.send_error(404)
             return
-        path = root / self.path.removeprefix("/")
+        if not getattr(self, "connected", False):
+            self.connected = True
+            time.sleep(CONNECT)
+        time.sleep(LATENCY)
         size = path.stat().st_size
         start, end = 0, size - 1
         status = 200
@@ -44,8 +65,11 @@ class FixtureHandler(http.server.BaseHTTPRequestHandler):
                     try:
                         self.wfile.write(chunk)
                     except (BrokenPipeError, ConnectionResetError):
+                        self.close_connection = True
                         break
                     remaining -= len(chunk)
+                    if RATE:
+                        time.sleep(len(chunk) / RATE)
 
     def do_HEAD(self):
         self.serve(False)
@@ -54,4 +78,8 @@ class FixtureHandler(http.server.BaseHTTPRequestHandler):
         self.serve(True)
 
 
-http.server.ThreadingHTTPServer(("127.0.0.1", port), FixtureHandler).serve_forever()
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+
+Server(("127.0.0.1", port), FixtureHandler).serve_forever()
