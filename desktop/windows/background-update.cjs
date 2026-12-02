@@ -66,16 +66,22 @@ async function verified(file, info, key) {
       && await hash(file) === info.sha256 && validSignature(await readFile(file),info.signature,key);
   } catch { return false; }
 }
-async function download(info, cache, key, fetcher = fetch) {
+async function download(info, cache, key, fetcher = fetch, progress = ()=>{}) {
   const file = join(cache,info.filename);
-  if (await verified(file,info,key)) return file;
+  if (await verified(file,info,key)) { progress(100); return file; }
   const part = file+'.part';
   await rm(part,{force:true});
   try {
     const res = await fetcher(info.url,{signal:AbortSignal.timeout(10*60*1000),credentials:'omit'});
     if (!res.ok || !res.body) throw Error('Update download failed');
-    let size=0;
-    const bound = new Transform({transform(chunk,_,done) { size+=chunk.length; done(size>info.size ? Error('Update exceeds signed size') : null,chunk); }});
+    let size=0, percent=-1;
+    progress(0);
+    const bound = new Transform({transform(chunk,_,done) {
+      size+=chunk.length;
+      // Report whole percents only. The signed size bounds the download.
+      const next=Math.min(100,Math.floor(size*100/info.size));
+      if (next!==percent) { percent=next; progress(next); }
+      done(size>info.size ? Error('Update exceeds signed size') : null,chunk); }});
     await pipeline(Readable.fromWeb(res.body),bound,createWriteStream(part,{flags:'wx',mode:0o600}));
     if (!await verified(part,info,key)) throw Error('Update package signature failed');
     await rename(part,file);
@@ -107,9 +113,10 @@ async function prepare(install, installed, cache, publicKey, fetcher = fetch, re
   await mkdir(cache,{recursive:true});
   const key=keyFrom(publicKey), delta=release.deltas.find(item=>item.from===installed && item.size<release.full.size);
   report({state:'downloading',version:release.version});
+  const progress=value=>report({state:'progress',progress:value});
   let selected=delta || release.full;
-  try { await download(selected,cache,key,fetcher); }
-  catch(error) { if (!delta) throw error; selected=release.full; await download(selected,cache,key,fetcher); }
+  try { await download(selected,cache,key,fetcher,progress); }
+  catch(error) { if (!delta) throw error; selected=release.full; await download(selected,cache,key,fetcher,progress); }
   // The apply helper must outlive replacement of the installed directory.
   await cacheHelper(join(install,'resources/runtime/node.exe'),join(cache,'update-node.exe'));
   await cacheHelper(join(install,'resources/background-update.cjs'),join(cache,'background-update.cjs'));

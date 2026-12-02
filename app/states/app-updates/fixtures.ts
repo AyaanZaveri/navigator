@@ -31,6 +31,7 @@ export function installUpdateFixture(id: StateId, onInstall: () => void) {
         available: id !== "unsupported",
         automatic: id !== "available",
         state: id === "unsupported" ? "idle" : id,
+        progress: id === "downloading" ? 42 : null,
         message: id === "error" ? "Couldn’t check for updates. Try again." : undefined,
     };
     const bridge: DesktopBridge = {
@@ -43,7 +44,7 @@ export function installUpdateFixture(id: StateId, onInstall: () => void) {
                 case "update-check":
                     if (request.intent === "install" && status.state === "ready") onInstall();
                     else if (request.intent === "prepare" && !["ready", "checking", "downloading", "installing"].includes(status.state)) {
-                        status = { ...status, state: status.state === "available" ? "downloading" : "checking", message: undefined };
+                        status = { ...status, state: status.state === "available" ? "downloading" : "checking", progress: status.state === "available" ? 42 : null, message: undefined };
                     }
                     break;
                 case "update-automatic":

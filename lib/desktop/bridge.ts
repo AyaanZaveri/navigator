@@ -36,7 +36,12 @@ export type NativeState = {
   fallback?: string;
 };
 
-export type UpdateStatus = { type: "update-status"; version: string; nextVersion?: string | null; available: boolean; automatic: boolean; state: "idle" | "checking" | "downloading" | "ready" | "available" | "installing" | "current" | "error"; message?: string };
+export type UpdateStatus = { type: "update-status"; version: string; nextVersion?: string | null; available: boolean; automatic: boolean; state: "idle" | "checking" | "downloading" | "ready" | "available" | "installing" | "current" | "error"; /** Whole download percent while downloading. */ progress?: number | null; message?: string };
+
+/** A whole, bounded download percent, or null before the size is known. */
+export function downloadPercent(progress: number | null | undefined) {
+  return typeof progress === "number" && Number.isFinite(progress) ? Math.min(100, Math.max(0, Math.floor(progress))) : null;
+}
 
 export type NativeMessage =
   | UpdateStatus

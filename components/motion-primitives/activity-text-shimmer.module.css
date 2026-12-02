@@ -8,11 +8,18 @@
     font-weight: 500;
     color: var(--muted-foreground);
 }
+/* Match the standalone sweep: muted text that brightens to full contrast.
+   Busy buttons are disabled, so currentColor is already muted there. */
 :global([data-slot="button"]) > .text {
-    --activity-shimmer-base: currentColor;
-    --activity-shimmer-highlight: color-mix(in srgb, currentColor 80%, transparent);
+    --activity-shimmer-base: var(--muted-foreground);
+    --activity-shimmer-highlight: var(--foreground);
     color: inherit;
     font: inherit;
+}
+/* Primary buttons invert the surface. Sweep within their own text color. */
+:global([data-slot="button"]:is([data-variant="primary"], [data-variant="default"], [data-variant="media-primary"])) > .text {
+    --activity-shimmer-base: color-mix(in srgb, currentColor 50%, transparent);
+    --activity-shimmer-highlight: currentColor;
 }
 @supports (background-clip: text) or (-webkit-background-clip: text) {
     .text {

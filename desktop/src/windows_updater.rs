@@ -19,6 +19,8 @@ pub enum Event {
     ProbeCurrent,
     ProbeError,
     Downloading(Option<String>),
+    /// Whole percent of the current download, from 0 to 100.
+    Progress(u8),
     Ready(Option<String>),
 }
 static NOTIFY: OnceLock<Box<dyn Fn(Event) + Send + Sync>> = OnceLock::new();
