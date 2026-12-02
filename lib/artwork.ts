@@ -2,12 +2,14 @@ export type ArtworkKind = "poster" | "backdrop" | "logo" | "still";
 
 const tmdbImageUrl = /^https:\/\/image\.tmdb\.org\/t\/p\/(?:w\d+|original)\/[\w.-]+\.(?:jpg|jpeg|png|webp|svg)$/i;
 const cinemetaArtworkUrl = /^https:\/\/images\.metahub\.space\/(?:poster|background|logo)\/(?:small|medium|large|original)\/tt\d+\/img$/i;
+/** Bingecat serves posters with rating badges from its own artwork cache. */
+const bingecatArtworkUrl = /^https:\/\/bingecat\.com\/ui\/artwork-cache\/(?:(?!\.{1,2}(?:\/|$))[\w.-]+\/)+(?!\.{1,2}$)[\w.-]+$/i;
 const cinemetaStillUrl = /^https:\/\/episodes\.metahub\.space\/tt\d+\/\d+\/[1-9]\d*\/w\d+\.jpg$/i;
 
 /** Only public provider URLs can be rendered or sent to the image service. */
 export function publicArtworkUrl(source?: string): string | undefined {
   if (typeof source !== "string") return undefined;
-  return tmdbImageUrl.test(source) || cinemetaArtworkUrl.test(source) || cinemetaStillUrl.test(source) ? source : undefined;
+  return tmdbImageUrl.test(source) || cinemetaArtworkUrl.test(source) || bingecatArtworkUrl.test(source) || cinemetaStillUrl.test(source) ? source : undefined;
 }
 
 export function cinemetaTitleArtwork(id: string, kind: ArtworkKind): string | undefined {
