@@ -334,6 +334,43 @@ export async function loadTMDBHomeRow(feed: TMDBHomeFeed, token: string, signal?
   return section;
 }
 
+/** Resolve the same provider ranking as discovery to native IMDb route
+ * identities. Movies and shows call this independently on Search. */
+export async function searchTMDBTitles(type: MediaType, query: string, token: string, signal?: AbortSignal, onResults?: (items: MediaItem[]) => void): Promise<MediaItem[]> {
+  const mediaType = type === 'movie' ? 'movie' : 'tv';
+  const params = new URLSearchParams({ query, language: 'en-US', include_adult: 'false' });
+  const data = await requestJson('TMDB', `${TMDB}/search/${mediaType}?${params}`, { parent: signal, token });
+  if (!Array.isArray(data?.results)) throw new Error('TMDB returned invalid search results.');
+  const candidates = [...new Map(rows(data.results).filter(candidate => candidate.adult !== true && positiveInteger(candidate.id))
+    .map(candidate => [candidate.id, candidate])).values()].slice(0, 20);
+  const results: (MediaItem | undefined)[] = new Array(candidates.length);
+  const snapshot = () => [...new Map(results.filter((item): item is MediaItem => !!item).map(item => [item.id, item])).values()];
+  let next = 0;
+  let failures = 0;
+  await Promise.all(Array.from({ length: Math.min(6, candidates.length) }, async () => {
+    while (next < candidates.length && !signal?.aborted) {
+      const index = next++;
+      try {
+        results[index] = await resolveTMDBCatalogItem(candidates[index], type, token, signal);
+        if (results[index] && !signal?.aborted) onResults?.(snapshot());
+      } catch { failures++; }
+    }
+  }));
+  if (signal?.aborted) throw new Error('Search cancelled');
+  const items = snapshot();
+  if (!items.length && failures) throw new Error('Could not resolve TMDB titles. Try again.');
+  return items;
+}
+
+/** Resolve add-on catalog metadata with one public TMDB lookup. Preserve the
+ * IMDb route ID and avoid requesting full credits and artwork for every card. */
+export async function loadTMDBCatalogTitle(type: MediaType, id: string, token: string, signal?: AbortSignal): Promise<MediaItem | undefined> {
+  if (!validMediaId(id)) return undefined;
+  const data = await requestJson('TMDB', `${TMDB}/find/${id}?external_source=imdb_id&language=en-US`, { parent: signal, token });
+  const result = rows(type === 'movie' ? data?.movie_results : data?.tv_results).find(item => positiveInteger(item.id));
+  return result ? tmdbTitle(result, type, id) : undefined;
+}
+
 /** A low-cost recovery path for an unavailable IMDb poster. */
 export async function loadTMDBPoster(type: MediaType, id: string, token: string, signal?: AbortSignal): Promise<string | undefined> {
   if (!validMediaId(id)) return undefined;

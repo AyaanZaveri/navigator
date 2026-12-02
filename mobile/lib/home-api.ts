@@ -1,6 +1,6 @@
 import { parseCatalog, parseMedia, selectCinemetaFeatured, validMediaId, type HomeSection, type MediaItem, type MediaType } from './home-catalog';
 import { mergeTitleDetails } from './detail-presentation';
-import { loadTMDBTitle } from './metadata-api';
+import { loadTMDBTitle, searchTMDBTitles } from './metadata-api';
 
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const CATALOGS = 'https://cinemeta-catalogs.strem.io/top';
@@ -47,7 +47,7 @@ export async function loadHome(signal?: AbortSignal, today = new Date().toISOStr
   return { featured: selectCinemetaFeatured(sections, today), sections: sections.map(section => ({ ...section, mediaItems: section.mediaItems.slice(0, 20) })) };
 }
 
-async function loadCinemetaTitle(type: MediaType, id: string, signal?: AbortSignal): Promise<MediaItem> {
+export async function loadCinemetaTitle(type: MediaType, id: string, signal?: AbortSignal): Promise<MediaItem> {
   const response = await requestJson(`${CINEMETA}/meta/${type}/${id}.json`, signal) as { meta?: unknown } | null;
   const item = parseMedia(response?.meta, type);
   if (!item || item.id !== id) throw new Error('Title metadata is unavailable.');
@@ -69,6 +69,16 @@ export async function loadTitle(type: MediaType, id: string, signal?: AbortSigna
   return cast.length ? { ...item, cast } : item;
 }
 
+export async function searchTitleType(type: MediaType, query: string, signal?: AbortSignal, tmdbToken?: string, onResults?: (items: MediaItem[]) => void): Promise<MediaItem[]> {
+  const q = query.trim();
+  if (!q) return [];
+  return tmdbToken ? searchTMDBTitles(type, q, tmdbToken, signal, onResults) : catalog(type, q, signal);
+}
+
+export function interleaveSearchResults(movies: MediaItem[], series: MediaItem[]): MediaItem[] {
+  return Array.from({ length: Math.max(movies.length, series.length) }, (_, i) => [movies[i], series[i]]).flat().filter(Boolean);
+}
+
 export async function searchTitles(query: string, signal?: AbortSignal): Promise<MediaItem[]> {
   const q = query.trim();
   if (!q) return [];
@@ -76,5 +86,5 @@ export async function searchTitles(query: string, signal?: AbortSignal): Promise
   if (signal?.aborted) throw new Error('Search cancelled');
   if (catalogs.every(result => result.status === 'rejected')) throw new Error('Search is unavailable');
   const [movies, series] = catalogs.map(result => result.status === 'fulfilled' ? result.value : []);
-  return Array.from({ length: Math.max(movies.length, series.length) }, (_, i) => [movies[i], series[i]]).flat().filter(Boolean);
+  return interleaveSearchResults(movies, series);
 }

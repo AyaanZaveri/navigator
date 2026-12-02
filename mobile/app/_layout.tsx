@@ -29,20 +29,23 @@ export { ErrorBoundary } from 'expo-router';
 
 const queryClient = new QueryClient();
 queryClient.setQueryDefaults(['title-artwork'], { gcTime: 60 * 60 * 1000 });
+const metadataReady = readMetadataSettings();
 const startupCache = Promise.all([
-  readMetadataSettings().then(async () => {
+  metadataReady.then(async () => {
     const settings = getMetadataSettingsSnapshot();
     await restorePublicHome(queryClient, AsyncStorage, settings.titleRevision);
     primeCachedHeroLogo(queryClient, settings.titleRevision, settings.provider === 'tmdb' && !!settings.tmdbToken);
   }),
-  readHomeAccountSnapshot().then(({ signedIn, snapshot }) => {
+  readHomeAccountSnapshot().then(async ({ signedIn, snapshot }) => {
     if (!signedIn) return;
     queryClient.setQueryData(['stremio-account-status'], true);
     if (snapshot?.resume !== undefined) {
       queryClient.setQueryData(continueWatchingKey, snapshot.resume, { updatedAt: snapshot.updatedAt });
       void queryClient.invalidateQueries({ queryKey: continueWatchingKey, refetchType: 'none' });
     }
-    if (snapshot?.addons !== undefined) queryClient.setQueryData(['home-addon-catalogs'], snapshot.addons, { updatedAt: snapshot.updatedAt });
+    await metadataReady;
+    const revision = getMetadataSettingsSnapshot().titleRevision;
+    if (snapshot?.addons !== undefined && snapshot.addonsRevision === revision) queryClient.setQueryData(['home-addon-catalogs', revision], snapshot.addons, { updatedAt: snapshot.updatedAt });
   }),
 ]).catch(() => {});
 

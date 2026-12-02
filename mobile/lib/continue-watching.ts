@@ -1,6 +1,6 @@
 import { artworkCandidates } from './artwork-quality';
 import { episodeCardLayout } from './episode-card';
-import { artworkUrl, validMediaId, type MediaItem } from './home-catalog';
+import { providerArtworkUrl, validMediaId, type MediaItem } from './home-catalog';
 import { validEpisode, type StreamTarget } from './stream-selection';
 
 /** Give wide iPad windows larger artwork and a glimpse of the next card.
@@ -47,7 +47,7 @@ export function parseResumeItems(values: unknown): ResumeItem[] {
       caption = `S${season} • E${episode}`;
     }
     return [{ id, type, name: row.name, target, position, duration: Number.isFinite(duration) && duration > 0 ? duration : 0, caption,
-      background: artworkUrl(row.background) ?? `https://images.metahub.space/background/medium/${id}/img`, poster: artworkUrl(row.poster), logo: artworkUrl(row.logo) }];
+      background: providerArtworkUrl(row.background) ?? `https://images.metahub.space/background/medium/${id}/img`, poster: providerArtworkUrl(row.poster), logo: providerArtworkUrl(row.logo) }];
   }).slice(0, 24);
 }
 export const continueWatchingKey = ['home-continue-watching'] as const;

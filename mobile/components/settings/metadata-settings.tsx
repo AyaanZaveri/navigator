@@ -4,9 +4,13 @@ import { Text } from '@/components/ui/text';
 import { validateMDBListKey, validateTMDBToken } from '@/lib/metadata-api';
 import { readMetadataSettings, saveMetadataSettings, useMetadataSettings } from '@/lib/metadata-settings';
 import { useRef, useState } from 'react';
+import { Host, Switch } from '@expo/ui';
+import { useQueryClient } from '@tanstack/react-query';
+import { useColorScheme } from 'nativewind';
+import { THEME } from '@/lib/theme';
 import { Keyboard, View } from 'react-native';
 
-type Action = 'source' | 'tmdb' | 'mdblist';
+type Action = 'source' | 'addon' | 'tmdb' | 'mdblist';
 type Feedback = { action: Action; text: string; error?: boolean };
 
 function CredentialField({ label, id, help, saved, busy, feedback, onSave, onRemove }: {
@@ -61,6 +65,9 @@ function CredentialField({ label, id, help, saved, busy, feedback, onSave, onRem
 
 export function MetadataSettings() {
   const settings = useMetadataSettings();
+  const client = useQueryClient();
+  const { colorScheme } = useColorScheme();
+  const theme = THEME[colorScheme ?? 'light'];
   const [feedback, setFeedback] = useState<Feedback>();
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -71,6 +78,10 @@ export function MetadataSettings() {
     setFeedback({ action, text: 'Updating settings…' });
     try {
       await operation();
+      if (action !== 'mdblist') {
+        client.removeQueries({ queryKey: ['title-summary'] });
+        void client.invalidateQueries({ queryKey: ['home-addon-catalogs'] });
+      }
       setFeedback({ action, text: success });
       return true;
     } catch (error) {
@@ -115,6 +126,15 @@ export function MetadataSettings() {
             })}
           </View>
           {feedback?.action === 'source' && <Text selectable accessibilityLiveRegion="polite" variant="muted" className={feedback.error ? 'text-destructive' : undefined}>{feedback.text}</Text>}
+        </View>
+        <View className="gap-1">
+          <Host matchContents={{ vertical: true }} colorScheme={colorScheme} seedColor={theme.primary}>
+            <Switch label="Prefer add-on metadata" testID="metadata-prefer-addon"
+              disabled={busy} value={settings.preferAddonMetadata}
+              onValueChange={value => void update('addon', () => saveMetadataSettings({ preferAddonMetadata: value }), value ? 'Using add-on metadata when available.' : 'Using the selected metadata source.')} />
+          </Host>
+          <Text variant="muted">Use posters and title information from installed add-ons when available.</Text>
+          {feedback?.action === 'addon' && <Text selectable accessibilityLiveRegion="polite" variant="muted" className={feedback.error ? 'text-destructive' : undefined}>{feedback.text}</Text>}
         </View>
         <CredentialField
           id="tmdb"

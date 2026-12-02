@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 
 type MetadataPreferences = {
   provider: 'cinemeta' | 'tmdb';
+  preferAddonMetadata: boolean;
   tmdbToken?: string;
   mdbListKey?: string;
 };
@@ -14,7 +15,7 @@ type MetadataSettings = MetadataPreferences & {
 
 const STORAGE_KEY = 'navigator.metadata.settings';
 const listeners = new Set<() => void>();
-let settings: MetadataSettings = { status: 'loading', provider: 'cinemeta', titleRevision: 0, ratingsRevision: 0 };
+let settings: MetadataSettings = { status: 'loading', provider: 'cinemeta', preferAddonMetadata: false, titleRevision: 0, ratingsRevision: 0 };
 let pendingRead: Promise<void> | undefined;
 let saving = false;
 
@@ -24,11 +25,11 @@ function publish(next: MetadataSettings) {
 }
 
 function publishPreferences(preferences: MetadataPreferences, persisted?: { titleRevision?: number; ratingsRevision?: number }) {
-  const { provider, tmdbToken, mdbListKey } = preferences;
+  const { provider, tmdbToken, mdbListKey, preferAddonMetadata } = preferences;
   publish({
     ...preferences,
     status: 'ready',
-    titleRevision: persisted?.titleRevision ?? settings.titleRevision + Number(provider !== settings.provider || (provider === 'tmdb' && tmdbToken !== settings.tmdbToken)),
+    titleRevision: persisted?.titleRevision ?? settings.titleRevision + Number(provider !== settings.provider || preferAddonMetadata !== settings.preferAddonMetadata || (provider === 'tmdb' && tmdbToken !== settings.tmdbToken)),
     ratingsRevision: persisted?.ratingsRevision ?? settings.ratingsRevision + Number(mdbListKey !== settings.mdbListKey),
   });
 }
@@ -49,18 +50,24 @@ async function secureStore() {
   return store;
 }
 
+/** Older settings records do not contain the opt-in. Only an explicit
+ * boolean true enables add-on metadata. */
+export function metadataPreferencesFromStored(saved: Partial<MetadataSettings> | null): MetadataPreferences {
+  const tmdbToken = typeof saved?.tmdbToken === 'string' ? saved.tmdbToken.trim() || undefined : undefined;
+  const mdbListKey = typeof saved?.mdbListKey === 'string' ? saved.mdbListKey.trim() || undefined : undefined;
+  return {
+    tmdbToken, mdbListKey, preferAddonMetadata: saved?.preferAddonMetadata === true,
+    provider: saved?.provider === 'tmdb' && tmdbToken ? 'tmdb' : 'cinemeta',
+  };
+}
+
 export function readMetadataSettings() {
   pendingRead ??= (async () => {
     try {
       const store = await secureStore();
       const raw = await store.getItemAsync(STORAGE_KEY);
       const saved: Partial<MetadataSettings> | null = raw ? JSON.parse(raw) : null;
-      const tmdbToken = typeof saved?.tmdbToken === 'string' ? saved.tmdbToken.trim() || undefined : undefined;
-      const mdbListKey = typeof saved?.mdbListKey === 'string' ? saved.mdbListKey.trim() || undefined : undefined;
-      publishPreferences({
-        tmdbToken, mdbListKey,
-        provider: saved?.provider === 'tmdb' && tmdbToken ? 'tmdb' : 'cinemeta',
-      }, {
+      publishPreferences(metadataPreferencesFromStored(saved), {
         titleRevision: Number.isSafeInteger(saved?.titleRevision) && saved!.titleRevision! >= 0 ? saved!.titleRevision : undefined,
         ratingsRevision: Number.isSafeInteger(saved?.ratingsRevision) && saved!.ratingsRevision! >= 0 ? saved!.ratingsRevision : undefined,
       });
@@ -73,13 +80,13 @@ export function readMetadataSettings() {
 
 export async function saveMetadataSettings(changes: Partial<MetadataPreferences>) {
   if (settings.status !== 'ready' || saving) throw new Error('Metadata settings are busy. Try again.');
-  const { tmdbToken, mdbListKey, provider: requested } = { ...settings, ...changes };
+  const { tmdbToken, mdbListKey, preferAddonMetadata, provider: requested } = { ...settings, ...changes };
   const provider = tmdbToken ? requested : 'cinemeta';
   saving = true;
   try {
     const store = await secureStore();
-    await store.setItemAsync(STORAGE_KEY, JSON.stringify({ provider, tmdbToken, mdbListKey,
-      titleRevision: settings.titleRevision + Number(provider !== settings.provider || (provider === 'tmdb' && tmdbToken !== settings.tmdbToken)),
+    await store.setItemAsync(STORAGE_KEY, JSON.stringify({ provider, tmdbToken, mdbListKey, preferAddonMetadata,
+      titleRevision: settings.titleRevision + Number(provider !== settings.provider || preferAddonMetadata !== settings.preferAddonMetadata || (provider === 'tmdb' && tmdbToken !== settings.tmdbToken)),
       ratingsRevision: settings.ratingsRevision + Number(mdbListKey !== settings.mdbListKey),
     }), {
       keychainAccessible: store.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
@@ -89,7 +96,7 @@ export async function saveMetadataSettings(changes: Partial<MetadataPreferences>
   } finally {
     saving = false;
   }
-  publishPreferences({ provider, tmdbToken, mdbListKey });
+  publishPreferences({ provider, tmdbToken, mdbListKey, preferAddonMetadata });
 }
 
 export function useMetadataSettings() {
