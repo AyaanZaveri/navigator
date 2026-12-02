@@ -13,7 +13,7 @@ type Job = {
 };
 
 // Keep small completed derivatives across rail remounts. Work is serial and
-// only mounted, visible cards ask for it; season changes cancel queued work.
+// all mounted cards can request it eagerly; season changes cancel queued work.
 const cache = new Map<string, EpisodeGlassImage>();
 const pending = new Map<string, Job>();
 const queue: Job[] = [];

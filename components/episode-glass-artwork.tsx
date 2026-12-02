@@ -41,7 +41,6 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable }: {
     const canvas = useRef<HTMLCanvasElement>(null);
     const drawnBitmap = useRef<{ key: string; glass: EpisodeGlassImage; canvas: HTMLCanvasElement } | undefined>(undefined);
     const [imageEnd, setImageEnd] = useState(0);
-    const [visible, setVisible] = useState(false);
     const [reduceTransparency, setReduceTransparency] = useState(false);
     const [ready, setReady] = useState<{ uri: string; displayedAt: number }>();
     const [result, setResult] = useState<{ key: string; glass: EpisodeGlassImage }>();
@@ -50,7 +49,8 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable }: {
     const stillIdentity = useMemo(() => ({}), [imageSrc]);
     const committedFrame = useRef({ source, imageSrc, key, stillIdentity });
     const sharpReady = ready?.uri === imageSrc;
-    const glass = sharpReady && result?.key === key ? result.glass : undefined;
+    const preparedGlass = result?.key === key ? result.glass : undefined;
+    const glass = sharpReady ? preparedGlass : undefined;
     const presentation = !reduceTransparency && sharpReady && drawn?.key === key ? drawn : undefined;
 
     useLayoutEffect(() => {
@@ -94,19 +94,6 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable }: {
     }, []);
 
     useEffect(() => {
-        const element = layer.current;
-        if (!element) return;
-        if (typeof IntersectionObserver === "undefined") {
-            let mounted = true;
-            queueMicrotask(() => { if (mounted) setVisible(true); });
-            return () => { mounted = false; };
-        }
-        const observer = new IntersectionObserver(entries => setVisible(entries.some(entry => entry.isIntersecting)), { rootMargin: "160px" });
-        observer.observe(element);
-        return () => observer.disconnect();
-    }, []);
-
-    useEffect(() => {
         const preference = window.matchMedia("(prefers-reduced-transparency: reduce)");
         const sync = () => setReduceTransparency(preference.matches);
         sync();
@@ -115,7 +102,9 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable }: {
     }, []);
 
     useEffect(() => {
-        if (!visible || !sharpReady || !imageEnd || glass || reduceTransparency) return;
+        // Queue derivatives for all mounted cards, including those outside the
+        // rail viewport. Presentation still waits for the matching sharp still.
+        if (!imageEnd || preparedGlass || reduceTransparency) return;
         // CSS also hides the canvas immediately, including changes before the
         // preference subscription commits.
         if (window.matchMedia("(prefers-reduced-transparency: reduce)").matches) return;
@@ -125,7 +114,7 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable }: {
             if (current && value) setResult({ key, glass: value });
         });
         return () => { current = false; request.release(); };
-    }, [visible, sharpReady, source, imageEnd, key, glass, reduceTransparency]);
+    }, [source, imageEnd, key, preparedGlass, reduceTransparency]);
 
     useLayoutEffect(() => {
         const target = canvas.current;
@@ -158,7 +147,7 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable }: {
             data-glass-ready={presentation ? true : undefined}
             data-glass-reveal={presentation?.reveal} aria-hidden="true">
             <div data-episode-artwork="" className={styles.episodeArtwork}>
-                <ArtworkImage key={imageSrc} src={imageSrc} loading="lazy" alt={alt}
+                <ArtworkImage key={imageSrc} src={imageSrc} loading="eager" alt={alt}
                     width={320} height={180} draggable={false} waitForDecode reveal="late"
                     className={styles.episodeStill + " absolute inset-0 block w-full h-full object-cover"}
                     onReady={onStillReady} onUnavailable={onStillUnavailable} />

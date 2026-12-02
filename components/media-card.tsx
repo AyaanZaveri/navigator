@@ -222,7 +222,7 @@ export function MediaCard({
               className={`${styles.artworkBounds} absolute inset-0`}>
               <ArtworkImage
                 reveal={plane.reveal} waitForDecode src={plane.uri} srcSet={plane.srcSet} sizes={RESUME_IMAGE_SIZES}
-                width={320} height={180} loading="lazy" data-prefetch-artwork=""
+                width={320} height={180} loading="eager" data-prefetch-artwork=""
                 onReady={() => setPresentedResumeArtwork(previous => previous?.owner === plane.owner && previous.preferred
                   && !plane.preferred && !failedImages.includes(previous.uri) ? previous
                   : previous?.owner === plane.owner && previous.uri === plane.uri ? previous : plane)}
@@ -233,7 +233,7 @@ export function MediaCard({
                 {["soft", "strong"].map(layer => (
                   <div className={styles.resumeBlurPlane} data-resume-blur={layer} key={layer}>
                     <img src={plane.uri} srcSet={plane.srcSet} sizes={RESUME_IMAGE_SIZES}
-                      width={320} height={180} loading="lazy" decoding="async" alt="" draggable={false}
+                      width={320} height={180} loading="eager" decoding="async" alt="" draggable={false}
                       className={styles.resumeBlurImage} />
                   </div>
                 ))}

@@ -6,7 +6,7 @@ const host = hooks();
 const requests = [];
 const draws = [];
 const errors = [];
-let resize, intersection, preferenceChange;
+let resize, preferenceChange;
 let now = 0;
 let reduced = false;
 let failCanvas = false;
@@ -40,9 +40,7 @@ const { EpisodeGlassArtwork } = load('components/episode-glass-artwork.tsx', {
         disconnect() {}
     },
     IntersectionObserver: class {
-        constructor(callback) { intersection = callback; }
-        observe() {}
-        disconnect() {}
+        constructor() { throw new Error('Eager episode glass must not depend on intersection'); }
     },
     ImageData: class {
         constructor(data, width, height) { Object.assign(this, { data, width, height }); }
@@ -90,9 +88,8 @@ const shown = (tree, reveal) => {
 async function run() {
     let tree = settle(a);
     pending(tree);
-    intersection([{ isIntersecting: true }]);
-    tree = settle(a);
-    assert.equal(requests.length, 0, 'Never render glass before the sharp still is decoded');
+    assert.equal(requests.length, 1, 'Queue glass on mount without waiting for intersection or sharp decoding');
+    assert.equal(still(tree).props.loading, 'eager', 'Offscreen sharp stills begin loading immediately');
     assert.equal(still(tree).props.reveal, 'late');
     const originalReadyA = still(tree).props.onReady;
     const originalErrorA = still(tree).props.onUnavailable;
@@ -119,11 +116,8 @@ async function run() {
     assert.equal(draws.length, 1);
     assert.equal(draws[0].pixels.data[0], 60);
 
-    // Offscreen remounting / visibility changes should not replay the fade or
-    // perform redundant work on an already drawn canvas.
-    intersection([{ isIntersecting: false }]);
-    settle(a);
-    intersection([{ isIntersecting: true }]);
+    // Metadata rerenders must not replay the fade or perform redundant work
+    // on an already drawn canvas, regardless of visibility.
     shown(settle(a), 'fade');
     assert.equal(requests.length, 1);
     host.replay();
@@ -158,13 +152,14 @@ async function run() {
     tree = settle(a);
     originalReadyA();
     pending(settle(a));
-    assert.equal(requests.length, 2, 'A removed still callback cannot mark its later remount ready');
+    assert.equal(requests.length, 4, 'Each new geometry/source queues immediately, even without a decoded still');
+    assert.equal(draws.length, 1, 'A removed still callback cannot mark its later remount ready');
     const nextReadyA = still(tree).props.onReady;
     nextReadyA();
     settle(a);
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 4, 'Sharp decode does not restart an already queued job');
     now = 380;
-    requests[2].resolve(imageA);
+    requests[3].resolve(imageA);
     await Promise.resolve();
     shown(settle(a), 'fade'); // cached bitmap arrived visibly late
 
@@ -172,13 +167,16 @@ async function run() {
     // native app uses an immediate presentation rather than a second fade.
     tree = settle(b);
     now = 400;
-    still(tree).props.onReady(); settle(b);
-    requests[3].resolve(imageB); await Promise.resolve(); shown(settle(b), 'fade');
+    requests[4].resolve(imageB); await Promise.resolve();
+    pending(settle(b));
+    assert.equal(draws.length, 2, 'Prepared blur stays hidden until its matching still decodes');
+    still(tree).props.onReady(); shown(settle(b), 'fade');
+    assert.equal(requests.length, 5, 'Prepared pixels are reused without requeueing after decode');
     now = 500;
     tree = settle(a);
     still(tree).props.onReady(); settle(a);
     now = 532;
-    requests[4].resolve(imageA); await Promise.resolve();
+    requests[5].resolve(imageA); await Promise.resolve();
     shown(settle(a), 'instant');
     assert.equal(errors.length, 0);
 
@@ -200,16 +198,16 @@ async function run() {
     tree = settle(b);
     still(tree).props.onReady();
     pending(settle(b));
-    assert.equal(requests.length, 5);
+    assert.equal(requests.length, 7);
     reduced = false;
     preferenceChange();
     pending(settle(b));
-    assert.equal(requests.length, 6);
+    assert.equal(requests.length, 8);
     failCanvas = true;
-    requests[5].resolve(imageB); await Promise.resolve();
+    requests[7].resolve(imageB); await Promise.resolve();
     pending(settle(b));
     assert.equal(draws.length, 4, 'An unavailable canvas never sets the ready attribute');
     host.unmount();
-    console.log('PASS: late cached episode glass dissolve, early retained reveal, smooth mask, source and resize invalidation, stable callbacks, cached errors, reduced transparency and draw failure');
+    console.log('PASS: eager offscreen episode glass, late cached dissolve, early retained reveal, smooth mask, source and resize invalidation, stable callbacks, cached errors, reduced transparency and draw failure');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });
