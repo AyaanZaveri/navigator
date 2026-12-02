@@ -1,6 +1,6 @@
 import "server-only";
 import { getInstalledAddons } from "@/app/actions/auth";
-import { publicArtworkUrl } from "@/lib/artwork";
+import { cinemetaTitleArtwork, publicArtworkUrl } from "@/lib/artwork";
 import { releaseYear } from "@/lib/media/release-year";
 import { outboundFetch } from "@/lib/server/outbound-fetch";
 import type { MediaItem, StremioAddon, StremioCatalogResponse } from "@/types/stremio";
@@ -29,10 +29,13 @@ async function searchCatalog(addon: StremioAddon, type: "movie" | "series", id: 
         const data = await response.json() as StremioCatalogResponse;
         return (Array.isArray(data.metas) ? data.metas : []).slice(0, MAX_ITEMS_PER_CATALOG).flatMap((meta): MediaItem[] => {
             if (typeof meta?.id !== "string" || typeof meta.name !== "string" || !meta.name.trim()) return [];
+            // Addons often host artwork on their own domains, which the app does not
+            // load. Fall back to Metahub artwork for IMDb ids.
             return [{
                 id: meta.id, imdbId: /^tt\d+$/.test(meta.id) ? meta.id : undefined, type, name: meta.name,
-                poster: publicArtworkUrl(meta.poster), background: publicArtworkUrl(meta.background),
-                logo: publicArtworkUrl(meta.logo), description: meta.description,
+                poster: publicArtworkUrl(meta.poster) ?? cinemetaTitleArtwork(meta.id, "poster"),
+                background: publicArtworkUrl(meta.background) ?? cinemetaTitleArtwork(meta.id, "backdrop"),
+                logo: publicArtworkUrl(meta.logo) ?? cinemetaTitleArtwork(meta.id, "logo"), description: meta.description,
                 releaseInfo: meta.releaseInfo, released: meta.released, year: releaseYear(undefined, meta.releaseInfo),
                 imdbRating: meta.imdbRating,
             }];
