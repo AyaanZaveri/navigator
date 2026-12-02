@@ -7,6 +7,7 @@ import { MediaCard } from "@/components/media-card";
 import { Play, ChevronLeft, ChevronRight } from "lucide-react";
 import { observeCarouselControls } from "@/lib/media/carousel-controls";
 import { warmCarouselArtwork } from "@/lib/media/carousel-artwork";
+import { installRetainedRailWheel } from "@/lib/media/retained-rail-wheel";
 import { continueWatchingCardKey } from "@/lib/media/continue-watching-query";
 import { createAddonRemovalMotion } from "./addon-removal-motion";
 import styles from "./media-section.module.css";
@@ -106,7 +107,13 @@ export function MediaSection({
 
   useEffect(() => {
     const viewport = viewportRef.current;
-    if (continueWatching && viewport) return warmCarouselArtwork(viewport);
+    if (!continueWatching || !viewport) return;
+    if (viewport.ownerDocument?.documentElement.dataset.nativePlatform === "macos") {
+      // All bounded resume artwork and wordmarks are eager. Avoid an async
+      // wheel paint gap without introducing a second per-scroll observer.
+      return installRetainedRailWheel(viewport);
+    }
+    return warmCarouselArtwork(viewport);
   }, [continueWatching, hasItems]);
 
   const scrollLeft = () => {
