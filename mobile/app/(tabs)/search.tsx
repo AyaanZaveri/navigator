@@ -9,12 +9,12 @@ import { Text } from '@/components/ui/text';
 import { homeDiscoveryOptions, homeTMDBRowOptions } from '@/lib/home-discovery-queries';
 import { TMDB_HOME_FEEDS } from '@/lib/metadata-api';
 import { useMetadataSettings } from '@/lib/metadata-settings';
-import { searchTitles } from '@/lib/home-api';
+import { interleaveSearchResults, searchTitleType } from '@/lib/home-api';
 import { mediaKey, type MediaItem } from '@/lib/home-catalog';
 import { searchDiscoverySection, searchGridLayout, searchPhase, searchPresentation, searchToolbarLayout, type SearchFilter } from '@/lib/search-presentation';
 import { THEME } from '@/lib/theme';
 import { rememberTitleSummary, useTitlePrefetch } from '@/lib/title-cache';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useRouter } from 'expo-router';
 import { Search } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
@@ -68,15 +68,28 @@ export default function SearchScreen() {
     const timer = setTimeout(() => setTerm(editedTerm), 300);
     return () => clearTimeout(timer);
   }, [editedTerm, term]);
-  const query = useQuery({
-    queryKey: ['title-search', term], queryFn: ({ signal }) => searchTitles(term, signal),
-    enabled: !!term && term === editedTerm, staleTime: 5 * 60 * 1000, retry: false,
+  const queries = useQueries({
+    queries: (['movie', 'series'] as const).map(type => {
+      const queryKey = ['title-search', metadata.titleRevision, type, term];
+      return {
+        queryKey,
+        queryFn: ({ signal }: { signal: AbortSignal }) => searchTitleType(type, term, signal, tmdbToken,
+          client.getQueryData<MediaItem[]>(queryKey)?.length ? undefined : items => {
+            if (!signal.aborted) client.setQueryData(queryKey, items);
+          }),
+        enabled: !!term && term === editedTerm && metadata.status !== 'loading', staleTime: 5 * 60 * 1000, retry: false,
+      };
+    }),
   });
+  const [movies, series] = queries;
+  const results = useMemo(() => interleaveSearchResults(movies.data ?? EMPTY, series.data ?? EMPTY), [movies.data, series.data]);
+  const pending = queries.some(query => query.isPending || query.isFetching);
+  const failed = queries.every(query => query.isError);
   const contentWidth = measuredWidth || width - left - right;
   const { gutter, columns, cardWidth, columnGap } = searchGridLayout(contentWidth, fontScale);
   const toolbar = searchToolbarLayout(contentWidth - gutter * 2, fontScale);
-  const presentation = useMemo(() => searchPresentation(term === editedTerm ? query.data ?? EMPTY : EMPTY, filter, term), [term, editedTerm, query.data, filter]);
-  const phase = searchPhase(value, term, query.isPending, query.isError, presentation.counts.all, presentation.items.length);
+  const presentation = useMemo(() => searchPresentation(term === editedTerm ? results : EMPTY, filter, term), [term, editedTerm, results, filter]);
+  const phase = searchPhase(value, term, pending, failed, presentation.counts.all, presentation.items.length);
   const visibleItems = phase === 'idle' ? discovery?.mediaItems ?? EMPTY : phase === 'results' ? presentation.items : EMPTY;
   const showFilters = phase === 'results' || phase === 'filtered-empty' || phase === 'empty';
   const scrollToTop = useCallback(() => list.current?.scrollToOffset({ offset: 0, animated: false }), []);
@@ -125,6 +138,10 @@ export default function SearchScreen() {
               <Text variant="muted">Could not refresh movies.</Text>
               <Button variant="secondary" onPress={retryDiscovery}><Text>Try again</Text></Button>
             </View>
+          ) : phase === 'results' && pending ? (
+            <View className="items-center gap-2 py-4" accessibilityLiveRegion="polite">
+              <ActivityIndicator color={theme.foreground} accessibilityLabel="Finding more titles" />
+            </View>
           ) : null}
           ListEmptyComponent={phase === 'idle' ? discoveryPending ? (
             <View accessibilityRole="progressbar" accessibilityLabel="Loading movies" style={{ flexDirection: 'row', gap: columnGap }}>
@@ -150,7 +167,7 @@ export default function SearchScreen() {
                 {phase === 'error' ? 'Check your connection and try again.' : phase === 'filtered-empty' ? 'Choose another result type.' : 'Try another title or spelling.'}
               </Text>
               <View className="flex-row flex-wrap justify-center gap-2 pt-1">
-                {phase === 'error' ? <Button variant="outline" onPress={() => void query.refetch()}><Text>Try again</Text></Button> : null}
+                {phase === 'error' ? <Button variant="outline" onPress={() => queries.forEach(query => void query.refetch())}><Text>Try again</Text></Button> : null}
                 {phase === 'filtered-empty' ? <Button variant="outline" onPress={() => changeFilter('all')}><Text>Show all types</Text></Button> : null}
                 <Button variant="secondary" onPress={browse}><Text>Browse titles</Text></Button>
               </View>

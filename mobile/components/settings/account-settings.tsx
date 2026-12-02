@@ -28,7 +28,10 @@ export function AccountSettings() {
       await client.cancelQueries({ queryKey: accountKey });
       client.setQueryData(accountKey, false);
       await client.cancelQueries({ queryKey: catalogKey });
-      client.setQueryData(catalogKey, []);
+      client.removeQueries({ queryKey: catalogKey });
+      await client.cancelQueries({ queryKey: ['addon-title'] });
+      client.removeQueries({ queryKey: ['addon-title'] });
+      client.removeQueries({ queryKey: ['title-summary'] });
       await client.cancelQueries({ queryKey: continueWatchingKey });
       client.setQueryData(continueWatchingKey, []);
     },

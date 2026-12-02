@@ -6,6 +6,8 @@ import { artworkUrl, mediaKey, validMediaId, type MediaItem, type MediaType } fr
 import { artworkCandidates, heroArtworkCandidates, heroLogoFallback } from './artwork-quality';
 import { estimateWordmarkBounds, mergeTitleDetails, type WordmarkBounds } from './detail-presentation';
 import { useMetadataSettings } from './metadata-settings';
+import { stremioStreams } from './stream-session';
+import { canonicalAddonPreview } from './addon-metadata';
 import { loadRottenTomatoesRating, loadTMDBSeasonFacts, loadTMDBSeriesCast } from './metadata-api';
 import { createPrefetchScheduler, rememberTitleSummary, selectPrefetchTitles, titleQueryOptions, type TitleMetadataSource } from './title-cache-core';
 import { warmArtworkSource } from './artwork-prefetch';
@@ -19,8 +21,8 @@ const MAX_INACTIVE_LOGOS = 12;
 const LOGO_KEY = ['title-logo'] as const;
 
 function useTitleMetadataSource() {
-  const { status, provider, titleRevision, tmdbToken } = useMetadataSettings();
-  return { ready: status !== 'loading', titleRevision, tmdbToken: provider === 'tmdb' ? tmdbToken : undefined };
+  const { status, provider, titleRevision, tmdbToken, preferAddonMetadata } = useMetadataSettings();
+  return { ready: status !== 'loading', titleRevision, preferAddonMetadata, tmdbToken: provider === 'tmdb' ? tmdbToken : undefined };
 }
 
 export function useTitleQuery(type: MediaType, id: string, placeholderData?: MediaItem, enabled = true) {
@@ -38,7 +40,38 @@ export function useTitleQuery(type: MediaType, id: string, placeholderData?: Med
     if (summary) client.setQueryData<MediaItem>(titleArtworkKey(type, id, source.titleRevision),
       previous => mergeTitleDetails(previous, summary), { updatedAt: query.dataUpdatedAt });
   }, [client, id, type, source.titleRevision, query.data, query.dataUpdatedAt, query.isPlaceholderData]);
-  return query;
+  // Keep account-specific metadata separate from the persisted public title
+  // cache, and do not contact installed add-ons when public metadata succeeds
+  // unless the user explicitly enables the preference.
+  const account = useQuery({
+    queryKey: ['stremio-account-status'],
+    queryFn: ({ signal }) => stremioStreams.hasSession(signal),
+    enabled: enabled && source.ready && (source.preferAddonMetadata || query.isError),
+    staleTime: 30_000, retry: false,
+  });
+  const addon = useQuery({
+    queryKey: ['addon-title', type, id, source.titleRevision],
+    queryFn: ({ signal }) => stremioStreams.loadAddonTitle(type, id, signal),
+    enabled: enabled && source.ready && validMediaId(id) && account.data === true && (source.preferAddonMetadata || query.isError),
+    staleTime: 5 * MINUTE, retry: false,
+  });
+  const addonItem = account.data === true ? addon.data : null;
+  const addonPreview = account.data === true && placeholderData?.addonMetadata ? placeholderData : undefined;
+  const data = source.preferAddonMetadata
+    ? mergeTitleDetails(mergeTitleDetails(query.data, addonPreview), addonItem ?? undefined)
+    : query.data ?? (query.isError && addonItem ? canonicalAddonPreview(addonItem) : undefined);
+  const addonPending = enabled && (source.preferAddonMetadata || query.isError) && (account.isFetching || (account.data === true && addon.isFetching));
+  return {
+    ...query,
+    data,
+    isFetching: query.isFetching || addonPending,
+    isPending: !data && (query.isPending || addonPending),
+    isError: query.isError && !data && !addonPending,
+    refetch: () => {
+      if (account.data === true && (source.preferAddonMetadata || query.isError)) void addon.refetch();
+      return query.refetch();
+    },
+  };
 }
 
 export function useSeriesCast(item: MediaItem | undefined, enabled: boolean) {
