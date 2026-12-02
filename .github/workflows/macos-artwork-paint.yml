@@ -24,6 +24,7 @@ jobs:
         with:
           toolchain: 1.92.0
       - run: npm ci
+      - run: npm run test:artwork-loading && npm run test:episode-glass && node scripts/test-card-hover.cjs && node scripts/test-home-hero.cjs
       - run: command -v ffmpeg >/dev/null || brew install ffmpeg
       - run: cargo build --manifest-path desktop/Cargo.toml --locked --example home-scroll-check
       - run: node scripts/test-macos-artwork-paint.mjs

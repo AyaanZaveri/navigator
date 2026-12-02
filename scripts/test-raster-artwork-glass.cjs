@@ -1,0 +1,87 @@
+const assert = require('node:assert/strict');
+const { load, hooks } = require('./test-support/react-hooks.cjs');
+const h = hooks();
+let resize, preferenceChange, reduced = false, sourceReads = 0, commits = 0, removed = 0;
+const stops = [];
+const decodeListeners = new Map();
+const image = {
+    complete: true, naturalWidth: 1280, naturalHeight: 720,
+    src: 'https://example.invalid/source.jpg', currentSrc: 'https://example.invalid/source.jpg',
+    decode: async () => {},
+    addEventListener: (name, fn) => decodeListeners.set(name, fn),
+    removeEventListener: name => decodeListeners.delete(name),
+};
+function createCanvas(isTarget = false) {
+    const canvas = { dataset: {}, width: 0, height: 0 };
+    const context = {
+        clearRect() {},
+        fillRect() {},
+        drawImage(source, ...args) {
+            if (source === image) sourceReads++;
+            if (isTarget) commits++;
+            if (source !== image && args.length === 4 && canvas !== target) {
+                // Large downsample jumps would alias a striped source on WKWebView.
+                if (args[2] < source.width || args[3] < source.height) {
+                    assert.ok(args[2] >= Math.floor(source.width / 2));
+                    assert.ok(args[3] >= Math.floor(source.height / 2));
+                }
+            }
+        },
+        createLinearGradient() {
+            return { addColorStop(position, color) {
+                assert.ok(position >= 0 && position <= 1);
+                stops.push([position, color]);
+            } };
+        },
+        getImageData() { throw Error('Cross-origin artwork must not require pixel readback'); },
+    };
+    canvas.getContext = () => context;
+    return canvas;
+}
+const target = createCanvas(true);
+target.parentElement = { clientWidth: 360, clientHeight: 203, querySelector: () => image };
+target.ownerDocument = { createElement: () => createCanvas() };
+const pref = { get matches() { return reduced; }, addEventListener: (_, fn) => { preferenceChange = fn; }, removeEventListener() {} };
+const { RasterArtworkGlass } = load('components/raster-artwork-glass.tsx', {
+    react: h.react, 'react/jsx-runtime': h.jsx,
+}, {
+    window: { matchMedia: () => pref },
+    ResizeObserver: class {
+        constructor(fn) { resize = fn; }
+        observe() {}
+        disconnect() { removed++; }
+    },
+});
+const render = (profile = 'resume') => {
+    const tree = h.render(RasterArtworkGlass, { source: image.src, profile });
+    tree.props.ref.current = target;
+    h.flush();
+};
+render();
+assert.equal(target.dataset.glassPainted, 'true');
+assert.equal(sourceReads, 1, 'Use the existing decoded image once');
+assert.equal(commits, 1);
+assert.equal(target.width, 360);
+assert.equal(target.height, 203);
+assert.deepEqual(stops.filter(([p]) => p === .70 || p === .78 || p === 1).map(([p]) => p), [.70, .78, .78, 1]);
+render();
+resize();
+resize();
+assert.equal(commits, 1, 'Unchanged geometry and rerenders do not repaint');
+target.parentElement.clientWidth = 320;
+resize();
+assert.equal(commits, 2);
+reduced = true;
+preferenceChange();
+assert.equal(commits, 2, 'Respect reduced transparency');
+image.currentSrc = 'https://example.invalid/new-responsive.jpg';
+reduced = false;
+preferenceChange();
+assert.equal(commits, 3, 'Redraw only when the actual responsive image changes');
+render('hero');
+assert.equal(commits, 4, 'Hero glass uses the same stable raster pipeline');
+assert.ok(stops.some(([position]) => position === 1), 'Hero band gradients remain in bounds');
+h.unmount();
+assert.equal(decodeListeners.size, 0);
+assert.equal(removed, 2);
+console.log('PASS: one retained raster, bounded progressive downsampling, no cross-origin readback, stable geometry, responsive source and cleanup');
