@@ -1,13 +1,16 @@
 name: Record macOS artwork paint
 on:
   workflow_dispatch:
-  push:
-    branches: [macos-artwork-paint]
+    inputs:
+      runner:
+        type: choice
+        options: [macos-15, macos-26]
+        default: macos-26
 permissions:
   contents: read
 jobs:
   record:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -24,6 +27,8 @@ jobs:
       - run: command -v ffmpeg >/dev/null || brew install ffmpeg
       - run: cargo build --manifest-path desktop/Cargo.toml --locked --example home-scroll-check
       - run: node scripts/test-macos-artwork-paint.mjs
+        env:
+          NATIVE_INPUT: "1"
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:

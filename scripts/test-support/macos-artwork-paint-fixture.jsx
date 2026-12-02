@@ -13,7 +13,14 @@ const items=Array.from({length:20},(_,i)=>({id:'tt'+(100+i),type:'series',name:'
 const videos=Array.from({length:8},(_,i)=>({id:'tt900:1:'+(i+1),title:'Episode title '+(i+1),season:1,episode:i+1,thumbnail:art(30+i),overview:'Every word of the episode description should remain visible throughout the artwork reveal.',runtime:45,released:'2025-01-01'}));
 const root=createRoot(document.querySelector('#fixture'));
 let phase='initial', start=performance.now(), running=true;
-const phases=[],frames=[];
+const phases=[],frames=[],input=[];
+async function native(action, element) {
+  const rect=element.getBoundingClientRect();
+  const x=Math.round(Math.max(0,Math.min(innerWidth-1,rect.left+rect.width/2)));
+  const y=Math.round(Math.max(0,Math.min(innerHeight-1,rect.top+rect.height/2)));
+  const status=await (await fetch('/input?'+new URLSearchParams({action,x,y}))).text();
+  input.push({action,status});
+}
 const mark=name=>{phase=name;phases.push({name,ms:Math.round(performance.now()-start)});document.querySelector('#phase').textContent=name};
 const box=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)};
 const describe=e=>{const s=getComputedStyle(e);return {box:box(e),opacity:s.opacity,visibility:s.visibility,display:s.display}};
@@ -37,6 +44,7 @@ async function main(){
   mark('episode-settled');await wait(700);
   if(!document.querySelector('[data-episode-id]'))throw Error('Episode fixture did not render');
   if(!document.querySelector('[data-glass-ready]'))throw Error('Episode derivative did not paint');
+  mark('episode-native-press');await native('press',document.querySelector('[data-episode-id]'));
   mark('home-cold');
   root.render(<main id="page" data-page-scroll className={layout.viewport}><HomeHero items={items.slice(0,4)} resume={{slide:'series:tt100',rotation:false}}/><div className="fixture-rows"><MediaSection sectionName="Continue Watching" mediaItems={items} continueWatching/><div className="fixture-spacer"/></div></main>);
   await wait(2700);
@@ -53,6 +61,8 @@ async function main(){
   const card=rail.querySelector('[data-continue-watching]');
   const pointer=type=>card.dispatchEvent(new PointerEvent(type,{pointerType:'mouse',button:0,isPrimary:true,bubbles:true}));
   for(let i=0;i<4;i++){pointer('pointerdown');await wait(170);pointer('pointerup');await wait(260)}
+  mark('resume-native-press');await native('press',card);
+  mark('native-horizontal');await native('horizontal',rail);await wait(250);rail.scrollLeft=0;await wait(150);
   mark('horizontal-fast');
   for(const x of [0,1500,2600,4300,6500,3000,0,5500,0]){rail.scrollLeft=x;await wait(110)}
   await wait(750);mark('horizontal-sweep');
@@ -60,8 +70,9 @@ async function main(){
   for(let i=60;i>=0;i--){rail.scrollLeft=i*110;await frame()}
   mark('vertical-fast');
   for(const y of [0,1500,0,row.offsetTop-24,1800,0,row.offsetTop-24,0]){page.scrollTop=y;await wait(150)}
+  mark('native-vertical');await native('vertical',page);await wait(250);page.scrollTop=0;
   mark('hero-settled');await wait(900);
   running=false;
-  return {ok:true,frames,phases,reducedTransparency:matchMedia('(prefers-reduced-transparency: reduce)').matches,userAgent:navigator.userAgent};
+  return {ok:true,frames,phases,input,reducedTransparency:matchMedia('(prefers-reduced-transparency: reduce)').matches,userAgent:navigator.userAgent};
 }
 main().catch(error=>({ok:false,error:String(error.stack||error),frames,phases})).then(report=>window.ipc.postMessage(JSON.stringify(report)));

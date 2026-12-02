@@ -1,10 +1,11 @@
 // Native WKWebView pixel recording of actual Home and season components.
 import assert from 'node:assert/strict';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFileSync, execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import postcss from 'postcss';
 import tailwind from '@tailwindcss/postcss';
@@ -52,8 +53,17 @@ function artwork(path){
   const [a,b]=hues[index%hues.length];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="780" height="440"><defs><pattern id="p" width="24" height="24" patternUnits="userSpaceOnUse"><rect width="24" height="24" fill="${a}"/><rect width="12" height="24" fill="${b}"/></pattern></defs><rect width="780" height="440" fill="${a}"/><rect y="260" width="780" height="180" fill="url(#p)"/><circle cx="600" cy="120" r="90" fill="${b}"/><text x="570" y="140" font-size="60" fill="#fff">${index}</text></svg>`;
 }
-let report;
+let report, fixturePid;
+const nativeInput = process.env.NATIVE_INPUT === '1';
+const inputTool = resolve(output, 'input-tool');
 const server=createServer(async(req,res)=>{
+  if(req.url.startsWith('/input?')) {
+    const params=new URL(req.url,'http://fixture').searchParams;
+    const action=params.get('action'), x=Number(params.get('x')), y=Number(params.get('y'));
+    if(!nativeInput||!fixturePid||!['press','horizontal','vertical'].includes(action)||!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>2048||y>2048) return res.end('unavailable');
+    try { const result=await promisify(execFile)(inputTool,[String(fixturePid),action,String(x),String(y)],{timeout:5000}); return res.end(result.stdout.trim()); }
+    catch(error) { return res.end('unavailable: '+error.message); }
+  }
   if(req.url==='/fixture.js') return res.writeHead(200,{'Content-Type':'text/javascript'}).end(js);
   if(req.url==='/episode-glass.worker.ts') return res.writeHead(200,{'Content-Type':'text/javascript'}).end(worker);
   if(req.url==='/') return res.writeHead(200,{'Content-Type':'text/html'}).end(html);
@@ -66,12 +76,14 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 if(process.env.FIXTURE_BUNDLE_ONLY==='1'){server.close();console.log('Fixture bundle succeeded');process.exit(0);}
+if(nativeInput) execFileSync('swiftc',['scripts/macos-artwork-input.swift','-o',inputTool],{stdio:'inherit'});
 const url=`http://127.0.0.1:${server.address().port}/`;
-const recording=spawn('/usr/sbin/screencapture',['-x','-v','-V','30',resolve(output,'screen.mov')],{stdio:['ignore','ignore','pipe']});
+const recording=spawn('/usr/sbin/screencapture',['-x','-v','-V','36',resolve(output,'screen.mov')],{stdio:['ignore','ignore','pipe']});
 let captureError='';recording.stderr.on('data',b=>captureError+=b);
 try {
   await delay(1000);
   const child=spawn('desktop/target/debug/examples/home-scroll-check',[url],{stdio:['ignore','pipe','inherit']});
+  fixturePid=child.pid;
   let stdout='';child.stdout.on('data',b=>stdout+=b);
   const timeout=setTimeout(()=>child.kill(),42000);
   const result=await new Promise(r=>child.on('exit',r));clearTimeout(timeout);
@@ -87,4 +99,4 @@ try {
 const video=resolve(output,'screen.mov');
 assert.ok((await readFile(video)).length>10000,'Screen recording missing');
 execFileSync('ffmpeg',['-v','error','-y','-i',video,'-vf','scale=1280:-2','-c:v','libx264','-preset','fast','-crf','19',resolve(output,'screen.mp4')],{stdio:'inherit'});
-console.log(JSON.stringify({ok:report.ok,frames:report.frames.length,phases:report.phases},null,2));
+console.log(JSON.stringify({ok:report.ok,frames:report.frames.length,phases:report.phases,input:report.input},null,2));
