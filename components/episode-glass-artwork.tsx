@@ -160,7 +160,7 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable, prio
         if (previous?.key === key && previous.glass === glass && previous.canvas === target) return;
         try {
             target.width = glass.width; target.height = glass.height;
-            const context = target.getContext("2d");
+            const context = target.getContext("2d", { willReadFrequently: true });
             if (!context) {
                 // eslint-disable-next-line react-hooks/set-state-in-effect
                 setCanvasFailedKey(key);
