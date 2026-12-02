@@ -3,6 +3,7 @@
 import { releaseYear } from "@/lib/media/release-year";
 import { outboundFetch } from "@/lib/server/outbound-fetch";
 import { readCatalog } from "@/lib/server/catalog-cache";
+import { listsOnHome } from "@/lib/home-catalogs";
 
 import { cinemetaTitleArtwork, publicArtworkUrl } from "@/lib/artwork";
 import { resolveMediaArtwork, resolveArtworkList } from "@/lib/server/media-artwork";
@@ -518,7 +519,7 @@ export async function fetchLibraryItems(
     if (!addon) return { items: [], totalRecordCount: 0 };
 
     // Keep provider order while fetching independent catalogs concurrently.
-    const catalogs = addon.manifest.catalogs;
+    const catalogs = addon.manifest.catalogs.filter(listsOnHome);
     const results: MediaItem[][] = new Array(catalogs.length);
     let next = 0;
     let incomplete = false;
