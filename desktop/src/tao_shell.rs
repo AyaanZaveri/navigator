@@ -250,6 +250,7 @@ pub fn run(mut app: App) -> Result<(), String> {
         "idle"
     };
     let mut next_update_version = None;
+    let mut update_progress: Option<u8> = None;
     let mut installing = false;
     let mut closing = false;
     let mut fullscreen = false;
@@ -327,7 +328,8 @@ pub fn run(mut app: App) -> Result<(), String> {
                 use crate::macos_updater::Event as UpdateEvent;
                 match event {
                     UpdateEvent::Available(version) => { update_state = "available"; update_message = None; next_update_version = version; }
-                    UpdateEvent::Downloading(version) => { update_state = "downloading"; update_message = None; next_update_version = version; }
+                    UpdateEvent::Downloading(version) => { update_state = "downloading"; update_message = None; next_update_version = version; update_progress = None; }
+                    UpdateEvent::Progress(percent) => { if update_state == "downloading" { update_progress = Some(percent); } }
                     UpdateEvent::Ready(version) => { update_state = "ready"; update_message = None; next_update_version = version; }
                     UpdateEvent::Current => { update_state = "current"; update_message = None; next_update_version = None; }
                     UpdateEvent::Error => { update_state = "error"; update_message = Some("Couldn’t check or download the update. Try again later.".into()); }
@@ -335,7 +337,7 @@ pub fn run(mut app: App) -> Result<(), String> {
                     UpdateEvent::Install => { update_state = "installing"; closing = true; playback.stop(); player.begin_shutdown(); }
                     UpdateEvent::Relaunch => { closing = true; playback.stop(); player.begin_shutdown(); }
                 }
-                let _ = webview.evaluate_script(&receive(&json!({"type":"update-status", "version":env!("CARGO_PKG_VERSION"), "nextVersion":next_update_version, "available":updater.is_some(), "automatic":automatic_updates, "state":update_state, "message":update_message})));
+                let _ = webview.evaluate_script(&receive(&json!({"type":"update-status", "version":env!("CARGO_PKG_VERSION"), "nextVersion":next_update_version, "available":updater.is_some(), "automatic":automatic_updates, "state":update_state, "progress":update_progress.filter(|_| update_state == "downloading"), "message":update_message})));
             }
             Event::UserEvent(UserEvent::UpdateCommand(command)) if !closing => {
                 if let Some(updater) = &updater {
@@ -371,7 +373,7 @@ pub fn run(mut app: App) -> Result<(), String> {
                         _ => {}
                     }
                 }
-                let _ = webview.evaluate_script(&receive(&json!({"type":"update-status", "version":env!("CARGO_PKG_VERSION"), "nextVersion":next_update_version, "available":updater.is_some(), "automatic":automatic_updates, "state":update_state, "message":update_message})));
+                let _ = webview.evaluate_script(&receive(&json!({"type":"update-status", "version":env!("CARGO_PKG_VERSION"), "nextVersion":next_update_version, "available":updater.is_some(), "automatic":automatic_updates, "state":update_state, "progress":update_progress.filter(|_| update_state == "downloading"), "message":update_message})));
             }
             Event::UserEvent(UserEvent::AetherEmit(value)) => {
                 for value in playback.accept_aether(value, &player) {

@@ -83,7 +83,7 @@ function fixtureBridge(id: StateId): DesktopBridge | undefined {
     let status: UpdateStatus = {
         type: "update-status", version: installedVersion, state: updates ?? "idle",
         nextVersion: updates && ["available", "downloading", "ready"].includes(updates) ? releaseVersion : null,
-        available: id !== "about-portable", automatic: true,
+        available: id !== "about-portable", automatic: true, progress: updates === "downloading" ? 42 : null,
         message: id === "about-error" ? "Couldn’t download the update. Try again." : undefined,
     };
     const listeners = new Set<(message: NativeMessage) => void>();

@@ -9,10 +9,11 @@ import { Button } from "@/components/ui/button";
 import { ActivityTextShimmer } from "@/components/motion-primitives/activity-text-shimmer";
 import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Progress } from "@/components/ui/progress";
 import { GitHubIcon } from "@/components/github-icon";
 import externalLink from "@/components/external-link-reveal.module.css";
 import { appReleaseUrl, compareReleaseVersions, formatReleaseNotesForDialog, releaseVersionPattern, type ReleaseHistory } from "@/lib/app-update-notes";
-import type { UpdateStatus } from "@/lib/desktop/bridge";
+import { downloadPercent, type UpdateStatus } from "@/lib/desktop/bridge";
 
 export function AppUpdateDialog({ status, view, open, triggerRef, onClose, requestUpdate }: {
     status: UpdateStatus;
@@ -49,6 +50,7 @@ export function AppUpdateDialog({ status, view, open, triggerRef, onClose, reque
     const ready = status.state === "ready";
     const pending = status.state === "checking" || status.state === "downloading" || status.state === "installing";
     const progress = status.state === "installing" ? "Restarting Navigator…" : status.state === "downloading" ? "Downloading update…" : "Checking for updates…";
+    const percent = status.state === "downloading" ? downloadPercent(status.progress) : null;
     const action = ready ? "Restart to update" : status.state === "available" ? "Download update" : "Check for updates";
     const history = result?.url === notesUrl ? result.history : undefined;
     const loadingNotes = !!notesUrl && !history;
@@ -68,6 +70,8 @@ export function AppUpdateDialog({ status, view, open, triggerRef, onClose, reque
                 <DialogDescription aria-live="polite">
                     {!installed && pending ? <ActivityTextShimmer style={{ font: "inherit" }}>{description}</ActivityTextShimmer> : description}
                 </DialogDescription>
+                {!installed && percent !== null && <Progress value={percent} aria-label="Update download"
+                    className="mt-3 h-1 bg-[var(--surface-muted)] [&>[data-slot=progress-indicator]]:bg-foreground [&>[data-slot=progress-indicator]]:duration-300 [&>[data-slot=progress-indicator]]:ease-out" />}
             </DialogHeader>
             <div className="min-h-0 overflow-y-auto overscroll-contain pe-3 text-muted-foreground"
                 tabIndex={since && history?.releases.length ? 0 : undefined} aria-label={since ? "Release notes by version" : undefined}
@@ -111,7 +115,7 @@ export function AppUpdateDialog({ status, view, open, triggerRef, onClose, reque
                 </DialogClose>
                 {!installed && status.state !== "current" && <Button type="button" variant="primary" size="sm"
                     disabled={pending} aria-busy={pending || undefined} onClick={() => requestUpdate(ready ? "install" : "prepare")}>
-                    {pending ? progress : action}
+                    {pending ? <span className="tabular-nums">{percent === null ? progress : `${progress} ${percent}%`}</span> : action}
                 </Button>}
             </div>
         </DialogContent>

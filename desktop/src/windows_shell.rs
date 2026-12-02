@@ -368,6 +368,7 @@ pub fn run(app: App) -> Result<(), String> {
     let mut update_state = if update_error.is_some() { "error" } else { "idle" };
     let mut update_message = update_error;
     let mut next_update_version = None;
+    let mut update_progress: Option<u8> = None;
 
     let webview_data = app.data.join("webview");
 
@@ -505,14 +506,15 @@ pub fn run(app: App) -> Result<(), String> {
                     UpdateEvent::ProbeCurrent if automatic_updates && update_state != "checking" => { update_state = "current"; update_message = None; next_update_version = None; }
                     UpdateEvent::ProbeAvailable | UpdateEvent::ProbeCurrent | UpdateEvent::ProbeError => {}
                     UpdateEvent::Available => { update_state = "available"; update_message = None; next_update_version = None; }
-                    UpdateEvent::Downloading(version) => { update_state = "downloading"; update_message = None; next_update_version = version; }
+                    UpdateEvent::Downloading(version) => { update_state = "downloading"; update_message = None; next_update_version = version; update_progress = None; }
+                    UpdateEvent::Progress(percent) => { if update_state == "downloading" { update_progress = Some(percent); } }
                     UpdateEvent::Ready(version) => { update_state = "ready"; update_message = None; next_update_version = version; }
                     UpdateEvent::Current => { update_state = "current"; update_message = None; next_update_version = None; }
                     UpdateEvent::Error => { update_state = "error"; update_message = Some("Couldn’t check or download the update. Try again later.".into()); }
                     UpdateEvent::InstallError => { update_state = "error"; update_message = Some(install_error.into()); }
                     UpdateEvent::Dismissed => { if update_state == "checking" { update_state = "idle"; } }
                 }
-                if let Some(view) = &view { let _ = view.evaluate_script(&receive(&json!({"type":"update-status", "version":env!("CARGO_PKG_VERSION"), "nextVersion":next_update_version, "available":updater.is_some(), "automatic":automatic_updates, "state":update_state, "message":update_message}))); }
+                if let Some(view) = &view { let _ = view.evaluate_script(&receive(&json!({"type":"update-status", "version":env!("CARGO_PKG_VERSION"), "nextVersion":next_update_version, "available":updater.is_some(), "automatic":automatic_updates, "state":update_state, "progress":update_progress.filter(|_| update_state == "downloading"), "message":update_message}))); }
             }
             Event::UserEvent(UserEvent::ClientStage(stage)) => record(&log, started, stage.label()),
             Event::UserEvent(UserEvent::BackendReady) => {
@@ -567,7 +569,7 @@ pub fn run(app: App) -> Result<(), String> {
                                 _ => {}
                             }
                         }
-                        if let Some(view) = &view { let _ = view.evaluate_script(&receive(&json!({"type":"update-status", "version":env!("CARGO_PKG_VERSION"), "nextVersion":next_update_version, "available":updater.is_some(), "automatic":automatic_updates, "state":update_state, "message":update_message}))); }
+                        if let Some(view) = &view { let _ = view.evaluate_script(&receive(&json!({"type":"update-status", "version":env!("CARGO_PKG_VERSION"), "nextVersion":next_update_version, "available":updater.is_some(), "automatic":automatic_updates, "state":update_state, "progress":update_progress.filter(|_| update_state == "downloading"), "message":update_message}))); }
                     } else if let protocol::Command::WindowControlsVisible { visible } = &command {
                         platform::set_window_controls_visible(*visible);
                     } else if let protocol::Command::NativeHdrPeak { nits } = &command {

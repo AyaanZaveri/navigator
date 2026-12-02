@@ -2,6 +2,8 @@
 pub enum Event {
     Available(Option<String>),
     Downloading(Option<String>),
+    /// Whole percent of the current download, from 0 to 100.
+    Progress(u8),
     Ready(Option<String>),
     Current,
     Error,

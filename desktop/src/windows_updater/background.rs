@@ -96,6 +96,9 @@ fn completion(mut child: std::process::Child, apply: bool) -> Result<Event, Stri
         let version = message["version"].as_str().map(str::to_owned);
         match message["state"].as_str() {
             Some("downloading") => notify(Event::Downloading(version)),
+            Some("progress") if !apply => if let Some(percent) = message["progress"].as_u64().filter(|p| *p <= 100) {
+                notify(Event::Progress(percent as u8));
+            },
             Some("ready") => terminal = Some(Event::Ready(version)),
             Some("current") => terminal = Some(Event::Current),
             Some("installing") if apply => return Ok(Event::Shutdown),
