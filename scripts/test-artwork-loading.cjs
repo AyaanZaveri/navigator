@@ -88,8 +88,12 @@ assert.equal(findResumeImage(resumeProps).props.waitForDecode, true,
 const base = findResumeImage(resumeProps);
 assert.match(base.props.srcSet, /w780\/wide.jpg 780w/);
 let tree = renderResume(resumeProps);
+assert.equal(tree.filter(node => node.props?.className === 'resumeBlurImage').length, 0,
+  'WebKit can skip a masked blur that decoded while hidden, so blur waits for the sharp source');
+base.props.onReady();
+tree = renderResume(resumeProps);
 const blurredCopies = tree.filter(node => node.props?.className === 'resumeBlurImage');
-assert.equal(blurredCopies.length, 2, 'Both native blur planes render the same source');
+assert.equal(blurredCopies.length, 2, 'Both native blur planes render the same source once it has decoded');
 assert.equal(base.props.loading, 'eager', 'The Continue Watching backdrop loads outside the visible rail');
 assert.ok(blurredCopies.every(node => node.props.loading === 'eager'), 'Both blur planes load eagerly too');
 assert.ok(blurredCopies.every(node => node.props.src === base.props.src && node.props.srcSet === base.props.srcSet));
@@ -103,7 +107,11 @@ assert.equal(pendingTextless.length, 2, 'Retain decoded ordinary art while the p
 assert.equal(pendingTextless[0].props.src, base.props.src);
 assert.equal(pendingTextless[1].props.src, textlessSource);
 assert.equal(pendingTextless[1].props.reveal, false, 'A replacement is ready before the previous composite disappears');
+assert.equal(renderResume(textlessProps).filter(node => node.props?.className === 'resumeBlurImage').length, 2,
+  'Only the visible plane carries blur while the replacement loads');
 pendingTextless[1].props.onReady();
+assert.ok(renderResume(textlessProps).filter(node => node.props?.className === 'resumeBlurImage')
+  .every(node => node.props.src === textlessSource), 'The blur planes move to the replacement when it becomes visible');
 assert.equal(findResumeImage(textlessProps).props.src, textlessSource, 'Only decoded textless art replaces the existing plane');
 assert.equal(findResumeImage(resumeProps).props.src, textlessSource, 'A metadata refresh cannot downgrade textless artwork');
 findResumeImage(textlessProps).props.onUnavailable(findResumeImage(textlessProps).props.src);

@@ -107,6 +107,8 @@ export function MediaCard({
     : landscape ? [publicArtworkUrl(cardBackdrop), backdrop, artwork.poster] : [suppliedPoster, artwork.poster];
   const candidate = candidates.find((source): source is string => !!source && !failedImages.includes(source));
   const [presentedResumeArtwork, setPresentedResumeArtwork] = useState<ResumeArtworkPlane | undefined>(undefined);
+  // Sources whose sharp image has decoded. The blur planes mount only then.
+  const [decodedResumeArtwork, setDecodedResumeArtwork] = useState<string[]>([]);
   // Match the native card: keep a decoded image during metadata refreshes,
   // replacing ordinary artwork only after a textless backdrop displays.
   const retainedResumeArtwork = continueWatching && presentedResumeArtwork?.owner === originalTitleId && !failedImages.includes(presentedResumeArtwork.uri)
@@ -223,14 +225,21 @@ export function MediaCard({
               <ArtworkImage
                 reveal={plane.reveal} waitForDecode src={plane.uri} srcSet={plane.srcSet} sizes={RESUME_IMAGE_SIZES}
                 width={320} height={180} loading="eager" data-prefetch-artwork=""
-                onReady={() => setPresentedResumeArtwork(previous => previous?.owner === plane.owner && previous.preferred
-                  && !plane.preferred && !failedImages.includes(previous.uri) ? previous
-                  : previous?.owner === plane.owner && previous.uri === plane.uri ? previous : plane)}
+                onReady={() => {
+                  setDecodedResumeArtwork(previous => previous.includes(plane.uri) ? previous : [...previous, plane.uri]);
+                  setPresentedResumeArtwork(previous => previous?.owner === plane.owner && previous.preferred
+                    && !plane.preferred && !failedImages.includes(previous.uri) ? previous
+                    : previous?.owner === plane.owner && previous.uri === plane.uri ? previous : plane);
+                }}
                 onUnavailable={failImage}
                 alt="" className={`${styles.artwork} block w-full h-full object-cover`} draggable={false}
               />
+              {/* WebKit can skip painting a masked, filtered image that
+                  decoded while hidden or before its plane became current,
+                  leaving the card without blur. Insert the blur planes only
+                  for the visible plane, after the same source has decoded. */}
               <div className={styles.artworkGlass} aria-hidden="true">
-                {["soft", "strong"].map(layer => (
+                {plane.uri === imageUrl && decodedResumeArtwork.includes(plane.uri) && ["soft", "strong"].map(layer => (
                   <div className={styles.resumeBlurPlane} data-resume-blur={layer} key={layer}>
                     <img src={plane.uri} srcSet={plane.srcSet} sizes={RESUME_IMAGE_SIZES}
                       width={320} height={180} loading="eager" decoding="async" alt="" draggable={false}
