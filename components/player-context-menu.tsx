@@ -12,6 +12,7 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useActionMenuHighlight } from "@/components/use-action-menu-highlight";
+import glass from "@/components/arc/floating-surface.module.css";
 import playerSettingsStyles from "@/components/player-settings-menu.module.css";
 
 // Text fields keep their own editing menu.
@@ -72,7 +73,7 @@ export function PlayerContextMenu({ stats, pip = false }: {
             </DropdownMenuTrigger>
             <DropdownMenuContent data-player-native-glass="" align="start" side="bottom" sideOffset={2}
                 collisionPadding={12} container={root} aria-label="Player actions"
-                className={`w-56 ${playerSettingsStyles.settingsMenu}`}
+                className={`w-56 ${glass.surface} ${playerSettingsStyles.settingsMenu}`}
                 onCloseAutoFocus={event => { event.preventDefault(); root?.focus({ preventScroll: true }); }}>
                 <DropdownMenuLabel className="sr-only">Player actions</DropdownMenuLabel>
                 <DropdownMenuGroup {...groupProps}>
