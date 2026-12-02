@@ -18,6 +18,11 @@ interface HomeCatalogSectionsLazyProps {
   batchSize: number;
 }
 
+/** A catalog with no titles takes no space. The row wrapper collapses around it. */
+function EmptyCatalogMarker() {
+  return <span data-home-empty="" hidden />;
+}
+
 function InitialCatalogRow({ row, saved }: { row: InitialHomeCatalog; saved?: HomeCatalogSection }) {
   const [retry, setRetry] = useState<{ owner: InitialHomeCatalog["result"]; result: InitialHomeCatalog["result"] } | null>(null);
   const controller = useRef<AbortController | null>(null);
@@ -41,10 +46,7 @@ function InitialCatalogRow({ row, saved }: { row: InitialHomeCatalog; saved?: Ho
   return section?.mediaItems.length ? <>
     {artwork && <HomeInitialPalette primary={artwork.poster} fallback={artwork.background} />}
     <MediaSection sectionName={section.sectionName} mediaItems={section.mediaItems} />
-  </> : <section className="relative z-10 mb-8">
-    <h2 className="mb-4 text-xl sm:text-2xl font-semibold">{row.sectionName}</h2>
-    <p className="text-sm text-muted-foreground">No titles available in this catalog</p>
-  </section>;
+  </> : <EmptyCatalogMarker />;
 }
 
 type CatalogState =
@@ -205,7 +207,7 @@ export function HomeCatalogSectionsLazy({ initialSections, initialRows, remainin
             onBlurCapture={event => {
               if (!event.currentTarget.contains(event.relatedTarget)) setFocusedKey(null);
             }}
-            className="flow-root"
+            className="flow-root has-[[data-home-empty]]:min-h-0!"
             aria-busy={mounted && entry && (!state || state.status === "loading") ? true : undefined}
             style={{ minHeight: CATALOG_ROW_HEIGHT }}>
             {!mounted ? <HomeCatalogSkeleton /> : initialRow ? <Suspense fallback={<div data-home-initial-pending>
@@ -218,10 +220,7 @@ export function HomeCatalogSectionsLazy({ initialSections, initialRows, remainin
                 <p role="alert" className="mb-3 text-sm text-muted-foreground">Couldn’t load this catalog</p>
                 <Button variant="outline" disabled={Boolean(requestRef.current)} onClick={() => void loadEntries([entry])}>Try again</Button>
               </section>
-              : state?.status === "ready" ? <section className="relative z-10 mb-8">
-                <h2 className="mb-4 text-xl sm:text-2xl font-semibold">{entry.sectionName}</h2>
-                <p className="text-sm text-muted-foreground">No titles available in this catalog</p>
-              </section>
+              : state?.status === "ready" ? <EmptyCatalogMarker />
               : <HomeCatalogSkeleton />}
           </div>
         );
