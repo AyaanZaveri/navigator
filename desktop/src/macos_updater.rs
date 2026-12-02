@@ -99,6 +99,9 @@ impl Updater {
             target: RefCell::new(None),
             closing: std::cell::Cell::new(false),
             extracting: std::cell::Cell::new(false),
+            expected: std::cell::Cell::new(0),
+            received: std::cell::Cell::new(0),
+            percent: std::cell::Cell::new(None),
         });
         let delegate = Delegate::alloc(mtm).set_ivars(DelegateIvars {
             notify: Box::new(move |event| notify(event)),

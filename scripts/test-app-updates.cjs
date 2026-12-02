@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
 const { load, hooks } = require('./test-support/react-hooks.cjs');
+// Mirrors lib/desktop/bridge.ts. That module is not loaded in these UI tests.
+const downloadPercent = value => typeof value === 'number' && Number.isFinite(value) ? Math.min(100, Math.max(0, Math.floor(value))) : null;
 function find(node, type) {
     if (Array.isArray(node)) return node.flatMap(child => find(child, type));
     if (!node || typeof node !== 'object') return [];
@@ -10,7 +12,7 @@ for (const platform of ['windows', 'macos']) {
     let listener, unsubscribed = 0, bridge;
     const { AppUpdateProvider } = load('components/desktop/app-update-provider.tsx', {
         react: host.react, 'react/jsx-runtime': host.jsx,
-        '@/lib/desktop/bridge': { desktopBridge: () => bridge },
+        '@/lib/desktop/bridge': { desktopBridge: () => bridge, downloadPercent },
         './app-update-dialog': { AppUpdateDialog: 'AppUpdateDialog' },
     });
     let shared = host.render(AppUpdateProvider, {});
@@ -19,7 +21,7 @@ for (const platform of ['windows', 'macos']) {
     const renderProvider = () => (shared = host.render(AppUpdateProvider, {}));
     const { AppUpdates } = load('components/settings/app-updates.tsx', {
         react: settings.react, 'react/jsx-runtime': settings.jsx,
-        '@/lib/desktop/bridge': { desktopBridge: () => bridge },
+        '@/lib/desktop/bridge': { desktopBridge: () => bridge, downloadPercent },
         '@/components/desktop/app-update-provider': updateContext,
         '@/components/ui/button': { Button: 'Button' }, '@/components/github-icon': { GitHubIcon: 'GitHubIcon' },
         'lucide-react': { ArrowUpRight: 'ArrowUpRight', CheckCircle: 'CheckCircle', FileText: 'FileText' },
@@ -71,6 +73,10 @@ for (const platform of ['windows', 'macos']) {
         assert.doesNotMatch(JSON.stringify(tree), /Background progress|in the background/);
         assert.equal(headerTree(), null);
     }
+    status('downloading', { progress: 42 });
+    tree = settingsTree();
+    assert.equal(find(find(tree, 'Button').find(button => button.props['aria-busy']), 'Shimmer')[0].props.children, 'Downloading update… 42%');
+    assert.equal(find(tree, 'p').find(node => node.props.role === 'status').props.children, 'Downloading update…', 'Do not announce every percent');
     for (const [state, label] of [['available', 'Update available'], ['ready', 'Update ready']]) {
         status(state, { nextVersion: '0.5.3' });
         const settingsButton = find(settingsTree(), 'Button').find(button => button.props.children === 'Review update');
@@ -263,6 +269,7 @@ async function checkReleaseNotesDialog() {
         '@/components/ui/button': { Button: 'Button' }, '@/components/github-icon': { GitHubIcon: 'GitHubIcon' },
         '@/components/ui/loading-placeholder': { LoadingPlaceholder: 'LoadingPlaceholder' }, '@/components/ui/skeleton': { Skeleton: 'Skeleton' },
         '@/components/motion-primitives/activity-text-shimmer': { ActivityTextShimmer: 'Shimmer' },
+        '@/components/ui/progress': { Progress: 'Progress' }, '@/lib/desktop/bridge': { downloadPercent },
     }, { fetch: async url => {
         requests.push(url);
         const data = url.includes('&since=') ? { complete: true, releases: [
@@ -291,6 +298,10 @@ async function checkReleaseNotesDialog() {
         assert.equal(find(pending, 'Shimmer')[0].props.children, label);
     }
     assert.equal(find(dialog.render(AppUpdateDialog, { ...props, view: 'update' }), 'Shimmer').length, 0);
+    const downloading = dialog.render(AppUpdateDialog, { ...props, view: 'update', status: { ...props.status, state: 'downloading', progress: 42 } });
+    assert.equal(find(downloading, 'Progress')[0].props.value, 42);
+    assert.equal(find(downloading, 'Shimmer').length, 1, 'A single progress label animates');
+    assert.equal(find(dialog.render(AppUpdateDialog, { ...props, view: 'update', status: { ...props.status, state: 'downloading' } }), 'Progress').length, 0, 'No bar before the size is known');
     dialog.unmount();
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUpRight, CheckCircle, FileText } from "lucide-react";
-import { desktopBridge } from "@/lib/desktop/bridge";
+import { desktopBridge, downloadPercent } from "@/lib/desktop/bridge";
 import { useAppUpdate } from "@/components/desktop/app-update-provider";
 import { appReleasesUrl } from "@/lib/app-update-notes";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ export function AppUpdates() {
     const state = status?.state;
     const activity = state === "installing" ? "Restarting Navigator…"
         : state === "downloading" ? "Downloading update…" : state === "checking" ? "Checking for updates…" : null;
+    const percent = state === "downloading" ? downloadPercent(status?.progress) : null;
     const offered = state === "ready" || state === "available";
     const action = offered ? "Review update" : "Check for updates";
     const feedback = state === "error" ? (status?.message ?? "Couldn’t update Navigator. Try again.")
@@ -37,7 +38,9 @@ export function AppUpdates() {
             {status?.available && <Button type="button" variant="outline" size="sm" disabled={!!activity} aria-busy={!!activity || undefined}
                 aria-haspopup={offered ? "dialog" : undefined}
                 onClick={event => offered ? openUpdate(event.currentTarget) : requestUpdate("prepare")}>
-                {activity ? <ActivityTextShimmer>{activity}</ActivityTextShimmer> : action}
+                {activity ? <ActivityTextShimmer className="tabular-nums">
+                    {percent === null ? activity : `${activity} ${percent}%`}
+                </ActivityTextShimmer> : action}
             </Button>}
             {status?.available && <Button type="button" variant="outline" size="sm"
                 aria-haspopup="dialog" onClick={event => openUpdate(event.currentTarget, "installed")}>

@@ -8,6 +8,10 @@ pub(super) struct DriverIvars {
     pub target: RefCell<Option<String>>,
     pub closing: std::cell::Cell<bool>,
     pub extracting: std::cell::Cell<bool>,
+    /// Sparkle reports bytes. The app receives whole percents, once per change.
+    pub expected: std::cell::Cell<u64>,
+    pub received: std::cell::Cell<u64>,
+    pub percent: std::cell::Cell<Option<u8>>,
 }
 define_class!(
     #[unsafe(super(NSObject))]
@@ -72,9 +76,21 @@ define_class!(
             (self.ivars().notify)(Event::Downloading(self.ivars().target.borrow().clone()));
         }
         #[unsafe(method(showDownloadDidReceiveExpectedContentLength:))]
-        fn expected(&self, _length: u64) {}
+        fn expected(&self, length: u64) {
+            self.ivars().expected.set(length);
+            self.ivars().received.set(0);
+            self.ivars().percent.set(None);
+        }
         #[unsafe(method(showDownloadDidReceiveDataOfLength:))]
-        fn received(&self, _length: u64) {}
+        fn received(&self, length: u64) {
+            let ivars = self.ivars();
+            let received = ivars.received.get().saturating_add(length);
+            ivars.received.set(received);
+            let Some(percent) = download_percent(received, ivars.expected.get()) else { return };
+            if ivars.percent.replace(Some(percent)) != Some(percent) {
+                (ivars.notify)(Event::Progress(percent));
+            }
+        }
         #[unsafe(method(showDownloadDidStartExtractingUpdate))]
         fn extracting(&self) {
             self.ivars().cancellation.borrow_mut().take();
@@ -104,6 +120,19 @@ define_class!(
         fn focus(&self) {}
     }
 );
+/// Whole download percent, or None when Sparkle has no expected length.
+pub(super) fn download_percent(received: u64, expected: u64) -> Option<u8> {
+    if expected == 0 { return None; }
+    Some((received.min(expected) as u128 * 100 / expected as u128) as u8)
+}
+#[cfg(test)]
+#[test]
+fn download_percent_is_bounded() {
+    assert_eq!(download_percent(10, 0), None);
+    assert_eq!(download_percent(0, 200), Some(0));
+    assert_eq!(download_percent(199, 200), Some(99));
+    assert_eq!(download_percent(500, 200), Some(100));
+}
 impl Driver {
     pub fn install(&self) -> bool {
         let ready = self.ivars().ready.borrow_mut().take();

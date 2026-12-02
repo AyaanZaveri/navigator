@@ -56,7 +56,10 @@ try {
   };
   const statuses=[];
   assert.deepEqual(await runtime.prepare(install,'0.6.0',cache,publicKey,fetcher,s=>statuses.push(s)),{state:'ready',version:'0.6.1'});
-  assert.deepEqual(statuses,[{state:'downloading',version:'0.6.1'}]);
+  assert.deepEqual(statuses[0],{state:'downloading',version:'0.6.1'});
+  const percents=statuses.slice(1).map(s=>{ assert.equal(s.state,'progress'); return s.progress; });
+  assert.equal(percents[0],0); assert.equal(percents.at(-1),100);
+  assert.deepEqual(percents,[...new Set(percents)].sort((a,b)=>a-b),'Report each whole percent once, in order');
   assert.equal(requests.filter(u=>u.endsWith('.exe')).length,1,'Download only the applicable delta');
   await runtime.prepare(install,'0.6.0',cache,publicKey,fetcher);
   assert.equal(requests.filter(u=>u.endsWith('.exe')).length,1,'A verified cached payload is reused after relaunch');
