@@ -755,14 +755,17 @@ mod tests {
     #[ignore = "set NAVIGATOR_TEST_LIBMPV and NAVIGATOR_PREVIEW_LATENCY_FIXTURE"]
     fn headless_preview_latency() {
         let library = std::path::absolute(std::env::var("NAVIGATOR_TEST_LIBMPV").unwrap()).unwrap();
+        #[cfg(windows)]
+        crate::platform::prepare_library(&library);
         aiostreams_thumbs::library_dirs(vec![library.parent().unwrap().to_path_buf()]);
         let strict = std::env::var("NAVIGATOR_PREVIEW_STRICT").as_deref() == Ok("1");
         let mpv = Arc::new(Mpv::new(&library, &[("config", "no"), ("vo", "null"), ("ao", "null"), ("idle", "yes"), ("terminal", "no")]).unwrap());
         let (send, inbox) = mpsc::channel::<Value>();
         let mut player = Player::start(mpv.clone(), move |value| { let _ = send.send(value); }, |_, _| {}).unwrap();
         let session = || "latency".to_string();
+        let engine = format!("libmpv-{}", std::env::consts::OS);
         let row = |scenario: &str, mut value: Value| {
-            value["engine"] = json!("libmpv");
+            value["engine"] = json!(engine);
             value["scenario"] = json!(scenario);
             println!("PREVIEW_LATENCY {value}");
         };
@@ -799,6 +802,9 @@ mod tests {
         std::thread::sleep(Duration::from_secs(2));
         let first = hover(200.0, &mut failures, "first-hover", 1500.0);
         row("first-hover", json!({"ms": first.0, "image": first.1}));
+        // Same 10-second keyframe interval as 200 s: must hit the native cache instantly.
+        let intra_gop = hover(204.0, &mut failures, "cached-intra-gop", 50.0);
+        row("cached-intra-gop", json!({"ms": intra_gop.0, "image": intra_gop.1}));
         let mut later = Vec::new();
         for target in [240.0, 90.0, 300.0, 150.0, 270.0, 120.0] {
             let result = hover(target, &mut failures, &format!("later-hover {target}"), 1500.0);
@@ -851,6 +857,8 @@ mod tests {
         }
         let after_idle = hover(180.0, &mut failures, "after-idle", 1500.0);
         row("after-idle", json!({"ms": after_idle.0, "image": after_idle.1}));
+        let after_idle_uncached = hover(45.0, &mut failures, "after-idle-uncached", 1500.0);
+        row("after-idle-uncached", json!({"ms": after_idle_uncached.0, "image": after_idle_uncached.1}));
         drop(hover);
         later.sort_by(f64::total_cmp);
         row("summary", json!({"firstMs": first.0, "laterMedianMs": later[later.len() / 2], "failures": failures}));

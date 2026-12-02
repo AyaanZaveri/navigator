@@ -1,7 +1,8 @@
 name: Native preview latency
 
-# Measures seek-bar previews on both macOS engines against a remote-like
-# origin: first hover, continuous motion, hover after a seek and after idle.
+# Measures seek-bar previews on AetherEngine (macOS) and libmpv (macOS and
+# Windows) against a remote-like origin: first hover, intra-GOP cache hit,
+# continuous motion, hover after a seek, and hover after idle.
 on:
   workflow_dispatch:
     inputs:
@@ -37,17 +38,42 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [aether, libmpv]
-    runs-on: ${{ matrix.engine == 'aether' && 'xcode-27' || 'macos-15' }}
+        include:
+          - name: aether-macos
+            engine: aether
+            os: xcode-27
+            library: ""
+          - name: libmpv-macos
+            engine: libmpv
+            os: macos-15
+            library: desktop/vendor/macos-aarch64/libmpv.2.dylib
+          - name: libmpv-windows
+            engine: libmpv
+            os: windows-2025
+            library: desktop/vendor/windows-x86_64/libmpv-2.dll
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Install FFmpeg if needed (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: command -v ffmpeg >/dev/null || brew install ffmpeg
+      - name: Install FFmpeg if needed (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            "$env:ChocolateyInstall\bin" >> $env:GITHUB_PATH
+          }
       - name: Generate a long-GOP 1080p HEVC title and serve it
         shell: bash
         run: |
-          command -v ffmpeg >/dev/null || brew install ffmpeg
+          PYTHON=$(command -v python3 || command -v python)
           fixture="$RUNNER_TEMP/latency-fixture"
           mkdir -p "$fixture"
           # Ten-second keyframe interval and film-grain noise, like a web release.
@@ -55,7 +81,7 @@ jobs:
             -vf 'noise=alls=8:allf=t,format=yuv420p10le' -c:v libx265 -preset ultrafast -b:v 6M \
             -x265-params 'log-level=error:keyint=240:min-keyint=240:scenecut=0' -c:a aac "$fixture/hevc-1080p.mkv"
           ls -l "$fixture"
-          python3 scripts/aether-fixture-server.py "$fixture" 18766 > "$RUNNER_TEMP/origin.log" 2>&1 &
+          "$PYTHON" scripts/aether-fixture-server.py "$fixture" 18766 > "$RUNNER_TEMP/origin.log" 2>&1 &
           curl --fail --retry 8 --retry-connrefused --head http://127.0.0.1:18766/hevc-1080p.mkv
           echo "NAVIGATOR_PREVIEW_LATENCY_FIXTURE=http://127.0.0.1:18766/hevc-1080p.mkv" >> "$GITHUB_ENV"
       - name: Measure AetherEngine previews
@@ -75,15 +101,20 @@ jobs:
       - name: Measure libmpv previews
         if: matrix.engine == 'libmpv'
         shell: bash
+        env:
+          LIBMPV_PATH: ${{ matrix.library }}
         run: |
           node scripts/fetch-desktop-libs.mjs
-          export NAVIGATOR_TEST_LIBMPV="$PWD/desktop/vendor/macos-aarch64/libmpv.2.dylib"
-          cargo test --release --manifest-path desktop/Cargo.toml --locked -- protocol thumbnails
+          NAVIGATOR_TEST_LIBMPV=$(node -p "require('node:path').resolve(process.env.LIBMPV_PATH)")
+          export NAVIGATOR_TEST_LIBMPV
+          cargo test --release --manifest-path desktop/Cargo.toml --locked -- protocol thumbnails media_cache thumbnail_images
           cargo test --release --manifest-path desktop/Cargo.toml --locked headless_preview_latency -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/latency.log"
       - name: Summarize
         if: always()
         shell: bash
-        run: python3 scripts/summarize-preview-latency.py "$RUNNER_TEMP/latency.log" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          PYTHON=$(command -v python3 || command -v python)
+          "$PYTHON" scripts/summarize-preview-latency.py "$RUNNER_TEMP/latency.log" | tee -a "$GITHUB_STEP_SUMMARY"
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15
