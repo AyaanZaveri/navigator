@@ -86,6 +86,7 @@ async function main() {
         'next/cache': { unstable_cache: fn => fn },
         'node:fs': { promises: { readFile: async () => { throw new Error('No test cache'); }, writeFile: async () => {} } },
         '@/app/actions/media': {
+            fetchPlaybackProgress: async () => null,
             getStreamAddonTargets: async () => [{ id: 'test-addon', name: 'Test', transportUrl: 'https://addon.test/manifest.json' }],
             fetchStreamsFromAddon: async (...args) => { streamCalls.push(args); return [
                 { url: 'https://stream.test/uncached.mp4', name: '[RD download] 1080p', title: '1080p H264 AAC WEB-DL' },
