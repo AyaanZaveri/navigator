@@ -66,9 +66,24 @@ viewport.scrollTop = 200;
 anchor.restoreAfterNavigation();
 assert.equal(viewport.scrollTop, 200, 'Never fight a later user scroll');
 
+// Repeat the same interaction on a loaded episode. Both the fallback and
+// final description can change the height in either direction.
+const next = captureEpisodeRailAnchor(rail);
+const nextOffset = rail.getBoundingClientRect().top;
+documentTop = 590;
+next.restoreAfterNavigation();
+assert.equal(rail.getBoundingClientRect().top, nextOffset, 'Episode to episode keeps the rail at the click location');
+documentTop = 510;
+resized();
+assert.equal(rail.getBoundingClientRect().top, nextOffset, 'A shorter final synopsis cannot move the rail');
+documentTop = 700;
+resized();
+assert.equal(rail.getBoundingClientRect().top, nextOffset, 'A longer synopsis or disclosure cannot move the rail');
+next.release();
+
 const canceled = captureEpisodeRailAnchor(rail);
 events.get('pointerdown')();
 viewport.scrollTop = 0;
 canceled.restoreAfterNavigation();
 assert.equal(viewport.scrollTop, 0, 'User input before navigation cancels the pending anchor');
-console.log('PASS: overview-to-episode vertical rail anchoring, late details, post-layout browser changes and user cancellation.');
+console.log('PASS: overview and repeated episode vertical rail anchoring, shorter and longer details, post-layout browser changes and user cancellation.');

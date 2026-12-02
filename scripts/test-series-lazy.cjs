@@ -216,10 +216,16 @@ const episode = (season, number = 1) => ({ id: `tmdb:20:${season}:${number}`, ti
   assert.equal(capturedAnchors, 1, 'The first selection captures the rail from the series overview');
   assert.equal(restoredAnchors, 1, 'The destination restores the vertical position exactly once');
   assert.equal(selectEpisode(3, { detail: 0 }), 'instant', 'Keyboard selection centers immediately');
-  assert.equal(capturedAnchors, 1, 'Later episode changes retain the existing navigation behavior');
-  assert.equal(releasedAnchors, 1, 'Navigation cleans up the previous rail anchor');
+  assert.equal(capturedAnchors, 2, 'Later selections also capture the rail before the episode header changes');
+  assert.equal(restoredAnchors, 2, 'Each episode route restores the rail independently');
+  assert.ok(releasedAnchors >= 1, 'Navigation cleans up the previous rail anchor');
+  const selectedCard = find(tree, node => node.props?.episode?.episode === 3)[0];
+  selectedCard.props.onSelect({ button: 0, detail: 1, currentTarget: { closest: () => railAnchor } }, '20:3');
+  assert.equal(capturedAnchors, 2, 'Clicking the current episode does not start an unnecessary anchor');
   reducedMotion = true;
   assert.equal(selectEpisode(1, { detail: 1 }), 'instant', 'Reduced motion skips the selection slide');
+  assert.equal(capturedAnchors, 3);
+  assert.equal(restoredAnchors, 3, 'Reduced motion retains vertical stability');
   reducedMotion = false;
   const secondCard = find(tree, node => node.props?.episode?.episode === 2)[0];
   secondCard.props.onSelect({ button: 0, detail: 1, metaKey: true }, '20:2');

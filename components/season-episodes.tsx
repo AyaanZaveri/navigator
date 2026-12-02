@@ -235,7 +235,7 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
   const episodesBottomSpacingClass = hasEpisodeRoute ? "mb-4" : "mb-8";
   const lastScrolledEpisodeRef = useRef<string | null>(null);
   const pointerSelectionRef = useRef<string | null>(null);
-  const overviewAnchorRef = useRef<{ routeId: string; key: string; anchor: NonNullable<ReturnType<typeof captureEpisodeRailAnchor>> } | null>(null);
+  const episodeAnchorRef = useRef<{ routeId: string; key: string; anchor: NonNullable<ReturnType<typeof captureEpisodeRailAnchor>> } | null>(null);
   const scrollContentRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const [carouselPosition, setCarouselPosition] = useState({ overflow: false, start: true, end: true });
@@ -418,22 +418,22 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
   }, [episodes, episodesLoading, showId, currentSeasonNumber, currentEpisodeNumber, selectedSeason]);
 
   useLayoutEffect(() => {
-    const selection = overviewAnchorRef.current;
+    const selection = episodeAnchorRef.current;
     if (!selection) return;
     if (selection.routeId !== routeId || (hasEpisodeRoute && selection.key !== `${currentSeasonNumber}:${currentEpisodeNumber}`)) {
       selection.anchor.release();
-      overviewAnchorRef.current = null;
+      episodeAnchorRef.current = null;
       return;
     }
     if (!hasEpisodeRoute) return;
     selection.anchor.restoreAfterNavigation();
     return () => {
       selection.anchor.release();
-      if (overviewAnchorRef.current === selection) overviewAnchorRef.current = null;
+      if (episodeAnchorRef.current === selection) episodeAnchorRef.current = null;
     };
   }, [hasEpisodeRoute, routeId, currentSeasonNumber, currentEpisodeNumber]);
 
-  useEffect(() => () => overviewAnchorRef.current?.anchor.release(), []);
+  useEffect(() => () => episodeAnchorRef.current?.anchor.release(), []);
 
   const handleEpisodeSelection = useCallback((event: React.MouseEvent<HTMLAnchorElement>, key: string) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
@@ -442,15 +442,15 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
     const identity = `${showId}:${key}`;
     pointerSelectionRef.current = event.detail > 0 && identity !== lastScrolledEpisodeRef.current
       ? identity : null;
-    // Selecting from the series overview replaces the entire details header.
-    // Preserve the persistent rail rather than jumping to the new short hero.
-    if (!hasEpisodeRoute) {
-      overviewAnchorRef.current?.anchor.release();
+    // Both the overview and episode headers can change height as the
+    // next route streams. Keep the selected rail at the same screen position.
+    if (!hasEpisodeRoute || key !== `${currentSeasonNumber}:${currentEpisodeNumber}`) {
+      episodeAnchorRef.current?.anchor.release();
       const rail = event.currentTarget?.closest<HTMLElement>("[data-series-episode-rail]");
       const anchor = rail ? captureEpisodeRailAnchor(rail) : null;
-      overviewAnchorRef.current = anchor ? { routeId, key, anchor } : null;
+      episodeAnchorRef.current = anchor ? { routeId, key, anchor } : null;
     }
-  }, [showId, routeId, hasEpisodeRoute]);
+  }, [showId, routeId, hasEpisodeRoute, currentSeasonNumber, currentEpisodeNumber]);
 
   const scrollEpisodes = (direction: -1 | 1, keyboard: boolean) => {
     const card = scrollContentRef.current?.querySelector<HTMLElement>("[data-episode-id]");

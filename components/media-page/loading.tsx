@@ -18,7 +18,7 @@ export function MediaDetailsLoading() {
             <div className={`${titleStyles.poster} mx-auto aspect-[2/3] w-[clamp(12rem,56vw,15rem)] max-w-full rounded-lg bg-muted/30 @3xl:mx-0 @3xl:w-full`} />
             <div className="flex min-w-0 flex-col gap-6 @3xl:pt-3">
               <div className={`${titleStyles.identity} flex flex-col items-center gap-3 @3xl:items-start`}>
-                <Skeleton className="h-12 w-3/4" />
+                <Skeleton className="h-9 w-2/3 max-w-80 @lg:h-12 @5xl:h-[3.75rem]" />
                 <Skeleton className="h-6 w-40 max-w-full" />
                 <div className={titleStyles.loadingActions}>
                   <Skeleton className="h-12 flex-1 rounded-full" />
