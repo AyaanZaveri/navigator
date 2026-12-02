@@ -37,6 +37,7 @@ const service = load('lib/server/addon-metadata.ts', {
   const custom = { ...item, id: 'addon:unique' };
   assert.equal(await service.normalizeAddonTitle(custom, { provider: 'auto', preferAddonMetadata: false }), custom, 'Addon-only titles remain usable');
   const pending = new Map(), published = [];
+  let preferAddonMetadata = false;
   const tick = () => new Promise(resolve => setImmediate(resolve));
   const search = load('lib/addon-search.ts', {
     'server-only': {},
@@ -46,7 +47,7 @@ const service = load('lib/server/addon-metadata.ts', {
     }] },
     '@/lib/server/outbound-fetch': { outboundFetch: url => new Promise(resolve => pending.set(url.includes('/fast/') ? 'fast' : 'slow', resolve)) },
     '@/lib/server/addon-metadata': {
-      readAddonMetadataPreference: async () => ({ provider: 'cinemeta', preferAddonMetadata: false }),
+      readAddonMetadataPreference: async () => ({ provider: 'cinemeta', preferAddonMetadata }),
       normalizeAddonTitles: async (items, _preference, _signal, onItem) => { items.forEach(onItem); return items; },
     },
   });
@@ -61,5 +62,12 @@ const service = load('lib/server/addon-metadata.ts', {
   const matches = await searchWork;
   assert.deepEqual(Array.from(matches, item => item.id), ['tt123', 'tt124']);
   assert.deepEqual(published.map(item => item.id), ['tt123', 'tt124'], 'Late duplicate results are ignored');
+  assert.ok(matches.every(match => !match.preferAddonMetadata), 'Default add-on search never overrides ranked canonical metadata');
+  preferAddonMetadata = true;
+  const optedInSearch = search.searchAddonCatalogs('title');
+  await tick();
+  pending.get('fast')({ ok: true, json: async () => ({ metas: [item] }) });
+  pending.get('slow')({ ok: true, json: async () => ({ metas: [] }) });
+  assert.equal((await optedInSearch)[0].preferAddonMetadata, true, 'Only explicit opt-in allows metadata enrichment of a ranked provider match');
   console.log('PASS: configured provider metadata is default, addon metadata is opt-in, and source IDs remain intact.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

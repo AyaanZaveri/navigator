@@ -56,14 +56,14 @@ async function run() {
 
     addonPublish([alias, addonOnly]);
     event = await read(); assert.equal(event.kind, 'addon'); store.receiveInitial(event);
-    assert.deepEqual(Array.from(store.getSnapshot().all.results, item => item.id), [alias.id, addonOnly.id], 'Match provider and add-on aliases using canonical IDs, then add new titles');
+    assert.deepEqual(Array.from(store.getSnapshot().all.results, item => item.id), [movie.id, addonOnly.id], 'Keep the provider ID and rank for aliases, then add new titles');
     assert.equal(store.getSnapshot().all.totalResults, 11);
     assert.deepEqual(Array.from(store.getSnapshot().movie.results, item => item.id), [alias.id, addonOnly.id], 'Add-ons also publish to their type filter');
     const firstCard = store.getSnapshot().all.results[0];
 
     addonPublish([movie, { ...addonOnly, name: 'Duplicate' }, show]);
     store.receiveInitial(await read());
-    assert.deepEqual(Array.from(store.getSnapshot().all.results, item => item.id), [alias.id, addonOnly.id, show.id], 'Multiple add-on batches deduplicate while adding results');
+    assert.deepEqual(Array.from(store.getSnapshot().all.results, item => item.id), [movie.id, addonOnly.id, show.id], 'Multiple add-on batches deduplicate while adding results without displacing the provider');
     assert.equal(store.getSnapshot().all.results[0], firstCard);
 
     pending.get('movie').resolve(page([movie], 8));
@@ -85,6 +85,35 @@ async function run() {
     await store.loadMore('all'); assert.equal(requests[1].number, 2);
     assert.equal(store.getSnapshot().all.results[0], firstCard, 'Pagination preserves mounted cards');
     store.stop();
+
+    // The user reported that the 2018 series briefly appeared before late
+    // movie results displaced it. The grid must use the same policy as suggestions.
+    const rookie = { type: 'series', id: 'tmdb:79744', name: 'The Rookie', year: 2018, poster: '/provider.jpg' };
+    const lateFilms = Array.from({ length: 7 }, (_, index) => ({ type: 'movie', id: `tt${10000 + index}`, name: `Rookie movie ${index}`, year: 2020 }));
+    const preferred = { type: 'series', id: 'tt7587890', tmdbId: 79744, name: 'The Rookie', year: 2018, poster: '/addon.jpg', preferAddonMetadata: true };
+    const ranked = createSearchResultsStore(undefined, async () => page([show]));
+    ranked.activate('all');
+    ranked.receiveInitial({ kind: 'provider', filter: 'all', page: page([rookie, movie]), provider: 'TMDB' });
+    for (const film of lateFilms) {
+        ranked.receiveInitial({ kind: 'addon', items: [film] });
+        assert.equal(ranked.getSnapshot().all.results[0], rookie, 'Late movies never outrank the provider’s top TV match');
+    }
+    ranked.receiveInitial({ kind: 'addon', items: [preferred] });
+    assert.equal(ranked.getSnapshot().all.results[0].id, rookie.id, 'Artwork opt-in must not change identity or rank');
+    assert.equal(ranked.getSnapshot().all.results[0].poster, preferred.poster, 'Opt-in still selects add-on artwork');
+    ranked.finishInitial();
+    const firstPageIds = Array.from(ranked.getSnapshot().all.results, item => item.id);
+    await ranked.loadMore('all');
+    assert.deepEqual(Array.from(ranked.getSnapshot().all.results, item => item.id), [...firstPageIds, show.id], 'Pagination appends after the first ranked page and supplemental results');
+    ranked.stop();
+
+    const early = createSearchResultsStore(undefined, async () => page([]));
+    const provisional = { ...rookie, poster: '/old-addon.jpg' };
+    early.receiveInitial({ kind: 'addon', items: [provisional, ...lateFilms] });
+    assert.equal(early.getSnapshot().all.results[0], provisional, 'Add-ons can still appear while discovery is pending');
+    early.receiveInitial({ kind: 'provider', filter: 'all', page: page([rookie, movie]), provider: 'TMDB' });
+    assert.equal(early.getSnapshot().all.results[0], rookie, 'Provider artwork supersedes provisional data by default');
+    assert.equal(early.getSnapshot().all.results[1], movie, 'Arrival order cannot determine final rank');
 
     const next = await GET(new Request('https://app/api/search/results/stream?q=New'));
     await next.body.cancel();

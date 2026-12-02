@@ -123,7 +123,7 @@ const globals = { Error, Request, Response, URL, URLSearchParams, ReadableStream
     'next/navigation': { useRouter: () => ({ prefetch: (href, options) => { prefetched.push(href); prefetchKinds.push(options?.kind); } }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() },
     '@/lib/search-catalog-stream': { fetchSearchSuggestions: async (query, publish, signal) => {
       suggestions.push({ query, signal });
-      if (query === 'progressive') {
+      if (query === 'The rookie') {
         progressivePublish = publish;
         return new Promise(resolve => { progressiveFinish = resolve; });
       }
@@ -199,17 +199,38 @@ const globals = { Error, Request, Response, URL, URLSearchParams, ReadableStream
   assert.equal(timers.size, 0, 'Blank input must not schedule a search');
   assert.equal(intentTimers.size, 0, 'Changing the query cancels pending metadata');
   assert.equal(suggestions[0].signal.aborted, true);
-  tree.props.onValueChange('progressive'); tree = render();
+  tree.props.onValueChange('The rookie'); tree = render();
   const [timer, run] = Array.from(timers.entries()).at(-1);
   timers.delete(timer);
   const streamed = run();
-  progressivePublish([{ key: 'tmdb', items: [{ id: 'tmdb:42', type: 'movie', name: 'First', year: 2021 }] }]);
+  const rookie = { id: 'tmdb:79744', type: 'series', name: 'The Rookie', year: 2018 };
+  const providerMatches = [rookie, { id: 'tmdb:201992', type: 'series', name: 'The Rookie: Feds', year: 2022 },
+    { id: 'tmdb:6723', type: 'movie', name: 'The Rookie', year: 1990 },
+    { id: 'tmdb:14635', type: 'movie', name: 'The Rookie', year: 2002 },
+    { id: 'tmdb:7583', type: 'series', name: 'The Rookie', year: 2007 },
+    { id: 'tmdb:30512', type: 'series', name: 'The Oldest Rookie', year: 1987 }];
+  progressivePublish([{ key: 'tmdb', items: providerMatches }]);
   tree = render();
-  assert.equal(tree.props.items[0].id, 'movie:tmdb:42', 'Render a provider result while another source is pending');
+  assert.equal(tree.props.items[0].id, 'series:tmdb:79744', 'Render the top provider result immediately');
   assert.ok(tree.props.loading, 'Keep the loading state while more results can arrive');
-  progressivePublish([{ key: 'addons', items: [{ id: 'tt1234567', tmdbId: 42, type: 'movie', name: 'First', year: 2021 }, { id: 'tt7654321', type: 'series', name: 'Second' }] }]);
+  const initialIds = Array.from(tree.props.items, item => item.id);
+  const lateMovies = [
+    { id: 'tt0100514', tmdbId: 6723, type: 'movie', name: 'The Rookie', year: 1990 },
+    { id: 'tt0265662', tmdbId: 14635, type: 'movie', name: 'The Rookie', year: 2002 },
+    { id: 'tt0107985', type: 'movie', name: 'Rookie of the Year', year: 1993 },
+    { id: 'tt0053224', type: 'movie', name: 'The Rookie', year: 1959 },
+    { id: 'tt0031875', type: 'movie', name: 'The Rookie Cop', year: 1939 },
+    { id: 'tt0000002', type: 'movie', name: 'Another Rookie', year: 2000 },
+  ];
+  for (const match of lateMovies) {
+    progressivePublish([{ key: 'addons', items: [match] }]);
+    tree = render();
+    assert.deepEqual(Array.from(tree.props.items, item => item.id), initialIds,
+      'Late add-on movies must not displace ranked provider suggestions or replace their IDs');
+  }
+  progressivePublish([{ key: 'addons', items: [{ id: 'tt7587890', tmdbId: 79744, type: 'series', name: 'The Rookie', year: 2018 }] }]);
   tree = render();
-  assert.deepEqual(Array.from(tree.props.items, item => item.id), ['movie:tt1234567', 'series:tt7654321'], 'Streaming aliases do not create duplicate suggestions');
+  assert.deepEqual(Array.from(tree.props.items, item => item.id), initialIds, 'An alias of the top match must not replace its provider identity');
   tree.props.onValueChange('new query'); tree = render();
   progressivePublish([{ key: 'addons', items: [{ id: 'tt0000001', type: 'movie', name: 'Stale' }] }]);
   progressiveFinish(); await streamed; tree = render();

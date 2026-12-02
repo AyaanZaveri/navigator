@@ -1,4 +1,4 @@
-type SearchIdentity = { type: string; id: string; name: string; year?: number; imdbId?: string; tmdbId?: number };
+type SearchIdentity = { type: string; id: string; name: string; year?: number; imdbId?: string; tmdbId?: number; preferAddonMetadata?: boolean };
 
 export const searchItemKey = (item: Pick<SearchIdentity, "type" | "id">) => `${item.type}:${item.id}`;
 
@@ -36,7 +36,19 @@ export function appendAddonSearchItems<T extends SearchIdentity>(existing: T[], 
     return items;
 }
 
-export function mergeSearchSources<T extends SearchIdentity>(addons: T[], provider: T[]): T[] {
-    const preferred = addons;
-    return [...preferred, ...uniqueSearchItems(provider).filter(item => !preferred.some(other => sameSearchTitle(item, other)))];
+/** Keep the discovery provider's cross-type relevance order authoritative.
+ * Add-ons supplement it with new matches, irrespective of response timing.
+ * Opt-in add-on metadata can enrich a match without moving or re-keying it. */
+export function mergeSearchSources<T extends SearchIdentity>(addons: T[], provider: T[], firstPageSize?: number): T[] {
+    const ranked = uniqueSearchItems(provider);
+    const primary = ranked.map(item => {
+        const match = addons.find(other => sameSearchTitle(item, other));
+        if (!match?.preferAddonMetadata) return item;
+        const metadata = Object.fromEntries(Object.entries(match).filter(([, value]) => value !== undefined));
+        return { ...item, ...metadata, id: item.id, type: item.type,
+            imdbId: item.imdbId ?? match.imdbId, tmdbId: item.tmdbId ?? match.tmdbId };
+    });
+    const supplemental = addons.filter(item => !ranked.some(other => sameSearchTitle(item, other)));
+    const boundary = firstPageSize ?? primary.length;
+    return [...primary.slice(0, boundary), ...supplemental, ...primary.slice(boundary)];
 }
