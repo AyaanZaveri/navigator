@@ -61,8 +61,9 @@ function normalizeTitle(value: string) {
 export function searchPhase(value: string, term: string, pending: boolean, error: boolean, total: number, visible: number): SearchPhase {
   const trimmed = value.trim();
   if (!trimmed) return 'idle';
-  if (trimmed !== term || pending) return 'loading';
-  if (error && total === 0) return 'error';
+  if (trimmed !== term) return 'loading';
   if (visible) return 'results';
+  if (pending) return 'loading';
+  if (error && total === 0) return 'error';
   return total ? 'filtered-empty' : 'empty';
 }

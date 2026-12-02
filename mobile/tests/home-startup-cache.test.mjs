@@ -103,3 +103,13 @@ test('large detail payloads cannot crowd out compact artwork for every resume ti
   assert.equal(titleArtworkSummary({ id: ids[0], type: 'series', name: 'Title', logo: 'https://other.example/private' }).logo, undefined);
   client.clear(); restored.clear();
 });
+
+test('account catalog snapshots preserve metadata preference revision across resume updates', async () => {
+  const store = storage();
+  const cache = createAccountHomeCache(store, async () => 'account');
+  await cache.store('account', 'addons', [{ key: 'addon', mediaItems: [] }], 4);
+  await cache.store('account', 'resume', []);
+  assert.equal((await cache.read()).addonsRevision, 4);
+  await cache.store('account', 'addons', [], 5);
+  assert.equal((await cache.read()).addonsRevision, 5);
+});

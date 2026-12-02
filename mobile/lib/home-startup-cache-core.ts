@@ -139,7 +139,7 @@ export function persistPublicHome(client: QueryClient, storage: HomeCacheStorage
   return { flush, dispose: () => { unsubscribe(); if (timer) clearTimeout(timer); } };
 }
 
-type AccountCache = { scope: string; updatedAt: number; resume?: unknown; addons?: unknown };
+type AccountCache = { scope: string; updatedAt: number; resume?: unknown; addons?: unknown; addonsRevision?: number };
 export async function readAccountHome(storage: HomeCacheStorage, scope: string | null, now = Date.now()): Promise<AccountCache | undefined> {
   if (!scope) return;
   try {
@@ -148,7 +148,7 @@ export async function readAccountHome(storage: HomeCacheStorage, scope: string |
       && data.updatedAt <= now + 60_000) return {
         scope, updatedAt: data.updatedAt,
         resume: Array.isArray(data.resume) ? data.resume : undefined,
-        addons: Array.isArray(data.addons) ? data.addons : undefined,
+        addons: Array.isArray(data.addons) ? data.addons : undefined, addonsRevision: data.addonsRevision,
       };
   } catch { /* Cache is optional. */ }
 }
@@ -157,12 +157,12 @@ export function createAccountHomeCache(storage: HomeCacheStorage, getScope: () =
   let writes = Promise.resolve();
   return {
     async read() { return readAccountHome(storage, await getScope()); },
-    async store(scope: string | null, field: 'resume' | 'addons', data: unknown) {
+    async store(scope: string | null, field: 'resume' | 'addons', data: unknown, addonsRevision?: number) {
       if (!scope) return;
       const op = writes.catch(() => {}).then(async () => {
         if (await getScope() !== scope) return;
         const old = await readAccountHome(storage, scope);
-        await storage.setItem(HOME_CACHE_ACCOUNT_KEY, JSON.stringify({ ...old, scope, updatedAt: Date.now(), [field]: data }));
+        await storage.setItem(HOME_CACHE_ACCOUNT_KEY, JSON.stringify({ ...old, scope, updatedAt: Date.now(), [field]: data, ...(field === 'addons' ? { addonsRevision } : undefined) }));
       });
       writes = op.catch(() => {});
       await writes;

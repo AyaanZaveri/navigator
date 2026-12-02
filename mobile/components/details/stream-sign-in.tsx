@@ -59,6 +59,11 @@ export function StreamSignIn({ onClose, onSuccess, presentation }: { onClose: ()
 
   const signedIn = async () => {
     await queryClient.cancelQueries({ queryKey: ['stremio-account-status'] });
+    for (const key of [['home-addon-catalogs'], ['addon-title']]) {
+      await queryClient.cancelQueries({ queryKey: key });
+      queryClient.removeQueries({ queryKey: key });
+    }
+    queryClient.removeQueries({ queryKey: ['title-summary'] });
     queryClient.setQueryData(['stremio-account-status'], true);
     void queryClient.invalidateQueries({ queryKey: ['home-addon-catalogs'] });
     void queryClient.invalidateQueries({ queryKey: continueWatchingKey });

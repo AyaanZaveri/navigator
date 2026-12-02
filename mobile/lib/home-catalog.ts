@@ -28,6 +28,7 @@ export interface MediaItem {
   type: MediaType;
   name: string;
   tmdbId?: number;
+  addonMetadata?: boolean;
   poster?: string;
   background?: string;
   brandedBackdrop?: string;
@@ -60,8 +61,16 @@ const TMDB_IMAGE = /^https:\/\/image\.tmdb\.org\/t\/p\/(?:w\d+|original)\/[\w.-]
 const CINEMETA_EPISODE = /^https:\/\/episodes\.metahub\.space\/tt\d+\/\d+\/\d+\/(?:w\d+|original)\.(?:jpg|jpeg|png|webp)$/i;
 const CINEMETA_IMAGE = /^https:\/\/images\.metahub\.space\/(?:poster|background|logo)\/(?:small|medium|large|original)\/tt\d+\/img$/i;
 
-export function artworkUrl(value: unknown): string | undefined {
+// This public add-on CDN is also accepted by desktop and web. Never accept
+// arbitrary transport URLs or credentials as artwork.
+const BINGECAT_IMAGE = /^https:\/\/bingecat\.com\/ui\/artwork-cache\/(?:(?!\.{1,2}(?:\/|$))[\w.-]+\/)+(?!\.{1,2}$)[\w.-]+$/i;
+
+export function providerArtworkUrl(value: unknown): string | undefined {
   return typeof value === 'string' && (TMDB_IMAGE.test(value) || CINEMETA_IMAGE.test(value) || CINEMETA_EPISODE.test(value)) ? value : undefined;
+}
+
+export function artworkUrl(value: unknown): string | undefined {
+  return providerArtworkUrl(value) ?? (typeof value === 'string' && BINGECAT_IMAGE.test(value) ? value : undefined);
 }
 
 /** Use the public Cinemeta poster for an IMDb title when an add-on supplies
