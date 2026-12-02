@@ -4,6 +4,8 @@ on:
     paths:
       - '.github/workflows/mobile-ios-carousel-performance.yml'
       - 'mobile/scripts/select_ios_simulator.py'
+      - 'mobile/scripts/patch-expo-router-zoom-accessibility-ios.cjs'
+      - 'mobile/native/zoom-accessibility/**'
   workflow_dispatch:
 permissions:
   contents: read

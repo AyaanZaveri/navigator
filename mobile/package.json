@@ -3,7 +3,7 @@
   "main": "expo-router/entry",
   "version": "0.1.0",
   "scripts": {
-    "postinstall": "node scripts/patch-expo-video-android.cjs && node scripts/patch-expo-glass-effect-ios.cjs && node scripts/patch-nativewind-appearance.cjs && node scripts/patch-rnscreens-title-gesture-ios.cjs",
+    "postinstall": "node scripts/patch-expo-video-android.cjs && node scripts/patch-expo-glass-effect-ios.cjs && node scripts/patch-nativewind-appearance.cjs && node scripts/patch-rnscreens-title-gesture-ios.cjs && node scripts/patch-expo-router-zoom-accessibility-ios.cjs",
     "dev": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
@@ -38,7 +38,7 @@
     "expo-keep-awake": "~56.0.3",
     "expo-linear-gradient": "~56.0.4",
     "expo-linking": "~56.0.14",
-    "expo-router": "~56.2.12",
+    "expo-router": "56.2.22",
     "expo-secure-store": "~56.0.4",
     "expo-splash-screen": "~56.0.11",
     "expo-status-bar": "~56.0.4",
@@ -77,7 +77,7 @@
         "buildFromSource": ["expo-video"]
       },
       "ios": {
-        "buildFromSource": ["expo-glass-effect"]
+        "buildFromSource": ["expo-glass-effect", "expo-router"]
       }
     }
   },
