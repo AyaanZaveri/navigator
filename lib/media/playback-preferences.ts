@@ -8,6 +8,7 @@ export interface PlaybackPreferences {
   episodeAutoplay: boolean;
   episodePrefetch: boolean;
   openStreamsOnEpisodeSelect: boolean;
+  compactTitlePages: boolean;
   autoSelectWebStream: boolean;
   webGpuPlayback: boolean;
   mediaFlowMode: "off" | "in-house" | "custom";
@@ -27,7 +28,7 @@ export const DEFAULT_PLAYBACK_PREFERENCES: PlaybackPreferences = {
   keyboardSeekBackwardSeconds: KEYBOARD_SEEK_SECONDS.default,
   keyboardSeekForwardSeconds: KEYBOARD_SEEK_SECONDS.default,
   continueWatchingPrefetch: true, metadataPrefetch: true,
-  episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false,
+  episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false, compactTitlePages: false,
   autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: "mpv",
   mediaFlowMode: "off", mediaFlowUrl: "", mediaFlowPassword: "",
   audioLanguage: "en", subtitleLanguage: "en", subtitleMode: "normal", subtitlesEnabledByDefault: false,
@@ -75,6 +76,7 @@ export function normalizePlaybackPreferences(value: unknown): PlaybackPreference
     episodeAutoplay: candidate.episodeAutoplay !== false,
     episodePrefetch: candidate.episodePrefetch !== false,
     openStreamsOnEpisodeSelect: candidate.openStreamsOnEpisodeSelect === true,
+    compactTitlePages: candidate.compactTitlePages === true,
     autoSelectWebStream: candidate.autoSelectWebStream === true,
     webGpuPlayback: candidate.webGpuPlayback !== false,
     mediaFlowMode: candidate.mediaFlowMode === "in-house" || candidate.mediaFlowMode === "custom" ? candidate.mediaFlowMode : "off",

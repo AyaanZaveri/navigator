@@ -260,3 +260,14 @@
     :global(html:not(.dark)) .page:has(.overview) .wordmark { display: none; }
 
 }
+
+/* Compact title pages: a short banner and no poster column, so the streams sit
+   higher on the page. Phones already use a compact layout. */
+@media (width >= 48rem) {
+    :global(html[data-compact-titles]) .page { --media-content-overlap: 2.5rem; }
+    :global(html[data-compact-titles]) .page .hero { height: 11rem; }
+    :global(html[data-compact-titles]) .page .wordmark > * { --hero-wordmark-height: 3.5rem !important; }
+    :global(html[data-compact-titles]) .overview > div { grid-template-columns: minmax(0, 1fr); }
+    :global(html[data-compact-titles]) .overview .poster,
+    :global(html[data-compact-titles]) .overview .credits { display: none; }
+}

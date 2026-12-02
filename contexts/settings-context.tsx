@@ -124,6 +124,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     });
   };
   useEffect(() => { setPlaybackPreferences(readPlaybackPreferences()); }, []);
+  // Title page CSS reads this attribute, so no component needs the preference.
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-compact-titles", playbackPreferences.compactTitlePages);
+  }, [playbackPreferences.compactTitlePages]);
   const [subtitlePosition, setSubtitlePositionState] = useState<number>(SUBTITLE_POSITION.default);
   const setSubtitlePosition = (value: number) => {
     const position = normalizeSubtitlePosition(value);
