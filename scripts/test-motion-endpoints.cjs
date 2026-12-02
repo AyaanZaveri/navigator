@@ -23,7 +23,7 @@ const { load, hooks } = require('./test-support/react-hooks.cjs');
     assert.equal(value('.wordmarkLink > *', 'transform'), 'translateZ(0) scale(1)');
     assert.equal(value('.wordmarkLink > *', 'transition'), 'transform 150ms var(--ease-out)');
     assert.equal(rules.get('.wordmarkLink > *').parent.params, motion);
-    assert.equal(value('.wordmarkLink:active > *', 'transform'), 'translateZ(0) scale(0.97)', 'Press scales the logo itself, not the link hit target');
+    assert.equal(value('.wordmarkLink:active > *', 'transform'), 'translateZ(0) scale(0.98)', 'Press scales the logo itself, not the link hit target');
     assert.equal(rules.get('.wordmarkLink:active > *').parent.params, motion, 'Press is available on touch and mouse, with reduced motion respected');
     assert.equal(value('.wordmarkLink:hover:not(:active) > *', 'transform'), 'translateZ(0) scale(1.01)', 'The normal hover cannot override the pressed endpoint');
     assert.equal(rules.get('.wordmarkLink:hover:not(:active) > *').parent.params,

@@ -28,12 +28,12 @@ export function EpisodeDetailsView({
       aria-labelledby={titleId}
       className="@container"
     >
-      <div className="grid min-w-0 gap-6 @4xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] @4xl:items-start @4xl:gap-8">
-        <div className={`${artworkStyles.surface} relative mx-auto aspect-video w-full max-w-xl overflow-hidden rounded-lg bg-muted @4xl:mx-0 @4xl:mt-6 @4xl:max-w-none`}>
+      <div className="grid min-w-0 gap-6 @4xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] @4xl:items-start @4xl:gap-8 @4xl:pt-4">
+        <div className={`${artworkStyles.surface} relative mx-auto aspect-video w-full max-w-xl overflow-hidden rounded-lg bg-muted @4xl:mx-0 @4xl:max-w-none`}>
           {thumbnail}
         </div>
 
-        <div className="flex min-w-0 flex-col gap-6 text-start">
+        <div className="flex min-w-0 flex-col gap-5 text-start">
           <div className="flex min-w-0 flex-col items-center gap-3 text-center @4xl:items-start @4xl:text-start">
             <h1
               id={titleId}
@@ -62,13 +62,11 @@ export function EpisodeDetailsView({
             {actions}
           </div>
 
-          {/* Reserve the sample's three-line synopsis, not an empty disclosure
-              slot on short or missing loaded descriptions. */}
-          {description && (
-            <div className={`text-base leading-relaxed${inertSample ? " min-h-[3lh]" : ""}`}>
-              {description}
-            </div>
-          )}
+          {/* The wide layout shares a three-line baseline with the sample.
+              Longer titles and explicit synopsis expansion can still grow. */}
+          <div className={`text-base leading-relaxed @4xl:min-h-[3lh]${inertSample ? " min-h-[3lh]" : ""}${description ? "" : " hidden @4xl:block"}`}>
+            {description}
+          </div>
         </div>
       </div>
     </section>

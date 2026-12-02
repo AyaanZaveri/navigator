@@ -1,5 +1,5 @@
-/** Keep the rail at the same vertical position while the series overview is
- * replaced by an episode header. The page may become shorter during Suspense,
+/** Keep the rail at the same vertical position while a series overview or episode
+ * is replaced by another episode header. The page may become shorter during Suspense,
  * so restoring a raw scrollTop would put the selected episode offscreen. */
 export function captureEpisodeRailAnchor(rail: HTMLElement) {
     const viewport = rail.closest<HTMLElement>("[data-page-scroll]");

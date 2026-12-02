@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { PassThrough } = require('node:stream');
 const React = require('react');
-const { renderToPipeableStream } = require('react-dom/server');
+const { renderToPipeableStream, renderToStaticMarkup } = require('react-dom/server');
 const { load } = require('./test-support/react-hooks.cjs');
 
 const native = tag => ({ children, ...props }) => React.createElement(tag, props, children);
@@ -24,6 +24,16 @@ const { EpisodeDetailsBoundary } = load('components/media-page/episode-details-b
 });
 
 (async () => {
+  const { MediaDetailsLoading } = load('components/media-page/loading.tsx', {
+    ...shared,
+    '@/components/media-page/title-detail.module.css': {},
+    '@/components/media-page/backdrop-transition.module.css': {},
+    '@/components/ui/loading-placeholder': { LoadingPlaceholder: native('div') },
+    '@/components/ui/skeleton': { Skeleton: native('div') },
+  });
+  const overviewSkeleton = renderToStaticMarkup(React.createElement(MediaDetailsLoading));
+  assert.match(overviewSkeleton, /h-9 w-2\/3 max-w-80 @lg:h-12 @5xl:h-\[3\.75rem\]/,
+    'Movie and series title loading widths are capped and line heights follow their actual responsive heading');
   let reads = 0;
   const { default: EpisodePage } = load('app/(main)/series/[id]/[season]/[episode]/page.tsx', {
     ...shared,
@@ -99,7 +109,9 @@ const { EpisodeDetailsBoundary } = load('components/media-page/episode-details-b
   assert.doesNotMatch(html, /<nav[^>]*aria-label="Episode context"|Television series|Modern Family/, 'Episode details have no duplicate series row');
   assert.match(html, /Resume/);
   assert.match(html, /<img[^>]*src="\/logo\/imdb-black\.svg"/, "Loaded details retain the actual rating logo");
-  assert.equal(html.match(/min-h-\[3lh\]/g)?.length, 1, 'Only the loading sample reserves description height');
+  assert.equal(html.match(/@4xl:min-h-\[3lh\]/g)?.length, 2, 'Sample and loaded details share the wide synopsis baseline, even without a description');
+  assert.equal(html.match(/@4xl:pt-4/g)?.length, 2, 'Sample and loaded detail grids share the same top inset');
+  assert.doesNotMatch(html, /@4xl:mt-6/, 'The thumbnail and title share a top edge');
   assert.doesNotMatch(html, /min-h-\[calc\(3lh\+2\.75rem\)\]/, 'Do not reserve extra space for an absent disclosure');
   console.log('PASS: episode fallback streams before details, with inert samples, no sample media/prefetch, pre-paint measurement, and real content.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
