@@ -6,6 +6,7 @@ const globals = { Error, Request, Response, URL, URLSearchParams, ReadableStream
   let upstream, finish, fail;
   const calls = [];
   const { GET } = load('app/api/search/suggestions/route.ts', {
+    '@/lib/addon-search': { searchAddonCatalogs: async () => [], mergeAddonResults: (addons, provider) => [...addons, ...provider] },
     '@/lib/discovery': { searchDiscovery: (query, signal) => {
       calls.push(query); upstream = signal;
       return new Promise((resolve, reject) => { finish = resolve; fail = reject;

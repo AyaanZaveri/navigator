@@ -19,6 +19,7 @@ const ui = {
 };
 const calls = []; let fail = false;
 const { default: Page } = load('app/(main)/search/page.tsx', {
+    '@/lib/addon-search': { searchAddonCatalogs: async () => [], mergeAddonResults: (addons, provider) => [...addons, ...provider] },
     ...ui,
     '@/components/search-results-view': { SearchResultsView: 'results-view' },
     '@/components/search-page.module.css': css,
