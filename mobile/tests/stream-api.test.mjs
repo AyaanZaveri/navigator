@@ -271,3 +271,24 @@ test('a cached signed-in hint opens empty loading results but cannot authorize d
   assert.equal(result.signedIn, false);
   assert.equal(result.complete, true);
 });
+
+test('installed title metadata is identity-checked and requested without the Stremio key', async () => {
+  const calls = [];
+  const client = createStreamClient(testSession(fixtureKey), async (url, options) => {
+    calls.push({ url, options });
+    if (url === `${api}/addonCollectionGet`) return collection(
+      installed('wrongtype', { resources: ['meta'], types: ['series'] }),
+      installed('wrongid', { resources: ['meta'], types: ['movie'] }),
+      installed('matching', { resources: ['meta'], types: ['movie'] }),
+    );
+    return Response.json({ meta: { id: url.includes('wrongid') ? 'tt456' : 'tt123', type: 'movie', name: 'Add-on title' } });
+  });
+  const title = await client.loadAddonTitle('movie', 'tt123');
+  assert.equal(title.name, 'Add-on title');
+  assert.equal(title.id, 'tt123');
+  assert.equal(calls.length, 3);
+  assert.ok(calls.slice(1).every(call => call.options.credentials === 'omit' && call.options.body === undefined));
+  await client.signOut();
+  assert.equal(await client.loadAddonTitle('movie', 'tt123'), null);
+  assert.equal(calls.length, 3);
+});

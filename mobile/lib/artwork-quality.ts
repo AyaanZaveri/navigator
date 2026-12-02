@@ -19,6 +19,7 @@ export function displayArtworkUrl(value: string | undefined, usage: ArtworkUsage
   if (/^https:\/\/episodes\.metahub\.space\//i.test(uri)) {
     return uri.replace(/\/(w\d+|original)(\.[a-z]+)$/i, (_, size: string, extension: string) => `/${upgrade(size)}${extension}`);
   }
+  if (!/^https:\/\/images\.metahub\.space\//i.test(uri)) return uri;
   return uri.replace(/\/(poster|background|logo)\/(small|medium|large|original)\//, (match, kind: string, current: string) => {
     if (kind === 'logo') return match;
     const sizes = ['small', 'medium', 'large', 'original'];

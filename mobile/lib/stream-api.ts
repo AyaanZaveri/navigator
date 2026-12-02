@@ -1,6 +1,6 @@
 import { parseResumeItems } from './continue-watching';
 import { validEpisode, type StreamChoice, type StreamSnapshot, type StreamTarget } from './stream-selection';
-import { cinemetaPoster, parseCatalog, validMediaId, type MediaItem, type HomeSection } from './home-catalog';
+import { cinemetaPoster, parseCatalog, parseMedia, validMediaId, type MediaItem, type MediaType, type HomeSection } from './home-catalog';
 export type { StreamChoice, StreamSnapshot, StreamTarget } from './stream-selection';
 
 const STREMIO_API = 'https://api.strem.io/api';
@@ -225,7 +225,7 @@ export function createStreamClient(session: StreamSessionStore, fetcher: StreamF
     return parseResumeItems(body.result);
   }
 
-  async function loadHomeCatalogs(signal?: AbortSignal): Promise<HomeSection[]> {
+  async function loadHomeCatalogs(signal?: AbortSignal, preserveMissingArtwork = false): Promise<HomeSection[]> {
     await writes;
     const authKey = await session.read();
     if (!authKey) return [];
@@ -269,13 +269,66 @@ export function createStreamClient(session: StreamSessionStore, fetcher: StreamF
         try {
           const { response, body } = await json(fetcher, entry.endpoint, { redirect: 'error' }, signal, 8000, 'the add-on');
           if (!response.ok) continue;
-          const mediaItems = parseCatalog(body.metas, entry.type).slice(0, 12).map(item => ({ ...item, poster: item.poster ?? cinemetaPoster(item.id) }));
+          const mediaItems = parseCatalog(body.metas, entry.type).slice(0, 12).map(item => preserveMissingArtwork ? item : ({ ...item, poster: item.poster ?? cinemetaPoster(item.id) }));
           if (mediaItems.length) sections[index] = { key: entry.key, sectionName: entry.sectionName, mediaItems };
         } catch { /* One unavailable catalog must not hide other catalogs. */ }
       }
     }));
     if (signal?.aborted) throw abortError();
     return sections.filter((section): section is HomeSection => !!section);
+  }
+
+  async function loadAddonTitle(type: MediaType, id: string, signal?: AbortSignal): Promise<MediaItem | null> {
+    if (!validMediaId(id)) return null;
+    await writes;
+    const authKey = await session.read();
+    if (!authKey) return null;
+    const { response, body } = await stremioRequest('addonCollectionGet', { type: 'AddonCollectionGet', authKey, update: false }, signal);
+    const addons = record(body.result).addons;
+    if (!response.ok || !Array.isArray(addons)) return null;
+    const endpoints = [...new Set(addons.flatMap(value => {
+      const addon = record(value);
+      const manifest = record(addon.manifest);
+      const transport = text(addon.transportUrl);
+      if (!transport || !Array.isArray(manifest.resources)) return [];
+      const supported = manifest.resources.some(resource => {
+        const descriptor = record(resource);
+        if (resource !== 'meta' && descriptor.name !== 'meta') return false;
+        const types = descriptor.types ?? manifest.types;
+        const prefixes = descriptor.idPrefixes ?? manifest.idPrefixes;
+        return (!Array.isArray(types) || types.includes(type)) &&
+          (!Array.isArray(prefixes) || prefixes.some(prefix => typeof prefix === 'string' && id.startsWith(prefix)));
+      });
+      if (!supported) return [];
+      try {
+        const url = new URL(transport.replace(/^stremio:\/\//i, 'https://'));
+        if (url.protocol !== 'https:' || url.username || url.password || !url.pathname.endsWith('/manifest.json')) return [];
+        // The selected public provider already supplies Cinemeta metadata.
+        // Its installed copy must not win against an opted-in custom add-on.
+        if (manifest.id === 'com.linvo.cinemeta' || /^(?:v3-cinemeta|cinemeta-live|cinemeta)\.strem\.io$/.test(url.hostname)) return [];
+        url.pathname = url.pathname.replace(/\/manifest\.json$/, `/meta/${type}/${id}.json`);
+        url.hash = '';
+        return [url.toString()];
+      } catch { return []; }
+    }))].slice(0, ADDON_CONCURRENCY);
+
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort();
+    else signal?.addEventListener('abort', abort, { once: true });
+    try {
+      const item = await Promise.any(endpoints.map(async endpoint => {
+        const { response, body } = await json(fetcher, endpoint, { redirect: 'error' }, controller.signal, 4000, 'the add-on');
+        const parsed = response.ok ? parseMedia(body.meta, type) : null;
+        if (!parsed || parsed.id !== id) throw new Error('Title unavailable');
+        return parsed;
+      })).catch(() => null);
+      if (signal?.aborted) throw abortError();
+      return await session.read() === authKey ? item : null;
+    } finally {
+      controller.abort();
+      signal?.removeEventListener('abort', abort);
+    }
   }
 
   async function loadStreamSnapshot(target: StreamTarget, signal?: AbortSignal, onSnapshot?: (snapshot: StreamSnapshot) => void): Promise<StreamSnapshot> {
@@ -352,5 +405,5 @@ export function createStreamClient(session: StreamSessionStore, fetcher: StreamF
     }
   }
 
-  return { startLink, finishLink, signIn, signOut, hasSession, loadStreamSnapshot, loadHomeCatalogs, loadContinueWatching, saveResumePosition };
+  return { startLink, finishLink, signIn, signOut, hasSession, loadStreamSnapshot, loadHomeCatalogs, loadAddonTitle, loadContinueWatching, saveResumePosition };
 }

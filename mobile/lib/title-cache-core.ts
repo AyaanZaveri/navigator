@@ -24,7 +24,7 @@ export function titleQueryOptions(type: MediaType, id: string, source?: TitleMet
 
 export function rememberTitleSummary(client: QueryClient, item: MediaItem) {
   if (!validMediaId(item.id)) return;
-  client.setQueryData<MediaItem>(titleSummaryKey(item.type, item.id), previous => mergeTitleDetails(previous, item));
+  client.setQueryData<MediaItem>(titleSummaryKey(item.type, item.id), previous => !!previous?.addonMetadata !== !!item.addonMetadata ? item : mergeTitleDetails(previous, item));
 }
 
 export function selectPrefetchTitles(items: readonly MediaItem[], limit: number): MediaItem[] {

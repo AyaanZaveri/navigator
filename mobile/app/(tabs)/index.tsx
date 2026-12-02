@@ -75,7 +75,7 @@ export default function HomeScreen() {
     <Text variant="muted">Could not load Continue Watching.</Text>
     <Button variant="secondary" className="self-start" onPress={() => void resumeQuery.refetch()}><Text>Try again</Text></Button>
   </View> : null;
-  const addonQuery = useQuery({ queryKey: ['home-addon-catalogs'], queryFn: ({ signal }) => stremioStreams.loadHomeCatalogs(signal), enabled: focused, staleTime: 0, retry: false });
+  const addonQuery = useQuery({ queryKey: ['home-addon-catalogs', metadata.titleRevision], queryFn: ({ signal }) => stremioStreams.loadHomeCatalogs(signal), enabled: focused && metadata.status !== 'loading' && accountQuery.data === true, staleTime: 0, retry: false });
   const discoverySections = tmdbToken && tmdb.sections.length ? tmdb.sections : query.data?.sections ?? [];
   const sections = useMemo(() => [...discoverySections, ...(addonQuery.data ?? [])], [discoverySections, addonQuery.data]);
   // Featured titles use the web's independent watch-availability feeds. Do
