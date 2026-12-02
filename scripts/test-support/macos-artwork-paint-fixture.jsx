@@ -1,0 +1,61 @@
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {HomeHero} from '../../components/home-hero';
+import {MediaSection} from '../../components/media-section';
+import {SeasonEpisodes} from '../../components/season-episodes';
+import layout from '../../components/layout-content.module.css';
+
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const frame=()=>new Promise(requestAnimationFrame);
+const origin=location.origin;
+const art=i=>origin+'/art/image'+i+'.svg';
+const items=Array.from({length:20},(_,i)=>({id:'tt'+(100+i),type:'series',name:'Title '+(i+1),background:art(i),poster:art(i),logo:origin+'/art/logo'+i+'.svg',seasonNumber:1,episodeNumber:i+1,progressPercent:40,resumePositionTicks:600,resumeDurationSeconds:1200,description:'A colorful scene for recording paint behavior.'}));
+const videos=Array.from({length:8},(_,i)=>({id:'tt900:1:'+(i+1),title:'Episode title '+(i+1),season:1,episode:i+1,thumbnail:art(30+i),overview:'Every word of the episode description should remain visible throughout the artwork reveal.',runtime:45,released:'2025-01-01'}));
+const root=createRoot(document.querySelector('#fixture'));
+let phase='initial', start=performance.now(), running=true;
+const phases=[],frames=[];
+const mark=name=>{phase=name;phases.push({name,ms:Math.round(performance.now()-start)});document.querySelector('#phase').textContent=name};
+const box=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)};
+const describe=e=>{const s=getComputedStyle(e);return {box:box(e),opacity:s.opacity,visibility:s.visibility,display:s.display}};
+const sample=()=>{
+  if(!running)return;
+  const page=document.querySelector('#page'),rail=document.querySelector('[data-resume-rail]');
+  const cards=[...document.querySelectorAll('[data-continue-watching]')];
+  const visible=cards.filter(c=>{const r=c.getBoundingClientRect();return r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight});
+  const episodes=[...document.querySelectorAll('[data-episode-id]')].filter(c=>{const r=c.getBoundingClientRect();return r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight});
+  frames.push({ms:Math.round(performance.now()-start),phase,scroll:page?.scrollTop||0,left:rail?.scrollLeft||0,count:cards.length,
+    cards:visible.map(c=>({box:box(c),images:[...c.querySelectorAll('img')].map(i=>({complete:i.complete,width:i.naturalWidth,state:i.dataset.artworkState,...describe(i)})),blur:[...c.querySelectorAll('[data-resume-blur]')].map(p=>({ready:p.dataset.blurReady||null,...describe(p),filter:getComputedStyle(p.firstElementChild).filter}))})),
+    episodes:episodes.map(c=>({box:box(c),title:describe(c.querySelector('h3')),material:c.querySelector('[data-material-reveal],[data-material-pending]')?.dataset,canvas:c.querySelector('canvas')?describe(c.querySelector('canvas')):null})),
+    hero:[...document.querySelectorAll('[data-hero-backdrop-active=true]')].map(describe)});
+  requestAnimationFrame(sample);
+};
+async function main(){
+  await wait(1000);mark('episode-cold');
+  root.render(<main id="page" data-page-scroll className={layout.viewport}><div id="episode-section"><SeasonEpisodes showId="tt900" prefetchedVideos={videos} prefetchedComplete previewPlayback currentSeasonNumber={1}/></div></main>);
+  requestAnimationFrame(sample);
+  await wait(2500);
+  mark('episode-settled');await wait(700);
+  mark('home-cold');
+  root.render(<main id="page" data-page-scroll className={layout.viewport}><HomeHero items={items.slice(0,4)} resume={{slide:'series:tt100',rotation:false}}/><div className="fixture-rows"><MediaSection sectionName="Continue Watching" mediaItems={items} continueWatching/><div className="fixture-spacer"/></div></main>);
+  await wait(2700);
+  const page=document.querySelector('#page'),rail=document.querySelector('[data-resume-rail]');
+  if(!page||!rail)throw Error('Missing Home rail');
+  const row=rail.closest('section');
+  page.scrollTop=row.offsetTop-24;
+  mark('resume-settled');await wait(900);
+  mark('resume-press');
+  const card=rail.querySelector('[data-continue-watching]');
+  const pointer=type=>card.dispatchEvent(new PointerEvent(type,{pointerType:'mouse',button:0,isPrimary:true,bubbles:true}));
+  for(let i=0;i<4;i++){pointer('pointerdown');await wait(170);pointer('pointerup');await wait(260)}
+  mark('horizontal-fast');
+  for(const x of [0,1500,2600,4300,6500,3000,0,5500,0]){rail.scrollLeft=x;await wait(110)}
+  await wait(750);mark('horizontal-sweep');
+  for(let i=0;i<60;i++){rail.scrollLeft=i*110;await frame()}
+  for(let i=60;i>=0;i--){rail.scrollLeft=i*110;await frame()}
+  mark('vertical-fast');
+  for(const y of [0,1500,0,row.offsetTop-24,1800,0,row.offsetTop-24,0]){page.scrollTop=y;await wait(150)}
+  mark('hero-settled');await wait(900);
+  running=false;
+  return {ok:true,frames,phases,reducedTransparency:matchMedia('(prefers-reduced-transparency: reduce)').matches,userAgent:navigator.userAgent};
+}
+main().catch(error=>({ok:false,error:String(error.stack||error),frames,phases})).then(report=>window.ipc.postMessage(JSON.stringify(report)));
