@@ -109,8 +109,8 @@ export function SearchBar({ className = "", initialQuery = "", compact = false, 
                 let receivedResults = false;
                 try {
                     const trimmedQuery = searchQuery.trim();
-                    // Each source can finish independently. Keep add-on matches
-                    // first, as in submitted search, and preserve provider rank.
+                    // Each source can finish independently. Keep provider rank
+                    // authoritative and use add-ons to supplement the shortlist.
                     let addonItems: SearchResult[] = [], providerItems: SearchResult[] = [];
 
                     await fetchSearchSuggestions(trimmedQuery, (sections) => {
