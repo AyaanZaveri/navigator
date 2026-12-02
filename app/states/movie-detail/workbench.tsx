@@ -66,10 +66,6 @@ function Stage({ id }: { id: StateId }) {
     const { movie, cast, companies, collection, recommendations } = fixture(id);
     const account = useMemo(() => accountFixture(id), [id]);
     const authenticated = id !== "guest" && id !== "series-guest";
-    useEffect(() => {
-        document.documentElement.toggleAttribute("data-compact-titles", id === "streams-compact");
-        return () => document.documentElement.removeAttribute("data-compact-titles");
-    }, [id]);
     return <JotaiProvider>
         <AccountProvider authenticated={authenticated}>
             <WatchHistoryProvider key={id} enabled={authenticated} fetchItems={account.fetchItems} saveStatus={account.saveStatus}>
