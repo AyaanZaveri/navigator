@@ -42,9 +42,18 @@ assert.equal(opaque.episodeNumber, 12);
 
 let saved;
 let sharedPlayback;
+let chooseSource = false;
+let pathname = '/series/show';
+const navigated = [], drawerRequests = [];
+const settings = { useSettings: () => ({ playbackPreferences: { openStreamsOnEpisodeSelect: chooseSource } }) };
+const navigation = { usePathname: () => pathname, useRouter: () => ({ push: path => navigated.push(path) }) };
+const drawer = { episodeStreamKey: (season, episode) => `${season}:${episode}`, requestEpisodeStreamDrawer: key => drawerRequests.push(key) };
 const played = [];
 const { MediaPlayButton } = load('components/media-page/play-button.tsx', {
     require: name => {
+        if (name === '@/contexts/settings-context') return settings;
+        if (name === 'next/navigation') return navigation;
+        if (name === '@/lib/media/episode-stream-intent') return drawer;
         if (name === 'react') return { useState: () => [saved, () => {}], useEffect() {} };
         if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
         if (name === '@/lib/media/resume-playback') return helpers;
@@ -89,6 +98,18 @@ assert.equal(played.at(-1).mediaSourceId, progress.videoId, 'Show overview resum
 showTree.props.children[1].props.children[0].props.children.props.onClick();
 assert.equal(played.at(-1).mediaSourceId, progress.videoId, 'Overview restart plays the resume episode from zero');
 assert.equal(played.at(-1).resumePositionTicks, 0);
+chooseSource = true;
+const previousPlays = played.length;
+render(overview).props.children[0].props.onClick();
+assert.equal(drawerRequests.at(-1), '1:3');
+assert.equal(navigated.at(-1), '/series/show/1/3');
+assert.equal(played.length, previousPlays);
+pathname = '/series/show/1/3';
+render(media, null).props.children[0].props.onClick();
+assert.equal(drawerRequests.at(-1), '1:3');
+assert.equal(navigated.length, 1);
+assert.equal(played.length, previousPlays);
+chooseSource = false;
 const unwatched = render(media, null);
 assert.equal(unwatched.props.children[0].props.children[1].props.children[0], 'Play');
 assert.equal(unwatched.props.children[1], false, 'No redundant restart button without progress');
@@ -102,6 +123,9 @@ async function testDetailProgress() {
     const { MediaPlayButton } = load('components/media-page/play-button.tsx', {
         react: h.react, 'react/jsx-runtime': h.jsx,
         '@/lib/media/resume-playback': helpers,
+        '@/contexts/settings-context': settings,
+        'next/navigation': navigation,
+        '@/lib/media/episode-stream-intent': drawer,
         '@/app/actions': { fetchPlaybackProgress: async (id, videoId, identity) => {
             lookups.push([id, videoId, identity.type, identity.imdbId]);
             return { ...progress, videoId };
