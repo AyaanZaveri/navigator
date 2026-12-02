@@ -203,14 +203,15 @@ export class BrowserPreviewFrames {
     }
 }
 
-/** Leading request is immediate; sustained movement gets the latest point every 60 ms. */
+/** Leading request is immediate; sustained movement gets the latest point at the configured interval. */
 export class PreviewScheduler {
     private last = 0;
     private timer?: ReturnType<typeof setTimeout>;
     private pending?: () => void;
+    constructor(private interval = 60) {}
     want(time: number, request: (_time: number) => void) {
         this.pending = () => request(time);
-        const delay = Math.max(0, 60 - (Date.now() - this.last));
+        const delay = Math.max(0, this.interval - (Date.now() - this.last));
         if (delay === 0) this.flush();
         else if (!this.timer) this.timer = setTimeout(this.flush, delay);
     }

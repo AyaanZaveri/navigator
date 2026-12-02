@@ -65,10 +65,10 @@ function PreviewSource({ media, source, time, displayTime, duration, active: fal
     const cache = useRef(new PreviewCache());
     const browser = useRef<BrowserPreviewFrames | null>(null);
     const range = useRef<RangePreviewFrames | null>(null);
-    const scheduler = useRef(new PreviewScheduler());
+    const nativeFrames = !!native && typeof window !== "undefined" && (window.navigatorDesktop?.capabilities?.nativePreviews || window.navigatorDesktop?.platform === "android");
+    const scheduler = useRef(new PreviewScheduler(nativeFrames ? 24 : 60));
     const ticket = useRef(0);
     const invalidate = useCallback(() => { ticket.current++; }, []);
-    const nativeFrames = !!native && typeof window !== "undefined" && (window.navigatorDesktop?.capabilities?.nativePreviews || window.navigatorDesktop?.platform === "android");
     const muxPreview = /\.m3u8(?:[?#]|$)/i.test(source)
         || /^https:\/\/stream\.mux\.com\/[^/.?#]+(?:[?#]|$)/i.test(source);
     // Native keyframe extraction handles indexed files, not streaming manifests.
@@ -86,13 +86,21 @@ function PreviewSource({ media, source, time, displayTime, duration, active: fal
         const receive = (event: Event) => {
             const { position, src } = (event as CustomEvent<{ position: number; src: string }>).detail;
             const at = wanted.current;
-            if (at !== null) {
-                // Show completed work during continuous motion. Requiring its
-                // interval to contain the cursor starves display on slow reads.
-                // A cached frame for the current target always takes priority.
-                const cached = native.cachedPreview(at);
-                setFrame({ time: cached ? at : position, src: cached || src, video: false, unavailable: false });
+            if (at === null) return;
+            // A cached frame for the current target always takes priority.
+            const cached = native.cachedPreview(at);
+            if (cached) {
+                setFrame({ time: at, src: cached, video: false, unavailable: false });
+                return;
             }
+            // Show completed work during continuous motion, but never jump
+            // backwards to an out-of-order frame farther from the cursor.
+            setFrame((previous) => {
+                if (previous.src && previous.time !== null && Math.abs(position - at) > Math.abs(previous.time - at)) {
+                    return previous;
+                }
+                return { time: position, src, video: false, unavailable: false };
+            });
         };
         native.addEventListener("previewframe", receive);
         return () => native.removeEventListener("previewframe", receive);

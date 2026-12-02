@@ -95,7 +95,7 @@ export class MpvController extends EventTarget {
       const image = new Image(); image.src = src;
       void image.decode?.().catch(() => {});
       this.decodedPreviews.set(position, image);
-      while (this.decodedPreviews.size > 24) this.decodedPreviews.delete(this.decodedPreviews.keys().next().value!);
+      while (this.decodedPreviews.size > 36) this.decodedPreviews.delete(this.decodedPreviews.keys().next().value!);
     }
   }
   private previewOwner?: "scrub" | "chapter";
@@ -330,6 +330,11 @@ export class MpvController extends EventTarget {
       this.clearTrackSwitch(kind);
       throw error;
     }
+  }
+  /** The controls appeared. Native reopens a preview decoder that idled out. */
+  warmPreviews() {
+    if (this.disposed || !this.session || !this.bridge.capabilities?.previewWarm) return;
+    this.bridge.send({ type: "preview-warm", session: this.session });
   }
   get previewBusy() { return this.previewPending !== undefined; }
   async previewIfIdle(position: number): Promise<string | null | undefined> {

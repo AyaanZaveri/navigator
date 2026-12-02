@@ -87,6 +87,13 @@ console.log('PASS: preview buckets/LRU, latest-request coalescing, cache hits, c
     scheduler.cancel();
     await new Promise(resolve => setTimeout(resolve, 80));
     assert.deepEqual(requests, [0, 4], 'Leaving hover must cancel the queued request');
+    const fast = [];
+    const nativeScheduler = new context.exports.PreviewScheduler(24);
+    nativeScheduler.want(10, time => fast.push(time));
+    nativeScheduler.want(12, time => fast.push(time));
+    nativeScheduler.want(14, time => fast.push(time));
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.deepEqual(fast, [10, 14], 'Native preview scheduler should dispatch the latest point within its shorter interval');
     console.log('PASS: leading/trailing preview throttle and queued-request cancellation');
 })().catch(error => { console.error(error); process.exitCode = 1; });
 
