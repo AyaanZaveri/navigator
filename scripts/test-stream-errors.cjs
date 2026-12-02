@@ -11,6 +11,12 @@ const visibleText = node => Array.isArray(node) ? node.map(visibleText).join('')
     const viewport = { matches: false, addEventListener() {}, removeEventListener() {} };
     let attempts = 0, invalidations = 0, released = 0;
     const played = [];
+    const playedTargets = [];
+    const progressReads = [];
+    const windowListeners = new Map();
+    let authenticated = true;
+    let fetchProgress = async () => null;
+    let media = { id: 'tt123:2:2', seriesId: 'tt123', episodeId: 'tt123:2:2', type: 'series', name: 'Episode' };
     let publishStreams, cached;
     const addonApi = load('lib/media/fetch-addon-streams.ts', {}, { URL, URLSearchParams, Response });
     let rateLimitError;
@@ -38,11 +44,11 @@ const visibleText = node => Array.isArray(node) ? node.map(visibleText).join('')
         react: new Proxy({}, { get: (_, key) => h.react[key] }), 'react/jsx-runtime': h.jsx,
         '@/lib/media/fetch-addon-streams': addonApi,
         '@/components/stream-query-provider': { useStreamQueries: () => queries },
-        '@/contexts/account-context': { useAccountAccess: () => ({ authenticated: true }) },
+        '@/contexts/account-context': { useAccountAccess: () => ({ authenticated }) },
         '@/contexts/MediaPlayerContext': { usePlaybackActions: () => ({
-            playMedia: async media => played.push(media.streamUrl), setIsPlayerVisible() {},
+            playMedia: async media => { played.push(media.streamUrl); playedTargets.push(media); }, setIsPlayerVisible() {},
         }) },
-        '@/app/actions': { fetchPlaybackProgress: async () => null },
+        '@/app/actions': { fetchPlaybackProgress: (...args) => { progressReads.push(args); return fetchProgress(...args); } },
         '@/components/ui/empty': Object.fromEntries(['Empty', 'EmptyDescription', 'EmptyHeader', 'EmptyMedia', 'EmptyTitle'].map(name => [name, name])),
         '@/components/ui/button': { Button: 'button' },
         '@/components/ui/avatar': { Avatar: 'Avatar', AvatarImage: 'AvatarImage', AvatarFallback: 'AvatarFallback' },
@@ -63,8 +69,8 @@ const visibleText = node => Array.isArray(node) ? node.map(visibleText).join('')
         './player-selection-controls.module.css': {},
         '@/components/arc/floating-surface.module.css': {},
         '@/components/account-ui/drawer.module.css': {},
-    }, { console: { error() {} }, window: { matchMedia: () => viewport } });
-    const render = streamSelection => { const tree = h.render(MediaActions, { media: { id: 'tt123:2:2', type: 'series', name: 'Episode' }, streamSelection }); h.flush(); return tree; };
+    }, { console: { error() {} }, window: { matchMedia: () => viewport, addEventListener(name, cb) { windowListeners.set(name, cb); }, removeEventListener(name) { windowListeners.delete(name); } } });
+    const render = streamSelection => { const tree = h.render(MediaActions, { media, streamSelection }); h.flush(); return tree; };
     const drawer = { currentUrl: null, onSelect() {} };
     const initialDrawer = render(drawer);
     assert.equal(find(initialDrawer, node => node.type === 'InputGroupInput').length, 1, 'Show stream search before the first snapshot');
@@ -191,6 +197,89 @@ const visibleText = node => Array.isArray(node) ? node.map(visibleText).join('')
     tree = render(drawer);
     assert.equal(find(tree, node => node.type === 'InputGroupInput').length, 1, 'Keep search mounted when there are no add-ons');
     assert.equal(visibleText(find(tree, node => node.props.role === 'status')[0]), '0 streams');
+    h.unmount(); h = hooks();
+    // The current episode uses a TMDB source but playback history is stored under IMDb.
+    media = { id: 'tmdb:42:1:2', seriesId: 'tmdb:42', episodeId: 'tmdb:42:1:2', type: 'series',
+        imdbId: 'tt42', tmdbId: 42, seasonNumber: 1, episodeNumber: 2, name: 'Episode 2' };
+    let resolveProgress;
+    fetchProgress = () => new Promise(resolve => { resolveProgress = resolve; });
+    render();
+    publishStreams([{ name: 'Chosen', url: fileUrl, behaviorHints: { proxyHeaders: { request: { Referer: 'https://media.example.com' } }, filename: 'Episode.mkv', videoSize: 123 } }]);
+    tree = render();
+    const countBefore = playedTargets.length;
+    find(tree, node => node.type === 'button' && node.props['aria-label'] === 'Play Chosen')[0].props.onClick();
+    await tick();
+    assert.equal(playedTargets.length, countBefore, 'Wait for the selected episode’s saved progress even when streams arrive first');
+    assert.equal(progressReads.at(-1)[0], 'tmdb:42');
+    assert.equal(progressReads.at(-1)[1], 'tmdb:42:1:2');
+    assert.equal(progressReads.at(-1)[2]?.imdbId, 'tt42', 'Pass metadata aliases to history lookup');
+    resolveProgress({ videoId: 'tmdb:42:1:2', resumePositionTicks: 754, totalDuration: 1800 });
+    await tick();
+    assert.equal(playedTargets.at(-1).resumePositionTicks, 754);
+    assert.equal(playedTargets.at(-1).mediaSourceId, 'tmdb:42:1:2');
+    assert.equal(playedTargets.at(-1).streamUrl, fileUrl);
+    assert.equal(playedTargets.at(-1).requestHeaders.Referer, 'https://media.example.com');
+    assert.equal(playedTargets.at(-1).subtitleFilename, 'Episode.mkv');
+    assert.equal(playedTargets.at(-1).subtitleVideoSize, 123);
+    // The history refresh must replace an older cached offset.
+    fetchProgress = async () => ({ videoId: media.episodeId, resumePositionTicks: 900, totalDuration: 1800 });
+    windowListeners.get('navigator-watch-history-changed')({ detail: { id: 'tt42' } });
+    find(tree, node => node.type === 'button' && node.props['aria-label'] === 'Play Chosen')[0].props.onClick();
+    await tick();
+    assert.equal(playedTargets.at(-1).resumePositionTicks, 900, 'Use fresh progress after a previous playback ends');
+
+    const select = async (target, progress, name = 'Chosen') => {
+        media = target;
+        fetchProgress = progress;
+        render();
+        publishStreams([{ name, url: fileUrl }]);
+        tree = render();
+        find(tree, node => node.type === 'button' && node.props['aria-label'] === `Play ${name}`)[0].props.onClick();
+        await tick();
+    };
+    const nextEpisode = { ...media, id: 'tmdb:42:1:3', episodeId: 'tmdb:42:1:3', episodeNumber: 3, resumePositionTicks: 50 };
+    await select(nextEpisode, async () => ({ videoId: 'tmdb:42:1:2', resumePositionTicks: 900, totalDuration: 1800 }));
+    assert.equal(playedTargets.at(-1).resumePositionTicks, undefined, 'Never resume the previous episode or a stale metadata offset');
+    await select({ ...nextEpisode, id: 'tmdb:42:1:4', episodeId: 'tmdb:42:1:4', episodeNumber: 4 }, async () => {
+        throw new Error('Progress request failed');
+    });
+    assert.equal(playedTargets.at(-1).resumePositionTicks, 50, 'Retain an exact metadata offset on a rejected progress request');
+    await select({ ...nextEpisode, id: 'tmdb:42:1:5', episodeId: 'tmdb:42:1:5', episodeNumber: 5 }, async () => null);
+    assert.equal(playedTargets.at(-1).resumePositionTicks, undefined, 'An authoritative empty result clears old metadata');
+    await select({ id: 'tmdb:21', imdbId: 'tt21', tmdbId: 21, type: 'movie', name: 'Movie' }, async () => ({
+        videoId: 'tmdb:21', resumePositionTicks: 1123, totalDuration: 7200,
+    }));
+    assert.equal(playedTargets.at(-1).resumePositionTicks, 1123, 'Movie stream rows resume saved progress too');
+    assert.equal(progressReads.at(-1)[2].imdbId, 'tt21');
+
+    const beforeCancelled = playedTargets.length;
+    await select(nextEpisode, () => new Promise(resolve => { resolveProgress = resolve; }));
+    media = { ...media, id: 'tmdb:42:1:6', episodeId: 'tmdb:42:1:6', episodeNumber: 6 };
+    const departedProgress = resolveProgress;
+    fetchProgress = async () => null;
+    render();
+    departedProgress({ videoId: nextEpisode.episodeId, resumePositionTicks: 754, totalDuration: 1800 });
+    await tick();
+    assert.equal(playedTargets.length, beforeCancelled, 'A pending stream selection cannot play after its episode route changes');
+
+    await select(nextEpisode, () => new Promise(resolve => { resolveProgress = resolve; }));
+    authenticated = false;
+    render();
+    resolveProgress({ videoId: nextEpisode.episodeId, resumePositionTicks: 754, totalDuration: 1800 });
+    await tick();
+    assert.equal(playedTargets.length, beforeCancelled, 'Signing out cancels pending resume playback');
+    assert.equal(windowListeners.size, 0, 'Clean up private history subscriptions on sign-out');
+    authenticated = true;
+    h.unmount(); h = hooks();
+    const beforeSwitching = progressReads.length;
+    let switched;
+    const switcher = { currentUrl: null, onSelect: stream => { switched = stream; } };
+    cached = { streams: [{ name: 'Chosen', url: fileUrl }], total: 1, pending: 0, complete: true };
+    tree = render(switcher);
+    find(tree, node => node.type === 'button' && node.props['aria-label'] === 'Play Chosen')[0].props.onClick();
+    assert.equal(switched.url, fileUrl, 'In-player stream changes still use the current playback position');
+    assert.equal(progressReads.length, beforeSwitching, 'In-player switching must not fetch saved progress');
+
     h.unmount();
     const ui = hooks();
     let selected = ['2160p'];

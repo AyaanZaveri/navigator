@@ -12,7 +12,9 @@ import {
     getStreamAddonTargets,
     fetchStreamsFromAddon,
     fetchMediaDetails,
+    fetchPlaybackProgress,
 } from "@/app/actions/media";
+import { resumePlaybackTarget } from "@/lib/media/resume-playback";
 import {
     buildEpisodePath,
     parseSeriesRouteId,
@@ -656,6 +658,10 @@ export const playMediaInputSchema = z.object({
         .string()
         .optional()
         .describe("Direct stream URL (legacy fallback; prefer streamId)"),
+    fromStart: z
+        .boolean()
+        .optional()
+        .describe("True only when the user explicitly asks to restart playback from the beginning."),
     mediaSourceId: z
         .string()
         .optional()
@@ -706,6 +712,7 @@ export const playMedia = tool({
         selectionId,
         streamChoice,
         streamUrl,
+        fromStart,
         mediaSourceId,
         subtitleFilename,
         subtitleVideoSize,
@@ -724,6 +731,7 @@ export const playMedia = tool({
             mediaId = `${seriesId || mediaId}:${seasonNumber}:${episodeNumber}`;
         }
         const episodeTarget = mediaType === "Episode" ? parseSeriesRouteId(mediaId) : undefined;
+        const requestedTitleId = episodeTarget?.seriesId || mediaId;
         // Resolve playback and display metadata together; never enumerate the season.
         const [resolvedMediaId, episodeDetails] = await Promise.all([
             playbackId(mediaId, mediaType, abortSignal),
@@ -779,12 +787,29 @@ export const playMedia = tool({
             return { success: false, action: "play", error: "The selected stream belongs to another title. Choose a stream for this title." };
         }
 
+        // Match direct stream-row playback: a chosen file resumes the specific
+        // movie or episode, unless the user explicitly requested a restart.
+        let resumePositionTicks = fromStart ? 0 : undefined;
+        if (!fromStart && resolvedStreamUrl && mediaType !== "Series") {
+            const type = mediaType === "Movie" ? "movie" : "series";
+            const id = seriesId || mediaId;
+            const videoId = mediaSourceId || mediaId;
+            const tmdbId = Number(/^(?:tmdb:)?([1-9]\d*)$/.exec(requestedTitleId)?.[1]);
+            const progress = await fetchPlaybackProgress(id, videoId, {
+                type, imdbId: /^tt\d+$/.test(id) ? id : undefined,
+                tmdbId: Number.isSafeInteger(tmdbId) ? tmdbId : undefined,
+            }).catch(() => null);
+            abortSignal?.throwIfAborted();
+            resumePositionTicks = resumePlaybackTarget({ id, name: mediaName, type, seriesId, mediaSourceId: videoId }, progress).resumePositionTicks;
+        }
+
         return {
             success: true,
             action: "play",
             mediaId,
             mediaName,
             mediaType,
+            resumePositionTicks,
             streamId: candidateStreamId || undefined,
             streamUrl: resolvedStreamUrl,
             mediaSourceId,

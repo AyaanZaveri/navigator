@@ -19,7 +19,9 @@ async function navigate(emptyProvider) {
     });
     const owner = createContinueWatchingWarmup(queries.speculate, () => Date.now(), true);
     const resume = { id: 'ttshow', type: 'series', mediaSourceId: 'ttshow:1:2', seasonNumber: 1, episodeNumber: 2 };
-    const show = { id: resume.id, type: 'series', name: 'The Rookie', videos: [{ id: resume.mediaSourceId, season: 1, episode: 2, title: 'Episode two' }] };
+    const show = { id: resume.id, type: 'series', name: 'The Rookie', resumePositionTicks: 999, resumeDurationSeconds: 3000,
+        videos: [{ id: resume.mediaSourceId, season: 1, episode: 2, title: 'Episode two',
+            resumePositionTicks: emptyProvider ? undefined : 754 }] };
     const pageHost = hooks(), routeHost = hooks();
     try {
         owner.warm(resume, true);
@@ -40,6 +42,9 @@ async function navigate(emptyProvider) {
             '@/contexts/account-context': { useAccountAccess: () => ({ authenticated: true }) },
         });
         const page = routeHost.render(EpisodeStreamsRouteAware, { show, prefetchedVideos: show.videos }); routeHost.flush();
+        assert.equal(page.props.children.props.media.resumePositionTicks, emptyProvider ? undefined : 754,
+            'Project only the selected episode’s saved metadata, never an unrelated series offset');
+        assert.equal(page.props.children.props.media.resumeDurationSeconds, undefined, 'Do not inherit the series duration');
         const { MediaActions } = load('components/media-actions.tsx', {
             react: pageHost.react, 'react/jsx-runtime': pageHost.jsx,
             '@/components/stream-query-provider': { useStreamQueries: () => queries },

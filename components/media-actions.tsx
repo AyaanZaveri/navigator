@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import type { MediaItem, StremioStream } from "@/types/stremio";
 import {
   Empty,
@@ -25,7 +25,9 @@ import { createPlaybackStreamRequest, type PlaybackStreamSnapshot, type StreamWi
 import { getAddonStreamErrorMessage } from "@/lib/media/fetch-addon-streams";
 import { useStreamQueries } from "@/components/stream-query-provider";
 import { projectPlaybackDetails } from "@/lib/media/playback-details";
-import { safeResumePosition } from "@/lib/media/resume-playback";
+import { resumePlaybackTarget, safeResumePosition, type ResumeProgress } from "@/lib/media/resume-playback";
+import { WATCH_HISTORY_CHANGED } from "@/lib/watch-history";
+import type { MediaToPlay } from "@/lib/atoms";
 import { useAccountAccess } from "@/contexts/account-context";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -83,28 +85,46 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
   const nextBatchStart = useRef<number | null>(null);
   const libraryItemId = activeMedia?.seriesId || activeId;
   const targetVideoId = activeMedia?.episodeId || activeMedia?.mediaSourceId || activeId;
-  const progressKey = `${libraryItemId}:${targetVideoId}`;
-  const [savedProgress, setSavedProgress] = useState<{ key: string; position?: number } | null>(null);
-  const resumePositionTicks = savedProgress?.key === progressKey ? savedProgress.position : activeMedia?.resumePositionTicks;
+  const { imdbId, tmdbId } = activeMedia ?? {};
+  const progressKey = `${activeType}:${libraryItemId}:${targetVideoId}:${imdbId}:${tmdbId}`;
+  const progressRequest = useRef<{ key: string; promise: Promise<ResumeProgress | null | undefined> } | null>(null);
+  const playIntent = useRef(0);
+
+  // Stream discovery and progress lookup run in parallel. A stream may be
+  // ready first, so keep the original lookup available to the play action.
+  const readProgress = useCallback(() => {
+    const identity = activeType === "movie" || activeType === "series"
+      ? { type: activeType, imdbId, tmdbId } : undefined;
+    const request = {
+      key: progressKey,
+      promise: libraryItemId
+        ? fetchPlaybackProgress(libraryItemId, targetVideoId, identity).catch(() => undefined)
+        : Promise.resolve(null),
+    };
+    progressRequest.current = request;
+    return request;
+  }, [libraryItemId, targetVideoId, progressKey, activeType, imdbId, tmdbId]);
 
   useEffect(() => {
     if (preview || !authenticated || !libraryItemId || switchingStream) return;
-    let cancelled = false;
-
-    void (async () => {
-      const progress = await fetchPlaybackProgress(
-        libraryItemId,
-        targetVideoId,
-      );
-      if (!cancelled) setSavedProgress({ key: progressKey, position: activeType === "series"
-        ? safeResumePosition(progress?.resumePositionTicks, progress?.totalDuration, true)
-        : progress?.resumePositionTicks });
-    })();
-
-    return () => {
-      cancelled = true;
+    const refresh = (event: Event) => {
+      const changedId = (event as CustomEvent<{ id?: string }>).detail?.id;
+      if (!changedId || changedId === libraryItemId || changedId === imdbId || (tmdbId && changedId === `tmdb:${tmdbId}`)) readProgress();
     };
-  }, [libraryItemId, targetVideoId, progressKey, activeType, authenticated, switchingStream, preview]);
+    readProgress();
+    if (typeof window !== "undefined") {
+      window.addEventListener(WATCH_HISTORY_CHANGED, refresh);
+      window.addEventListener("focus", refresh);
+    }
+    return () => {
+      playIntent.current++;
+      progressRequest.current = null;
+      if (typeof window !== "undefined") {
+        window.removeEventListener(WATCH_HISTORY_CHANGED, refresh);
+        window.removeEventListener("focus", refresh);
+      }
+    };
+  }, [libraryItemId, imdbId, tmdbId, authenticated, switchingStream, preview, readProgress]);
 
   useEffect(() => {
     if (preview || !authenticated || !activeId || !activeType) return;
@@ -222,7 +242,7 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
       !!activeMedia.seriesId &&
       !!activeMedia.episodeId;
 
-    await playMedia({
+    const target: MediaToPlay = {
       details: projectPlaybackDetails({ ...activeMedia, id: activeMedia.seriesId || activeMedia.id, name: activeMedia.showName || activeMedia.name }),
       detailsLoaded: true,
       id: isEpisode ? activeMedia.seriesId! : activeMedia.id,
@@ -230,7 +250,7 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
         ? activeMedia.episodeTitle || activeMedia.name
         : activeMedia.name,
       type: activeMedia.type,
-      resumePositionTicks,
+      resumePositionTicks: activeMedia.resumePositionTicks,
       streamUrl,
       mediaSourceId: isEpisode ? activeMedia.episodeId : activeMedia.id,
       seriesId: isEpisode ? activeMedia.seriesId : undefined,
@@ -246,7 +266,28 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
       requestHeaders: stream.behaviorHints?.proxyHeaders?.request,
       subtitleFilename: stream.behaviorHints?.filename,
       subtitleVideoSize: stream.behaviorHints?.videoSize,
-    });
+    };
+
+    if (preview) {
+      await playMedia(target);
+    } else {
+      const intent = ++playIntent.current;
+      let request = progressRequest.current?.key === progressKey ? progressRequest.current : readProgress();
+      let progress = await request.promise;
+      // If a history refresh replaced the request while we were waiting, use
+      // its result instead. Never launch an older selection or departed route.
+      while (intent === playIntent.current && progressRequest.current?.key === progressKey && progressRequest.current !== request) {
+        request = progressRequest.current;
+        progress = await request.promise;
+      }
+      if (intent !== playIntent.current || progressRequest.current?.key !== progressKey) return;
+      // A rejected action can fall back to exact metadata already on the
+      // selected item. A successful empty/mismatched result clears the offset.
+      const playback = progress === undefined
+        ? { ...target, resumePositionTicks: safeResumePosition(activeMedia.resumePositionTicks, activeMedia.resumeDurationSeconds, activeType === "series") }
+        : resumePlaybackTarget(target, progress);
+      await playMedia(playback);
+    }
     setIsPlayerVisible(true);
   };
 
