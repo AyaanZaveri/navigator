@@ -103,6 +103,7 @@ test('CI root Back verification reads the full window dump and requires launcher
   assert.match(script, /grep -F 'mCurrentFocus'[^\n]*grep -F "\$launcher\/"/);
   assert.match(script, /\[\[ "\$launcher_focused" == 1 \]\] \|\| result=1/);
   assert.match(script, /'backType=1' in line and 'triggerBack=true' in line/);
+  assert.match(script, /\[\[ "\$system_commit" == 1 \]\] \|\| result=1/);
 });
 
 test('predictive Back CI retries lost transport only, not an assertion failure on a connected emulator', t => {

@@ -75,16 +75,29 @@ if [[ "$result" == 0 && "$flow" == *android-back-full.yaml ]]; then
     fi
     sleep 1
   done
-  timeout 15 adb logcat -d -v brief -s CoreBackPreview:D '*:S' > "$out/system-back-after.log"
   require_device
   [[ "$launcher_focused" == 1 ]] || result=1
-  # Only count new system events from this final swipe, not prior route gestures.
-  python3 - "$out/system-back-before.log" "$out/system-back-after.log" <<'PY' || result=1
+  # Launcher focus can precede the system animation's completion callback.
+  # Wait for the new committed event, not just the destination or onset.
+  system_commit=0
+  for _ in $(seq 1 10); do
+    timeout 15 adb logcat -d -v brief -s CoreBackPreview:D '*:S' > "$out/system-back-after.log" || true
+    require_device
+    # Only count new system events from this final swipe, not prior route gestures.
+    if python3 - "$out/system-back-before.log" "$out/system-back-after.log" <<'PY'
 import pathlib, sys
 before, after = [pathlib.Path(p).read_text().splitlines() for p in sys.argv[1:]]
 new = after[len(before):] if after[:len(before)] == before else []
-assert any('backType=1' in line and 'triggerBack=true' in line for line in new), new[-20:]
+if not any('backType=1' in line and 'triggerBack=true' in line for line in new):
+    sys.exit(1)
 print('Verified Android system back-to-launcher preview')
 PY
+    then
+      system_commit=1
+      break
+    fi
+    sleep 1
+  done
+  [[ "$system_commit" == 1 ]] || result=1
 fi
 exit "$result"
