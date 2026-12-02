@@ -3,7 +3,7 @@
 use std::{
     collections::BTreeMap,
     io::{self, Read, Write},
-    net::{Shutdown, SocketAddr, TcpListener, TcpStream},
+    net::{SocketAddr, TcpListener, TcpStream},
     sync::{
         Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -19,9 +19,11 @@ const MAX_PIECES: usize = 4096;
 /// Minimum upstream fetch size for keyframe-sized preview reads (>= 64 KiB)
 /// so a keyframe larger than the initial container guess avoids a second RTT.
 const PREVIEW_READAHEAD_TRIGGER: u64 = 64 << 10;
-const PREVIEW_MIN_FETCH: u64 = 512 << 10;
+const PREVIEW_MIN_FETCH: u64 = 160 << 10;
 // Thumbnail workers and the relay share the same concurrency budget.
-pub(crate) const PREVIEW_READ_SLOTS: usize = 3;
+// Four slots keep one worker ready for the latest cursor target while up to
+// three earlier in-flight keyframe fetches finish into the cache.
+pub(crate) const PREVIEW_READ_SLOTS: usize = 4;
 const PREVIEW_WAIT: Duration = Duration::from_millis(150);
 
 type Headers = BTreeMap<String, String>;
@@ -371,7 +373,7 @@ impl MediaSource {
                         break;
                     };
                     // Unauthenticated slow connections are bounded too.
-                    if source.playback_connections.load(Ordering::Relaxed) >= 8 {
+                    if source.playback_connections.load(Ordering::Relaxed) >= 10 {
                         continue;
                     }
                     source.playback_connections.fetch_add(1, Ordering::Relaxed);
@@ -699,7 +701,6 @@ fn relay(
     let mut reader = response.into_body().into_reader();
     let mut at = start;
     let mut bytes = [0_u8; CHUNK];
-    let mut signaled_eof = false;
     while at <= fetch_end && !source.closed.load(Ordering::Acquire) {
         let len = (fetch_end - at).saturating_add(1).min(CHUNK as u64) as usize;
         let n = reader.read(&mut bytes[..len])?;
@@ -718,16 +719,12 @@ fn relay(
         if prev <= write_end {
             let write_len = (write_end - prev).saturating_add(1).min(n as u64) as usize;
             socket.write_all(&bytes[..write_len])?;
-            // Release the loopback reader immediately once its requested range is
-            // complete, while any preview read-ahead finishes caching in-flight.
-            if at > write_end && write_end < fetch_end && !signaled_eof {
-                let _ = socket.shutdown(Shutdown::Write);
-                signaled_eof = true;
-            }
         }
     }
     // ureq only returns a keep-alive connection to its pool when read() observes
-    // EOF after Content-Length is fulfilled. This performs zero network I/O.
+    // EOF after Content-Length is fulfilled. Finish recycling before returning
+    // EOF to the loopback caller so an immediate follow-up hover reuses the
+    // warm TCP+TLS socket instead of opening a second connection.
     if at > fetch_end {
         let _ = reader.read(&mut [0_u8; 1]);
     }
@@ -1505,7 +1502,7 @@ pub(crate) mod tests {
             get(&source.playback_url(), Some("bytes=0-1023")).1,
             expected[..1024]
         );
-        // Simulate a 96 KiB MKV keyframe initial guess followed by a tail read up to 240 KiB.
+        // Simulate a 96 KiB MKV keyframe initial guess followed by a tail read up to 150 KiB.
         let first_end = 1024 + 96 * 1024 - 1;
         assert_eq!(
             get(
@@ -1516,7 +1513,7 @@ pub(crate) mod tests {
             expected[1024..=first_end]
         );
         let tail_start = first_end + 1;
-        let tail_end = 1024 + 240 * 1024 - 1;
+        let tail_end = 1024 + 150 * 1024 - 1;
         assert_eq!(
             get(
                 &source.preview_url(),

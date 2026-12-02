@@ -29,6 +29,10 @@ struct State {
     /// Keyframe time of a warm-up render, published as a cached frame only.
     warm: Option<u64>,
     warm_cursor: usize,
+    /// Speculative adjacent keyframe times cached silently in ImageServer.
+    prefetched: Vec<u64>,
+    last_index: Option<usize>,
+    direction: isize,
     last_use: Instant,
 }
 struct Shared {
@@ -68,6 +72,9 @@ impl Previews {
                 unavailable: false,
                 warm: None,
                 warm_cursor: 0,
+                prefetched: Vec::new(),
+                last_index: None,
+                direction: 0,
                 last_use: Instant::now(),
             }),
         });
@@ -180,6 +187,39 @@ fn picture(shared: &Shared, image: &Thumbnail) -> Picture {
         .unwrap_or_else(|| format!("data:image/jpeg;base64,{}", STANDARD.encode(&image.jpeg)));
     (image.time_ms, src)
 }
+/// Speculatively fetches one adjacent keyframe in the scrub direction into
+/// ImageServer while the decoder is otherwise idle, without emitting events.
+fn prefetch_adjacent(state: &mut State, shared: &Shared, current_index: usize) {
+    if state.direction == 0 {
+        return;
+    }
+    let Some(decoder) = state.decoder.as_ref() else {
+        return;
+    };
+    let Some(next_index) = current_index.checked_add_signed(state.direction) else {
+        return;
+    };
+    let Some(entry) = decoder.keyframes().entries.get(next_index) else {
+        return;
+    };
+    let time = entry.time_ms;
+    if state.prefetched.contains(&time)
+        || shared
+            .images
+            .as_ref()
+            .is_some_and(|images| images.cached(time).is_some())
+    {
+        return;
+    }
+    if let Some(image) = decoder.want(time, None) {
+        let _ = picture(shared, &image);
+    } else {
+        if state.prefetched.len() >= 4 {
+            state.prefetched.remove(0);
+        }
+        state.prefetched.push(time);
+    }
+}
 fn answer(state: &mut State, shared: &Shared) -> Option<(Request, Option<Picture>)> {
     let wanted = state.wanted?;
     if state.unavailable {
@@ -188,38 +228,66 @@ fn answer(state: &mut State, shared: &Shared) -> Option<(Request, Option<Picture
     let decoder = state.decoder.as_ref()?;
     let index = decoder.keyframes().at(wanted.position);
     let time = decoder.keyframes().entries.get(index)?.time_ms;
+    if let Some(prev) = state.last_index
+        && prev != index
+    {
+        state.direction = if index > prev { 1 } else { -1 };
+    }
+    state.last_index = Some(index);
     state.expected = Some(time);
     if let Some(src) = shared
         .images
         .as_ref()
         .and_then(|images| images.cached(time))
     {
+        prefetch_adjacent(state, shared, index);
         return Some((wanted, Some((time, src))));
     }
-    decoder
-        .want(wanted.position, None)
-        .map(|image| (wanted, Some(picture(shared, &image))))
+    decoder.want(wanted.position, None).map(|image| {
+        let pic = picture(shared, &image);
+        prefetch_adjacent(state, shared, index);
+        (wanted, Some(pic))
+    })
 }
 fn publish(weak: &Weak<Shared>, image: Arc<Thumbnail>) {
     let Some(shared) = weak.upgrade() else {
         return;
     };
-    let (wanted, current, warmed) = {
+    let (wanted, current, warmed, prefetched, next_prefetch) = {
         let mut state = shared.state.lock().unwrap();
         if state.closed {
             return;
         }
         state.last_use = Instant::now();
         let warmed = state.warm.take_if(|time| *time == image.time_ms).is_some();
-        (state.wanted, state.expected == Some(image.time_ms), warmed)
+        let prefetched = state
+            .prefetched
+            .iter()
+            .position(|time| *time == image.time_ms)
+            .map(|idx| state.prefetched.remove(idx))
+            .is_some();
+        let current = state.expected == Some(image.time_ms);
+        let next_prefetch = (current && state.wanted.is_some())
+            .then(|| state.decoder.as_ref().map(|d| d.keyframes().at(image.time_ms)))
+            .flatten();
+        (state.wanted, current, warmed, prefetched, next_prefetch)
     };
     // Retain useful completed work even when the pointer has moved on.
-    let image = picture(&shared, &image);
+    let pic = picture(&shared, &image);
+    if let Some(idx) = next_prefetch {
+        let mut state = shared.state.lock().unwrap();
+        if !state.closed && state.expected == Some(image.time_ms) && state.wanted.is_some() {
+            prefetch_adjacent(&mut state, &shared, idx);
+        }
+    }
+    if prefetched && !current {
+        return;
+    }
     if let Some(wanted) = wanted {
-        send(&shared, current.then_some(wanted), Some(image));
+        send(&shared, current.then_some(wanted), Some(pic));
     } else if warmed {
         // The frontend fetches and caches it, which warms its image path too.
-        send(&shared, None, Some(image));
+        send(&shared, None, Some(pic));
     }
 }
 fn send(shared: &Shared, request: Option<Request>, image: Option<Picture>) {
