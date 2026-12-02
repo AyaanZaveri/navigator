@@ -312,7 +312,12 @@ final class PlaybackBridge {
         trace("yield at=\(Int(seconds)) phase=\(String(describing: engine.playbackPhase))", since: yielded)
         // Keyframe mode: one decoded picture per hover. Frame-accurate previews
         // decode the whole GOP, which takes seconds for long-GOP 4K releases.
-        guard let image = await extractor.thumbnail(at: seconds, maxWidth: 448) else { return nil }
+        // FFmpeg's Matroska seek parses every cluster to the end of the file when
+        // the target resolves to the last cue, which took 3.7 s on a CDN-like
+        // origin. Read the end credits from a keyframe at least 12 s earlier.
+        let duration = engine.duration
+        let read = duration.isFinite && duration > 60 ? min(seconds, duration - 12) : seconds
+        guard let image = await extractor.thumbnail(at: read, maxWidth: 448) else { return nil }
         return (image, seconds, nil)
     }
 
