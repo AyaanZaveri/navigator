@@ -24,7 +24,7 @@ const PREVIEW_MIN_FETCH: u64 = 160 << 10;
 // Four slots keep one worker ready for the latest cursor target while up to
 // three earlier in-flight keyframe fetches finish into the cache.
 pub(crate) const PREVIEW_READ_SLOTS: usize = 4;
-const PREVIEW_WAIT: Duration = Duration::from_millis(150);
+const PREVIEW_WAIT: Duration = Duration::from_millis(250);
 
 type Headers = BTreeMap<String, String>;
 
@@ -264,32 +264,42 @@ impl Shared {
         if self.closed.load(Ordering::Acquire) {
             return Err(invalid());
         }
-        let mut request = if method == "HEAD" {
-            self.agent.head(&self.original)
-        } else {
-            self.agent.get(&self.original)
-        };
-        for (name, value) in &self.headers {
-            if !matches!(
-                name.to_ascii_lowercase().as_str(),
-                "host" | "range" | "if-range" | "connection" | "content-length" | "accept-encoding"
-            ) {
-                request = request.header(name, value);
+        for attempt in 0..2 {
+            if self.closed.load(Ordering::Acquire) {
+                return Err(invalid());
+            }
+            let mut request = if method == "HEAD" {
+                self.agent.head(&self.original)
+            } else {
+                self.agent.get(&self.original)
+            };
+            for (name, value) in &self.headers {
+                if !matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "host" | "range" | "if-range" | "connection" | "content-length" | "accept-encoding"
+                ) {
+                    request = request.header(name, value);
+                }
+            }
+            request = request.header("Accept-Encoding", "identity");
+            if let Some(range) = range {
+                request = request.header("Range", range);
+            }
+            if let Some(validator) = validator {
+                request = request.header("If-Range", validator);
+            }
+            match request
+                .config()
+                .timeout_per_call(preview.then_some(Duration::from_secs(4)))
+                .build()
+                .call()
+            {
+                Ok(response) => return Ok(response),
+                Err(_) if attempt == 0 && !self.closed.load(Ordering::Acquire) => continue,
+                Err(_) => return Err(invalid()),
             }
         }
-        request = request.header("Accept-Encoding", "identity");
-        if let Some(range) = range {
-            request = request.header("Range", range);
-        }
-        if let Some(validator) = validator {
-            request = request.header("If-Range", validator);
-        }
-        request
-            .config()
-            .timeout_per_call(preview.then_some(Duration::from_secs(4)))
-            .build()
-            .call()
-            .map_err(|_| invalid())
+        Err(invalid())
     }
 }
 
@@ -698,6 +708,18 @@ fn relay(
     reading: &Reading<'_>,
 ) -> io::Result<()> {
     let id = reading.id;
+    // ureq-proto treats HTTP/1.0 responses with Content-Length and no explicit
+    // Connection: close header as reusable even though HTTP/1.0 closes the
+    // socket after each response. Only recycle HTTP/1.1+ keep-alive sockets.
+    let conn = header(&response, "connection");
+    let keep_alive = match response.version() {
+        ureq::http::Version::HTTP_10 => conn
+            .as_deref()
+            .is_some_and(|v| v.eq_ignore_ascii_case("keep-alive")),
+        _ => !conn
+            .as_deref()
+            .is_some_and(|v| v.eq_ignore_ascii_case("close")),
+    };
     let mut reader = response.into_body().into_reader();
     let mut at = start;
     let mut bytes = [0_u8; CHUNK];
@@ -725,7 +747,7 @@ fn relay(
     // EOF after Content-Length is fulfilled. Finish recycling before returning
     // EOF to the loopback caller so an immediate follow-up hover reuses the
     // warm TCP+TLS socket instead of opening a second connection.
-    if at > fetch_end {
+    if keep_alive && at > fetch_end {
         let _ = reader.read(&mut [0_u8; 1]);
     }
     Ok(())
@@ -1556,5 +1578,59 @@ pub(crate) mod tests {
             cache.get(100 << 20).is_some(),
             "Preview bytes must still cache after playback reaches its cap"
         );
+    }
+    #[test]
+    fn http10_without_connection_close_never_poisons_keep_alive_pool() {
+        let body: Vec<u8> = (0..(256 * 1024)).map(|i| (i % 251) as u8).collect();
+        let expected = body.clone();
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let stopped = Arc::new(AtomicBool::new(false));
+        let stop = stopped.clone();
+        let server = std::thread::spawn(move || {
+            while !stop.load(Ordering::Acquire) {
+                let Ok((mut socket, _)) = listener.accept() else {
+                    break;
+                };
+                if stop.load(Ordering::Acquire) {
+                    break;
+                }
+                let Ok(req) = request(&mut socket) else {
+                    continue;
+                };
+                let range = Range::parse(req.range.as_deref()).unwrap();
+                let (start, end) = range.bounds(body.len() as u64).unwrap();
+                let slice = &body[start as usize..=end as usize];
+                let head = format!(
+                    "HTTP/1.0 206 Partial Content\r\nAccept-Ranges: bytes\r\nContent-Type: video/x-matroska\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{end}/{}\r\n\r\n",
+                    slice.len(),
+                    body.len()
+                );
+                let _ = socket.write_all(head.as_bytes());
+                let _ = socket.write_all(slice);
+                // HTTP/1.0 closes immediately after sending the body without Connection: close.
+            }
+        });
+        let source =
+            MediaSource::new(&format!("http://{address}/video.mkv"), &Headers::new()).unwrap();
+        assert_eq!(
+            get(&source.playback_url(), Some("bytes=0-1023")).1,
+            expected[..1024]
+        );
+        for offset in [4096_usize, 131072, 200000] {
+            let end = offset + 2047;
+            assert_eq!(
+                get(
+                    &source.preview_url(),
+                    Some(&format!("bytes={offset}-{end}"))
+                )
+                .1,
+                expected[offset..=end]
+            );
+        }
+        drop(source);
+        stopped.store(true, Ordering::Release);
+        let _ = TcpStream::connect(address);
+        let _ = server.join();
     }
 }
