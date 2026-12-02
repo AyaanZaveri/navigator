@@ -258,7 +258,10 @@ private actor RangeFetcher {
         }
     }
 
+    private static let traceEnabled = ProcessInfo.processInfo.environment["NAVIGATOR_PREVIEW_TRACE"] == "1"
+
     private func fetch(url: URL, start: UInt64, len: UInt64) async throws -> Data {
+        let started = ProcessInfo.processInfo.systemUptime
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.setValue("bytes=\(start)-\(start + len - 1)", forHTTPHeaderField: "Range")
@@ -272,6 +275,11 @@ private actor RangeFetcher {
         let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse, http.statusCode == 206 else {
             throw IndexError.httpRangeUnsupported
+        }
+        if Self.traceEnabled {
+            let ms = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
+            let line = "PREVIEW_TRACE http range=\(start)..\(start + len - 1) got=\(data.count / 1024)KiB \(ms)ms\n"
+            FileHandle.standardError.write(Data(line.utf8))
         }
         if let finalURL = http.url {
             activeURL = finalURL
@@ -1304,8 +1312,9 @@ actor KeyframePreviewer {
     private var unavailable = false
     private var shutDown = false
 
-    private var guessBytes: UInt64 = 320 * 1024
+    private var guessBytes: UInt64 = 512 * 1024
     private var observedSizes: [UInt64] = []
+    private static let traceEnabled = ProcessInfo.processInfo.environment["NAVIGATOR_PREVIEW_TRACE"] == "1"
 
     private var wanted: (request: Int, keyframeIndex: Int)?
     private var inFlight: Set<Int> = []
@@ -1479,12 +1488,21 @@ actor KeyframePreviewer {
     ) async -> StillResult? {
         let entry = index.entries[keyframeIndex]
         let guess = guessBytes
+        let t0 = ProcessInfo.processInfo.systemUptime
         guard let frameData = try? await ContainerParser.extractFrame(
             index: index, entry: entry, guess: guess, fetcher: fetcher
         ) else { return nil }
+        let t1 = ProcessInfo.processInfo.systemUptime
         recordFrameSize(UInt64(frameData.count))
         guard !shutDown else { return nil }
         guard let jpeg = await decoder.decodeJPEG(frameData: frameData) else { return nil }
+        let t2 = ProcessInfo.processInfo.systemUptime
+        if Self.traceEnabled {
+            let fetchMs = Int((t1 - t0) * 1000)
+            let decMs = Int((t2 - t1) * 1000)
+            let line = "PREVIEW_TRACE vt key=\(entry.timeMs)ms rel=\(entry.relative.map(String.init) ?? "nil") guess=\(guess / 1024)KiB frame=\(frameData.count / 1024)KiB jpeg=\(jpeg.count / 1024)KiB fetch=\(fetchMs)ms decode=\(decMs)ms\n"
+            FileHandle.standardError.write(Data(line.utf8))
+        }
         let range = index.range(for: keyframeIndex)
         return StillResult(position: range.lowerBound, range: range, jpeg: jpeg)
     }
