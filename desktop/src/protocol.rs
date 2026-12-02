@@ -90,6 +90,9 @@ pub enum Command {
         request: u64,
         position: Option<f64>,
     },
+    /// The player controls appeared, so a seek-bar hover may follow. Engines
+    /// reopen a preview decoder that idled out. It never reports a picture.
+    PreviewWarm { session: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -214,7 +217,7 @@ pub fn parse(text: &str) -> Result<Command, String> {
         Command::GlassConsumed { slot, sequence } if *slot > 2 || *sequence == 0 || *sequence > 9_007_199_254_740_991 => {
             return Err("Invalid shared frame acknowledgment".into());
         }
-        Command::Glass { session, .. } if session.is_empty() || session.len() > 128 => {
+        Command::Glass { session, .. } | Command::PreviewWarm { session } if session.is_empty() || session.len() > 128 => {
             return Err("Invalid playback session".into());
         }
         Command::MediaMetadata { session, title, subtitle, artwork }
@@ -342,6 +345,8 @@ mod tests {
         assert!(parse(r#"{"type":"load","session":"one","url":"https://example.com","headers":{"X-Test":"x\r\nInjected: x"}}"#).is_err());
         assert!(parse(r#"{"type":"seek","session":"one","position":-1}"#).is_err());
         assert!(parse(r#"{"type":"thumbnail","session":"one","request":1,"position":10}"#).is_ok());
+        assert!(matches!(parse(r#"{"type":"preview-warm","session":"one"}"#), Ok(Command::PreviewWarm { .. })));
+        assert!(parse(r#"{"type":"preview-warm","session":""}"#).is_err());
         assert!(
             parse(r#"{"type":"thumbnail","session":"one","request":2,"position":null}"#).is_ok()
         );

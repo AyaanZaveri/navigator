@@ -18,8 +18,13 @@ final class PlaybackBridge {
     private var session: String?
     private var loadTask: Task<Void, Never>?
     private var seekTask: Task<Void, Never>?
-    private var previewTask: Task<Void, Never>?
-    private var frameExtractor: FrameExtractor?
+    /// Keyframe stills for the seek bar, read from the source by a dedicated
+    /// extractor. One decode runs at a time and the newest hover goes next.
+    private var source: (url: URL, headers: [String: String])?
+    private var stills: FrameExtractor?
+    private var stillWanted: (request: Int, at: Double)?
+    private var stillWorker: Task<Void, Never>?
+    private var stillWarm: Task<Void, Never>?
     private var timer: Timer?
     private var generation = UUID()
     private var loaded = false
@@ -71,9 +76,14 @@ final class PlaybackBridge {
         generation = UUID()
         loadTask?.cancel()
         seekTask?.cancel()
-        previewTask?.cancel()
-        if let extractor = frameExtractor {
-            frameExtractor = nil
+        stillWorker?.cancel()
+        stillWorker = nil
+        stillWarm?.cancel()
+        stillWarm = nil
+        stillWanted = nil
+        source = nil
+        if let extractor = stills {
+            stills = nil
             Task { await extractor.shutdown() }
         }
         timer?.invalidate()
@@ -150,46 +160,18 @@ final class PlaybackBridge {
             }
             clearBitmap()
         case "thumbnail":
-            previewTask?.cancel()
             guard let at = message["position"] as? Double, at.isFinite, at >= 0,
                   let request = message["request"] as? Int else {
+                // The pointer left the bar. A decode in flight finishes as a cached frame.
+                stillWanted = nil
                 Task { await engine.releaseScrubPreviewDecoders() }
                 return
             }
-            let token = generation
-            previewTask = Task { [weak self] in
-                guard let self, self.generation == token, !Task.isCancelled else { return }
-                // Prefer retained media and the background still ladder. Neither
-                // opens another connection or seeks the playing decoder.
-                let frame = await self.engine.scrubPreviewFrame(atSeconds: at, refined: false, maxWidth: 448, isCancelled: { Task.isCancelled })
-                guard self.generation == token, !Task.isCancelled else { return }
-                var image = frame?.image
-                var position = frame?.actualSeconds
-                var range = frame?.validRange
-                // A cache miss is expected outside the retained window. The
-                // session extractor uses the original source, shares its header
-                // store, yields to playback, and closes its decoder when idle.
-                // Use the frame-accurate preview API, not a keyframe thumbnail
-                // whose actual timestamp is not exposed by FrameExtractor.
-                if image == nil, self.loaded, self.engine.canSeek, !self.engine.scrubPreviewDrawsInView {
-                    if self.frameExtractor == nil {
-                        self.frameExtractor = self.engine.makeFrameExtractor()
-                    }
-                    if let extractor = self.frameExtractor {
-                        image = await extractor.preview(at: at, maxWidth: 448)
-                        position = at
-                        range = nil
-                    }
-                }
-                guard self.generation == token, !Task.isCancelled else { return }
-                var result: [String: Any] = ["request": request, "position": NSNull(), "src": NSNull()]
-                if let image, let position, let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.72]) {
-                    result["position"] = position
-                    result["src"] = "data:image/jpeg;base64," + jpeg.base64EncodedString()
-                    if let range { result["range"] = ["start": range.lowerBound, "end": range.upperBound] }
-                }
-                self.emit("thumbnail", result)
-            }
+            stillWanted = (request, at)
+            runStills()
+        case "preview-warm":
+            // The controls appeared, so a hover may follow. Reopen a closed decoder now.
+            warmStills(decode: false)
         default: break
         }
         if type != "stop" { tick(force: true) }
@@ -213,6 +195,7 @@ final class PlaybackBridge {
         emit("subtitle", ["text": ""])
         emit("chapters", ["chapters": []])
         let token = generation
+        source = (url, message["headers"] as? [String: String] ?? [:])
         var options = LoadOptions(
             httpHeaders: message["headers"] as? [String: String] ?? [:],
             preferredAudioLanguages: (message["audioLanguage"] as? String).map { [$0] } ?? []
@@ -247,6 +230,100 @@ final class PlaybackBridge {
             MainActor.assumeIsolated { self?.tick() }
         }
         if let timer { RunLoop.main.add(timer, forMode: .common) }
+    }
+
+    private typealias Still = (image: CGImage, position: Double, range: Range<Double>?)
+
+    /// A session-independent extractor. AetherEngine's own extractor skips
+    /// every still until playback reports several healthy buffer ticks, which
+    /// shows "Preview unavailable" after each seek. Startup is protected here
+    /// by waiting for the first frame and by `yieldToPlayback()`.
+    private func stillExtractor() -> FrameExtractor? {
+        if let stills { return stills }
+        guard let source else { return nil }
+        let made = FrameExtractor(url: source.url, httpHeaders: source.headers)
+        stills = made
+        return made
+    }
+
+    private func warmStills(decode: Bool) {
+        guard ready, stillWarm == nil, !engine.scrubPreviewDrawsInView, let extractor = stillExtractor() else { return }
+        let token = generation
+        let target = engine.duration.isFinite && engine.duration > 0 ? engine.duration / 2 : nil
+        stillWarm = Task { [weak self] in
+            await self?.yieldToPlayback()
+            guard let self, self.generation == token else { return }
+            // Opening is idempotent and resets the extractor's idle close.
+            await extractor.prewarm()
+            // The first decode also starts the hardware decoder and colour conversion.
+            // A hover in flight owns the extractor; never cancel it for a warm-up.
+            if decode, let target, self.generation == token, self.stillWorker == nil,
+               let image = await extractor.thumbnail(at: target, maxWidth: 448), self.generation == token {
+                self.emitStill(request: nil, (image, target, nil))
+            }
+            if self.generation == token { self.stillWarm = nil }
+        }
+    }
+
+    /// Newest hover wins, but a decode in flight is never thrown away: it is
+    /// shown as a frame while the pointer moves, then the newest target runs.
+    private func runStills() {
+        guard stillWorker == nil else { return }
+        let token = generation
+        stillWorker = Task { [weak self] in
+            while true {
+                guard let self, self.generation == token else { return }
+                guard let want = self.stillWanted else { self.stillWorker = nil; return }
+                let still = await self.still(at: want.at)
+                guard self.generation == token else { return }
+                if self.stillWanted?.request == want.request {
+                    self.stillWanted = nil
+                    self.emitStill(request: want.request, still)
+                } else if let still {
+                    self.emitStill(request: nil, still)
+                }
+            }
+        }
+    }
+
+    private func still(at seconds: Double) async -> Still? {
+        // Resident media first: exact keyframe times, no second connection.
+        if let frame = await engine.scrubPreviewFrame(atSeconds: seconds, refined: false, maxWidth: 448, isCancelled: { false }) {
+            let range: Range<Double>? = frame.validRange
+            if range?.contains(seconds) != false { return (frame.image, frame.actualSeconds, range) }
+            // A still-ladder rung from another segment. Show it while the exact keyframe decodes.
+            emitStill(request: nil, (frame.image, frame.actualSeconds, range))
+        }
+        // Dolby Vision without a base layer needs the compositor. Report time only.
+        guard loaded, !engine.scrubPreviewDrawsInView, let extractor = stillExtractor() else { return nil }
+        await yieldToPlayback()
+        // Keyframe mode: one decoded picture per hover. Frame-accurate previews
+        // decode the whole GOP, which takes seconds for long-GOP 4K releases.
+        guard let image = await extractor.thumbnail(at: seconds, maxWidth: 448) else { return nil }
+        return (image, seconds, nil)
+    }
+
+    /// Briefly defer source reads while playback starts or refills after a seek.
+    private func yieldToPlayback() async {
+        for _ in 0..<10 {
+            switch engine.playbackPhase {
+            case .loading, .rebuffering, .stalled: try? await Task.sleep(for: .milliseconds(100))
+            default: return
+            }
+        }
+    }
+
+    private func emitStill(request: Int?, _ still: Still?) {
+        var result: [String: Any] = ["position": NSNull(), "src": NSNull()]
+        if let request { result["request"] = request }
+        if let still, let jpeg = NSBitmapImageRep(cgImage: still.image).representation(using: .jpeg, properties: [.compressionFactor: 0.72]) {
+            result["position"] = still.position
+            result["src"] = "data:image/jpeg;base64," + jpeg.base64EncodedString()
+            if let range = still.range { result["range"] = ["start": range.lowerBound, "end": range.upperBound] }
+        } else if request == nil {
+            return
+        }
+        emit(request == nil ? "thumbnail-frame" : "thumbnail", result)
     }
 
     private func applyVolume() { engine.volume = Float(muted ? 0 : volume) }
@@ -319,6 +396,9 @@ final class PlaybackBridge {
         if allowReady, !ready, engine.hasFirstFrameReadyForDisplay, !engine.isBuffering, engine.playbackPhase != .loading {
             ready = true
             emit("ready")
+            // Open the still decoder and decode one keyframe now, so the first
+            // hover does not pay for the connection, probe and decoder start.
+            warmStills(decode: true)
         }
     }
 

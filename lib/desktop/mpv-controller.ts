@@ -331,6 +331,11 @@ export class MpvController extends EventTarget {
       throw error;
     }
   }
+  /** The controls appeared. Native reopens a preview decoder that idled out. */
+  warmPreviews() {
+    if (this.disposed || !this.session || !this.bridge.capabilities?.previewWarm) return;
+    this.bridge.send({ type: "preview-warm", session: this.session });
+  }
   get previewBusy() { return this.previewPending !== undefined; }
   async previewIfIdle(position: number): Promise<string | null | undefined> {
     const cached = this.cachedPreview(position);

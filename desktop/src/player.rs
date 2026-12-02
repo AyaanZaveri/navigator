@@ -150,7 +150,7 @@ impl Player {
                     let target = match &command {
                         Command::Load { session, .. } | Command::Play { session } | Command::Pause { session }
                         | Command::Seek { session, .. } | Command::Volume { session, .. } | Command::Muted { session, .. }
-                        | Command::SubtitleDelay { session, .. } | Command::AudioDelay { session, .. } | Command::Rate { session, .. } | Command::Track { session, .. } | Command::Stop { session } | Command::Thumbnail { session, .. } | Command::VideoFit { session, .. } | Command::Glass { session, .. } => session,
+                        | Command::SubtitleDelay { session, .. } | Command::AudioDelay { session, .. } | Command::Rate { session, .. } | Command::Track { session, .. } | Command::Stop { session } | Command::Thumbnail { session, .. } | Command::PreviewWarm { session } | Command::VideoFit { session, .. } | Command::Glass { session, .. } => session,
                         Command::MediaMetadata { .. } | Command::UpdateStatus {} | Command::UpdateCheck { .. } | Command::UpdateAutomatic { .. } | Command::WindowControlsVisible { .. } | Command::Fullscreen { .. } | Command::WindowDrag { .. } | Command::WindowControl { .. } | Command::AppReady { .. } | Command::ClientStage { .. } | Command::GlassConsumed { .. } | Command::NativeHdrPeak { .. } | Command::NativeEngine { .. } => continue,
                     };
                     if !matches!(command, Command::Load { .. }) && target != &desired { continue; }
@@ -253,6 +253,11 @@ impl Player {
                         Command::Thumbnail { request, position, .. } => {
                             if let Some(previews) = &previews { previews.want(request, position); }
                             else { pending_preview = position.map(|at| (request, at)); }
+                            Ok(())
+                        },
+                        // Before the index opens there is nothing to warm. Opening warms itself.
+                        Command::PreviewWarm { .. } => {
+                            if let Some(previews) = &previews { previews.warm(); }
                             Ok(())
                         },
                         Command::MediaMetadata { .. } | Command::UpdateStatus {} | Command::UpdateCheck { .. } | Command::UpdateAutomatic { .. } | Command::WindowControlsVisible { .. } | Command::Fullscreen { .. } | Command::WindowDrag { .. } | Command::WindowControl { .. } | Command::AppReady { .. } | Command::ClientStage { .. } | Command::GlassConsumed { .. } | Command::NativeHdrPeak { .. } | Command::NativeEngine { .. } => unreachable!(),
@@ -743,8 +748,7 @@ mod tests {
         player.join();
     }
 
-    // Baseline builds have no warm command. A null hover is harmless.
-    fn preview_warm(session: String) -> Command { Command::Thumbnail { session, request: 0, position: None } }
+    fn preview_warm(session: String) -> Command { Command::PreviewWarm { session } }
 
     /// Same hover scenarios as the Aether bridge's previewLatency test.
     #[test]
