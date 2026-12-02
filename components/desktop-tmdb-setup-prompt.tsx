@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { getDiscoveryAvailability } from "@/app/actions/artwork-settings";
 import { useAccountAccess } from "@/contexts/account-context";
+import { TmdbSetupToast } from "@/components/tmdb-setup-toast";
 import { desktopBridge } from "@/lib/desktop/bridge";
 import { CONNECTION_CREDENTIALS_EVENT, readConnectionCredential } from "@/lib/browser-connection-credentials";
 
@@ -34,14 +35,15 @@ export function DesktopTmdbSetupPrompt() {
                 if (await getDiscoveryAvailability() || !active || savedLocally()) return;
                 shown.current = true;
                 try { localStorage.setItem(storageKey, "1"); } catch { /* The ref still prevents repeats. */ }
-                toast("Add TMDB for more discovery options", {
-                    id: storageKey,
-                    description: "Browse and search with Cinemeta. Connect TMDB for people search and streaming availability.",
-                    closeButton: true,
-                    action: authenticated
-                        ? { label: "Configure TMDB", onClick: () => router.push("/settings/connections#tmdb") }
-                        : { label: "Sign in to configure", onClick: requestSignIn },
-                });
+                const open = () => { toast.dismiss(storageKey); router.push("/settings/connections#tmdb"); };
+                const signIn = () => { toast.dismiss(storageKey); requestSignIn(); };
+                toast.custom(() => (
+                    <TmdbSetupToast
+                        actionLabel={authenticated ? "Configure TMDB" : "Sign in to configure"}
+                        onAction={authenticated ? open : signIn}
+                        onClose={() => toast.dismiss(storageKey)}
+                    />
+                ), { id: storageKey, duration: 12_000 });
             } catch { /* A failed check must not interrupt Home. */ }
         }
 
