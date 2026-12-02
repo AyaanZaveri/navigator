@@ -42,7 +42,9 @@ console.log('PASS: continuous Play-surface fade, stable blur layer, hover/focus/
 assert.equal(declaration('.card[data-continue-watching] .frame::before', 'background'), undefined,
     'Continue Watching must not dim the whole backdrop');
 assert.equal(declaration('.card:hover .artwork', 'transform'), 'scale(1.02)');
-assert.equal(declaration('.card:hover .playOverlay::before', 'opacity'), '1');
+assert.equal(declaration('.card:hover .playOverlay::before', 'background-color'), 'var(--card-scrim)');
+assert.equal(declaration('.playOverlay::before', 'opacity'), undefined, 'An opacity fade promotes the scrim to a WebKit layer and blinks the metadata above it');
+assert.equal(declaration('.playOverlay::before', 'transition'), 'background-color var(--duration-fast) var(--ease-out)');
 assert.equal(declaration('.card[data-continue-watching]:hover .artwork', 'transform'), 'none',
     'The sharp source and lower material remain registered on hover');
 assert.equal(declaration('.artwork', 'filter'), undefined, 'Ordinary posters keep their existing brightness');
@@ -93,7 +95,8 @@ assert.equal(declaration('.resumeTitleOverlay', 'align-items'), 'center');
 assert.equal(declaration('.resumeTitleOverlay', 'pointer-events'), 'none');
 assert.equal(declaration('.resumeMetadata', 'pointer-events'), 'none', 'The details link remains clickable behind the metadata');
 assert.equal(declaration('.resumeIndicator', 'pointer-events'), 'none', 'The inline status icon remains decorative');
-assert.equal(declaration('.playOverlay::before', 'background'), 'rgb(0 0 0 / 25%)', 'Darken the complete background without changing the blur crop');
+assert.equal(declaration('.playOverlay::before', '--card-scrim'), 'rgb(0 0 0 / 25%)', 'Darken the complete background without changing the blur crop');
+assert.equal(declaration('.playOverlay::before', 'background-color'), 'transparent');
 assert.equal(declaration('.resumeTitleOverlay .resumeWordmark', 'position'), 'absolute', 'Size the wordmark against the slot box, not a percentage max-height WebKit cannot resolve');
 assert.equal(declaration('.resumeTitleOverlay .resumeWordmark', 'object-fit'), 'contain');
 assert.equal(declaration('.resumeTitleOverlay .resumeWordmark', 'max-block-size'), undefined);
@@ -127,17 +130,18 @@ assert.equal(episodeDecl('.episodeFooter', 'align-items'), 'end');
 assert.equal(episodeDecl('.episodeFacts', 'flex-wrap'), 'wrap', 'Facts can wrap before the reserved status column');
 
 assert.equal(episodeDecl('.episodeCard > a:focus-visible', 'outline'), 'var(--keyboard-focus-width) solid var(--ring)');
-assert.equal(episodeDecl('.episodeBody::before', 'background'), 'rgb(0 0 0 / 25%)');
+assert.equal(episodeDecl('.episodeBody::before', 'background-color'), 'transparent');
 assert.equal(episodeDecl('.episodeBody::before', 'pointer-events'), 'none');
-assert.equal(episodeDecl('.episodeBody::before', 'opacity'), '0', 'The complete material is undimmed at rest');
+assert.equal(episodeDecl('.episodeBody::before', 'opacity'), undefined, 'Fade the scrim color so WebKit does not blink the copy above it');
+assert.equal(episodeDecl('.episodeBody::before', 'transition'), 'background-color var(--duration-fast) var(--ease-out)');
 assert.equal(episodeDecl('.episodeBody::before', 'z-index'), '1', 'The dim layer stays below episode copy and status');
 assert.equal(episodeDecl('.episodeInfo', 'z-index'), '2');
 assert.equal(episodeDecl('.episodePlayOverlay::before', 'display'), 'none', 'Avoid a second scrim with a hard edge above the copy');
-assert.equal(episodeDecl('.episodeCard:not([data-upcoming]):has(:focus-visible) .episodeBody::before', 'opacity'), '1');
+assert.equal(episodeDecl('.episodeCard:not([data-upcoming]):has(:focus-visible) .episodeBody::before', 'background-color'), 'rgb(0 0 0 / 25%)');
 let episodeHover;
 episodeCss.walkRules(rule => { if (rule.selector === '.episodeCard:not([data-upcoming]):hover .episodeBody::before') episodeHover = rule; });
 assert.equal(episodeHover.parent.params, '(hover: hover) and (pointer: fine)');
-assert.equal(episodeHover.nodes.find(node => node.prop === 'opacity').value, '1');
+assert.equal(episodeHover.nodes.find(node => node.prop === 'background-color').value, 'rgb(0 0 0 / 25%)');
 console.log('PASS: episode artwork geometry, independent glass, compact progress, hover scrim and semantic focus');
 
 // The sharp still and late glass use Expo's gentle opacity-only reveals.
