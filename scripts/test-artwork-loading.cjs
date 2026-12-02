@@ -94,6 +94,9 @@ base.props.onReady();
 tree = renderResume(resumeProps);
 const blurredCopies = tree.filter(node => node.props?.className === 'resumeBlurImage');
 assert.equal(blurredCopies.length, 2, 'Both native blur planes render the same source once it has decoded');
+assert.ok(tree.filter(node => node.props?.className === 'resumeBlurPlane').every(node => node.props['data-blur-ready'] === undefined),
+  'macOS WebKit can keep an empty filter result, so each blur copy applies blur only after its own decode');
+assert.ok(blurredCopies.every(node => typeof node.props.ref === 'function'), 'Each blur copy watches its own decode');
 assert.equal(base.props.loading, 'eager', 'The Continue Watching backdrop loads outside the visible rail');
 assert.ok(blurredCopies.every(node => node.props.loading === 'eager'), 'Both blur planes load eagerly too');
 assert.ok(blurredCopies.every(node => node.props.src === base.props.src && node.props.srcSet === base.props.srcSet));
