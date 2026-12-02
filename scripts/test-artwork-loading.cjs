@@ -53,6 +53,7 @@ const posterProps = { item: { id: 'tmdb:236182', type: 'series', name: 'Amazing 
 let card = cardHooks.render(cardFixture.MediaCard, posterProps);
 let poster = nodes(card).find(node => node.type === 'artwork-image');
 assert.equal(poster.props.waitForDecode, false, 'Ordinary posters retain their existing reveal behavior');
+assert.equal(poster.props.loading, 'lazy', 'Ordinary catalog posters remain lazy');
 assert.equal(poster.props.src, posterProps.item.poster, 'Search cards keep the same exact poster as suggestions');
 poster.props.onUnavailable(poster.props.src);
 card = cardHooks.render(cardFixture.MediaCard, posterProps);
@@ -89,6 +90,8 @@ assert.match(base.props.srcSet, /w780\/wide.jpg 780w/);
 let tree = renderResume(resumeProps);
 const blurredCopies = tree.filter(node => node.props?.className === 'resumeBlurImage');
 assert.equal(blurredCopies.length, 2, 'Both native blur planes render the same source');
+assert.equal(base.props.loading, 'eager', 'The Continue Watching backdrop loads outside the visible rail');
+assert.ok(blurredCopies.every(node => node.props.loading === 'eager'), 'Both blur planes load eagerly too');
 assert.ok(blurredCopies.every(node => node.props.src === base.props.src && node.props.srcSet === base.props.srcSet));
 assert.equal(findLogo(resumeProps).props.src, resumeProps.item.logo, 'The wordmark is a separate sharp layer');
 assert.equal(findLogo(resumeProps).props.waitForDecode, true, 'Wait for logo decoding');
