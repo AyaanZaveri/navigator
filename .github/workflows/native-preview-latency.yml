@@ -1,0 +1,134 @@
+name: Native preview latency
+
+# Measures seek-bar previews on AetherEngine (macOS) and libmpv (macOS and
+# Windows) against a remote-like origin: first hover, intra-GOP cache hit,
+# continuous motion, hover after a seek, and hover after idle.
+on:
+  workflow_dispatch:
+    inputs:
+      strict:
+        description: Fail when a final hover shows no picture or is slow
+        type: boolean
+        default: true
+      warm:
+        description: Send the preview warm hint before the after-idle hover
+        type: boolean
+        default: true
+  push:
+    branches: [preview-latency, 'preview-latency-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-preview-latency-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # A CDN-like origin: TLS-sized setup cost, request latency and a bandwidth cap.
+  FIXTURE_CONNECT_MS: "150"
+  FIXTURE_LATENCY_MS: "60"
+  FIXTURE_BYTES_PER_SECOND: "25000000"
+  NAVIGATOR_PREVIEW_STRICT: ${{ (github.event_name == 'push' || inputs.strict) && '1' || '0' }}
+  NAVIGATOR_PREVIEW_TRACE: "1"
+  NAVIGATOR_PREVIEW_WARM: ${{ (github.event_name == 'push' || inputs.warm) && '1' || '0' }}
+
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: aether-macos
+            engine: aether
+            os: xcode-27
+            library: ""
+          - name: libmpv-macos
+            engine: libmpv
+            os: macos-15
+            library: desktop/vendor/macos-aarch64/libmpv.2.dylib
+          - name: libmpv-windows
+            engine: libmpv
+            os: windows-2025
+            library: desktop/vendor/windows-x86_64/libmpv-2.dll
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install FFmpeg if needed (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: command -v ffmpeg >/dev/null || brew install ffmpeg
+      - name: Install FFmpeg if needed (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            "$env:ChocolateyInstall\bin" >> $env:GITHUB_PATH
+          }
+      - name: Generate a long-GOP 1080p HEVC title and serve it
+        shell: bash
+        run: |
+          PYTHON=$(command -v python3 || command -v python)
+          fixture="$RUNNER_TEMP/latency-fixture"
+          mkdir -p "$fixture"
+          # Ten-second keyframe interval and film-grain noise, like a web release.
+          ffmpeg -v error -y -f lavfi -i 'testsrc2=size=1920x1080:rate=24:duration=330' -f lavfi -i 'sine=frequency=440:duration=330' \
+            -vf 'noise=alls=8:allf=t,format=yuv420p10le' -c:v libx265 -preset ultrafast -b:v 6M \
+            -x265-params 'log-level=error:keyint=240:min-keyint=240:scenecut=0' -c:a aac "$fixture/hevc-1080p.mkv"
+          ls -l "$fixture"
+          "$PYTHON" scripts/aether-fixture-server.py "$fixture" 18766 > "$RUNNER_TEMP/origin.log" 2>&1 &
+          curl --fail --retry 8 --retry-connrefused --head http://127.0.0.1:18766/hevc-1080p.mkv
+          echo "NAVIGATOR_PREVIEW_LATENCY_FIXTURE=http://127.0.0.1:18766/hevc-1080p.mkv" >> "$GITHUB_ENV"
+      - name: Measure AetherEngine previews
+        if: matrix.engine == 'aether'
+        shell: bash
+        run: |
+          swift --version
+          swift test -c release --package-path desktop/macos/aether --filter previewLatency 2>&1 | tee "$RUNNER_TEMP/latency.log"
+      - uses: dtolnay/rust-toolchain@3da603d4464771f1a8c3dd4acb41f03bc8107551 # 1.92.0
+        if: matrix.engine == 'libmpv'
+        with:
+          toolchain: 1.92.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: matrix.engine == 'libmpv'
+        with:
+          node-version: 26.7.0
+      - name: Download pinned playback libraries
+        if: matrix.engine == 'libmpv'
+        run: node scripts/fetch-desktop-libs.mjs
+      - name: Measure libmpv previews
+        if: matrix.engine == 'libmpv'
+        shell: bash
+        env:
+          LIBMPV_PATH: ${{ matrix.library }}
+        run: |
+          NAVIGATOR_TEST_LIBMPV=$(node -p "require('node:path').resolve(process.env.LIBMPV_PATH)")
+          export NAVIGATOR_TEST_LIBMPV
+          cargo test --release --manifest-path desktop/Cargo.toml --locked -- protocol thumbnails media_cache thumbnail_images
+          cargo test --release --manifest-path desktop/Cargo.toml --locked headless_preview_latency -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/latency.log"
+      - name: Summarize
+        if: always()
+        shell: bash
+        run: |
+          PYTHON=$(command -v python3 || command -v python)
+          "$PYTHON" scripts/summarize-preview-latency.py "$RUNNER_TEMP/latency.log" | tee -a "$GITHUB_STEP_SUMMARY"
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.7.0
+          cache: npm
+      - run: npm ci
+      - run: node scripts/test-desktop.cjs
+      - run: node scripts/test-native-preview-cache.cjs
+      - run: npx tsc --noEmit --pretty false
