@@ -12,16 +12,19 @@ import { SearchTypeFilters } from "@/components/search-page-controls";
 import { Button } from "@/components/ui/button";
 import { ActivityTextShimmer } from "@/components/motion-primitives/activity-text-shimmer";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { searchMediaFilter, searchPageUrl, type SearchResultSet } from "@/lib/search-presentation";
+import { searchMediaFilter, searchPageUrl, type SearchMediaFilter, type SearchResultSet } from "@/lib/search-presentation";
 import { createSearchResultsStore } from "@/lib/search-results";
+import { fetchInitialSearchResults } from "@/lib/search-catalog-stream";
+import { SearchSectionLoading } from "@/components/search-section-loading";
 import styles from "./search-page.module.css";
 
 const identity = (item: { type: string; id: string }) => `${item.type}:${item.id}`;
 
-export function SearchResultsView({ query, initialResults, peopleAvailable = true }: {
-    query: string; initialResults: SearchResultSet; peopleAvailable?: boolean;
+export function SearchResultsView({ query, initialResults, peopleAvailable: initialPeopleAvailable = true }: {
+    query: string; initialResults?: SearchResultSet; peopleAvailable?: boolean;
 }) {
     const params = useSearchParams();
+    const [peopleAvailable, setPeopleAvailable] = useState(initialPeopleAvailable);
     const selectedFilter = searchMediaFilter(params.get("type") ?? undefined);
     const filter = selectedFilter === "person" && !peopleAvailable ? "all" : selectedFilter;
     const [store] = useState(() => createSearchResultsStore(initialResults, async (type, page, signal) => {
@@ -38,7 +41,22 @@ export function SearchResultsView({ query, initialResults, peopleAvailable = tru
     const source = snapshot[filter];
     const sentinel = useRef<HTMLDivElement>(null);
     const [automatic, setAutomatic] = useState(true);
-    const hasMore = source.nextPage <= Math.min(500, source.totalPages);
+    const hasMore = !source.initialPending && source.nextPage <= Math.min(500, source.totalPages);
+
+    useEffect(() => {
+        if (initialResults) return;
+        const controller = new AbortController();
+        void fetchInitialSearchResults(query, event => {
+            if (controller.signal.aborted) return;
+            if (event.kind === "provider") setPeopleAvailable(event.provider === "TMDB");
+            store.receiveInitial(event);
+        }, controller.signal).then(() => {
+            if (!controller.signal.aborted) store.finishInitial();
+        }).catch(error => {
+            if (!controller.signal.aborted) store.finishInitial(error instanceof Error ? error.message : "Search is unavailable. Try again.");
+        });
+        return () => controller.abort();
+    }, [store, query, initialResults]);
 
     useEffect(() => {
         store.activate(filter);
@@ -58,6 +76,7 @@ export function SearchResultsView({ query, initialResults, peopleAvailable = tru
     const firstResult = source.results[0];
     const firstArtwork = firstResult && firstResult.type !== "person" ? mediaArtwork(firstResult) : undefined;
     const total = filter === "all" ? snapshot.movie.totalResults + snapshot.series.totalResults + snapshot.person.totalResults : source.totalResults;
+    const pendingCounts = (["all", "movie", "series", "person"] as SearchMediaFilter[]).filter(kind => snapshot[kind].initialPending && snapshot[kind].nextPage === 1);
     const pool = useMemo(() => {
         const cards = new Map<string, SearchResultSet["all"]["results"][number]>();
         for (const kind of ["all", "movie", "series", "person"] as const) {
@@ -82,9 +101,9 @@ export function SearchResultsView({ query, initialResults, peopleAvailable = tru
             resetInteraction
         />
         <div className={styles.toolbar}>
-            <SearchTypeFilters value={filter} movies={snapshot.movie.totalResults} shows={snapshot.series.totalResults} people={peopleAvailable ? snapshot.person.totalResults : undefined} onValueChange={changeType} />
+            <SearchTypeFilters value={filter} movies={snapshot.movie.totalResults} shows={snapshot.series.totalResults} people={peopleAvailable ? snapshot.person.totalResults : undefined} pending={pendingCounts} onValueChange={changeType} />
         </div>
-        <ul aria-label="Search results" aria-busy={source.loading} className={styles.grid} hidden={!source.results.length}>
+        <ul aria-label="Search results" aria-busy={source.loading || source.initialPending} className={styles.grid} hidden={!source.results.length}>
             {ordered.map(key => {
                 const item = pool.get(key)!;
                 return <li key={key} hidden={!visible.has(key)}>
@@ -93,7 +112,9 @@ export function SearchResultsView({ query, initialResults, peopleAvailable = tru
                 </li>;
             })}
         </ul>
-        {!source.results.length && <Empty className={styles.empty}>
+        {!source.results.length && (source.initialPending || source.loading) && <SearchSectionLoading showToolbar={false} />}
+        {source.results.length > 0 && source.initialPending && <div className={styles.loadStatus}><p role="status"><ActivityTextShimmer>Searching…</ActivityTextShimmer></p></div>}
+        {!source.results.length && !source.initialPending && !source.loading && !source.error && <Empty className={styles.empty}>
             <EmptyHeader>
                 <EmptyMedia variant="icon"><SearchIcon aria-hidden="true" /></EmptyMedia>
                 <EmptyTitle>{total > 0 ? "No results for this type" : "Nothing made the cut"}</EmptyTitle>
@@ -104,9 +125,12 @@ export function SearchResultsView({ query, initialResults, peopleAvailable = tru
                 <Button asChild variant="outline"><Link draggable={false} href="/">Browse titles</Link></Button>
             </div>
         </Empty>}
-        {source.error && <div className={styles.loadStatus}>
+        {source.error && !source.initialPending && <div className={styles.loadStatus}>
             <p role="alert">{source.error}</p>
-            <Button variant="outline" onClick={() => void store.loadMore(filter, true)}>Try again</Button>
+            <div className={styles.emptyActions}>
+                <Button variant="outline" onClick={() => void store.loadMore(filter, true)}>Try again</Button>
+                {source.nextPage === 1 && !source.results.length && <Button asChild variant="outline"><Link draggable={false} href="/settings/connections">Connection settings</Link></Button>}
+            </div>
         </div>}
         {hasMore && !source.error && <div ref={sentinel} className={styles.loadStatus}>
             <p role="status">{source.loading && <ActivityTextShimmer>Loading more results…</ActivityTextShimmer>}</p>

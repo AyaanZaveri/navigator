@@ -163,6 +163,7 @@ async function main() {
     historyHooks.unmount();
 
     const publicDependencies = {
+        '@/lib/addon-search': { searchAddonCatalogs: async () => [] },
         '@/lib/discovery': { searchDiscovery: async () => ({ provider: 'TMDB', results: result.sections[0].mediaItems }) },
         '@/lib/server/auth': { getAuthData: async () => { throw new Error('Not authenticated'); } },
         '@/lib/tmdb-discovery': {
@@ -173,7 +174,7 @@ async function main() {
         'next/server': { NextResponse: { json: (value, init) => Response.json(value, init) } },
         '@/app/actions/media': { fetchCatalogItems: async () => { throw new Error('Guest add-on access is forbidden'); } },
     };
-    const routeGlobals = { URL, URLSearchParams, Request, Response };
+    const routeGlobals = { URL, URLSearchParams, Request, Response, ReadableStream, TextEncoder };
     const suggestions = load('app/api/search/suggestions/route.ts', publicDependencies, routeGlobals);
     assert.equal((await suggestions.GET(new Request('https://navigator.example/api/search/suggestions?q=example'))).status, 200);
     const episodes = load('app/api/series/episodes/route.ts', publicDependencies, routeGlobals);

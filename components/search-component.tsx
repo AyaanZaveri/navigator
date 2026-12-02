@@ -7,6 +7,7 @@ import { Film, Star, Tv, UserRound } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { PrefetchKind } from "next/dist/client/components/router-reducer/router-reducer-types";
 import { groupSearchSuggestions } from "@/lib/search-suggestion-groups";
+import { appendAddonSearchItems, mergeSearchSources, uniqueSearchItems } from "@/lib/search-item-identity";
 import { fetchSearchSuggestions } from "@/lib/search-catalog-stream";
 import { ExpandingSearch, type ExpandingSearchItem } from "@/components/arc/expanding-search/expanding-search";
 import { useMetadataWarmup } from "@/components/stream-query-provider";
@@ -108,21 +109,20 @@ export function SearchBar({ className = "", initialQuery = "", compact = false, 
                 let receivedResults = false;
                 try {
                     const trimmedQuery = searchQuery.trim();
-                    // The provider already ranks the response. Deduplicate without
-                    // promoting title prefixes, ratings, or artwork availability.
-                    const byId = new Map<string, SearchResult>();
+                    // Each source can finish independently. Keep add-on matches
+                    // first, as in submitted search, and preserve provider rank.
+                    let addonItems: SearchResult[] = [], providerItems: SearchResult[] = [];
 
                     await fetchSearchSuggestions(trimmedQuery, (sections) => {
                         if (requestId !== searchRequestIdRef.current) return;
-                        receivedResults = true;
+                        if (sections.some(section => section.items.length > 0)) receivedResults = true;
                         for (const section of sections) {
-                            for (const item of section.items) {
-                                const key = `${item.type}:${item.id}`;
-                                if (!byId.has(key)) byId.set(key, item);
-                            }
+                            if (section.key === "addons") addonItems = appendAddonSearchItems(addonItems, section.items);
+                            else if (section.key === "cinemeta") providerItems = uniqueSearchItems(section.items);
+                            else providerItems = uniqueSearchItems([...providerItems, ...section.items]);
                         }
 
-                        setSuggestions(groupSearchSuggestions(Array.from(byId.values())));
+                        setSuggestions(groupSearchSuggestions(mergeSearchSources(addonItems, providerItems)));
                     }, controller.signal);
                 } catch (error) {
                     if (controller.signal.aborted) return;
