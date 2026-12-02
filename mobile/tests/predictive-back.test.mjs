@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -103,6 +103,39 @@ test('CI root Back verification reads the full window dump and requires launcher
   assert.match(script, /grep -F 'mCurrentFocus'[^\n]*grep -F "\$launcher\/"/);
   assert.match(script, /\[\[ "\$launcher_focused" == 1 \]\] \|\| result=1/);
   assert.match(script, /'backType=1' in line and 'triggerBack=true' in line/);
+});
+
+test('predictive Back CI retries lost transport only, not an assertion failure on a connected emulator', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'navigator-predictive-transport-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  mkdirSync(join(directory, 'bin'));
+  mkdirSync(join(directory, 'scripts'));
+  copyFileSync(join(project, 'scripts/verify-predictive-back-log.mjs'), join(directory, 'scripts/verify-predictive-back-log.mjs'));
+  const executable = (name, body) => writeFileSync(join(directory, 'bin', name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  executable('timeout', 'shift; exec "$@"');
+  executable('adb', `
+if [ "$1" = get-state ]; then
+  if [ -f disconnected ]; then exit 1; else echo device; fi
+elif [ "$1" = logcat ] && [ "$2" = -d ]; then
+  for i in 1 2 3; do
+    echo 'D/NavigatorBack: Back preview started'
+    echo 'D/NavigatorBack: Back preview progressed'
+    echo 'D/NavigatorBack: Back preview committed'
+  done
+fi
+exit 0`);
+  executable('maestro', 'if [ "$MOCK_FAILURE" = disconnect ]; then touch disconnected; fi; exit 1');
+  const run = mode => spawnSync('bash', [join(project, 'scripts/test-android-predictive-back.sh'), 'tests/android-back-gestures.yaml'], {
+    cwd: directory, encoding: 'utf8', timeout: 5000,
+    env: { ...process.env, GITHUB_ACTIONS: 'true', MOCK_FAILURE: mode, PATH: `${join(directory, 'bin')}:${process.env.PATH}` },
+  });
+  assert.equal(run('assertion').status, 1, 'A genuine assertion failure must remain a CI failure');
+  const disconnected = run('disconnect');
+  assert.equal(disconnected.status, 75, disconnected.stderr);
+  assert.match(disconnected.stderr, /emulator disconnected/);
+  const workflow = readFileSync(join(project, '../.github/workflows/mobile-predictive-back.yml'), 'utf8');
+  assert.match(workflow, /if \[ "\$result" = 75 \]; then/);
+  assert.match(workflow, /predictive-back-attempt-1/);
 });
 
 test('root Home hands Back to Android while other tabs and overlays retain React handling', () => {
