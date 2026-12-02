@@ -7,7 +7,7 @@ import { HeroWordmark } from "@/components/hero-wordmark";
 import { useHomeHeroSnapshot, type HomeHeroView } from "@/components/home-snapshot-provider";
 import { IntentLink } from "@/components/intent-link";
 import { useMetadataIntent } from "@/components/metadata-preload";
-import { ProgressiveBlur } from "@/components/motion-primitives/progressive-blur";
+import { RasterArtworkGlass } from "@/components/raster-artwork-glass";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -259,19 +259,12 @@ export function HomeHero({ items, resume, onViewChange }: {
                                     data-header-backdrop=""
                                     className={styles.artwork}
                                 />
+                                {selection.ready.includes(source) && <RasterArtworkGlass source={source} profile="hero" className={styles.heroGlassRaster} />}
                             </div>
                         );
                     })}
                 </div>
 
-                <div className={styles.bottomBlur}>
-                    <ProgressiveBlur
-                        direction="bottom"
-                        blurLayers={5}
-                        blurIntensity={2.8}
-                        className={styles.progressiveBlur}
-                    />
-                </div>
                 <div data-header-backdrop-fade="" className={styles.topScrim} />
                 <div data-header-backdrop-fade="" className={styles.contentScrim} />
                 <div data-header-backdrop-fade="" className={styles.stageFade} />

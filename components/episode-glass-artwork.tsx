@@ -17,19 +17,23 @@ type RevealMode = "fade" | "instant";
 type GlassPresentation = { key: string; reveal: RevealMode };
 type MaterialRelease = { uri: string; at: number; reveal: RevealMode };
 
-function episodeMask(imageEnd: number) {
-    const start = episodeGlassPosition(0.40, imageEnd);
-    const end = episodeGlassPosition(0.44, imageEnd);
-    // Match Expo's smoothstep mask at the three interior samples.
-    const stops = [
-        ["transparent", 0],
-        ["rgb(0 0 0 / 10.4%)", 0.2],
-        ["rgb(0 0 0 / 50%)", 0.5],
-        ["rgb(0 0 0 / 89.6%)", 0.8],
-        ["#000", 1],
-    ] as const;
-    return `linear-gradient(to bottom, ${stops.map(([color, fraction]) =>
-        `${color} ${(start + (end - start) * fraction) * 100}%`).join(", ")})`;
+function maskEpisodeGlass(glass: EpisodeGlassImage, imageEnd: number) {
+    const start = episodeGlassPosition(.40, imageEnd);
+    const end = episodeGlassPosition(.44, imageEnd);
+    const stops = [[0, 0], [.2, .104], [.5, .5], [.8, .896], [1, 1]];
+    const data = new Uint8ClampedArray(glass.data);
+    for (let y = 0; y < glass.height; y++) {
+        const fraction = Math.max(0, Math.min(1, ((y + .5) / glass.height - start) / (end - start)));
+        let i = 1;
+        while (i < stops.length - 1 && fraction > stops[i][0]) i++;
+        const [a, alpha] = stops[i - 1], [b, next] = stops[i];
+        const opacity = alpha + (next - alpha) * (fraction - a) / (b - a);
+        for (let x = 0; x < glass.width; x++) {
+            const offset = (y * glass.width + x) * 4 + 3;
+            data[offset] = Math.round(data[offset] * opacity);
+        }
+    }
+    return data;
 }
 
 /** The sharp 16:9 still and the calibrated, edge-extended glass are separate
@@ -162,7 +166,7 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable, prio
                 setCanvasFailedKey(key);
                 return;
             }
-            context.putImageData(new ImageData(new Uint8ClampedArray(glass.data), glass.width, glass.height), 0, 0);
+            context.putImageData(new ImageData(maskEpisodeGlass(glass, imageEnd), glass.width, glass.height), 0, 0);
         } catch {
             setCanvasFailedKey(key);
             return; // The sharp still and dark feather remain available.
@@ -186,7 +190,7 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable, prio
         const elapsed = now - releasedRef.current.at;
         const instant = wasDisplayed && elapsed >= 0 && elapsed <= SIMULTANEOUS_DISPLAY_MS;
         setDrawn({ key, reveal: instant ? "instant" : "fade" });
-    }, [glass, imageSrc, key, ready, reduceTransparency]);
+    }, [glass, imageSrc, key, ready, reduceTransparency, imageEnd]);
 
     useLayoutEffect(() => {
         if (!sharpReady || releasedRef.current?.uri === imageSrc) return;
@@ -210,7 +214,6 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable, prio
         return () => clearTimeout(timer);
     }, [sharpReady, imageSrc, reduceTransparency, glassUnavailable, imageEnd, preparedGlass, stillIdentity]);
 
-    const mask = episodeMask(imageEnd);
     return (
         <div ref={layer} className={styles.episodeMaterial}
             data-material-pending={!materialRelease ? "" : undefined}
@@ -223,8 +226,7 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable, prio
                     className={styles.episodeStill + " absolute inset-0 block w-full h-full object-cover"}
                     onReady={onStillReady} onUnavailable={onStillUnavailable} />
             </div>
-            <canvas key={key} ref={canvas} className={styles.episodeGlassCanvas} aria-hidden="true"
-                style={{ maskImage: mask, WebkitMaskImage: mask }} />
+            <canvas key={key} ref={canvas} className={styles.episodeGlassCanvas} aria-hidden="true" />
         </div>
     );
 }

@@ -53,7 +53,7 @@ try {
       };
       const art=()=>document.querySelector('#fixture img[data-prefetch-artwork]');
       const opacity=()=>{const image=art();return Number(getComputedStyle(image).opacity)*Number(getComputedStyle(image.parentElement).opacity)};
-      const blurPlanes=()=>[...document.querySelectorAll('#fixture [data-resume-blur] img')];
+      const blurPlanes=()=>[...document.querySelectorAll('#fixture [data-artwork-glass]')];
       async function exercise(name, mac, warm){
         document.documentElement.dataset.nativePlatform=mac?'macos':'web';
         const src=svg('#247e7a',name), mark=svg('#253e54','Logo');
@@ -61,14 +61,15 @@ try {
         decodeCalls=0;release=undefined;
         const props={continueWatching:true,item:{id:name,type:'movie',name,background:src,logo:mark,progressPercent:20,resumePositionTicks:120,resumeDurationSeconds:600}};
         root.render(<MediaCard key={name} {...props}/>);
-        await until(()=>release&&art()?.complete&&blurPlanes().length===2,name+': the real backdrop did not request decoding');
+        await until(()=>release&&art()?.complete,name+': the real backdrop did not request decoding');
         await delay(380); // longer than the old 300ms load-event animation
         check(art().dataset.artworkState==='loading'&&opacity()===0,name+': undecoded pixels started fading');
-        check(blurPlanes().every(image=>image.src===art().src),name+': blur planes do not use the same source');
+        check(blurPlanes().length===0,name+': raster painted before source decode');
         check(decodeCalls===1,name+': duplicate decodes');
         release();
         const samples=[]; const start=performance.now();
         while(performance.now()-start<600){await frame();const image=art();samples.push({time:performance.now()-start,state:image.dataset.artworkState,opacity:opacity()})}
+        check(blurPlanes().length===1&&blurPlanes()[0].dataset.glassPainted==='true',name+': decoded raster did not paint');
         const endpoint=1;
         const intermediate=samples.filter(x=>x.state==='ready'&&x.opacity>.01&&x.opacity<endpoint-.01);
         check(intermediate.length>=3,name+': no visible intermediate backdrop frames: '+JSON.stringify(samples.slice(0,10)));
