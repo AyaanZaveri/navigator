@@ -147,7 +147,7 @@ function EpisodeCardPlaceholder() {
         <Skeleton className="h-4 w-full" />
         <Skeleton className="h-4 w-5/6" />
         <Skeleton className="h-4 w-3/4" />
-        <Skeleton className="h-3 w-32" />
+        <div className={styles.episodeFooter}><Skeleton className="h-3 w-32 max-w-full" /></div>
       </div>
     </div>
   );
@@ -690,7 +690,6 @@ const EpisodeCard = React.memo(function EpisodeCard({
                 <Film aria-hidden="true" size={28} />
               </div>
             ) : null}
-            <div className={styles.episodeWatched}><WatchedIndicator id={showId} type="series" videoId={episode.id} /></div>
           </div>
           <div className={styles.episodeInfo}>
             <div className={styles.episodeCopy}>
@@ -698,18 +697,23 @@ const EpisodeCard = React.memo(function EpisodeCard({
               <h3 className={styles.episodeTitle} title={episode.title || "Untitled episode"}>{episode.title || "Untitled episode"}</h3>
               {episode.overview && <p className={styles.episodeDescription}>{episode.overview}</p>}
             </div>
-            <div className={styles.episodeFacts}>
-              {progress !== undefined && (
-                <span className={styles.episodeProgress} role="progressbar" aria-label="Playback progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
-                  <span style={{ width: `${progress}%` }} />
-                </span>
-              )}
-              {!!runtime && <span>{runtime}</span>}
-              {rating && <span className={styles.episodeRating} aria-label={`${episode.ratingSource ?? "Episode"} rating ${rating} out of 10`}>
-                {imdb ? <span aria-hidden="true" className={styles.imdbIcon} /> : <Star size={12} fill="currentColor" aria-hidden="true" />}
-                {rating}
-              </span>}
-              {formattedReleaseDate && <span>{formattedReleaseDate}</span>}
+            <div className={styles.episodeFooter}>
+              <div className={styles.episodeFacts}>
+                {progress !== undefined && (
+                  <span className={styles.episodeProgress} role="progressbar" aria-label="Playback progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+                    <span style={{ width: `${progress}%` }} />
+                  </span>
+                )}
+                {!!runtime && <span>{runtime}</span>}
+                {rating && <span className={styles.episodeRating} aria-label={`${episode.ratingSource ?? "Episode"} rating ${rating} out of 10`}>
+                  {imdb ? <span aria-hidden="true" className={styles.imdbIcon} /> : <Star size={12} fill="currentColor" aria-hidden="true" />}
+                  {rating}
+                </span>}
+                {formattedReleaseDate && <span>{formattedReleaseDate}</span>}
+              </div>
+              <div className={styles.episodeWatched}>
+                <WatchedIndicator id={showId} type="series" videoId={episode.id} />
+              </div>
             </div>
           </div>
         </div>

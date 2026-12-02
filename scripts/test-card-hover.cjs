@@ -55,8 +55,19 @@ assert.equal(rule(macHover).parent.params, '(hover: hover) and (pointer: fine) a
 assert.equal(declaration(':global(html[data-native-platform="macos"]) .card[data-continue-watching]:hover .artwork', 'transform'), 'translateZ(0) scale(1)');
 assert.equal(declaration('.status [data-slot="watched-indicator"]', '--watched-check'), '#262626', 'The original poster badge does not sample the poster');
 const resumeBadge = '.card[data-continue-watching] .status [data-slot="watched-indicator"]';
-assert.equal(declaration(resumeBadge, 'color'), '#dedede', 'Use the same light fill as the progress indicator');
-assert.equal(declaration(resumeBadge, '--watched-check'), '#303034', 'Use a charcoal cutout check');
+assert.equal(declaration('.card', '--watched-glass-fill'), '#dedede', 'Keep the original progress-colored circle');
+assert.equal(declaration(resumeBadge, 'color'), 'var(--watched-glass-fill)');
+assert.equal(declaration(resumeBadge, '--watched-check'), 'var(--watched-glass-check)', 'The check uses shared glass material');
+assert.equal(declaration('.card', '--watched-glass-check'), 'rgb(83 83 86 / 84%)', 'Sample artwork without allowing the check to blend into the circle');
+const opaqueCheck = rules.find(item => item.selector === '.card' && item.parent.params === '(prefers-reduced-transparency: reduce), (prefers-contrast: more)');
+assert.equal(opaqueCheck.nodes.find(item => item.prop === '--watched-glass-check').value, '#535356');
+// White artwork is the worst case for this darker translucent check.
+const luminance = rgb => rgb.map(channel => channel / 255)
+    .map(channel => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4)
+    .reduce((sum, channel, i) => sum + channel * [.2126, .7152, .0722][i], 0);
+const renderedCheck = [83, 83, 86].map(channel => channel * .84 + 255 * .16);
+const checkContrast = (luminance([222, 222, 222]) + .05) / (luminance(renderedCheck) + .05);
+assert.ok(checkContrast >= 3, 'The glass check remains legible on even white artwork');
 const badgeMarkup = fs.readFileSync('components/watched-indicator.tsx', 'utf8');
 assert.match(badgeMarkup, /fillRule="evenodd" clipRule="evenodd"/, 'Preserve the original filled circle and cutout check geometry');
 
@@ -98,8 +109,14 @@ assert.equal(episodeDecl('.episodeArtworkSpace', 'aspect-ratio'), '100 / 46', 'E
 assert.equal(episodeDecl('.episodeArtwork', 'aspect-ratio'), '16 / 9', 'The sharp artwork retains its natural frame');
 assert.equal(episodeDecl('.episodeProgress', 'width'), '36px');
 assert.equal(episodeDecl('.episodeProgress', 'height'), '4px');
-assert.equal(episodeDecl('.episodeWatched :global([data-slot="watched-indicator"])', 'color'), '#dedede');
-assert.equal(episodeDecl('.episodeWatched :global([data-slot="watched-indicator"])', '--watched-check'), '#303034');
+const episodeBadge = '.episodeWatched :global([data-slot="watched-indicator"])';
+assert.equal(episodeDecl(episodeBadge, 'color'), declaration(resumeBadge, 'color'));
+assert.equal(episodeDecl(episodeBadge, '--watched-check'), declaration(resumeBadge, '--watched-check'));
+assert.equal(episodeDecl(episodeBadge, 'position'), 'static', 'The episode badge occupies its own footer cell instead of overlapping artwork');
+assert.equal(episodeDecl('.episodeFooter', 'grid-template-columns'), 'minmax(0, 1fr) 20px', 'Reserve the trailing badge column regardless of watch history');
+assert.equal(episodeDecl('.episodeFooter', 'min-block-size'), '20px', 'Late watch history cannot expand the footer');
+assert.equal(episodeDecl('.episodeFooter', 'align-items'), 'end');
+assert.equal(episodeDecl('.episodeFacts', 'flex-wrap'), 'wrap', 'Facts can wrap before the reserved status column');
 
 assert.equal(episodeDecl('.episodeCard > a:focus-visible', 'outline'), 'var(--keyboard-focus-width) solid var(--ring)');
 assert.equal(episodeDecl('.episodeBody::before', 'background'), 'rgb(0 0 0 / 25%)');
