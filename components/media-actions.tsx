@@ -12,7 +12,8 @@ import {
 import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { ActivityTextShimmer } from "@/components/motion-primitives/activity-text-shimmer";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ChevronRight, Layers, Puzzle, Search, SearchX, X } from "lucide-react";
+import { ChevronRight, CircleAlert, Layers, Puzzle, Search, SearchX, X } from "lucide-react";
+import { streamUnplayableNote } from "@/lib/media/stream-playability-note";
 import { usePlaybackActions } from "@/contexts/MediaPlayerContext";
 import { fetchPlaybackProgress } from "@/app/actions";
 import { Select } from "@/components/arc/select/select";
@@ -401,6 +402,7 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
               const downloadUrl = filePath && /^https?:\/\//i.test(filePath)
                 && !/\.(m3u8|mpd)$/i.test(filePath) && !desktopBridge() ? stream.url : undefined;
               const current = Boolean(streamUrl && streamUrl === streamSelection?.currentUrl);
+              const unplayableNote = streamUnplayableNote(stream);
               const row = (
                 <button
                   type="button"
@@ -432,6 +434,12 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
                           {formatVideoSize(stream.behaviorHints?.videoSize)}
                         </span>
                       )}
+                    </span>
+                  )}
+                  {unplayableNote && (
+                    <span className={styles.streamNote}>
+                      <CircleAlert aria-hidden="true" className={styles.streamNoteIcon} />
+                      {unplayableNote}
                     </span>
                   )}
                 </button>

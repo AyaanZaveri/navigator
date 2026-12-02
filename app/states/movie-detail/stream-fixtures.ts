@@ -3,6 +3,7 @@ import type { StateId } from "./states";
 
 export function streamFixture(id: StateId): PlaybackStreamSnapshot | undefined {
     if (!id.startsWith("streams-")) return undefined;
+    if (id === "streams-debrid") return debridFixture();
     const count = id === "streams-few" ? 2 : id === "streams-loading" || id === "streams-empty" ? 0 : id === "streams-partial" ? 84 : 250;
     const pending = id === "streams-loading" ? 3 : id === "streams-partial" ? 2 : 0;
     const providers = ["Archive", "Relay", "Cinema"];
@@ -29,4 +30,24 @@ export function streamFixture(id: StateId): PlaybackStreamSnapshot | undefined {
         };
     });
     return { streams, total: 3, pending, complete: pending === 0 };
+}
+
+/** Torrentio without a debrid key returns torrent hashes and no playable link, so every row is unavailable. */
+function debridFixture(): PlaybackStreamSnapshot {
+    const size = (gb: number) => Math.round(gb * 1024 ** 3);
+    const stream = (index: number, playable: boolean, name: string, file: string, gb: number): StreamWithAddon => ({
+        addonId: "torrentio", addonName: "Torrentio", addonIndex: 0,
+        ...(playable ? { url: `https://stream.example.invalid/movie-${index}.mkv` } : { infoHash: `d8d05ebec7303f05a7243986e8c7d0e201b0ac0${index}`, fileIdx: 0 }),
+        name: `Torrentio\n${name}`, title: `${file}\n👤 ${120 + index * 17} 💾 ${gb} GB ⚙️ TorrentGalaxy`,
+        behaviorHints: { filename: file, videoSize: size(gb) },
+    });
+    return {
+        streams: [
+            stream(1, false, "4k HDR", "Knives.Out.2019.2160p.UHD.BluRay.REMUX.HDR10.TrueHD.7.1-FraMeSToR.mkv", 62.4),
+            stream(2, false, "4k HDR", "Knives.Out.2019.2160p.UHD.BluRay.x265.10bit.HDR.DTS-HD.MA.5.1-TERMiNAL.mkv", 33.3),
+            stream(3, false, "1080p", "Knives.Out.2019.1080p.BluRay.x264.DTS-HD.MA.5.1-FGT.mkv", 11.8),
+            stream(4, false, "1080p", "Knives.Out.2019.1080p.WEB-DL.DDP5.1.Atmos.H.264-FLUX.mkv", 7.2),
+        ],
+        total: 1, pending: 0, complete: true,
+    };
 }
