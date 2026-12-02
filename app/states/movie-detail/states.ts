@@ -24,6 +24,7 @@ export const groups = [
         { id: "streams-many", label: "250 streams" },
         { id: "streams-drawer", label: "250 streams · Open drawer" },
         { id: "streams-few", label: "Two streams" },
+        { id: "streams-debrid", label: "Torrent-only streams (no debrid)" },
         { id: "streams-loading", label: "Loading streams" },
         { id: "streams-partial", label: "Add-ons still loading" },
         { id: "streams-empty", label: "No streams" },
