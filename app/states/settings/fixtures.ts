@@ -142,6 +142,7 @@ const actions = {
     saveArtwork: () => artwork.saveArtworkToken(artworkToken),
     removeArtwork: () => artwork.removeArtworkToken(),
     setProvider: () => artwork.saveMetadataProvider("auto"),
+    setPreferAddonMetadata: () => artwork.savePreferAddonMetadata(false),
     getSearch: () => webSearch.getWebSearchSettings(),
     saveSearch: () => webSearch.saveWebSearchKey(webSearchKey),
     removeSearch: () => webSearch.removeWebSearchKey(),
@@ -181,7 +182,7 @@ export function installFixtures(id: StateId) {
     let registering: Action | undefined;
     const personal = id === "connections-personal";
     const shared = id === "connections-shared";
-    const artworkState: artwork.ArtworkSettingsState = { configured: personal || shared, personal, provider: personal ? "tmdb" : "auto" };
+    const artworkState: artwork.ArtworkSettingsState = { configured: personal || shared, personal, provider: personal ? "tmdb" : "auto", preferAddonMetadata: false };
     const searchState = { configured: personal || shared || id.startsWith("navigator-search-"), personal, enabled: id !== "navigator-search-disabled" };
     const mdbPersonal = personal || ["connections-mdblist-personal", "connections-mdblist-removing", "connections-mdblist-removed"].includes(id);
     const mdbShared = shared || id === "connections-mdblist-shared";
@@ -210,11 +211,12 @@ export function installFixtures(id: StateId) {
             case "saveArtwork": Object.assign(artworkState, { configured: true, personal: true }); break;
             case "removeArtwork": Object.assign(artworkState, { configured: shared, personal: false, provider: "auto" }); break;
             case "setProvider": artworkState.provider = argument as artwork.ArtworkSettingsState["provider"]; break;
+            case "setPreferAddonMetadata": artworkState.preferAddonMetadata = argument === true; break;
             case "saveSearch": Object.assign(searchState, { configured: true, personal: true }); break;
             case "removeSearch": Object.assign(searchState, { configured: shared, personal: false }); break;
             case "setSearch": searchState.enabled = argument === true; break;
         }
-        return flight({ success: true, ...(action.endsWith("Artwork") || action === "setProvider" ? artworkState : searchState) });
+        return flight({ success: true, ...(action.endsWith("Artwork") || (action === "setProvider" || action === "setPreferAddonMetadata") ? artworkState : searchState) });
     }
 
     const chatGPTAccount = { email: "morgan@example.com", signedIn: true, planEnabled: id !== "navigator-chatgpt-permission" };

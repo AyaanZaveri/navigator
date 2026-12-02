@@ -13,7 +13,7 @@ async function main() {
         '@/lib/server/outbound-fetch': { outboundFetch: async () => { addonFetches++; throw new Error('No guest add-on requests'); } },
         '@/lib/artwork': { publicArtworkUrl: () => undefined },
         '@/lib/server/catalog-cache': {}, '@/lib/server/media-artwork': {},
-        '@/lib/tmdb-artwork': {}, '@/lib/media/playback-details': {}, '@/lib/media-description': {}, '@/lib/stremio-watched': {}, './tv-shows': {},
+        '@/lib/tmdb-artwork': {}, '@/lib/tmdb-credentials': { getTMDBToken: async () => 'shared-fixture-token' }, '@/lib/media/playback-details': {}, '@/lib/media-description': {}, '@/lib/stremio-watched': {}, './tv-shows': {},
         './auth': { getInstalledAddons: async () => { addonReads++; return []; } },
         '@/lib/tmdb-discovery': { tmdbMediaItem: async (id, type) => { lookups.push({ id, type }); return { ...title, type }; } },
     };

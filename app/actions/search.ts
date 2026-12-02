@@ -4,7 +4,7 @@ import { getAuthData } from "@/lib/server/auth";
 import { outboundFetch } from "@/lib/server/outbound-fetch";
 
 import { publicArtworkUrl } from "@/lib/artwork";
-import { resolveArtworkList } from "@/lib/server/media-artwork";
+import { normalizeAddonTitles } from "@/lib/server/addon-metadata";
 
 import type {
     StremioCatalogResponse,
@@ -140,7 +140,7 @@ async function collectSearchResults(
 
     if (!options.returnEarlyWithResults) {
         await Promise.allSettled(searchPromises);
-        return resolveArtworkList(sortSearchResults(results));
+        return normalizeAddonTitles(sortSearchResults(results));
     }
 
     await new Promise<void>((resolve) => {
@@ -169,7 +169,7 @@ async function collectSearchResults(
     });
 
     options.signal?.throwIfAborted();
-    return resolveArtworkList(sortSearchResults(results));
+    return normalizeAddonTitles(sortSearchResults(results));
 }
 
 // ─── Search ──────────────────────────────────────────────────────
@@ -231,7 +231,7 @@ export async function searchCatalogSectionsForAddon(
                     title: `${addon.manifest.name} - ${catalog.id}`,
                     catalogId: catalog.id,
                     catalogType: catalog.type,
-                    items: await resolveArtworkList(data.metas.map((meta) =>
+                    items: await normalizeAddonTitles(data.metas.map((meta) =>
                         mapMetaToSearchResult(meta, addon.manifest.name, catalog.id, catalog.id)
                     )),
                 } satisfies SearchCatalogSection;

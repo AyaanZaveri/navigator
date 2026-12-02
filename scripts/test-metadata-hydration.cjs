@@ -24,13 +24,14 @@ const revision = 'd'.repeat(64), at = Date.now() - 100_000;
     const key = record.queryKey; client.setQueryData(key, newer);
     hydrate(client, state); assert.equal(client.getQueryData(key).data.name, 'Newer'); client.clear();
 
-    let signedIn = false, reads = 0, token = 'private-token', mdbKey, addons = [{ transportUrl: 'https://addon.test/secret', manifest: { id: 'one' } }];
+    let signedIn = false, reads = 0, token = 'private-token', mdbKey, preferAddonMetadata = false, addons = [{ transportUrl: 'https://addon.test/secret', manifest: { id: 'one' } }];
     const identity = load('lib/server/metadata-identity.ts', {
         'server-only': {}, react: { cache: callback => callback },
         './auth': { getAuthData: async () => { if (!signedIn) throw Error('guest'); return { user: { _id: 'user' }, issuedAt: 1 }; } },
         '@/app/actions/auth': { getInstalledAddons: async () => { reads++; return addons; } },
         '@/lib/tmdb-credentials': { getTMDBToken: async () => token },
         '@/lib/mdblist-credentials': { getMDBListKey: async () => mdbKey },
+        './metadata-provider': { getMetadataProvider: async () => 'auto', getPreferAddonMetadata: async () => preferAddonMetadata },
         './metadata-cache': load('lib/server/metadata-cache.ts', { 'server-only': {} }, { Buffer }),
     });
     const guest = await identity.metadataIdentity(); assert.equal(reads, 0, 'Guest cache identity does not read installed add-ons');
@@ -40,6 +41,9 @@ const revision = 'd'.repeat(64), at = Date.now() - 100_000;
     assert.notEqual(second.revision, withRatings.revision, 'Changing the MDBList key invalidates title metadata');
     assert.ok(!JSON.stringify(withRatings).includes(mdbKey));
     addons = [...addons, { transportUrl: 'https://other.test/config', manifest: { id: 'two' } }];
+    const beforePreference = await identity.metadataIdentity(); preferAddonMetadata = true;
+    const afterPreference = await identity.metadataIdentity(); assert.notEqual(beforePreference.revision, afterPreference.revision);
+    assert.equal(afterPreference.preferAddonMetadata, true);
     const third = await identity.metadataIdentity(); addons.reverse(); assert.notEqual(third.revision, (await identity.metadataIdentity()).revision);
     assert.ok(!JSON.stringify(first).includes('private-token')); assert.ok(!JSON.stringify(first).includes('secret'));
     console.log('Metadata-only hydration, original timestamps, canonical seeds, newer browser data, guest isolation and opaque configuration revisions passed');
