@@ -12,6 +12,12 @@ export function publicArtworkUrl(source?: string): string | undefined {
   return tmdbImageUrl.test(source) || cinemetaArtworkUrl.test(source) || bingecatArtworkUrl.test(source) || cinemetaStillUrl.test(source) ? source : undefined;
 }
 
+/** Only provider CDN images may be sent to the third-party image service.
+ * Add-on hosted artwork loads directly and is never disclosed to it. */
+function providerArtworkUrl(source: string): boolean {
+  return tmdbImageUrl.test(source) || cinemetaArtworkUrl.test(source) || cinemetaStillUrl.test(source);
+}
+
 export function cinemetaTitleArtwork(id: string, kind: ArtworkKind): string | undefined {
   if (!/^tt\d+$/.test(id) || kind === "still") return undefined;
   const category = kind === "backdrop" ? "background" : kind;
@@ -26,7 +32,7 @@ export function backdropVariantUrl(source: string | undefined, width: 300 | 780 
 /** Canvas reads go directly to the image service, never through the app server.
  * Keep full resolution for logo geometry and masks. */
 export function artworkSampleUrl(source: string): string {
-  if (!publicArtworkUrl(source)) return source;
+  if (!providerArtworkUrl(source)) return source;
   return `https://wsrv.nl/?${new URLSearchParams({ url: source, output: "png" })}`;
 }
 
