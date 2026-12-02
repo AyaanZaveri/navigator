@@ -9,7 +9,6 @@ import {
     DropdownMenuGroup,
     DropdownMenuItem,
     DropdownMenuLabel,
-    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import playerSettingsStyles from "@/components/player-settings-menu.module.css";
@@ -66,15 +65,12 @@ export function PlayerContextMenu({ stats }: {
                     <DropdownMenuItem onSelect={() => dispatch({
                         type: paused ? MediaActionTypes.MEDIA_PLAY_REQUEST : MediaActionTypes.MEDIA_PAUSE_REQUEST,
                     })}>
+                        {paused ? <PlayIcon aria-hidden="true" /> : <PauseIcon aria-hidden="true" />}
                         {paused ? "Play" : "Pause"}
-                        {paused
-                            ? <PlayIcon aria-hidden="true" strokeWidth={1.75} className="ms-auto size-4 shrink-0 text-muted-foreground" />
-                            : <PauseIcon aria-hidden="true" strokeWidth={1.75} className="ms-auto size-4 shrink-0 text-muted-foreground" />}
                     </DropdownMenuItem>
-                    <DropdownMenuSeparator />
                     <DropdownMenuItem onSelect={() => stats.onOpenChange(!stats.open)}>
+                        <GlassesIcon aria-hidden="true" />
                         {stats.open ? "Hide stats for nerds" : "Stats for nerds"}
-                        <GlassesIcon aria-hidden="true" strokeWidth={1.75} className="ms-auto size-4 shrink-0 text-muted-foreground" />
                     </DropdownMenuItem>
                 </DropdownMenuGroup>
             </DropdownMenuContent>
