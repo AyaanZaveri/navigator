@@ -19,7 +19,7 @@ const MAX_PIECES: usize = 4096;
 /// Minimum upstream fetch size for keyframe-sized preview reads (>= 64 KiB)
 /// so a keyframe larger than the initial container guess avoids a second RTT.
 const PREVIEW_READAHEAD_TRIGGER: u64 = 64 << 10;
-const PREVIEW_MIN_FETCH: u64 = 320 << 10;
+const PREVIEW_MIN_FETCH: u64 = 512 << 10;
 // Thumbnail workers and the relay share the same concurrency budget.
 pub(crate) const PREVIEW_READ_SLOTS: usize = 3;
 const PREVIEW_WAIT: Duration = Duration::from_millis(150);
@@ -845,6 +845,7 @@ fn serve(
                     last
                 };
                 let reading = flight(source, at, fetch_end, preview)?;
+                let started = Instant::now();
                 let response = source.open(
                     "GET",
                     Some(&format!("bytes={at}-{fetch_end}")),
@@ -863,6 +864,17 @@ fn serve(
                 }
                 source.entity(new)?;
                 relay(&mut socket, source, response, at, last, fetch_end, preview, &reading)?;
+                if preview && std::env::var_os("NAVIGATOR_PREVIEW_TRACE").is_some_and(|v| v == "1") {
+                    eprintln!(
+                        "PREVIEW_TRACE media_cache req={}..{} fetched={}..{} ({}KiB) {}ms",
+                        start,
+                        end,
+                        at,
+                        fetch_end,
+                        (fetch_end - at + 1) / 1024,
+                        started.elapsed().as_millis()
+                    );
+                }
                 at = last + 1;
             }
         }
@@ -1431,7 +1443,7 @@ pub(crate) mod tests {
     }
     #[test]
     fn upstream_keep_alive_reuses_connections_and_preview_readahead_avoids_second_rtt() {
-        let expected: Vec<u8> = (0..(512 * 1024))
+        let expected: Vec<u8> = (0..(1024 * 1024))
             .map(|i| ((i * 73 + 19) % 251) as u8)
             .collect();
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -1515,8 +1527,8 @@ pub(crate) mod tests {
         );
         // Third distinct read further in the file should still reuse the same keep-alive socket.
         assert_eq!(
-            get(&source.preview_url(), Some("bytes=400000-401023")).1,
-            expected[400000..=401023]
+            get(&source.preview_url(), Some("bytes=700000-701023")).1,
+            expected[700000..=701023]
         );
         assert_eq!(
             requests.load(Ordering::SeqCst),

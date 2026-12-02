@@ -98,13 +98,15 @@ jobs:
         if: matrix.engine == 'libmpv'
         with:
           node-version: 26.7.0
+      - name: Download pinned playback libraries
+        if: matrix.engine == 'libmpv'
+        run: node scripts/fetch-desktop-libs.mjs
       - name: Measure libmpv previews
         if: matrix.engine == 'libmpv'
         shell: bash
         env:
           LIBMPV_PATH: ${{ matrix.library }}
         run: |
-          node scripts/fetch-desktop-libs.mjs
           NAVIGATOR_TEST_LIBMPV=$(node -p "require('node:path').resolve(process.env.LIBMPV_PATH)")
           export NAVIGATOR_TEST_LIBMPV
           cargo test --release --manifest-path desktop/Cargo.toml --locked -- protocol thumbnails media_cache thumbnail_images
