@@ -149,10 +149,25 @@
 }
 
 /* A finite reveal has a zero-opacity first frame even when a cached canvas
-   becomes ready before a style calculation. Never animate the text or blur
-   radius. Cached layers that arrive together can skip the derivative reveal. */
+   becomes ready before a style calculation. Hold the whole material group
+   hidden during the brief glass wait so sharp stills and glass reveal as one
+   composite without flashing a flat gray card surface. */
+.episodeMaterial[data-material-pending] {
+  opacity: 0;
+}
+
 .episodeMaterial:has(.episodeStill[data-artwork-revealing]) {
   animation: episode-material-reveal 500ms cubic-bezier(.4, 0, .2, 1) backwards;
+}
+
+.episodeMaterial[data-material-reveal="fade"] {
+  animation: episode-material-reveal 500ms cubic-bezier(.4, 0, .2, 1) backwards;
+}
+
+.episodeMaterial[data-material-pending]:has(.episodeStill[data-artwork-revealing]),
+.episodeMaterial[data-material-reveal="instant"]:has(.episodeStill[data-artwork-revealing]),
+.episodeMaterial[data-material-reveal="instant"] {
+  animation: none;
 }
 
 .episodeStill[data-artwork-revealing] {
@@ -172,6 +187,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .episodeMaterial:has(.episodeStill[data-artwork-revealing]),
+  .episodeMaterial[data-material-reveal="fade"],
   .episodeMaterial[data-glass-ready][data-glass-reveal="fade"] .episodeGlassCanvas {
     animation: none;
   }

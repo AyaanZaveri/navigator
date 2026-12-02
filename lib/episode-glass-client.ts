@@ -6,19 +6,68 @@ type Job = {
     key: string;
     source: string;
     imageEnd: number;
+    priority: number;
+    order: number;
     users: number;
     controller: AbortController;
     result: Promise<EpisodeGlassImage | null>;
-    resolve: (image: EpisodeGlassImage | null) => void;
+    resolve: (_image: EpisodeGlassImage | null) => void;
+};
+type RenderEntry = {
+    job: Job;
+    pixels: EpisodeGlassPixels;
 };
 
-// Keep small completed derivatives across rail remounts. Work is serial and
-// all mounted cards can request it eagerly; season changes cancel queued work.
+// Keep completed derivatives across rail remounts. Prioritize active and
+// nearby cards first, fetch small samples concurrently, and reuse one warm
+// worker so visible cards finish with or before their sharp stills.
 const cache = new Map<string, EpisodeGlassImage>();
 const pending = new Map<string, Job>();
-const queue: Job[] = [];
-const CACHE_LIMIT = 40;
-let active = false;
+const sampleQueue: Job[] = [];
+const renderQueue: RenderEntry[] = [];
+const CACHE_LIMIT = 64;
+const SAMPLE_CONCURRENCY = 4;
+const WORKER_IDLE_MS = 30_000;
+
+let sequence = 0;
+let samplingCount = 0;
+let rendering = false;
+let pumpScheduled = false;
+let worker: Worker | null = null;
+let workerSequence = 0;
+let workerIdleTimer: ReturnType<typeof setTimeout> | undefined;
+let activeRender: { job: Job; cancel: () => void } | null = null;
+
+function disposeWorker() {
+    clearTimeout(workerIdleTimer);
+    workerIdleTimer = undefined;
+    worker?.terminate();
+    worker = null;
+}
+
+function scheduleWorkerDisposal() {
+    clearTimeout(workerIdleTimer);
+    if (!worker || rendering || renderQueue.length || samplingCount || sampleQueue.length) return;
+    workerIdleTimer = setTimeout(disposeWorker, WORKER_IDLE_MS);
+}
+
+function cacheKey(source: string, imageEnd: number) {
+    return JSON.stringify([source, imageEnd]);
+}
+
+function takeHighestPriority<T>(list: T[], jobOf: (_entry: T) => Job): T | undefined {
+    if (!list.length) return undefined;
+    let bestIndex = 0;
+    let best = jobOf(list[0]);
+    for (let i = 1; i < list.length; i++) {
+        const candidate = jobOf(list[i]);
+        if (candidate.priority < best.priority || (candidate.priority === best.priority && candidate.order < best.order)) {
+            bestIndex = i;
+            best = candidate;
+        }
+    }
+    return list.splice(bestIndex, 1)[0];
+}
 
 export function episodeGlassSources(source: string) {
     const safe = publicArtworkUrl(source);
@@ -29,6 +78,15 @@ export function episodeGlassSources(source: string) {
             safe.startsWith("https://episodes.metahub.space/") ? `/w${width}${extension}` : match);
     const preferred = small(300);
     return [...new Set([preferred, small(185), `${artworkSampleUrl(preferred)}&w=300`])];
+}
+
+export function peekEpisodeGlass(source: string, imageEnd: number): EpisodeGlassImage | undefined {
+    const key = cacheKey(source, imageEnd);
+    const cached = cache.get(key);
+    if (!cached) return undefined;
+    cache.delete(key);
+    cache.set(key, cached);
+    return cached;
 }
 
 async function sample(source: string, signal: AbortSignal): Promise<EpisodeGlassPixels | null> {
@@ -94,76 +152,153 @@ async function idleRender(source: EpisodeGlassPixels, imageEnd: number, signal: 
     } finally { steps.return(undefined as never); }
 }
 
-function renderInWorker(source: EpisodeGlassPixels, imageEnd: number, signal: AbortSignal): Promise<EpisodeGlassImage | null> {
-    if (typeof Worker !== "function") return idleRender(source, imageEnd, signal);
+function renderInWorker(job: Job, source: EpisodeGlassPixels, signal: AbortSignal): Promise<EpisodeGlassImage | null> {
+    if (typeof Worker !== "function") return idleRender(source, job.imageEnd, signal);
+    clearTimeout(workerIdleTimer);
+    workerIdleTimer = undefined;
     try {
-        const worker = new Worker(new URL("./episode-glass.worker.ts", import.meta.url), { type: "module" });
+        worker ??= new Worker(new URL("./episode-glass.worker.ts", import.meta.url), { type: "module" });
+        const current = worker;
+        const id = ++workerSequence;
         return new Promise<EpisodeGlassImage | null>(resolve => {
-            const finish = (result: EpisodeGlassImage | null) => {
+            let done = false;
+            const finish = (result: EpisodeGlassImage | null, resetWorker: boolean) => {
+                if (done) return;
+                done = true;
                 clearTimeout(timer);
                 signal.removeEventListener("abort", abort);
-                worker.terminate();
+                if (activeRender?.job === job) activeRender = null;
+                current.onmessage = current.onerror = current.onmessageerror = null;
+                if (resetWorker) disposeWorker();
                 resolve(result);
             };
-            const abort = () => finish(null);
-            const fallback = () => {
-                finish(null);
+            const abort = () => finish(null, true);
+            const fallback = () => finish(null, true);
+            const timer = setTimeout(fallback, 4000);
+            activeRender = { job, cancel: abort };
+            current.onmessage = (event: MessageEvent<EpisodeGlassImage & { id?: number }>) => {
+                if (event.data?.id !== undefined && event.data.id !== id) return;
+                finish({ width: event.data.width, height: event.data.height, data: event.data.data }, false);
             };
-            const timer = setTimeout(abort, 4000);
-            worker.onmessage = (event: MessageEvent<EpisodeGlassImage>) => finish(event.data);
-            worker.onerror = fallback;
-            worker.onmessageerror = fallback;
+            current.onerror = event => {
+                event.preventDefault?.();
+                fallback();
+            };
+            current.onmessageerror = fallback;
             signal.addEventListener("abort", abort, { once: true });
-            // Keep the sample for the portable fallback if a browser blocks workers.
-            try { worker.postMessage({ source, imageEnd }); } catch { fallback(); }
+            // Transfer a copy so the small sample stays intact for the idle fallback if workers fail.
+            const copy = source.data.slice();
+            try {
+                current.postMessage({ id, source: { width: source.width, height: source.height, data: copy }, imageEnd: job.imageEnd }, [copy.buffer]);
+            } catch {
+                fallback();
+            }
             if (signal.aborted) abort();
         }).then(result =>
-            result || signal.aborted ? result : idleRender(source, imageEnd, signal));
-    } catch { return idleRender(source, imageEnd, signal); }
+            result || signal.aborted ? result : idleRender(source, job.imageEnd, signal));
+    } catch {
+        disposeWorker();
+        return idleRender(source, job.imageEnd, signal);
+    }
 }
 
-async function drain() {
-    if (active) return;
-    active = true;
+function finishJob(job: Job, glass: EpisodeGlassImage | null) {
+    const { signal } = job.controller;
+    if (glass && !signal.aborted) {
+        cache.delete(job.key);
+        cache.set(job.key, glass);
+        if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+    }
+    if (pending.get(job.key) === job) pending.delete(job.key);
+    job.resolve(signal.aborted ? null : glass);
+}
+
+async function pumpRender() {
+    if (rendering) return;
+    rendering = true;
     try {
-        while (queue.length) {
-            const job = queue.shift()!;
+        while (renderQueue.length) {
+            const entry = takeHighestPriority(renderQueue, item => item.job)!;
+            const { job, pixels } = entry;
             const { signal } = job.controller;
             let glass: EpisodeGlassImage | null = null;
             try {
-                const pixels = signal.aborted ? null : await sample(job.source, signal);
-                if (pixels && !signal.aborted) glass = await renderInWorker(pixels, job.imageEnd, signal);
-                if (glass && !signal.aborted) {
-                    cache.set(job.key, glass);
-                    if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
-                }
+                if (!signal.aborted) glass = await renderInWorker(job, pixels, signal);
             } catch { /* Keep the sharp still and the feathered placeholder. */ }
-            if (pending.get(job.key) === job) pending.delete(job.key);
-            job.resolve(signal.aborted ? null : glass);
+            finishJob(job, glass);
         }
-    } finally { active = false; }
+    } finally {
+        rendering = false;
+        if (renderQueue.length) void pumpRender();
+        else scheduleWorkerDisposal();
+    }
 }
 
-export function requestEpisodeGlass(source: string, imageEnd: number) {
-    const key = JSON.stringify([source, imageEnd]);
-    const cached = cache.get(key);
+function pumpSamples() {
+    while (samplingCount < SAMPLE_CONCURRENCY && sampleQueue.length) {
+        const job = takeHighestPriority(sampleQueue, item => item)!;
+        const { signal } = job.controller;
+        if (signal.aborted) {
+            finishJob(job, null);
+            continue;
+        }
+        samplingCount++;
+        void sample(job.source, signal)
+            .then(pixels => {
+                if (pixels && !signal.aborted) {
+                    renderQueue.push({ job, pixels });
+                    void pumpRender();
+                } else {
+                    finishJob(job, null);
+                }
+            }, () => {
+                finishJob(job, null);
+            })
+            .finally(() => {
+                samplingCount--;
+                pumpSamples();
+                scheduleWorkerDisposal();
+            });
+    }
+}
+
+function schedulePump() {
+    if (pumpScheduled) return;
+    pumpScheduled = true;
+    // Let all mounted cards in the current React commit register their priorities
+    // before picking the first batch, so active and visible episodes go first.
+    queueMicrotask(() => {
+        pumpScheduled = false;
+        pumpSamples();
+        if (renderQueue.length) void pumpRender();
+    });
+}
+
+export function requestEpisodeGlass(source: string, imageEnd: number, priority = 100) {
+    const key = cacheKey(source, imageEnd);
+    const cached = peekEpisodeGlass(source, imageEnd);
     if (cached) {
-        cache.delete(key); cache.set(key, cached);
-        return { result: Promise.resolve(cached), release() {} };
+        return { result: Promise.resolve(cached), release() {}, setPriority() {} };
     }
     let job = pending.get(key);
     if (!job || job.controller.signal.aborted) {
         let resolve!: Job["resolve"];
         const result = new Promise<EpisodeGlassImage | null>(done => { resolve = done; });
-        job = { key, source, imageEnd, users: 0, controller: new AbortController(), result, resolve };
-        pending.set(key, job); queue.push(job);
+        job = { key, source, imageEnd, priority, order: ++sequence, users: 0, controller: new AbortController(), result, resolve };
+        pending.set(key, job);
+        sampleQueue.push(job);
+    } else if (priority < job.priority) {
+        job.priority = priority;
     }
     const task = job;
     task.users++;
-    void drain();
+    schedulePump();
     let released = false;
     return {
         result: task.result,
+        setPriority(nextPriority: number) {
+            if (!released && nextPriority < task.priority) task.priority = nextPriority;
+        },
         release() {
             if (released) return;
             released = true;
@@ -172,8 +307,19 @@ export function requestEpisodeGlass(source: string, imageEnd: number) {
                 if (task.users || pending.get(key) !== task) return;
                 task.controller.abort();
                 pending.delete(key);
-                const index = queue.indexOf(task);
-                if (index >= 0) { queue.splice(index, 1); task.resolve(null); }
+                const sampleIndex = sampleQueue.indexOf(task);
+                if (sampleIndex >= 0) {
+                    sampleQueue.splice(sampleIndex, 1);
+                    task.resolve(null);
+                    return;
+                }
+                const renderIndex = renderQueue.findIndex(entry => entry.job === task);
+                if (renderIndex >= 0) {
+                    renderQueue.splice(renderIndex, 1);
+                    task.resolve(null);
+                    return;
+                }
+                if (activeRender?.job === task) activeRender.cancel();
             });
         },
     };
