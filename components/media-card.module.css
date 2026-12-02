@@ -335,6 +335,7 @@
 /* Keep the title within the sharp area and preserve its original aspect ratio.
    20.25% of card width is 36% of a 16:9 image's height. */
 .resumeWordmarkSlot {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -344,12 +345,16 @@
   max-block-size: 100%;
 }
 
+/* Fill the slot and letterbox with object-fit. WebKit cannot resolve a
+   percentage max-height against the slot's aspect-ratio height, so an image
+   sized by max-block-size could render at its natural height and spill
+   outside the card. Absolute insets always resolve against the slot. */
 .resumeTitleOverlay .resumeWordmark {
+  position: absolute;
+  inset: 0;
   display: block;
-  max-inline-size: 100%;
-  max-block-size: 100%;
-  inline-size: auto;
-  block-size: auto;
+  inline-size: 100%;
+  block-size: 100%;
   object-fit: contain;
   background-color: transparent;
   filter: drop-shadow(0 1px 4px rgb(0 0 0 / 45%));
@@ -374,7 +379,7 @@
   position: relative;
   z-index: 41;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: space-between;
   align-items: center;
   column-gap: 8px;
@@ -387,17 +392,29 @@
   pointer-events: none;
 }
 
+/* Keep Play, progress and the episode on one row. WebKit can round a
+   wrapping row's width down by a fraction of a pixel and push each item onto
+   its own line, so the caption truncates instead. */
 .resumeStatus {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
   align-items: center;
   column-gap: 6px;
-  row-gap: 4px;
   min-width: 0;
 }
 
+.resumeCaption {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .resumeRemaining {
+  flex: none;
   margin-inline-start: auto;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
