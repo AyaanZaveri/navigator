@@ -295,7 +295,7 @@ export function MediaCard({
                   <div className={styles.resumeFill} style={{ width: `${progressPercent}%` }} />
                 </div>
               )}
-              {!!resumeCaption && <span>{resumeCaption}</span>}
+              {!!resumeCaption && <span className={styles.resumeCaption}>{resumeCaption}</span>}
             </div>
             {remaining !== undefined && <span className={styles.resumeRemaining}>{remaining} min left</span>}
           </div>
