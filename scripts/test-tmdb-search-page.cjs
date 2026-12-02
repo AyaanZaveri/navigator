@@ -45,11 +45,15 @@ const keys = tree => rows(tree).map(row => row.key).sort();
 const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
     const shell = await Page({ searchParams: Promise.resolve({ q: ' Example ', page: '4' }) });
-    const results = all(shell).find(node => typeof node.type === 'function' && node.type.name === 'SearchResults');
-    const body = await results.type(results.props);
-    assert.equal(body.type, 'results-view');
-    assert.deepEqual(calls.map(c => [c.type, c.page]), [['movie', 1], ['series', 1], [undefined, 1], ['person', 1]], 'Legacy page links start the infinite feed at page one');
-    const props = body.props;
+    const results = all(shell).find(node => node.type === 'results-view');
+    assert.ok(results, 'The result view renders without awaiting any provider');
+    assert.equal(calls.length, 0, 'The page shell has no blocking provider fetches');
+    const props = { ...results.props, initialResults: {
+        page: 1, all: { results: [show, person, movie], totalPages: 3, totalResults: 82 },
+        movie: { results: [movie, extra], totalPages: 3, totalResults: 41 },
+        series: { results: [show], totalPages: 3, totalResults: 41 },
+        person: { results: [person], totalPages: 3, totalResults: 41 },
+    } };
     let params = new URLSearchParams('q=Example&page=4');
     const changes = [], requests = [], observers = [];
     const h = hooks();
@@ -63,6 +67,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
     const { SearchResultsView } = load('components/search-results-view.tsx', {
         ...ui, react: { ...React, ...h.react, useSyncExternalStore: (_subscribe, get) => get() }, './search-page.module.css': css,
         '@/components/motion-primitives/activity-text-shimmer': { ActivityTextShimmer: 'shimmer' },
+        '@/components/search-section-loading': { SearchSectionLoading: 'loading' },
         'next/navigation': { useSearchParams: () => params },
     }, { Error, URLSearchParams, IntersectionObserver: Observer,
         fetch: (url, options) => new Promise(resolve => requests.push({ url, options, resolve })),
@@ -118,15 +123,49 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
     assert.equal(all(tree).some(node => node.type === 'button' && text(node) === 'Load more results'), false, 'Final page removes the sentinel');
     h.unmount(); assert.ok(observers.every(observer => observer.disconnected));
 
-    fail = true; const error = await results.type(results.props);
-    assert.equal(error.props.role, 'alert'); assert.ok(all(error).some(node => node.type === 'retry'));
+    // Exercise the real progressive view instead of the completed fixture
+    // above. The first result must be visible while the stream is still open.
+    const streamedHooks = hooks();
+    let publish, finish, signal;
+    params = new URLSearchParams('q=Example');
+    const streamed = load('components/search-results-view.tsx', {
+        ...ui, react: { ...React, ...streamedHooks.react, useSyncExternalStore: (_subscribe, get) => get() },
+        './search-page.module.css': css,
+        '@/components/motion-primitives/activity-text-shimmer': { ActivityTextShimmer: 'shimmer' },
+        '@/components/search-section-loading': { SearchSectionLoading: 'loading' },
+        'next/navigation': { useSearchParams: () => params },
+        '@/lib/search-catalog-stream': { fetchInitialSearchResults: (_query, callback, requestSignal) => {
+            publish = callback; signal = requestSignal;
+            return new Promise(resolve => { finish = resolve; });
+        } },
+    }, { Error, URLSearchParams, IntersectionObserver: Observer });
+    const renderStream = () => {
+        const node = streamedHooks.render(streamed.SearchResultsView, { query: 'Example' });
+        streamedHooks.flush(); return node;
+    };
+    let streamedTree = renderStream();
+    assert.ok(all(streamedTree).some(node => node.type === 'loading'), 'Show a skeleton before the first result');
+    publish({ kind: 'provider', filter: 'all', page: props.initialResults.all, provider: 'TMDB' });
+    streamedTree = renderStream();
+    assert.deepEqual(visibleIds(streamedTree), ['tmdb:20', '7', 'tmdb:123'], 'First-page results render before the stream finishes');
+    assert.equal(all(streamedTree).find(node => node.type === 'ul').props['aria-busy'], true);
+    assert.ok(!all(streamedTree).some(node => node.type === 'loading'), 'Do not replace visible results with a skeleton');
+    publish({ kind: 'provider', filter: 'movie', page: props.initialResults.movie, provider: 'TMDB' });
+    params = new URLSearchParams('q=Example&type=movie');
+    streamedTree = renderStream();
+    assert.deepEqual(visibleIds(streamedTree), ['tmdb:123', 'tmdb:99'], 'Filters are usable while other sources are still pending');
+    streamedHooks.unmount();
+    assert.equal(signal.aborted, true, 'A query change or unmount cancels its first-page stream');
+    finish(); await tick();
+
     const beforeInvalid = calls.length;
     for (const q of ['', 'x'.repeat(301)]) {
         const invalid = await Page({ searchParams: Promise.resolve({ q }) });
-        assert.ok(!all(invalid).some(node => typeof node.type === 'function' && node.type.name === 'SearchResults'));
+        assert.ok(!all(invalid).some(node => node.type === 'results-view'));
     }
     assert.equal(calls.length, beforeInvalid);
 
+    params = new URLSearchParams('q=Example');
     const headingHooks = hooks(), scrolls = [], focuses = [];
     const { SearchPageHeading } = load('components/search-page-controls.tsx', {
         ...ui, react: { ...React, ...headingHooks.react },
