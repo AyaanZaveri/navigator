@@ -43,6 +43,8 @@ struct BridgeTests {
     @MainActor
     private final class Events {
         var messages: [[String: Any]] = []
+        /// Arrival time of each message, by its index in `messages`.
+        var arrivals: [TimeInterval] = []
         var thumbnailArrivals: [Int: TimeInterval] = [:]
         let callback: EventCallback = { context, bytes, count in
             guard let context, let bytes else { return }
@@ -56,6 +58,7 @@ struct BridgeTests {
                     events.thumbnailArrivals[request] = ProcessInfo.processInfo.systemUptime
                 }
                 events.messages.append(value)
+                events.arrivals.append(ProcessInfo.processInfo.systemUptime)
             }
         }
         var state: [String: Any] { messages.last(where: { $0["type"] as? String == "state" })?["state"] as? [String: Any] ?? [:] }
@@ -269,7 +272,8 @@ struct BridgeTests {
         var request = 0
         func row(_ scenario: String, _ fields: [String: Any]) throws {
             var value = fields
-            value["engine"] = "aether"
+            let profile = ProcessInfo.processInfo.environment["NAVIGATOR_PREVIEW_PROFILE"] ?? ""
+            value["engine"] = profile.isEmpty ? "aether" : "aether/\(profile)"
             value["scenario"] = scenario
             let data = try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
             print("PREVIEW_LATENCY \(String(decoding: data, as: UTF8.self))")
@@ -304,7 +308,7 @@ struct BridgeTests {
         let first = try await hover(200)
         try row("first-hover", ["ms": first.ms, "image": first.image])
         check("first-hover", first, under: 1500)
-        // Same 10-second keyframe interval as 200 s: must hit the native cache instantly.
+        // Same 5-second keyframe interval as 200 s: must hit the native cache instantly.
         let intraGop = try await hover(204)
         try row("cached-intra-gop", ["ms": intraGop.ms, "image": intraGop.image])
         check("cached-intra-gop", intraGop, under: 50)
@@ -314,6 +318,51 @@ struct BridgeTests {
             later.append(result.ms)
             try row("later-hover", ["ms": result.ms, "image": result.image, "target": target])
             check("later-hover \(target)", result, under: 1500)
+        }
+
+        // Jump: flick across one area, then scrub a far area at once. Reads
+        // still in flight for the first area must not delay the second.
+        // Five-second keyframes; every area here is new to this session.
+        let jumpRounds: [(flick: [Double], scrub: [Double], area: Range<Double>)] = [
+            ([155, 160, 165, 170, 175, 180, 185], [306, 308, 311, 313, 316, 318], 305..<320),
+            ([205, 210, 215, 220, 225, 230, 235], [126, 128, 131, 133, 136, 138], 125..<140),
+            ([245, 250, 255, 260, 265, 280, 285], [96, 98, 101, 103, 106, 108], 95..<110),
+        ]
+        var jumpFirsts: [Double] = []
+        var jumpSettles: [Double] = []
+        for (round, jump) in jumpRounds.enumerated() {
+            for target in jump.flick {
+                request += 1
+                try send("thumbnail", ["request": request, "position": target])
+                try await Task.sleep(for: .milliseconds(30))
+            }
+            let jumped = ProcessInfo.processInfo.systemUptime
+            let jumpedAt = events.messages.count
+            for target in jump.scrub {
+                request += 1
+                try send("thumbnail", ["request": request, "position": target])
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            let jumpLast = request
+            let jumpStopped = ProcessInfo.processInfo.systemUptime
+            try await events.waitFor({ reply(jumpLast) != nil }, seconds: 6)
+            func newArea(_ index: Int) -> Bool {
+                let message = events.messages[index]
+                return ["thumbnail", "thumbnail-frame"].contains(message["type"] as? String ?? "")
+                    && message["src"] is String && jump.area.contains(message["position"] as? Double ?? -1)
+            }
+            let jumpIndices = jumpedAt..<events.messages.count
+            let firstNew = jumpIndices.first(where: newArea).map { (events.arrivals[$0] - jumped) * 1000 } ?? 6000
+            let newDuringMotion = jumpIndices.filter { newArea($0) && events.arrivals[$0] <= jumpStopped }.count
+            let jumpSettle = max(0, ((events.thumbnailArrivals[jumpLast] ?? ProcessInfo.processInfo.systemUptime) - jumpStopped) * 1000)
+            let jumpImage = (reply(jumpLast)?["src"] as? String) != nil
+            jumpFirsts.append(firstNew)
+            jumpSettles.append(jumpSettle)
+            try row("jump-scrub", ["round": round + 1, "firstMs": firstNew, "settleMs": jumpSettle, "image": jumpImage, "picturesInNewArea": newDuringMotion])
+            check("jump-scrub \(round + 1) first picture", (firstNew, jumpImage), under: 1500)
+            check("jump-scrub \(round + 1) settle", (jumpSettle, jumpImage), under: 1500)
+            // A short pause before the next gesture, as a person makes.
+            try await Task.sleep(for: .milliseconds(1500))
         }
 
         // Continuous motion: a request every 70 ms, as the pointer slides.
@@ -355,7 +404,9 @@ struct BridgeTests {
         try row("after-idle-uncached", ["ms": afterIdleUncached.ms, "image": afterIdleUncached.image])
         check("after-idle-uncached", afterIdleUncached, under: 1500)
         let median = later.sorted()[later.count / 2]
-        try row("summary", ["firstMs": first.ms, "laterMedianMs": median, "failures": failures])
+        try row("summary", ["firstMs": first.ms, "laterMedianMs": median,
+                            "jumpFirstMedianMs": jumpFirsts.sorted()[jumpFirsts.count / 2],
+                            "jumpSettleMedianMs": jumpSettles.sorted()[jumpSettles.count / 2], "failures": failures])
         try send("stop")
         if strict { #expect(failures.isEmpty, "\(failures)") }
     }

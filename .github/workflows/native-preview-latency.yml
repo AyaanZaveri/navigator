@@ -2,7 +2,8 @@ name: Native preview latency
 
 # Measures seek-bar previews on AetherEngine (macOS) and libmpv (macOS and
 # Windows) against a remote-like origin: first hover, intra-GOP cache hit,
-# continuous motion, hover after a seek, and hover after idle.
+# a jump between areas while scrubbing, continuous motion, hover after a seek,
+# and hover after idle. A second, report-only pass uses a slow debrid-like origin.
 on:
   workflow_dispatch:
     inputs:
@@ -76,20 +77,34 @@ jobs:
           PYTHON=$(command -v python3 || command -v python)
           fixture="$RUNNER_TEMP/latency-fixture"
           mkdir -p "$fixture"
-          # Ten-second keyframe interval and film-grain noise, like a web release.
+          # Five-second keyframe interval and film-grain noise, like a web release.
           ffmpeg -v error -y -f lavfi -i 'testsrc2=size=1920x1080:rate=24:duration=330' -f lavfi -i 'sine=frequency=440:duration=330' \
             -vf 'noise=alls=8:allf=t,format=yuv420p10le' -c:v libx265 -preset ultrafast -b:v 6M \
-            -x265-params 'log-level=error:keyint=240:min-keyint=240:scenecut=0' -c:a aac "$fixture/hevc-1080p.mkv"
+            -x265-params 'log-level=error:keyint=120:min-keyint=120:scenecut=0' -c:a aac "$fixture/hevc-1080p.mkv"
           ls -l "$fixture"
           "$PYTHON" scripts/aether-fixture-server.py "$fixture" 18766 > "$RUNNER_TEMP/origin.log" 2>&1 &
+          # A debrid-like origin: slow time to first byte and connection setup.
+          FIXTURE_CONNECT_MS=250 FIXTURE_LATENCY_MS=350 FIXTURE_BYTES_PER_SECOND=12000000 \
+            "$PYTHON" scripts/aether-fixture-server.py "$fixture" 18767 > "$RUNNER_TEMP/slow-origin.log" 2>&1 &
           curl --fail --retry 8 --retry-connrefused --head http://127.0.0.1:18766/hevc-1080p.mkv
+          curl --fail --retry 8 --retry-connrefused --head http://127.0.0.1:18767/hevc-1080p.mkv
           echo "NAVIGATOR_PREVIEW_LATENCY_FIXTURE=http://127.0.0.1:18766/hevc-1080p.mkv" >> "$GITHUB_ENV"
+          echo "NAVIGATOR_PREVIEW_SLOW_FIXTURE=http://127.0.0.1:18767/hevc-1080p.mkv" >> "$GITHUB_ENV"
       - name: Measure AetherEngine previews
         if: matrix.engine == 'aether'
         shell: bash
         run: |
           swift --version
           swift test -c release --package-path desktop/macos/aether --filter previewLatency 2>&1 | tee "$RUNNER_TEMP/latency.log"
+      - name: Measure AetherEngine previews (slow origin, report only)
+        if: always() && matrix.engine == 'aether'
+        shell: bash
+        env:
+          NAVIGATOR_PREVIEW_STRICT: "0"
+          NAVIGATOR_PREVIEW_PROFILE: slow
+        run: |
+          NAVIGATOR_PREVIEW_LATENCY_FIXTURE="$NAVIGATOR_PREVIEW_SLOW_FIXTURE" \
+            swift test -c release --package-path desktop/macos/aether --filter previewLatency 2>&1 | tee "$RUNNER_TEMP/slow-latency.log"
       - uses: dtolnay/rust-toolchain@3da603d4464771f1a8c3dd4acb41f03bc8107551 # 1.92.0
         if: matrix.engine == 'libmpv'
         with:
@@ -111,12 +126,24 @@ jobs:
           export NAVIGATOR_TEST_LIBMPV
           cargo test --release --manifest-path desktop/Cargo.toml --locked -- protocol thumbnails media_cache thumbnail_images
           cargo test --release --manifest-path desktop/Cargo.toml --locked headless_preview_latency -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/latency.log"
+      - name: Measure libmpv previews (slow origin, report only)
+        if: always() && matrix.engine == 'libmpv'
+        shell: bash
+        env:
+          LIBMPV_PATH: ${{ matrix.library }}
+          NAVIGATOR_PREVIEW_STRICT: "0"
+          NAVIGATOR_PREVIEW_PROFILE: slow
+        run: |
+          NAVIGATOR_TEST_LIBMPV=$(node -p "require('node:path').resolve(process.env.LIBMPV_PATH)")
+          export NAVIGATOR_TEST_LIBMPV
+          NAVIGATOR_PREVIEW_LATENCY_FIXTURE="$NAVIGATOR_PREVIEW_SLOW_FIXTURE" \
+            cargo test --release --manifest-path desktop/Cargo.toml --locked headless_preview_latency -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/slow-latency.log"
       - name: Summarize
         if: always()
         shell: bash
         run: |
           PYTHON=$(command -v python3 || command -v python)
-          "$PYTHON" scripts/summarize-preview-latency.py "$RUNNER_TEMP/latency.log" | tee -a "$GITHUB_STEP_SUMMARY"
+          "$PYTHON" scripts/summarize-preview-latency.py "$RUNNER_TEMP/latency.log" "$RUNNER_TEMP/slow-latency.log" | tee -a "$GITHUB_STEP_SUMMARY"
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -131,4 +158,6 @@ jobs:
       - run: npm ci
       - run: node scripts/test-desktop.cjs
       - run: node scripts/test-native-preview-cache.cjs
+      - run: node scripts/test-webgpu-preview-frames.cjs
+      - run: node scripts/test-parallel-keyframe-reads.cjs
       - run: npx tsc --noEmit --pretty false
