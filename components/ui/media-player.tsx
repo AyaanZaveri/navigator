@@ -159,6 +159,13 @@ function useStoreContext(consumerName: string) {
   return context;
 }
 
+function useSetMediaPlayerMenuOpen() {
+  const store = React.useContext(StoreContext);
+  return React.useCallback((open: boolean) => {
+    store?.setState("menuOpen", open);
+  }, [store]);
+}
+
 function useStoreSelector<U>(selector: (state: StoreState) => U): U {
   const storeContext = useStoreContext("useStoreSelector");
 
@@ -339,6 +346,7 @@ function MediaPlayerRootImpl(props: MediaPlayerRootProps) {
   );
 
   const store = useStoreContext(ROOT_NAME);
+  const dismissedMenuClickRef = React.useRef(false);
   const [keyboardMotion] = React.useState(() => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)"));
   const keyboardDispatchRef = React.useRef(dispatch);
   React.useLayoutEffect(() => { keyboardDispatchRef.current = dispatch; }, [dispatch]);
@@ -552,11 +560,13 @@ function MediaPlayerRootImpl(props: MediaPlayerRootProps) {
     if (event.pointerType === "touch" && !event.isPrimary) speedHold.cancel();
     if (event.isPrimary && event.button === 0) {
       speedHold.resetPointerClick();
+      const isVideoTarget = event.target instanceof Element
+        && !!mediaRef.current && event.target.closest('[data-slot="media-player-video"]') === mediaRef.current;
+      dismissedMenuClickRef.current = !event.defaultPrevented && !disabled && store.getState().menuOpen && isVideoTarget;
       if (!event.defaultPrevented && !disabled && !menuOpen && !dragging
-        && !event.ctrlKey && !event.metaKey && !event.altKey && event.target instanceof Element
-        && mediaRef.current && event.target.closest('[data-slot="media-player-video"]') === mediaRef.current) {
+        && !event.ctrlKey && !event.metaKey && !event.altKey && isVideoTarget) {
         speedHold.press({ id: event.pointerId, x: event.clientX, y: event.clientY });
-        if (event.pointerType === "mouse" && event.isTrusted) mediaRef.current.setPointerCapture(event.pointerId);
+        if (event.pointerType === "mouse" && event.isTrusted) mediaRef.current!.setPointerCapture(event.pointerId);
       }
     }
     if (event.defaultPrevented || !autoHide) return;
@@ -586,6 +596,15 @@ function MediaPlayerRootImpl(props: MediaPlayerRootProps) {
   };
 
   const onClickCapture = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.detail > 0 && dismissedMenuClickRef.current) {
+      dismissedMenuClickRef.current = false;
+      if (event.target instanceof Element && mediaRef.current
+        && event.target.closest('[data-slot="media-player-video"]') === mediaRef.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+    }
     if (event.detail > 0 && speedHold.consumePointerClick()) {
       event.preventDefault();
       event.stopPropagation();
@@ -1151,6 +1170,11 @@ interface MediaPlayerVideoProps extends React.ComponentProps<"video"> {
   asChild?: boolean;
 }
 
+function isApplePlatform() {
+  const platform = desktopBridge()?.platform ?? globalThis.navigator?.platform ?? "";
+  return /mac|ios|iphone|ipad/i.test(platform);
+}
+
 function MediaPlayerVideo(props: MediaPlayerVideoProps) {
   const { asChild, ref, ...videoProps } = props;
 
@@ -1169,6 +1193,9 @@ function MediaPlayerVideo(props: MediaPlayerVideoProps) {
       props.onClick?.(event);
 
       if (event.defaultPrevented) return;
+      // macOS treats Control-click as a secondary click: WebKit fires
+      // contextmenu and then a primary click. The player context menu owns it.
+      if (event.ctrlKey && isApplePlatform()) return;
 
       const mediaElement = event.currentTarget;
       if (!mediaElement) return;
@@ -3493,4 +3520,5 @@ export {
   //
   useMediaSelector as useMediaPlayer,
   useStoreSelector as useMediaPlayerStore,
+  useSetMediaPlayerMenuOpen,
 };
