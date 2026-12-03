@@ -18,7 +18,7 @@ assert.ok(rules.some(item => item.selector === '.surface' && item.nodes.some(nod
 assert.equal(declaration('.frame', 'transform'), undefined, 'Do not scale the frame separately from its overlays');
 assert.equal(declaration('.playOverlay', 'transform'), undefined, 'Do not scale the overlay a second time');
 assert.equal(declaration('.surface', 'background'), undefined, 'No unscaled backing can be exposed behind a shrinking image');
-assert.equal(declaration('.surface', 'overflow'), 'clip', 'The complete rounded surface shares one clipping boundary');
+assert.equal(declaration('.surface', 'overflow'), 'hidden', 'Use the shared rounded overflow clip during scale transitions');
 assert.equal(declaration('.surface', 'pointer-events'), 'none', 'Keep the fixed details-link target reachable through the visual plane');
 assert.equal(declaration('.frame', 'border'), '0', 'No border gutter behind the dimmed artwork');
 assert.equal(declaration('.surface::after', 'border'), '1px solid var(--image-outline)');

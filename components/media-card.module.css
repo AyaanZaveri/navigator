@@ -26,7 +26,9 @@
   z-index: 20;
   pointer-events: none;
   border-radius: var(--media-card-radius);
-  overflow: clip;
+  /* Keep the rounded overflow boundary on the same transformed surface.
+     The clip overflow mode can lose its rounded clip during compositing. */
+  overflow: hidden;
 }
 
 /* The frame owns the fixed corner mask; the zooming image stays square. */
