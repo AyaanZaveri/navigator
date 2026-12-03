@@ -1,6 +1,7 @@
 .card {
   min-width: 0;
   --media-card-radius: calc(var(--radius, 0.625rem) - 2px);
+  --card-scrim: rgb(0 0 0 / 25%);
   /* Shared glass badge: keep the progress-colored circle opaque, while a
      soft charcoal check lets a little of the artwork color come through. */
   --watched-glass-fill: #dedede;
@@ -91,7 +92,6 @@
    its own compositing layer in WebKit for the duration of the fade, and the
    metadata above it briefly repaints underneath (a dark blink on macOS). */
 .playOverlay::before {
-  --card-scrim: rgb(0 0 0 / 25%);
   content: "";
   position: absolute;
   inset: 0;
@@ -115,6 +115,25 @@
   transition: opacity var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out), transform var(--duration-instant) var(--ease-out);
 }
 
+/* Resume cards own the artwork scrim independently of the Play button.
+   The button's live backdrop filter must not change the scrim's paint plane. */
+.card[data-continue-watching] .playOverlay::before { display: none; }
+
+.resumeSurface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 29;
+  border-radius: inherit;
+  pointer-events: none;
+  background-color: transparent;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.card:has(:focus-visible) .resumeSurface::before {
+  background-color: var(--card-scrim);
+}
+
 /* Keyboard focus reveals the action without moving the poster or title. */
 .card:has(:focus-visible) .playOverlay::before {
   background-color: var(--card-scrim);
@@ -133,6 +152,10 @@
 
 @media (hover: hover) and (pointer: fine) {
   .card:hover .playOverlay::before {
+    background-color: var(--card-scrim);
+  }
+
+  .card:hover .resumeSurface::before {
     background-color: var(--card-scrim);
   }
 
@@ -190,6 +213,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .playOverlay::before,
+  .resumeSurface::before,
   .playButton { transition: none; }
 }
 

@@ -6,6 +6,7 @@ const stops = [];
 const decodeListeners = new Map();
 const canvasListeners = new Map();
 let contextLost = false;
+const targetOptions = [];
 const image = {
     complete: true, naturalWidth: 1280, naturalHeight: 720,
     src: 'https://example.invalid/source.jpg', currentSrc: 'https://example.invalid/source.jpg',
@@ -41,7 +42,7 @@ function createCanvas(isTarget = false) {
         },
         getImageData() { throw Error('Cross-origin artwork must not require pixel readback'); },
     };
-    canvas.getContext = () => context;
+    canvas.getContext = (_kind, options) => { if (isTarget) targetOptions.push(options); return context; };
     return canvas;
 }
 const target = createCanvas(true);
@@ -67,6 +68,7 @@ render();
 assert.equal(target.dataset.glassPainted, 'true');
 assert.equal(sourceReads, 1, 'Use the existing decoded image once');
 assert.equal(commits, 1);
+assert.equal(targetOptions.at(-1)?.willReadFrequently, true, 'Prefer software-backed retained glass for resume cards');
 assert.equal(target.width, 360);
 assert.equal(target.height, 203);
 assert.deepEqual(stops.filter(([p]) => p === .70 || p === .78 || p === 1).map(([p]) => p), [.70, .78, .78, 1]);
@@ -86,6 +88,7 @@ preferenceChange();
 assert.equal(commits, 3, 'Redraw only when the actual responsive image changes');
 render('hero');
 assert.equal(commits, 4, 'Hero glass uses the same stable raster pipeline');
+assert.equal(targetOptions.at(-1), undefined, 'Do not change the hero canvas backing');
 assert.ok(stops.some(([position]) => position === 1), 'Hero band gradients remain in bounds');
 // A browser can discard the canvas backing store while its image and layout
 // remain unchanged. Treat context restoration as a new paint, not a resize.

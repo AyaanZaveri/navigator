@@ -33,7 +33,10 @@ function paintGlass(canvas: HTMLCanvasElement, image: HTMLImageElement, profile:
     const sourceWidth = width / scale, sourceHeight = height / scale;
     const sx = (image.naturalWidth - sourceWidth) / 2;
     const sy = (image.naturalHeight - sourceHeight) * (profile === "hero" ? .24 : .5);
-    const target = canvas.getContext("2d");
+    // Resume glass is a small static raster. Prefer a software backing so
+    // WebKit does not need to promote an accelerated canvas on card press.
+    // Keep the original decode and downsampling path, with no readback.
+    const target = canvas.getContext("2d", profile === "resume" ? { willReadFrequently: true } : undefined);
     const base = canvas.ownerDocument.createElement("canvas");
     const composite = canvas.ownerDocument.createElement("canvas");
     const scratch = canvas.ownerDocument.createElement("canvas");
@@ -157,5 +160,5 @@ export function RasterArtworkGlass({ source, profile, className }: {
             preference.removeEventListener?.("change", draw);
         };
     }, [source, profile]);
-    return <canvas ref={ref} className={className} data-artwork-glass={profile} aria-hidden="true" />;
+    return <canvas key={profile} ref={ref} className={className} data-artwork-glass={profile} aria-hidden="true" />;
 }
