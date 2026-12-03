@@ -48,6 +48,9 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable, prio
     const layer = useRef<HTMLDivElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
     const drawnBitmap = useRef<{ key: string; glass: EpisodeGlassImage; canvas: HTMLCanvasElement } | undefined>(undefined);
+    const lostCanvas = useRef<HTMLCanvasElement | null>(null);
+    const restoredCanvas = useRef<HTMLCanvasElement | null>(null);
+    const [restoreRevision, setRestoreRevision] = useState(0);
     const activeRequest = useRef<{ key: string; setPriority?: (_priority: number) => void } | undefined>(undefined);
     const releasedRef = useRef<MaterialRelease | undefined>(undefined);
     const priorityRef = useRef(priority);
@@ -153,7 +156,35 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable, prio
 
     useLayoutEffect(() => {
         const target = canvas.current;
-        if (!glass || !target || !ready || reduceTransparency) return;
+        if (!target) return;
+        const lost = () => {
+            if (canvas.current !== target) return;
+            lostCanvas.current = target;
+            drawnBitmap.current = undefined;
+            setDrawn(undefined);
+            setCanvasFailedKey(key);
+        };
+        const restored = () => {
+            if (canvas.current !== target) return;
+            lostCanvas.current = null;
+            restoredCanvas.current = target;
+            drawnBitmap.current = undefined;
+            setCanvasFailedKey(undefined);
+            setRestoreRevision(previous => previous + 1);
+        };
+        target.addEventListener("contextlost", lost);
+        target.addEventListener("contextrestored", restored);
+        return () => {
+            target.removeEventListener("contextlost", lost);
+            target.removeEventListener("contextrestored", restored);
+            if (lostCanvas.current === target) lostCanvas.current = null;
+            if (restoredCanvas.current === target) restoredCanvas.current = null;
+        };
+    }, [key]);
+
+    useLayoutEffect(() => {
+        const target = canvas.current;
+        if (!glass || !target || !ready || reduceTransparency || lostCanvas.current === target) return;
         // Resize / source keys must agree before a canvas can become visible.
         // Replayed effects and metadata-only updates must not restart a fade.
         const previous = drawnBitmap.current;
@@ -161,16 +192,22 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable, prio
         try {
             target.width = glass.width; target.height = glass.height;
             const context = target.getContext("2d");
-            if (!context) {
+            if (!context || context.isContextLost?.()) {
                 // eslint-disable-next-line react-hooks/set-state-in-effect
                 setCanvasFailedKey(key);
                 return;
             }
             context.putImageData(new ImageData(maskEpisodeGlass(glass, imageEnd), glass.width, glass.height), 0, 0);
+            if (context.isContextLost?.()) {
+                setCanvasFailedKey(key);
+                return;
+            }
         } catch {
             setCanvasFailedKey(key);
             return; // The sharp still and dark feather remain available.
         }
+        const restoring = restoredCanvas.current === target;
+        restoredCanvas.current = null;
         const now = Date.now();
         const wasDisplayed = displayedGlass.has(glass);
         displayedGlass.add(glass);
@@ -188,9 +225,9 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable, prio
             return;
         }
         const elapsed = now - releasedRef.current.at;
-        const instant = wasDisplayed && elapsed >= 0 && elapsed <= SIMULTANEOUS_DISPLAY_MS;
+        const instant = restoring || (wasDisplayed && elapsed >= 0 && elapsed <= SIMULTANEOUS_DISPLAY_MS);
         setDrawn({ key, reveal: instant ? "instant" : "fade" });
-    }, [glass, imageSrc, key, ready, reduceTransparency, imageEnd]);
+    }, [glass, imageSrc, key, ready, reduceTransparency, imageEnd, restoreRevision]);
 
     useLayoutEffect(() => {
         if (!sharpReady || releasedRef.current?.uri === imageSrc) return;

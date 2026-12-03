@@ -4,6 +4,8 @@ const h = hooks();
 let resize, preferenceChange, reduced = false, sourceReads = 0, commits = 0, removed = 0;
 const stops = [];
 const decodeListeners = new Map();
+const canvasListeners = new Map();
+let contextLost = false;
 const image = {
     complete: true, naturalWidth: 1280, naturalHeight: 720,
     src: 'https://example.invalid/source.jpg', currentSrc: 'https://example.invalid/source.jpg',
@@ -12,8 +14,12 @@ const image = {
     removeEventListener: name => decodeListeners.delete(name),
 };
 function createCanvas(isTarget = false) {
-    const canvas = { dataset: {}, width: 0, height: 0 };
+    const canvas = { dataset: {}, width: 0, height: 0,
+        addEventListener: (name, fn) => canvasListeners.set(name, fn),
+        removeEventListener: name => canvasListeners.delete(name),
+    };
     const context = {
+        isContextLost: () => isTarget && contextLost,
         clearRect() {},
         fillRect() {},
         drawImage(source, ...args) {
@@ -81,7 +87,21 @@ assert.equal(commits, 3, 'Redraw only when the actual responsive image changes')
 render('hero');
 assert.equal(commits, 4, 'Hero glass uses the same stable raster pipeline');
 assert.ok(stops.some(([position]) => position === 1), 'Hero band gradients remain in bounds');
+// A browser can discard the canvas backing store while its image and layout
+// remain unchanged. Treat context restoration as a new paint, not a resize.
+contextLost = true;
+canvasListeners.get('contextlost')?.();
+assert.equal(target.dataset.glassPainted, undefined, 'A lost backing store is no longer advertised as painted');
+resize();
+assert.equal(commits, 4, 'Do not attempt to publish pixels to a lost context');
+contextLost = false;
+canvasListeners.get('contextrestored')?.();
+assert.equal(commits, 5, 'Restore the existing image at the same geometry');
+assert.equal(target.dataset.glassPainted, 'true');
+resize();
+assert.equal(commits, 5, 'Restored pixels remain retained');
 h.unmount();
+assert.equal(canvasListeners.size, 0);
 assert.equal(decodeListeners.size, 0);
 assert.equal(removed, 2);
 console.log('PASS: one retained raster, bounded progressive downsampling, no cross-origin readback, stable geometry, responsive source and cleanup');
