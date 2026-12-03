@@ -69,7 +69,7 @@ async function main(){
   const allCards=[...rail.querySelectorAll('[data-continue-watching]')];
   if(allCards.length!==20)throw Error('Continue Watching did not retain all 20 cells');
   if(!allCards.every(c=>c.querySelector('[data-resume-wordmark]')?.dataset.artworkState==='ready'))throw Error('Offscreen wordmarks were not decoded before scrolling');
-  if(!allCards.every(c=>c.querySelector('[data-artwork-glass=resume]')?.dataset.glassPainted==='true'))throw Error('Not all resume rasters painted');
+  if(!allCards.every(c=>c.querySelectorAll('[data-resume-blur][data-blur-ready]').length===2))throw Error('Not all resume blur layers decoded');
   // The first card can have different retained backing from later cards.
   // Exercise both initially visible and previously offscreen cards, and
   // distinguish native body presses from Play-button clicks.

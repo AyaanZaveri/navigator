@@ -250,11 +250,14 @@
   box-shadow: none;
 }
 
-/* Paint the sharp image, retained glass and tint in source order, within
-   the same artwork plane. Do not promote the blur to a separate z-layer. */
+/* Match the native lower-artwork profile (two independently masked source
+   planes, iPad Gaussian sigmas 3pt and 11pt). No backdrop filter or black
+   base shade: the image itself supplies the color and detail. The soft
+   masks sample the native smoothstep curve at .2, .5 and .8. */
 .artworkGlass {
   position: absolute;
   inset: 0;
+  z-index: 21;
   pointer-events: none;
   --glass-tint: linear-gradient(to bottom, transparent 66%, rgb(48 48 52 / 16%) 77%, rgb(48 48 52 / 38%) 89%, rgb(48 48 52 / 54%) 99%, rgb(48 48 52 / 56%) 100%);
 }
@@ -266,19 +269,46 @@
   background: var(--glass-tint);
 }
 
-.resumeGlassRaster {
+/* Each blur copy stays hidden, unfiltered and unmasked until its own pixels
+   decode. Adding the filter and mask then makes WebKit paint a new result. */
+.resumeBlurPlane {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  opacity: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 
-.resumeGlassRaster[data-glass-painted] { opacity: 1; }
+.resumeBlurPlane[data-blur-ready] {
+  visibility: visible;
+  -webkit-mask-image: var(--resume-blur-mask);
+  mask-image: var(--resume-blur-mask);
+}
+
+.resumeBlurImage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.resumeBlurPlane[data-blur-ready] .resumeBlurImage {
+  filter: blur(var(--resume-blur-radius));
+}
+
+/* The same source and cover geometry keep the levels in exact registration.
+   The first ramp runs from 70% to 86%, the second from 78% to 100%. */
+.resumeBlurPlane[data-resume-blur="soft"] {
+  --resume-blur-radius: 3px;
+  --resume-blur-mask: linear-gradient(to bottom, transparent 70%, rgb(0 0 0 / 10.4%) 73.2%, rgb(0 0 0 / 50%) 78%, rgb(0 0 0 / 89.6%) 82.8%, black 86%);
+}
+
+.resumeBlurPlane[data-resume-blur="strong"] {
+  --resume-blur-radius: 11px;
+  --resume-blur-mask: linear-gradient(to bottom, transparent 78%, rgb(0 0 0 / 10.4%) 82.4%, rgb(0 0 0 / 50%) 89%, rgb(0 0 0 / 89.6%) 95.6%, black 100%);
+}
 
 @media (prefers-reduced-transparency: reduce) {
-  .resumeGlassRaster { display: none; }
+  .resumeBlurPlane { display: none; }
   .card[data-continue-watching] .artworkGlass {
     --glass-tint: linear-gradient(to bottom, transparent 66%, rgb(48 48 52 / 75%) 82%, #303034 100%);
   }
@@ -305,10 +335,11 @@
 
 .card[data-continue-watching] .frame {
   background-color: #171717;
-  /* The scaled surface already clips the complete card. A nested rounded
-     paint boundary can separate the canvas from its still during a press. */
+  /* Filtered artwork can escape an ancestor overflow clip in WebKit.
+     Clip the complete glass and sharp artwork together, not each filter. */
   contain: none;
   overflow: visible;
+  clip-path: inset(0 round var(--media-card-radius));
 }
 
 .card[data-continue-watching] .artworkBounds[data-resume-current="false"] {

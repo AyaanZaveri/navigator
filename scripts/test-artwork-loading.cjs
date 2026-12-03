@@ -4,7 +4,6 @@ const { renderToStaticMarkup } = require('react-dom/server');
 const { load, hooks } = require('./test-support/react-hooks.cjs');
 
 const dependencies = {
-  '@/components/raster-artwork-glass': { RasterArtworkGlass: 'glass-raster' },
   react: React,
   'react/jsx-runtime': require('react/jsx-runtime'),
   'next/link': ({ prefetch, scroll, ...props }) => {
@@ -89,14 +88,18 @@ assert.equal(findResumeImage(resumeProps).props.waitForDecode, true,
 const base = findResumeImage(resumeProps);
 assert.match(base.props.srcSet, /w780\/wide.jpg 780w/);
 let tree = renderResume(resumeProps);
-assert.equal(tree.filter(node => node.type === 'glass-raster').length, 0, 'Raster waits for the sharp source to decode');
+assert.equal(tree.filter(node => node.props?.className === 'resumeBlurImage').length, 0,
+  'WebKit can skip a masked blur that decoded while hidden, so blur waits for the sharp source');
 base.props.onReady();
 tree = renderResume(resumeProps);
-const raster = tree.filter(node => node.type === 'glass-raster');
-assert.equal(raster.length, 1, 'One static canvas replaces both live blur copies');
-assert.equal(raster[0].props.source, base.props.src);
-assert.equal(raster[0].props.profile, 'resume');
+const blurredCopies = tree.filter(node => node.props?.className === 'resumeBlurImage');
+assert.equal(blurredCopies.length, 2, 'Both native blur planes render the same source once it has decoded');
+assert.ok(tree.filter(node => node.props?.className === 'resumeBlurPlane').every(node => node.props['data-blur-ready'] === undefined),
+  'macOS WebKit can keep an empty filter result, so each blur copy applies blur only after its own decode');
+assert.ok(blurredCopies.every(node => typeof node.props.ref === 'function'), 'Each blur copy watches its own decode');
 assert.equal(base.props.loading, 'eager', 'The Continue Watching backdrop loads outside the visible rail');
+assert.ok(blurredCopies.every(node => node.props.loading === 'eager'), 'Both blur planes load eagerly too');
+assert.ok(blurredCopies.every(node => node.props.src === base.props.src && node.props.srcSet === base.props.srcSet));
 assert.equal(findLogo(resumeProps).props.loading, 'eager', 'All bounded resume wordmarks load before fast scrolling');
 assert.equal(findLogo(resumeProps).props.src, resumeProps.item.logo, 'The wordmark is a separate sharp layer');
 assert.equal(findLogo(resumeProps).props.waitForDecode, true, 'Wait for logo decoding');
@@ -108,11 +111,12 @@ assert.equal(pendingTextless.length, 2, 'Retain decoded ordinary art while the p
 assert.equal(pendingTextless[0].props.src, base.props.src);
 assert.equal(pendingTextless[1].props.src, textlessSource);
 assert.equal(pendingTextless[1].props.reveal, false, 'A replacement is ready before the previous composite disappears');
-assert.equal(renderResume(textlessProps).filter(node => node.type === 'glass-raster').length, 1,
+assert.equal(renderResume(textlessProps).filter(node => node.props?.className === 'resumeBlurImage').length, 2,
   'Only the visible plane carries blur while the replacement loads');
 pendingTextless[1].props.onReady();
-assert.ok(renderResume(textlessProps).filter(node => node.type === 'glass-raster')
-  .every(node => node.props.source === textlessSource), 'The blur planes move to the replacement when it becomes visible');
+const replacementBlur = renderResume(textlessProps).filter(node => node.props?.className === 'resumeBlurImage');
+assert.equal(replacementBlur.length, 2);
+assert.ok(replacementBlur.every(node => node.props.src === textlessSource), 'The blur planes move to the replacement when it becomes visible');
 assert.equal(findResumeImage(textlessProps).props.src, textlessSource, 'Only decoded textless art replaces the existing plane');
 assert.equal(findResumeImage(resumeProps).props.src, textlessSource, 'A metadata refresh cannot downgrade textless artwork');
 findResumeImage(textlessProps).props.onUnavailable(findResumeImage(textlessProps).props.src);
