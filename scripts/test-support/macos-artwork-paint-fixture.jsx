@@ -18,15 +18,15 @@ for(const type of ['contextlost','contextrestored']){
   document.addEventListener(type,event=>{
     const target=event.target;
     if(!(target instanceof HTMLCanvasElement))return;
-    canvasEvents.push({type,phase,ms:Math.round(performance.now()-start),profile:target.dataset.artworkGlass||'episode'});
+    canvasEvents.push({type,phase,ms:Math.round(performance.now()-start),profile:target.dataset.artworkGlass||'episode',index:target.closest('[data-continue-watching-index]')?.dataset.continueWatchingIndex});
   },true);
 }
-async function native(action, element) {
+async function native(action, element, {horizontal=.5,vertical=.5}={}) {
   const rect=element.getBoundingClientRect();
-  const x=Math.round(Math.max(0,Math.min(innerWidth-1,rect.left+rect.width/2)));
-  const y=Math.round(Math.max(0,Math.min(innerHeight-1,rect.top+rect.height/2)));
+  const x=Math.round(Math.max(0,Math.min(innerWidth-1,rect.left+rect.width*horizontal)));
+  const y=Math.round(Math.max(0,Math.min(innerHeight-1,rect.top+rect.height*vertical)));
   const status=await (await fetch('/input?'+new URLSearchParams({action,x,y}))).text();
-  input.push({action,status});
+  input.push({action,status,phase,x,y});
   return status;
 }
 const mark=name=>{phase=name;phases.push({name,ms:Math.round(performance.now()-start)});document.querySelector('#phase').textContent=name};
@@ -39,7 +39,7 @@ const sample=()=>{
   const visible=cards.filter(c=>{const r=c.getBoundingClientRect();return r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight});
   const episodes=[...document.querySelectorAll('[data-episode-id]')].filter(c=>{const r=c.getBoundingClientRect();return r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight});
   frames.push({ms:Math.round(performance.now()-start),phase,scroll:page?.scrollTop||0,left:rail?.scrollLeft||0,count:cards.length,
-    cards:visible.map(c=>({box:box(c),images:[...c.querySelectorAll('img')].map(i=>({complete:i.complete,width:i.naturalWidth,state:i.dataset.artworkState,...describe(i)})),blur:[...c.querySelectorAll('[data-resume-blur],[data-artwork-glass]')].map(p=>({ready:p.dataset.glassPainted||p.dataset.blurReady||null,...describe(p),filter:p.firstElementChild?getComputedStyle(p.firstElementChild).filter:'none'}))})),
+    cards:visible.map(c=>({index:Number(c.closest('[data-continue-watching-index]')?.dataset.continueWatchingIndex),pressed:c.querySelector('[data-pressed]')?.dataset.pressed==='true',box:box(c),images:[...c.querySelectorAll('img')].map(i=>({complete:i.complete,width:i.naturalWidth,state:i.dataset.artworkState,...describe(i)})),blur:[...c.querySelectorAll('[data-resume-blur],[data-artwork-glass]')].map(p=>({ready:p.dataset.glassPainted||p.dataset.blurReady||null,...describe(p),filter:p.firstElementChild?getComputedStyle(p.firstElementChild).filter:'none'}))})),
     episodes:episodes.map(c=>({box:box(c),title:describe(c.querySelector('h3')),material:c.querySelector('[data-material-reveal],[data-material-pending]')?.dataset,canvas:c.querySelector('canvas')?describe(c.querySelector('canvas')):null})),
     hero:[...document.querySelectorAll('[data-hero-backdrop-active=true]')].map(describe)});
   requestAnimationFrame(sample);
@@ -70,11 +70,19 @@ async function main(){
   if(allCards.length!==20)throw Error('Continue Watching did not retain all 20 cells');
   if(!allCards.every(c=>c.querySelector('[data-resume-wordmark]')?.dataset.artworkState==='ready'))throw Error('Offscreen wordmarks were not decoded before scrolling');
   if(!allCards.every(c=>c.querySelector('[data-artwork-glass=resume]')?.dataset.glassPainted==='true'))throw Error('Not all resume rasters painted');
-  mark('resume-press');
-  const card=rail.querySelector('[data-continue-watching]');
-  const pointer=type=>card.dispatchEvent(new PointerEvent(type,{pointerType:'mouse',button:0,isPrimary:true,bubbles:true}));
-  for(let i=0;i<4;i++){pointer('pointerdown');await wait(170);pointer('pointerup');await wait(260)}
-  mark('resume-native-press');await native('press',card);
+  // The first card can have different retained backing from later cards.
+  // Exercise both initially visible and previously offscreen cards, and
+  // distinguish native body presses from Play-button clicks.
+  for(const index of [0,1,2,6,allCards.length-1]){
+    const card=allCards[index];
+    rail.scrollLeft+=card.getBoundingClientRect().left-rail.getBoundingClientRect().left-4;
+    mark('resume-position-'+index);await wait(300);
+    const pointer=type=>card.dispatchEvent(new PointerEvent(type,{pointerType:'mouse',button:0,isPrimary:true,bubbles:true}));
+    mark('resume-press-'+index);
+    for(let i=0;i<2;i++){pointer('pointerdown');await wait(170);pointer('pointerup');await wait(260)}
+    mark('resume-native-press-'+index);await native('press',card,{horizontal:.2,vertical:.3});
+  }
+  rail.scrollLeft=0;await wait(200);
   mark('native-horizontal');await native('horizontal',rail);await wait(250);rail.scrollLeft=0;await wait(150);
   mark('horizontal-fast');
   for(const x of [0,1500,2600,4300,6500,3000,0,5500,0]){rail.scrollLeft=x;await wait(110)}
