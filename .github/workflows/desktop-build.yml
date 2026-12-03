@@ -113,10 +113,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@3da603d4464771f1a8c3dd4acb41f03bc8107551 # 1.92.0
         with:
           toolchain: 1.92.0
-      # Reuse compiled crate dependencies. Navigator's own crate always rebuilds.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Reuse the registry and compiled dependencies. Cargo still rebuilds
+      # Navigator's own crate whenever its sources change.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          workspaces: desktop -> target
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            desktop/target/
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-rust-1.92.0-${{ hashFiles('desktop/Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-rust-1.92.0-
       - name: Clear generated assets and verify version metadata
         run: node scripts/ci-desktop-artifacts.mjs prepare
       # Save node_modules right after a clean install, before any build writes to it.
@@ -205,10 +213,19 @@ jobs:
         with:
           toolchain: 1.92.0
           targets: x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Reuse the registry and compiled dependencies. Cargo still rebuilds
+      # Navigator's own crate whenever its sources change.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: inputs.windows_fixture_artifact_run == ''
         with:
-          workspaces: desktop -> target
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            desktop/target/
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-rust-1.92.0-${{ hashFiles('desktop/Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-rust-1.92.0-
       - name: Ensure NSIS is available
         if: inputs.windows_fixture_artifact_run == '' || inputs.windows_fixture_repack
         shell: pwsh
