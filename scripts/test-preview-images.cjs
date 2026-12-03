@@ -63,7 +63,7 @@ async function main() {
   decode() { return this.ready.promise; }
   removeAttribute() {}
  }
- const { PreviewImage, PreviewLoadingIndicator } = load('components/preview-image.tsx', {
+ const { PreviewImage, PreviewUpdatingIndicator } = load('components/preview-image.tsx', {
   react: runtime.react, 'react/jsx-runtime': runtime.jsx,
   '@/components/ui/loading-placeholder': { LoadingPlaceholder: 'LoadingPlaceholder' },
   '@/lib/media/preview-crop-client': { previewCrop(source, signal) { const task = { source, signal, ...deferred() }; analyses.push(task); return task.promise; } },
@@ -73,7 +73,7 @@ async function main() {
  let tree = render('one'); assert.equal(tree.props.style.height, 126, 'A 16:9 preview uses the standard height'); assert.equal(tree.props.children[0].props.src, 'one', 'Display does not wait for crop analysis');
  tree = render('two'); assert.equal(tree.props.children[0].props.src, 'one', 'Retain the decoded image while its replacement loads');
  assert.equal(tree.props['aria-busy'], true);
- assert.equal(tree.props.children[2].type, PreviewLoadingIndicator, 'Keep the old frame visible with a corner indicator');
+ assert.equal(tree.props.children[2].type, PreviewUpdatingIndicator, 'Keep the old frame visible with a sliding update bar');
  assert.equal(analyses[0].signal.aborted, true);
  images[1].ready.resolve(); await flush(); tree = render('two'); assert.equal(tree.props.children[0].props.src, 'two');
  assert.equal(tree.props.children[2], false, 'Decoded frames clear the loading indicator');
