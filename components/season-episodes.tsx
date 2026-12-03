@@ -736,19 +736,21 @@ const EpisodeCard = React.memo(function EpisodeCard({
         </div>
       </IntentLink>
       {!isUpcoming && (
-        <div className={cardStyles.playOverlay + " " + styles.episodePlayOverlay + " absolute inset-x-0 top-2 flex items-center justify-center"}>
-          <button
-            type="button"
-            aria-label={"Play " + (episode.title || "Episode " + episode.episode)}
-            onClick={handlePlay}
-            onPointerEnter={event => { if (!previewPlayback && event.pointerType === "mouse") metadataIntent.start(); }}
-            onPointerLeave={metadataIntent.cancel}
-            onFocus={event => { if (!previewPlayback && event.currentTarget.matches(":focus-visible")) metadataIntent.start(); }}
-            onBlur={metadataIntent.cancel}
-            className={cardStyles.playButton + " relative rounded-full p-3 backdrop-blur-md"} draggable={false}
-          >
-            <Play aria-hidden="true" className="h-6 w-6 text-white fill-white" />
-          </button>
+        <div className={cardStyles.playOverlay + " " + styles.episodePlayOverlay}>
+          <div className={styles.episodePlayArea + " flex items-center justify-center"}>
+            <button
+              type="button"
+              aria-label={"Play " + (episode.title || "Episode " + episode.episode)}
+              onClick={handlePlay}
+              onPointerEnter={event => { if (!previewPlayback && event.pointerType === "mouse") metadataIntent.start(); }}
+              onPointerLeave={metadataIntent.cancel}
+              onFocus={event => { if (!previewPlayback && event.currentTarget.matches(":focus-visible")) metadataIntent.start(); }}
+              onBlur={metadataIntent.cancel}
+              className={cardStyles.playButton + " relative rounded-full p-3 backdrop-blur-md"} draggable={false}
+            >
+              <Play aria-hidden="true" className="h-6 w-6 text-white fill-white" />
+            </button>
+          </div>
         </div>
       )}
     </div>

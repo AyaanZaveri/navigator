@@ -52,8 +52,9 @@
 .episodeCard,
 .placeholderCard {
   --media-card-radius: 12px;
+  --episode-card-inset: 8px;
   inline-size: min(100cqi, clamp(216px, 64vw, 264px));
-  padding-block: 8px;
+  padding-block: var(--episode-card-inset);
 }
 
 @container (min-width: 720px) {
@@ -328,13 +329,17 @@
 }
 
 .episodePlayOverlay {
-  aspect-ratio: 100 / 46;
-  border-radius: 12px 12px 0 0;
+  position: absolute;
+  inset: var(--episode-card-inset) 0;
 }
 
-/* The episode overlay is only as tall as the artwork preview. Dim the
-   complete artwork and glass below the copy instead of ending the scrim
-   abruptly at the text boundary. The copy stays at full brightness.
+.episodePlayArea {
+  aspect-ratio: 100 / 46;
+}
+
+/* Keep the separate Play overlay on the full card bounds so it scales
+   around the same center as the body. The Play area stays above the copy.
+   Dim the complete artwork and glass below the copy, which stays bright.
    Fade the color, not opacity: in WebKit an opacity fade promotes the scrim
    to its own layer, and the copy above it blinks dark until the fade ends. */
 .episodePlayOverlay::before { display: none; }
@@ -362,10 +367,13 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .episodeBody {
+  .episodeBody,
+  .episodePlayOverlay {
     transition: transform var(--duration-instant) var(--ease-out);
   }
-  .episodeCard:has(a:active) .episodeBody { transform: scale(.985); }
+  .episodeCard:has(> a:active, .episodePlayOverlay button:active) :is(.episodeBody, .episodePlayOverlay) {
+    transform: scale(.985);
+  }
 }
 
 
