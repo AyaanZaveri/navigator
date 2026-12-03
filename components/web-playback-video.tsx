@@ -83,6 +83,7 @@ export function WebPlaybackVideo(props: Props) {
                 if (owned.video.readyState >= 1) owned.video.dispatchEvent(new Event("loadedmetadata"));
                 if (owned.video.readyState >= 2) owned.video.dispatchEvent(new Event("loadeddata"));
                 if (owned.video.readyState >= 3) owned.video.dispatchEvent(new Event("canplay"));
+                if (owned.video.dataset.webgpuAudio === "unavailable") reportAudio();
             });
         };
         const warm = takeWebVideo(props.src);
