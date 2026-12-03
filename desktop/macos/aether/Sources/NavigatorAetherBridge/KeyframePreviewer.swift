@@ -1528,9 +1528,15 @@ actor KeyframePreviewer {
         for (tid, entry) in normal.sorted(by: { $0.key < $1.key })
         where abs(entry.keyframeIndex - targetIdx) > jumpKeyframes {
             normal.removeValue(forKey: tid)
-            detached[tid] = entry
-            detachedOrder.append(tid)
+            detach(tid, entry)
         }
+    }
+
+    /// Cancelling an HTTP/1.1 fetch closes its keep-alive connection, and the
+    /// next target then pays a new TCP+TLS setup. Let it finish instead.
+    private func detach(_ tid: UInt64, _ entry: (keyframeIndex: Int, task: Task<Void, Never>)) {
+        detached[tid] = entry
+        detachedOrder.append(tid)
         while detachedOrder.count > maxDetachedFetches {
             let oldest = detachedOrder.removeFirst()
             guard let entry = detached.removeValue(forKey: oldest) else { continue }
@@ -1567,14 +1573,12 @@ actor KeyframePreviewer {
         }
 
         // All 3 normal slots are busy with earlier keyframes along the scrub path.
-        // Preempt the dedicated 4th express slot for the newest hovered target so
-        // stopping on any position starts fetching immediately with zero wait.
+        // Take over the dedicated 4th express slot for the newest hovered target
+        // so stopping on any position starts fetching immediately with zero wait.
+        // The previous express fetch finishes into the cache, keeping its socket.
         if let old = express {
-            old.task.cancel()
-            if inFlight[old.keyframeIndex] == old.id {
-                inFlight.removeValue(forKey: old.keyframeIndex)
-            }
             express = nil
+            detach(old.id, (old.keyframeIndex, old.task))
         }
         inFlight[targetIdx] = tid
         let task = Task {
@@ -1619,25 +1623,22 @@ actor KeyframePreviewer {
         slot: FetchSlot,
         still: StillResult?
     ) {
-        let wasCancelled: Bool
+        var wasCancelled: Bool
         var superseded = false
         switch slot {
         case .normal:
-            if normal.removeValue(forKey: taskID) != nil {
-                wasCancelled = false
-            } else if detached.removeValue(forKey: taskID) != nil {
-                detachedOrder.removeAll { $0 == taskID }
-                wasCancelled = false
-                superseded = true
-            } else {
-                wasCancelled = true
-            }
+            wasCancelled = normal.removeValue(forKey: taskID) == nil
         case .express:
             wasCancelled = express?.id != taskID
             if express?.id == taskID { express = nil }
         case .prefetch:
             wasCancelled = prefetch?.id != taskID
             if prefetch?.id == taskID { prefetch = nil }
+        }
+        if detached.removeValue(forKey: taskID) != nil {
+            detachedOrder.removeAll { $0 == taskID }
+            wasCancelled = false
+            superseded = true
         }
         if inFlight[keyframeIndex] == taskID {
             inFlight.removeValue(forKey: keyframeIndex)
