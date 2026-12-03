@@ -4,7 +4,7 @@
     <title>Navigator for macOS</title>
     <language>en</language>
     <item>
-      <title>Navigator 0.7.8</title>
+      <title>Navigator 0.7.9</title>
       <description>&lt;!doctype html&gt;
 &lt;html lang=&quot;en&quot;&gt;
 &lt;head&gt;
@@ -23,11 +23,11 @@ p { margin: 0; }
 &lt;body&gt;&lt;p&gt;Update Navigator, then reopen it with your existing sign-in and settings.&lt;/p&gt;&lt;/body&gt;
 &lt;/html&gt;</description>
       <sparkle:minimumSystemVersion>13.5</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/AyaanZaveri/navigator/releases/download/release-v0.7.8/Navigator-0.7.8-macos-arm64.zip"
-        sparkle:version="0.7.8" sparkle:shortVersionString="0.7.8"
-        sparkle:edSignature="TRa+abTAi3HeCWljom2mlGpPMtPQ+K1Bj9vh2J9HKdrLfHKJsNMkW+UFkuiYILRfYopT5okMCUbXVySO6lLSAw==" length="114259691" type="application/octet-stream" />
+      <enclosure url="https://github.com/AyaanZaveri/navigator/releases/download/release-v0.7.9/Navigator-0.7.9-macos-arm64.zip"
+        sparkle:version="0.7.9" sparkle:shortVersionString="0.7.9"
+        sparkle:edSignature="/DAh0YLK0s5fvmQG/7FTAPT3OvIDd3cNOuBDyJpiLp0JU8Dmavg60g5LbyJ3NuwSKiWSdWsucOTBmlV2URjWDA==" length="114297511" type="application/octet-stream" />
       <sparkle:deltas>
-        <enclosure url="https://github.com/AyaanZaveri/navigator/releases/download/release-v0.7.8/Navigator-0.7.8-macos-arm64-from-0.7.7.delta" sparkle:version="0.7.8" sparkle:deltaFrom="0.7.7" sparkle:edSignature="TB3hO1MoeDG4lnHjT5lCxsXbgBUWiZ3P2jBNtRmuWI4OTjtzoZis4TEqiIMKzutk1uK0fnPgB7emx3nkifyqDA==" length="1080414" type="application/octet-stream" />
+        <enclosure url="https://github.com/AyaanZaveri/navigator/releases/download/release-v0.7.9/Navigator-0.7.9-macos-arm64-from-0.7.8.delta" sparkle:version="0.7.9" sparkle:deltaFrom="0.7.8" sparkle:edSignature="ZxJiVsDR/Gsj55/tEaQZHiv44Vzf/26MrLog+LlZI1+h7b8vDVybtpTK4enzbZLkn+yiGPSuLZoAv62XOBhLAA==" length="1554166" type="application/octet-stream" />
       </sparkle:deltas>
     </item>
   </channel>
