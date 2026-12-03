@@ -77,10 +77,10 @@ jobs:
           PYTHON=$(command -v python3 || command -v python)
           fixture="$RUNNER_TEMP/latency-fixture"
           mkdir -p "$fixture"
-          # Ten-second keyframe interval and film-grain noise, like a web release.
+          # Five-second keyframe interval and film-grain noise, like a web release.
           ffmpeg -v error -y -f lavfi -i 'testsrc2=size=1920x1080:rate=24:duration=330' -f lavfi -i 'sine=frequency=440:duration=330' \
             -vf 'noise=alls=8:allf=t,format=yuv420p10le' -c:v libx265 -preset ultrafast -b:v 6M \
-            -x265-params 'log-level=error:keyint=240:min-keyint=240:scenecut=0' -c:a aac "$fixture/hevc-1080p.mkv"
+            -x265-params 'log-level=error:keyint=120:min-keyint=120:scenecut=0' -c:a aac "$fixture/hevc-1080p.mkv"
           ls -l "$fixture"
           "$PYTHON" scripts/aether-fixture-server.py "$fixture" 18766 > "$RUNNER_TEMP/origin.log" 2>&1 &
           # A debrid-like origin: slow time to first byte and connection setup.
