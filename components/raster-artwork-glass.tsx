@@ -1,7 +1,6 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
-import { artworkSampleUrl, publicArtworkUrl } from "@/lib/artwork";
 
 type Profile = "resume" | "hero";
 type Stop = readonly [number, number];
@@ -24,23 +23,25 @@ const profiles = {
     }),
 };
 
-function renderGlass(document: Document, image: HTMLImageElement, profile: Profile, parentWidth: number, parentHeight: number) {
-    if (!image.complete || !image.naturalWidth || !parentWidth || !parentHeight) return null;
-    const width = Math.min(profile === "hero" ? 640 : 480, parentWidth);
-    const ratio = width / parentWidth;
-    const height = Math.max(1, Math.round(parentHeight * ratio));
+function paintGlass(canvas: HTMLCanvasElement, image: HTMLImageElement, profile: Profile) {
+    const parent = canvas.parentElement;
+    if (!parent || !image.complete || !image.naturalWidth || !parent.clientWidth || !parent.clientHeight) return false;
+    const width = Math.min(profile === "hero" ? 640 : 480, parent.clientWidth);
+    const ratio = width / parent.clientWidth;
+    const height = Math.max(1, Math.round(parent.clientHeight * ratio));
     const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
     const sourceWidth = width / scale, sourceHeight = height / scale;
     const sx = (image.naturalWidth - sourceWidth) / 2;
     const sy = (image.naturalHeight - sourceHeight) * (profile === "hero" ? .24 : .5);
-    const base = document.createElement("canvas");
-    const composite = document.createElement("canvas");
-    const scratch = document.createElement("canvas");
-    const levels = [document.createElement("canvas"), document.createElement("canvas")];
+    const target = canvas.getContext("2d");
+    const base = canvas.ownerDocument.createElement("canvas");
+    const composite = canvas.ownerDocument.createElement("canvas");
+    const scratch = canvas.ownerDocument.createElement("canvas");
+    const levels = [canvas.ownerDocument.createElement("canvas"), canvas.ownerDocument.createElement("canvas")];
     const baseContext = base.getContext("2d"), output = composite.getContext("2d");
     const layer = scratch.getContext("2d");
     const samplers = levels.map(level => level.getContext("2d"));
-    if (!baseContext || !output || !layer || !samplers[0] || !samplers[1]) return null;
+    if (!target || target.isContextLost?.() || !baseContext || !output || !layer || !samplers[0] || !samplers[1]) return false;
     base.width = composite.width = scratch.width = width;
     base.height = composite.height = scratch.height = height;
     baseContext.imageSmoothingQuality = "high";
@@ -86,144 +87,39 @@ function renderGlass(document: Document, image: HTMLImageElement, profile: Profi
         layer.fillRect(0, 0, width, height);
         output.drawImage(scratch, 0, 0);
     }
-    return composite;
+    // Publish only after the whole raster is ready. A failed responsive
+    // image upgrade must not clear the previously painted glass.
+    canvas.width = width;
+    canvas.height = height;
+    target.drawImage(composite, 0, 0);
+    return !target.isContextLost?.();
 }
 
-function encodeGlass(canvas: HTMLCanvasElement): Promise<Blob | null> {
-    return new Promise(resolve => {
-        try { canvas.toBlob(resolve, "image/png"); }
-        catch { resolve(null); } // Normal cross-origin security policy.
-    });
-}
-
-function loadGlassImage(document: Document, url: string, signal: AbortSignal, cors = false): Promise<HTMLImageElement | null> {
-    return new Promise(resolve => {
-        if (signal.aborted) { resolve(null); return; }
-        const image = document.createElement("img");
-        if (cors) image.crossOrigin = "anonymous";
-        image.decoding = "async";
-        const finish = (ok: boolean) => {
-            clearTimeout(timeout);
-            signal.removeEventListener("abort", abort);
-            image.onload = image.onerror = null;
-            if (!ok) image.removeAttribute("src");
-            resolve(ok && image.naturalWidth ? image : null);
-        };
-        const abort = () => finish(false);
-        const timeout = setTimeout(abort, 8000);
-        signal.addEventListener("abort", abort, { once: true });
-        image.onload = () => finish(true);
-        image.onerror = abort;
-        image.src = url;
-    });
-}
-
-/** Prefer a normal decoded image for the settled glass. A CORS-restricted
- * artwork source can still use the retained canvas without losing blur. */
-async function staticGlassBlob(composite: HTMLCanvasElement, source: string, width: number, height: number, signal: AbortSignal) {
-    const direct = await encodeGlass(composite);
-    if (direct || signal.aborted) return direct;
-    const safe = publicArtworkUrl(source);
-    if (!safe) return null;
-    // Same public artwork sampling path as episode cards; never proxy
-    // private or non-provider URLs. Keep the original crop and blur profile.
-    for (const url of new Set([safe, artworkSampleUrl(safe)])) {
-        const image = await loadGlassImage(composite.ownerDocument, url, signal, true);
-        if (signal.aborted) return null;
-        if (!image) continue;
-        const raster = renderGlass(composite.ownerDocument, image, "resume", width, height);
-        if (raster) {
-            const blob = await encodeGlass(raster);
-            if (blob) return blob;
-        }
-    }
-    return null;
-}
-
-/** Draw from the decoded sibling, never a live filter or mask. Resume cards
- * promote the settled glass to a static image; hero artwork keeps its raster. */
+/** Draw once from the existing decoded sibling, never a live filter/mask
+ * or a duplicate network image. The bitmap stays in the retained card. */
 export function RasterArtworkGlass({ source, profile, className }: {
     source: string;
     profile: Profile;
     className?: string;
 }) {
     const ref = useRef<HTMLCanvasElement>(null);
-    const surfaceRef = useRef<HTMLSpanElement>(null);
     useLayoutEffect(() => {
         const canvas = ref.current;
-        const surface = profile === "resume" ? surfaceRef.current : canvas;
-        const parent = surface?.parentElement;
+        const parent = canvas?.parentElement;
         const image = parent?.querySelector<HTMLImageElement>(":scope > img");
-        if (!canvas || !surface || !parent || !image) return;
+        if (!canvas || !parent || !image) return;
         let disposed = false;
         let painted = "";
         let contextLost = false;
-        let pending: AbortController | undefined;
-        let objectUrl: string | undefined;
         const preference = window.matchMedia("(prefers-reduced-transparency: reduce)");
-        const clearStatic = () => {
-            if (objectUrl) URL.revokeObjectURL(objectUrl);
-            objectUrl = undefined;
-            if (profile === "resume") {
-                surface.style.removeProperty("background-image");
-                delete surface.dataset.glassStatic;
-            }
-        };
-        const publishStatic = async (composite: HTMLCanvasElement, source: string, width: number, height: number, key: string, attempt: AbortController) => {
-            const { signal } = attempt;
-            let url: string | undefined;
-            const discard = () => {
-                if (url) URL.revokeObjectURL(url);
-                url = undefined;
-            };
-            signal.addEventListener("abort", discard, { once: true });
-            try {
-                const blob = await staticGlassBlob(composite, source, width, height, signal);
-                if (!blob || disposed || signal.aborted) return;
-                url = URL.createObjectURL(blob);
-                const decoded = await loadGlassImage(canvas.ownerDocument, url, signal);
-                if (!decoded || disposed || signal.aborted) return;
-                if (decoded.decode) await decoded.decode();
-                if (disposed || signal.aborted || source !== (image.currentSrc || image.src)
-                    || width !== parent.clientWidth || height !== parent.clientHeight) return;
-                // Publish only after the replacement image is ready. No live
-                // canvas backing remains in the visible press surface.
-                clearStatic();
-                surface.style.backgroundImage = `url("${url}")`;
-                objectUrl = url;
-                url = undefined;
-                surface.dataset.glassStatic = "true";
-                surface.dataset.glassPainted = "true";
-                painted = key;
-                canvas.width = canvas.height = 1;
-            } catch {
-                // The already painted canvas remains usable.
-            } finally {
-                signal.removeEventListener("abort", discard);
-                discard();
-            }
-        };
         const draw = () => {
-            if (disposed || preference.matches || contextLost) return;
-            const source = image.currentSrc || image.src;
-            const width = parent.clientWidth, height = parent.clientHeight;
-            const key = JSON.stringify([source, width, height]);
+            if (disposed || contextLost || preference.matches) return;
+            const key = JSON.stringify([image.currentSrc || image.src, parent.clientWidth, parent.clientHeight]);
             if (key === painted) return;
             try {
-                const composite = renderGlass(canvas.ownerDocument, image, profile, width, height);
-                const target = canvas.getContext("2d", profile === "resume" ? { willReadFrequently: true } : undefined);
-                if (!composite || !target || target.isContextLost?.()) return;
-                canvas.width = composite.width;
-                canvas.height = composite.height;
-                target.drawImage(composite, 0, 0);
-                if (target.isContextLost?.()) return;
-                pending?.abort();
-                clearStatic();
-                surface.dataset.glassPainted = "true";
-                painted = key;
-                if (profile === "resume") {
-                    pending = new AbortController();
-                    void publishStatic(composite, source, width, height, key, pending);
+                if (paintGlass(canvas, image, profile)) {
+                    canvas.dataset.glassPainted = "true";
+                    painted = key;
                 }
             } catch {
                 // The sharp image and neutral gradient remain readable.
@@ -235,14 +131,14 @@ export function RasterArtworkGlass({ source, profile, className }: {
         };
         const lost = () => {
             contextLost = true;
-            if (surface.dataset.glassStatic === "true") return;
-            // Do not cancel static encoding; it can still restore the glass.
             painted = "";
-            delete surface.dataset.glassPainted;
+            delete canvas.dataset.glassPainted;
         };
         const restored = () => {
             contextLost = false;
-            if (surface.dataset.glassStatic !== "true") painted = "";
+            // The source and dimensions may be unchanged even though WebKit
+            // cleared the backing store. Bypass the retained-paint key.
+            painted = "";
             draw();
         };
         canvas.addEventListener("contextlost", lost);
@@ -254,9 +150,6 @@ export function RasterArtworkGlass({ source, profile, className }: {
         resize?.observe(parent);
         return () => {
             disposed = true;
-            pending?.abort();
-            clearStatic();
-            delete surface.dataset.glassPainted;
             resize?.disconnect();
             image.removeEventListener("load", loaded);
             canvas.removeEventListener("contextlost", lost);
@@ -264,10 +157,5 @@ export function RasterArtworkGlass({ source, profile, className }: {
             preference.removeEventListener?.("change", draw);
         };
     }, [source, profile]);
-    if (profile === "resume") {
-        return <span ref={surfaceRef} className={className} data-artwork-glass={profile} aria-hidden="true">
-            <canvas ref={ref} />
-        </span>;
-    }
     return <canvas ref={ref} className={className} data-artwork-glass={profile} aria-hidden="true" />;
 }

@@ -18,7 +18,7 @@ for(const type of ['contextlost','contextrestored']){
   document.addEventListener(type,event=>{
     const target=event.target;
     if(!(target instanceof HTMLCanvasElement))return;
-    canvasEvents.push({type,phase,ms:Math.round(performance.now()-start),profile:target.closest('[data-artwork-glass]')?.dataset.artworkGlass||'episode',index:target.closest('[data-continue-watching-index]')?.dataset.continueWatchingIndex});
+    canvasEvents.push({type,phase,ms:Math.round(performance.now()-start),profile:target.dataset.artworkGlass||'episode',index:target.closest('[data-continue-watching-index]')?.dataset.continueWatchingIndex});
   },true);
 }
 async function native(action, element, {horizontal=.5,vertical=.5}={}) {
@@ -39,7 +39,7 @@ const sample=()=>{
   const visible=cards.filter(c=>{const r=c.getBoundingClientRect();return r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight});
   const episodes=[...document.querySelectorAll('[data-episode-id]')].filter(c=>{const r=c.getBoundingClientRect();return r.right>0&&r.left<innerWidth&&r.bottom>0&&r.top<innerHeight});
   frames.push({ms:Math.round(performance.now()-start),phase,scroll:page?.scrollTop||0,left:rail?.scrollLeft||0,count:cards.length,
-    cards:visible.map(c=>({index:Number(c.closest('[data-continue-watching-index]')?.dataset.continueWatchingIndex),pressed:c.querySelector('[data-pressed]')?.dataset.pressed==='true',box:box(c),images:[...c.querySelectorAll('img')].map(i=>({complete:i.complete,width:i.naturalWidth,state:i.dataset.artworkState,...describe(i)})),blur:[...c.querySelectorAll('[data-resume-blur],[data-artwork-glass]')].map(p=>({ready:p.dataset.glassPainted||p.dataset.blurReady||null,static:p.dataset.glassStatic==='true',...describe(p),filter:p.firstElementChild?getComputedStyle(p.firstElementChild).filter:'none'}))})),
+    cards:visible.map(c=>({index:Number(c.closest('[data-continue-watching-index]')?.dataset.continueWatchingIndex),pressed:c.querySelector('[data-pressed]')?.dataset.pressed==='true',box:box(c),images:[...c.querySelectorAll('img')].map(i=>({complete:i.complete,width:i.naturalWidth,state:i.dataset.artworkState,...describe(i)})),blur:[...c.querySelectorAll('[data-resume-blur],[data-artwork-glass]')].map(p=>({ready:p.dataset.glassPainted||p.dataset.blurReady||null,...describe(p),filter:p.firstElementChild?getComputedStyle(p.firstElementChild).filter:'none'}))})),
     episodes:episodes.map(c=>({box:box(c),title:describe(c.querySelector('h3')),material:c.querySelector('[data-material-reveal],[data-material-pending]')?.dataset,canvas:c.querySelector('canvas')?describe(c.querySelector('canvas')):null})),
     hero:[...document.querySelectorAll('[data-hero-backdrop-active=true]')].map(describe)});
   requestAnimationFrame(sample);
