@@ -152,9 +152,17 @@ assert.equal(episodeDecl('.episodeCard > a:focus-visible', 'outline'), 'var(--ke
 assert.equal(episodeDecl('.episodeCard > a', '-webkit-tap-highlight-color'), 'transparent', 'Use the shared card feedback instead of a native link highlight');
 const episodeRules = [];
 episodeCss.walkRules(rule => episodeRules.push(rule));
-const episodePress = episodeRules.find(rule => rule.selector === '.episodeCard:has(a:active) .episodeBody');
+const episodePress = episodeRules.find(rule => rule.selector === '.episodeCard:has(> a:active, .episodePlayOverlay button:active) :is(.episodeBody, .episodePlayOverlay)');
 assert.equal(episodePress.nodes.find(node => node.prop === 'transform').value, 'scale(.985)');
 assert.equal(episodePress.parent.params, '(prefers-reduced-motion: no-preference)');
+const episodePressTransition = episodeRules.find(rule => rule.parent === episodePress.parent && rule.selectors.includes('.episodeBody') && rule.selectors.includes('.episodePlayOverlay'));
+assert.equal(episodePressTransition.nodes.find(node => node.prop === 'transition').value, 'transform var(--duration-instant) var(--ease-out)', 'The card body and Play overlay press and return together');
+assert.equal(episodeDecl('.episodeCard,\n.placeholderCard', 'padding-block'), 'var(--episode-card-inset)');
+assert.equal(episodeDecl('.episodePlayOverlay', 'position'), 'absolute');
+assert.equal(episodeDecl('.episodePlayOverlay', 'inset'), 'var(--episode-card-inset) 0', 'The Play overlay shares the body bounds and transform center');
+assert.equal(episodeDecl('.episodePlayOverlay', 'aspect-ratio'), undefined, 'Do not center the press transform on the smaller Play area');
+assert.equal(episodeDecl('.episodePlayArea', 'aspect-ratio'), episodeDecl('.episodeArtworkSpace', 'aspect-ratio'), 'The Play button stays centered in the artwork preview');
+assert.match(season, /<\/IntentLink>\s*\{!isUpcoming && \(\s*<div className=\{cardStyles\.playOverlay \+ " " \+ styles\.episodePlayOverlay\}>\s*<div className=\{styles\.episodePlayArea \+ " flex items-center justify-center"\}>\s*<button/, 'Keep the Play button in the overlay, outside the fixed episode link');
 assert.ok(!episodeRules.some(rule => rule.selector.includes('data-native-platform="macos"') && rule.selector.includes(':active') && rule.nodes.some(node => node.prop === 'transform')), 'Episode press motion is also shared with WKWebView');
 assert.ok(!episodeRules.some(rule => rule.selector.includes(':active') && rule.selector.includes('.episodeBody::before') && rule.nodes.some(node => ['background-color', 'background', 'opacity'].includes(node.prop))), 'Episode press does not change scrim brightness');
 assert.equal(episodeDecl('.episodeBody::before', 'background-color'), 'transparent');
