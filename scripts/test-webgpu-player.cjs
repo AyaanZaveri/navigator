@@ -374,7 +374,33 @@ function fixture({ result, resolvedSource, audioFailure = false, deferred = fals
   assert.ok(silent.calls.some(([name, request]) => name === 'open' && request.audioOrdinal === -1));
   assert.equal(silent.video.webgpu.silent, true);
   assert.equal(silent.video.dataset.webgpuAudio, 'unavailable');
+  assert.equal(readWebPlaybackStats(silent.video).audioUnavailable, 'audio-codec-unsupported');
+  // A later unrelated recovery (e.g. seek timeout) must not overwrite the reason audio was disabled.
+  silent.video.currentTime = 20; silent.events.onFallback('seek-timeout', 20000); await tick();
+  assert.equal(readWebPlaybackStats(silent.video).audioUnavailable, 'audio-codec-unsupported',
+    'Audio disabled reason stays pinned to the failure that dropped audio');
   silent.detach();
+
+  const slowStart = fixture({ deferred: true }); await tick();
+  [...slowStart.timers.values()].at(-1)(); await tick();
+  const slowOpens = () => slowStart.calls.filter(([name]) => name === 'open').map(([, request]) => request.audioOrdinal);
+  assert.equal(slowOpens().length, 2, 'A startup timeout reopens the engine');
+  assert.notEqual(slowOpens()[1], -1, 'The first startup timeout keeps audio');
+  assert.equal(slowStart.video.webgpu.silent, false);
+  assert.equal(slowStart.fallbacks, 0);
+  [...slowStart.timers.values()].at(-1)(); await tick();
+  assert.equal(slowOpens()[2], -1, 'A repeated startup timeout drops audio rather than looping');
+  assert.equal(slowStart.video.webgpu.silent, true);
+  slowStart.resolveOpen(); await tick();
+  assert.equal(slowStart.video.dataset.webgpuAudio, 'unavailable');
+  assert.equal(readWebPlaybackStats(slowStart.video).audioUnavailable, 'startup-timeout');
+  slowStart.detach();
+
+  const routeFetchBlocked = fixture({ result: { eligible: false, reason: 'route-start-failed: TypeError: Failed to fetch' } }); await tick();
+  assert.equal(routeFetchBlocked.fallbacks, 1, 'Source-access failure wrapped in route-start-failed falls back to browser player immediately');
+  assert.equal(routeFetchBlocked.calls.filter(([name]) => name === 'open').length, 1, 'Do not retry silently when fetch/CORS is blocked');
+  assert.equal(routeFetchBlocked.video.dataset.webgpuSourceAccessFailed, '');
+  routeFetchBlocked.detach();
 
   const stillRefused = fixture({ audioFailure: true, result: { eligible: false, reason: 'audio-codec-unsupported' } }); await tick();
   assert.equal(stillRefused.fallbacks, 1, 'A failed video-only retry falls back once without looping');
