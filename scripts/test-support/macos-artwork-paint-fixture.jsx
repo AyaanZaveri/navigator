@@ -8,7 +8,7 @@ import layout from '../../components/layout-content.module.css';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const frame=()=>new Promise(requestAnimationFrame);
 const origin=location.origin;
-const art=i=>origin+'/art/image'+i+'.svg';
+const art=i=>origin+'/art/image'+i+(window.__ART_EXT||'.svg');
 const items=Array.from({length:20},(_,i)=>({id:'tt'+(100+i),type:'series',name:'Title '+(i+1),background:art(i),poster:art(i),logo:origin+'/art/logo'+i+'.svg',seasonNumber:1,episodeNumber:i+1,progressPercent:40,resumePositionTicks:600,resumeDurationSeconds:1200,description:'A colorful scene for recording paint behavior.'}));
 const videos=Array.from({length:8},(_,i)=>({id:'tt900:1:'+(i+1),title:'Episode title '+(i+1),season:1,episode:i+1,thumbnail:art(30+i),overview:'Every word of the episode description should remain visible throughout the artwork reveal.',runtime:45,released:'2025-01-01'}));
 const root=createRoot(document.querySelector('#fixture'));
@@ -72,6 +72,11 @@ async function main(){
   for(const y of [0,1500,0,row.offsetTop-24,1800,0,row.offsetTop-24,0]){page.scrollTop=y;await wait(150)}
   mark('native-vertical');await native('vertical',page);await wait(250);page.scrollTop=0;
   mark('hero-settled');await wait(900);
+  // Leave the hero far offscreen long enough for WebKit to drop its decoded
+  // image data, then fling back up with real wheel events.
+  mark('idle-away');page.scrollTop=1800;await wait(Number(window.__IDLE_MS||7000));
+  mark('idle-return');await native('up',page);await wait(1500);
+  mark('hero-return-settled');await wait(400);
   running=false;
   return {ok:true,frames,phases,input,reducedTransparency:matchMedia('(prefers-reduced-transparency: reduce)').matches,userAgent:navigator.userAgent};
 }
