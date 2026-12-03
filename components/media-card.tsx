@@ -130,7 +130,15 @@ export function MediaCard({
   }, [setFailedImages]);
   const [failedLogo, setFailedLogo] = useState<string | undefined>(undefined);
   const resumeLogo = continueWatching && artwork.logo !== failedLogo ? artwork.logo : undefined;
-  const [pressed, setPressed] = useState(false);
+  const pressSurface = useRef<HTMLDivElement>(null);
+  // Press feedback is local to this paint surface. Updating the attribute
+  // in the input handler avoids a React render of the decoded artwork.
+  const setPressed = (pressed: boolean) => {
+    const surface = pressSurface.current;
+    if (!surface) return;
+    if (pressed) surface.dataset.pressed = "true";
+    else delete surface.dataset.pressed;
+  };
   const subtitle = typeof item.year === "number" && item.year >= 1888 ? item.year.toString() : item.releaseInfo || "";
   const resumeCaption = item.type === "series"
     ? item.progressLabel || (typeof item.seasonNumber === "number" && typeof item.episodeNumber === "number"
@@ -217,8 +225,7 @@ export function MediaCard({
       <IntentLink href={linkHref} scroll={false} draggable={false}
         className={`${styles.detailsLink} absolute inset-0 z-10`}
         aria-label={`View details for ${item.name || "Untitled"}`} />
-      <div data-home-aurora-artwork="" className={`${styles.surface} ${continueWatching ? styles.resumeSurface : ""} relative w-full ${wide ? "aspect-video" : "aspect-[2/3]"}`}
-        data-pressed={pressed || undefined}>
+      <div ref={pressSurface} data-home-aurora-artwork="" className={`${styles.surface} ${continueWatching ? styles.resumeSurface : ""} relative w-full ${wide ? "aspect-video" : "aspect-[2/3]"}`}>
         <div className={`${styles.frame} absolute inset-0 overflow-hidden`}>
           {continueWatching ? resumeLayers.map(plane => (
             <div key={plane.uri} data-resume-current={plane.uri === imageUrl}

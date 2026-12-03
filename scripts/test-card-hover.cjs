@@ -12,11 +12,7 @@ assert.equal(rule(pressSurface).parent.params, '(prefers-reduced-motion: no-pref
 const resumePress = '.card[data-continue-watching] .surface[data-pressed="true"]';
 assert.equal(declaration(resumePress, 'transform'), 'scale(0.985)', 'Continue Watching keeps its subtle press scale');
 assert.equal(rule(resumePress).parent.params, '(prefers-reduced-motion: no-preference)');
-const resumeHoverSurface = '.card[data-continue-watching]:hover .surface';
-assert.equal(declaration(resumeHoverSurface, 'will-change'), 'transform', 'Prepare the whole card before mouse press');
-assert.equal(rule(resumeHoverSurface).parent.params, '(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
-assert.equal(declaration('.surface', 'will-change'), undefined, 'Do not retain compositor layers for every card');
-assert.equal(declaration('.card[data-continue-watching] .surface', 'will-change'), undefined, 'Idle resume cards do not need GPU layers');
+assert.ok(!rules.some(item => item.selector.includes('.surface') && item.nodes.some(node => node.prop === 'will-change')), 'Do not promote the card on hover or retain GPU layers for idle cards');
 assert.ok(!rules.some(item => item.selector.includes('data-native-platform="macos"') && item.selector.includes('data-pressed') && item.nodes.some(node => node.prop === 'transform')), 'macOS uses the same press scale');
 assert.ok(!rules.some(item => item.selector.includes('data-pressed') && item.selector.includes('.playOverlay::before') && item.nodes.some(node => ['background-color', 'background', 'opacity'].includes(node.prop))), 'Pressing must not change hover brightness');
 assert.ok(rules.some(item => item.selector === '.surface' && item.nodes.some(node => node.prop === 'transition' && node.value.includes('transform'))));

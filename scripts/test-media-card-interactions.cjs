@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 const React = require('react');
 const state = [];
-let stateIndex = 0;
+let stateIndex = 0, stateWrites = 0;
 const playback = [];
 const routes = [];
 const palettes = [];
@@ -33,7 +33,7 @@ const context = { exports: {}, Element: TestElement, Node: TestNode, window: { m
     if (name === 'react') return { ...React, useState(initial) {
         const index = stateIndex++;
         if (!(index in state)) state[index] = initial;
-        return [state[index], value => { state[index] = value; }];
+        return [state[index], value => { state[index] = value; stateWrites++; }];
     }, useRef: initial => ({ current: initial }), useCallback: callback => callback, useEffect() {} };
     if (name === '@/lib/artwork') return { mediaArtwork: () => cardArtwork, backdropVariantUrl: (url, width) => url ? `${url}?width=${width}` : undefined, publicArtworkUrl: url => url, episodeHeroStillUrl: url => url };
     if (name === '@/components/watched-indicator') return { WatchedIndicator: () => null };
@@ -130,25 +130,35 @@ function hasSeparateResumeShade(node) {
 }
 assert.equal(hasSeparateResumeShade(render(true)), false, 'A separate shade must not be composited over the resume image');
 for (const resume of [false, true]) {
-    for (const end of ['onPointerLeave', 'onPointerCancelCapture', 'onPointerUpCapture']) {
-        render(resume).props.onPointerDownCapture({ button: 0, isPrimary: true });
-        const card = render(resume), pressedSurface = surface(resume);
-        assert.equal(pressedSurface.props['data-pressed'], true);
+    for (const end of ['onPointerLeave', 'onPointerCancelCapture', 'onPointerUpCapture', 'onBlurCapture']) {
+        const card = render(resume);
+        const pressedSurface = find(card, node => node.props?.className?.split(' ').includes('surface'));
+        const element = { dataset: {} };
+        pressedSurface.props.ref.current = element;
+        const before = stateWrites;
+        card.props.onPointerDownCapture({ button: 0, isPrimary: true });
+        assert.equal(element.dataset.pressed, 'true', 'Press changes the DOM immediately, before any React commit');
+        assert.equal(stateWrites, before, 'Press feedback must not rerender the artwork subtree');
         assert.ok(find(pressedSurface, node => node.type === 'img'), 'Artwork is inside the shared press plane');
         assert.ok(find(pressedSurface, node => node.type === 'button'), 'Play scales with the complete thumbnail');
         assert.ok(find(pressedSurface, node => Object.hasOwn(node.props ?? {}, 'aboveProgress')), 'The watched marker scales with the thumbnail');
         if (resume) assert.ok(find(pressedSurface, node => node.props?.role === 'progressbar'), 'Playback progress scales on the same plane');
-        assert.equal(Boolean(find(pressedSurface, node => node.props?.className === 'resumeFallbackTitle' && node.props?.children === 'Fixture')), resume, 'A missing resume logo gets a title fallback, while ordinary catalog cards remain unchanged');
+        assert.equal(Boolean(find(pressedSurface, node => node.props?.className === 'resumeFallbackTitle' && node.props?.children === 'Fixture')), resume, 'Resume title follows the same press plane');
         assert.equal(Boolean(find(pressedSurface, node => node.props?.className === 'artworkGlass')), resume, 'Only resume cards add the lower artwork material');
         assert.equal(card.props.children[0].props['data-pressed'], undefined, 'The details link remains a stable hit target');
-        card.props[end]();
-        assert.equal(surface(resume).props['data-pressed'], undefined, end + ' must clear press feedback');
+        card.props[end]({ relatedTarget: null, currentTarget: { contains: () => false } });
+        assert.equal(element.dataset.pressed, undefined, end + ' must clear press feedback immediately');
+        assert.equal(stateWrites, before);
     }
 }
-render().props.onPointerDownCapture({ button: 2, isPrimary: true });
-assert.equal(surface().props['data-pressed'], undefined, 'Secondary clicks must not scale the card');
-render().props.onPointerDownCapture({ button: 0, isPrimary: false });
-assert.equal(surface().props['data-pressed'], undefined, 'A secondary touch must not start press feedback');
+for (const event of [{ button: 2, isPrimary: true }, { button: 0, isPrimary: false }]) {
+    const card = render();
+    const plane = find(card, node => node.props?.className?.split(' ').includes('surface'));
+    const element = { dataset: {} };
+    plane.props.ref.current = element;
+    card.props.onPointerDownCapture(event);
+    assert.equal(element.dataset.pressed, undefined, 'Secondary click or touch must not scale the card');
+}
 function findButton(node) {
     if (!node || typeof node !== 'object') return;
     if (node.type === 'button') return node;
