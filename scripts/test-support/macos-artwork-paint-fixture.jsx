@@ -8,18 +8,26 @@ import layout from '../../components/layout-content.module.css';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const frame=()=>new Promise(requestAnimationFrame);
 const origin=location.origin;
-const art=i=>origin+'/art/image'+i+'.svg';
+const art=i=>origin+'/art/image'+i+(window.__ART_EXT||'.svg');
 const items=Array.from({length:20},(_,i)=>({id:'tt'+(100+i),type:'series',name:'Title '+(i+1),background:art(i),poster:art(i),logo:origin+'/art/logo'+i+'.svg',seasonNumber:1,episodeNumber:i+1,progressPercent:40,resumePositionTicks:600,resumeDurationSeconds:1200,description:'A colorful scene for recording paint behavior.'}));
 const videos=Array.from({length:8},(_,i)=>({id:'tt900:1:'+(i+1),title:'Episode title '+(i+1),season:1,episode:i+1,thumbnail:art(30+i),overview:'Every word of the episode description should remain visible throughout the artwork reveal.',runtime:45,released:'2025-01-01'}));
 const root=createRoot(document.querySelector('#fixture'));
 let phase='initial', start=performance.now(), running=true;
-const phases=[],frames=[],input=[];
+const phases=[],frames=[],input=[],canvasEvents=[];
+for(const type of ['contextlost','contextrestored']){
+  document.addEventListener(type,event=>{
+    const target=event.target;
+    if(!(target instanceof HTMLCanvasElement))return;
+    canvasEvents.push({type,phase,ms:Math.round(performance.now()-start),profile:target.dataset.artworkGlass||'episode'});
+  },true);
+}
 async function native(action, element) {
   const rect=element.getBoundingClientRect();
   const x=Math.round(Math.max(0,Math.min(innerWidth-1,rect.left+rect.width/2)));
   const y=Math.round(Math.max(0,Math.min(innerHeight-1,rect.top+rect.height/2)));
   const status=await (await fetch('/input?'+new URLSearchParams({action,x,y}))).text();
   input.push({action,status});
+  return status;
 }
 const mark=name=>{phase=name;phases.push({name,ms:Math.round(performance.now()-start)});document.querySelector('#phase').textContent=name};
 const box=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)};
@@ -44,6 +52,11 @@ async function main(){
   mark('episode-settled');await wait(700);
   if(!document.querySelector('[data-episode-id]'))throw Error('Episode fixture did not render');
   if(!document.querySelector('[data-glass-ready]'))throw Error('Episode derivative did not paint');
+  mark('episode-native-hover');
+  const episodeCards=[...document.querySelectorAll('[data-episode-id]')];
+  for(const card of episodeCards.slice(0,2)){
+    await native('hover',card);await wait(350);
+  }
   mark('episode-native-press');await native('press',document.querySelector('[data-episode-id]'));
   mark('home-cold');
   root.render(<main id="page" data-page-scroll className={layout.viewport}><HomeHero items={items.slice(0,4)} resume={{slide:'series:tt100',rotation:false}}/><div className="fixture-rows"><MediaSection sectionName="Continue Watching" mediaItems={items} continueWatching/><div className="fixture-spacer"/></div></main>);
@@ -72,7 +85,17 @@ async function main(){
   for(const y of [0,1500,0,row.offsetTop-24,1800,0,row.offsetTop-24,0]){page.scrollTop=y;await wait(150)}
   mark('native-vertical');await native('vertical',page);await wait(250);page.scrollTop=0;
   mark('hero-settled');await wait(900);
+  // Reproduce the return from far down the Home page after WebKit has had
+  // time to release offscreen image surfaces.
+  mark('idle-away');page.scrollTop=1800;await wait(7000);
+  mark('idle-return');await native('up',page);await wait(1500);
+  if(page.scrollTop>1){
+    // Keep the fallback distinct in the recording if real input did not
+    // reach the top (for example, CI lacks event-posting permission).
+    mark('idle-return-programmatic');page.scrollTop=0;await wait(500);
+  }
+  mark('hero-return-settled');await wait(400);
   running=false;
-  return {ok:true,frames,phases,input,reducedTransparency:matchMedia('(prefers-reduced-transparency: reduce)').matches,userAgent:navigator.userAgent};
+  return {ok:true,frames,phases,input,canvasEvents,reducedTransparency:matchMedia('(prefers-reduced-transparency: reduce)').matches,userAgent:navigator.userAgent};
 }
 main().catch(error=>({ok:false,error:String(error.stack||error),frames,phases})).then(report=>window.ipc.postMessage(JSON.stringify(report)));

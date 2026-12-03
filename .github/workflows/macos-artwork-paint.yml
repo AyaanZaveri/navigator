@@ -30,6 +30,7 @@ jobs:
       - run: node scripts/test-macos-artwork-paint.mjs
         env:
           NATIVE_INPUT: "1"
+          FIXTURE_JPEG: "1"
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
