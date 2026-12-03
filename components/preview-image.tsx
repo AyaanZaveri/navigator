@@ -1,21 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
 import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { previewCrop } from "@/lib/media/preview-crop-client";
 import { previewFrameSize } from "@/lib/media/preview-frames";
+import styles from "./preview-image.module.css";
 
 type Crop = { source: string; ratio: number; left: number; top: number; width: number; height: number };
 type Frame = Crop & { awaitingCrop?: boolean };
 const crops = new Map<string, Crop>();
 
+/** Full-frame shimmer over the preview area, revealed after the shared short delay. */
 export function PreviewLoadingIndicator() {
-    return (
-        <LoadingPlaceholder className="pointer-events-none absolute end-2 bottom-2 grid size-6 place-items-center rounded-full bg-black/55 text-white/85">
-            <Loader2 aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />
-        </LoadingPlaceholder>
-    );
+    return <LoadingPlaceholder className={styles.loading} />;
 }
 
 /** Decode replacements before swapping; analyze letterbox bands off the UI thread. */
