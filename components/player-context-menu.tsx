@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { GlassesIcon, PauseIcon, PlayIcon } from "lucide-react";
+import { GlassesIcon, Maximize2Icon, Minimize2Icon, PauseIcon, PictureInPicture2Icon, PictureInPictureIcon, PlayIcon } from "lucide-react";
 import { MediaActionTypes, useMediaDispatch, useMediaSelector } from "media-chrome/react/media-store";
 import {
     DropdownMenu,
@@ -9,10 +9,11 @@ import {
     DropdownMenuGroup,
     DropdownMenuItem,
     DropdownMenuLabel,
-    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useSetMediaPlayerMenuOpen } from "@/components/ui/media-player";
+import { useActionMenuHighlight } from "@/components/use-action-menu-highlight";
+import glass from "@/components/arc/floating-surface.module.css";
 import playerSettingsStyles from "@/components/player-settings-menu.module.css";
 
 // Text fields keep their own editing menu.
@@ -22,8 +23,10 @@ type ContextMenuPosition = { x: number; y: number; id: number };
 
 /** Replaces the browser/WebView context menu over the player with Navigator's
  * own. Touch long-presses stay with the player's hold-to-speed gesture. */
-export function PlayerContextMenu({ stats }: {
+export function PlayerContextMenu({ stats, pip = false }: {
     stats: { open: boolean; onOpenChange(_open: boolean): void };
+    /** Offer Picture in picture only where the control bar does. */
+    pip?: boolean;
 }) {
     const anchorRef = useRef<HTMLSpanElement>(null);
     const nextId = useRef(0);
@@ -32,6 +35,17 @@ export function PlayerContextMenu({ stats }: {
     const setMenuOpen = useSetMediaPlayerMenuOpen();
     const dispatch = useMediaDispatch();
     const paused = useMediaSelector(state => state.mediaPaused ?? true);
+    const fullscreen = useMediaSelector(state => state.mediaIsFullscreen ?? false);
+    const inPip = useMediaSelector(state => state.mediaIsPip ?? false);
+    const pipUnavailable = useMediaSelector(state => Boolean(state.mediaPipUnavailable));
+    const { groupProps, highlightElement, resetHighlight } = useActionMenuHighlight();
+
+    const togglePip = () => {
+        const video = root?.querySelector("video");
+        dispatch({ type: inPip ? MediaActionTypes.MEDIA_EXIT_PIP_REQUEST : MediaActionTypes.MEDIA_ENTER_PIP_REQUEST });
+        if (!video) return;
+        void (inPip ? document.exitPictureInPicture() : video.requestPictureInPicture()).catch(() => { /* The browser refused. The toolbar button reports the same case. */ });
+    };
 
     const open = position !== null;
     useEffect(() => {
@@ -72,7 +86,7 @@ export function PlayerContextMenu({ stats }: {
     }, []);
 
     return (
-        <DropdownMenu modal={false} open={open} onOpenChange={next => { if (!next) setPosition(null); }}>
+        <DropdownMenu modal={false} open={open} onOpenChange={next => { if (!next) { setPosition(null); resetHighlight(); } }}>
             <DropdownMenuTrigger asChild>
                 <span ref={anchorRef} aria-hidden="true" tabIndex={-1} data-player-context-anchor=""
                     className="pointer-events-none absolute size-0"
@@ -80,22 +94,30 @@ export function PlayerContextMenu({ stats }: {
             </DropdownMenuTrigger>
             <DropdownMenuContent key={position?.id ?? 0} data-player-native-glass="" align="start" side="bottom" sideOffset={2}
                 collisionPadding={12} container={root} aria-label="Player actions"
-                className={playerSettingsStyles.settingsMenu}
+                className={`w-56 ${glass.surface} ${playerSettingsStyles.settingsMenu}`}
                 onCloseAutoFocus={event => { event.preventDefault(); root?.focus({ preventScroll: true }); }}>
                 <DropdownMenuLabel className="sr-only">Player actions</DropdownMenuLabel>
-                <DropdownMenuGroup>
-                    <DropdownMenuItem onSelect={() => dispatch({
+                <DropdownMenuGroup {...groupProps}>
+                    {highlightElement}
+                    <DropdownMenuItem data-card-menu-item="" className="focus:bg-transparent" onSelect={() => dispatch({
                         type: paused ? MediaActionTypes.MEDIA_PLAY_REQUEST : MediaActionTypes.MEDIA_PAUSE_REQUEST,
                     })}>
+                        {paused ? <PlayIcon aria-hidden="true" /> : <PauseIcon aria-hidden="true" />}
                         {paused ? "Play" : "Pause"}
-                        {paused
-                            ? <PlayIcon aria-hidden="true" strokeWidth={1.75} className="ms-auto size-4 shrink-0 text-muted-foreground" />
-                            : <PauseIcon aria-hidden="true" strokeWidth={1.75} className="ms-auto size-4 shrink-0 text-muted-foreground" />}
                     </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={() => stats.onOpenChange(!stats.open)}>
+                    <DropdownMenuItem data-card-menu-item="" className="focus:bg-transparent" onSelect={() => dispatch({
+                        type: fullscreen ? MediaActionTypes.MEDIA_EXIT_FULLSCREEN_REQUEST : MediaActionTypes.MEDIA_ENTER_FULLSCREEN_REQUEST,
+                    })}>
+                        {fullscreen ? <Minimize2Icon aria-hidden="true" /> : <Maximize2Icon aria-hidden="true" />}
+                        {fullscreen ? "Exit fullscreen" : "Fullscreen"}
+                    </DropdownMenuItem>
+                    {pip && <DropdownMenuItem data-card-menu-item="" className="focus:bg-transparent" disabled={pipUnavailable} onSelect={togglePip}>
+                        {inPip ? <PictureInPicture2Icon aria-hidden="true" /> : <PictureInPictureIcon aria-hidden="true" />}
+                        {inPip ? "Exit picture in picture" : "Picture in picture"}
+                    </DropdownMenuItem>}
+                    <DropdownMenuItem data-card-menu-item="" className="focus:bg-transparent" onSelect={() => stats.onOpenChange(!stats.open)}>
+                        <GlassesIcon aria-hidden="true" />
                         {stats.open ? "Hide stats for nerds" : "Stats for nerds"}
-                        <GlassesIcon aria-hidden="true" strokeWidth={1.75} className="ms-auto size-4 shrink-0 text-muted-foreground" />
                     </DropdownMenuItem>
                 </DropdownMenuGroup>
             </DropdownMenuContent>
