@@ -31,6 +31,10 @@ function load(file, dependencies = {}, globals = {}) {
         const fixture = dependencies['@/app/actions/auth'] || dependencies['./auth'];
         if (fixture?.getAuthData) return { getAuthData: fixture.getAuthData };
       }
+      // Next.js supplies this build-time marker. It has no runtime exports.
+      if (name === 'server-only') return {};
+      // CSS modules are not JavaScript. Class names resolve to their own keys.
+      if (/\.css$/.test(name)) return { default: new Proxy({}, { get: (_, key) => typeof key === 'string' && key !== '__esModule' && key !== 'then' ? key : undefined }) };
       if (name.startsWith('@/') || name.startsWith('.')) {
         const base = name.startsWith('@/') ? path.resolve(name.slice(2)) : path.resolve(path.dirname(file), name);
         const resolved = [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`].find(candidate => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
