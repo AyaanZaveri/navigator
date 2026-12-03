@@ -154,6 +154,7 @@ function extractFunction(name) {
   const statsToggles = [];
   let paused = false;
   let statsOpen = false;
+  let highlightResets = 0;
 
   class Element {
     constructor(tag = 'div') { this.tag = tag; }
@@ -162,6 +163,7 @@ function extractFunction(name) {
       if (selector.includes('input') && this.tag === 'input') return this;
       return null;
     }
+    querySelector() { return null; }
     getBoundingClientRect() { return { left: 10, top: 20, width: 800, height: 450 }; }
     addEventListener(type, fn) { listeners.set(type, fn); }
     removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); }
@@ -175,9 +177,9 @@ function extractFunction(name) {
 
   const { PlayerContextMenu } = load('components/player-context-menu.tsx', {
     react: host.react,
-    'lucide-react': { GlassesIcon: 'Glasses', PauseIcon: 'Pause', PlayIcon: 'Play' },
+    'lucide-react': { GlassesIcon: 'Glasses', Maximize2Icon: 'Maximize', Minimize2Icon: 'Minimize', PauseIcon: 'Pause', PictureInPicture2Icon: 'PipExit', PictureInPictureIcon: 'Pip', PlayIcon: 'Play' },
     'media-chrome/react/media-store': {
-      MediaActionTypes: { MEDIA_PLAY_REQUEST: 'PLAY', MEDIA_PAUSE_REQUEST: 'PAUSE' },
+      MediaActionTypes: { MEDIA_PLAY_REQUEST: 'PLAY', MEDIA_PAUSE_REQUEST: 'PAUSE', MEDIA_ENTER_FULLSCREEN_REQUEST: 'FULLSCREEN', MEDIA_EXIT_FULLSCREEN_REQUEST: 'EXIT_FULLSCREEN', MEDIA_ENTER_PIP_REQUEST: 'PIP', MEDIA_EXIT_PIP_REQUEST: 'EXIT_PIP' },
       useMediaDispatch: () => action => dispatched.push(action),
       useMediaSelector: selector => selector({ mediaPaused: paused }),
     },
@@ -187,17 +189,22 @@ function extractFunction(name) {
       DropdownMenuGroup: 'DropdownMenuGroup',
       DropdownMenuItem: 'DropdownMenuItem',
       DropdownMenuLabel: 'DropdownMenuLabel',
-      DropdownMenuSeparator: 'DropdownMenuSeparator',
       DropdownMenuTrigger: 'DropdownMenuTrigger',
     },
     '@/components/ui/media-player': {
       useSetMediaPlayerMenuOpen: () => open => menuOpenHistory.push(open),
     },
+    '@/components/use-action-menu-highlight': {
+      useActionMenuHighlight: () => ({ groupProps: {}, highlightElement: null, resetHighlight: () => highlightResets++ }),
+    },
+    '@/components/arc/floating-surface.module.css': { default: { surface: 'glass-surface' } },
     '@/components/player-settings-menu.module.css': { default: { settingsMenu: 'settings-menu' } },
   }, { Element });
 
+  let pip = false;
   const render = () => {
     const tree = host.render(PlayerContextMenu, {
+      pip,
       stats: { open: statsOpen, onOpenChange: next => { statsOpen = next; statsToggles.push(next); } },
     });
     const triggerSpan = tree.props.children[0].props.children;
@@ -249,17 +256,27 @@ function extractFunction(name) {
   fire('contextmenu', inputCtx);
   assert.equal(inputCtx.defaultPrevented, false, 'Input elements keep native editing menu');
 
-  // Menu items dispatch Play/Pause and toggle Stats for nerds.
-  const items = tree.props.children[1].props.children[1].props.children;
+  // Menu items: Play/Pause, Fullscreen, Picture in picture (web only) and Stats for nerds.
+  const menuItems = t => t.props.children[1].props.children[1].props.children.slice(1).filter(Boolean);
+  let items = menuItems(tree);
+  assert.equal(items.length, 3, 'Native playback hides Picture in picture');
   items[0].props.onSelect();
-  assert.deepEqual(dispatched.map(a => a.type), ['PAUSE']);
+  items[1].props.onSelect();
+  assert.deepEqual(dispatched.map(a => a.type), ['PAUSE', 'FULLSCREEN']);
   items[2].props.onSelect();
   assert.deepEqual(statsToggles, [true]);
+  pip = true;
+  tree = render();
+  items = menuItems(tree);
+  assert.equal(items.length, 4, 'Web playback offers Play, Fullscreen, Picture in picture and Stats for nerds');
+  items[2].props.onSelect();
+  assert.equal(dispatched.at(-1).type, 'PIP');
 
-  // Closing the menu clears menuOpen.
+  // Closing the menu clears menuOpen and the hover highlight.
   tree.props.onOpenChange(false);
   tree = render();
   assert.equal(tree.props.open, false);
+  assert.ok(highlightResets > 0, 'Closing the menu resets the hover highlight');
   assert.equal(menuOpenHistory.at(-1), false, 'Closing context menu clears MediaPlayer menuOpen');
 }
 
