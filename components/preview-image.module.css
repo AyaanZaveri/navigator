@@ -56,6 +56,8 @@
   inset-block: 0;
   left: 0;
   width: 32%;
+  /* Round the moving segment. The track stays square along the frame edge. */
+  border-radius: 999px;
   background: rgb(255 255 255 / 0.9);
   /* (100% - 32%) / 32% of its own width reaches the far end. */
   animation: slide 0.9s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
