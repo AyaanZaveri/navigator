@@ -88,7 +88,14 @@ assert.match(declaration(glass, '--glass-tint'), /transparent 66%.*rgb\(48 48 52
 assert.equal(declaration('.artworkGlass::before', 'backdrop-filter'), undefined, 'Blur the source rather than the browser backdrop');
 assert.equal(declaration('.resumeGlassRaster', 'filter'), undefined);
 assert.equal(declaration('.resumeGlassRaster', 'mask-image'), undefined);
-assert.equal(declaration('.resumeGlassRaster[data-glass-painted]', 'visibility'), 'visible');
+assert.equal(declaration('.resumeGlassRaster', 'opacity'), '0', 'Keep the canvas in the same paint structure before and after readiness');
+assert.equal(declaration('.resumeGlassRaster[data-glass-painted]', 'opacity'), '1');
+assert.equal(declaration('.resumeGlassRaster[data-glass-painted]', 'visibility'), undefined, 'A decoded canvas cannot override a hidden pending artwork plane');
+assert.equal(declaration('.resumeGlassRaster', 'z-index'), undefined, 'Paint the glass in source order like episode cards');
+assert.equal(declaration('.artworkGlass', 'z-index'), undefined, 'The tint follows the static canvas in source order');
+const resumeFrame = '.card[data-continue-watching] .frame';
+assert.equal(declaration(resumeFrame, 'contain'), 'none', 'No nested paint-containment boundary on the scaled resume card');
+assert.equal(declaration(resumeFrame, 'overflow'), 'visible', 'The outer press surface owns the rounded clip');
 const reduced = rules.find(item => item.selector === '.resumeGlassRaster' && item.parent.params === '(prefers-reduced-transparency: reduce)');
 assert.equal(reduced.nodes.find(node => node.prop === 'display').value, 'none');
 assert.equal(declaration('.resumeTitleOverlay', 'position'), 'absolute', 'Place the title independently of the metadata flow');
