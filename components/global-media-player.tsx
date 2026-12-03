@@ -9,6 +9,7 @@ import { installAudioLanguagePreference } from "@/lib/media/audio-language";
 import "@/components/player-mobile.css";
 import "@/components/player-entrance.css";
 import { ArtworkImage } from "@/components/artwork-image";
+import { publicArtworkUrl } from "@/lib/artwork";
 import { BrowserPlayerGlass } from "@/components/browser-player-glass";
 import { PlayerLoadingStatus } from "@/components/player-loading-status";
 import { PlayerLoadingWordmark } from "@/components/player-loading-wordmark";
@@ -594,7 +595,10 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
     mediaDetailsOwner.current = activePlaybackRequestRef.current || request;
     const initialBackdrop = playbackBackdrop(request);
     if (initialBackdrop) preload(initialBackdrop, { as: "image", fetchPriority: "high" });
-    if (initialDetails.logo) preload(initialDetails.logo, { as: "image", fetchPriority: "high" });
+    // Match the loading wordmark's CORS request. A no-CORS preload caches a
+    // response without CORS headers, which then fails the wordmark request.
+    if (initialDetails.logo) preload(initialDetails.logo, { as: "image", fetchPriority: "high",
+      crossOrigin: publicArtworkUrl(initialDetails.logo) ? "anonymous" : undefined });
     setMediaDetails(initialDetails);
     setSubtitleTracks([]);
     setSubtitleData([]);
