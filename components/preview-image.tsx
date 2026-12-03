@@ -10,9 +10,14 @@ type Crop = { source: string; ratio: number; left: number; top: number; width: n
 type Frame = Crop & { awaitingCrop?: boolean };
 const crops = new Map<string, Crop>();
 
-/** Full-frame shimmer over the preview area, revealed after the shared short delay. */
+/** Full-frame shimmer over an empty preview area, revealed after the shared short delay. */
 export function PreviewLoadingIndicator() {
     return <LoadingPlaceholder className={styles.loading} />;
+}
+
+/** Back-and-forth bar along the bottom of a previous frame while the next one loads. */
+export function PreviewUpdatingIndicator() {
+    return <LoadingPlaceholder className={styles.updating} />;
 }
 
 /** Decode replacements before swapping; analyze letterbox bands off the UI thread. */
@@ -75,7 +80,7 @@ export function PreviewImage({ src, alt = "", pending = false, fallbackRatio }: 
                 style={{ left: `${current?.left ?? 0}%`, top: `${current?.top ?? 0}%`, width: `${current?.width ?? 100}%`, height: `${current?.height ?? 100}%`, visibility: current ? "visible" : "hidden" }}
             />
             {!current && <div className="absolute inset-0 bg-white/10" />}
-            {busy && <PreviewLoadingIndicator />}
+            {busy && (current ? <PreviewUpdatingIndicator /> : <PreviewLoadingIndicator />)}
         </div>
     );
 }
