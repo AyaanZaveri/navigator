@@ -28,14 +28,46 @@ const cardModules = {
     './web-source-card': { WebSourceCard: widget('web-source') },
     './episode-metadata-card': { EpisodeMetadataCard: widget('episode-metadata') },
 };
-function load(file, dependencies) {
-    const context = { exports: {}, URLSearchParams, require: name => dependencies[name] || require(name) };
+function load(file, dependencies, globals = {}) {
+    const context = { exports: {}, URLSearchParams, ...globals, require: name => dependencies[name] || require(name) };
     vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), {
         compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
     }).outputText, context, { filename: file });
     return context.exports;
 }
 const chat = load('lib/navigator-chat.ts', {});
+// Streamdown's normal link opens a new window. App links must instead use
+// the current router while retaining the original citation behavior.
+const markdownNavigations = [], markdownClosures = [];
+const { NavigatorMarkdownLink } = load('components/navigator/markdown-link.tsx', {
+    streamdown: { defaultComponents: { a: 'default-markdown-link' } },
+    'next/navigation': { useRouter: () => ({ push: path => markdownNavigations.push(path) }) },
+    jotai: { useSetAtom: () => value => markdownClosures.push(value) },
+    '@/lib/atoms': { isAIAskOpenAtom: {} },
+}, { URL, window: { location: { origin: 'http://127.0.0.1:37371' } } });
+const clickMarkdownLink = (href, options = {}) => {
+    const link = NavigatorMarkdownLink({ href, children: 'Open', className: 'citation' });
+    const event = { button: 0, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...options };
+    link.props.onClick(event);
+    assert.equal(link.type, 'default-markdown-link', 'Keep Streamdown formatting and external link behavior');
+    assert.equal(link.props.draggable, false);
+    assert.equal(link.props.className, 'citation');
+    return { link, event };
+};
+const localLink = clickMarkdownLink('/series/tt2297757/4/4');
+assert.equal(localLink.link.props.target, '_self');
+assert.equal(localLink.event.defaultPrevented, true);
+assert.equal(clickMarkdownLink('http://127.0.0.1:37371/movie/tt123').event.defaultPrevented, true);
+const resolverLink = clickMarkdownLink('/api/navigator/title?id=tmdb%3A20&type=series');
+assert.equal(resolverLink.event.defaultPrevented, true);
+assert.equal(clickMarkdownLink('/movie/tt123', { metaKey: true }).event.defaultPrevented, false, 'Preserve modified-click behavior');
+for (const href of ['https://example.test/source', '//example.test/source', '/\\example.test/source', 'http://localhost:37371/movie/tt123', 'http://127.0.0.1:37371//example.test']) {
+    const external = clickMarkdownLink(href);
+    assert.equal(external.link.props.target, undefined, 'External citations keep Streamdown\'s original target');
+    assert.equal(external.event.defaultPrevented, false);
+}
+assert.deepEqual(markdownNavigations, ['/series/tt2297757/4/4', '/movie/tt123', '/api/navigator/title?id=tmdb%3A20&type=series']);
+assert.deepEqual(markdownClosures, [false, false, false], 'Dismiss Navigator only when routing internally');
 const timing = load('lib/navigator-timing.ts', { './navigator-chat': chat });
 const timedUser = { id: 'timed-user', role: 'user', parts: [{ type: 'text', text: 'Play a show' }] };
 const timedLookup = { id: 'timed-lookup', role: 'assistant', parts: [{ type: 'text', text: 'Finding the show' }] };
@@ -81,7 +113,7 @@ const { NavigatorFocus } = load('components/navigator/focus.tsx', {
         : [value, () => {}],
         useMemo: fn => fn(), useRef: value => ({ current: value }), useCallback: value => value, useEffect: () => {}, useLayoutEffect: () => {} },
     'framer-motion': { motion: { div: 'div', section: 'section', span: 'span' }, AnimatePresence: 'div', LayoutGroup: 'div', useReducedMotion: () => focusReducedMotion },
-    'border-beam': { BorderBeam: 'div' }, streamdown: { Streamdown: 'div' },
+    'border-beam': { BorderBeam: 'div' }, streamdown: { Streamdown: 'div' }, './markdown-link': { NavigatorMarkdownLink: 'app-link' },
     'next-themes': { useTheme: () => ({ resolvedTheme: 'dark' }) },
     '@/components/ui/button': { Button: 'button' }, './launcher': { NavigatorLauncher: 'button' },
     './focus-ui/input-group': { InputGroup: 'div', InputGroupAddon: 'div', InputGroupButton: 'button', InputGroupInput: 'input' },

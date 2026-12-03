@@ -280,9 +280,13 @@ async function main() {
     assert.match(titlePath('tmdb:20:0:2', 'episode'), /season=0/);
     assert.equal(titlePath('7', 'person'), undefined, 'People must never become movie links');
     const { GET } = load('app/api/navigator/title/route.ts');
-    const opened = await GET(new Request('http://localhost/api/navigator/title?id=tmdb:20&type=series&season=1&episode=2'));
-    assert.equal(opened.headers.get('location'), 'http://localhost/series/tt20/1/2');
-    assert.equal((await GET(new Request('http://localhost/api/navigator/title?id=tmdb:30&type=movie'))).headers.get('location'), 'http://localhost/movie/tmdb%3A30');
+    const opened = await GET(new Request('http://localhost:37371/api/navigator/title?id=tmdb:20&type=series&season=1&episode=2'));
+    assert.equal(opened.status, 307);
+    assert.equal(opened.headers.get('location'), '/series/tt20/1/2');
+    assert.equal(new URL(opened.headers.get('location'), 'http://127.0.0.1:37371/api/navigator/title').href,
+        'http://127.0.0.1:37371/series/tt20/1/2', 'Desktop title resolution must stay on the actual WebView origin');
+    assert.equal((await GET(new Request('https://navigator.example/api/navigator/title?id=tmdb:30&type=movie'))).headers.get('location'), '/movie/tmdb%3A30',
+        'Web title resolution also keeps the caller\'s origin');
     assert.equal((await GET(new Request('http://localhost/api/navigator/title?id=https://evil.test&type=movie'))).status, 400);
     getUser = async () => null;
     assert.equal((await GET(new Request('http://localhost/api/navigator/title?id=tmdb:20&type=series'))).status, 401);

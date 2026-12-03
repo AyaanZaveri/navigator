@@ -3,7 +3,6 @@
 import { NavigatorRequestError } from "@/components/navigator/request-error";
 
 import {
-  type ComponentProps,
   memo,
   useMemo,
   useCallback,
@@ -28,7 +27,7 @@ import {
   Timer as TimerIcon,
 } from "lucide-react";
 import { BorderBeam } from "border-beam";
-import { Streamdown, defaultComponents } from "streamdown";
+import { Streamdown } from "streamdown";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { NavigatorLauncher } from "./launcher";
@@ -56,9 +55,10 @@ import floatingSurface from "@/components/arc/floating-surface.module.css";
 import { motionTokens } from "@/components/arc/motion-tokens";
 import { navigatorBeamColors } from "@/lib/navigator-beam";
 import { createNavigatorRowDeriver, type NavigatorRow } from "@/lib/navigator-rows";
+import { NavigatorMarkdownLink } from "./markdown-link";
 
 const markdownComponents = {
-  a: (props: ComponentProps<typeof defaultComponents.a>) => <defaultComponents.a {...props} draggable={false} />,
+  a: NavigatorMarkdownLink,
 };
 
 function ActivityPill({
