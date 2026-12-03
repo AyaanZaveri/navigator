@@ -14,6 +14,7 @@ import {
 import { useSettings } from "@/contexts/settings-context";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { desktopBridge } from "@/lib/desktop/bridge";
+import { installRetainedHomeWheel } from "@/lib/media/retained-rail-wheel";
 import { AuroraProvider, PersistentAuroraBackground } from "@/components/aurora-provider";
 import { HomePaletteProvider } from "@/components/home-palette-provider";
 import { HomeGradientBackground } from "@/components/home-gradient-background";
@@ -48,6 +49,11 @@ export function LayoutContent({ children, email, userId }: LayoutContentProps) {
         // page position while the episode carousel handles horizontal centering.
         viewportRef.current?.scrollTo({ top: 0, left: 0, behavior: "instant" });
     }, [scrollResetKey]);
+    useEffect(() => {
+        const viewport = viewportRef.current;
+        if (pathname !== "/" || !viewport || viewport.ownerDocument?.documentElement.dataset.nativePlatform !== "macos") return;
+        return installRetainedHomeWheel(viewport);
+    }, [pathname]);
     const detailHeader = /^\/(movie|series)(?:\/|$)/.test(pathname);
     const hasHero = detailHeader || pathname === "/";
     const showHomeGradient = /^\/(search|person|settings|addons)(?:\/|$)/.test(pathname);
