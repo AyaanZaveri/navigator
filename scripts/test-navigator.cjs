@@ -92,7 +92,8 @@ async function main() {
     },
     './auth': { getInstalledAddons: async () => [] },
     '@/lib/server/metadata-identity': { metadataIdentity: async () => ({
-      scope: subtitleUserId, revision: episodeMetadataUnavailable ? 'episode-unavailable' : 'tmdb', provider: 'auto',
+      scope: subtitleUserId, revision: episodeMetadataUnavailable ? 'episode-unavailable' : tmdbToken ? 'tmdb' : 'cinemeta', provider: 'auto',
+      tmdbConfigured: Boolean(tmdbToken), preferAddonMetadata: false,
     }) },
     '@/app/actions/subtitles': { fetchSubtitleFileContent: async url => { subtitleDownloads.push(url); return brokenSubtitleUrls.has(url) ? { success: false, error: 'Subtitle download failed (404)' } : ({ success: true, content: subtitleContent }); } },
     '@/app/actions/utils': { getSubtitleTracks: async (id, _type, options = {}) => {
