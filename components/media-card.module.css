@@ -427,11 +427,6 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .card[data-continue-watching] .surface[data-pressed="true"] { transform: scale(0.985); }
-  /* Do not promote 20 permanent WebKit layers or redraw a raster on press. */
-  :global(html[data-native-platform="macos"]) .card[data-continue-watching] .surface[data-pressed="true"] {
-    transform: none;
-  }
-
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
@@ -445,5 +440,3 @@
     transform: none;
   }
 }
-
-:global(html[data-native-platform="macos"]) .card[data-continue-watching] .surface[data-pressed="true"] .playOverlay::before { background-color: rgb(0 0 0 / 18%); }

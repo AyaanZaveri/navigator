@@ -9,6 +9,11 @@ const declaration = (selector, property) => rule(selector)?.nodes.find(node => n
 const pressSurface = '.surface[data-pressed="true"]';
 assert.equal(declaration(pressSurface, 'transform'), 'scale(0.98)', 'One thumbnail plane scales artwork, masks, controls and status together');
 assert.equal(rule(pressSurface).parent.params, '(prefers-reduced-motion: no-preference)');
+const resumePress = '.card[data-continue-watching] .surface[data-pressed="true"]';
+assert.equal(declaration(resumePress, 'transform'), 'scale(0.985)', 'Continue Watching keeps its subtle press scale');
+assert.equal(rule(resumePress).parent.params, '(prefers-reduced-motion: no-preference)');
+assert.ok(!rules.some(item => item.selector.includes('data-native-platform="macos"') && item.selector.includes('data-pressed') && item.nodes.some(node => node.prop === 'transform')), 'macOS uses the same press scale');
+assert.ok(!rules.some(item => item.selector.includes('data-pressed') && item.selector.includes('.playOverlay::before') && item.nodes.some(node => ['background-color', 'background', 'opacity'].includes(node.prop))), 'Pressing must not change hover brightness');
 assert.ok(rules.some(item => item.selector === '.surface' && item.nodes.some(node => node.prop === 'transition' && node.value.includes('transform'))));
 assert.equal(declaration('.frame', 'transform'), undefined, 'Do not scale the frame separately from its overlays');
 assert.equal(declaration('.playOverlay', 'transform'), undefined, 'Do not scale the overlay a second time');
@@ -128,6 +133,14 @@ assert.equal(episodeDecl('.episodeFooter', 'align-items'), 'end');
 assert.equal(episodeDecl('.episodeFacts', 'flex-wrap'), 'wrap', 'Facts can wrap before the reserved status column');
 
 assert.equal(episodeDecl('.episodeCard > a:focus-visible', 'outline'), 'var(--keyboard-focus-width) solid var(--ring)');
+assert.equal(episodeDecl('.episodeCard > a', '-webkit-tap-highlight-color'), 'transparent', 'Use the shared card feedback instead of a native link highlight');
+const episodeRules = [];
+episodeCss.walkRules(rule => episodeRules.push(rule));
+const episodePress = episodeRules.find(rule => rule.selector === '.episodeCard:has(a:active) .episodeBody');
+assert.equal(episodePress.nodes.find(node => node.prop === 'transform').value, 'scale(.985)');
+assert.equal(episodePress.parent.params, '(prefers-reduced-motion: no-preference)');
+assert.ok(!episodeRules.some(rule => rule.selector.includes('data-native-platform="macos"') && rule.selector.includes(':active') && rule.nodes.some(node => node.prop === 'transform')), 'Episode press motion is also shared with WKWebView');
+assert.ok(!episodeRules.some(rule => rule.selector.includes(':active') && rule.selector.includes('.episodeBody::before') && rule.nodes.some(node => ['background-color', 'background', 'opacity'].includes(node.prop))), 'Episode press does not change scrim brightness');
 assert.equal(episodeDecl('.episodeBody::before', 'background-color'), 'transparent');
 assert.equal(episodeDecl('.episodeBody::before', 'pointer-events'), 'none');
 assert.equal(episodeDecl('.episodeBody::before', 'opacity'), undefined, 'Fade the scrim color so WebKit does not blink the copy above it');
