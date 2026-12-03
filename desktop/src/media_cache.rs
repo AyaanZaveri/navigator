@@ -28,7 +28,14 @@ pub(crate) const PREVIEW_READ_SLOTS: usize = 4;
 /// finishes a keyframe-sized upstream read into the byte cache. That keeps the
 /// TCP+TLS connection reusable and the bytes ready for a return to that area.
 const DETACHED_PREVIEW_BYTES: u64 = 4 << 20;
-const DETACHED_PREVIEW_READS: usize = 8;
+const DETACHED_PREVIEW_READS: usize = 4;
+/// A worker can ask again before the relay thread that answered it releases
+/// its slot. Wait for the slot instead of failing that keyframe.
+const PREVIEW_ADMIT_WAIT: Duration = Duration::from_millis(1500);
+/// Idle upstream connections kept warm while previews are in use, so a jump
+/// that supersedes the busy ones does not pay a TCP+TLS setup.
+const SPARE_PREVIEW_CONNECTIONS: usize = 2;
+const SPARE_REFRESH: Duration = Duration::from_secs(40);
 /// Playback, preview, and detached preview reads together.
 const MAX_CONNECTIONS: usize = 18;
 const PREVIEW_WAIT: Duration = Duration::from_millis(250);
@@ -211,6 +218,9 @@ struct Shared {
     closed: AtomicBool,
     playback_connections: AtomicUsize,
     previews: Mutex<PreviewReads>,
+    preview_freed: Condvar,
+    /// Production sources keep spare preview connections warm.
+    spares: AtomicBool,
     capacity: usize,
 }
 /// Preview reads by cancel epoch. Only reads of the current epoch use a slot.
@@ -219,6 +229,7 @@ struct PreviewReads {
     epoch: u64,
     next_id: u64,
     live: Vec<PreviewEntry>,
+    warmed: Option<Instant>,
 }
 struct PreviewEntry {
     id: u64,
@@ -238,14 +249,34 @@ struct PreviewRead<'a> {
 }
 impl<'a> PreviewRead<'a> {
     fn admit(source: &'a Shared, socket: &TcpStream) -> Option<Self> {
+        let until = Instant::now() + PREVIEW_ADMIT_WAIT;
         let mut reads = source.previews.lock().unwrap();
-        let epoch = reads.epoch;
-        if reads.live.iter().filter(|entry| entry.epoch == epoch).count() >= PREVIEW_READ_SLOTS {
-            return None;
+        loop {
+            if source.closed.load(Ordering::Acquire) {
+                return None;
+            }
+            let epoch = reads.epoch;
+            if reads.live.iter().filter(|entry| entry.epoch == epoch).count() < PREVIEW_READ_SLOTS {
+                break;
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return None;
+            }
+            reads = source.preview_freed.wait_timeout(reads, left).unwrap().0;
         }
+        let epoch = reads.epoch;
         reads.next_id += 1;
         let id = reads.next_id;
         reads.live.push(PreviewEntry { id, epoch, socket: socket.try_clone().ok() });
+        let warm = source.spares.load(Ordering::Relaxed) && reads.warmed.is_none_or(|at| at.elapsed() >= SPARE_REFRESH);
+        if warm {
+            reads.warmed = Some(Instant::now());
+        }
+        drop(reads);
+        if warm {
+            source.warm_spares();
+        }
         Some(Self { source, id, epoch })
     }
     fn stale(&self) -> bool {
@@ -260,6 +291,7 @@ impl<'a> PreviewRead<'a> {
 impl Drop for PreviewRead<'_> {
     fn drop(&mut self) {
         self.source.previews.lock().unwrap().live.retain(|entry| entry.id != self.id);
+        self.source.preview_freed.notify_all();
     }
 }
 impl Shared {
@@ -275,6 +307,41 @@ impl Shared {
             let _ = socket.shutdown(Shutdown::Both);
         }
         self.changed.notify_all();
+        self.preview_freed.notify_all();
+    }
+    /// Opens spare keep-alive connections in parallel with one-byte reads.
+    /// Each returns to the agent's idle pool, ready for the next jump.
+    fn warm_spares(&self) {
+        // Enough connections for every slot plus the spares. Reads in flight
+        // hold their own; concurrent warm reads cannot share one.
+        let busy = self.previews.lock().unwrap().live.len();
+        for _ in 0..(PREVIEW_READ_SLOTS + SPARE_PREVIEW_CONNECTIONS).saturating_sub(busy) {
+            let (agent, original, headers) = (self.agent.clone(), self.original.clone(), self.headers.clone());
+            let _ = std::thread::Builder::new().name("preview-spare".into()).spawn(move || {
+                let mut request = agent.get(&original);
+                for (name, value) in &headers {
+                    if !matches!(
+                        name.to_ascii_lowercase().as_str(),
+                        "host" | "range" | "if-range" | "connection" | "content-length" | "accept-encoding"
+                    ) {
+                        request = request.header(name, value);
+                    }
+                }
+                let response = request
+                    .header("Accept-Encoding", "identity")
+                    .header("Range", "bytes=0-0")
+                    .config()
+                    .timeout_per_call(Some(Duration::from_secs(4)))
+                    .build()
+                    .call();
+                // Read to EOF: only then does the agent pool the connection.
+                if let Ok(response) = response
+                    && response.status().as_u16() == 206
+                {
+                    let _ = response.into_body().into_with_config().limit(1024).read_to_vec();
+                }
+            });
+        }
     }
     fn cached(&self, at: u64, preview: Option<&PreviewRead<'_>>) -> Option<(Arc<[u8]>, usize)> {
         let until = Instant::now() + PREVIEW_WAIT;
@@ -403,7 +470,10 @@ impl MediaSource {
         if !matches!(extension.as_str(), "mp4" | "m4v" | "mov" | "mkv" | "webm") {
             return None;
         }
-        Self::start(original, headers, &extension, CAPACITY).ok()
+        let source = Self::start(original, headers, &extension, CAPACITY).ok()?;
+        // Unit tests count origin requests exactly; they enable spares themselves.
+        source.shared.spares.store(!cfg!(test), Ordering::Relaxed);
+        Some(source)
     }
     fn start(
         original: &str,
@@ -438,6 +508,8 @@ impl MediaSource {
             closed: AtomicBool::new(false),
             playback_connections: AtomicUsize::new(0),
             previews: Mutex::default(),
+            preview_freed: Condvar::new(),
+            spares: AtomicBool::new(false),
             capacity,
         });
         let (source, prefix, extension) = (shared.clone(), path.clone(), extension.to_owned());
@@ -1312,6 +1384,29 @@ pub(crate) mod tests {
         while !source.shared.previews.lock().unwrap().live.is_empty() {
             assert!(Instant::now() < deadline, "Detached reads release their entries");
             std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    #[test]
+    fn preview_reads_wait_for_a_slot_and_keep_spare_connections_warm() {
+        let origin = Origin::new_typed(data(), "video/x-matroska");
+        let source = MediaSource::start(&origin.url.replace("/video.mp4", "/video.mkv"), &Headers::new(), "mkv", CAPACITY).unwrap();
+        source.shared.spares.store(true, Ordering::Relaxed);
+        let url = source.preview_url();
+        assert_eq!(get(&url, Some("bytes=0-99")).0, 206);
+        // The first read warms one connection per slot plus the spares.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while origin.seen.lock().unwrap().iter().filter(|range| **range == (0, 0)).count() < PREVIEW_READ_SLOTS + SPARE_PREVIEW_CONNECTIONS - 1 {
+            assert!(Instant::now() < deadline, "Spare connections must be opened");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // More reads than slots: the extra ones wait for a slot, never a 503.
+        origin.mode.store(4, Ordering::SeqCst);
+        let readers: Vec<_> = (0..PREVIEW_READ_SLOTS as u64 + 2).map(|slot| {
+            let url = url.clone();
+            std::thread::spawn(move || get(&url, Some(&format!("bytes={}-{}", 20_000 + slot * 40_000, 20_099 + slot * 40_000))).0)
+        }).collect();
+        for reader in readers {
+            assert_eq!(reader.join().unwrap(), 206, "A preview read waits for a free slot");
         }
     }
     #[test]

@@ -241,6 +241,16 @@ private actor RangeFetcher {
         session.invalidateAndCancel()
     }
 
+    /// Opens idle keep-alive connections with parallel one-byte reads, so a
+    /// jump that detaches the busy fetches does not pay a TCP+TLS setup.
+    func warm(connections: Int) async {
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<connections {
+                group.addTask { _ = try? await self.read(start: 0, length: 1) }
+            }
+        }
+    }
+
     func read(start: UInt64, length: UInt64) async throws -> Data {
         guard !closed else { throw CancellationError() }
         var len = length
@@ -1339,6 +1349,9 @@ actor KeyframePreviewer {
     private var detached: [UInt64: (keyframeIndex: Int, task: Task<Void, Never>)] = [:]
     private var detachedOrder: [UInt64] = []
     private var activeFetches: Int { normal.count }
+    private var sparesWarmed: ContinuousClock.Instant?
+    /// Idle connections beyond the scrub slots, refreshed while previews are used.
+    private let spareConnections = 2
     private var idleTask: Task<Void, Never>?
     private var warmCursor = 0
 
@@ -1392,6 +1405,7 @@ actor KeyframePreviewer {
         let ok = await ensureOpen()
         guard ok, !shutDown, let index, let decoder else { return false }
         scheduleIdleRelease()
+        warmSpares()
         if decodeWarmFrame, wanted == nil, activeFetches == 0, express == nil, !index.entries.isEmpty {
             let idx = warmCursor % index.entries.count
             warmCursor = (idx + max(1, index.entries.count / 7)) % index.entries.count
@@ -1428,6 +1442,7 @@ actor KeyframePreviewer {
         guard !shutDown, !unavailable else { return false }
         wantedSeconds = seconds
         guard await ensureOpen(), !shutDown, let index else { return false }
+        warmSpares()
         let idx = index.index(at: seconds)
         recordDirection(idx)
         if let hit = recent[idx] {
@@ -1443,6 +1458,15 @@ actor KeyframePreviewer {
         scheduleIdleRelease()
         pump()
         return true
+    }
+
+    private func warmSpares() {
+        let now = ContinuousClock.now
+        if let sparesWarmed, now - sparesWarmed < .seconds(40) { return }
+        sparesWarmed = now
+        let fetcher = self.fetcher
+        let count = maxConcurrentFetches + spareConnections
+        Task { await fetcher.warm(connections: count) }
     }
 
     private func recordDirection(_ idx: Int) {
