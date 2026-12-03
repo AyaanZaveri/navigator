@@ -251,7 +251,7 @@ export function HomeHero({ items, resume, onViewChange }: {
                                     draggable={false}
                                     loading="eager"
                                     fetchPriority={index === activeIndex ? "high" : "auto"}
-                                    decoding="async"
+                                    decoding="sync"
                                     waitForDecode
                                     reveal={false}
                                     onReady={() => settleBackdrop(keys[index], source)}
