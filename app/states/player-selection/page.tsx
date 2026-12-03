@@ -18,6 +18,7 @@ import { PlayerSubtitles } from "@/components/player-subtitles";
 import { PlayerVideoFit } from "@/components/player-video-fit";
 import { SubtitleTimingPopover } from "@/components/subtitle-timing-popover";
 import { MediaPlayer, MediaPlayerFullscreen, MediaPlayerPiP, MediaPlayerSettings, MediaPlayerVideo } from "@/components/ui/media-player";
+import { PlayerContextMenu } from "@/components/player-context-menu";
 import { AccountContext } from "@/contexts/account-context";
 import { desktopBridge } from "@/lib/desktop/bridge";
 import { attachWindowsPlayerGlass } from "@/lib/desktop/windows-player-glass";
@@ -140,6 +141,10 @@ function Stage({ id }: { id: StateId }) {
             <SubtitleTimingPopover mode={audioTiming ? "audio" : "subtitle"} container={video.current?.closest<HTMLElement>('[data-slot="media-player"]')}
                 open={timingOpen && duration > 0} onOpenChange={setTimingOpen} seconds={delay} onChange={setDelay}
                 available={audioTiming || (captions && (timing?.available ?? true))} mediaRef={video} sourceKey={sample} />
+            <PlayerContextMenu stats={{ open: statsOpen, onOpenChange: open => {
+                if (open) setTimingOpen(false);
+                setStatsOpen(open);
+            } }} />
             <PlayerPlaybackStats open={statsOpen} obscured={timingOpen && duration > 0} videoRef={video} onClose={() => setStatsOpen(false)} />
             {upNextOpen && next && <PlayerUpNext next={next} thumbnail={next.thumbnail} seconds={5} timerRunning={false}
                 onPlay={() => selectEpisode(next)} onCancel={() => setUpNextOpen(false)} />}

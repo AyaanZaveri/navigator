@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/media-player";
 import { WebPlaybackVideo } from "@/components/web-playback-video";
 import { PlayerPlaybackStats } from "@/components/player-playback-stats";
+import { PlayerContextMenu } from "@/components/player-context-menu";
 import { toast } from "sonner";
 import { getPlaybackTitles, isMeaningfulEpisodeTitle } from "@/lib/media/playback-titles";
 import { probeStreamMetadata } from "@/lib/media/stream-metadata";
@@ -1028,6 +1029,13 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
   const Video = nativePlayback
     ? MpvVideo
     : WebPlaybackVideo;
+  const playbackStatsControl = {
+    open: showPlaybackStats,
+    onOpenChange: (open: boolean) => {
+      if (open) { setTimingOpenKey(null); setAudioTimingOpenKey(null); }
+      setShowPlaybackStats(open);
+    },
+  };
   return (
     <div data-player-shell="" data-native-player-shell={nativePlayback ? "" : undefined} data-player-enter={playbackRequest?.animateEntrance ? "" : undefined} className="fixed inset-0 z-[var(--layer-player)] flex items-center justify-center w-screen bg-black">
       <MediaPlayer
@@ -1233,6 +1241,8 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
           </div>
         )}
 
+        {streamUrl && <PlayerContextMenu stats={playbackStatsControl} />}
+
         {streamUrl && (
           <PlayerPlaybackStats key={`stats:${streamUrl}:${playerAttempt}`} open={showPlaybackStats} obscured={timingOpen || audioTimingOpen}
             videoRef={videoRef} native={nativePlayback} onClose={() => setShowPlaybackStats(false)} />
@@ -1294,10 +1304,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
             timing={{ seconds: subtitleTiming.seconds, open: timingOpen,
               onOpen: () => { setAudioTimingOpenKey(null); setTimingOpenKey(subtitleTiming.key); }, onClose: () => setTimingOpenKey(null) }} />
           <PlayerVideoFit key={`${streamUrl}:${playerAttempt}`} mediaRef={videoRef} sourceKey={`${streamUrl}:${playerAttempt}`} />
-          <MediaPlayerSettings stats={{ open: showPlaybackStats, onOpenChange: open => {
-            if (open) { setTimingOpenKey(null); setAudioTimingOpenKey(null); }
-            setShowPlaybackStats(open);
-          } }} />
+          <MediaPlayerSettings stats={playbackStatsControl} />
           {!nativePlayback && <MediaPlayerPiP />}
           <MediaPlayerFullscreen />
         </PlayerControlBar>
