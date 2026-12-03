@@ -41,7 +41,7 @@ function paintGlass(canvas: HTMLCanvasElement, image: HTMLImageElement, profile:
     const baseContext = base.getContext("2d"), output = composite.getContext("2d");
     const layer = scratch.getContext("2d");
     const samplers = levels.map(level => level.getContext("2d"));
-    if (!target || !baseContext || !output || !layer || !samplers[0] || !samplers[1]) return false;
+    if (!target || target.isContextLost?.() || !baseContext || !output || !layer || !samplers[0] || !samplers[1]) return false;
     base.width = composite.width = scratch.width = width;
     base.height = composite.height = scratch.height = height;
     baseContext.imageSmoothingQuality = "high";
@@ -92,7 +92,7 @@ function paintGlass(canvas: HTMLCanvasElement, image: HTMLImageElement, profile:
     canvas.width = width;
     canvas.height = height;
     target.drawImage(composite, 0, 0);
-    return true;
+    return !target.isContextLost?.();
 }
 
 /** Draw once from the existing decoded sibling, never a live filter/mask
@@ -110,9 +110,10 @@ export function RasterArtworkGlass({ source, profile, className }: {
         if (!canvas || !parent || !image) return;
         let disposed = false;
         let painted = "";
+        let contextLost = false;
         const preference = window.matchMedia("(prefers-reduced-transparency: reduce)");
         const draw = () => {
-            if (disposed || preference.matches) return;
+            if (disposed || contextLost || preference.matches) return;
             const key = JSON.stringify([image.currentSrc || image.src, parent.clientWidth, parent.clientHeight]);
             if (key === painted) return;
             try {
@@ -128,6 +129,20 @@ export function RasterArtworkGlass({ source, profile, className }: {
             if (image.decode) void image.decode().then(draw, draw);
             else draw();
         };
+        const lost = () => {
+            contextLost = true;
+            painted = "";
+            delete canvas.dataset.glassPainted;
+        };
+        const restored = () => {
+            contextLost = false;
+            // The source and dimensions may be unchanged even though WebKit
+            // cleared the backing store. Bypass the retained-paint key.
+            painted = "";
+            draw();
+        };
+        canvas.addEventListener("contextlost", lost);
+        canvas.addEventListener("contextrestored", restored);
         draw();
         image.addEventListener("load", loaded);
         preference.addEventListener?.("change", draw);
@@ -137,6 +152,8 @@ export function RasterArtworkGlass({ source, profile, className }: {
             disposed = true;
             resize?.disconnect();
             image.removeEventListener("load", loaded);
+            canvas.removeEventListener("contextlost", lost);
+            canvas.removeEventListener("contextrestored", restored);
             preference.removeEventListener?.("change", draw);
         };
     }, [source, profile]);

@@ -12,6 +12,7 @@ let resize, preferenceChange;
 let now = 0;
 let reduced = false;
 let failCanvas = false;
+let contextLost = false;
 let canvasKey;
 let canvas;
 const dimensions = { clientWidth: 240, clientHeight: 260 };
@@ -82,8 +83,12 @@ function render(parameters) {
     const node = glass(tree);
     if (node.key !== canvasKey || !canvas) {
         canvasKey = node.key;
-        canvas = { width: 0, height: 0, getContext() {
-            return { putImageData: pixels => {
+        const listeners = new Map();
+        canvas = { width: 0, height: 0, listeners,
+          addEventListener: (name, callback) => listeners.set(name, callback),
+          removeEventListener: name => listeners.delete(name),
+          getContext() {
+            return { isContextLost: () => contextLost, putImageData: pixels => {
                 if (failCanvas) throw new Error('Canvas unavailable');
                 draws.push({ key: node.key, pixels });
             } };
@@ -285,7 +290,34 @@ async function run() {
     pending(tree);
     assert.equal(tree.props['data-material-pending'], undefined, 'Canvas draw failure still keeps the sharp image visible');
     assert.equal(draws.length, 4, 'An unavailable canvas never sets the ready attribute');
+    // 10. Restore a lost canvas from its already prepared derivative. The
+    // sharp still and copy must remain visible, and no worker or fade restarts.
+    failCanvas = false;
+    tree = settle(d);
+    still(tree).props.onReady();
+    tree = settle(d);
+    const request = requests.at(-1);
+    request.resolve(imageD);
+    await Promise.resolve();
+    tree = settle(d);
+    shown(tree, 'instant');
+    const beforeLoss = draws.length;
+    const requestCount = requests.length;
+    contextLost = true;
+    canvas.listeners.get('contextlost')?.();
+    tree = settle(d);
+    pending(tree);
+    assert.equal(tree.props['data-material-pending'], undefined);
+    assert.equal(draws.length, beforeLoss);
+    contextLost = false;
+    now += 1000;
+    canvas.listeners.get('contextrestored')?.();
+    tree = settle(d);
+    shown(tree, 'instant');
+    assert.equal(draws.length, beforeLoss + 1);
+    assert.equal(requests.length, requestCount);
     host.unmount();
+    assert.equal(canvas.listeners.size, 0);
     console.log('PASS: prioritized eager episode glass, coordinated composite reveal, grace-window late dissolve, cached remount, resize continuity, promotion, reduced transparency and failure recovery');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });
