@@ -18,7 +18,11 @@ export async function GET(request: Request) {
         const path = season !== null && episode !== null
             ? buildEpisodePath(canonical, Number(season), Number(episode))
             : `/${type}/${encodeURIComponent(canonical)}`;
-        return Response.redirect(new URL(path, request.url), 307);
+        // The packaged server can describe an incoming request as localhost
+        // even when the desktop WebView uses 127.0.0.1. An absolute redirect
+        // would leave the WebView's allowed origin. Resolve against the
+        // actual calling document instead.
+        return new Response(null, { status: 307, headers: { Location: path } });
     } catch (error) {
         request.signal.throwIfAborted();
         return new Response(error instanceof Error ? error.message : "Could not open this TMDB title.", { status: 502 });
