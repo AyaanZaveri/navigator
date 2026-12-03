@@ -45,7 +45,7 @@ function mount({ pathname = '/', fullscreen = false, exitFails = false, nativePe
   for (const nativePending of [false, true]) {
     const app = mount({ nativePending });
     if (!nativePending) app.native();
-    assert.deepEqual(app.actions, [['ask', false], 'navigatorcloseplayer', '/settings'], 'Native menu and system shortcuts use the same settings path, including before hydration');
+    assert.deepEqual(app.actions, [['ask', false], 'navigatorcloseplayer', '/settings'], 'Native menu shortcuts use the same settings path, including before hydration');
     app.unmount();
   }
   for (const modifier of [{ metaKey: true }, { metaKey: false, ctrlKey: true }]) {
@@ -91,5 +91,11 @@ function mount({ pathname = '/', fullscreen = false, exitFails = false, nativePe
   assert.match(fs.readFileSync('app/(main)/layout.tsx', 'utf8'), /<SettingsShortcut\s*\/>/);
   assert.match(fs.readFileSync('components/app-header.tsx', 'utf8'), /label: "Settings", keys: \[shortcutModifier, ","\]/);
   assert.match(fs.readFileSync('components/arc/user-menu/user-menu.tsx', 'utf8'), /<KbdGroup[^>]*>[\s\S]*?<Kbd /);
+  // Settings belongs to the foreground app. Do not reserve its key globally.
+  assert.doesNotMatch(fs.readFileSync('desktop/Cargo.toml', 'utf8'), /global-hotkey/);
+  for (const shell of ['tao_shell', 'windows_shell']) {
+    assert.doesNotMatch(fs.readFileSync(`desktop/src/${shell}.rs`, 'utf8'), /desktop_shortcut|GlobalHotKey|settings_shortcut/);
+  }
+  assert.match(fs.readFileSync('desktop/src/platform/macos.rs', 'utf8'), /MenuItem::with_id\("navigator-settings".*?"CmdOrCtrl\+Comma"/);
   console.log('PASS: Settings shortcut capture/default cancellation, Command/Ctrl, inputs, repeat/modifier guards, fullscreen, player close path, Kbd hint and cleanup.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

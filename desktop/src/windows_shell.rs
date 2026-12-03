@@ -100,7 +100,6 @@ enum UserEvent {
     TitlebarPress { double_click: bool },
     ChromeHover(u32),
     ChromeActivation(bool),
-    OpenSettings,
     SystemMedia(desktop_media::Action),
     ToggleFullscreen,
     WindowControl(protocol::WindowAction),
@@ -323,10 +322,6 @@ pub fn run(app: App) -> Result<(), String> {
     }
     let window = builder.build(&event_loop).map_err(|e| e.to_string())?;
     let mut normal = restored.or_else(|| placement(&window));
-    let settings_shortcut = (!app.smoke).then(|| crate::desktop_shortcut::settings({
-        let proxy = proxy.clone();
-        move || { let _ = proxy.send_event(UserEvent::OpenSettings); }
-    })).flatten();
     let mut media_session = desktop_media::Session::default();
     let mut media_controls = if app.smoke { None } else {
         let proxy = proxy.clone();
@@ -443,7 +438,6 @@ pub fn run(app: App) -> Result<(), String> {
     let mut remaximize = false;
     let mut ready = false;
     let mut loaded = false;
-    let mut settings_pending = false;
     let mut ready_deadline = None;
     let mut navigating = false;
     let mut exit_code = 0;
@@ -484,7 +478,6 @@ pub fn run(app: App) -> Result<(), String> {
         next_update_probe += crate::update_feed::next_probe_delay(true);
     }
     event_loop.run(move |event, _, flow| {
-        let _settings_shortcut = &settings_shortcut;
         if !closing && automatic_updates && updater.is_some() && Instant::now() >= next_update_probe {
             let started = update_state != "checking" && updater.as_ref().unwrap().probe();
             next_update_probe = Instant::now() + crate::update_feed::next_probe_delay(started);
@@ -649,9 +642,6 @@ pub fn run(app: App) -> Result<(), String> {
                 if let Some(view) = &view {
                     let _ = view.evaluate_script(&receive(&json!({"type":"fullscreen","value":fullscreen})));
                     let _ = view.evaluate_script(&receive(&json!({"type":"window-active","value":window.is_focused()})));
-                    if std::mem::take(&mut settings_pending) {
-                        let _ = view.evaluate_script(&receive(&json!({"type":"open-settings"})));
-                    }
                 }
             }
             Event::UserEvent(UserEvent::GlassConsumed(slot, sequence)) => {
@@ -706,13 +696,6 @@ pub fn run(app: App) -> Result<(), String> {
             }
             Event::UserEvent(UserEvent::ChromeActivation(active)) => {
                 if let Some(view) = &view { let _ = view.evaluate_script(&receive(&json!({"type":"window-active","value":active}))); }
-            }
-            Event::UserEvent(UserEvent::OpenSettings) if !closing => {
-                window.set_minimized(false);
-                window.set_focus();
-                if let Some(view) = view.as_ref().filter(|_| loaded) {
-                    let _ = view.evaluate_script(&receive(&json!({"type":"open-settings"})));
-                } else { settings_pending = true; }
             }
             Event::UserEvent(UserEvent::SystemMedia(action)) if !closing => {
                 if let (Some((_, player, _)), Some(command)) = (&running, media_session.command(action)) {

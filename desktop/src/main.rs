@@ -12,8 +12,6 @@ mod media_cache;
 #[cfg(any(target_os = "macos", test))]
 mod frame_schedule;
 mod platform;
-#[cfg(any(windows, target_os = "macos"))]
-mod desktop_shortcut;
 #[cfg(any(windows, target_os = "macos", test))]
 mod desktop_media;
 mod player;

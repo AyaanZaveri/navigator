@@ -71,10 +71,6 @@ pub fn run(mut app: App) -> Result<(), String> {
             });
         }
     })?;
-    let settings_shortcut = (!app.smoke).then(|| crate::desktop_shortcut::settings({
-        let proxy = proxy.clone();
-        move || { let _ = proxy.send_event(UserEvent::OpenSettings); }
-    })).flatten();
     let state_path = app.data.join("window.json");
     let displays: Vec<_> = event_loop.available_monitors().map(|monitor| Display {
         x: monitor.position().x, y: monitor.position().y,
@@ -261,7 +257,6 @@ pub fn run(mut app: App) -> Result<(), String> {
     let titlebar_action = Rc::new(platform::TitlebarAction::default());
     let mut next_update_probe = Instant::now();
     event_loop.run(move |event, _, flow| {
-        let _settings_shortcut = &settings_shortcut;
         let save_window = |normal: &Option<Placement>| {
             if !app.smoke && let Some(normal) = normal { normal.save(&state_path); }
         };
