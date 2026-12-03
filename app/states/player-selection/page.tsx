@@ -28,10 +28,11 @@ import type { Episode } from "@/app/actions/tv-shows";
 import "@/components/player-mobile.css";
 import { fixtures, groups, installFixtureFetch, panelFor, playbackErrorFixture, readState, states, type StateId } from "./fixtures";
 import { narratedSample, narrationSubtitleAt, timingStates } from "./subtitle-fixtures";
+import { hoverSeekBar, seekFixtureSource, seekPreviewFixture, seekPreviewSource } from "./seek-fixtures";
 import styles from "./states.module.css";
 
 const channel = "navigator-player-selection-workbench";
-const silentSample = "/images/player-workbench-preview.mp4";
+const silentSample = seekPreviewSource;
 const sampleSubtitle = { text: "The mountains are quiet tonight.", positionTop: false };
 const subtitleAt = (time: number) => time >= 4 && time < 30 ? sampleSubtitle : null;
 const sampleChapters = [
@@ -82,6 +83,11 @@ function Stage({ id }: { id: StateId }) {
             return attachWindowsPlayerGlass(bridge, "workbench");
         }
     }, [windowsGlassFixture]);
+
+    useEffect(() => {
+        const seek = seekPreviewFixture(id);
+        if (seek && duration > 0 && stage.current) return hoverSeekBar(stage.current, seek, duration);
+    }, [id, duration]);
 
     useEffect(() => {
         const panel = panelFor(id);
@@ -148,7 +154,7 @@ function Stage({ id }: { id: StateId }) {
             <PlayerPlaybackStats open={statsOpen} obscured={timingOpen && duration > 0} videoRef={video} onClose={() => setStatsOpen(false)} />
             {upNextOpen && next && <PlayerUpNext next={next} thumbnail={next.thumbnail} seconds={5} timerRunning={false}
                 onPlay={() => selectEpisode(next)} onCancel={() => setUpNextOpen(false)} />}
-            <PlayerControlBar title={title} previewSource={sample}
+            <PlayerControlBar title={title} previewSource={seekPreviewFixture(id) ? seekFixtureSource : sample}
                 episode={movie ? undefined : { showTitle: timing || audioTiming ? "Trail Notes" : "Brooklyn Nine-Nine", season: episode.season, episodeNumber: episode.episode }}
                 releaseYear={movie ? 2020 : undefined}
                 endTime={<PlayerEndTime duration={duration} mediaRef={video} />}
