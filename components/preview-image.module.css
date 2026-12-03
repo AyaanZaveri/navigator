@@ -39,7 +39,8 @@
    back and forth along its bottom edge so it reads as out of date. */
 .updating {
   position: absolute;
-  inset-inline: 8px;
+  /* The same gap on the sides and bottom, clear of the 10px corner curve. */
+  inset-inline: 6px;
   bottom: 6px;
   height: 3px;
   overflow: hidden;
