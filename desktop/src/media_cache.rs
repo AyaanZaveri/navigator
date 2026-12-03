@@ -24,6 +24,20 @@ const PREVIEW_MIN_FETCH: u64 = 160 << 10;
 // Four slots keep one worker ready for the latest cursor target while up to
 // three earlier in-flight keyframe fetches finish into the cache.
 pub(crate) const PREVIEW_READ_SLOTS: usize = 4;
+/// A superseded preview read stops answering its worker at once, but it still
+/// finishes a keyframe-sized upstream read into the byte cache. That keeps the
+/// TCP+TLS connection reusable and the bytes ready for a return to that area.
+const DETACHED_PREVIEW_BYTES: u64 = 4 << 20;
+const DETACHED_PREVIEW_READS: usize = 4;
+/// A worker can ask again before the relay thread that answered it releases
+/// its slot. Wait for the slot instead of failing that keyframe.
+const PREVIEW_ADMIT_WAIT: Duration = Duration::from_millis(1500);
+/// Idle upstream connections kept warm while previews are in use, so a jump
+/// that supersedes the busy ones does not pay a TCP+TLS setup.
+const SPARE_PREVIEW_CONNECTIONS: usize = 2;
+const SPARE_REFRESH: Duration = Duration::from_secs(40);
+/// Playback, preview, and detached preview reads together.
+const MAX_CONNECTIONS: usize = 18;
 const PREVIEW_WAIT: Duration = Duration::from_millis(250);
 
 type Headers = BTreeMap<String, String>;
@@ -203,11 +217,133 @@ struct Shared {
     changed: Condvar,
     closed: AtomicBool,
     playback_connections: AtomicUsize,
-    preview_connections: AtomicUsize,
+    previews: Mutex<PreviewReads>,
+    preview_freed: Condvar,
+    /// Production sources keep spare preview connections warm.
+    spares: AtomicBool,
     capacity: usize,
 }
+/// Preview reads by cancel epoch. Only reads of the current epoch use a slot.
+#[derive(Default)]
+struct PreviewReads {
+    epoch: u64,
+    next_id: u64,
+    live: Vec<PreviewEntry>,
+    warmed: Option<Instant>,
+}
+struct PreviewEntry {
+    id: u64,
+    epoch: u64,
+    socket: Option<TcpStream>,
+}
+impl PreviewReads {
+    fn detached(&self) -> usize {
+        self.live.iter().filter(|entry| entry.epoch != self.epoch).count()
+    }
+}
+/// One admitted preview read. Dropping it releases its entry.
+struct PreviewRead<'a> {
+    source: &'a Shared,
+    id: u64,
+    epoch: u64,
+}
+impl<'a> PreviewRead<'a> {
+    fn admit(source: &'a Shared, socket: &TcpStream) -> Option<Self> {
+        let until = Instant::now() + PREVIEW_ADMIT_WAIT;
+        let mut reads = source.previews.lock().unwrap();
+        loop {
+            if source.closed.load(Ordering::Acquire) {
+                return None;
+            }
+            let epoch = reads.epoch;
+            if reads.live.iter().filter(|entry| entry.epoch == epoch).count() < PREVIEW_READ_SLOTS {
+                break;
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return None;
+            }
+            reads = source.preview_freed.wait_timeout(reads, left).unwrap().0;
+        }
+        let epoch = reads.epoch;
+        reads.next_id += 1;
+        let id = reads.next_id;
+        reads.live.push(PreviewEntry { id, epoch, socket: socket.try_clone().ok() });
+        let warm = source.spares.load(Ordering::Relaxed) && reads.warmed.is_none_or(|at| at.elapsed() >= SPARE_REFRESH);
+        if warm {
+            reads.warmed = Some(Instant::now());
+        }
+        drop(reads);
+        if warm {
+            source.warm_spares();
+        }
+        Some(Self { source, id, epoch })
+    }
+    fn stale(&self) -> bool {
+        self.source.previews.lock().unwrap().epoch != self.epoch
+    }
+    /// A small superseded read may finish into the cache after its worker left.
+    fn may_detach(&self, remaining: u64) -> bool {
+        remaining <= DETACHED_PREVIEW_BYTES
+            && self.source.previews.lock().unwrap().detached() <= DETACHED_PREVIEW_READS
+    }
+}
+impl Drop for PreviewRead<'_> {
+    fn drop(&mut self) {
+        self.source.previews.lock().unwrap().live.retain(|entry| entry.id != self.id);
+        self.source.preview_freed.notify_all();
+    }
+}
 impl Shared {
-    fn cached(&self, at: u64, preview: bool) -> Option<(Arc<[u8]>, usize)> {
+    /// Supersedes every preview read in flight. Their workers get an error now
+    /// and can take the newest target, instead of waiting for a far keyframe.
+    fn cancel_previews(&self) {
+        let sockets: Vec<TcpStream> = {
+            let mut reads = self.previews.lock().unwrap();
+            reads.epoch += 1;
+            reads.live.iter_mut().filter_map(|entry| entry.socket.take()).collect()
+        };
+        for socket in sockets {
+            let _ = socket.shutdown(Shutdown::Both);
+        }
+        self.changed.notify_all();
+        self.preview_freed.notify_all();
+    }
+    /// Opens spare keep-alive connections in parallel with one-byte reads.
+    /// Each returns to the agent's idle pool, ready for the next jump.
+    fn warm_spares(&self) {
+        // Enough connections for every slot plus the spares. Reads in flight
+        // hold their own; concurrent warm reads cannot share one.
+        let busy = self.previews.lock().unwrap().live.len();
+        for _ in 0..(PREVIEW_READ_SLOTS + SPARE_PREVIEW_CONNECTIONS).saturating_sub(busy) {
+            let (agent, original, headers) = (self.agent.clone(), self.original.clone(), self.headers.clone());
+            let _ = std::thread::Builder::new().name("preview-spare".into()).spawn(move || {
+                let mut request = agent.get(&original);
+                for (name, value) in &headers {
+                    if !matches!(
+                        name.to_ascii_lowercase().as_str(),
+                        "host" | "range" | "if-range" | "connection" | "content-length" | "accept-encoding"
+                    ) {
+                        request = request.header(name, value);
+                    }
+                }
+                let response = request
+                    .header("Accept-Encoding", "identity")
+                    .header("Range", "bytes=0-0")
+                    .config()
+                    .timeout_per_call(Some(Duration::from_secs(4)))
+                    .build()
+                    .call();
+                // Read to EOF: only then does the agent pool the connection.
+                if let Ok(response) = response
+                    && response.status().as_u16() == 206
+                {
+                    let _ = response.into_body().into_with_config().limit(1024).read_to_vec();
+                }
+            });
+        }
+    }
+    fn cached(&self, at: u64, preview: Option<&PreviewRead<'_>>) -> Option<(Arc<[u8]>, usize)> {
         let until = Instant::now() + PREVIEW_WAIT;
         let mut state = self.state.lock().unwrap();
         loop {
@@ -223,7 +359,7 @@ impl Shared {
                 .iter()
                 .any(|f| at >= f.next && at <= f.end && at - f.next <= CHUNK as u64);
             let left = until.saturating_duration_since(Instant::now());
-            if !preview || !imminent || left.is_zero() {
+            if preview.is_none_or(PreviewRead::stale) || !imminent || left.is_zero() {
                 return None;
             }
             state = self.changed.wait_timeout(state, left).unwrap().0;
@@ -334,7 +470,10 @@ impl MediaSource {
         if !matches!(extension.as_str(), "mp4" | "m4v" | "mov" | "mkv" | "webm") {
             return None;
         }
-        Self::start(original, headers, &extension, CAPACITY).ok()
+        let source = Self::start(original, headers, &extension, CAPACITY).ok()?;
+        // Unit tests count origin requests exactly; they enable spares themselves.
+        source.shared.spares.store(!cfg!(test), Ordering::Relaxed);
+        Some(source)
     }
     fn start(
         original: &str,
@@ -368,7 +507,9 @@ impl MediaSource {
             changed: Condvar::new(),
             closed: AtomicBool::new(false),
             playback_connections: AtomicUsize::new(0),
-            preview_connections: AtomicUsize::new(0),
+            previews: Mutex::default(),
+            preview_freed: Condvar::new(),
+            spares: AtomicBool::new(false),
             capacity,
         });
         let (source, prefix, extension) = (shared.clone(), path.clone(), extension.to_owned());
@@ -383,7 +524,7 @@ impl MediaSource {
                         break;
                     };
                     // Unauthenticated slow connections are bounded too.
-                    if source.playback_connections.load(Ordering::Relaxed) >= 10 {
+                    if source.playback_connections.load(Ordering::Relaxed) >= MAX_CONNECTIONS {
                         continue;
                     }
                     source.playback_connections.fetch_add(1, Ordering::Relaxed);
@@ -421,6 +562,10 @@ impl MediaSource {
             extension(&self.shared.original)
         )
     }
+    /// Lets the preview decoder supersede its reads after a far jump.
+    pub fn preview_cancel(&self) -> PreviewCancel {
+        PreviewCancel(Arc::downgrade(&self.shared))
+    }
     pub fn preview_url(&self) -> String {
         format!(
             "http://{}{}/preview.{}",
@@ -435,6 +580,16 @@ fn extension(url: &str) -> String {
         .ok()
         .and_then(|url| url.path().rsplit('.').next().map(str::to_ascii_lowercase))
         .unwrap_or_else(|| "mp4".into())
+}
+/// Supersedes this source's preview reads, without keeping the source alive.
+#[derive(Clone)]
+pub struct PreviewCancel(std::sync::Weak<Shared>);
+impl PreviewCancel {
+    pub fn cancel(&self) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.cancel_previews();
+        }
+    }
 }
 struct Slot<'a>(&'a AtomicUsize);
 impl Drop for Slot<'_> {
@@ -704,7 +859,7 @@ fn relay(
     start: u64,
     write_end: u64,
     fetch_end: u64,
-    preview: bool,
+    preview: Option<&PreviewRead<'_>>,
     reading: &Reading<'_>,
 ) -> io::Result<()> {
     let id = reading.id;
@@ -723,13 +878,14 @@ fn relay(
     let mut reader = response.into_body().into_reader();
     let mut at = start;
     let mut bytes = [0_u8; CHUNK];
+    let mut attached = true;
     while at <= fetch_end && !source.closed.load(Ordering::Acquire) {
         let len = (fetch_end - at).saturating_add(1).min(CHUNK as u64) as usize;
         let n = reader.read(&mut bytes[..len])?;
         if n == 0 || source.closed.load(Ordering::Acquire) {
             return Err(invalid());
         }
-        source.remember(at, &bytes[..n], !preview);
+        source.remember(at, &bytes[..n], preview.is_none());
         let prev = at;
         at += n as u64;
         {
@@ -738,9 +894,16 @@ fn relay(
                 f.next = at;
             }
         }
-        if prev <= write_end {
+        if attached && prev <= write_end {
             let write_len = (write_end - prev).saturating_add(1).min(n as u64) as usize;
-            socket.write_all(&bytes[..write_len])?;
+            if let Err(error) = socket.write_all(&bytes[..write_len]) {
+                // The worker left, usually because a far jump superseded it.
+                // Finish a keyframe-sized read into the cache, not a large one.
+                if !preview.is_some_and(|read| read.may_detach(fetch_end - at)) {
+                    return Err(error);
+                }
+                attached = false;
+            }
         }
     }
     // ureq only returns a keep-alive connection to its pool when read() observes
@@ -750,7 +913,7 @@ fn relay(
     if keep_alive && at > fetch_end {
         let _ = reader.read(&mut [0_u8; 1]);
     }
-    Ok(())
+    if attached { Ok(()) } else { Err(io::ErrorKind::ConnectionAborted.into()) }
 }
 fn serve(
     mut socket: &mut TcpStream,
@@ -778,16 +941,15 @@ fn serve(
     let Ok(range) = Range::parse(request.range.as_deref()) else {
         return reject(&mut socket, 400);
     };
-    let _preview_slot = if preview {
-        let prior = source.preview_connections.fetch_add(1, Ordering::Relaxed);
-        let slot = Slot(&source.preview_connections);
-        if prior >= PREVIEW_READ_SLOTS {
+    let preview_read = if preview {
+        let Some(read) = PreviewRead::admit(source, socket) else {
             return reject(&mut socket, 503);
-        }
-        Some(slot)
+        };
+        Some(read)
     } else {
         None
     };
+    let preview_read = preview_read.as_ref();
     let entity = {
         let state = source.state.lock().unwrap();
         if state.poisoned || source.closed.load(Ordering::Acquire) {
@@ -835,7 +997,10 @@ fn serve(
         }
         let mut at = start;
         while at <= end && !source.closed.load(Ordering::Acquire) {
-            if let Some((bytes, offset)) = source.cached(at, preview) {
+            if preview_read.is_some_and(PreviewRead::stale) {
+                return Err(io::ErrorKind::ConnectionAborted.into());
+            }
+            if let Some((bytes, offset)) = source.cached(at, preview_read) {
                 let n = (bytes.len() - offset)
                     .min((end - at).saturating_add(1).min(usize::MAX as u64) as usize);
                 socket.write_all(&bytes[offset..offset + n])?;
@@ -882,7 +1047,7 @@ fn serve(
                     return Err(invalid());
                 }
                 source.entity(new)?;
-                relay(&mut socket, source, response, at, last, fetch_end, preview, &reading)?;
+                relay(&mut socket, source, response, at, last, fetch_end, preview_read, &reading)?;
                 if preview && std::env::var_os("NAVIGATOR_PREVIEW_TRACE").is_some_and(|v| v == "1") {
                     eprintln!(
                         "PREVIEW_TRACE media_cache req={}..{} fetched={}..{} ({}KiB) {}ms",
@@ -946,7 +1111,7 @@ fn serve(
         return Ok(());
     }
     if let Some((_, start, end)) = described {
-        relay(&mut socket, source, response, start, end, end, preview, &reading)
+        relay(&mut socket, source, response, start, end, end, preview_read, &reading)
     } else {
         // Unknown-size and error responses are passed through, never accumulated.
         let mut reader = response.body_mut().as_reader();
@@ -991,7 +1156,7 @@ pub(crate) mod tests {
         pub url: String,
         pub requests: Arc<AtomicUsize>,
         pub transferred: Arc<AtomicU64>,
-        pub mode: Arc<AtomicUsize>, // 1 ignores Range; 2 changes ETag; 3 fails first request
+        pub mode: Arc<AtomicUsize>, // 1 ignores Range; 2 changes ETag; 3 fails first request; 7 answers after 500 ms
         pub seen: Arc<Mutex<Vec<(u64, u64)>>>,
         closed: Arc<AtomicBool>,
         address: SocketAddr,
@@ -1089,6 +1254,10 @@ pub(crate) mod tests {
                             format!("bytes {start}-{end}/{}", data.len()),
                         ));
                     }
+                    // A CDN's time to first byte, before any response header.
+                    if behavior.load(Ordering::SeqCst) == 7 {
+                        std::thread::sleep(Duration::from_millis(500));
+                    }
                     if reply(
                         &mut socket,
                         if requested == Range::All { 200 } else { 206 },
@@ -1172,6 +1341,73 @@ pub(crate) mod tests {
             .read_to_end(&mut bytes)
             .unwrap();
         (status, bytes)
+    }
+    #[test]
+    fn superseded_preview_reads_free_their_slots_and_finish_into_the_cache() {
+        let origin = Origin::new_typed(data(), "video/x-matroska");
+        let source = MediaSource::start(&origin.url.replace("/video.mp4", "/video.mkv"), &Headers::new(), "mkv", CAPACITY).unwrap();
+        let url = source.preview_url();
+        assert_eq!(get(&url, Some("bytes=0-99")).0, 206, "The first read learns the entity");
+        origin.mode.store(7, Ordering::SeqCst);
+        // Fill every preview slot with reads of a far area, as a scrub does.
+        let stale: Vec<_> = (1..=PREVIEW_READ_SLOTS as u64).map(|slot| {
+            let url = url.clone();
+            std::thread::spawn(move || {
+                let started = Instant::now();
+                let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(3))).build().into();
+                let complete = agent.get(&url).header("Range", format!("bytes={}-{}", slot * 50_000, slot * 50_000 + 9_999)).call()
+                    .and_then(|mut response| response.body_mut().read_to_vec()).is_ok_and(|bytes| bytes.len() == 10_000);
+                (complete, started.elapsed())
+            })
+        }).collect();
+        std::thread::sleep(Duration::from_millis(150));
+        let busy = source.shared.previews.lock().unwrap().live.len();
+        assert_eq!(busy, PREVIEW_READ_SLOTS, "Every preview slot holds a read");
+        let cancelled = Instant::now();
+        source.preview_cancel().cancel();
+        for worker in stale {
+            let (complete, elapsed) = worker.join().unwrap();
+            assert!(!complete, "A superseded read must not answer its worker");
+            assert!(elapsed < Duration::from_millis(400), "The worker is released before the origin answers: {elapsed:?}");
+        }
+        assert!(cancelled.elapsed() < Duration::from_millis(250));
+        // The next target takes a free slot at once, while old reads drain.
+        origin.mode.store(0, Ordering::SeqCst);
+        let (status, bytes) = get(&url, Some("bytes=300000-300099"));
+        assert_eq!((status, bytes.len()), (206, 100), "A new target is admitted while superseded reads drain");
+        // Superseded reads still finish into the cache on their own connections.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while (1..=PREVIEW_READ_SLOTS as u64).any(|slot| source.shared.cached(slot * 50_000, None).is_none()) {
+            assert!(Instant::now() < deadline, "Superseded keyframe bytes must reach the cache");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        while !source.shared.previews.lock().unwrap().live.is_empty() {
+            assert!(Instant::now() < deadline, "Detached reads release their entries");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    #[test]
+    fn preview_reads_wait_for_a_slot_and_keep_spare_connections_warm() {
+        let origin = Origin::new_typed(data(), "video/x-matroska");
+        let source = MediaSource::start(&origin.url.replace("/video.mp4", "/video.mkv"), &Headers::new(), "mkv", CAPACITY).unwrap();
+        source.shared.spares.store(true, Ordering::Relaxed);
+        let url = source.preview_url();
+        assert_eq!(get(&url, Some("bytes=0-99")).0, 206);
+        // The first read warms one connection per slot plus the spares.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while origin.seen.lock().unwrap().iter().filter(|range| **range == (0, 0)).count() < PREVIEW_READ_SLOTS + SPARE_PREVIEW_CONNECTIONS - 1 {
+            assert!(Instant::now() < deadline, "Spare connections must be opened");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // More reads than slots: the extra ones wait for a slot, never a 503.
+        origin.mode.store(4, Ordering::SeqCst);
+        let readers: Vec<_> = (0..PREVIEW_READ_SLOTS as u64 + 2).map(|slot| {
+            let url = url.clone();
+            std::thread::spawn(move || get(&url, Some(&format!("bytes={}-{}", 20_000 + slot * 40_000, 20_099 + slot * 40_000))).0)
+        }).collect();
+        for reader in readers {
+            assert_eq!(reader.join().unwrap(), 206, "A preview read waits for a free slot");
+        }
     }
     #[test]
     fn intervals_eviction_and_playback_priority() {
@@ -1348,7 +1584,7 @@ pub(crate) mod tests {
         // A playback miss never waits on a preview's in-flight reservation.
         let reading = flight(&source.shared, 200000, 220000, true).unwrap();
         let now = Instant::now();
-        assert!(source.shared.cached(200000, false).is_none());
+        assert!(source.shared.cached(200000, None).is_none());
         assert!(now.elapsed() < Duration::from_millis(50));
         drop(reading);
     }

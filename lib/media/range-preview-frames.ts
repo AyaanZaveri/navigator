@@ -9,6 +9,9 @@ const HEAD_CHUNK_BYTES = 128 * 1024;
 const RANGE_CHUNK_BYTES = 256 * 1024;
 const MAX_RANGE_CACHE_BYTES = 16 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 5_000;
+/** Matroska keyframe reads in flight at once. A jump then starts at once,
+ * while older reads finish into the cache. Browsers allow six per host. */
+const PARALLEL_KEYFRAME_READS = 3;
 
 type CachedRange = { start: number; end: number; bytes: Uint8Array };
 type DecoderConfig = Parameters<VideoDecoder['configure']>[0];
@@ -177,6 +180,12 @@ export class RangePreviewFrames {
     private lastKeyframeStart: number | null = null;
     private lastDirection: -1 | 0 | 1 = 0;
     private prefetchTime: number | null = null;
+    /** Indexed Matroska reads by cue, and the newest target waiting for a slot. */
+    private cueReads = new Map<number, Promise<void>>();
+    private queuedCue: number | null = null;
+    /** Time of the picture last offered, so older work never replaces a closer one. */
+    private shown: number | null = null;
+    private decodeLock: Promise<void> = Promise.resolve();
 
     constructor(source: string, ready: (_time: number, _src: string | null) => void, unavailable: () => void, exact = false) {
         this.source = source; this.ready = ready; this.unavailable = unavailable;
@@ -195,12 +204,89 @@ export class RangePreviewFrames {
         this.wanted = time;
         const cached = this.cached(time);
         if (cached) {
-            this.ready(time, cached);
+            this.offer(time, cached, true);
+            return;
+        }
+        // Indexed Matroska reads run in parallel, so a far jump never waits
+        // for a keyframe the pointer already left.
+        if (this.parallelCues() && !this.running) {
+            this.readCue(this.mkvIndex!.findCueIndex(time), false);
             return;
         }
         void this.pump();
     }
-    cancel() { this.wanted = null; this.prefetchTime = null; }
+    cancel() { this.wanted = null; this.prefetchTime = null; this.queuedCue = null; this.shown = null; }
+    /** Shows the target's picture, or during motion a picture closer to it than the last one. */
+    private offer(at: number, src: string, target: boolean) {
+        const wanted = this.wanted;
+        if (wanted === null) return;
+        if (!target && this.shown !== null && Math.abs(at - wanted) > Math.abs(this.shown - wanted)) return;
+        this.shown = at;
+        this.ready(at, src);
+    }
+    private parallelCues() {
+        return !this.exact && !!this.mkvIndex && !!this.decoderConfig && typeof EncodedVideoChunk !== 'undefined';
+    }
+    private readCue(cueIndex: number, prefetch: boolean) {
+        const index = this.mkvIndex;
+        const cue = index?.cues[cueIndex];
+        if (this.closed || !index || !cue || this.cache.get(cue.timestamp) || this.cueReads.has(cueIndex)) return;
+        if (this.cueReads.size >= PARALLEL_KEYFRAME_READS) {
+            if (!prefetch) this.queuedCue = cueIndex;
+            return;
+        }
+        const read = this.loadCue(index, cueIndex, prefetch).catch(() => {}).finally(() => {
+            this.cueReads.delete(cueIndex);
+            const next = this.queuedCue;
+            this.queuedCue = null;
+            const wanted = this.wanted;
+            if (next !== null && wanted !== null && this.mkvIndex === index && index.findCueIndex(wanted) === next) this.readCue(next, false);
+            else this.startPrefetch();
+        });
+        this.cueReads.set(cueIndex, read);
+    }
+    private async loadCue(index: MkvKeyframeIndex, cueIndex: number, prefetch: boolean) {
+        const cue = index.cues[cueIndex];
+        const kf = await index.readKeyframe(cueIndex).catch(() => null);
+        if (this.closed || this.mkvIndex !== index) return;
+        if (!kf || kf.data.length === 0) {
+            // Corrupt or mismatched cue offsets: the serial path falls back to Mediabunny.
+            this.mkvIndex = null;
+            if (this.wanted !== null) void this.pump();
+            return;
+        }
+        const blob = await this.decodeChunkDirect(new EncodedVideoChunk({
+            type: 'key',
+            timestamp: Math.max(0, Math.round(kf.timestamp * 1e6)),
+            data: kf.data,
+        }));
+        if (this.closed) return;
+        const wanted = this.wanted;
+        const target = !prefetch && wanted !== null && index.findCueIndex(wanted) === cueIndex;
+        if (!blob) {
+            if (target) void this.pump();
+            return;
+        }
+        const src = URL.createObjectURL(blob);
+        this.cache.set(cue.timestamp, src, blob.size);
+        const nextCueTs = cueIndex + 1 < index.cues.length ? index.cues[cueIndex + 1].timestamp : null;
+        const prevCueTs = cueIndex > 0 ? index.cues[cueIndex - 1].timestamp : null;
+        const reached = target ? wanted! : cue.timestamp;
+        this.recordInterval(cue.timestamp, nextCueTs !== null ? Math.max(reached, nextCueTs - 0.001) : Math.max(cue.timestamp, reached));
+        if (prefetch) return;
+        if (target) {
+            this.updatePrefetch(cue.timestamp, nextCueTs, prevCueTs);
+            this.offer(wanted!, src, true);
+        } else {
+            this.offer(cue.timestamp, src, false);
+        }
+    }
+    private startPrefetch() {
+        const at = this.prefetchTime;
+        if (at === null || this.closed || !this.mkvIndex || this.wanted === null || this.cueReads.size >= PARALLEL_KEYFRAME_READS) return;
+        this.prefetchTime = null;
+        if (!this.cached(at)) this.readCue(this.mkvIndex.findCueIndex(at), true);
+    }
     /** Warm the demuxer, hardware decoder, and WebGPU pipeline after playback starts. */
     async prepare() { try { await this.initialize(); } catch { this.fail(); } }
     private initialize() { return this.opening ??= this.open(); }
@@ -338,7 +424,15 @@ export class RangePreviewFrames {
         return decoder;
     }
 
-    private async decodeChunkDirect(chunk: EncodedVideoChunk): Promise<Blob | null> {
+    /** One persistent decoder answers one chunk at a time; parallel reads queue here. */
+    private decodeChunkDirect(chunk: EncodedVideoChunk): Promise<Blob | null> {
+        const run = this.decodeLock.then(() => this.decodeChunkNow(chunk));
+        this.decodeLock = run.then(() => {}, () => {});
+        return run;
+    }
+
+    private async decodeChunkNow(chunk: EncodedVideoChunk): Promise<Blob | null> {
+        if (this.closed) return null;
         const decoder = this.ensureDecoder();
         if (!decoder) return null;
         let frame: VideoFrame | null = null;
@@ -413,6 +507,9 @@ export class RangePreviewFrames {
             const cue = this.mkvIndex.cues[cueIndex];
             const nextCueTs = cueIndex + 1 < this.mkvIndex.cues.length ? this.mkvIndex.cues[cueIndex + 1].timestamp : null;
             const prevCueTs = cueIndex > 0 ? this.mkvIndex.cues[cueIndex - 1].timestamp : null;
+            const reading = this.cueReads.get(cueIndex);
+            if (reading) await reading;
+            if (this.closed) return;
             const existing = this.cache.get(cue.timestamp);
             if (existing) {
                 const intervalEnd = nextCueTs !== null ? Math.max(time, nextCueTs - 0.001) : Math.max(cue.timestamp, time);
@@ -420,6 +517,13 @@ export class RangePreviewFrames {
                 if (!isPrefetch) this.updatePrefetch(cue.timestamp, nextCueTs, prevCueTs);
                 return existing;
             }
+        }
+        // A parallel read may have found corrupt cues while this one waited.
+        if (!this.exact && this.mkvIndex && this.decoderConfig && typeof EncodedVideoChunk !== 'undefined') {
+            const cueIndex = this.mkvIndex.findCueIndex(time);
+            const cue = this.mkvIndex.cues[cueIndex];
+            const nextCueTs = cueIndex + 1 < this.mkvIndex.cues.length ? this.mkvIndex.cues[cueIndex + 1].timestamp : null;
+            const prevCueTs = cueIndex > 0 ? this.mkvIndex.cues[cueIndex - 1].timestamp : null;
             const kf = await this.mkvIndex.readKeyframe(cueIndex).catch(() => null);
             if (this.closed) return;
             if (kf && kf.data.length > 0) {
@@ -519,7 +623,8 @@ export class RangePreviewFrames {
                     const selected = this.wanted;
                     if (this.closed || src === undefined || selected === null) break;
                     const latest = this.cached(selected);
-                    if (latest) this.ready(selected, latest);
+                    if (latest) this.offer(selected, latest, true);
+                    else if (src) this.offer(time, src, selected === time);
                     else this.ready(time, src);
                     if (selected !== time) continue;
                 }
