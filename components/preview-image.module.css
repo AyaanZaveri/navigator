@@ -36,16 +36,16 @@
 }
 
 /* A previous frame stays visible while the next one loads. A thin bar slides
-   back and forth flush with its bottom edge so it reads as out of date. The
-   edge keeps it from looking like a playback progress bar inside the frame;
-   the thumbnail's rounded clip shapes its ends. */
+   back and forth along its bottom edge so it reads as out of date. */
 .updating {
   position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-  height: 2px;
+  inset-inline: 8px;
+  bottom: 6px;
+  height: 3px;
   overflow: hidden;
-  background: rgb(0 0 0 / 0.45);
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.4);
+  box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.12);
   pointer-events: none;
 }
 
@@ -55,6 +55,7 @@
   inset-block: 0;
   left: 0;
   width: 32%;
+  border-radius: inherit;
   background: rgb(255 255 255 / 0.9);
   /* (100% - 32%) / 32% of its own width reaches the far end. */
   animation: slide 0.9s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
