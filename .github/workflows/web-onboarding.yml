@@ -50,8 +50,8 @@ jobs:
           mkdir -p onboarding-screenshots
           agent-browser --session onboarding open http://127.0.0.1:3000/
           agent-browser --session onboarding set viewport 1440 1000
-          agent-browser --session onboarding wait --text "Popular Movies"
-          agent-browser --session onboarding wait --text "Popular TV Shows"
+          agent-browser --session onboarding wait --text "Popular movies"
+          agent-browser --session onboarding wait --text "Popular TV shows"
           agent-browser --session onboarding wait --fn 'document.querySelectorAll("a[href^=\"/movie/tt\"]").length > 0 && !document.body.innerText.includes("Could not load this catalog")'
           agent-browser --session onboarding wait --fn 'Array.from(document.images).some(image => image.src.startsWith("https://images.metahub.space/poster/") && image.complete && image.naturalWidth > 0)'
           agent-browser --session onboarding screenshot onboarding-screenshots/home.png
