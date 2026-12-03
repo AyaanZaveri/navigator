@@ -224,7 +224,7 @@ export function MediaCard({
             <div key={plane.uri} data-resume-current={plane.uri === imageUrl}
               className={`${styles.artworkBounds} absolute inset-0`}>
               <ArtworkImage
-                reveal={plane.reveal} waitForDecode src={plane.uri} srcSet={plane.srcSet} sizes={RESUME_IMAGE_SIZES}
+                reveal={plane.reveal} waitForDecode decoding="sync" src={plane.uri} srcSet={plane.srcSet} sizes={RESUME_IMAGE_SIZES}
                 width={320} height={180} loading="eager" data-prefetch-artwork=""
                 onReady={() => {
                   setDecodedResumeArtwork(previous => previous.includes(plane.uri) ? previous : [...previous, plane.uri]);
@@ -277,7 +277,7 @@ export function MediaCard({
           <div className={styles.resumeTitleOverlay} aria-hidden="true">
             {resumeLogo ? (
               <div className={styles.resumeWordmarkSlot} aria-hidden="true">
-                <ArtworkImage key={resumeLogo} src={resumeLogo} alt="" waitForDecode reveal="late"
+                <ArtworkImage key={resumeLogo} src={resumeLogo} alt="" waitForDecode decoding="sync" reveal="late"
                   data-resume-wordmark="" className={styles.resumeWordmark} draggable={false} loading="eager"
                   onUnavailable={setFailedLogo} />
               </div>

@@ -221,7 +221,7 @@ export function EpisodeGlassArtwork({ source, imageSrc, alt, onUnavailable, prio
             data-glass-ready={presentation ? true : undefined}
             data-glass-reveal={presentation?.reveal} aria-hidden="true">
             <div data-episode-artwork="" className={styles.episodeArtwork}>
-                <ArtworkImage key={imageSrc} src={imageSrc} loading="eager" fetchPriority={priority <= 1 ? "high" : "auto"} alt={alt}
+                <ArtworkImage key={imageSrc} src={imageSrc} loading="eager" decoding="sync" fetchPriority={priority <= 1 ? "high" : "auto"} alt={alt}
                     width={320} height={180} draggable={false} waitForDecode reveal="late"
                     className={styles.episodeStill + " absolute inset-0 block w-full h-full object-cover"}
                     onReady={onStillReady} onUnavailable={onStillUnavailable} />
