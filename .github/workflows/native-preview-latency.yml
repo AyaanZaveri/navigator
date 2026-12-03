@@ -158,4 +158,6 @@ jobs:
       - run: npm ci
       - run: node scripts/test-desktop.cjs
       - run: node scripts/test-native-preview-cache.cjs
+      - run: node scripts/test-webgpu-preview-frames.cjs
+      - run: node scripts/test-parallel-keyframe-reads.cjs
       - run: npx tsc --noEmit --pretty false
