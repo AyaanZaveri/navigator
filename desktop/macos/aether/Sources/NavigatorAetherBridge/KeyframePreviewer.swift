@@ -226,7 +226,9 @@ private actor RangeFetcher {
         self.activeURL = url
         self.headers = headers
         let config = URLSessionConfiguration.ephemeral
-        config.httpMaximumConnectionsPerHost = 5
+        // Three scrub slots, superseded reads finishing into the cache, the
+        // express and lookahead slots, and the index read.
+        config.httpMaximumConnectionsPerHost = 10
         config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         config.urlCache = nil
         config.timeoutIntervalForRequest = 4
@@ -1301,10 +1303,17 @@ private final class HardwareKeyframeDecoder: @unchecked Sendable {
 /// Runs up to 3 normal concurrent keyframe fetches plus 1 preemptable express
 /// slot reserved exclusively for the newest hovered target so stopping at any
 /// position starts fetching immediately with zero queue wait.
+///
+/// After a jump, normal fetches for the old area are detached: they no longer
+/// hold a slot, so the new area starts at once, but they still finish into the
+/// cache on their keep-alive connections. Only an excess of them is cancelled.
 actor KeyframePreviewer {
     private let fetcher: RangeFetcher
     private let maxWidth: Int
     private let maxConcurrentFetches = 3
+    private let maxDetachedFetches = 4
+    /// Keyframes a target may move and still use the same scrub's fetches.
+    private let jumpKeyframes = 3
     private let idleReleaseInterval: Duration = .seconds(45)
 
     private var index: KeyframeIndex?
@@ -1326,7 +1335,10 @@ actor KeyframePreviewer {
     private var scrubDirection = 0
     private var recent: [Int: StillResult] = [:]
     private var recentOrder: [Int] = []
-    private var activeFetches = 0
+    private var normal: [UInt64: (keyframeIndex: Int, task: Task<Void, Never>)] = [:]
+    private var detached: [UInt64: (keyframeIndex: Int, task: Task<Void, Never>)] = [:]
+    private var detachedOrder: [UInt64] = []
+    private var activeFetches: Int { normal.count }
     private var idleTask: Task<Void, Never>?
     private var warmCursor = 0
 
@@ -1359,6 +1371,11 @@ actor KeyframePreviewer {
         express = nil
         prefetch?.task.cancel()
         prefetch = nil
+        for entry in normal.values { entry.task.cancel() }
+        for entry in detached.values { entry.task.cancel() }
+        normal.removeAll()
+        detached.removeAll()
+        detachedOrder.removeAll()
         wanted = nil
         inFlight.removeAll()
         await fetcher.shutdown()
@@ -1481,6 +1498,25 @@ actor KeyframePreviewer {
         return id
     }
 
+    /// Frees the slots of normal fetches far from the target. They finish into
+    /// the cache; only the oldest beyond the detached limit are cancelled.
+    private func detachFarFetches(from targetIdx: Int) {
+        for (tid, entry) in normal.sorted(by: { $0.key < $1.key })
+        where abs(entry.keyframeIndex - targetIdx) > jumpKeyframes {
+            normal.removeValue(forKey: tid)
+            detached[tid] = entry
+            detachedOrder.append(tid)
+        }
+        while detachedOrder.count > maxDetachedFetches {
+            let oldest = detachedOrder.removeFirst()
+            guard let entry = detached.removeValue(forKey: oldest) else { continue }
+            entry.task.cancel()
+            if inFlight[entry.keyframeIndex] == oldest {
+                inFlight.removeValue(forKey: entry.keyframeIndex)
+            }
+        }
+    }
+
     private func pump() {
         guard !shutDown, let index, let decoder else { return }
         guard let current = wanted else { return }
@@ -1491,16 +1527,18 @@ actor KeyframePreviewer {
         let reqSeconds = wantedSeconds
         let tid = allocTaskID()
 
+        if activeFetches >= maxConcurrentFetches { detachFarFetches(from: targetIdx) }
         if activeFetches < maxConcurrentFetches {
             inFlight[targetIdx] = tid
-            activeFetches += 1
-            Task {
+            // Actor isolation runs the task body after this method returns.
+            let task = Task {
                 let still = await self.fetchAndDecode(keyframeIndex: targetIdx, index: index, decoder: decoder)
                 self.finishFetch(
                     taskID: tid, keyframeIndex: targetIdx, requestID: reqID,
                     requestSeconds: reqSeconds, slot: .normal, still: still
                 )
             }
+            normal[tid] = (targetIdx, task)
             return
         }
 
@@ -1558,10 +1596,18 @@ actor KeyframePreviewer {
         still: StillResult?
     ) {
         let wasCancelled: Bool
+        var superseded = false
         switch slot {
         case .normal:
-            activeFetches -= 1
-            wasCancelled = false
+            if normal.removeValue(forKey: taskID) != nil {
+                wasCancelled = false
+            } else if detached.removeValue(forKey: taskID) != nil {
+                detachedOrder.removeAll { $0 == taskID }
+                wasCancelled = false
+                superseded = true
+            } else {
+                wasCancelled = true
+            }
         case .express:
             wasCancelled = express?.id != taskID
             if express?.id == taskID { express = nil }
@@ -1582,12 +1628,13 @@ actor KeyframePreviewer {
                 wanted = nil
                 onResult(still, matchedID, false)
             } else {
-                onResult(still, nil, slot == .prefetch)
+                // A superseded far keyframe only fills the cache.
+                onResult(still, nil, slot == .prefetch || superseded)
             }
             if wanted == nil, let index {
                 maybePrefetchAdjacent(from: keyframeIndex, index: index)
             }
-        } else if !wasCancelled, slot != .prefetch, let current = wanted, current.request == requestID {
+        } else if !wasCancelled, !superseded, slot != .prefetch, let current = wanted, current.request == requestID {
             wanted = nil
             onMiss(requestID, requestSeconds)
         }
@@ -1655,7 +1702,7 @@ actor KeyframePreviewer {
     }
 
     private func releaseIdleDecoder() async {
-        guard !shutDown, activeFetches == 0, express == nil, prefetch == nil, wanted == nil, let decoder else { return }
+        guard !shutDown, activeFetches == 0, detached.isEmpty, express == nil, prefetch == nil, wanted == nil, let decoder else { return }
         await decoder.releaseDecoder()
     }
 }

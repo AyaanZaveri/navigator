@@ -328,7 +328,11 @@ impl Player {
                         // before competing for network/CPU, and retain an early hover.
                         if session == desired {
                             if let Some((named, url, headers)) = preview_source.take() {
-                                if named == session { previews = Some(crate::thumbnails::Previews::new(named, url, headers, emit.clone())); }
+                                if named == session {
+                                    // Direct fallback sources have no relay reads to supersede.
+                                    let cancel = media_source.as_ref().filter(|source| source.preview_url() == url).map(|source| source.preview_cancel());
+                                    previews = Some(crate::thumbnails::Previews::new(named, url, headers, emit.clone(), cancel));
+                                }
                             }
                             if let (Some(previews), Some((request, position))) = (&previews, pending_preview.take()) {
                                 previews.want(request, Some(position));

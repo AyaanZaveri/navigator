@@ -13,6 +13,9 @@ use std::{
 /// control hides. A warm hint after this interval reopens them if they idled out.
 const KEEP_DECODERS: Duration = Duration::from_secs(45);
 const WARM_AFTER: Duration = Duration::from_secs(35);
+/// Keyframes a hover may move and still count as the same scrub. A larger
+/// move is a jump, and reads for the old area are superseded.
+const JUMP_KEYFRAMES: usize = 3;
 
 type Emit = Arc<dyn Fn(Value) + Send + Sync>;
 #[derive(Clone, Copy)]
@@ -40,6 +43,7 @@ struct Shared {
     session: String,
     emit: Emit,
     images: Option<crate::thumbnail_images::ImageServer>,
+    cancel: Option<crate::media_cache::PreviewCancel>,
 }
 
 /// Dropping a source cancels publication, even if a bounded HTTP read is finishing.
@@ -52,6 +56,7 @@ impl Previews {
         url: String,
         headers: BTreeMap<String, String>,
         emit: Emit,
+        cancel: Option<crate::media_cache::PreviewCancel>,
     ) -> Self {
         let mut token = [0_u8; 16];
         let images = getrandom::getrandom(&mut token).ok().and_then(|_| {
@@ -64,6 +69,7 @@ impl Previews {
             session,
             emit,
             images,
+            cancel,
             state: Mutex::new(State {
                 decoder: None,
                 wanted: None,
@@ -152,6 +158,15 @@ impl Previews {
             position: (seconds * 1000.0) as u64,
         });
         state.expected = None;
+        // After a jump, every fetch worker may still wait on a far keyframe.
+        // Supersede those reads first, so a worker takes this target at once.
+        let index = state.wanted.zip(state.decoder.as_ref())
+            .map(|(wanted, decoder)| decoder.keyframes().at(wanted.position));
+        if let (Some(index), Some(previous), Some(cancel)) = (index, state.last_index, &self.shared.cancel)
+            && index.abs_diff(previous) > JUMP_KEYFRAMES
+        {
+            cancel.cancel();
+        }
         let result = answer(&mut state, &self.shared);
         drop(state);
         if let Some((request, image)) = result {
@@ -348,7 +363,7 @@ mod tests {
         // but within the original decoder's network timeout.
         origin.mode.store(6, std::sync::atomic::Ordering::SeqCst);
         let (send, inbox) = mpsc::channel();
-        let previews = Previews::new("slow-index".into(), origin.url.replace("/video.mp4", "/video.mkv"), BTreeMap::new(), Arc::new(move |value| { let _ = send.send(value); }));
+        let previews = Previews::new("slow-index".into(), origin.url.replace("/video.mp4", "/video.mkv"), BTreeMap::new(), Arc::new(move |value| { let _ = send.send(value); }), None);
         let started = Instant::now();
         for (request, target) in [(1, 18.0), (2, 5.0)] {
             previews.want(request, Some(target));
@@ -380,6 +395,7 @@ mod tests {
                 Arc::new(move |value| {
                     let _ = send.send(value);
                 }),
+                None,
             );
             previews.want(1, Some(0.5));
             previews.want(2, Some(1.0));
