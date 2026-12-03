@@ -33,6 +33,8 @@ func wheel(_ vertical: Int32, _ horizontal: Int32) {
 mouse(.mouseMoved)
 Thread.sleep(forTimeInterval: 0.10)
 switch CommandLine.arguments[2] {
+case "hover":
+    break
 case "press":
     for _ in 0..<3 {
         mouse(.leftMouseDown)
@@ -52,6 +54,11 @@ case "vertical":
     for direction: Int32 in [-1, 1, -1, 1] {
         wheel(1500 * direction, 0)
         Thread.sleep(forTimeInterval: 0.15)
+    }
+case "up":
+    for _ in 0..<14 {
+        wheel(220, 0)
+        Thread.sleep(forTimeInterval: 0.016)
     }
 default: exit(2)
 }
