@@ -1,6 +1,7 @@
 import type { Episode, Season } from "@/app/actions/tv-shows";
 import type { StremioStream } from "@/types/stremio";
 import { timingStates } from "./subtitle-fixtures";
+import { seekFixtureFetch, seekGate, seekPreviewFixture, seekStates } from "./seek-fixtures";
 import { describePlaybackError } from "@/lib/media/playback-error";
 
 export const groups = [
@@ -12,6 +13,7 @@ export const groups = [
         { id: "up-next", label: "Up next" },
         { id: "chapters", label: "Chapter drawer" },
     ] },
+    { title: "Seek preview", states: seekStates },
     { title: "Playback errors", states: [
         { id: "playback-error", label: "Stream could not play" },
         { id: "webgpu-error", label: "WebGPU playback failed" },
@@ -136,6 +138,8 @@ export function installFixtureFetch(state: StateId, data: ReturnType<typeof fixt
             if (state === "episode-error") return failed();
             return reply(data.episodes(Number(url.searchParams.get("season"))));
         }
+        const seek = seekPreviewFixture(state) && seekFixtureFetch(url, options, previous, pending);
+        if (seek) return seek;
         if (url.pathname === "/api/playback/id" && url.searchParams.get("id") === data.seriesId) return reply({ id: "tt2467372" });
         if (url.pathname === "/api/streams/addons") {
             if (state === "stream-error") return failed();
@@ -150,6 +154,7 @@ export function installFixtureFetch(state: StateId, data: ReturnType<typeof fixt
         }
         return previous(resource, options);
     }, previous);
+    seekGate.open = (seekPreviewFixture(state)?.delivered ?? 0) > 0;
     window.fetch = mock;
     return () => {
         if (window.fetch === mock) window.fetch = previous;
