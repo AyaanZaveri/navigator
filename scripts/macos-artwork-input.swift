@@ -53,6 +53,11 @@ case "vertical":
         wheel(1500 * direction, 0)
         Thread.sleep(forTimeInterval: 0.15)
     }
+case "up":
+    for _ in 0..<14 {
+        wheel(220, 0)
+        Thread.sleep(forTimeInterval: 0.016)
+    }
 default: exit(2)
 }
 print("posted")
