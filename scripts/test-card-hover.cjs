@@ -90,6 +90,8 @@ assert.equal(declaration('.resumeGlassRaster', 'filter'), undefined);
 assert.equal(declaration('.resumeGlassRaster', 'mask-image'), undefined);
 assert.equal(declaration('.resumeGlassRaster', 'opacity'), '0', 'Keep the canvas in the same paint structure before and after readiness');
 assert.equal(declaration('.resumeGlassRaster[data-glass-painted]', 'opacity'), '1');
+assert.equal(declaration('.resumeGlassRaster[data-glass-static] > canvas', 'display'), 'none', 'A settled bitmap does not expose a live canvas during press');
+assert.equal(declaration('.resumeGlassRaster', 'background-size'), '100% 100%', 'The static bitmap maintains the original crop');
 assert.equal(declaration('.resumeGlassRaster[data-glass-painted]', 'visibility'), undefined, 'A decoded canvas cannot override a hidden pending artwork plane');
 assert.equal(declaration('.resumeGlassRaster', 'z-index'), undefined, 'Paint the glass in source order like episode cards');
 assert.equal(declaration('.artworkGlass', 'z-index'), undefined, 'The tint follows the static canvas in source order');
