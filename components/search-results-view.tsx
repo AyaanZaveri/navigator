@@ -79,11 +79,13 @@ export function SearchResultsView({ query, initialResults, peopleAvailable: init
     const pendingCounts = (["all", "movie", "series", "person"] as SearchMediaFilter[]).filter(kind => snapshot[kind].initialPending && snapshot[kind].nextPage === 1);
     const pool = useMemo(() => {
         const cards = new Map<string, SearchResultSet["all"]["results"][number]>();
-        for (const kind of ["all", "movie", "series", "person"] as const) {
+        // Prefer the visible feed if another filter still has an older
+        // provisional version of a result whose provider data just arrived.
+        for (const kind of [filter, ...(["all", "movie", "series", "person"] as const).filter(kind => kind !== filter)]) {
             for (const item of snapshot[kind].results) if (!cards.has(identity(item))) cards.set(identity(item), item);
         }
         return cards;
-    }, [snapshot]);
+    }, [snapshot, filter]);
     const visible = new Set(source.results.map(identity));
     // Reorder stable keys into TMDB's order; hide other cards instead of
     // unmounting them, retaining decoded images and failed-source state.

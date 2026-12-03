@@ -17,11 +17,14 @@ export function createSearchResultsStore(initial: SearchResultSet | undefined,
     load: (_filter: SearchMediaFilter, _page: number, _signal: AbortSignal) => Promise<SearchResultPage>,
 ) {
     type Item = SearchResultPage["results"][number];
-    const cards = new Map<string, Item>();
-    const canonical = (items: Item[]) => uniqueSearchItems(items).map(item => {
+    const cards = new Map<string, { item: Item; priority: number }>();
+    const canonical = (items: Item[], providerKeys = new Set(items.map(identity))) => uniqueSearchItems(items).map(item => {
         const key = identity(item), existing = cards.get(key);
-        if (existing) return existing;
-        cards.set(key, item);
+        // A provider item can replace a provisional add-on card, and opt-in
+        // metadata can update that card once. Preserve the same ranked ID.
+        const priority = providerKeys.has(key) ? ("preferAddonMetadata" in item && item.preferAddonMetadata ? 2 : 1) : 0;
+        if (existing && existing.priority >= priority) return existing.item;
+        cards.set(key, { item, priority });
         return item;
     });
     const feed = (page: SearchResultPage): SearchFeed => ({ ...page, results: canonical(page.results), nextPage: initial ? 2 : 1,
@@ -30,6 +33,10 @@ export function createSearchResultsStore(initial: SearchResultSet | undefined,
         series: feed(initial?.series ?? emptyPage()), person: feed(initial?.person ?? emptyPage()) };
     const provider: Record<SearchMediaFilter, SearchResultPage> = {
         all: initial?.all ?? emptyPage(), movie: initial?.movie ?? emptyPage(), series: initial?.series ?? emptyPage(), person: initial?.person ?? emptyPage(),
+    };
+    const firstPageSize: Record<SearchMediaFilter, number> = {
+        all: uniqueSearchItems(provider.all.results).length, movie: uniqueSearchItems(provider.movie.results).length,
+        series: uniqueSearchItems(provider.series.results).length, person: uniqueSearchItems(provider.person.results).length,
     };
     let addons: Item[] = [];
     let active: SearchMediaFilter | null = null;
@@ -48,8 +55,8 @@ export function createSearchResultsStore(initial: SearchResultSet | undefined,
     const filterAddons = (filter: SearchMediaFilter) => filter === "all" ? addons : addons.filter(item => item.type === filter);
     function combine(filter: SearchMediaFilter): SearchResultPage {
         const page = provider[filter];
-        const results = mergeSearchSources(filterAddons(filter), page.results);
-        return { ...page, results: canonical(results), totalResults: page.totalResults + Math.max(0, results.length - page.results.length),
+        const results = mergeSearchSources(filterAddons(filter), page.results, firstPageSize[filter]);
+        return { ...page, results: canonical(results, new Set(page.results.map(identity))), totalResults: page.totalResults + Math.max(0, results.length - page.results.length),
             totalPages: results.length ? Math.max(1, page.totalPages) : page.totalPages };
     }
     return {
@@ -63,15 +70,13 @@ export function createSearchResultsStore(initial: SearchResultSet | undefined,
                 const added = merged.slice(addons.length);
                 if (!added.length) return;
                 addons = merged;
-                // Prefer the metadata attached to the add-on match. The
-                // server has already applied the user's metadata preference.
-                added.forEach(item => cards.set(identity(item), item));
                 for (const filter of ["all", "movie", "series"] as const) update(filter, combine(filter));
             } else if (event.kind === "provider") {
                 provider[event.filter] = event.partial
                     ? { ...event.page, results: uniqueSearchItems([...provider[event.filter].results, ...event.page.results]),
                         totalResults: provider[event.filter].totalResults + event.page.totalResults }
                     : event.page;
+                firstPageSize[event.filter] = uniqueSearchItems(provider[event.filter].results).length;
                 update(event.filter, { ...combine(event.filter), nextPage: event.partial ? 1 : 2, error: null });
             } else {
                 update(event.filter, { error: event.message, nextPage: 1 });
@@ -93,8 +98,10 @@ export function createSearchResultsStore(initial: SearchResultSet | undefined,
             try {
                 const page = await load(filter, current.nextPage, owner.controller.signal);
                 if (request !== owner || owner.controller.signal.aborted) return;
-                if (current.nextPage === 1) provider[filter] = page;
-                else provider[filter] = { ...page, results: uniqueSearchItems([...provider[filter].results, ...page.results]) };
+                if (current.nextPage === 1) {
+                    provider[filter] = page;
+                    firstPageSize[filter] = uniqueSearchItems(page.results).length;
+                } else provider[filter] = { ...page, results: uniqueSearchItems([...provider[filter].results, ...page.results]) };
                 request = null;
                 update(filter, { ...combine(filter), nextPage: current.nextPage + 1, loading: false });
             } catch (error) {

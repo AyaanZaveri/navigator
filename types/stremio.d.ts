@@ -216,6 +216,8 @@ export interface StremioAuthData {
 
 /** Unified media item shape used across UI components */
 export interface MediaItem {
+  /** Search matches may opt in to add-on display metadata without changing rank. */
+  preferAddonMetadata?: boolean;
   imdbId?: string;
   tmdbId?: number;
   id: string;
@@ -270,6 +272,9 @@ export interface MediaItem {
 
 /** Search result shape */
 export interface SearchResult {
+  preferAddonMetadata?: boolean;
+  imdbId?: string;
+  tmdbId?: number;
   department?: string;
   id: string;
   type: string;

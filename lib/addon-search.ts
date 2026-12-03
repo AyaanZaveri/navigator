@@ -98,22 +98,10 @@ export async function searchAddonCatalogs(query: string, signal?: AbortSignal, t
             const key = `${item.type}:${item.id}`;
             if (seen.has(key)) return;
             seen.add(key);
-            results.push(item);
-            onItems?.([item]);
+            const match = preference.preferAddonMetadata ? { ...item, preferAddonMetadata: true } : item;
+            results.push(match);
+            onItems?.([match]);
         }));
     await Promise.all(jobs);
     return results;
-}
-
-const titleKey = (item: { type: string; name: string; year?: number }) =>
-    `${item.type}:${item.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "")}:${item.year ?? ""}`;
-
-/** Addon matches lead (they answer the query as typed, including descriptions
- * such as "movie where they go in a black hole"). Provider duplicates drop. */
-export function mergeAddonResults<T extends { type: string; name: string; year?: number; id: string }>(
-    addonItems: MediaItem[], provider: T[],
-): (MediaItem | T)[] {
-    if (!addonItems.length) return provider;
-    const keys = new Set(addonItems.map(titleKey));
-    return [...addonItems, ...provider.filter(item => item.type === "person" || !keys.has(titleKey(item)))];
 }
