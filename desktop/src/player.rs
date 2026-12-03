@@ -763,7 +763,10 @@ mod tests {
         let (send, inbox) = mpsc::channel::<Value>();
         let mut player = Player::start(mpv.clone(), move |value| { let _ = send.send(value); }, |_, _| {}).unwrap();
         let session = || "latency".to_string();
-        let engine = format!("libmpv-{}", std::env::consts::OS);
+        let engine = match std::env::var("NAVIGATOR_PREVIEW_PROFILE") {
+            Ok(profile) if !profile.is_empty() => format!("libmpv-{}/{profile}", std::env::consts::OS),
+            _ => format!("libmpv-{}", std::env::consts::OS),
+        };
         let row = |scenario: &str, mut value: Value| {
             value["engine"] = json!(engine);
             value["scenario"] = json!(scenario);
@@ -812,8 +815,54 @@ mod tests {
             row("later-hover", json!({"ms": result.0, "image": result.1, "target": target}));
         }
         drop(hover);
-        // Continuous motion: a request every 70 ms, as the pointer slides.
         let mut request = request;
+        // Jump: flick across one area, then scrub a far area at once. Reads
+        // still in flight for the first area must not delay the second.
+        // 200 and 300 s are cached above; 310 and 320 s are new keyframes.
+        let mut arrivals = Vec::<(Instant, Value)>::new();
+        let collect = |until: Instant, arrivals: &mut Vec<(Instant, Value)>| {
+            while let Some(left) = until.checked_duration_since(Instant::now()) {
+                match inbox.recv_timeout(left.min(Duration::from_millis(5))) {
+                    Ok(value) => {
+                        seen.borrow_mut().push(value.clone());
+                        arrivals.push((Instant::now(), value));
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(_) => break,
+                }
+            }
+        };
+        for target in [160.0, 170.0, 180.0, 190.0, 210.0, 220.0, 230.0] {
+            request += 1;
+            player.send(Command::Thumbnail { session: session(), request, position: Some(target) });
+            collect(Instant::now() + Duration::from_millis(30), &mut arrivals);
+        }
+        let jumped = Instant::now();
+        let jumped_at = arrivals.len();
+        for target in [312.0, 315.0, 318.0, 321.0, 324.0, 327.0, 329.0] {
+            request += 1;
+            player.send(Command::Thumbnail { session: session(), request, position: Some(target) });
+            collect(Instant::now() + Duration::from_millis(50), &mut arrivals);
+        }
+        let jump_last = request;
+        let jump_stopped = Instant::now();
+        let answered = |arrivals: &[(Instant, Value)]| arrivals.iter().any(|(_, v)| v["type"] == "thumbnail" && v["request"] == jump_last);
+        while !answered(&arrivals) && jump_stopped.elapsed() < Duration::from_secs(6) {
+            collect(Instant::now() + Duration::from_millis(20), &mut arrivals);
+        }
+        let new_area = |value: &Value| (value["type"] == "thumbnail" || value["type"] == "thumbnail-frame")
+            && value["src"].is_string() && value["position"].as_f64().is_some_and(|at| at >= 305.0);
+        let first_new = arrivals[jumped_at..].iter().find(|(_, v)| new_area(v))
+            .map_or(6000.0, |(at, _)| (*at - jumped).as_secs_f64() * 1000.0);
+        let new_during_motion = arrivals[jumped_at..].iter().filter(|(at, v)| new_area(v) && *at <= jump_stopped).count();
+        let reply = arrivals.iter().find(|(_, v)| v["type"] == "thumbnail" && v["request"] == jump_last);
+        let jump_settle = reply.map_or(6000.0, |(at, _)| at.saturating_duration_since(jump_stopped).as_secs_f64() * 1000.0);
+        let jump_image = reply.is_some_and(|(_, v)| v["src"].is_string());
+        row("jump-scrub", json!({"firstMs": first_new, "settleMs": jump_settle, "image": jump_image, "picturesInNewArea": new_during_motion}));
+        if !jump_image || first_new > 1500.0 || jump_settle > 1500.0 {
+            failures.push(format!("jump-scrub: image={jump_image} first={first_new:.0} settle={jump_settle:.0}"));
+        }
+        // Continuous motion: a request every 70 ms, as the pointer slides.
         let motion = seen.borrow().len();
         for step in 0..30 {
             request += 1;

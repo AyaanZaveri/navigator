@@ -21,6 +21,9 @@ def cell(row):
         failures = row.get("failures") or []
         return f"first {row['firstMs']:.0f} ms, later median {row['laterMedianMs']:.0f} ms, " + (
             "no failures" if not failures else "failures: " + "; ".join(failures))
+    if row["scenario"] == "jump-scrub":
+        return (f"first new picture {row['firstMs']:.0f} ms, settled {row['settleMs']:.0f} ms, "
+                f"image {row['image']}, {row['picturesInNewArea']} new-area pictures while moving")
     if row["scenario"] == "continuous-scrub":
         return (f"settled {row['settleMs']:.0f} ms, image {row['image']}, "
                 f"{row['picturesDuringMotion']} pictures while moving")
