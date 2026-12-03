@@ -129,6 +129,7 @@ export function PlayerPlaybackStats({ open, obscured = false, videoRef, onClose,
         ["Audio buffer ahead", seconds(stats?.audioAheadMs)],
         ["Audio underruns", stats?.audioUnderflows],
         ["Fallback reason", stats?.fallback],
+        ["Audio disabled", stats?.audioUnavailable],
     ] as const).filter(([, value]) => value !== undefined);
     const visible = open && !obscured;
     return <section ref={panelRef} inert={!visible} aria-label="Stats for nerds" data-player-stats="" data-open={visible ? "" : undefined}

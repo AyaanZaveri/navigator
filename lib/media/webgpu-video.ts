@@ -17,7 +17,7 @@ export function attachWebGpuVideo(video: WebGpuVideo, url: string, fallback: (_s
     let player: WebGpuPlayer | undefined;
     let lastStats: WebGpuStats | null = null;
     let nextStatsSample = 0;
-    let closed = false, opened = false, metadataSent = false, silent = false;
+    let closed = false, opened = false, metadataSent = false, silent = false, audioRetried = false;
     let generation = 0, initialMetadata = false, initialData = false;
     let hdrAttempt = false, hdrRejected = false;
     const preferences = readPlaybackPreferences();
@@ -82,7 +82,7 @@ export function attachWebGpuVideo(video: WebGpuVideo, url: string, fallback: (_s
             if (descriptor) Object.defineProperty(video, name, descriptor);
             else Reflect.deleteProperty(video, name);
         }
-        delete video.dataset.webgpu; delete video.dataset.webgpuAudio;
+        delete video.dataset.webgpu; delete video.dataset.webgpuAudio; delete video.dataset.webgpuAudioReason;
     };
     const fail = (atMs = time * 1000, reason = "unknown") => {
         if (closed) return;
@@ -276,12 +276,19 @@ export function attachWebGpuVideo(video: WebGpuVideo, url: string, fallback: (_s
         const outputError = /^(?:canvas-|color-pipeline-|decoded-frame-color-|dolby-vision-|frame-(?:import|presentation|render)-|pipeline-creation-|hdr-)/i.test(reason);
         const retrySdr = hdrAttempt && !hdrRejected && (!initialMetadata || outputError);
         const retrySeek = seeking && initialMetadata && !seekRetried && !retrySdr;
-        const retrySilent = (!seeking || !initialMetadata) && !silent && player
-            && /audio|decode-failed|start-fallback|startup-timeout|route-start-failed/i.test(reason);
-        if (retrySeek || retrySdr || retrySilent) {
+        const restartable = (!seeking || !initialMetadata) && !silent && player && !isWebGpuSourceAccessFailure(reason);
+        // Generic startup failures are often slow first loads (engine/worklets),
+        // not audio failures. Retry once with audio before dropping audio; explicit
+        // audio refusals go silent immediately and source-access failures fall back.
+        const audioRefused = /audio/i.test(reason);
+        const startupFailure = /decode-failed|start-fallback|startup-timeout|route-start-failed/i.test(reason);
+        const retryWithAudio = restartable && startupFailure && !audioRefused && !audioRetried;
+        const retrySilent = restartable && !retryWithAudio && (audioRefused || startupFailure);
+        if (retrySeek || retrySdr || retryWithAudio || retrySilent) {
             if (retrySdr) { hdrRejected = true; hdrAttempt = false; hdrFallback("output-failed"); }
             else if (retrySeek) seekRetried = true;
-            else silent = true;
+            else if (retryWithAudio) audioRetried = true;
+            else { silent = true; video.dataset.webgpuAudioReason = reasonCode(reason); }
             clearSeekWatch();
             opened = false; metadataSent = false; ready = initialMetadata ? 1 : 0;
             time = Math.max(0, resumeMs / 1000);
