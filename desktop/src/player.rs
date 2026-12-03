@@ -809,7 +809,7 @@ mod tests {
         std::thread::sleep(Duration::from_secs(2));
         let first = hover(200.0, &mut failures, "first-hover", 1500.0);
         row("first-hover", json!({"ms": first.0, "image": first.1}));
-        // Same 10-second keyframe interval as 200 s: must hit the native cache instantly.
+        // Same 5-second keyframe interval as 200 s: must hit the native cache instantly.
         let intra_gop = hover(204.0, &mut failures, "cached-intra-gop", 50.0);
         row("cached-intra-gop", json!({"ms": intra_gop.0, "image": intra_gop.1}));
         let mut later = Vec::new();
@@ -822,7 +822,7 @@ mod tests {
         let mut request = request;
         // Jump: flick across one area, then scrub a far area at once. Reads
         // still in flight for the first area must not delay the second.
-        // 200 and 300 s are cached above; 310 and 320 s are new keyframes.
+        // Five-second keyframes; every area here is new to this session.
         let mut arrivals = Vec::<(Instant, Value)>::new();
         let collect = |until: Instant, arrivals: &mut Vec<(Instant, Value)>| {
             while let Some(left) = until.checked_duration_since(Instant::now()) {
@@ -836,36 +836,50 @@ mod tests {
                 }
             }
         };
-        for target in [160.0, 170.0, 180.0, 190.0, 210.0, 220.0, 230.0] {
-            request += 1;
-            player.send(Command::Thumbnail { session: session(), request, position: Some(target) });
-            collect(Instant::now() + Duration::from_millis(30), &mut arrivals);
+        let rounds: [([f64; 7], [f64; 6], std::ops::Range<f64>); 3] = [
+            ([155.0, 160.0, 165.0, 170.0, 175.0, 180.0, 185.0], [306.0, 308.0, 311.0, 313.0, 316.0, 318.0], 305.0..320.0),
+            ([205.0, 210.0, 215.0, 220.0, 225.0, 230.0, 235.0], [126.0, 128.0, 131.0, 133.0, 136.0, 138.0], 125.0..140.0),
+            ([245.0, 250.0, 255.0, 260.0, 265.0, 280.0, 285.0], [96.0, 98.0, 101.0, 103.0, 106.0, 108.0], 95.0..110.0),
+        ];
+        let (mut jump_firsts, mut jump_settles) = (Vec::new(), Vec::new());
+        for (round, (flick, scrub, area)) in rounds.into_iter().enumerate() {
+            for target in flick {
+                request += 1;
+                player.send(Command::Thumbnail { session: session(), request, position: Some(target) });
+                collect(Instant::now() + Duration::from_millis(30), &mut arrivals);
+            }
+            let jumped = Instant::now();
+            let jumped_at = arrivals.len();
+            for target in scrub {
+                request += 1;
+                player.send(Command::Thumbnail { session: session(), request, position: Some(target) });
+                collect(Instant::now() + Duration::from_millis(50), &mut arrivals);
+            }
+            let jump_last = request;
+            let jump_stopped = Instant::now();
+            let answered = |arrivals: &[(Instant, Value)]| arrivals.iter().any(|(_, v)| v["type"] == "thumbnail" && v["request"] == jump_last);
+            while !answered(&arrivals) && jump_stopped.elapsed() < Duration::from_secs(6) {
+                collect(Instant::now() + Duration::from_millis(20), &mut arrivals);
+            }
+            let new_area = |value: &Value| (value["type"] == "thumbnail" || value["type"] == "thumbnail-frame")
+                && value["src"].is_string() && value["position"].as_f64().is_some_and(|at| area.contains(&at));
+            let first_new = arrivals[jumped_at..].iter().find(|(_, v)| new_area(v))
+                .map_or(6000.0, |(at, _)| (*at - jumped).as_secs_f64() * 1000.0);
+            let new_during_motion = arrivals[jumped_at..].iter().filter(|(at, v)| new_area(v) && *at <= jump_stopped).count();
+            let reply = arrivals.iter().find(|(_, v)| v["type"] == "thumbnail" && v["request"] == jump_last);
+            let jump_settle = reply.map_or(6000.0, |(at, _)| at.saturating_duration_since(jump_stopped).as_secs_f64() * 1000.0);
+            let jump_image = reply.is_some_and(|(_, v)| v["src"].is_string());
+            jump_firsts.push(first_new);
+            jump_settles.push(jump_settle);
+            row("jump-scrub", json!({"round": round + 1, "firstMs": first_new, "settleMs": jump_settle, "image": jump_image, "picturesInNewArea": new_during_motion}));
+            if !jump_image || first_new > 1500.0 || jump_settle > 1500.0 {
+                failures.push(format!("jump-scrub {}: image={jump_image} first={first_new:.0} settle={jump_settle:.0}", round + 1));
+            }
+            // A short pause before the next gesture, as a person makes.
+            collect(Instant::now() + Duration::from_millis(1500), &mut arrivals);
         }
-        let jumped = Instant::now();
-        let jumped_at = arrivals.len();
-        for target in [312.0, 315.0, 318.0, 321.0, 324.0, 327.0, 329.0] {
-            request += 1;
-            player.send(Command::Thumbnail { session: session(), request, position: Some(target) });
-            collect(Instant::now() + Duration::from_millis(50), &mut arrivals);
-        }
-        let jump_last = request;
-        let jump_stopped = Instant::now();
-        let answered = |arrivals: &[(Instant, Value)]| arrivals.iter().any(|(_, v)| v["type"] == "thumbnail" && v["request"] == jump_last);
-        while !answered(&arrivals) && jump_stopped.elapsed() < Duration::from_secs(6) {
-            collect(Instant::now() + Duration::from_millis(20), &mut arrivals);
-        }
-        let new_area = |value: &Value| (value["type"] == "thumbnail" || value["type"] == "thumbnail-frame")
-            && value["src"].is_string() && value["position"].as_f64().is_some_and(|at| at >= 305.0);
-        let first_new = arrivals[jumped_at..].iter().find(|(_, v)| new_area(v))
-            .map_or(6000.0, |(at, _)| (*at - jumped).as_secs_f64() * 1000.0);
-        let new_during_motion = arrivals[jumped_at..].iter().filter(|(at, v)| new_area(v) && *at <= jump_stopped).count();
-        let reply = arrivals.iter().find(|(_, v)| v["type"] == "thumbnail" && v["request"] == jump_last);
-        let jump_settle = reply.map_or(6000.0, |(at, _)| at.saturating_duration_since(jump_stopped).as_secs_f64() * 1000.0);
-        let jump_image = reply.is_some_and(|(_, v)| v["src"].is_string());
-        row("jump-scrub", json!({"firstMs": first_new, "settleMs": jump_settle, "image": jump_image, "picturesInNewArea": new_during_motion}));
-        if !jump_image || first_new > 1500.0 || jump_settle > 1500.0 {
-            failures.push(format!("jump-scrub: image={jump_image} first={first_new:.0} settle={jump_settle:.0}"));
-        }
+        jump_firsts.sort_by(f64::total_cmp);
+        jump_settles.sort_by(f64::total_cmp);
         // Continuous motion: a request every 70 ms, as the pointer slides.
         let motion = seen.borrow().len();
         for step in 0..30 {
@@ -914,7 +928,8 @@ mod tests {
         row("after-idle-uncached", json!({"ms": after_idle_uncached.0, "image": after_idle_uncached.1}));
         drop(hover);
         later.sort_by(f64::total_cmp);
-        row("summary", json!({"firstMs": first.0, "laterMedianMs": later[later.len() / 2], "failures": failures}));
+        row("summary", json!({"firstMs": first.0, "laterMedianMs": later[later.len() / 2],
+            "jumpFirstMedianMs": jump_firsts[1], "jumpSettleMedianMs": jump_settles[1], "failures": failures}));
         player.begin_shutdown();
         player.join();
         if strict { assert!(failures.is_empty(), "{failures:?}"); }
