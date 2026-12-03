@@ -19,10 +19,12 @@ def cell(row):
         return f"route {row.get('route')}, decoder {row.get('decoder')}"
     if row["scenario"] == "summary":
         failures = row.get("failures") or []
-        return f"first {row['firstMs']:.0f} ms, later median {row['laterMedianMs']:.0f} ms, " + (
+        jump = (f"jump median first {row['jumpFirstMedianMs']:.0f} ms, settle {row['jumpSettleMedianMs']:.0f} ms, "
+                if "jumpFirstMedianMs" in row else "")
+        return f"first {row['firstMs']:.0f} ms, later median {row['laterMedianMs']:.0f} ms, " + jump + (
             "no failures" if not failures else "failures: " + "; ".join(failures))
     if row["scenario"] == "jump-scrub":
-        return (f"first new picture {row['firstMs']:.0f} ms, settled {row['settleMs']:.0f} ms, "
+        return (f"round {row.get('round', 1)}: first new picture {row['firstMs']:.0f} ms, settled {row['settleMs']:.0f} ms, "
                 f"image {row['image']}, {row['picturesInNewArea']} new-area pictures while moving")
     if row["scenario"] == "continuous-scrub":
         return (f"settled {row['settleMs']:.0f} ms, image {row['image']}, "
