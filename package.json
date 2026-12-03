@@ -72,7 +72,7 @@
     "@ai-sdk/openai": "^4.0.108",
     "@ai-sdk/openai-compatible": "^3.0.84",
     "@ai-sdk/react": "^4.0.166",
-    "@aiostreams/webgpu-player": "0.5.0",
+    "@aiostreams/webgpu-player": "0.5.2",
     "@base-ui/react": "^1.9.0",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/modifiers": "^9.0.0",

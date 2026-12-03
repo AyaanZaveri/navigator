@@ -5,8 +5,8 @@ const ts = require('typescript');
 (async () => {
   const { patchWebGpuRuntime } = await import('./webgpu-runtime-patch.mjs');
   const original = fs.readFileSync(require.resolve('@aiostreams/webgpu-player/package.json').replace('package.json', 'libraries/webgpu-player/EmbeddedPlayer.js'), 'utf8');
-  const patched = patchWebGpuRuntime(original, '0.5.0');
-  assert.throws(() => patchWebGpuRuntime(original + ' ', '0.5.0'), /Review/);
+  const patched = patchWebGpuRuntime(original, '0.5.2');
+  assert.throws(() => patchWebGpuRuntime(original + ' ', '0.5.2'), /Review/);
   assert.throws(() => patchWebGpuRuntime(original, '0.6.0'), /Review/);
   const inferFileSize = (source, contentEncoding) => {
     // Execute the shipped UrlSource branch for a 206 range near a large file's end.
@@ -25,7 +25,7 @@ const ts = require('typescript');
   };
   assert.equal(inferFileSize(original, 'identity'), null, 'Reproduce the missing file size that disables Matroska Cues');
   for (const file of ['EmbeddedPlayer.js', 'CustomDecode.worker.js']) {
-    const served = fs.readFileSync(`public/webgpu-player/0.5.0/libraries/webgpu-player/${file}`, 'utf8');
+    const served = fs.readFileSync(`public/webgpu-player/0.5.2/libraries/webgpu-player/${file}`, 'utf8');
     assert.equal(inferFileSize(served), 22547495077, `${file} preserves an ordinary unencoded range`);
     assert.equal(inferFileSize(served, 'Identity'), 22547495077, `${file} accepts explicitly unencoded ranges`);
     for (const coding of ['gzip', 'br', 'gzip, identity']) {
@@ -34,10 +34,10 @@ const ts = require('typescript');
   }
   console.log('PASS: embedded and worker range readers infer the size of 206 responses with identity encoding');
   const inspectDuration = (source, format, headerDuration) => {
-    const start = source.indexOf('async function NV(r)');
-    const end = source.indexOf('var Uoe=', start);
+    const start = source.indexOf('async function UV(r)');
+    const end = source.indexOf('var Loe=', start);
     const context = vm.createContext({
-      PC: [], gl: class {}, moe: { Matroska: 'mkv', WebM: 'webm', MP4: 'mp4' }, poe: 10_000_000,
+      SC: [], gl: class {}, foe: { Matroska: 'mkv', WebM: 'webm', MP4: 'mp4' }, hoe: 10_000_000,
       ra: class {
         async getFormat() { return { name: format }; }
         async getTracks() { return []; }
@@ -46,7 +46,7 @@ const ts = require('typescript');
         dispose() {}
       },
     });
-    return vm.runInContext(source.slice(start, end) + '\nNV("https://example.test/video")', context);
+    return vm.runInContext(source.slice(start, end) + '\nUV("https://example.test/video")', context);
   };
   const pendingScan = Symbol('pending scan');
   const inspectWithoutWaiting = (...args) => Promise.race([
@@ -85,16 +85,16 @@ const ts = require('typescript');
     const noOp = () => {};
     const audio = source => source.MediaStreams.filter(stream => stream.Type === 'Audio');
     const globals = { document: { addEventListener: noOp, removeEventListener: noOp }, requestAnimationFrame: () => 1, cancelAnimationFrame: noOp,
-      ys: Presenter, XI: () => noOp, RC: () => true, of: () => ({ close: async () => {}, audioContext: null }), iu: 48000,
-      NV: async () => sourceInfo, zV: source => audio(source).map((stream, ordinal) => ({ ordinal, isDefault: stream.IsDefault })), wC: audio,
-      Ni: value => value / 1000, LV: value => value * 1000, LI: () => ({ colorMetadata: null, dolbyVisionBaseColorMetadata: null }), HI: () => true,
-      S0: async () => ({}), k0: async () => ({}), qoe: async () => ({ audio: [], video: [] }), WI: async () => ({}), jI: async () => [],
-      Fk(options) { observed.push(options.mediaSource); return audio(options.mediaSource).length ? { eligible: false, reason: 'audio-codec-unsupported' }
+      ys: Presenter, QI: () => noOp, DC: () => false, af: () => ({ close: async () => {}, audioContext: null }), iu: 48000,
+      UV: async () => sourceInfo, WV: source => audio(source).map((stream, ordinal) => ({ ordinal, isDefault: stream.IsDefault })), wC: audio,
+      Ni: value => value / 1000, HV: value => value * 1000, HI: () => ({ colorMetadata: null, dolbyVisionBaseColorMetadata: null }), GI: () => true,
+      C0: async () => ({}), I0: async () => ({}), Koe: async () => ({ audio: [], video: [] }), qI: async () => ({}), XI: async () => [],
+      Vk(options) { observed.push(options.mediaSource); return audio(options.mediaSource).length ? { eligible: false, reason: 'audio-codec-unsupported' }
         : { eligible: true, audioTrackIndex: null, videoTrackIndex: 0, durationMicroseconds: 100000000 }; },
-      sc: () => ({}), $I: noOp, aE: () => 'stereo', GI: value => value, KI: async (_, request) => { configurationFactory = request.createHDRRenderConfiguration;
+      sc: () => ({}), JI: noOp, sE: () => 'stereo', zI: value => value, jI: async (_, request) => { configurationFactory = request.createHDRRenderConfiguration;
         configurations.push(configurationFactory(4000)); return true; },
-      Uc: Controller, Bc: FrameLoop, Yoe: () => ({}), GV: inputPeakNits => ({ automaticInputPeakNits: true, settings: { mode: 'hdr-to-sdr', toneMapping: { inputPeakNits, outputPeakNits: 100, paperWhiteNits: 203 } } }), DC: (_, reason) => reason, Uoe: 'DirectPlay', Loe: /^\//,
-      cr: class extends Error {}, WV: () => 'video-only', Koe: {},
+      Uc: Controller, Bc: FrameLoop, joe: () => ({}), zV: inputPeakNits => ({ automaticInputPeakNits: true, settings: { mode: 'hdr-to-sdr', toneMapping: { inputPeakNits, outputPeakNits: 100, paperWhiteNits: 203 } } }), xC: (_, reason) => reason, Loe: 'DirectPlay', Goe: /^\//,
+      cr: class extends Error {}, qV: () => 'video-only', eM: () => ({}), Xoe: {},
     };
     const context = vm.createContext(globals);
     vm.runInContext(ts.createPrinter().printNode(ts.EmitHint.Unspecified, fn, file) + `\nthis.create = ${name};`, context);
