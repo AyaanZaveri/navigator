@@ -54,6 +54,7 @@ const { default: AIAsk } = load('components/navigator/ai-ask.tsx', {
     }) },
     '@/contexts/MediaPlayerContext': { useMediaPlayer: () => ({ playMedia() { playbackCalls++; }, isPlayerVisible: true, skipToTimestamp() {} }) },
     '@/lib/preload-tools': { preloadPlayer() {} },
+    '@/components/use-playback-warmup': { usePlaybackWarmup: () => ({ intent() {}, leave() {}, take() {} }) },
     './focus': { NavigatorFocus: 'focus' },
 }, { Date: Clock, AbortController, document, setTimeout, crypto: require('node:crypto').webcrypto });
 function render() { index = 0; return AIAsk({ userId: 'user' }).props; }
