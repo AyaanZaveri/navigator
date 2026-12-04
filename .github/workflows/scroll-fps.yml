@@ -1,0 +1,116 @@
+name: Measure desktop scroll frame pacing
+
+on:
+  push:
+    branches: [scroll-fps]
+  workflow_dispatch:
+    inputs:
+      macos_runner:
+        type: choice
+        options: [macos-26, macos-15]
+        default: macos-26
+      repeats:
+        type: choice
+        options: ["1", "2", "3"]
+        default: "2"
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS (WKWebView, Safari, Chrome)
+    runs-on: ${{ inputs.macos_runner || 'macos-26' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 26.7.0
+          cache: npm
+      - uses: dtolnay/rust-toolchain@3da603d4464771f1a8c3dd4acb41f03bc8107551
+        with:
+          toolchain: 1.92.0
+      - run: npm ci
+      - run: command -v ffmpeg >/dev/null || brew install ffmpeg
+      - run: sudo safaridriver --enable
+      - run: cargo build --manifest-path desktop/Cargo.toml --locked --example scroll-fps-check
+      - name: Measure every engine and window setup
+        env:
+          REPEATS: ${{ inputs.repeats || '2' }}
+        run: |
+          system_profiler SPDisplaysDataType | grep -E "Resolution|Refresh|Chipset|Metal" || true
+          status=0
+          for i in $(seq 1 "$REPEATS"); do
+            while read -r name args; do
+              echo "::group::$name ($i)"
+              node scripts/test-scroll-fps.mjs $args --name "$name-$i" < /dev/null || status=1
+              echo "::endgroup::"
+            done <<'RUNS'
+          safari safari
+          chrome chrome
+          app-current native --transparent --video-layer --surface transparent --wheel js
+          app-native-wheel native --transparent --video-layer --surface transparent --wheel native
+          opaque-js-wheel native --surface opaque --wheel js
+          opaque-native-wheel native --surface opaque --wheel native
+          opaque-native-wheel-fps120 native --surface opaque --wheel native --fps120
+          RUNS
+          done
+          node scripts/summarize-scroll-fps.mjs scroll-fps-results
+          exit $status
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: scroll-fps-macos
+          path: scroll-fps-results/*.json
+          if-no-files-found: warn
+
+  windows:
+    name: Windows (WebView2, Edge, Chrome)
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 26.7.0
+          cache: npm
+      - uses: dtolnay/rust-toolchain@3da603d4464771f1a8c3dd4acb41f03bc8107551
+        with:
+          toolchain: 1.92.0
+      - run: npm ci
+      - run: command -v ffmpeg >/dev/null || choco install ffmpeg -y --no-progress
+      - run: cargo build --manifest-path desktop/Cargo.toml --locked --example scroll-fps-check
+      - name: Measure every engine and window setup
+        env:
+          REPEATS: ${{ inputs.repeats || '2' }}
+        run: |
+          export PATH="$PATH:/c/ProgramData/chocolatey/bin"
+          status=0
+          for i in $(seq 1 "$REPEATS"); do
+            while read -r name args; do
+              echo "::group::$name ($i)"
+              node scripts/test-scroll-fps.mjs $args --name "$name-$i" < /dev/null || status=1
+              echo "::endgroup::"
+            done <<'RUNS'
+          edge edge
+          chrome chrome
+          app-current native --transparent --video-layer --surface transparent
+          opaque native --surface opaque
+          RUNS
+          done
+          node scripts/summarize-scroll-fps.mjs scroll-fps-results
+          exit $status
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: scroll-fps-windows
+          path: scroll-fps-results/*.json
+          if-no-files-found: warn
