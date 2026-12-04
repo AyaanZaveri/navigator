@@ -35,7 +35,6 @@ jobs:
           toolchain: 1.92.0
       - run: npm ci
       - run: command -v ffmpeg >/dev/null || brew install ffmpeg
-      - run: sudo safaridriver --enable
       - run: cargo build --manifest-path desktop/Cargo.toml --locked --example scroll-fps-check
       - name: Measure every engine and window setup
         env:
@@ -52,10 +51,9 @@ jobs:
           safari safari
           chrome chrome
           app-current native --transparent --video-layer --surface transparent --wheel js
-          app-native-wheel native --transparent --video-layer --surface transparent --wheel native
-          opaque-js-wheel native --surface opaque --wheel js
-          opaque-native-wheel native --surface opaque --wheel native
-          opaque-native-wheel-fps120 native --surface opaque --wheel native --fps120
+          app-current-active native --activate --transparent --video-layer --surface transparent --wheel js
+          app-native-wheel-active native --activate --transparent --video-layer --surface transparent --wheel native
+          opaque-native-wheel-active native --activate --surface opaque --wheel native
           RUNS
           done
           node scripts/summarize-scroll-fps.mjs scroll-fps-results

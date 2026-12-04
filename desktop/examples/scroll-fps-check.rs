@@ -52,6 +52,13 @@ fn main() {
     #[cfg(target_os = "windows")]
     let webview = builder.build(&window).expect("start WebView2");
 
+    // A spawned, unbundled binary starts in the background. The packaged app
+    // is launched by Finder and becomes active, as Safari does with `open`.
+    if flag("--activate") {
+        window.set_focus();
+        #[cfg(target_os = "macos")]
+        mac::activate();
+    }
     #[cfg(target_os = "macos")]
     let info = mac::configure(&webview, flag("--fps120"));
     #[cfg(target_os = "windows")]
@@ -106,6 +113,14 @@ mod mac {
         content.addSubview_positioned_relativeTo(&view, NSWindowOrderingMode::Below, None);
         layer.setNeedsDisplay();
         view
+    }
+
+    pub fn activate() {
+        let mtm = MainThreadMarker::new().expect("main thread");
+        let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+        app.setActivationPolicy(objc2_app_kit::NSApplicationActivationPolicy::Regular);
+        #[allow(deprecated)]
+        app.activateIgnoringOtherApps(true);
     }
 
     fn string(value: *mut AnyObject) -> String {
