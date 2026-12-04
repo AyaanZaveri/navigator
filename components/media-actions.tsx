@@ -554,7 +554,7 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
         <h2 className="text-lg font-semibold">
           {hasStreamDrawer ? (
             <DrawerTrigger handle={drawerHandle} className={styles.previewHeading}>
-              Streams <ChevronRight aria-hidden="true" className={styles.previewHeadingChevron} />
+              Streams <ChevronRight aria-hidden="true" strokeWidth={2.5} className={styles.previewHeadingChevron} />
             </DrawerTrigger>
           ) : "Streams"}
         </h2>
