@@ -18,6 +18,7 @@ import { useAccountAccess } from "@/contexts/account-context";
 import { useSettings } from "@/contexts/settings-context";
 import { episodeStreamKey, requestEpisodeStreamDrawer } from "@/lib/media/episode-stream-intent";
 import { useSeriesOverviewPlayback } from "@/components/series-overview-playback";
+import { useTitlePlaybackWarmup } from "@/components/media-page/use-title-playback-warmup";
 import type { MediaItem } from "@/types/stremio";
 
 export function MediaPlayButton({ media, titleIds, episodes, previewProgress }: {
@@ -72,7 +73,6 @@ export function MediaPlayButton({ media, titleIds, episodes, previewProgress }: 
         resumePositionTicks: media.resumePositionTicks, videoId: sourceId,
     } : saved?.progress ?? null, episodes);
     const metadataIntent = useMetadataIntent(target);
-    const warm = () => { if (authenticated && previewProgress === undefined) { preloadPlayer(); metadataIntent.start(); } };
     const resume = typeof target.resumePositionTicks === "number" && target.resumePositionTicks > 0;
     const context = overview && target.mediaSourceId
         ? `S${String(target.seasonNumber).padStart(2, "0")}E${String(target.episodeNumber).padStart(2, "0")}`
@@ -84,6 +84,13 @@ export function MediaPlayButton({ media, titleIds, episodes, previewProgress }: 
     const chooseSource = authenticated && openStreamsOnEpisodeSelect && previewProgress === undefined
         && media.type === "series" && !!showRoute
         && target.seasonNumber !== undefined && target.episodeNumber !== undefined;
+    // Prepare the stream that Play would start, unless Play opens the stream list.
+    const titleWarmup = useTitlePlaybackWarmup(target, authenticated && previewProgress === undefined && !checkingProgress && !chooseSource);
+    const warm = () => {
+        if (!authenticated || previewProgress !== undefined) return;
+        preloadPlayer(); metadataIntent.start(); titleWarmup.intent();
+    };
+    const play = (media: MediaToPlay) => playMedia(titleWarmup.take(media) ?? media);
     const chooseEpisodeSource = () => {
         const destination = `${showRoute}/${target.seasonNumber}/${target.episodeNumber}`;
         requestEpisodeStreamDrawer(episodeStreamKey(target.seasonNumber!, target.episodeNumber!));
@@ -100,7 +107,7 @@ export function MediaPlayButton({ media, titleIds, episodes, previewProgress }: 
                 disabled={authenticated && checkingProgress}
                 aria-busy={(authenticated && checkingProgress) || undefined}
                 aria-label={!authenticated ? `Sign in to play ${media.name}` : `${resume ? "Resume" : "Play"} ${media.name}${context ? ` ${context}` : ""}`}
-                onClick={() => !authenticated ? requestSignIn() : chooseSource ? chooseEpisodeSource() : previewProgress === undefined && playMedia(target)}
+                onClick={() => !authenticated ? requestSignIn() : chooseSource ? chooseEpisodeSource() : previewProgress === undefined && play(target)}
             >
                 <Play aria-hidden="true" data-icon="inline-start" className="size-4 fill-current" />
                 <span>
@@ -118,7 +125,7 @@ export function MediaPlayButton({ media, titleIds, episodes, previewProgress }: 
                             className="shrink-0 rounded-full"
                             aria-label="Play from start"
                             disabled={checkingProgress}
-                            onClick={() => { if (previewProgress === undefined) playMedia({ ...target, resumePositionTicks: 0 }); }}
+                            onClick={() => { if (previewProgress === undefined) play({ ...target, resumePositionTicks: 0 }); }}
                         >
                             <RotateCw aria-hidden="true" strokeWidth={2.5} className="size-4" />
                         </Button>
