@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getInstalledAddons } from "@/app/actions/auth";
 import type { StremioAddon } from "@/types/stremio";
 import { parseStreamResponse } from "@/lib/media/stream-schema";
+import { findStreamAddon } from "@/lib/server/stream-addon-identity";
 
 class AddonRateLimitError extends Error {
   constructor(readonly retryAfter: string | null) { super("Add-on rate limited"); }
@@ -63,11 +64,9 @@ export async function GET(request: Request) {
     }
 
     const addons = await getInstalledAddons();
-    const addon = addons.find(
-      (candidate) => (candidate.manifest.id || candidate.transportUrl) === addonId
-    );
+    const addon = findStreamAddon(addons.filter(candidate => addonSupportsStream(candidate, type)), addonId);
 
-    if (!addon || !addonSupportsStream(addon, type)) {
+    if (!addon) {
       return NextResponse.json({ streams: [] }, { status: 404 });
     }
 

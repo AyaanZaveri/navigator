@@ -3,6 +3,7 @@
 import { releaseYear } from "@/lib/media/release-year";
 import { outboundFetch } from "@/lib/server/outbound-fetch";
 import { readCatalog } from "@/lib/server/catalog-cache";
+import { streamAddonIdentities } from "@/lib/server/stream-addon-identity";
 import { listsOnHome } from "@/lib/home-catalogs";
 
 import { cinemetaTitleArtwork, publicArtworkUrl, providerArtworkUrl } from "@/lib/artwork";
@@ -450,10 +451,10 @@ export async function getStreamAddonTargets(
   try {
     const addons = await getInstalledAddons();
 
-    return addons
-      .filter((addon) => addonSupportsResource(addon, "stream", type))
-      .map((addon) => ({
-        id: addon.manifest.id || addon.transportUrl,
+    return streamAddonIdentities(addons)
+      .filter(({ addon }) => addonSupportsResource(addon, "stream", type))
+      .map(({ id, addon }) => ({
+        id,
         name: addon.manifest.name || "Unknown addon",
         transportUrl: addon.transportUrl,
       }));
