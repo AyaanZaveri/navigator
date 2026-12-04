@@ -131,6 +131,7 @@ async function run() {
             if (name === '@/components/metadata-preload') return { useMetadataIntent: () => ({ start() {}, cancel() {} }) };
             if (name === '@/contexts/MediaPlayerContext') return { usePlaybackActions: () => ({ playMedia() {} }) };
             if (name === '@/contexts/settings-context') return { useSettings: () => ({ playbackPreferences: {} }) };
+            if (name === 'next/navigation') return { useRouter: () => ({ push() {} }), usePathname: () => '/series/show', useSearchParams: () => new URLSearchParams() };
             if (name === '@/components/media-page/use-title-playback-warmup') return { useTitlePlaybackWarmup: () => ({ intent() {}, take() {} }) };
             return new Proxy({}, { get: (_, key) => key });
         },
