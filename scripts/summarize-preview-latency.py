@@ -31,7 +31,7 @@ def cell(row):
                 f"{row['picturesDuringMotion']} pictures while moving")
     if row["scenario"] == "fast-scrub":
         return (f"settled {row['settleMs']:.0f} ms, image {row['image']}, "
-                f"{row['newKeyframesDuringMotion']} new keyframes while moving")
+                f"{row['passedKeyframesShown']} passed keyframes shown before the final one")
     target = f" at {row['target']:.0f} s" if "target" in row else ""
     return f"{row['ms']:.0f} ms, image {row['image']}{target}"
 

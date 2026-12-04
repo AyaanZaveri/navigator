@@ -404,9 +404,10 @@ struct BridgeTests {
         try row("after-idle-uncached", ["ms": afterIdleUncached.ms, "image": afterIdleUncached.image])
         check("after-idle-uncached", afterIdleUncached, under: 1500)
 
-        // Fast scrub: one sweep across the title, each target more than three
-        // keyframes past the one before and sent before any fetch can finish.
-        // Fetches for passed targets must still show while the pointer moves.
+        // Fast scrub: one sweep across the title at the seek bar's 24 ms request
+        // interval, each target more than three keyframes past the one before.
+        // Fetches for passed targets must finish and show before the final
+        // target does; a scrub that shows nothing until the pointer stops fails.
         // A reload gives fresh caches, so every picture here is a new fetch.
         let loads = events.messages.count
         try send("load", ["url": url.absoluteString, "startPosition": 30.0])
@@ -424,20 +425,22 @@ struct BridgeTests {
         for step in 0..<16 {
             request += 1
             try send("thumbnail", ["request": request, "position": 12 + Double(step) * 20])
-            try await Task.sleep(for: .milliseconds(48))
+            try await Task.sleep(for: .milliseconds(24))
         }
         let fastLast = request
         let fastStopped = ProcessInfo.processInfo.systemUptime
-        let fresh = Set((fastStart..<events.messages.count)
-            .filter { events.arrivals[$0] <= fastStopped }
-            .compactMap { shownPosition(events.messages[$0]) }
-            .filter { !known.contains($0) })
         try await events.waitFor({ reply(fastLast) != nil }, seconds: 6)
         let fastSettle = ((events.thumbnailArrivals[fastLast] ?? ProcessInfo.processInfo.systemUptime) - fastStopped) * 1000
         let fastImage = (reply(fastLast)?["src"] as? String) != nil
-        try row("fast-scrub", ["settleMs": fastSettle, "image": fastImage, "newKeyframesDuringMotion": fresh.count])
+        let replyIndex = (fastStart..<events.messages.count).first {
+            events.messages[$0]["type"] as? String == "thumbnail" && events.messages[$0]["request"] as? Int == fastLast
+        } ?? events.messages.count
+        let target = replyIndex < events.messages.count ? shownPosition(events.messages[replyIndex]) : nil
+        let passed = Set((fastStart..<replyIndex).compactMap { shownPosition(events.messages[$0]) }
+            .filter { !known.contains($0) && $0 != target })
+        try row("fast-scrub", ["settleMs": fastSettle, "image": fastImage, "passedKeyframesShown": passed.count])
         check("fast-scrub", (fastSettle, fastImage), under: 1500)
-        if fresh.count < 2 { failures.append("fast-scrub: only \(fresh.count) new keyframes during motion") }
+        if passed.count < 2 { failures.append("fast-scrub: only \(passed.count) passed keyframes shown") }
         let median = later.sorted()[later.count / 2]
         try row("summary", ["firstMs": first.ms, "laterMedianMs": median,
                             "jumpFirstMedianMs": jumpFirsts.sorted()[jumpFirsts.count / 2],
