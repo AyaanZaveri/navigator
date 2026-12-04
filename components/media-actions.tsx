@@ -581,11 +581,11 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
         }}>
           <DrawerTrigger render={<Button type="button" variant="outline" size="sm" className={`gap-1 self-start ${styles.viewAll}`} />}>
             View all {streams.length} streams
-            {/* Lucide's ArrowRight, with its head drawn 4 units back at rest. Sliding the head forward lands exactly on ArrowRight. */}
+            {/* Lucide's ChevronRight at rest, so it matches the app's other chevrons. On hover it slides onto Lucide's ArrowRight shaft (x 5 to 19); its arms stay 6 units, not ArrowRight's 7. */}
             <svg aria-hidden="true" className={styles.viewAllArrow} width="16" height="16" viewBox="0 0 24 24" fill="none"
               stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path className={styles.viewAllArrowShaft} d="M5 12H19" />
-              <path className={styles.viewAllArrowHead} d="M8 19L15 12L8 5" />
+              <path className={styles.viewAllArrowHead} d="M9 18L15 12L9 6" />
             </svg>
           </DrawerTrigger>
           {drawerMounted && (
