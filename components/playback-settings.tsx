@@ -114,8 +114,8 @@ export function PlaybackSettings() {
         </Field>
         <Field orientation="horizontal">
           <FieldContent>
-            <FieldLabel htmlFor="title-prefetch">Preload Play on title pages</FieldLabel>
-            <FieldDescription id="title-prefetch-description">Find the stream and load its start before you press Play</FieldDescription>
+            <FieldLabel htmlFor="title-prefetch">Preload streams before Play</FieldLabel>
+            <FieldDescription id="title-prefetch-description">When you point at or focus Play, a stream or an episode, find the stream and load its first seconds</FieldDescription>
           </FieldContent>
           <Switch id="title-prefetch" aria-describedby="title-prefetch-description" checked={playbackPreferences.titlePrefetch}
             onCheckedChange={titlePrefetch => updatePlaybackPreferences({ titlePrefetch })} />
