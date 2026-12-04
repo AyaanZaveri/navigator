@@ -9,14 +9,25 @@ const base = "https://v3-cinemeta.strem.io";
 const catalogBase = "https://cinemeta-catalogs.strem.io/top";
 const imdbId = /^tt[0-9]+$/;
 
+// Cinemeta moves some titles to its live host with a redirect. Follow one
+// redirect, and only to Stremio's own Cinemeta hosts.
+const cinemetaHosts = new Set(["v3-cinemeta.strem.io", "cinemeta-live.strem.io", "cinemeta-catalogs.strem.io"]);
+
 async function request<T>(path: string, signal?: AbortSignal): Promise<T | null> {
     const timeout = AbortSignal.timeout(5000);
     const origin = /^catalog\/(?:movie|series)\/top$/.test(path) ? catalogBase : base;
-    const response = await fetch(`${origin}/${path}.json`, {
+    const init = {
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-        redirect: "error",
         next: { revalidate: path.includes("/search=") ? 60 : 600 },
-    });
+    };
+    const url = `${origin}/${path}.json`;
+    let response = await fetch(url, { ...init, redirect: "manual" });
+    if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location");
+        const next = location ? new URL(location, url) : null;
+        if (!next || next.protocol !== "https:" || !cinemetaHosts.has(next.hostname)) throw new Error("Cinemeta is temporarily unavailable.");
+        response = await fetch(next, { ...init, redirect: "error" });
+    }
     if (response.status === 404 && path.startsWith("meta/")) return null;
     if (!response.ok) throw new Error("Cinemeta is temporarily unavailable.");
     return await response.json() as T;
