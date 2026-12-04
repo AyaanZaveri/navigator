@@ -44,3 +44,27 @@ export function matchesStreamFilters(tags: ReadonlySet<string>, selected: readon
     return active.length === 0 || active.some(option => tags.has(option.value));
   });
 }
+
+/** Derive facets from unfiltered results for the selected add-on (null means all). */
+export function getAvailableStreamFilterGroups(
+  streams: readonly { addonId: string; tags: ReadonlySet<string> }[],
+  addonId: string | null,
+) {
+  const available = new Set<string>();
+  for (const stream of streams) {
+    if (addonId !== null && stream.addonId !== addonId) continue;
+    for (const tag of stream.tags) available.add(tag);
+  }
+  return streamFilterGroups.map(group => ({
+    label: group.label,
+    options: group.options.filter(option => available.has(option.value)),
+  })).filter(group => group.options.length > 0);
+}
+
+export type AvailableStreamFilterGroups = ReturnType<typeof getAvailableStreamFilterGroups>;
+
+export function retainAvailableStreamFilters(filters: string[], groups: AvailableStreamFilterGroups) {
+  const available = new Set<string>(groups.flatMap(group => group.options.map(option => option.value)));
+  const retained = filters.filter(value => available.has(value));
+  return retained.length === filters.length ? filters : retained;
+}
