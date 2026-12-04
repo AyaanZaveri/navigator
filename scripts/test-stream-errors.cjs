@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { load, hooks } = require('./test-support/react-hooks.cjs');
 const tick = () => new Promise(resolve => setImmediate(resolve));
-const find = (node, predicate) => !node || typeof node !== 'object' ? [] : [
+const find = (node, predicate) => !node || typeof node !== 'object' ? [] : Array.isArray(node) ? node.flatMap(child => find(child, predicate)) : [
     ...(predicate(node) ? [node] : []), ...[].concat(node.props?.children ?? []).flatMap(child => find(child, predicate)),
 ];
 const visibleText = node => Array.isArray(node) ? node.map(visibleText).join('')
@@ -154,7 +154,9 @@ const visibleText = node => Array.isArray(node) ? node.map(visibleText).join('')
     assert.equal(visibleText(find(content, node => node.props.role === 'status')[0]), '103 streams', 'Resolutions within the same group are alternatives');
     filter().props.onChange(['2160p', 'webrip']);
     content = find(render(), node => node.type === 'DrawerContent')[0];
-    assert.equal(visibleText(find(content, node => node.props.role === 'status')[0]), '0 streams', 'No match when a selected group does not match');
+    // No fixture stream is a WEB-rip, so that choice is unavailable and is
+    // dropped instead of hiding every result.
+    assert.equal(visibleText(find(content, node => node.props.role === 'status')[0]), '1 stream', 'An unavailable filter does not empty the list');
     filter().props.onChange(['2160p', 'bluray', 'dolby-vision']);
     content = find(render(), node => node.type === 'DrawerContent')[0];
     find(content, node => node.type === 'button' && node.props['data-player-selection-choice'] === '')[0].props.onClick();
@@ -291,7 +293,9 @@ const visibleText = node => Array.isArray(node) ? node.map(visibleText).join('')
         '@/components/arc/floating-surface.module.css': {},
         './stream-filter-popover.module.css': {},
     });
-    const renderFilters = () => ui.render(StreamFilterPopover, { value: selected, onChange: value => { selected = value; } });
+    // The page passes only the groups present in the results; offer them all here.
+    const { streamFilterGroups } = load('lib/media/stream-filter-options.ts', {});
+    const renderFilters = () => ui.render(StreamFilterPopover, { value: selected, groups: streamFilterGroups, onChange: value => { selected = value; } });
     let filters = renderFilters();
     const option = label => find(filters, node => node.type === 'button' && node.props['aria-label'] === label)[0];
     assert.ok(!option('4320p') && !option('Cached'));
