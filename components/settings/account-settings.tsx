@@ -77,7 +77,8 @@ type RadioRow = {
     label: string;
     detail?: ReactNode;
     leading?: ReactNode;
-    trailing?: ReactNode;
+    /** A status icon shown in the checkmark column while the row is not chosen. */
+    status?: ReactNode;
     /** Keeps the row focusable and announced, but it can't be chosen. */
     unavailable?: boolean;
 };
@@ -129,8 +130,10 @@ function RadioRows({ labelledBy, describedBy, rows, value, pending, busy, pendin
                     </span>
                     {row.detail && <span className="text-[.8125rem] leading-[1.4] text-muted-foreground [overflow-wrap:anywhere]">{row.detail}</span>}
                 </span>
-                {row.trailing}
-                <Check aria-hidden="true" className={`size-4 shrink-0 ${checked ? "" : "invisible"}`} />
+                {/* One fixed column keeps the checkmark and status icons aligned on every row. */}
+                <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center">
+                    {checked ? <Check className="size-4" /> : row.status}
+                </span>
             </button>;
         })}
     </div>;
@@ -165,7 +168,7 @@ function ProfileList({ account, pending, busy, onSelect }: {
                 label: profile.name,
                 leading: <ProfileAvatar key={profile.imageUrl ?? ""} profile={profile} />,
                 detail: profile.locked ? `Locked in ${name}` : profile.hasPin ? "PIN required" : undefined,
-                trailing: (profile.locked || profile.hasPin) ? <Lock aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" /> : undefined,
+                status: (profile.locked || profile.hasPin) ? <Lock className="size-3.5 text-muted-foreground" /> : undefined,
                 unavailable: profile.locked,
             }))}
             onSelect={(value, element) => {
