@@ -79,10 +79,15 @@ async function main() {
     const categoryPage = load('app/(main)/settings/[category]/page.tsx', {
         'react/jsx-runtime': host.jsx, 'next/navigation': { notFound: () => { throw new Error('404'); } },
         '@/components/settings/settings-view': { SettingsView: 'SettingsView' }, '@/lib/settings-navigation': navigation,
+        // Accounts reads the signed-in session; a signed-out request lists none.
+        'next/headers': { cookies: async () => ({ get: () => undefined }) },
+        '@/lib/server/auth': { readAccountSession: async () => null },
+        '@/lib/server/account-overview': { peekAccountsOverview: () => { throw new Error('No session to describe'); } },
     });
     for (const item of navigation.SETTINGS_CATEGORIES) {
         const rendered = await categoryPage.default({ params: Promise.resolve({ category: item.id }) });
         assert.equal(rendered.props.category, item.id);
+        if (item.id === 'accounts') assert.equal(rendered.props.accounts.length, 0, 'Signed-out Accounts lists no accounts');
     }
     await assert.rejects(categoryPage.default({ params: Promise.resolve({ category: 'unknown' }) }), /404/);
     console.log('PASS: settings category routes, links, mobile selection, Back navigation, heading focus, scroll container and unknown-route handling.');
