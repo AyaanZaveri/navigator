@@ -440,7 +440,7 @@ struct BridgeTests {
             .filter { !known.contains($0) && $0 != target })
         try row("fast-scrub", ["settleMs": fastSettle, "image": fastImage, "passedKeyframesShown": passed.count])
         check("fast-scrub", (fastSettle, fastImage), under: 1500)
-        if passed.count < 2 { failures.append("fast-scrub: only \(passed.count) passed keyframes shown") }
+        if passed.count < 6 { failures.append("fast-scrub: only \(passed.count) passed keyframes shown") }
         let median = later.sorted()[later.count / 2]
         try row("summary", ["firstMs": first.ms, "laterMedianMs": median,
                             "jumpFirstMedianMs": jumpFirsts.sorted()[jumpFirsts.count / 2],

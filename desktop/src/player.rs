@@ -967,7 +967,7 @@ mod tests {
             .filter_map(|(_, value)| position(value)).filter(|at| !known.contains(at) && Some(*at) != target).collect();
         row("fast-scrub", json!({"settleMs": settle, "image": fast_image, "passedKeyframesShown": passed.len()}));
         if !fast_image || settle > 1500.0 { failures.push(format!("fast-scrub: image={fast_image} ms={settle:.0}")); }
-        if passed.len() < 2 { failures.push(format!("fast-scrub: only {} passed keyframes shown", passed.len())); }
+        if passed.len() < 6 { failures.push(format!("fast-scrub: only {} passed keyframes shown", passed.len())); }
         later.sort_by(f64::total_cmp);
         row("summary", json!({"firstMs": first.0, "laterMedianMs": later[later.len() / 2],
             "jumpFirstMedianMs": jump_firsts[1], "jumpSettleMedianMs": jump_settles[1], "failures": failures}));
