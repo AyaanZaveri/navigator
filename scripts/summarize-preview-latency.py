@@ -29,6 +29,9 @@ def cell(row):
     if row["scenario"] == "continuous-scrub":
         return (f"settled {row['settleMs']:.0f} ms, image {row['image']}, "
                 f"{row['picturesDuringMotion']} pictures while moving")
+    if row["scenario"] == "fast-scrub":
+        return (f"settled {row['settleMs']:.0f} ms, image {row['image']}, "
+                f"{row['newKeyframesDuringMotion']} new keyframes while moving")
     target = f" at {row['target']:.0f} s" if "target" in row else ""
     return f"{row['ms']:.0f} ms, image {row['image']}{target}"
 

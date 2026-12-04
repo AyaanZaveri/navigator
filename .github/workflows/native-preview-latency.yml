@@ -2,7 +2,7 @@ name: Native preview latency
 
 # Measures seek-bar previews on AetherEngine (macOS) and libmpv (macOS and
 # Windows) against a remote-like origin: first hover, intra-GOP cache hit,
-# a jump between areas while scrubbing, continuous motion, hover after a seek,
+# a jump between areas while scrubbing, continuous and fast motion, hover after a seek,
 # and hover after idle. A second, report-only pass uses a slow debrid-like origin.
 on:
   workflow_dispatch:

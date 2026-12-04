@@ -384,6 +384,36 @@ struct BridgeTests {
         check("continuous-scrub", (settle, motionImage), under: 1500)
         if shown < 3 { failures.append("continuous-scrub: only \(shown) pictures during motion") }
 
+        // Fast scrub: a target every 24 ms, as the seek bar sends while the
+        // pointer sweeps, each more than three keyframes from the one before.
+        // Fetches for passed targets must finish and show during the motion.
+        // Count only keyframes that no earlier scenario showed.
+        func shownPosition(_ message: [String: Any]) -> Int? {
+            guard ["thumbnail", "thumbnail-frame"].contains(message["type"] as? String ?? ""),
+                  message["src"] is String, let at = message["position"] as? Double else { return nil }
+            return Int((at * 1000).rounded())
+        }
+        let known = Set(events.messages.compactMap(shownPosition))
+        let fastStart = events.messages.count
+        for step in 0..<60 {
+            request += 1
+            let x = (Double(step) * 21).truncatingRemainder(dividingBy: 620)
+            try send("thumbnail", ["request": request, "position": 10 + (x <= 310 ? x : 620 - x)])
+            try await Task.sleep(for: .milliseconds(24))
+        }
+        let fastLast = request
+        let fastStopped = ProcessInfo.processInfo.systemUptime
+        let fresh = Set((fastStart..<events.messages.count)
+            .filter { events.arrivals[$0] <= fastStopped }
+            .compactMap { shownPosition(events.messages[$0]) }
+            .filter { !known.contains($0) })
+        try await events.waitFor({ reply(fastLast) != nil }, seconds: 6)
+        let fastSettle = ((events.thumbnailArrivals[fastLast] ?? ProcessInfo.processInfo.systemUptime) - fastStopped) * 1000
+        let fastImage = (reply(fastLast)?["src"] as? String) != nil
+        try row("fast-scrub", ["settleMs": fastSettle, "image": fastImage, "newKeyframesDuringMotion": fresh.count])
+        check("fast-scrub", (fastSettle, fastImage), under: 1500)
+        if fresh.count < 3 { failures.append("fast-scrub: only \(fresh.count) new keyframes during motion") }
+
         // Hover straight after a seek, while the new position buffers.
         try send("seek", ["position": 250.0])
         try await Task.sleep(for: .milliseconds(200))

@@ -898,6 +898,34 @@ mod tests {
         row("continuous-scrub", json!({"settleMs": settle, "image": motion_image, "picturesDuringMotion": shown}));
         if !motion_image || settle > 1500.0 { failures.push(format!("continuous-scrub: image={motion_image} ms={settle:.0}")); }
         if shown < 3 { failures.push(format!("continuous-scrub: only {shown} pictures during motion")); }
+        // Fast scrub: a target every 24 ms, as the seek bar sends while the
+        // pointer sweeps, each more than three keyframes from the one before.
+        // Reads for passed targets must finish and show during the motion.
+        // Count only keyframes that no earlier scenario showed.
+        let position = |value: &Value| value["src"].is_string().then(|| value["position"].as_f64()).flatten()
+            .filter(|_| value["type"] == "thumbnail" || value["type"] == "thumbnail-frame")
+            .map(|at| (at * 1000.0).round() as i64);
+        let known: std::collections::HashSet<i64> = seen.borrow().iter().filter_map(position).collect();
+        let mut fresh = std::collections::HashSet::<i64>::new();
+        for step in 0..60 {
+            request += 1;
+            let x = (step as f64 * 21.0) % 620.0;
+            player.send(Command::Thumbnail { session: session(), request, position: Some(10.0 + if x <= 310.0 { x } else { 620.0 - x }) });
+            let until = Instant::now() + Duration::from_millis(24);
+            while let Some(left) = until.checked_duration_since(Instant::now()) {
+                let Ok(value) = inbox.recv_timeout(left) else { continue };
+                fresh.extend(position(&value).filter(|at| !known.contains(at)));
+                seen.borrow_mut().push(value);
+            }
+        }
+        let stopped = Instant::now();
+        let early = seen.borrow().iter().find(|v| v["type"] == "thumbnail" && v["request"] == request).cloned();
+        let last = early.map(|value| (value, stopped)).or_else(|| wait(request, Duration::from_secs(6)));
+        let settle = last.as_ref().map_or(6000.0, |(_, at)| (*at - stopped).as_secs_f64() * 1000.0);
+        let fast_image = last.as_ref().is_some_and(|(value, _)| value["src"].is_string());
+        row("fast-scrub", json!({"settleMs": settle, "image": fast_image, "newKeyframesDuringMotion": fresh.len()}));
+        if !fast_image || settle > 1500.0 { failures.push(format!("fast-scrub: image={fast_image} ms={settle:.0}")); }
+        if fresh.len() < 3 { failures.push(format!("fast-scrub: only {} new keyframes during motion", fresh.len())); }
         let mut hover = |position: f64, failures: &mut Vec<String>, scenario: &str, limit: f64| -> (f64, bool) {
             request += 1;
             let started = Instant::now();
