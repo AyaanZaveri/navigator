@@ -134,7 +134,14 @@ async function main(){
   await wait(400);
   // The app's animated scroll helper. The macOS app animates it per frame;
   // other engines pass through to their own smooth scrolling.
-  results.push(await measure('app-smooth-scroll',page,async()=>{smoothScrollBy(page,{top:-4200});return 'ok'}));
+  // CI machines may prefer reduced motion, where the helper jumps instead.
+  // Measure the animated path the app uses for everyone else.
+  results.push(await measure('app-smooth-scroll',page,async()=>{
+    const matchMedia=window.matchMedia;
+    window.matchMedia=query=>query.includes('reduced-motion')?{matches:false}:matchMedia.call(window,query);
+    try{smoothScrollBy(page,{top:-4200})}finally{window.matchMedia=matchMedia}
+    return 'ok';
+  }));
   await wait(400);
   page.scrollTop=page.scrollHeight;await wait(400);
   // Main-thread scrolling at a fixed speed: isolates paint and raster cost.
@@ -148,6 +155,7 @@ async function main(){
     viewport:[innerWidth,innerHeight,devicePixelRatio],
     nativeInfo:window.__nativeInfo||null,
     focused:document.hasFocus(),visibility:document.visibilityState,
+    reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches,
     userAgent:navigator.userAgent};
 }
 
