@@ -183,14 +183,14 @@
       var(--hero-scrim-direction),
       rgb(6 10 12 / 0.84) 0%,
       rgb(6 10 12 / 0.6) 36%,
-      rgb(6 10 12 / 0.2) 64%,
-      transparent 84%
+      rgb(6 10 12 / 0.14) 62%,
+      transparent 80%
     ),
     linear-gradient(
       to top,
       rgb(6 10 12 / 0.78) 0%,
-      rgb(6 10 12 / 0.34) 44%,
-      transparent 74%
+      rgb(6 10 12 / 0.26) 42%,
+      transparent 68%
     );
 }
 
