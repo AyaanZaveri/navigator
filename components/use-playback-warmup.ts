@@ -16,6 +16,8 @@ import type { MediaToPlay } from "@/lib/atoms";
 const INTENT_DELAY_MS = 150;
 /** A move between two controls of one title (a row and its Play button) keeps the warmup. */
 const LEAVE_GRACE_MS = 120;
+/** Web stream checks decode each candidate, so a hover must rest longer before they start. */
+const WEB_CHECK_DELAY_MS = 600;
 
 // One title warms at a time across the app: a new intent replaces the last.
 let owner: ReturnType<typeof createTitlePlaybackWarmup> | undefined;
@@ -43,6 +45,7 @@ export function usePlaybackWarmup() {
     const { playbackPreferences } = useSettings();
     useLayoutEffect(() => { queries = streamQueries; });
     const allowed = authenticated && playbackPreferences.titlePrefetch && !playing;
+    const checksStreams = !native() && playbackPreferences.autoSelectWebStream;
     const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     // Never compete with the player for bandwidth.
     useEffect(() => { if (playing) sharedWarmup().cancel(); }, [playing]);
@@ -55,7 +58,8 @@ export function usePlaybackWarmup() {
             // A series without an episode could warm the wrong one.
             if (!allowed || (media.type === "series" && !media.mediaSourceId && !media.streamUrl)) return;
             if (leaving?.key === titleWarmupKey(media)) { clearTimeout(leaving.timer); leaving = undefined; }
-            timer.current = setTimeout(() => { if (routePrefetchAllowed()) sharedWarmup().warm(media); }, delay);
+            const wait = checksStreams && !media.streamUrl ? Math.max(delay, WEB_CHECK_DELAY_MS) : delay;
+            timer.current = setTimeout(() => { if (routePrefetchAllowed()) sharedWarmup().warm(media); }, wait);
         },
         /** The person left this control: stop its warmup. */
         leave(media: MediaToPlay) {
@@ -74,5 +78,5 @@ export function usePlaybackWarmup() {
             if (!prepared) sharedWarmup().cancel();
             return prepared;
         },
-    }), [allowed]);
+    }), [allowed, checksStreams]);
 }
