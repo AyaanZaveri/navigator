@@ -48,8 +48,12 @@ async function measure(name,page,drive){
   const sample=time=>{if(!sampling)return;samples.push([time,page.scrollTop]);requestAnimationFrame(sample)};
   requestAnimationFrame(sample);
   const driven=await drive();
-  // Wait until the scroll position has been still for 400 ms (momentum done).
-  let still=performance.now(),last=page.scrollTop;
+  // Wait for the scroll to start (an animated scroll can begin a few frames
+  // late), then until it has been still for 400 ms (momentum done).
+  let last=page.scrollTop;
+  const start=performance.now();
+  while(page.scrollTop===last&&performance.now()-start<2000)await frame();
+  let still=performance.now();last=page.scrollTop;
   const deadline=performance.now()+8000;
   while(performance.now()-still<400&&performance.now()<deadline){
     await frame();
