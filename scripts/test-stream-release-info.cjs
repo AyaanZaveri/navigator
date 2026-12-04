@@ -63,3 +63,19 @@ filterTags = tags({ behaviorHints: { filename: 'Film.720p.WEBRip.SDR.mkv' }, tit
 assert.ok(filterTags.has('720p') && filterTags.has('sdr') && filterTags.has('webrip'));
 assert.ok(!filterTags.has('2160p') && !filterTags.has('hdr10') && !filterTags.has('bluray'));
 console.log('PASS: structured release fields, codec sets, explicit audio flags, and filename precedence.');
+assert.ok(tags({ behaviorHints: { filename: 'Film.2024.IMAX.2160p.WEB-DL.SDR.mkv' } }).has('imax'));
+assert.ok(tags({ title: 'Film.2160p.IMAX_Enhanced.HDR10' }).has('imax'));
+assert.ok(tags({ name: 'Provider\nIMAX', title: 'Film 1080p' }).has('imax'));
+assert.ok(tags({ url: 'https://host/Film.IMAX.2160p.mkv' }).has('imax'));
+assert.ok(!tags({ title: 'Film IMAX Adventures (2020) 1080p WEB-DL' }).has('imax'));
+assert.ok(!tags({ title: 'Film.2160p.DV.HDR10' }).has('imax'));
+assert.ok(!tags({ title: 'Film.2160p.IMAX' }).has('hdr'));
+const filters = { exports: {} };
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/media/stream-filter-options.ts', 'utf8'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+}).outputText, filters);
+const matches = filters.exports.matchesStreamFilters;
+assert.ok(matches(tags({ title: 'Film.2160p.IMAX.SDR' }), ['imax', 'sdr']));
+assert.ok(!matches(tags({ title: 'Film.2160p.IMAX.SDR' }), ['imax', 'hdr']));
+assert.ok(!matches(tags({ title: 'Film.2160p.HDR10' }), ['imax', 'hdr']));
+console.log('PASS: IMAX presentation detection and independent filtering.');

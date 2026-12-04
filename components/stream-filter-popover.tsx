@@ -11,6 +11,7 @@ import styles from "./stream-filter-popover.module.css";
 
 const formatLogos: Record<string, string> = {
   "dolby-vision": "dolby-vision",
+  imax: "imax",
   atmos: "dolby-atmos",
   truehd: "dolby-truehd",
   bluray: "bluray",
