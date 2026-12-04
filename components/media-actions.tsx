@@ -353,11 +353,6 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
     return "Unknown source";
   }
 
-  const formatVideoSize = (sizeInBytes?: number) =>
-    typeof sizeInBytes === "number"
-      ? `${(sizeInBytes / 1024 ** 3).toFixed(2)} GB`
-      : null;
-
   const showStreamLoader = loading || !hasCheckedStreams;
   const streamStatus = (count: number, picker: boolean) => isAddonLoading ? (
     <ActivityTextShimmer style={{ font: "inherit" }}>{pendingAddons} add-on{pendingAddons === 1 ? "" : "s"} loading</ActivityTextShimmer>
@@ -445,20 +440,6 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
                   }} draggable={false}
                 >
                   <StreamSummary stream={stream} fallbackLabel={getSourceLabel(stream)} />
-                  {(stream.behaviorHints?.filename ||
-                    stream.behaviorHints?.videoSize) && (
-                    <span className={styles.streamFile}>
-                      {stream.behaviorHints?.filename}
-                      {formatVideoSize(stream.behaviorHints?.videoSize) && (
-                        <span className={styles.streamSize}>
-                          {stream.behaviorHints?.filename && (
-                            <> <span aria-hidden="true">·</span> </>
-                          )}
-                          {formatVideoSize(stream.behaviorHints?.videoSize)}
-                        </span>
-                      )}
-                    </span>
-                  )}
                   {unplayableNote && (
                     <span className={styles.streamNote}>
                       <CircleAlert aria-hidden="true" className={styles.streamNoteIcon} />
@@ -495,6 +476,9 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
                 </div>
                 <div className={`${styles.streamTitle} ${styles.streamSkeletonLine}`}>
                   <Skeleton className="h-3 w-3/5 max-w-48" />
+                </div>
+                <div className={styles.streamBadges}>
+                  {[8, 10, 6].map(width => <Skeleton key={width} className="h-5 rounded-full" style={{ width: `${width / 4}rem` }} />)}
                 </div>
               </div>
             ))}
