@@ -18,14 +18,19 @@
   gap: var(--space-2);
 }
 
-/* "View all" chevron that morphs into an arrow on hover or keyboard focus. */
+/* "View all" chevron that morphs into Lucide's ArrowRight on hover or keyboard focus.
+   Browsers with CSS `d` morph the paths exactly. Others (Safari, WebKit desktop)
+   grow the shaft and slide the chevron forward to its tip. */
 .viewAllArrow {
   overflow: visible;
 }
 
 .viewAllArrowHead,
 .viewAllArrowShaft {
-  transition: transform 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), opacity 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  transition:
+    transform 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+    opacity 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+    d 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
 .viewAllArrowShaft {
@@ -36,18 +41,31 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .viewAll:hover .viewAllArrowHead { transform: translateX(3px); }
+  .viewAll:hover .viewAllArrowHead { transform: translateX(4px); }
   .viewAll:hover .viewAllArrowShaft { opacity: 1; transform: scaleX(1); }
 }
 
-.viewAll:focus-visible .viewAllArrowHead { transform: translateX(3px); }
+.viewAll:focus-visible .viewAllArrowHead { transform: translateX(4px); }
 .viewAll:focus-visible .viewAllArrowShaft { opacity: 1; transform: scaleX(1); }
+
+@supports (d: path("M0 0")) {
+  .viewAllArrowHead { d: path("M9 18L15 12L9 6"); }
+  .viewAllArrowShaft { d: path("M15 12H15"); transform: none; }
+
+  @media (hover: hover) and (pointer: fine) {
+    .viewAll:hover .viewAllArrowHead { d: path("M12 19L19 12L12 5"); transform: none; }
+    .viewAll:hover .viewAllArrowShaft { d: path("M5 12H19"); transform: none; }
+  }
+
+  .viewAll:focus-visible .viewAllArrowHead { d: path("M12 19L19 12L12 5"); transform: none; }
+  .viewAll:focus-visible .viewAllArrowShaft { d: path("M5 12H19"); transform: none; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .viewAllArrowHead,
-  .viewAllArrowShaft { transition: opacity 150ms ease-out; }
+  .viewAllArrowShaft { transition: none; }
   .viewAll:hover .viewAllArrowHead,
-  .viewAll:focus-visible .viewAllArrowHead { transform: none; }
+  .viewAll:focus-visible .viewAllArrowHead { transform: none; d: path("M9 18L15 12L9 6"); }
   .viewAllArrowShaft,
   .viewAll:hover .viewAllArrowShaft,
   .viewAll:focus-visible .viewAllArrowShaft { transform: none; opacity: 0; }
