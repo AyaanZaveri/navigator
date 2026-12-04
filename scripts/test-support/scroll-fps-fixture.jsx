@@ -4,12 +4,10 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {HomeHero} from '../../components/home-hero';
 import {MediaSection} from '../../components/media-section';
-import {installRetainedHomeWheel} from '../../lib/media/retained-rail-wheel';
 import {smoothScrollBy} from '../../lib/smooth-scroll';
 import layout from '../../components/layout-content.module.css';
 import '../../components/desktop/native-playback.css';
 
-const params=new URLSearchParams(location.search);
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const frame=()=>new Promise(requestAnimationFrame);
 const art=(kind,i)=>location.origin+'/art/'+kind+i+'.jpg';
@@ -110,7 +108,6 @@ async function main(){
   await wait(500);
   const page=document.querySelector('#page');
   if(!page)throw Error('Fixture page did not render');
-  if(params.get('wheel')==='js')installRetainedHomeWheel(page);
   // Load and decode every row once, then return to the top, as a user would
   // after the catalog has arrived.
   for(let y=0;y<=page.scrollHeight;y+=600){page.scrollTop=y;await wait(60)}

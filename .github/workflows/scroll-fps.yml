@@ -50,8 +50,8 @@ jobs:
             done <<'RUNS'
           safari safari
           chrome chrome
-          app-current native --transparent --video-layer --surface transparent --wheel js
-          opaque-native-wheel native --surface opaque --wheel native
+          app-current native --transparent --video-layer --surface transparent
+          opaque native --surface opaque
           RUNS
           done
           node scripts/summarize-scroll-fps.mjs scroll-fps-results

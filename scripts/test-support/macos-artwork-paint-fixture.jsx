@@ -3,7 +3,6 @@ import {createRoot} from 'react-dom/client';
 import {HomeHero} from '../../components/home-hero';
 import {MediaSection} from '../../components/media-section';
 import {SeasonEpisodes} from '../../components/season-episodes';
-import {installRetainedHomeWheel} from '../../lib/media/retained-rail-wheel';
 import layout from '../../components/layout-content.module.css';
 
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -64,7 +63,6 @@ async function main(){
   await wait(2700);
   const page=document.querySelector('#page'),rail=document.querySelector('[data-resume-rail]');
   if(!page||!rail)throw Error('Missing Home rail');
-  const stopHomeWheel=installRetainedHomeWheel(page);
   const row=rail.closest('section');
   page.scrollTop=row.offsetTop-24;
   mark('resume-settled');await wait(900);
@@ -108,7 +106,6 @@ async function main(){
   mark('hero-return-settled');await wait(400);
   if(document.querySelector('[data-hero-backdrop-active=true]')!==retainedHero)throw Error('Returning to Home replaced the settled hero');
   if(!allCards.every((card,index)=>rail.querySelectorAll('[data-continue-watching]')[index]===card&&card.querySelector('[data-prefetch-artwork]')?.dataset.artworkState==='ready'&&card.querySelectorAll('[data-resume-blur][data-blur-ready]').length===2))throw Error('Returning to Home lost decoded resume artwork');
-  stopHomeWheel();
   running=false;
   return {ok:true,frames,phases,input,canvasEvents,reducedTransparency:matchMedia('(prefers-reduced-transparency: reduce)').matches,userAgent:navigator.userAgent};
 }
