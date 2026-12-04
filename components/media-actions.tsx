@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import type { MediaItem, StremioStream } from "@/types/stremio";
 import {
   Empty,
@@ -39,7 +39,7 @@ import { StreamActionsMenu } from "@/components/stream-actions-menu";
 import { SignInForStreams } from "@/components/sign-in-for-streams";
 import { Drawer, DrawerClose, DrawerContent, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
 import { getStreamFilterTags } from "@/lib/media/stream-release-info";
-import { matchesStreamFilters } from "@/lib/media/stream-filter-options";
+import { getAvailableStreamFilterGroups, matchesStreamFilters, retainAvailableStreamFilters } from "@/lib/media/stream-filter-options";
 import { StreamFilterPopover } from "@/components/stream-filter-popover";
 
 interface MediaActionsProps {
@@ -75,7 +75,7 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
   const [totalAddons, setTotalAddons] = useState(initialStreams?.total ?? 0);
   const [streamSearchQuery, setStreamSearchQuery] = useState("");
   const [selectedAddon, setSelectedAddon] = useState("all");
-  const [streamFilters, setStreamFilters] = useState<string[]>([]);
+  const [selectedStreamFilters, setStreamFilters] = useState<string[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerMounted, setDrawerMounted] = useState(false);
   const [mobileDrawer, setMobileDrawer] = useState(false);
@@ -220,6 +220,25 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
     }
   }, [visibleCount]);
 
+  // Index tags once per result snapshot. Search and selected quality filters
+  // must not shrink the available choices.
+  const indexedStreams = useMemo(() => streams.map(stream => ({
+    stream, addonId: stream.addonId, tags: getStreamFilterTags(stream),
+  })), [streams]);
+  const availableFilterGroups = useMemo(() => getAvailableStreamFilterGroups(
+    indexedStreams, selectedAddon === "all" ? null : selectedAddon.slice("addon:".length),
+  ), [indexedStreams, selectedAddon]);
+  const streamFilters = retainAvailableStreamFilters(selectedStreamFilters, availableFilterGroups);
+
+  useEffect(() => {
+    if (loading || !hasCheckedStreams) return;
+    if (selectedAddon !== "all" && !indexedStreams.some(row => `addon:${row.addonId}` === selectedAddon)) {
+      setSelectedAddon("all");
+      return;
+    }
+    setStreamFilters(previous => retainAvailableStreamFilters(previous, availableFilterGroups));
+  }, [loading, hasCheckedStreams, indexedStreams, selectedAddon, availableFilterGroups]);
+
   if (!activeMedia) return null;
   if (!authenticated) return <SignInForStreams />;
 
@@ -237,11 +256,10 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
   const streamSearchText = (stream: StreamWithAddon) => [
     getSourceLabel(stream), stream.title, stream.name, stream.description, stream.addonName, stream.behaviorHints?.filename,
   ].filter(Boolean).join(" ").toLowerCase();
-  const filteredStreams = streams.filter((stream) => {
+  const filteredStreams = indexedStreams.filter(({ stream, tags }) => {
     if (selectedAddon !== "all" && selectedAddon !== `addon:${stream.addonId}`) return false;
     if (!normalizedSearchQuery && streamFilters.length === 0) return true;
     const searchableText = streamSearchText(stream);
-    const tags = getStreamFilterTags(stream);
     const searchIndex = tags.has("2160p") ? `${searchableText} 2160p 4k uhd` : searchableText;
 
     if (
@@ -253,7 +271,7 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
 
     if (!matchesStreamFilters(tags, streamFilters)) return false;
     return true;
-  });
+  }).map(({ stream }) => stream);
   // Preserve provider order, but do not fill the short preview with notices
   // when there are playable choices. The drawer still exposes every result.
   const playableStreams = streams.filter(stream => stream.url || stream.externalUrl);
@@ -383,8 +401,13 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
             <Select label="Add-on" hideLabel value={selectedAddon}
               options={[{ value: "all", label: "All add-ons", icon: <Layers aria-hidden="true" strokeWidth={1.75} className="text-muted-foreground" /> }, ...addonOptions]}
               portalContainer={switchingStream ? pickerContainer : titleDrawerContainer}
-              onValueChange={value => { setSelectedAddon(value); resetResultWindow(); }} />
-            <StreamFilterPopover value={streamFilters}
+              onValueChange={value => {
+                setSelectedAddon(value);
+                const groups = getAvailableStreamFilterGroups(indexedStreams, value === "all" ? null : value.slice("addon:".length));
+                setStreamFilters(previous => retainAvailableStreamFilters(previous, groups));
+                resetResultWindow();
+              }} />
+            <StreamFilterPopover value={streamFilters} groups={availableFilterGroups} loading={showStreamLoader}
               container={switchingStream ? pickerContainer : titleDrawerContainer}
               onChange={value => { setStreamFilters(value); resetResultWindow(); }} />
           </div>

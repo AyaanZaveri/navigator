@@ -4,7 +4,7 @@ import { Check, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion, type Transition } from "motion/react";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/arc/popover/popover";
 import { Button } from "@/components/ui/button";
-import { streamFilterGroups } from "@/lib/media/stream-filter-options";
+import type { AvailableStreamFilterGroups } from "@/lib/media/stream-filter-options";
 import { motionTokens } from "@/components/arc/motion-tokens";
 import floatingSurface from "@/components/arc/floating-surface.module.css";
 import styles from "./stream-filter-popover.module.css";
@@ -36,8 +36,10 @@ function FormatLabel({ tag, label }: { tag: string; label: string }) {
   return label;
 }
 
-export function StreamFilterPopover({ value, onChange, container }: {
+export function StreamFilterPopover({ value, groups, loading, onChange, container }: {
   value: string[];
+  groups: AvailableStreamFilterGroups;
+  loading: boolean;
   onChange(_value: string[]): void;
   container?: HTMLElement | null;
 }) {
@@ -84,7 +86,12 @@ export function StreamFilterPopover({ value, onChange, container }: {
           </Button>
         </header>
         <div className={styles.groups}>
-          {streamFilterGroups.map(group => (
+          {groups.length === 0 && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {loading ? "Waiting for stream details…" : "No quality filters available for these streams."}
+            </p>
+          )}
+          {groups.map(group => (
             <fieldset className={styles.group} key={group.label}>
               <legend>{group.label}</legend>
               <div className={styles.options}>

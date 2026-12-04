@@ -79,3 +79,32 @@ assert.ok(matches(tags({ title: 'Film.2160p.IMAX.SDR' }), ['imax', 'sdr']));
 assert.ok(!matches(tags({ title: 'Film.2160p.IMAX.SDR' }), ['imax', 'hdr']));
 assert.ok(!matches(tags({ title: 'Film.2160p.HDR10' }), ['imax', 'hdr']));
 console.log('PASS: IMAX presentation detection and independent filtering.');
+
+const { getAvailableStreamFilterGroups, retainAvailableStreamFilters } = filters.exports;
+const indexedStreams = [
+  { addonId: 'a', tags: tags({ title: 'Film.2160p.IMAX.HDR10.HEVC' }) },
+  { addonId: 'a', tags: tags({ title: 'Film.1080p.SDR.H264' }) },
+  { addonId: 'b', tags: tags({ title: 'Film.720p.WEB-DL.AV1' }) },
+  { addonId: 'b', tags: tags({ title: 'No streams found' }) },
+];
+const options = groups => Array.from(groups.flatMap(group => group.options.map(option => option.value)));
+const allGroups = getAvailableStreamFilterGroups(indexedStreams, null);
+assert.deepEqual(options(allGroups), ['2160p', '1080p', '720p', 'webdl', 'hdr10', 'hdr', 'sdr', 'imax', 'hevc', 'h264', 'av1']);
+const addonA = getAvailableStreamFilterGroups(indexedStreams, 'a');
+assert.deepEqual(options(addonA), ['2160p', '1080p', 'hdr10', 'hdr', 'sdr', 'imax', 'hevc', 'h264']);
+assert.ok(!addonA.some(group => group.label === 'Source'), 'Unavailable groups are omitted');
+const addonB = getAvailableStreamFilterGroups(indexedStreams, 'b');
+assert.deepEqual(options(addonB), ['720p', 'webdl', 'av1']);
+assert.deepEqual(Array.from(retainAvailableStreamFilters(['imax', 'hdr', 'av1'], addonB)), ['av1']);
+const retained = ['imax', 'hdr'];
+assert.equal(retainAvailableStreamFilters(retained, addonA), retained, 'Unchanged selection retains its identity');
+assert.deepEqual(options(getAvailableStreamFilterGroups([], null)), []);
+assert.deepEqual(options(getAvailableStreamFilterGroups(indexedStreams, 'missing')), []);
+assert.deepEqual(options(getAvailableStreamFilterGroups([{ addonId: 'a', tags: new Set() }], null)), []);
+const imaxResults = indexedStreams.filter(row => matches(row.tags, ['imax']));
+assert.equal(imaxResults.length, 1);
+assert.ok(options(allGroups).includes('1080p'), 'Unfiltered facet options retain alternatives');
+const initialGroups = getAvailableStreamFilterGroups(indexedStreams.slice(0, 1), null);
+assert.ok(!options(initialGroups).includes('1080p'));
+assert.ok(options(allGroups).includes('1080p'), 'Newly returned streams extend available options');
+console.log('PASS: available stream filter groups, add-on scope, and selection retention.');
