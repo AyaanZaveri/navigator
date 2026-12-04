@@ -55,6 +55,10 @@ using the bundled FFmpeg libraries. The crates are AGPL-3.0-only; the license is
 included as `licenses/AIOStreams-media-AGPL-3.0.txt`. Navigator's session-bound
 request adapter and thumbnail UI are newly written.
 
+`aiostreams-thumbs` builds from a patched copy in `patches/aiostreams-thumbs`.
+The patch lets libavcodec output open-GOP AVC keyframes that have no recovery
+point. `patches/README.md` lists every change from upstream.
+
 The new Windows renderer (`src/platform/windows_video.rs`) is Navigator code. It
 uses the public libmpv D3D11 API added in upstream PR 17764; the upstream render
 example and flutter-webview-windows texture bridge were studied as references.
