@@ -949,7 +949,7 @@ mod tests {
         let mut failures = Vec::new();
         // The original indexed decoder does not promise previews for missing
         // or damaged cue tables, or fragmented MP4 without a static index.
-        let indexed_formats = ["avc-stereo.mkv", "avc-surround-open-gop.mkv", "avc-front-cues.mkv", "hevc-control.mkv", "avc-tail.mp4", "avc-front.mp4", "avc.mov", "vp9.webm", "avc-long-webdl.mkv"];
+        let indexed_formats = ["avc-stereo.mkv", "avc-surround-open-gop.mkv", "avc-bluray-remux.mkv", "avc-front-cues.mkv", "hevc-control.mkv", "avc-tail.mp4", "avc-front.mp4", "avc.mov", "vp9.webm", "avc-long-webdl.mkv"];
         assert!(selected.as_deref().is_none_or(|name| indexed_formats.contains(&name)), "Unknown indexed preview fixture");
         for filename in indexed_formats {
             if selected.as_deref().is_some_and(|name| name != filename) { continue; }

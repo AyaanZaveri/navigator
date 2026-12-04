@@ -31,6 +31,21 @@ encode("avc-stereo.mkv", 2, "libx264",
 encode("avc-surround-open-gop.mkv", 6, "libx264",
        ["-preset", "veryfast", "-profile:v", "high", "-crf", "20", "-g", "120",
         "-bf", "3", "-x264-params", "open-gop=1:scenecut=0"])
+# Blu-ray remux style: open GOPs whose keyframes are non-IDR I-frames with no
+# recovery-point SEI, beside DTS audio. A lone keyframe from these files only
+# decodes when the decoder outputs pictures it cannot mark as recovered.
+# The Matroska blocks and cues keep their keyframe flags. FFmpeg's own H.264
+# parser no longer reports them, because it looks for the removed SEI.
+bluray = directory / "avc-bluray-remux.mkv"
+ffmpeg(
+    "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=24000/1001:duration=30",
+    "-f", "lavfi", "-i", "sine=frequency=550:duration=30:sample_rate=48000",
+    "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+    "-preset", "veryfast", "-profile:v", "high", "-level", "4.1", "-crf", "20",
+    "-threads", "4", "-x264-params", "bluray-compat=1:open-gop=1:keyint=24:min-keyint=1:scenecut=0:bframes=3:b-pyramid=strict:ref=4",
+    "-bsf:v", "filter_units=remove_types=6", "-c:a", "dca", "-strict", "-2", "-ac", "6", str(bluray),
+)
+print(bluray.name, bluray.stat().st_size, flush=True)
 encode("hevc-control.mkv", 6, "libx265",
        ["-preset", "ultrafast", "-crf", "12", "-x265-params", "pools=4:frame-threads=2:keyint=48:log-level=error"])
 

@@ -15,7 +15,7 @@ const args = ['--session', session, '--headed', '--executable-path',
   process.env.CHROME_PATH || '/usr/bin/google-chrome', '--args', '--autoplay-policy=no-user-gesture-required'];
 const cli = commands => run('agent-browser', [...args, ...commands], { timeout: 60_000 });
 const servers = [], requests = [];
-const files = ['avc-stereo.mkv', 'avc-surround-open-gop.mkv', 'avc-front-cues.mkv', 'avc-no-cues.mkv',
+const files = ['avc-stereo.mkv', 'avc-surround-open-gop.mkv', 'avc-bluray-remux.mkv', 'avc-front-cues.mkv', 'avc-no-cues.mkv',
   'avc-bad-cue-offsets.mkv', 'avc-tail.mp4', 'avc-front.mp4', 'avc-fragmented.mp4', 'avc.mov', 'vp9.webm'];
 async function listen(handler) {
   const server = createServer(handler);
