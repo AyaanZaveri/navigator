@@ -57,6 +57,15 @@ import { navigatorBeamColors } from "@/lib/navigator-beam";
 import { createNavigatorRowDeriver, type NavigatorRow } from "@/lib/navigator-rows";
 import { NavigatorMarkdownLink } from "./markdown-link";
 
+/* WebKit draws no backdrop-filter while an ancestor is below full opacity,
+   so a blur under a fading wrapper appears only when the fade ends. Wrappers
+   animate these variables instead, and each blurred surface applies them as
+   its own opacity. */
+const PANEL_OPACITY = "--navigator-panel-opacity";
+const PILL_OPACITY = "--navigator-pill-opacity";
+const LAUNCHER_OPACITY = "--navigator-launcher-opacity";
+const SURFACE_OPACITY = `calc(var(${PILL_OPACITY}, 1) * var(${PANEL_OPACITY}, 1))`;
+
 const markdownComponents = {
   a: NavigatorMarkdownLink,
 };
@@ -79,6 +88,7 @@ function ActivityPill({
       }
       layoutId="navigator-activity-pill"
       layoutDependency={inline ? "inline" : "header"}
+      style={inline ? undefined : { opacity: SURFACE_OPACITY }}
       transition={{
         layout: reduceMotion
           ? { duration: 0 }
@@ -322,11 +332,11 @@ export function NavigatorFocus({
   const showInlineActivity = isBusy && !hasResponseStarted && !error;
   const activityLabel = getNavigatorActivityLabel(messages, activityVariant);
   const pillInitial = reduceMotion
-    ? { opacity: 0 }
-    : { opacity: 0, transform: "translateY(4px) scale(0.96)" };
+    ? { [PILL_OPACITY]: 0 }
+    : { [PILL_OPACITY]: 0, transform: "translateY(4px) scale(0.96)" };
   const pillExit = reduceMotion
-    ? { opacity: 0 }
-    : { opacity: 0, transform: "translateY(2px) scale(0.98)" };
+    ? { [PILL_OPACITY]: 0 }
+    : { [PILL_OPACITY]: 0, transform: "translateY(2px) scale(0.98)" };
   const clearedMessages = {
     height: 0,
     marginBottom: 0,
@@ -449,14 +459,14 @@ export function NavigatorFocus({
                 animate={
                   focusState === "panel-exiting"
                     ? {
-                        opacity: 0,
+                        [PANEL_OPACITY]: 0,
                         transform: reduceMotion ? "none" : "translateY(24px)",
                       }
-                    : { opacity: 1, transform: "translateY(0)" }
+                    : { [PANEL_OPACITY]: 1, transform: "translateY(0)" }
                 }
                 className="mb-2 w-full"
                 initial={{
-                  opacity: 0,
+                  [PANEL_OPACITY]: 0,
                   transform: reduceMotion ? "none" : "translateY(24px)",
                 }}
                 onAnimationComplete={() => {
@@ -482,7 +492,7 @@ export function NavigatorFocus({
                       {showTopActivity ? (
                         activityStartedAt ? (
                           <motion.div
-                            animate={{ opacity: 1 }}
+                            animate={{ [PILL_OPACITY]: 1 }}
                             className="mr-auto"
                             exit={pillExit}
                             initial={false}
@@ -504,7 +514,7 @@ export function NavigatorFocus({
                             isClearingChat
                               ? pillExit
                               : {
-                                  opacity: 1,
+                                  [PILL_OPACITY]: 1,
                                   transform: "translateY(0) scale(1)",
                                 }
                           }
@@ -518,7 +528,8 @@ export function NavigatorFocus({
                           }}
                         >
                           <Button
-                            className="h-8 gap-1.5 rounded-full border border-border bg-popover/85 px-3 text-sm text-muted-foreground backdrop-blur-sm hover:bg-muted hover:text-foreground dark:bg-popover/75"
+                            className="h-8 gap-1.5 rounded-full border border-border bg-popover/85 px-3 text-sm text-muted-foreground backdrop-blur-sm transition-[color,background-color,border-color,box-shadow,transform] hover:bg-muted hover:text-foreground dark:bg-popover/75"
+                            style={{ opacity: SURFACE_OPACITY }}
                             disabled={isClearingChat}
                             onClick={startNewChat}
                             size="sm"
@@ -536,6 +547,15 @@ export function NavigatorFocus({
                     </AnimatePresence>
                   </div>
                 )}
+                <div className="relative">
+                {/* The shadow fades on its own layer. An ancestor below full
+                    opacity would hide the panel's backdrop blur in WebKit. */}
+                <div
+                  aria-hidden="true"
+                  data-navigator-panel-shadow=""
+                  className="pointer-events-none absolute inset-0 rounded-xl shadow-2xl shadow-primary/10 ring-1 ring-border dark:shadow-primary/15"
+                  style={{ opacity: `var(${PANEL_OPACITY}, 1)` }}
+                />
                 <BorderBeam
                   active={isBusy && !reduceMotion}
                   size="md"
@@ -545,15 +565,14 @@ export function NavigatorFocus({
                   duration={4}
                   strength={1}
                   glowSize={1}
-                  data-navigator-panel-shadow=""
-                  className="w-full shadow-2xl shadow-primary/10 ring-1 ring-border dark:shadow-primary/15"
+                  className="w-full"
                 >
                   <motion.section
                     aria-label="Ask Navigator"
                     data-player-hdr-glass={!showLauncher ? "" : undefined}
                     data-player-native-glass={!showLauncher ? "" : undefined}
                     className={cn("relative w-full rounded-xl! bg-popover/95 p-2 text-popover-foreground backdrop-blur-sm dark:bg-popover/75", !showLauncher && floatingSurface.surface)}
-                    style={{ transformOrigin: "bottom center" }}
+                    style={{ transformOrigin: "bottom center", opacity: `var(${PANEL_OPACITY}, 1)` }}
                   >
                     {(messages.length > 0 || error) && (
                       <motion.div
@@ -645,6 +664,7 @@ export function NavigatorFocus({
                     </motion.form>
                   </motion.section>
                 </BorderBeam>
+                </div>
               </motion.div>
             </LayoutGroup>
           </div>
@@ -654,15 +674,15 @@ export function NavigatorFocus({
             animate={
               focusState === "launcher-exiting"
                 ? {
-                    opacity: 0,
+                    [LAUNCHER_OPACITY]: 0,
                     transform: reduceMotion ? "none" : "translateY(8px)",
                   }
-                : { opacity: 1, transform: "translateY(0)" }
+                : { [LAUNCHER_OPACITY]: 1, transform: "translateY(0)" }
             }
             initial={
               hasOpenedFocus.current
                 ? {
-                    opacity: 0,
+                    [LAUNCHER_OPACITY]: 0,
                     transform: reduceMotion ? "none" : "translateY(8px)",
                   }
                 : false

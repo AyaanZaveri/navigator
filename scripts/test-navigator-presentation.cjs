@@ -168,7 +168,12 @@ for (const reduced of [false, true]) {
         const panel = findPanelMotion(NavigatorFocus({ open: phase === 'open', showLauncher: false, messages: [], input: '', isBusy: false, responseDurations: {} }));
         assert.ok(panel, 'The player panel remains rendered until its exit completes');
         assert.equal(panel.props.initial.transform, reduced ? 'none' : 'translateY(24px)');
-        assert.equal(panel.props.animate.opacity, phase === 'open' ? 1 : 0);
+        // WebKit hides backdrop-filter under a translucent ancestor, so the
+        // wrapper fades a variable that the blurred surface applies itself.
+        assert.equal(panel.props.animate.opacity, undefined, 'Do not fade the blurred panel through an ancestor');
+        assert.equal(panel.props.animate['--navigator-panel-opacity'], phase === 'open' ? 1 : 0);
+        assert.equal(panel.props.initial['--navigator-panel-opacity'], 0);
+        assert.match(findAskSurface(panel).props.style.opacity, /var\(--navigator-panel-opacity/);
         assert.equal(panel.props.transition.duration, phase === 'open' ? 0.24 : 0.18);
         if (phase === 'panel-exiting') {
             assert.equal(panel.props.animate.transform, reduced ? 'none' : 'translateY(24px)');
