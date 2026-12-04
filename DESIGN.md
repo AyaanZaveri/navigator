@@ -199,7 +199,7 @@ Reuse the shared floating material for menus: 12px blur and a `--popover` tint a
 
 ## Shapes
 
-The base `--radius` is 0.625rem. Tailwind radius utilities use that base: sm is −4px, md is −2px, lg is the base, and xl is +4px. YAML records their equivalents at a 16px root. Keep the related but distinct shapes already in use: 8.5px poster frames, 12px standard buttons and text fields, 14px Arc dropdowns with 8px rows, and 16px account and Add-ons dialogs. Pills mark playback actions, compact badges, tracks, and switches. Arc’s default `--radius-control` is 1.125rem and can be scoped by a component. Use the radius of the component you are extending and preserve the clipping edge around moving artwork.
+The base `--radius` is 0.625rem. Tailwind radius utilities use that base: sm is −4px, md is −2px, lg is the base, and xl is +4px. YAML records their equivalents at a 16px root. Keep the related but distinct shapes already in use: 8.5px poster frames, 12px standard buttons and text fields, 14px Arc dropdowns with 8px rows, and 16px account and Add-ons dialogs. Pills mark playback actions, compact badges, tracks, and switches. Stream format badges use 6px rounded rectangles so they read as labels, not actions. Arc’s default `--radius-control` is 1.125rem and can be scoped by a component. Use the radius of the component you are extending and preserve the clipping edge around moving artwork.
 
 ## Motion & Micro-interaction
 
