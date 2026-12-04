@@ -54,6 +54,7 @@ import "./focus.css";
 import floatingSurface from "@/components/arc/floating-surface.module.css";
 import { motionTokens } from "@/components/arc/motion-tokens";
 import { navigatorBeamColors } from "@/lib/navigator-beam";
+import { smoothScrollTo } from "@/lib/smooth-scroll";
 import { createNavigatorRowDeriver, type NavigatorRow } from "@/lib/navigator-rows";
 import { NavigatorMarkdownLink } from "./markdown-link";
 
@@ -360,10 +361,7 @@ export function NavigatorFocus({
       isPinnedToBottom.current = true;
       setIsScrolledAwayFromBottom(false);
       if (list.scrollHeight <= list.clientHeight + 1) return;
-      list.scrollTo({
-        top: list.scrollHeight,
-        behavior: reduceMotion ? "auto" : behavior,
-      });
+      smoothScrollTo(list, { top: list.scrollHeight }, behavior === "smooth" && !reduceMotion);
     },
     [reduceMotion],
   );
