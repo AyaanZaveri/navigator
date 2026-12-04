@@ -128,57 +128,65 @@
   background: color-mix(in oklab, var(--input) 30%, transparent);
 }
 
+/* Plain images, not CSS masks, so logos scale with the chip when it is pressed.
+   The filter draws the dark artwork as a silhouette in the chip's text color. */
 .formatLogo {
   display: block;
   flex: none;
   height: 0.875rem;
-  background: currentColor;
-  mask: var(--format-logo) center / contain no-repeat;
-  -webkit-mask: var(--format-logo) center / contain no-repeat;
+  object-fit: contain;
+  filter: brightness(0);
+  user-select: none;
+  transition: filter var(--duration-fast, 150ms) var(--ease-standard, ease);
+}
+
+:global(.dark) .formatLogo,
+:global(html:not(.dark)) .option[aria-pressed="true"] .formatLogo {
+  filter: brightness(0) invert(1);
+}
+
+:global(.dark) .option[aria-pressed="true"] .formatLogo {
+  filter: brightness(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .formatLogo { transition: none; }
 }
 
 .formatLogo[data-format-logo="imax"] {
-  --format-logo: url("/logo/formats/imax.png");
   width: 4.25rem;
   height: 0.8075rem;
 }
 
 .formatLogo[data-format-logo="dolby-vision"] {
-  --format-logo: url("/logo/formats/dolby-vision.svg");
   width: 5.9rem;
 }
 
 .formatLogo[data-format-logo="dolby-atmos"] {
-  --format-logo: url("/logo/formats/dolby-atmos.svg");
   width: 6.2rem;
 }
 
 .formatLogo[data-format-logo="dolby-truehd"] {
-  --format-logo: url("/logo/formats/dolby-truehd.svg");
   height: 1.125rem;
   width: 4.6rem;
 }
 
 .formatLogo[data-format-logo="bluray"] {
-  --format-logo: url("/logo/formats/bluray.svg");
   height: 1.25rem;
   width: 2.33rem;
 }
 
 .formatLogo[data-format-logo="dvd"] {
-  --format-logo: url("/logo/formats/dvd.svg");
   height: 1rem;
   width: 2.27rem;
 }
 
 .formatLogo[data-format-logo="hdr10plus"] {
-  --format-logo: url("/logo/formats/hdr10plus.svg");
   height: 0.875rem;
   width: 3.96rem;
 }
 
 .formatLogo[data-format-logo="dts-x"] {
-  --format-logo: url("/logo/formats/dts-x.svg");
   height: 1rem;
   width: 3.07rem;
 }

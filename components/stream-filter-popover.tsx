@@ -9,21 +9,22 @@ import { motionTokens } from "@/components/arc/motion-tokens";
 import floatingSurface from "@/components/arc/floating-surface.module.css";
 import styles from "./stream-filter-popover.module.css";
 
-const formatLogos: Record<string, string> = {
-  "dolby-vision": "dolby-vision",
-  imax: "imax",
-  atmos: "dolby-atmos",
-  truehd: "dolby-truehd",
-  bluray: "bluray",
-  dvd: "dvd",
-  hdr10plus: "hdr10plus",
-  "dts-x": "dts-x",
+const formatLogos: Record<string, { key: string; src: string }> = {
+  "dolby-vision": { key: "dolby-vision", src: "/logo/formats/dolby-vision.svg" },
+  imax: { key: "imax", src: "/logo/formats/imax.png" },
+  atmos: { key: "dolby-atmos", src: "/logo/formats/dolby-atmos.svg" },
+  truehd: { key: "dolby-truehd", src: "/logo/formats/dolby-truehd.svg" },
+  bluray: { key: "bluray", src: "/logo/formats/bluray.svg" },
+  dvd: { key: "dvd", src: "/logo/formats/dvd.svg" },
+  hdr10plus: { key: "hdr10plus", src: "/logo/formats/hdr10plus.svg" },
+  "dts-x": { key: "dts-x", src: "/logo/formats/dts-x.svg" },
 };
 
 function FormatLabel({ tag, label }: { tag: string; label: string }) {
   const logo = formatLogos[tag];
   if (logo) {
-    return <span aria-hidden="true" className={styles.formatLogo} data-format-logo={logo} />;
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img aria-hidden="true" alt="" className={styles.formatLogo} data-format-logo={logo.key} src={logo.src} draggable={false} />;
   }
   if (tag === "av1") {
     return <span aria-hidden="true" className={styles.av1Logo}>
