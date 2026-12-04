@@ -3,7 +3,7 @@ import { useStreamQueries } from "@/components/stream-query-provider";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Cerebras, Claude, Gemini, Groq, Ollama, OpenAI, OpenRouter } from "@lobehub/icons";
-import { ArrowUpRight, Check, Copy, Eye, EyeOff, Hexagon, KeyRound, Link2 } from "lucide-react";
+import { ArrowUpRight, Check, Copy, Eye, EyeOff, Hexagon, KeyRound, Link2, Loader2 } from "lucide-react";
 import Image from "next/image";
 import { OpenCodeIcon } from "@/components/opencode-icon";
 import { useProviderModels } from "./use-provider-models";
@@ -60,6 +60,7 @@ import { createOptimisticToggle } from "@/lib/optimistic-toggle";
 import type { SettingsCategory } from "@/lib/settings-navigation";
 import styles from "@/app/(main)/settings/settings.module.css";
 import externalLink from "@/components/external-link-reveal.module.css";
+import copyIcons from "@/components/addon-preview.module.css";
 
 // Configuration fields are not sign-in credentials. Keep browser history and
 // password managers out of these controls, including model search inputs.
@@ -474,7 +475,10 @@ function TorboxSettings() {
                 </Button>
                 <Button type="button" variant="ghost" size="sm" onClick={() => setSignIn(null)}>Cancel</Button>
             </div>
-            <p role="status" className={styles.feedback}><ActivityTextShimmer>Waiting for approval…</ActivityTextShimmer></p>
+            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
+                <ActivityTextShimmer>Waiting for approval…</ActivityTextShimmer>
+            </p>
         </div> : usingKey ? <form autoComplete="off" data-form-type="other" className="min-w-0"
             onSubmit={event => { event.preventDefault(); if (!pending && key.trim()) void save(); }}>
             <FieldGroup className="gap-3">
@@ -519,7 +523,10 @@ function DeviceCode({ code }: { code: string }) {
         </span>
         <Button type="button" variant="ghost" size="icon-sm" aria-label={copied ? "Code copied" : "Copy code"}
             onClick={() => { void navigator.clipboard?.writeText(code).then(() => setCopied(true), () => {}); }}>
-            {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+            <span className={copyIcons.copyIcons} data-copied={copied || undefined} aria-hidden="true">
+                <Copy />
+                <Check />
+            </span>
         </Button>
     </div>;
 }
