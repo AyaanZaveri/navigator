@@ -545,7 +545,7 @@ struct BridgeTests {
             return ("\(server)/preload?token=\(token)", ms)
         }
         /// Loads one URL in a fresh player, so no engine cache carries over.
-        func play(_ url: String, start: Double, sampleSeconds: Int = 0, prewarm: Bool = false) async throws -> [String: Any] {
+        func play(_ url: String, start: Double, sampleSeconds: Int = 0, prewarm: Bool = false, warmDuring: String? = nil) async throws -> [String: Any] {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 360), styleMask: [.titled], backing: .buffered, defer: false)
             let parent = try #require(window.contentView)
             let events = Events()
@@ -583,9 +583,17 @@ struct BridgeTests {
             result.merge(warm) { $1 }
             if sampleSeconds > 0 {
                 var ahead: [Double] = []
-                for _ in 0..<sampleSeconds {
+                for second in 0..<sampleSeconds {
                     try await Task.sleep(for: .seconds(1))
                     ahead.append(Self.bufferedAhead(events.state))
+                    // The next episode warms while this one plays, from the same origin.
+                    if second == 4, let next = warmDuring {
+                        bridge.command(try JSONSerialization.data(withJSONObject: ["type": "prewarm", "url": next, "bytes": bytes] as [String: Any]))
+                    }
+                }
+                if warmDuring != nil {
+                    let reply = events.messages.last { $0["type"] as? String == "prewarm" }
+                    result["warmDuringPlayback"] = reply ?? NSNull()
                 }
                 result["ahead"] = ahead
                 result["bufferedRanges"] = events.state["bufferedRanges"] ?? NSNull()
@@ -622,6 +630,12 @@ struct BridgeTests {
         }
         // The next-episode preload starts only with 20 s buffered after the clock.
         run += 1
-        try row("buffer-ahead", try await play("\(origin)?run=\(run)", start: 30, sampleSeconds: 25))
+        let next = "\(origin)?run=\(run + 1)"
+        try row("buffer-ahead", try await play("\(origin)?run=\(run)", start: 30, sampleSeconds: 25, warmDuring: next))
+        // The prewarmed next episode, loaded after the current one stops.
+        run += 1
+        var following = try await play(next, start: 0)
+        following["warmedDuringPlayback"] = true
+        try row("next-after-prewarm", following)
     }
 }

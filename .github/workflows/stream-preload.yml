@@ -2,8 +2,10 @@ name: Stream preload
 
 # Measures time to the first picture on AetherEngine (macOS) and libmpv (macOS
 # and Windows) from a slow debrid-like origin, loaded directly and through
-# Navigator's real loopback preload cache. It also records the buffered-ahead
-# seconds that the next-episode preload gate reads during playback.
+# Navigator's real loopback preload cache, and after a native prewarm
+# (AetherEngine's source prewarm, or the libmpv relay's standby source). It
+# also records the buffered-ahead seconds that the next-episode preload gate
+# reads, and a prewarm sent while another episode plays.
 on:
   workflow_dispatch:
   push:
@@ -114,6 +116,7 @@ jobs:
         run: |
           NAVIGATOR_TEST_LIBMPV=$(node -p "require('node:path').resolve(process.env.LIBMPV_PATH)")
           export NAVIGATOR_TEST_LIBMPV
+          cargo test --release --manifest-path desktop/Cargo.toml --locked -- media_cache protocol aether
           cargo test --release --manifest-path desktop/Cargo.toml --locked headless_stream_preload -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/debrid.log"
       - name: Measure libmpv (CDN-like origin)
         if: always() && matrix.engine == 'libmpv'
