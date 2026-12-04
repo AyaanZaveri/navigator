@@ -6,20 +6,24 @@ import { getStreamCardMetadata } from "@/lib/media/stream-card-metadata";
 import styles from "./media-actions.module.css";
 
 // Badge labels that have bundled format artwork. Other labels render as text.
-const formatLogos: Record<string, string> = {
-    IMAX: "imax",
-    "Dolby Vision": "dolby-vision",
-    "HDR10+": "hdr10plus",
-    "Dolby Atmos": "dolby-atmos",
-    TrueHD: "dolby-truehd",
-    "DTS:X": "dts-x",
+// Logos are plain images, not CSS masks: Chromium-based browsers redraw masks
+// at a different size when the pressed card gets a transform layer, so masked
+// logos shrank on their own instead of scaling with the badge.
+const formatLogos: Record<string, { key: string; src: string; width: number; height: number }> = {
+    IMAX: { key: "imax", src: "/logo/formats/imax.png", width: 54, height: 10 },
+    "Dolby Vision": { key: "dolby-vision", src: "/logo/formats/dolby-vision-stacked.png", width: 42, height: 15 },
+    "HDR10+": { key: "hdr10plus", src: "/logo/formats/hdr10plus.svg", width: 50, height: 11 },
+    "Dolby Atmos": { key: "dolby-atmos", src: "/logo/formats/dolby-atmos-stacked.png", width: 42, height: 15 },
+    TrueHD: { key: "dolby-truehd", src: "/logo/formats/dolby-truehd.svg", width: 59, height: 14 },
+    "DTS:X": { key: "dts-x", src: "/logo/formats/dts-x.svg", width: 39, height: 13 },
 };
 
 function StreamFormatBadge({ format }: { format: string }) {
     const logo = formatLogos[format];
     let content: ReactNode = format;
     if (logo) {
-        content = <span aria-hidden="true" className={styles.streamBadgeLogo} data-format-logo={logo} />;
+        // eslint-disable-next-line @next/next/no-img-element
+        content = <img aria-hidden="true" alt="" className={styles.streamBadgeLogo} data-format-logo={logo.key} src={logo.src} width={logo.width} height={logo.height} draggable={false} />;
     } else if (format === "AV1") {
         content = <span aria-hidden="true" className={styles.streamBadgeAv1}>
             {/* eslint-disable-next-line @next/next/no-img-element */}

@@ -415,46 +415,45 @@
   font-weight: 600;
 }
 
+/* Dark artwork drawn as a solid silhouette in the badge text color: black in light mode, white in dark mode. */
 .streamBadgeLogo {
   display: block;
   flex: none;
-  background: currentColor;
-  mask: var(--format-logo) center / contain no-repeat;
-  -webkit-mask: var(--format-logo) center / contain no-repeat;
+  object-fit: contain;
+  filter: brightness(0);
+  user-select: none;
+}
+
+:global(.dark) .streamBadgeLogo {
+  filter: brightness(0) invert(1);
 }
 
 .streamBadgeLogo[data-format-logo="imax"] {
-  --format-logo: url("/logo/formats/imax.png");
   width: 3.4rem;
   height: 0.65rem;
 }
 
 .streamBadgeLogo[data-format-logo="dolby-vision"] {
-  --format-logo: url("/logo/formats/dolby-vision-stacked.png");
   width: 2.6rem;
   height: 0.965rem;
 }
 
 .streamBadgeLogo[data-format-logo="dolby-atmos"] {
-  --format-logo: url("/logo/formats/dolby-atmos-stacked.png");
   width: 2.6rem;
   height: 0.965rem;
 }
 
 .streamBadgeLogo[data-format-logo="hdr10plus"] {
-  --format-logo: url("/logo/formats/hdr10plus.svg");
   width: 3.15rem;
   height: 0.7rem;
 }
 
 .streamBadgeLogo[data-format-logo="dolby-truehd"] {
-  --format-logo: url("/logo/formats/dolby-truehd.svg");
   width: 3.7rem;
   height: 0.9rem;
 }
 
 .streamBadgeLogo[data-format-logo="dts-x"] {
-  --format-logo: url("/logo/formats/dts-x.svg");
   width: 2.45rem;
   height: 0.8rem;
 }
@@ -477,5 +476,6 @@
 :global(.dark) .streamBadgeAv1 .av1White { display: block; }
 
 @media (forced-colors: active) {
-  .streamBadgeLogo { background: CanvasText; }
+  .streamBadgeLogo { filter: brightness(0) invert(1); }
+  :global(html:not(.dark)) .streamBadgeLogo { filter: brightness(0); }
 }
