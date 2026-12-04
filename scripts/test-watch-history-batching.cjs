@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { load } = require('./test-support/react-hooks.cjs');
+const { stremioStore } = require('./test-support/stremio-store.cjs');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
 const bits = load('lib/stremio-watched.ts', { 'server-only': {} });
@@ -7,7 +8,7 @@ const calls = [], pending = new Map();
 let active = 0, peak = 0, reads = 0;
 const ids = ['tmdb:1', 'tmdb:2', 'tmdb:3'];
 const history = load('app/actions/watch-history.ts', {
-    '@/lib/server/auth': { getAuthData: async () => ({ authKey: 'fixture' }) },
+    '@/lib/server/sync/store': stremioStore({ fetch: (...args) => historyFetch(...args) }).store,
     '@/lib/stremio-watched': bits,
     './tv-shows': { fetchEpisodes: async (id, season, _signal, includeArtwork) => {
         assert.equal(includeArtwork, false, "Watched badges must not resolve episode thumbnails");
@@ -18,14 +19,15 @@ const history = load('app/actions/watch-history.ts', {
         await work.promise; active--;
         return [{ id: `${id}:1:1`, season: 1, episode: 1 }];
     } },
-}, { fetch: async (_url, options) => {
+});
+async function historyFetch(_url, options) {
     reads++;
     assert.equal(new Set(JSON.parse(options.body).ids).size, 4);
     return { ok: true, json: async () => ({ result: [
         ...ids.map(id => ({ _id: id, type: 'series', state: { watchedEpisodes: [1, 1] } })),
         { _id: 'movie', type: 'movie', state: { flaggedWatched: 1 } },
     ] }) };
-} });
+}
 (async () => {
     const response = history.fetchWatchedItems([
         { id: ids[0], type: 'series' }, { id: ids[0], type: 'series' },

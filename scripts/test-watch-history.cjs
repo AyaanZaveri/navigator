@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
+const { stremioStore } = require('./test-support/stremio-store.cjs');
 
 function load(file, globals = {}) {
     const context = { exports: {}, Buffer, URLSearchParams, AbortSignal, console, ...globals };
@@ -35,9 +36,13 @@ async function run() {
         { id: 'show:1:1', season: 1, episode: 1 },
     ];
     assert.deepEqual([...bits.orderedEpisodeIds(episodes)], ['show:0:1', 'show:1:1', 'show:1:2'], 'Match official Stremio season/episode ordering, including season zero');
+    const sync = stremioStore({ authKey: 'test-only', fetch: (...args) => globals.fetch(...args) });
     const globals = {
         require: name => {
-            if (name === './auth' || name === '@/lib/server/auth') return { getAuthData: async () => ({ authKey: 'test-only' }) };
+            if (name === './auth' || name === '@/lib/server/auth') return { getAuthData: sync.getAuthData };
+            if (name === '@/lib/server/sync/store') return sync.store;
+            if (name === '@/lib/server/sync/types') return sync.types;
+            if (name === '@/lib/server/sync/merge') return sync.merge;
             if (name === '@/lib/server/metadata-provider') return { getMetadataProvider: async () => 'auto' };
             if (name === '@/lib/tmdb-artwork') return { getTMDBArtwork: async () => undefined };
             if (name === './tv-shows') return { fetchEpisodes: async (id, _season, _signal, includeArtwork) => {

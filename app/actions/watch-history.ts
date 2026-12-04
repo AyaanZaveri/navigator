@@ -1,6 +1,7 @@
 "use server";
 
-import { getAuthData } from "@/lib/server/auth";
+import { readLibrary, writeLibrary } from "@/lib/server/sync/store";
+import type { LibraryItemRecord } from "@/lib/server/sync/types";
 import { fetchEpisodes } from "./tv-shows";
 import { orderedEpisodeIds, setVideoWatched, watchedVideoIds } from "@/lib/stremio-watched";
 import { watchHistoryKey, type WatchHistoryItem, type WatchHistoryRequest, type WatchStatusInput } from "@/lib/watch-history";
@@ -14,17 +15,9 @@ export async function fetchWatchedItems(requests: WatchHistoryRequest[]): Promis
     const selected = [...new Map(valid.map(item => [watchHistoryKey(item), item])).values()];
     if (!selected.length) return {};
     try {
-        const { authKey } = await getAuthData();
-        const response = await fetch("https://api.strem.io/api/datastoreGet", {
-            method: "POST", redirect: "manual", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ authKey, collection: "libraryItem", ids: [...new Set(selected.map(item => item.id))], all: false }),
-            cache: "no-store", signal: AbortSignal.timeout(10_000),
-        });
-        if (!response.ok) return null;
-        const data = await response.json();
-        if (data?.error || !Array.isArray(data?.result)) return null;
-        const items = new Map<string, (typeof data.result)[number]>();
-        for (const item of data.result) {
+        const records = await readLibrary([...new Set(selected.map(item => item.id))]);
+        const items = new Map<string, LibraryItemRecord>();
+        for (const item of records) {
             const key = `${item.type}:${item._id || item.id}`;
             if (!items.has(key)) items.set(key, item);
         }
@@ -35,6 +28,8 @@ export async function fetchWatchedItems(requests: WatchHistoryRequest[]): Promis
             const state = item?.state;
             const watched = new Set<string>();
             if (request.type === "series" && state) {
+                // Row-based backends list episode IDs directly.
+                state.watchedVideoIds?.forEach(id => { if (typeof id === "string") watched.add(id); });
                 if (state.watched || Array.isArray(state.watchedEpisodes)) {
                     const regular = await fetchEpisodes(request.id, undefined, undefined, false);
                     const specials = /^tmdb:/.test(request.id) ? await fetchEpisodes(request.id, 0, undefined, false) : [];
@@ -68,19 +63,10 @@ export async function setWatchedStatus(input: WatchStatusInput): Promise<WatchHi
         || typeof input.name !== "string" || !input.name || input.name.length > 1000
         || (input.type === "series" && (typeof input.videoId !== "string" || !input.videoId || input.videoId.length > 500))) return null;
     try {
-        const { authKey } = await getAuthData();
-        const response = await fetch("https://api.strem.io/api/datastoreGet", {
-            method: "POST", redirect: "manual", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ authKey, collection: "libraryItem", ids: [input.id], all: false }),
-            cache: "no-store", signal: AbortSignal.timeout(10_000),
-        });
-        if (!response.ok) return null;
-        const data = await response.json();
-        if (data?.error || !Array.isArray(data?.result)) return null;
-        const existing = data.result.find((item: { _id?: string; id?: string }) => (item._id || item.id) === input.id);
+        const existing = (await readLibrary([input.id])).find(item => (item._id || item.id) === input.id);
         if (existing && existing.type !== input.type) return null;
         const now = new Date().toISOString();
-        const state = {
+        const state: Record<string, any> = {
             lastWatched: null, timeWatched: 0, timeOffset: 0, overallTimeWatched: 0,
             timesWatched: 0, flaggedWatched: 0, duration: 0, video_id: null, watched: null, noNotif: false,
             ...existing?.state,
@@ -92,15 +78,19 @@ export async function setWatchedStatus(input: WatchStatusInput): Promise<WatchHi
             const ids = orderedEpisodeIds([...episodes, ...specials]);
             if (!ids.includes(input.videoId!)) return null;
             watchedVideoIds(state.watched, ids, state.watchedEpisodes).forEach(id => watched.add(id));
+            const listed = new Set<string>((state.watchedVideoIds ?? []).filter((id: unknown): id is string => typeof id === "string"));
+            listed.forEach(id => watched.add(id));
             if (state.flaggedWatched > 0 && state.video_id) watched.add(state.video_id);
             // Migrate the latest per-video flag if older playback didn't save it.
             let encoded = state.watched;
             if (state.flaggedWatched > 0 && state.video_id) encoded = setVideoWatched(encoded, ids, state.video_id, true, state.watchedEpisodes);
+            // Carry episodes another backend listed into Stremio's encoding.
+            for (const id of listed) if (ids.includes(id)) encoded = setVideoWatched(encoded, ids, id, true, state.watchedEpisodes);
             const updated = setVideoWatched(encoded, ids, input.videoId!, input.watched, state.watchedEpisodes);
             if (encoded && updated === encoded
                 && setVideoWatched(encoded, ids, input.videoId!, !input.watched, state.watchedEpisodes) === encoded) return null;
             // An unmappable/corrupt history must not be silently replaced.
-            const actual = new Set(watchedVideoIds(updated, ids));
+            const actual = new Set([...watchedVideoIds(updated, ids), ...[...listed].filter(id => !ids.includes(id))]);
             const expected = new Set(watched);
             if (input.watched) expected.add(input.videoId!);
             else expected.delete(input.videoId!);
@@ -110,6 +100,7 @@ export async function setWatchedStatus(input: WatchStatusInput): Promise<WatchHi
             delete state.watchedEpisodes;
             if (input.watched) watched.add(input.videoId!);
             else watched.delete(input.videoId!);
+            state.watchedVideoIds = [...watched];
             // Stremio's MarkVideoAsWatched changes the bitfield, not the
             // playback completion counter for the title.
             if (state.video_id === input.videoId) {
@@ -125,6 +116,7 @@ export async function setWatchedStatus(input: WatchStatusInput): Promise<WatchHi
                 state.timeWatched = 0;
                 state.watched = null;
                 delete state.watchedEpisodes;
+                delete state.watchedVideoIds;
             }
         }
         if (input.watched) state.lastWatched = now;
@@ -132,14 +124,10 @@ export async function setWatchedStatus(input: WatchStatusInput): Promise<WatchHi
             _id: input.id, name: input.name, type: input.type, poster: null, posterShape: "poster",
             removed: true, temp: true, _ctime: now, ...existing, _mtime: now, state,
         };
-        const write = await fetch("https://api.strem.io/api/datastorePut", {
-            method: "POST", redirect: "manual", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ authKey, collection: "libraryItem", changes: [payload] }),
-            cache: "no-store", signal: AbortSignal.timeout(10_000),
-        });
-        if (!write.ok) return null;
-        const result = await write.json();
-        if (result?.error || (result?.result !== true && result?.result?.success !== true)) return null;
+        await writeLibrary([{
+            ...payload,
+            ...(!input.watched ? { navigatorChange: input.type === "movie" ? { unwatchedMovie: true } : { unwatchedVideoIds: [input.videoId!] } } : {}),
+        }]);
         return { movieWatched: input.type === "movie" && input.watched, watchedEpisodeIds: [...watched] };
     } catch { return null; }
 }

@@ -4,7 +4,9 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cookieRequiresHttps } from "@/lib/cookie-policy";
 import { getAuthData } from "@/lib/server/auth";
-import { createSession, readSession, publicUser, SESSION_COOKIE, SESSION_SECONDS, STREMIO_LINK_COOKIE, sealStremioLink, readStremioLink, type SessionUser } from "@/lib/server/session";
+import { readAddonCollection } from "@/lib/addon-management";
+import { createSession, readSession, SESSION_COOKIE, SESSION_SECONDS, STREMIO_LINK_COOKIE, sealStremioLink, readStremioLink, type SessionUser, type StremioProfileState, PRIMARY_ACCOUNT_COOKIE } from "@/lib/server/session";
+import { NUVIO_SESSION_COOKIE, nuvioSignOut, readNuvioSession } from "@/lib/server/sync/nuvio/session";
 import type {
   StremioAuthData,
   StremioAddon,
@@ -16,23 +18,23 @@ let addonCollectionGeneration = 0;
 
 let addonCollectionCache:
   | {
-      authKey: string;
+      scopeKey: string;
       expiresAt: number;
       addons: StremioAddon[];
     }
   | null = null;
 let addonCollectionRequest:
   | {
-      authKey: string;
+      scopeKey: string;
       promise: Promise<StremioAddon[]>;
     }
   | null = null;
 
 // ─── Cookie Helpers ──────────────────────────────────────────────
 
-async function setAuthCookie(data: StremioAuthData) {
+async function setAuthCookie(data: StremioAuthData, profile: StremioProfileState = {}) {
   const cookieStore = await cookies();
-  cookieStore.set(SESSION_COOKIE, await createSession(data.authKey, data.user), {
+  cookieStore.set(SESSION_COOKIE, await createSession(data.authKey, data.user, profile), {
     path: "/",
     maxAge: SESSION_SECONDS,
     sameSite: "lax",
@@ -85,7 +87,9 @@ export async function finishStremioSignIn(attempt: string) {
     if (!userResponse.ok) return { status: "pending" as const };
     const userData = await userResponse.json();
     const user = userData.result?.user ?? userData.result;
-    await setAuthCookie({ authKey, user, timestamp: Date.now() });
+    // A linked key is the stremio.com web session. Signing out of Navigator
+    // must not end that session too.
+    await setAuthCookie({ authKey, user, timestamp: Date.now() }, { linked: true });
     jar.delete(STREMIO_LINK_COOKIE);
     return { status: "signed-in" as const };
   } catch { return { status: "pending" as const }; }
@@ -131,16 +135,18 @@ export async function authenticateUser(
   }
 }
 
-export async function endSession() {
+/** Signs out of Stremio only. Any Nuvio session stays signed in. */
+export async function signOutOfStremio() {
   const cookieStore = await cookies();
 
   try {
     const session = await readSession(cookieStore.get(SESSION_COOKIE)?.value);
-    if (session) {
+    if (session && !session.linked) {
+      // A profile key came from the master key, so end the master session.
       await fetch(`${STREMIO_API}/logout`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ authKey: session.authKey }),
+        body: JSON.stringify({ authKey: session.masterKey ?? session.authKey }),
         cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(5000),
       }).catch(() => {});
     }
@@ -150,8 +156,24 @@ export async function endSession() {
 
   cookieStore.delete(SESSION_COOKIE);
   cookieStore.delete(STREMIO_LINK_COOKIE);
+  cookieStore.delete(PRIMARY_ACCOUNT_COOKIE);
   addonCollectionCache = null;
   addonCollectionRequest = null;
+}
+
+/** Signs out of Nuvio only. Any Stremio session stays signed in. */
+export async function signOutOfNuvio() {
+  const cookieStore = await cookies();
+  const session = await readNuvioSession(cookieStore.get(NUVIO_SESSION_COOKIE)?.value).catch(() => null);
+  if (session) await nuvioSignOut(session).catch(() => {});
+  cookieStore.delete(NUVIO_SESSION_COOKIE);
+  cookieStore.delete(PRIMARY_ACCOUNT_COOKIE);
+  addonCollectionCache = null;
+  addonCollectionRequest = null;
+}
+
+export async function endSession() {
+  await Promise.all([signOutOfStremio(), signOutOfNuvio()]);
 }
 
 export async function logout() {
@@ -160,8 +182,8 @@ export async function logout() {
 }
 
 export async function getUser(): Promise<SessionUser | null> {
-  const session = await readSession((await cookies()).get(SESSION_COOKIE)?.value);
-  return session ? publicUser(session.user) : null;
+  const session = await getAuthData().catch(() => null);
+  return session ? { _id: session.user._id, email: session.user.email } : null;
 }
 
 export async function isAuthenticated(): Promise<boolean> {
@@ -173,45 +195,32 @@ export async function isAuthenticated(): Promise<boolean> {
 
 export async function getInstalledAddons(throwOnError = false): Promise<StremioAddon[]> {
   try {
-    const { authKey } = await getAuthData();
+    const { scopeKey, backends } = await getAuthData();
     const now = Date.now();
 
     if (
-      addonCollectionCache?.authKey === authKey &&
+      addonCollectionCache?.scopeKey === scopeKey &&
       addonCollectionCache.expiresAt > now
     ) {
       return addonCollectionCache.addons;
     }
 
-    if (addonCollectionRequest?.authKey === authKey) {
+    if (addonCollectionRequest?.scopeKey === scopeKey) {
       return await addonCollectionRequest.promise;
     }
 
     const generation = addonCollectionGeneration;
     const promise = (async () => {
-      const response = await fetch(`${STREMIO_API}/addonCollectionGet`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "AddonCollectionGet", authKey, update: true }),
-        signal: AbortSignal.timeout(8000),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Add-on collection unavailable (${response.status})`);
-      }
-
-      const data = await response.json();
-      const addons = data.result?.addons;
-      if (!Array.isArray(addons)) throw new Error("Invalid add-on collection response");
+      const addons = await readAddonCollection(backends);
       if (generation === addonCollectionGeneration) addonCollectionCache = {
-        authKey,
+        scopeKey,
         expiresAt: Date.now() + ADDON_COLLECTION_CACHE_TTL_MS,
         addons,
       };
       return addons;
     })();
 
-    const request = { authKey, promise };
+    const request = { scopeKey, promise };
     addonCollectionRequest = request;
 
     try {
@@ -241,6 +250,7 @@ export async function invalidateAddonCollection() {
 export async function clearAuthData() {
   const cookieStore = await cookies();
   cookieStore.delete(SESSION_COOKIE);
+  cookieStore.delete(NUVIO_SESSION_COOKIE);
   addonCollectionCache = null;
   addonCollectionRequest = null;
 }

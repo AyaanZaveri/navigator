@@ -3,9 +3,9 @@ import { addonLinks, findInstalledAddon, readAddonCollection } from "@/lib/addon
 
 export async function GET(request: Request, { params }: { params: Promise<{ key: string }> }) {
     try {
-        const { authKey } = await getAuthData();
+        const { backends } = await getAuthData();
         const { key } = await params;
-        const addon = findInstalledAddon(await readAddonCollection(authKey), key);
+        const addon = findInstalledAddon(await readAddonCollection(backends), key);
         const { configureUrl } = addonLinks(addon);
         if (!configureUrl) return new Response("This addon does not provide a settings page.", { status: 404 });
         // The desktop app opens external pages in the system browser, which has no
