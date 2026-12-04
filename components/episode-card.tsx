@@ -10,6 +10,8 @@ import React from "react";
 import { IntentLink } from "@/components/intent-link";
 import { Play } from "lucide-react";
 import { usePlaybackActions } from "@/contexts/MediaPlayerContext";
+import { usePlaybackWarmup } from "@/components/use-playback-warmup";
+import type { MediaToPlay } from "@/lib/atoms";
 import type { Episode } from "@/app/actions/tv-shows";
 import { buildEpisodePath } from "@/lib/series-route";
 import styles from "./media-card.module.css";
@@ -24,6 +26,7 @@ export function EpisodeCard({
   seriesId: string;
 }) {
   const { playMedia, setIsPlayerVisible } = usePlaybackActions();
+  const playbackWarmup = usePlaybackWarmup();
   const [pressed, setPressed] = React.useState(false);
 
   const linkHref = buildEpisodePath(seriesId, episode.season, episode.episode);
@@ -38,24 +41,25 @@ export function EpisodeCard({
     onBlur: metadataIntent.cancel,
   };
 
+  const episodeMedia = (): MediaToPlay => ({
+    detailsPath: linkHref,
+    id: seriesId,
+    name: episode.title || `Episode ${episode.episode}`,
+    type: "series",
+    mediaSourceId: episode.id,
+    seriesId,
+    episodeTitle: episode.title || `Episode ${episode.episode}`,
+    seasonNumber: episode.season,
+    episodeNumber: episode.episode,
+    resumePositionTicks: episode.resumePositionTicks,
+    backdropUrl: episode.thumbnail,
+  });
+
   const handlePlayClick = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-
-    await playMedia({
-      detailsPath: linkHref,
-      animateEntrance: e.detail > 0,
-      id: seriesId,
-      name: episode.title || `Episode ${episode.episode}`,
-      type: "series",
-      mediaSourceId: episode.id,
-      seriesId,
-      episodeTitle: episode.title || `Episode ${episode.episode}`,
-      seasonNumber: episode.season,
-      episodeNumber: episode.episode,
-      resumePositionTicks: episode.resumePositionTicks,
-      backdropUrl: episode.thumbnail,
-    });
+    const media = episodeMedia();
+    await playMedia({ ...(playbackWarmup.take(media) ?? media), animateEntrance: e.detail > 0 });
     setIsPlayerVisible(true);
   };
 
@@ -87,10 +91,10 @@ export function EpisodeCard({
               type="button"
               aria-label={"Play " + (episode.title || "Episode " + episode.episode)}
               onClick={handlePlayClick}
-            onPointerEnter={event => { preloadPlayer(); if (event.pointerType === "mouse") metadataIntent.start(); }}
-            onPointerLeave={metadataIntent.cancel}
-            onFocus={() => { preloadPlayer(); metadataIntent.start(); }}
-            onBlur={metadataIntent.cancel}
+            onPointerEnter={event => { preloadPlayer(); if (event.pointerType === "mouse") { metadataIntent.start(); playbackWarmup.intent(episodeMedia()); } }}
+            onPointerLeave={() => { metadataIntent.cancel(); playbackWarmup.leave(episodeMedia()); }}
+            onFocus={() => { preloadPlayer(); metadataIntent.start(); playbackWarmup.intent(episodeMedia()); }}
+            onBlur={() => { metadataIntent.cancel(); playbackWarmup.leave(episodeMedia()); }}
               className={styles.playButton + " rounded-full p-3"} draggable={false}
             >
               <Play className="h-6 w-6 text-white fill-white" />

@@ -8,15 +8,18 @@ import { useSettings } from "@/contexts/settings-context";
 import { desktopBridge } from "@/lib/desktop/bridge";
 import { prepareNextEpisode } from "@/lib/media/prefetch-next-episode";
 import { preloadNextVideo } from "@/lib/media/preload-next-video";
-import { createTitlePlaybackWarmup } from "@/lib/media/title-playback-warmup";
+import { createTitlePlaybackWarmup, titleWarmupKey } from "@/lib/media/title-playback-warmup";
 import { routePrefetchAllowed } from "@/lib/route-prefetch";
 import type { MediaToPlay } from "@/lib/atoms";
 
 /** A pointer that rests this long on a play control is a sign of intent. */
 const INTENT_DELAY_MS = 150;
+/** A move between two controls of one title (a row and its Play button) keeps the warmup. */
+const LEAVE_GRACE_MS = 120;
 
 // One title warms at a time across the app: a new intent replaces the last.
 let owner: ReturnType<typeof createTitlePlaybackWarmup> | undefined;
+let leaving: { key: string; media: MediaToPlay; timer: ReturnType<typeof setTimeout> } | undefined;
 let queries: ReturnType<typeof useStreamQueries> | null = null;
 const native = () => Boolean(desktopBridge());
 function sharedWarmup() {
@@ -51,12 +54,18 @@ export function usePlaybackWarmup() {
             clearTimeout(timer.current);
             // A series without an episode could warm the wrong one.
             if (!allowed || (media.type === "series" && !media.mediaSourceId && !media.streamUrl)) return;
+            if (leaving?.key === titleWarmupKey(media)) { clearTimeout(leaving.timer); leaving = undefined; }
             timer.current = setTimeout(() => { if (routePrefetchAllowed()) sharedWarmup().warm(media); }, delay);
         },
         /** The person left this control: stop its warmup. */
         leave(media: MediaToPlay) {
             clearTimeout(timer.current);
-            sharedWarmup().cancel(media);
+            // An earlier departure that is still pending ends now.
+            if (leaving) { clearTimeout(leaving.timer); sharedWarmup().cancel(leaving.media); }
+            const current = leaving = { key: titleWarmupKey(media), media, timer: setTimeout(() => {
+                if (leaving === current) leaving = undefined;
+                sharedWarmup().cancel(media);
+            }, LEAVE_GRACE_MS) };
         },
         /** The prepared media for Play. Unfinished work stops, so it cannot compete with playback. */
         take(media: MediaToPlay) {
