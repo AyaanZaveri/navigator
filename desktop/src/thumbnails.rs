@@ -5,7 +5,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Condvar, Mutex, Weak},
     time::{Duration, Instant},
 };
 
@@ -13,9 +13,14 @@ use std::{
 /// control hides. A warm hint after this interval reopens them if they idled out.
 const KEEP_DECODERS: Duration = Duration::from_secs(45);
 const WARM_AFTER: Duration = Duration::from_secs(35);
-/// Keyframes a hover may move and still count as the same scrub. A larger
-/// move is a jump, and reads for the old area are superseded.
+/// Keyframes a resting target may be from the frame on screen and still count
+/// as the same scrub. A larger distance is a jump, and reads for the old area
+/// are superseded.
 const JUMP_KEYFRAMES: usize = 3;
+/// Time without a new target before the pointer counts as resting. During a
+/// scrub, targets arrive every 24 ms and in-flight reads must finish, so the
+/// seek bar keeps showing frames along the way.
+const REST: Duration = Duration::from_millis(80);
 
 type Emit = Arc<dyn Fn(Value) + Send + Sync>;
 #[derive(Clone, Copy)]
@@ -37,6 +42,10 @@ struct State {
     last_index: Option<usize>,
     direction: isize,
     last_use: Instant,
+    /// Keyframe time of the last frame sent to the seek bar.
+    shown: Option<u64>,
+    /// The newest request and when it came, until the rest check runs.
+    armed: Option<(u64, Instant)>,
 }
 struct Shared {
     state: Mutex<State>,
@@ -44,6 +53,8 @@ struct Shared {
     emit: Emit,
     images: Option<crate::thumbnail_images::ImageServer>,
     cancel: Option<crate::media_cache::PreviewCancel>,
+    /// Wakes the rest check when a target arrives or the source closes.
+    moved: Condvar,
 }
 
 /// Dropping a source cancels publication, even if a bounded HTTP read is finishing.
@@ -70,6 +81,7 @@ impl Previews {
             emit,
             images,
             cancel,
+            moved: Condvar::new(),
             state: Mutex::new(State {
                 decoder: None,
                 wanted: None,
@@ -82,8 +94,16 @@ impl Previews {
                 last_index: None,
                 direction: 0,
                 last_use: Instant::now(),
+                shown: None,
+                armed: None,
             }),
         });
+        if shared.cancel.is_some() {
+            let resting = shared.clone();
+            let _ = std::thread::Builder::new()
+                .name("preview-rest".into())
+                .spawn(move || supersede_after_rest(&resting));
+        }
         let opened = shared.clone();
         let _ = std::thread::Builder::new()
             .name("preview-index".into())
@@ -158,19 +178,50 @@ impl Previews {
             position: (seconds * 1000.0) as u64,
         });
         state.expected = None;
-        // After a jump, every fetch worker may still wait on a far keyframe.
-        // Supersede those reads first, so a worker takes this target at once.
-        let index = state.wanted.zip(state.decoder.as_ref())
-            .map(|(wanted, decoder)| decoder.keyframes().at(wanted.position));
-        if let (Some(index), Some(previous), Some(cancel)) = (index, state.last_index, &self.shared.cancel)
-            && index.abs_diff(previous) > JUMP_KEYFRAMES
-        {
-            cancel.cancel();
+        // Restart the rest check. Reads for passed targets keep running, so
+        // a scrub shows the frames they return.
+        if self.shared.cancel.is_some() {
+            state.armed = Some((request, Instant::now()));
+            self.shared.moved.notify_all();
         }
         let result = answer(&mut state, &self.shared);
         drop(state);
         if let Some((request, image)) = result {
             send(&self.shared, Some(request), image);
+        }
+    }
+}
+/// After a jump, every fetch worker may still wait on a keyframe in the old
+/// area. When the pointer rests on a target that waits for a worker, far from
+/// the frame on screen, supersede those reads so a worker takes it at once.
+/// Superseding on every target would cancel each read a scrub starts, and the
+/// seek bar would show nothing until the pointer stopped.
+fn supersede_after_rest(shared: &Shared) {
+    let mut state = shared.state.lock().unwrap();
+    loop {
+        if state.closed {
+            return;
+        }
+        let Some((request, at)) = state.armed else {
+            state = shared.moved.wait(state).unwrap();
+            continue;
+        };
+        let left = REST.saturating_sub(at.elapsed());
+        if !left.is_zero() {
+            state = shared.moved.wait_timeout(state, left).unwrap().0;
+            continue;
+        }
+        state.armed = None;
+        let jumped = state.wanted.filter(|wanted| wanted.id == request)
+            .zip(state.decoder.as_ref())
+            .is_some_and(|(wanted, decoder)| {
+                let keys = decoder.keyframes();
+                let index = keys.at(wanted.position);
+                decoder.waiting()
+                    && state.shown.is_none_or(|shown| index.abs_diff(keys.at(shown)) > JUMP_KEYFRAMES)
+            });
+        if jumped && let Some(cancel) = &shared.cancel {
+            cancel.cancel();
         }
     }
 }
@@ -313,7 +364,8 @@ fn publish(weak: &Weak<Shared>, image: Arc<Thumbnail>) {
 }
 fn send(shared: &Shared, request: Option<Request>, image: Option<Picture>) {
     let range = image.as_ref().and_then(|(time, _)| {
-        let state = shared.state.lock().unwrap();
+        let mut state = shared.state.lock().unwrap();
+        state.shown = Some(*time);
         let keys = state.decoder.as_ref()?.keyframes();
         let index = keys.at(*time);
         let start = keys.entries.get(index)?.time_ms;
@@ -343,6 +395,7 @@ impl Drop for Previews {
         state.closed = true;
         state.wanted = None;
         state.decoder = None;
+        self.shared.moved.notify_all();
     }
 }
 
