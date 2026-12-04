@@ -1,11 +1,11 @@
 "use client";
 
-import { Suspense, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { Suspense, use, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AdaptiveHeaderLogo } from "@/components/adaptive-header-logo";
 import { useTheme } from "next-themes";
-import { ChevronLeft, Home, LogIn, Puzzle, Settings } from "lucide-react";
+import { ChevronLeft, Home, LogIn, Puzzle, Settings, Users } from "lucide-react";
 import { useAccountAccess } from "@/contexts/account-context";
 import { logout } from "@/app/actions";
 import { useIsPlayerVisible } from "@/contexts/MediaPlayerContext";
@@ -16,11 +16,14 @@ import { DesktopUpdateButton } from "@/components/desktop-update-button";
 import { useNavigatorShortcut } from "@/hooks/use-navigator-shortcut";
 import { desktopBridge } from "@/lib/desktop/bridge";
 import styles from "./app-header.module.css";
+import type { HeaderProfile } from "@/lib/server/header-profile";
 import { ProgressiveBlur } from "@/components/motion-primitives/progressive-blur";
 
 const subscribe = () => () => {};
 
-function ProfileMenu({ email, onSignOut = logout }: { email: string; onSignOut?: typeof logout }) {
+type ProfileMenuProps = { email: string; profile?: HeaderProfile | null; onSignOut?: typeof logout };
+
+function ProfileMenu({ email, profile, onSignOut = logout }: ProfileMenuProps) {
     const router = useRouter();
     const [shortcutModifier] = useNavigatorShortcut();
     const { theme, setTheme } = useTheme();
@@ -30,13 +33,14 @@ function ProfileMenu({ email, onSignOut = logout }: { email: string; onSignOut?:
     return (
         <UserMenu
             className={styles.avatar}
-            user={{ name: email.split("@")[0] || "User", email }}
+            user={{ name: profile?.name || email.split("@")[0] || "User", email, avatarSrc: profile?.avatarUrl ?? undefined }}
             align="end"
             theme={preference}
             onThemeChange={setTheme}
             items={[
                 { label: "Home", icon: <Home size={16} aria-hidden="true" />, onSelect: () => router.push("/") },
                 { label: "Settings", keys: [shortcutModifier, ","], icon: <Settings size={16} aria-hidden="true" />, onSelect: () => router.push("/settings") },
+                { label: "Accounts", icon: <Users size={16} aria-hidden="true" />, onSelect: () => router.push("/settings/accounts") },
                 { label: "Add-ons", icon: <Puzzle size={16} aria-hidden="true" />, onSelect: () => router.push("/addons") },
                 ...(mounted && ["android", "ios"].includes(desktopBridge()?.platform ?? "") ? [
                     { label: "App settings", icon: <Settings size={16} aria-hidden="true" />, onSelect: () => desktopBridge()?.send({ type: "settings" }) },
@@ -68,8 +72,12 @@ function DetailBackButton() {
     </Button>;
 }
 
-export function AppHeader({ email, overlay = false, onSignOut }: {
-    email: string; overlay?: boolean; onSignOut?: typeof logout;
+function LoadedProfileMenu({ profile, ...props }: Omit<ProfileMenuProps, "profile"> & { profile: Promise<HeaderProfile | null> }) {
+    return <ProfileMenu {...props} profile={use(profile)} />;
+}
+
+export function AppHeader({ email, profile, overlay = false, onSignOut }: {
+    email: string; profile?: Promise<HeaderProfile | null>; overlay?: boolean; onSignOut?: typeof logout;
 }) {
     const { authenticated, requestSignIn } = useAccountAccess();
     const isPlayerVisible = useIsPlayerVisible();
@@ -137,7 +145,9 @@ export function AppHeader({ email, overlay = false, onSignOut }: {
                 </div>
                 <div className={`${styles.profile} flex h-11 shrink-0 items-center justify-center gap-3`}>
                     <DesktopUpdateButton />
-                    {authenticated ? <ProfileMenu email={email} onSignOut={onSignOut} /> : (
+                    {authenticated ? (profile ? <Suspense fallback={<ProfileMenu email={email} onSignOut={onSignOut} />}>
+                        <LoadedProfileMenu email={email} profile={profile} onSignOut={onSignOut} />
+                    </Suspense> : <ProfileMenu email={email} onSignOut={onSignOut} />) : (
                         <Button variant="outline" className={`${styles.guestAccount} max-sm:size-11 max-sm:p-0`} onClick={requestSignIn} aria-label="Sign in">
                             <LogIn data-icon="inline-start" aria-hidden="true" />
                             <span className="hidden sm:inline">Sign in</span>

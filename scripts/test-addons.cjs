@@ -69,10 +69,28 @@ async function managementTests() {
       return { ok: true, json: async () => ({ result: { success: true } }) };
     },
   };
-  vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/addon-management.ts', 'utf8'), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-  }).outputText, server);
-  const { addonKey, addonLinks, removeInstalledAddon, addInstalledAddon } = server.exports;
+  const modules = new Map();
+  const loadModule = file => {
+    if (modules.has(file)) return modules.get(file);
+    const context = { ...server, exports: {}, console: { error() {} } };
+    modules.set(file, context.exports);
+    context.require = name => {
+      if (name === 'server-only') return {};
+      const dir = file.slice(0, file.lastIndexOf('/'));
+      const local = name.startsWith('@/lib/server/sync/') ? `lib/server/sync/${name.slice(18)}.ts`
+        : name.startsWith('.') ? `${require('node:path').posix.join(dir, name)}.ts` : null;
+      return local ? loadModule(local) : require(name);
+    };
+    vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    }).outputText, context);
+    return context.exports;
+  };
+  const management = loadModule('lib/addon-management.ts');
+  const account = [loadModule('lib/server/sync/stremio/backend.ts').stremioBackend('account-token')];
+  const { addonKey, addonLinks } = management;
+  const removeInstalledAddon = (_token, key) => management.removeInstalledAddon(account, key);
+  const addInstalledAddon = (_token, addon) => management.addInstalledAddon(account, addon);
   assert.equal(addonLinks(configured).configureUrl, 'https://example.com/personal-config/configure?option=1');
   assert.equal(addonLinks(protectedAddon).configureUrl, null);
   assert.equal(addonLinks({ ...configured, transportUrl: 'stremio://example.com/manifest.json' }).shareUrl,
@@ -93,7 +111,7 @@ async function managementTests() {
   assert.equal(writes.length, 0, 'Invalid reads and protected/missing addons never write the collection');
   malformed = false;
   failure = true;
-  await assert.rejects(removeInstalledAddon('account-token', addonKey(secondConfig.transportUrl)), /couldn’t update your add-ons/);
+  await assert.rejects(removeInstalledAddon('account-token', addonKey(secondConfig.transportUrl)), /Couldn’t (?:un)?install the add-on/);
   assert.equal(collection.length, 2, 'API errors preserve the installed collection');
   failure = false;
   collection = [protectedAddon, configured, secondConfig];
@@ -110,7 +128,7 @@ async function managementTests() {
   await assert.rejects(addInstalledAddon('account-token', configured), /already installed/);
   assert.equal(writes.length, beforeDuplicate, 'Duplicate installs never replace the collection');
   failure = true;
-  await assert.rejects(addInstalledAddon('account-token', secondConfig), /couldn’t update your add-ons/);
+  await assert.rejects(addInstalledAddon('account-token', secondConfig), /Couldn’t (?:un)?install the add-on/);
   assert.equal(collection.length, 2, 'Failed installs preserve the collection');
   failure = false;
   await Promise.all([

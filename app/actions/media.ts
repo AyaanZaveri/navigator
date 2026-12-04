@@ -21,15 +21,17 @@ import type {
   StremioStreamResponse,
 } from "@/types/stremio";
 import { getAuthData } from "@/lib/server/auth";
+import { readLibrary, writeLibrary } from "@/lib/server/sync/store";
+import { SyncRequestError } from "@/lib/server/sync/types";
+import { libraryItemModified } from "@/lib/server/sync/merge";
 import { getInstalledAddons } from "./auth";
 import { completeMediaDescription } from "@/lib/media-description";
 import { mergePlaybackDetails } from "@/lib/media/playback-details";
-import { markVideoWatched, orderedEpisodeIds } from "@/lib/stremio-watched";
+import { markVideoWatched, orderedEpisodeIds, watchedVideoIds } from "@/lib/stremio-watched";
 import { fetchEpisodes } from "./tv-shows";
 import { resolveTMDBPlaybackId } from "@/lib/tmdb-discovery";
 import { parseSeriesRouteId } from "@/lib/series-route";
 
-const STREMIO_API = "https://api.strem.io/api";
 const ADDON_RESOURCE_TIMEOUT_MS = 3_500;
 
 // ─── Helpers ─────────────────────────────────────────────────────
@@ -609,12 +611,9 @@ type PlaybackMediaType = "movie" | "series";
 type PlaybackReportKind = "start" | "progress" | "stopped";
 export type PlaybackReportResult = boolean | { retryAfterMs: number };
 
-function playbackRequestFailure(response: Response): PlaybackReportResult {
-  const value = response.headers?.get("Retry-After");
-  if (!value) return false;
-  const seconds = Number(value);
-  const delay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - Date.now();
-  return Number.isFinite(delay) && delay > 0 ? { retryAfterMs: delay } : false;
+function playbackRequestFailure(error: unknown): PlaybackReportResult {
+  const delay = error instanceof SyncRequestError ? error.retryAfterMs : undefined;
+  return delay ? { retryAfterMs: delay } : false;
 }
 
 export interface PlaybackReportInput {
@@ -641,6 +640,7 @@ type LibraryItemState = {
   video_id: string | null;
   watched: string | null;
   watchedEpisodes?: (number | boolean)[];
+  watchedVideoIds?: string[];
   noNotif: boolean;
   navigatorSessionId?: string;
   navigatorWatchedTime?: number;
@@ -682,7 +682,6 @@ async function upsertPlaybackState(
   input: PlaybackReportInput
 ): Promise<PlaybackReportResult> {
   try {
-    const { authKey } = await getAuthData();
     // The cloud key is the title ID, never an episode ID. Manual stream
     // selection and automatic selection must write the same record.
     let titleId = input.mediaType === "series" ? parseSeriesRouteId(input.libraryItemId).seriesId : input.libraryItemId;
@@ -693,29 +692,13 @@ async function upsertPlaybackState(
     const currentTimeMs = toMilliseconds(input.currentTimeSeconds);
     const durationMs = toMilliseconds(input.durationSeconds);
 
-    const existingResponse = await fetch(`${STREMIO_API}/datastoreGet`, {
-      method: "POST", redirect: "manual",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        authKey,
-        collection: "libraryItem",
-        ids: [input.libraryItemId],
-        all: false,
-      }),
-      cache: "no-store",
-    });
-
-    if (!existingResponse.ok) {
-      console.error(
-        "Failed to fetch existing playback item:",
-        existingResponse.status
-      );
-      return playbackRequestFailure(existingResponse);
+    let existingItem: any;
+    try {
+      existingItem = (await readLibrary([input.libraryItemId])).find(item => (item?._id ?? item?.id) === input.libraryItemId) ?? null;
+    } catch (error) {
+      console.error("Failed to fetch existing playback item:", error);
+      return playbackRequestFailure(error);
     }
-
-    const existingData = await existingResponse.json();
-    if (existingData?.error || !Array.isArray(existingData?.result)) return false;
-    const existingItem = existingData.result.find((item: any) => (item?._id ?? item?.id) === input.libraryItemId) ?? null;
 
     const baseState: LibraryItemState = {
       ...existingItem?.state,
@@ -733,6 +716,7 @@ async function upsertPlaybackState(
         firstString(existingItem?.state?.video_id, input.videoId) || null,
       watched: firstString(existingItem?.state?.watched) || null,
       ...(Array.isArray(existingItem?.state?.watchedEpisodes) ? { watchedEpisodes: existingItem.state.watchedEpisodes } : {}),
+      ...(Array.isArray(existingItem?.state?.watchedVideoIds) ? { watchedVideoIds: existingItem.state.watchedVideoIds } : {}),
       noNotif: Boolean(existingItem?.state?.noNotif),
     };
 
@@ -795,6 +779,9 @@ async function upsertPlaybackState(
       const ids = orderedEpisodeIds([...episodes, ...specials]);
       if (previousWatchedVideo) baseState.watched = markVideoWatched(baseState.watched, ids, previousWatchedVideo, baseState.watchedEpisodes);
       if (baseState.flaggedWatched > 0) baseState.watched = markVideoWatched(baseState.watched, ids, input.videoId, baseState.watchedEpisodes);
+      // Row-based backends read explicit episode IDs, not the bitfield.
+      const listed = new Set([...watchedVideoIds(baseState.watched, ids, baseState.watchedEpisodes), ...(baseState.watchedVideoIds ?? [])]);
+      baseState.watchedVideoIds = [...listed];
     }
 
     // Match Stremio behavior for completed playback when stopping near credits.
@@ -834,24 +821,13 @@ async function upsertPlaybackState(
           : {},
     };
 
-    const writeResponse = await fetch(`${STREMIO_API}/datastorePut`, {
-      method: "POST", redirect: "manual",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        authKey,
-        collection: "libraryItem",
-        changes: [payload],
-      }),
-      cache: "no-store",
-    });
-
-    if (!writeResponse.ok) {
-      console.error("Failed to update playback state:", writeResponse.status);
-      return playbackRequestFailure(writeResponse);
+    try {
+      await writeLibrary([payload]);
+      return true;
+    } catch (error) {
+      console.error("Failed to update playback state:", error);
+      return playbackRequestFailure(error);
     }
-
-    const writeData = await writeResponse.json();
-    return !writeData?.error && (writeData?.result === true || writeData?.result?.success === true);
   } catch (error) {
     console.error("Failed to report playback state:", error);
     return false;
@@ -890,17 +866,12 @@ export interface PlaybackProgressIdentity {
   tmdbId?: number;
 }
 
-function libraryItemModified(item: { _mtime?: string; state?: { lastWatched?: string } }): number {
-  return Date.parse(item._mtime || item.state?.lastWatched || "") || 0;
-}
-
 export async function fetchPlaybackProgress(
   libraryItemId: string,
   videoId?: string,
   identity?: PlaybackProgressIdentity,
 ): Promise<PlaybackProgressState | null> {
   try {
-    const { authKey } = await getAuthData();
     const ids = [libraryItemId];
     if (identity && /^tmdb:[1-9]\d*$/.test(libraryItemId)) {
       const imdbId = identity.imdbId && /^tt\d+$/.test(identity.imdbId) ? identity.imdbId
@@ -909,31 +880,12 @@ export async function fetchPlaybackProgress(
     } else if (identity?.tmdbId && Number.isSafeInteger(identity.tmdbId) && identity.tmdbId > 0 && /^tt\d+$/.test(libraryItemId)) {
       ids.push(`tmdb:${identity.tmdbId}`);
     }
-    const response = await fetch(`${STREMIO_API}/datastoreGet`, {
-      method: "POST", redirect: "manual",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        authKey,
-        collection: "libraryItem",
-        ids,
-        all: false,
-      }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(10_000),
-    });
-
-    if (!response.ok) {
-      console.error("Failed to fetch playback progress:", response.status);
-      return null;
-    }
-
-    const data = await response.json();
-    if (data?.error || !Array.isArray(data?.result)) return null;
+    const records = await readLibrary(ids);
     // Compare both records before checking the episode, so a stale alias
     // cannot restore progress that the newer record cleared or replaced.
     let item;
     for (const id of ids) {
-      const candidate = data.result.find((row: any) => (row?._id ?? row?.id) === id);
+      const candidate: any = records.find(row => (row?._id ?? row?.id) === id);
       if (candidate && (!item || libraryItemModified(candidate) > libraryItemModified(item))) item = candidate;
     }
     if (!item?.state) return null;
@@ -1045,28 +997,36 @@ export async function fetchResumeTextlessBackdrops(titles: { id: string; type: "
   return resolved;
 }
 
+/** Nuvio stores progress without titles. Look up only the shown cards that
+ * lack one, so card labels and accessible names never read "Untitled". */
+async function withResumeTitles(items: MediaItem[]): Promise<MediaItem[]> {
+  const missing = items.filter(item => !item.name?.trim());
+  if (!missing.length) return items;
+  const titles = new Map<string, string>();
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(6, missing.length) }, async () => {
+    while (next < missing.length) {
+      const item = missing[next++];
+      const id = item.seriesId || item.id;
+      const type = item.type === "series" ? "series" : "movie";
+      if (!/^(tt\d+|tmdb:[1-9]\d*)$/.test(id)) continue;
+      // Cinemeta is cheap but redirects some titles, which it refuses. TMDB covers those and tmdb: IDs.
+      const cinemeta = id.startsWith("tt")
+        ? await import("@/lib/cinemeta").then(({ cinemetaMetadata }) => cinemetaMetadata(type, id)).catch(() => null) : null;
+      const name = cinemeta?.name
+        ?? (await import("@/lib/tmdb-discovery").then(({ getTMDBTitle }) => getTMDBTitle(id, type)).catch(() => null))?.name;
+      if (name?.trim()) titles.set(`${type}:${id}`, name.trim());
+    }
+  }));
+  return items.map(item => {
+    const name = item.name?.trim() ? undefined : titles.get(`${item.type === "series" ? "series" : "movie"}:${item.seriesId || item.id}`);
+    return name ? { ...item, name, ...(item.type === "series" ? { showName: name } : {}) } : item;
+  });
+}
+
 export async function fetchResumeItems(): Promise<MediaItem[]> {
   try {
-    const { authKey } = await getAuthData();
-    const response = await fetch(`${STREMIO_API}/datastoreGet`, {
-      method: "POST", redirect: "manual",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        authKey,
-        collection: "libraryItem",
-        ids: [],
-        all: true,
-      }),
-      cache: "no-store",
-    });
-
-    if (!response.ok) {
-      throw new Error(`Resume library request failed (${response.status})`);
-    }
-
-    const data = await response.json();
-    if (data?.error || !Array.isArray(data?.result)) throw new Error("Invalid library response");
-    const rawLibraryItems: any[] = data.result;
+    const rawLibraryItems: any[] = await readLibrary(null);
     // Only resolve possible cross-provider duplicates. A name match selects
     // candidates for an external-ID check; it never establishes identity.
     const titleKey = (item: any) => `${item.type}:${String(item.name || "").trim().toLowerCase()}`;
@@ -1208,9 +1168,11 @@ export async function fetchResumeItems(): Promise<MediaItem[]> {
         };
       });
 
-    const [provider, preferAddonMetadata] = await Promise.all([getMetadataProvider(), getPreferAddonMetadata()]);
+    const [provider, preferAddonMetadata, namedItems] = await Promise.all([
+      getMetadataProvider(), getPreferAddonMetadata(), withResumeTitles(resumeItems),
+    ]);
     const providerImage = (url?: string) => url && providerArtworkUrl(url) ? url : undefined;
-    const displayItems = preferAddonMetadata ? resumeItems : resumeItems.map(item =>
+    const displayItems = preferAddonMetadata ? namedItems : namedItems.map(item =>
       /^(tt\d+|tmdb:[1-9]\d*)$/.test(item.seriesId || item.id)
         ? { ...item, poster: providerImage(item.poster), background: providerImage(item.background), logo: providerImage(item.logo) }
         : item);

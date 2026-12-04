@@ -5,7 +5,7 @@ async function authenticate(env) {
     const written = [];
     const policy = load('lib/cookie-policy.ts', {}, { process: { env } });
     const actions = load('app/actions/auth.ts', {
-        'next/headers': { cookies: async () => ({ set: (...args) => written.push(args) }) },
+        'next/headers': { cookies: async () => ({ get: () => undefined, set: (...args) => written.push(args) }) },
         'next/navigation': { redirect() { throw new Error('Unexpected redirect'); } },
         '@/lib/cookie-policy': policy, '@/lib/server/auth': {},
         '@/lib/server/session': { SESSION_COOKIE: 'stremio-auth', SESSION_SECONDS: 30 * 24 * 60 * 60,

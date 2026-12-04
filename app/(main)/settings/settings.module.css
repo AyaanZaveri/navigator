@@ -229,6 +229,7 @@
 
 .content [data-slot="field-description"], .feedback, .credits, .description { max-width: 65ch; }
 .keyLink {
+  cursor: pointer;
   font-weight: 500;
   overflow-wrap: anywhere;
   text-decoration: none;
@@ -236,6 +237,7 @@
 }
 
 .keyLink:focus-visible { color: var(--foreground); }
+.keyLink:disabled { cursor: not-allowed; }
 
 @media (hover: hover) and (pointer: fine) {
   .keyLink:hover { color: var(--foreground); }
@@ -290,6 +292,12 @@
   width: 28px;
   height: 28px;
   margin: 0;
+}
+
+.apiKeyInput > [data-align="inline-end"] > button[type="submit"] {
+  width: auto;
+  padding: 0 var(--space-3);
+  color: var(--foreground);
 }
 
 @media (prefers-reduced-motion: reduce) {

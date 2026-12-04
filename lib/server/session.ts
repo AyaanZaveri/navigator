@@ -6,8 +6,14 @@ import type { StremioUser } from "@/types/stremio";
 export const SESSION_COOKIE = "stremio-auth";
 export const SESSION_SECONDS = 30 * 24 * 60 * 60;
 export const STREMIO_LINK_COOKIE = "navigator-stremio-link";
+/** "stremio" or "nuvio": which signed-in account Navigator treats as main. */
+export const PRIMARY_ACCOUNT_COOKIE = "navigator-primary-account";
 export type SessionUser = Pick<StremioUser, "_id" | "email" | "avatar">;
-export type Session = { authKey: string; user: SessionUser; issuedAt: number };
+/** `masterKey` and `profileId` are set when a Stremio profile is active.
+ * The master key authenticates other profiles. `linked` marks a key from
+ * link.stremio.com, which is shared with the stremio.com web session. */
+export type StremioProfileState = { masterKey?: string; profileId?: string; linked?: boolean };
+export type Session = { authKey: string; user: SessionUser; issuedAt: number } & StremioProfileState;
 
 export function isLocalDesktopServer() {
     return process.env.NAVIGATOR_DESKTOP === "1" && process.env.HOSTNAME === "127.0.0.1";
@@ -60,10 +66,20 @@ export function publicUser(user: StremioUser): SessionUser {
     return { _id: user._id, email: user.email, ...(typeof user.avatar === "string" ? { avatar: user.avatar } : {}) };
 }
 
-export async function createSession(authKey: string, user: StremioUser): Promise<string> {
-    if (typeof authKey !== "string" || !authKey || authKey.length > 1024
-        || typeof user?._id !== "string" || !user._id || typeof user.email !== "string") throw new Error("Invalid authentication response.");
-    return new EncryptJWT({ authKey, user: publicUser(user) })
+function validKey(value: unknown): value is string {
+    return typeof value === "string" && value.length > 0 && value.length <= 1024;
+}
+
+export async function createSession(authKey: string, user: StremioUser, profile: StremioProfileState = {}): Promise<string> {
+    if (!validKey(authKey) || typeof user?._id !== "string" || !user._id || typeof user.email !== "string"
+        || (profile.masterKey !== undefined && !validKey(profile.masterKey))
+        || (profile.profileId !== undefined && !validKey(profile.profileId))) throw new Error("Invalid authentication response.");
+    return new EncryptJWT({
+        authKey, user: publicUser(user),
+        ...(profile.masterKey && profile.masterKey !== authKey ? { masterKey: profile.masterKey } : {}),
+        ...(profile.profileId ? { profileId: profile.profileId } : {}),
+        ...(profile.linked ? { linked: true } : {}),
+    })
         .setProtectedHeader({ alg: "dir", enc: "A256GCM", typ: "JWT" })
         .setIssuer("navigator").setAudience("navigator-session").setSubject(user._id)
         .setIssuedAt().setExpirationTime(`${SESSION_SECONDS}s`).encrypt(await sessionKey());
@@ -82,7 +98,12 @@ export async function readSession(value: string | undefined): Promise<Session | 
         if (typeof payload.authKey !== "string" || !payload.authKey || payload.authKey.length > 1024
             || !user || typeof user._id !== "string" || !user._id || user._id !== payload.sub
             || typeof user.email !== "string" || typeof payload.iat !== "number") return null;
-        return { authKey: payload.authKey, user: publicUser(user), issuedAt: payload.iat * 1000 };
+        return {
+            authKey: payload.authKey, user: publicUser(user), issuedAt: payload.iat * 1000,
+            ...(validKey(payload.masterKey) ? { masterKey: payload.masterKey } : {}),
+            ...(validKey(payload.profileId) ? { profileId: payload.profileId } : {}),
+            ...(payload.linked === true ? { linked: true } : {}),
+        };
     } catch { return null; }
 }
 

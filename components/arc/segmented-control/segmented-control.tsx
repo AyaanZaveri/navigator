@@ -7,7 +7,7 @@ import { motionTokens } from "../lib/motion-tokens";
 import styles from "./segmented-control.module.css";
 import { smoothScrollTo } from "@/lib/smooth-scroll";
 
-export interface Segment { value: string; label: string; /** Optional content after the label, such as a badge. */ accessory?: ReactNode; tooltip?: string; }
+export interface Segment { value: string; label: string; /** Optional decorative content before the label, such as a logo. */ icon?: ReactNode; /** Optional content after the label, such as a badge. */ accessory?: ReactNode; tooltip?: string; }
 export interface SegmentedControlProps {
   options: Segment[];
   value: string;
@@ -16,9 +16,11 @@ export interface SegmentedControlProps {
   /** Called when the pointer or focus reaches an option, before it is chosen. Use it to start loading what that option shows. */
   onOptionIntent?: (value: string) => void;
   className?: string;
+  /** Stretch to the container width and share it equally between the options. */
+  fill?: boolean;
 }
 
-export default function SegmentedControl({ options, value, onValueChange, label, onOptionIntent, className }: SegmentedControlProps) {
+export default function SegmentedControl({ options, value, onValueChange, label, onOptionIntent, className, fill = false }: SegmentedControlProps) {
   const id = useId();
   const reduced = useReducedMotion();
   const track = useRef<HTMLDivElement>(null);
@@ -84,14 +86,14 @@ export default function SegmentedControl({ options, value, onValueChange, label,
     track.current?.querySelector<HTMLElement>(`[data-value="${CSS.escape(options[target].value)}"]`)?.focus({ preventScroll: true });
   };
 
-  return <div className={`${styles.root} ${className ?? ""}`} role="group" aria-label={label}>
+  return <div className={`${styles.root} ${className ?? ""}`} data-fill={fill || undefined} role="group" aria-label={label}>
     <div ref={track} className={styles.track}>
       {selection && <motion.span className={styles.selection} initial={false}
         animate={{ x: selection.x, width: selection.width }}
         transition={reduced ? { duration: 0 } : motionTokens.spring.snappy} aria-hidden="true" />}
       {options.map((option, index) => {
         const button = <button key={option.value} id={`${id}-${option.value}`} className={styles.button} type="button" data-value={option.value} aria-pressed={value === option.value} tabIndex={index === selectedIndex ? 0 : -1} onClick={() => onValueChange(option.value)} onKeyDown={onKeyDown} onPointerEnter={onOptionIntent ? () => onOptionIntent(option.value) : undefined} onFocus={onOptionIntent ? () => onOptionIntent(option.value) : undefined} draggable={false}>
-        <span className={styles.label}><span data-segment-label>{option.label}</span>{option.accessory}</span>
+        <span className={styles.label}>{option.icon}<span data-segment-label>{option.label}</span>{option.accessory}</span>
         </button>;
         return option.tooltip ? <Tooltip key={option.value} delayDuration={500}>
           <TooltipTrigger asChild>{button}</TooltipTrigger>
