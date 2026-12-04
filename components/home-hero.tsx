@@ -1,7 +1,7 @@
 "use client";
 
 import { use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
-import { ArrowRight, CalendarDays, Clock, Pause, Play, Star, Tag } from "lucide-react";
+import { ArrowRight, CalendarDays, Clock, Info, Pause, Play, Star, Tag } from "lucide-react";
 import { ArtworkImage } from "@/components/artwork-image";
 import { HeroWordmark } from "@/components/hero-wordmark";
 import { useHomeHeroSnapshot, type HomeHeroView } from "@/components/home-snapshot-provider";
@@ -45,16 +45,6 @@ function heroDotTransform(index: number, activeIndex: number) {
 }
 
 const slideKey = (item: HomeHeroItem) => `${item.type}:${item.id}`;
-
-// Lucide's info mark without its ring, so the filled button supplies the only circle.
-function InfoGlyph({ className }: { className?: string }) {
-    return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" className={className}>
-            <path d="M12 10.5v7.5" />
-            <path d="M12 6.5h.01" />
-        </svg>
-    );
-}
 
 export function HomeHero({ items, resume, onViewChange }: {
     items: HomeHeroItem[];
@@ -332,7 +322,7 @@ export function HomeHero({ items, resume, onViewChange }: {
                                         onBlur={metadataIntent.cancel}
                                     >
                                         <span aria-hidden="true" className={styles.detailsIcon}>
-                                            <InfoGlyph className={styles.detailsInfo} />
+                                            <Info strokeWidth={2} className={styles.detailsInfo} />
                                             <ArrowRight strokeWidth={2} className={styles.detailsArrow} />
                                         </span>
                                     </IntentLink>
