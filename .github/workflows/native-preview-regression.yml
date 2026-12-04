@@ -77,7 +77,7 @@ jobs:
           cargo test --manifest-path desktop/Cargo.toml --locked short_tail_ranges_end_with_clean_eof -- --nocapture
           cargo test --manifest-path desktop/Cargo.toml --locked headless_slow_index_keeps_keyframe_previews -- --ignored --nocapture
           failed=0
-          for fixture in avc-stereo.mkv avc-surround-open-gop.mkv avc-front-cues.mkv hevc-control.mkv avc-tail.mp4 avc-front.mp4 avc.mov vp9.webm; do
+          for fixture in avc-stereo.mkv avc-surround-open-gop.mkv avc-bluray-remux.mkv avc-front-cues.mkv hevc-control.mkv avc-tail.mp4 avc-front.mp4 avc.mov vp9.webm; do
             # Each fixture has a fresh application/library lifetime. A native
             # crash cannot conceal the results for the remaining formats.
             NAVIGATOR_TEST_PREVIEW_FILE="$fixture" cargo test --manifest-path desktop/Cargo.toml --locked headless_webdl_preview_formats -- --ignored --nocapture || failed=1
