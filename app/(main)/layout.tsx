@@ -20,18 +20,18 @@ export default async function MainLayout({
 }) {
     const session = await getAuthData().catch(() => null);
     const user = session?.user;
-    const scope = session ? `${session.user._id}:${session.issuedAt}` : "anonymous";
+    const scope = session ? `${session.user._id}:${session.scopeKey}` : "anonymous";
 
     return (
         <JotaiProvider key={scope}>
             <StreamQueryProvider key={scope} scope={scope}>
-                <AccountProvider key={user?._id ?? "anonymous"} authenticated={Boolean(user)}>
+                <AccountProvider key={session?.scopeKey ?? "anonymous"} authenticated={Boolean(user)}>
                     <AppUpdateProvider>
                         <MetadataPreloadPolicy />
                         <FullscreenDetector />
                         <KeyboardShortcuts />
                         <SettingsShortcut />
-                        <WatchHistoryProvider key={user?._id ?? "anonymous"} enabled={Boolean(user)}>
+                        <WatchHistoryProvider key={session?.scopeKey ?? "anonymous"} enabled={Boolean(user)}>
                             <HomeSnapshotProvider scope={scope}>
                                 <LayoutContent email={user?.email ?? ""} userId={user?._id ?? ""}>{children}</LayoutContent>
                             </HomeSnapshotProvider>
