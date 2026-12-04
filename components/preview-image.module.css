@@ -35,18 +35,16 @@
   }
 }
 
-/* A previous frame stays visible while the next one loads. A thin bar slides
-   back and forth flush with its bottom edge so it reads as out of date. Inset,
-   it would look like a small playback scrubber. The thumbnail's rounded clip
-   shapes its ends, and the ring leaves a hairline along its top edge. */
+/* A previous frame stays visible while the next one loads. A short white
+   segment slides back and forth flush with its bottom edge so the frame reads
+   as out of date. It has no track or ring: a track along the edge looks like
+   a small playback scrubber. A soft shadow keeps it visible on bright frames.
+   The thumbnail's rounded clip shapes it at the corners. */
 .updating {
   position: absolute;
   inset-inline: 0;
   bottom: 0;
   height: 3px;
-  overflow: hidden;
-  background: rgb(0 0 0 / 0.4);
-  box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.12);
   pointer-events: none;
 }
 
@@ -56,9 +54,9 @@
   inset-block: 0;
   left: 0;
   width: 32%;
-  /* Round the moving segment. The track stays square along the frame edge. */
   border-radius: 999px;
   background: rgb(255 255 255 / 0.9);
+  box-shadow: 0 0 4px rgb(0 0 0 / 0.45);
   /* (100% - 32%) / 32% of its own width reaches the far end. */
   animation: slide 0.9s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
   will-change: transform;
