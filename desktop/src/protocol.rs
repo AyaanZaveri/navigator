@@ -54,6 +54,15 @@ pub enum Command {
     AudioDelay { session: String, seconds: f64 },
     #[serde(alias = "mac-hdr-peak")]
     NativeHdrPeak { nits: Option<u32> },
+    /// Prepares a source that a later load is likely to use: the next episode,
+    /// or the stream behind Play on a title page. It has no session.
+    StreamWarm {
+        url: String,
+        #[serde(default)]
+        headers: BTreeMap<String, String>,
+        #[serde(default)]
+        bytes: Option<u64>,
+    },
     NativeEngine {
         engine: NativeEngine,
         #[serde(rename = "audioLanguage", default)]

@@ -147,11 +147,20 @@ impl Player {
                 let mut batch = 0;
                 for command in inbox.try_iter().take(32) {
                     batch += 1;
+                    // Prepares a later load's relay off this thread. A shared-cache
+                    // load of the same URL adopts it; direct mode has no relay.
+                    if let Command::StreamWarm { url, headers, bytes } = command {
+                        if source_mode == crate::media_cache::PlaybackSourceMode::SharedCache {
+                            let _ = std::thread::Builder::new().name("media-warm-start".into())
+                                .spawn(move || crate::media_cache::MediaSource::warm(&url, &headers, bytes));
+                        }
+                        continue;
+                    }
                     let target = match &command {
                         Command::Load { session, .. } | Command::Play { session } | Command::Pause { session }
                         | Command::Seek { session, .. } | Command::Volume { session, .. } | Command::Muted { session, .. }
                         | Command::SubtitleDelay { session, .. } | Command::AudioDelay { session, .. } | Command::Rate { session, .. } | Command::Track { session, .. } | Command::Stop { session } | Command::Thumbnail { session, .. } | Command::PreviewWarm { session } | Command::VideoFit { session, .. } | Command::Glass { session, .. } => session,
-                        Command::MediaMetadata { .. } | Command::UpdateStatus {} | Command::UpdateCheck { .. } | Command::UpdateAutomatic { .. } | Command::WindowControlsVisible { .. } | Command::Fullscreen { .. } | Command::WindowDrag { .. } | Command::WindowControl { .. } | Command::AppReady { .. } | Command::ClientStage { .. } | Command::GlassConsumed { .. } | Command::NativeHdrPeak { .. } | Command::NativeEngine { .. } => continue,
+                        Command::MediaMetadata { .. } | Command::UpdateStatus {} | Command::UpdateCheck { .. } | Command::UpdateAutomatic { .. } | Command::WindowControlsVisible { .. } | Command::Fullscreen { .. } | Command::WindowDrag { .. } | Command::WindowControl { .. } | Command::AppReady { .. } | Command::ClientStage { .. } | Command::GlassConsumed { .. } | Command::NativeHdrPeak { .. } | Command::NativeEngine { .. } | Command::StreamWarm { .. } => continue,
                     };
                     if !matches!(command, Command::Load { .. }) && target != &desired { continue; }
                     let target = target.clone();
@@ -260,7 +269,7 @@ impl Player {
                             if let Some(previews) = &previews { previews.warm(); }
                             Ok(())
                         },
-                        Command::MediaMetadata { .. } | Command::UpdateStatus {} | Command::UpdateCheck { .. } | Command::UpdateAutomatic { .. } | Command::WindowControlsVisible { .. } | Command::Fullscreen { .. } | Command::WindowDrag { .. } | Command::WindowControl { .. } | Command::AppReady { .. } | Command::ClientStage { .. } | Command::GlassConsumed { .. } | Command::NativeHdrPeak { .. } | Command::NativeEngine { .. } => unreachable!(),
+                        Command::MediaMetadata { .. } | Command::UpdateStatus {} | Command::UpdateCheck { .. } | Command::UpdateAutomatic { .. } | Command::WindowControlsVisible { .. } | Command::Fullscreen { .. } | Command::WindowDrag { .. } | Command::WindowControl { .. } | Command::AppReady { .. } | Command::ClientStage { .. } | Command::GlassConsumed { .. } | Command::NativeHdrPeak { .. } | Command::NativeEngine { .. } | Command::StreamWarm { .. } => unreachable!(),
                     };
                     if let Err(message) = result { emit(json!({"type":"error","session":target,"message":message})); }
                 }

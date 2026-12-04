@@ -42,6 +42,17 @@ const PREVIEW_WAIT: Duration = Duration::from_millis(250);
 
 type Headers = BTreeMap<String, String>;
 
+/// A source prepared before playback asks for it: the next episode, or the
+/// stream that Play will start on a title page. One is kept. The first load of
+/// the same URL and headers adopts it, with its opening bytes, the end of the
+/// file where container indexes live, and its open origin connection.
+static STANDBY: Mutex<Option<(MediaSource, Instant)>> = Mutex::new(None);
+const STANDBY_TTL: Duration = Duration::from_secs(6 * 60);
+const WARM_BYTES: u64 = 8 << 20;
+const WARM_MAX_BYTES: u64 = 32 << 20;
+/// Matroska Cues and a trailing MP4 index. A cold open reads them first.
+const WARM_TAIL: u64 = 2 << 20;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlaybackSourceMode {
     SharedCache,
@@ -221,6 +232,8 @@ struct Shared {
     preview_freed: Condvar,
     /// Production sources keep spare preview connections warm.
     spares: AtomicBool,
+    /// A standby source finished loading its opening and closing bytes.
+    prefetched: AtomicBool,
     capacity: usize,
 }
 /// Preview reads by cancel epoch. Only reads of the current epoch use a slot.
@@ -390,6 +403,50 @@ impl Shared {
         state.entity = Some(next);
         Ok(())
     }
+    /// Loads the opening bytes and the end of the file before playback asks.
+    /// Best effort: it stops when the source closes or the origin refuses.
+    fn prefetch(&self, head: u64) {
+        let Some(size) = self.prefetch_range(0, head.max(1) - 1) else {
+            return;
+        };
+        let tail = size.saturating_sub(WARM_TAIL).max(head);
+        if tail >= size || self.prefetch_range(tail, size - 1).is_some() {
+            self.prefetched.store(true, Ordering::Release);
+        }
+    }
+    fn prefetch_range(&self, start: u64, end: u64) -> Option<u64> {
+        let response = self.open("GET", Some(&format!("bytes={start}-{end}")), None, false).ok()?;
+        if response.status().as_u16() != 206 || unsafe_type(&response) {
+            return None;
+        }
+        let (entity, from, to) = describe(&response)?;
+        let size = entity.size;
+        if from != start || !entity.ranges {
+            return None;
+        }
+        self.entity(entity).ok()?;
+        let reading = flight(self, from, to, false).ok()?;
+        let mut reader = response.into_body().into_reader();
+        let (mut at, mut bytes) = (from, [0_u8; CHUNK]);
+        while at <= to {
+            if self.closed.load(Ordering::Acquire) {
+                return None;
+            }
+            let len = (to - at).saturating_add(1).min(CHUNK as u64) as usize;
+            let n = reader.read(&mut bytes[..len]).ok()?;
+            if n == 0 {
+                return None;
+            }
+            self.remember(at, &bytes[..n], true);
+            at += n as u64;
+            if let Some(f) = self.state.lock().unwrap().flights.iter_mut().find(|f| f.id == reading.id) {
+                f.next = at;
+            }
+        }
+        // Reading EOF returns the keep-alive connection to the pool for playback.
+        let _ = reader.read(&mut [0_u8; 1]);
+        Some(size)
+    }
     fn open(
         &self,
         method: &str,
@@ -459,21 +516,71 @@ impl MediaSource {
     }
 
     pub fn new(original: &str, headers: &Headers) -> Option<Self> {
-        let url = url::Url::parse(original).ok()?;
-        if !matches!(url.scheme(), "http" | "https")
-            || !url.username().is_empty()
-            || url.password().is_some()
-        {
-            return None;
+        if let Some(source) = Self::adopt(original, headers) {
+            return Some(source);
         }
-        let extension = url.path().rsplit('.').next()?.to_ascii_lowercase();
-        if !matches!(extension.as_str(), "mp4" | "m4v" | "mov" | "mkv" | "webm") {
-            return None;
-        }
-        let source = Self::start(original, headers, &extension, CAPACITY).ok()?;
+        let source = Self::start(original, headers, &relay_extension(original)?, CAPACITY).ok()?;
         // Unit tests count origin requests exactly; they enable spares themselves.
         source.shared.spares.store(!cfg!(test), Ordering::Relaxed);
         Some(source)
+    }
+
+    /// Prepares the source that a later `new` with the same URL and headers
+    /// adopts. It replaces an earlier standby source.
+    pub fn warm(original: &str, headers: &Headers, bytes: Option<u64>) {
+        if STANDBY.lock().unwrap().as_ref().is_some_and(|(source, at)| {
+            source.serves(original, headers) && at.elapsed() < STANDBY_TTL
+        }) {
+            return;
+        }
+        let Some(extension) = relay_extension(original) else {
+            return;
+        };
+        let Ok(source) = Self::start(original, headers, &extension, CAPACITY) else {
+            return;
+        };
+        source.shared.spares.store(!cfg!(test), Ordering::Relaxed);
+        let shared = source.shared.clone();
+        let head = bytes.unwrap_or(WARM_BYTES).clamp(1 << 20, WARM_MAX_BYTES);
+        // The replaced source closes outside the lock.
+        let previous = STANDBY.lock().unwrap().replace((source, Instant::now()));
+        drop(previous);
+        let _ = std::thread::Builder::new()
+            .name("media-warm".into())
+            .spawn(move || shared.prefetch(head));
+    }
+
+    /// Whether the standby source for this URL has its opening and closing bytes.
+    pub fn warmed(original: &str) -> bool {
+        STANDBY.lock().unwrap().as_ref().is_some_and(|(source, _)| {
+            source.shared.original == original && source.shared.prefetched.load(Ordering::Acquire)
+        })
+    }
+
+    fn serves(&self, original: &str, headers: &Headers) -> bool {
+        self.shared.original == original && self.shared.headers == *headers
+    }
+
+    fn adopt(original: &str, headers: &Headers) -> Option<Self> {
+        let mut slot = STANDBY.lock().unwrap();
+        let (expired, usable) = match slot.as_ref() {
+            None => return None,
+            Some((source, at)) => (
+                at.elapsed() >= STANDBY_TTL,
+                source.serves(original, headers) && !source.shared.state.lock().unwrap().poisoned,
+            ),
+        };
+        if expired {
+            // An unused standby source closes outside the lock.
+            let stale = slot.take();
+            drop(slot);
+            drop(stale);
+            return None;
+        }
+        if !usable {
+            return None;
+        }
+        slot.take().map(|(source, _)| source)
     }
     fn start(
         original: &str,
@@ -510,6 +617,7 @@ impl MediaSource {
             previews: Mutex::default(),
             preview_freed: Condvar::new(),
             spares: AtomicBool::new(false),
+            prefetched: AtomicBool::new(false),
             capacity,
         });
         let (source, prefix, extension) = (shared.clone(), path.clone(), extension.to_owned());
@@ -575,6 +683,16 @@ impl MediaSource {
         )
     }
 }
+/// The container extension of a source the relay can cache, from the URL path.
+fn relay_extension(original: &str) -> Option<String> {
+    let url = url::Url::parse(original).ok()?;
+    if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    let extension = url.path().rsplit('.').next()?.to_ascii_lowercase();
+    matches!(extension.as_str(), "mp4" | "m4v" | "mov" | "mkv" | "webm").then_some(extension)
+}
+
 fn extension(url: &str) -> String {
     url::Url::parse(url)
         .ok()
@@ -1499,6 +1617,30 @@ pub(crate) mod tests {
                     .unwrap()[0]
             )
             .is_err()
+        );
+    }
+    #[test]
+    fn a_warmed_standby_source_is_adopted_by_the_next_load() {
+        let expected = data();
+        let origin = Origin::new(expected.clone());
+        MediaSource::warm(&origin.url, &Headers::new(), Some(1 << 20));
+        let until = Instant::now() + Duration::from_secs(10);
+        while !MediaSource::warmed(&origin.url) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(MediaSource::warmed(&origin.url), "The standby source loads its opening bytes");
+        let warm_requests = origin.requests.load(Ordering::SeqCst);
+        // Other headers are another request identity, so they do not adopt it.
+        let other = MediaSource::new(&origin.url, &Headers::from([("Referer".into(), "https://other.example/".into())])).unwrap();
+        assert!(MediaSource::warmed(&origin.url));
+        drop(other);
+        let source = MediaSource::new(&origin.url, &Headers::new()).unwrap();
+        assert!(!MediaSource::warmed(&origin.url), "A load takes the standby source once");
+        assert_eq!(get(&source.playback_url(), None).1, expected);
+        assert_eq!(
+            origin.requests.load(Ordering::SeqCst),
+            warm_requests,
+            "Playback starts from the warmed bytes without another origin read"
         );
     }
     #[test]
