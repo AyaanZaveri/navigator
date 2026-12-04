@@ -1653,8 +1653,11 @@ actor KeyframePreviewer {
                 wanted = nil
                 onResult(still, matchedID, false)
             } else {
-                // A superseded far keyframe only fills the cache.
-                onResult(still, nil, slot == .prefetch || superseded)
+                // Show a fetch the pointer has passed, superseded or not. During
+                // a scrub, these are the only frames that finish before the
+                // pointer stops. The seek bar keeps the frame on screen when
+                // this one is farther from the pointer.
+                onResult(still, nil, slot == .prefetch)
             }
             if wanted == nil, let index {
                 maybePrefetchAdjacent(from: keyframeIndex, index: index)
