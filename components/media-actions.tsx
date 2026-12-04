@@ -478,7 +478,7 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
                   <Skeleton className="h-3 w-3/5 max-w-48" />
                 </div>
                 <div className={styles.streamBadges}>
-                  {[8, 10, 6].map(width => <Skeleton key={width} className="h-5 rounded-full" style={{ width: `${width / 4}rem` }} />)}
+                  {[8, 10, 6].map(width => <Skeleton key={width} className="h-[1.625rem] rounded-full" style={{ width: `${width / 4}rem` }} />)}
                 </div>
               </div>
             ))}
@@ -568,7 +568,7 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
           afterClose.current = null;
           play?.();
         }}>
-          <DrawerTrigger render={<Button type="button" variant="ghost" size="sm" className="gap-1 self-start text-muted-foreground hover:text-foreground aria-expanded:text-foreground" />}>
+          <DrawerTrigger render={<Button type="button" variant="outline" size="sm" className="gap-1 self-start" />}>
             View all {streams.length} streams <ChevronRight aria-hidden="true" />
           </DrawerTrigger>
           {drawerMounted && (
