@@ -74,7 +74,9 @@ fn main() {
 }
 
 #[cfg(target_os = "macos")]
+#[allow(deprecated)] // The app's video layer is a CAOpenGLLayer too.
 mod mac {
+    use objc2::MainThreadOnly;
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject, Bool};
     use objc2::{MainThreadMarker, msg_send};
