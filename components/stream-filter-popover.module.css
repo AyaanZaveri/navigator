@@ -82,6 +82,7 @@
 .panel[data-state="open"] .group:nth-child(3) { animation-delay: 70ms; }
 .panel[data-state="open"] .group:nth-child(4) { animation-delay: 105ms; }
 .panel[data-state="open"] .group:nth-child(5) { animation-delay: 140ms; }
+.panel[data-state="open"] .group:nth-child(6) { animation-delay: 175ms; }
 
 @keyframes filter-group-enter {
   from { opacity: 0; transform: translateY(5px); }
@@ -134,6 +135,12 @@
   background: currentColor;
   mask: var(--format-logo) center / contain no-repeat;
   -webkit-mask: var(--format-logo) center / contain no-repeat;
+}
+
+.formatLogo[data-format-logo="imax"] {
+  --format-logo: url("/logo/formats/imax.png");
+  width: 4.25rem;
+  height: 0.8075rem;
 }
 
 .formatLogo[data-format-logo="dolby-vision"] {

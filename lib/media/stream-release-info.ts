@@ -13,6 +13,8 @@ export interface StreamReleaseInfo {
   audioOnly?: boolean;
 }
 
+const IMAX_FORMAT = /\bimax(?:[ ._-]+enhanced)?\b/i;
+
 const video: Array<[RegExp, string]> = [
   [/\b(?:h[ ._-]?264|avc)\b/i, 'H.264'], [/\b(?:h[ ._-]?265|hevc)\b/i, 'H.265'],
   [/\bx264\b/i, 'x264'], [/\bx265\b/i, 'x265'], [/\bav1\b/i, 'AV1'], [/\bvp9\b/i, 'VP9'],
@@ -42,6 +44,11 @@ function releaseContexts(stream: StremioStream, extended = false) {
     let start = text.search(extended
       ? /\b(?:\d{3,4}p|4k|8k|uhd|blu[ ._-]?ray|bd[ ._-]?rip|br[ ._-]?rip|web[ ._-]?(?:dl|rip)|hdtv|remux|dvd[ ._-]?rip)\b/i
       : /\b(?:\d{3,4}p|4k|8k|bluray|blu[ ._-]?ray|web[ ._-]?(?:dl|rip)|hdtv|remux|dvdrip)\b/i);
+    // IMAX can precede the resolution or source in a release filename.
+    if (start >= 0) {
+      const precedingFormat = text.slice(0, start).match(/\bimax(?:[ .-]+enhanced)?[ .-]+$/i);
+      if (precedingFormat?.index !== undefined) start = precedingFormat.index;
+    }
     const videoStart = Math.min(...video.map(([pattern]) => text.search(pattern)).filter(index => index >= 0));
     if (Number.isFinite(videoStart) && (start < 0 || videoStart < start)) {
       const section = text.slice(videoStart, start < 0 ? undefined : start);
@@ -130,5 +137,10 @@ export function getStreamFilterTags(stream: StremioStream): Set<string> {
     [/\b(?:avc|[hx][ .-]?264)\b/i, 'h264'],
     [/\bav1\b/i, 'av1'],
   ])) tags.add(tag);
+  // Presentation is independent of dynamic range and codecs. Also accept
+  // standalone provider format lines, not arbitrary title words.
+  const explicitFormatLine = [stream.name, stream.title, stream.description].some(value =>
+    value?.split(/\r?\n/).some(line => /^\s*[\[<(]*\s*imax(?:[ ._-]+enhanced)?\s*[\])>]*\s*$/i.test(line)));
+  if (parsed.some(({ context }) => IMAX_FORMAT.test(context)) || explicitFormatLine) tags.add('imax');
   return tags;
 }

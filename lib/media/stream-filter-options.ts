@@ -21,6 +21,9 @@ export const streamFilterGroups = [
     { value: "hdr", label: "HDR" },
     { value: "sdr", label: "SDR" },
   ] },
+  { label: "Presentation", options: [
+    { value: "imax", label: "IMAX" },
+  ] },
   { label: "Audio", options: [
     { value: "atmos", label: "Dolby Atmos" },
     { value: "truehd", label: "TrueHD" },
