@@ -33,6 +33,21 @@
   outline: none;
 }
 
+/* Press like the app's other buttons (0.97), anchored to the leading edge so "Streams" stays aligned with the cards. */
+.previewHeading {
+  transform-origin: left center;
+  transition: transform var(--duration-fast, 150ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), opacity var(--duration-fast, 150ms) var(--ease-out, ease-out);
+}
+
+.previewHeading:active {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .previewHeading { transition: opacity var(--duration-fast, 150ms) ease-out; }
+  .previewHeading:active { transform: none; opacity: 0.7; }
+}
+
 .previewHeading:focus-visible {
   box-shadow: 0 0 0 var(--keyboard-focus-halo-width, 3px) var(--focus-halo, color-mix(in oklab, var(--ring) 40%, transparent));
 }
