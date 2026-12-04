@@ -410,14 +410,14 @@
 .detailsIcon {
   display: grid;
   place-items: center;
-  width: 1rem;
-  height: 1rem;
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 .detailsIcon > svg {
   grid-area: 1 / 1;
-  width: 1rem;
-  height: 1rem;
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 .detailsArrow { opacity: 0; }
