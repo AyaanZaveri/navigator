@@ -17,7 +17,8 @@ const TITLE_DWELL_MS = 1200;
 /**
  * Prepares the Play button's stream on a title page: after a short stay, or at
  * once when the pointer or focus reaches Play. Play then starts the prepared
- * stream, whose opening bytes are already loaded.
+ * stream, whose opening bytes are already loaded. With web stream checks on,
+ * only intent on Play starts it.
  */
 export function useTitlePlaybackWarmup(target: MediaToPlay, enabled: boolean) {
     const streamQueries = useStreamQueries();
@@ -33,12 +34,15 @@ export function useTitlePlaybackWarmup(target: MediaToPlay, enabled: boolean) {
         warm: (media, signal) => preloadNextVideo(media, Boolean(desktopBridge()), 0, signal),
     }));
     const allowed = enabled && playbackPreferences.titlePrefetch && !playing;
+    // Web stream checks decode each candidate, so they wait for intent on Play.
+    const dwell = allowed && (Boolean(desktopBridge()) || !playbackPreferences.autoSelectWebStream);
     const key = titleWarmupKey(target);
     useEffect(() => {
         if (!allowed) { warmup.cancel(); return; }
+        if (!dwell) return;
         const timer = setTimeout(() => { if (routePrefetchAllowed()) warmup.warm(latest.current.target); }, TITLE_DWELL_MS);
         return () => clearTimeout(timer);
-    }, [allowed, key, warmup]);
+    }, [allowed, dwell, key, warmup]);
     useEffect(() => () => warmup.cancel(), [warmup]);
     return {
         intent() { if (allowed && routePrefetchAllowed()) warmup.warm(latest.current.target); },
