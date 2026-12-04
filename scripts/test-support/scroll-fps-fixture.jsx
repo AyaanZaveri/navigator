@@ -5,6 +5,7 @@ import {createRoot} from 'react-dom/client';
 import {HomeHero} from '../../components/home-hero';
 import {MediaSection} from '../../components/media-section';
 import {installRetainedHomeWheel} from '../../lib/media/retained-rail-wheel';
+import {smoothScrollBy} from '../../lib/smooth-scroll';
 import layout from '../../components/layout-content.module.css';
 import '../../components/desktop/native-playback.css';
 
@@ -131,6 +132,11 @@ async function main(){
   // on the scrolling thread or compositor when the page allows it.
   results.push(await measure('smooth-scroll',page,async()=>{page.scrollBy({top:4200,behavior:'smooth'});return 'ok'}));
   await wait(400);
+  // The app's animated scroll helper. The macOS app animates it per frame;
+  // other engines pass through to their own smooth scrolling.
+  results.push(await measure('app-smooth-scroll',page,async()=>{smoothScrollBy(page,{top:-4200});return 'ok'}));
+  await wait(400);
+  page.scrollTop=page.scrollHeight;await wait(400);
   // Main-thread scrolling at a fixed speed: isolates paint and raster cost.
   results.push(await measure('main-thread-scroll',page,async()=>{
     for(let i=0;i<150;i++){page.scrollTop-=28;await frame()}
