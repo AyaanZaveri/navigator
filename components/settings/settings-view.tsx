@@ -483,15 +483,16 @@ function TorboxSettings() {
             </p>
         </div> : usingKey ? <form autoComplete="off" data-form-type="other" className="min-w-0"
             onSubmit={event => { event.preventDefault(); if (!pending && key.trim()) void save(); }}>
-            <FieldGroup className="gap-3">
+            <FieldGroup className="gap-2">
                 <ApiKeyInput id="torbox-api-key" label="TorBox API key" value={key} icon={<ProviderLogo provider="torbox" />}
                     onValueChange={value => { setKey(value); setError(null); }}
                     keyUrl="https://torbox.app/settings" keyLinkLabel="Get your TorBox key"
                     action={key.trim() && <SaveKeyButton pending={pending === "key"} disabled={!!pending} />}
                     disabled={!!pending} error={error} />
-                <div>
-                    <Button type="button" variant="ghost" size="sm" disabled={!!pending} onClick={() => { setUsingKey(false); setKey(""); setError(null); }}>Cancel</Button>
-                </div>
+                <button type="button" className={`${styles.keyLink} self-start disabled:opacity-60`} disabled={!!pending}
+                    onClick={() => { setUsingKey(false); setKey(""); setError(null); void start(); }}>
+                    Use a sign-in code instead
+                </button>
             </FieldGroup>
         </form> : <div className="flex flex-wrap items-center gap-1">
             <Button type="button" variant="outline" size="sm" disabled={!state || !!pending} aria-busy={pending === "connect" || undefined} onClick={() => void start()}>
