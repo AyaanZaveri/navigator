@@ -54,6 +54,14 @@ const { createTitlePlaybackWarmup, titleWarmupKey, TITLE_WARMUP_TTL } = load('li
     owner.cancel();
     assert.equal(prepares[3].signal.aborted, true, 'Leaving the page cancels the warmup');
 
+    owner.warm({ id: 'tt4', type: 'movie' });
+    owner.cancel({ id: 'tt5', type: 'movie' });
+    assert.equal(prepares[4].signal.aborted, false, 'Leaving another title keeps this warmup');
+    owner.cancel({ id: 'tt4', type: 'movie' });
+    assert.equal(prepares[4].signal.aborted, true, 'Leaving this title stops its warmup');
+    assert.notEqual(titleWarmupKey({ id: 'tt4', type: 'movie', streamUrl: 'https://a.test/1.mkv' }),
+        titleWarmupKey({ id: 'tt4', type: 'movie', streamUrl: 'https://a.test/2.mkv' }), 'Two stream rows of one title warm separately');
+
     assert.equal(titleWarmupKey({ id: 'tt9', seriesId: 's1', type: 'series', mediaSourceId: 's1:1:2', resumePositionTicks: 5 }),
         titleWarmupKey({ id: 'tt9', seriesId: 's1', type: 'series', mediaSourceId: 's1:1:2' }), 'The resume position does not change the stream');
     console.log('PASS: title pages prepare the Play stream once, hand it to Play with its warmed bytes, and release it otherwise');
