@@ -41,6 +41,7 @@ import { getMDBListSettings, saveMDBListKey, removeMDBListKey, type MDBListSetti
 import { continueWatchingKey } from "@/lib/media/continue-watching-query";
 import { invalidateSeriesSeasons } from "@/lib/media/series-season";
 import { AppUpdates } from "./app-updates";
+import { AccountSettings } from "./account-settings";
 import { PlaybackSettings } from "@/components/playback-settings";
 import { PlaybackLanguageSettings } from "@/components/playback-language-settings";
 import { SubtitleSettings } from "@/components/subtitle-settings";
@@ -859,6 +860,8 @@ const skipTimingProviders = [
 
 export function SettingsView({ category }: { category: SettingsCategory }) {
     switch (category) {
+    case "accounts":
+        return <AccountSettings />;
     case "about":
         return <><AppUpdates />
             <section aria-labelledby="settings-credits" className={styles.section}>

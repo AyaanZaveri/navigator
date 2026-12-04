@@ -76,6 +76,8 @@ async function main() {
         'next/navigation': { useRouter: () => ({ refresh: () => refreshes++ }) },
         '@/contexts/account-context': { AccountContext: dialogHooks.react.createContext(null) },
         '@/components/login-form': { LoginForm: 'form' },
+        '@/components/nuvio-login-form': { NuvioLoginForm: 'nuvio-form' },
+        '@/components/arc/segmented-control/segmented-control': { __esModule: true, default: 'Segments' },
         '@/components/account-ui/surface.module.css': { default: { surface: 'account-surface' } },
         '@/components/account-ui/drawer': Object.fromEntries(['Drawer', 'DrawerContent', 'DrawerDescription', 'DrawerHeader', 'DrawerTitle'].map(name => [name, name])),
         '@/components/account-ui/dialog': Object.fromEntries(['Dialog', 'DialogContent', 'DialogDescription', 'DialogHeader', 'DialogTitle'].map(name => [name, name])),
@@ -86,8 +88,20 @@ async function main() {
     assert.equal(all(shell).find(node => node.type === 'Dialog').props.open, true);
     all(shell).find(node => node.type === 'DialogContent').props.finalFocus.current.focus();
     assert.equal(focused, 1, 'Dismissal restores focus to the initiating control');
+    const segments = all(shell).find(node => node.type === 'Segments');
+    assert.equal(segments.props.value, 'stremio', 'Sign-in starts with Stremio');
+    assert.deepEqual(Array.from(segments.props.options, option => option.label), ['Stremio', 'Nuvio']);
+    assert.match(all(shell).find(node => node.type === 'DialogDescription').props.children, /Stremio/);
+    segments.props.onValueChange('nuvio');
+    shell = dialogHooks.render(provider, { authenticated: false, children: 'home' });
+    assert.equal(all(shell).some(node => node.type === 'form'), false);
+    assert.match(all(shell).find(node => node.type === 'DialogDescription').props.children, /Nuvio/);
+    all(shell).find(node => node.type === 'nuvio-form').props.onSuccess();
+    assert.equal(refreshes, 1, 'Nuvio sign-in refreshes server account data');
+    all(shell).find(node => node.type === 'Segments').props.onValueChange('stremio');
+    shell = dialogHooks.render(provider, { authenticated: false, children: 'home' });
     all(shell).find(node => node.type === 'form').props.onSuccess();
-    assert.equal(refreshes, 1, 'Success refreshes server account data on the current page');
+    assert.equal(refreshes, 2, 'Success refreshes server account data on the current page');
     dialogHooks.flush();
     mediaQuery.matches = true;
     mediaQuery.dispatchEvent(new Event('change'));
