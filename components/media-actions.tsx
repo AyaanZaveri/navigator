@@ -584,7 +584,7 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
           afterClose.current = null;
           play?.();
         }}>
-          <DrawerTrigger render={<Button type="button" variant="outline" className="w-full" />}>
+          <DrawerTrigger render={<Button type="button" variant="ghost" size="sm" className="gap-1 self-start text-muted-foreground hover:text-foreground aria-expanded:text-foreground" />}>
             View all {streams.length} streams <ChevronRight aria-hidden="true" />
           </DrawerTrigger>
           {drawerMounted && (
