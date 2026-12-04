@@ -20,7 +20,7 @@ const lines = [
 ];
 for (const report of reports) {
   if (!report.ok) { lines.push(`| ${report.platform} | ${report.name} | failed | | | | | | | | ${String(report.error).split('\n')[0]} |`); continue; }
-  report.results.forEach(r => lines.push(`| ${report.platform} | ${report.name}${report.focused === false ? ' (not focused)' : ''} | ${r.name} | ${r.fps} | ${r.scrollUpdatesPerSecond} | ${r.p95FrameMs} ms | ${r.maxFrameMs} ms | ${r.droppedFrames} | ${r.judder} | ${r.travel}px | ${r.driven}${r.wheelEvents ? ` (${r.wheelEvents} wheel)` : ''} |`));
+  report.results.forEach(r => lines.push(`| ${report.platform} | ${report.name}${report.focused === false ? ' (not focused)' : ''}${report.reducedMotion ? ' (reduced motion)' : ''} | ${r.name} | ${r.fps} | ${r.scrollUpdatesPerSecond} | ${r.p95FrameMs} ms | ${r.maxFrameMs} ms | ${r.droppedFrames} | ${r.judder} | ${r.travel}px | ${r.driven}${r.wheelEvents ? ` (${r.wheelEvents} wheel)` : ''} |`));
 }
 const notes = reports.filter(r => r.nativeInfo?.platform && Object.keys(r.nativeInfo.platform).length)
   .map(r => `- **${r.name}**: \`${JSON.stringify(r.nativeInfo.platform)}\``);
