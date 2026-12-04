@@ -15,9 +15,11 @@ export interface SegmentedControlProps {
   /** Called when the pointer or focus reaches an option, before it is chosen. Use it to start loading what that option shows. */
   onOptionIntent?: (value: string) => void;
   className?: string;
+  /** Stretch to the container width and share it equally between the options. */
+  fill?: boolean;
 }
 
-export default function SegmentedControl({ options, value, onValueChange, label, onOptionIntent, className }: SegmentedControlProps) {
+export default function SegmentedControl({ options, value, onValueChange, label, onOptionIntent, className, fill = false }: SegmentedControlProps) {
   const id = useId();
   const reduced = useReducedMotion();
   const track = useRef<HTMLDivElement>(null);
@@ -83,7 +85,7 @@ export default function SegmentedControl({ options, value, onValueChange, label,
     track.current?.querySelector<HTMLElement>(`[data-value="${CSS.escape(options[target].value)}"]`)?.focus({ preventScroll: true });
   };
 
-  return <div className={`${styles.root} ${className ?? ""}`} role="group" aria-label={label}>
+  return <div className={`${styles.root} ${className ?? ""}`} data-fill={fill || undefined} role="group" aria-label={label}>
     <div ref={track} className={styles.track}>
       {selection && <motion.span className={styles.selection} initial={false}
         animate={{ x: selection.x, width: selection.width }}
