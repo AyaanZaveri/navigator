@@ -56,6 +56,7 @@ h.react.useSyncExternalStore = subscribe => subscribe.name === 'subscribeReduced
 let authenticated = true;
 let signInCalls = 0;
 const played = [];
+const heroWarms = [];
 const metadataIntents = [];
 
 let snapshot = null;
@@ -91,6 +92,7 @@ const heroDependencies = {
     }),
   },
   '@/lib/preload-tools': { preloadPlayer() {} },
+  '@/components/use-playback-warmup': { usePlaybackWarmup: () => ({ allowed: true, intent: media => heroWarms.push(media.id), leave: () => heroWarms.push(null), take: () => undefined }) },
   './home-hero.module.css': new Proxy({}, { get: (_, key) => key === '__esModule' ? false : String(key) }),
 };
 const { HomeHero, HomeHeroSkeleton } = load('components/home-hero.tsx', heroDependencies);
@@ -182,6 +184,9 @@ assert.ok(tree.some(n => n.type === 'tooltip-content' && n.props.children === 'V
 
 const playButton = tree.find(n => n.type === 'button' && n.props['aria-label'] === 'Play Heart of the Beast');
 assert.ok(playButton, 'Renders a named Play button for signed-in users');
+playButton.props.onPointerEnter({ pointerType: 'mouse' });
+playButton.props.onPointerLeave();
+assert.deepEqual(heroWarms, ['tmdb:2', null], 'Hovering hero Play warms the stream and leaving stops it');
 playButton.props.onClick({ detail: 1 });
 assert.equal(played.length, 1);
 assert.equal(played[0].id, 'tmdb:2');
