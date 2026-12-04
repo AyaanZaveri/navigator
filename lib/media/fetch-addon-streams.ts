@@ -1,4 +1,5 @@
 import { parseStreamResponse } from "./stream-schema";
+import { withTorboxLinks } from "./torbox-streams";
 import type { StremioStream } from "@/types/stremio";
 
 export type StreamAddonTarget = { id: string; name?: string; logo?: string; transportUrl?: string };
@@ -85,6 +86,9 @@ export async function fetchAddonStreams(
         void response.body?.cancel();
         throw new AddonStreamError([401, 403].includes(response.status) ? "rejected" : "unavailable");
     }
-    const streams = parseStreamResponse(await response.json());
-    return streams.map(stream => ({ ...stream, name: stream.name || addon.name || "Unknown source" }));
+    const streams = parseStreamResponse(await response.json())
+        // `torbox` is Navigator's own mark. An add-on cannot set it.
+        .map(({ torbox: _torbox, ...stream }) => ({ ...stream, name: stream.name || addon.name || "Unknown source" }));
+    // Torrent results play through TorBox when it is connected and has them cached.
+    return withTorboxLinks(streams, id, signal, fetchFn);
 }

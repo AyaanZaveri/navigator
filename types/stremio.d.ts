@@ -157,6 +157,10 @@ export interface StremioStream {
   ytId?: string;
   infoHash?: string;
   fileIdx?: number;
+  /** Torrent trackers, as `tracker:<url>` or `dht:<hash>`. */
+  sources?: string[];
+  /** Navigator only: whether the connected TorBox account has this torrent cached. */
+  torbox?: "cached" | "uncached";
   externalUrl?: string;
   name?: string;
   title?: string;
