@@ -545,7 +545,7 @@ struct BridgeTests {
             return ("\(server)/preload?token=\(token)", ms)
         }
         /// Loads one URL in a fresh player, so no engine cache carries over.
-        func play(_ url: String, start: Double, sampleSeconds: Int = 0) async throws -> [String: Any] {
+        func play(_ url: String, start: Double, sampleSeconds: Int = 0, prewarm: Bool = false) async throws -> [String: Any] {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 360), styleMask: [.titled], backing: .buffered, defer: false)
             let parent = try #require(window.contentView)
             let events = Events()
@@ -553,6 +553,16 @@ struct BridgeTests {
             defer { bridge.close(); window.orderOut(nil) }
             window.orderFront(nil)
             let session = "preload-\(run)"
+            // AetherEngine's own prewarm, as the app sends it before a load.
+            var warm: [String: Any] = [:]
+            if prewarm {
+                let started = ProcessInfo.processInfo.systemUptime
+                bridge.command(try JSONSerialization.data(withJSONObject: ["type": "prewarm", "url": url, "bytes": bytes] as [String: Any]))
+                try await events.waitFor({ events.has("prewarm") }, seconds: 60)
+                let reply = events.messages.last { $0["type"] as? String == "prewarm" } ?? [:]
+                warm = ["prepared": reply["warm"] as? Bool ?? false, "prepareMs": (ProcessInfo.processInfo.systemUptime - started) * 1000,
+                        "retainedBytes": reply["retainedBytes"] ?? NSNull(), "declined": reply["declined"] ?? NSNull()]
+            }
             let began = ProcessInfo.processInfo.systemUptime
             bridge.command(try JSONSerialization.data(withJSONObject: ["type": "load", "session": session, "url": url, "startPosition": start] as [String: Any]))
             func first(_ match: ([String: Any]) -> Bool) -> Any {
@@ -570,6 +580,7 @@ struct BridgeTests {
                 "readyMs": first { $0["type"] as? String == "ready" },
                 "playingMs": first(moving),
             ]
+            result.merge(warm) { $1 }
             if sampleSeconds > 0 {
                 var ahead: [Double] = []
                 for _ in 0..<sampleSeconds {
@@ -603,6 +614,10 @@ struct BridgeTests {
                 cached["prepareMs"] = prepared.ms
                 cached["bytes"] = bytes
                 try row("preload-\(label)", cached)
+                run += 1
+                var warmed = try await play("\(origin)?run=\(run)", start: start, prewarm: true)
+                warmed["round"] = round
+                try row("prewarm-\(label)", warmed)
             }
         }
         // The next-episode preload starts only with 20 s buffered after the clock.
