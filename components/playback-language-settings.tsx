@@ -28,7 +28,7 @@ function LanguageSelect({ id, label, value, onChange }: { id: string; label: str
     <Select id={id} label={label} value={value} onValueChange={onChange}
       options={options.map(option => ({
         ...option,
-        icon: option.flag ? <img src={option.flag} width={18} height={12} alt="" draggable={false} className="h-3 w-[18px] shrink-0 rounded-[2px] object-contain" /> : <Globe2 aria-hidden="true" />,
+        icon: option.flag ? <img src={option.flag} width={16} height={16} alt="" draggable={false} className="size-4 shrink-0 rounded-full" /> : <Globe2 aria-hidden="true" />,
       }))} />
   </Field>;
 }
