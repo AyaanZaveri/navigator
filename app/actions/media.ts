@@ -997,6 +997,33 @@ export async function fetchResumeTextlessBackdrops(titles: { id: string; type: "
   return resolved;
 }
 
+/** Nuvio stores progress without titles. Look up only the shown cards that
+ * lack one, so card labels and accessible names never read "Untitled". */
+async function withResumeTitles(items: MediaItem[]): Promise<MediaItem[]> {
+  const missing = items.filter(item => !item.name?.trim());
+  if (!missing.length) return items;
+  const titles = new Map<string, string>();
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(6, missing.length) }, async () => {
+    while (next < missing.length) {
+      const item = missing[next++];
+      const id = item.seriesId || item.id;
+      const type = item.type === "series" ? "series" : "movie";
+      if (!/^(tt\d+|tmdb:[1-9]\d*)$/.test(id)) continue;
+      // Cinemeta is cheap but redirects some titles, which it refuses. TMDB covers those and tmdb: IDs.
+      const cinemeta = id.startsWith("tt")
+        ? await import("@/lib/cinemeta").then(({ cinemetaMetadata }) => cinemetaMetadata(type, id)).catch(() => null) : null;
+      const name = cinemeta?.name
+        ?? (await import("@/lib/tmdb-discovery").then(({ getTMDBTitle }) => getTMDBTitle(id, type)).catch(() => null))?.name;
+      if (name?.trim()) titles.set(`${type}:${id}`, name.trim());
+    }
+  }));
+  return items.map(item => {
+    const name = item.name?.trim() ? undefined : titles.get(`${item.type === "series" ? "series" : "movie"}:${item.seriesId || item.id}`);
+    return name ? { ...item, name, ...(item.type === "series" ? { showName: name } : {}) } : item;
+  });
+}
+
 export async function fetchResumeItems(): Promise<MediaItem[]> {
   try {
     const rawLibraryItems: any[] = await readLibrary(null);
@@ -1141,9 +1168,11 @@ export async function fetchResumeItems(): Promise<MediaItem[]> {
         };
       });
 
-    const [provider, preferAddonMetadata] = await Promise.all([getMetadataProvider(), getPreferAddonMetadata()]);
+    const [provider, preferAddonMetadata, namedItems] = await Promise.all([
+      getMetadataProvider(), getPreferAddonMetadata(), withResumeTitles(resumeItems),
+    ]);
     const providerImage = (url?: string) => url && providerArtworkUrl(url) ? url : undefined;
-    const displayItems = preferAddonMetadata ? resumeItems : resumeItems.map(item =>
+    const displayItems = preferAddonMetadata ? namedItems : namedItems.map(item =>
       /^(tt\d+|tmdb:[1-9]\d*)$/.test(item.seriesId || item.id)
         ? { ...item, poster: providerImage(item.poster), background: providerImage(item.background), logo: providerImage(item.logo) }
         : item);

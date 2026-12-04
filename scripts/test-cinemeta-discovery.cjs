@@ -13,14 +13,22 @@ async function main() {
     const calls = [];
     let token, fail = false, provider = 'auto';
     const cinemeta = load('lib/cinemeta.ts', { 'server-only': {}, '@/lib/artwork': artwork }, {
-        fetch: async (url, init) => {
+        fetch: async (input, init) => {
+            const url = String(input);
             calls.push(url);
-            assert.equal(init.redirect, 'error');
+            const moved = url.match(/\/meta\/(movie|series)\/(tt2222222|tt3333333)\.json$/);
+            // The first request handles redirects itself. A followed redirect may not redirect again.
+            assert.equal(init.redirect, url.startsWith('https://cinemeta-live.strem.io/') ? 'error' : 'manual');
+            if (moved && url.startsWith('https://v3-cinemeta.strem.io/')) return new Response(null, { status: 307, headers: {
+                location: moved[2] === 'tt2222222' ? `https://cinemeta-live.strem.io/meta/${moved[1]}/${moved[2]}.json` : `https://example.com/meta/${moved[1]}/${moved[2]}.json`,
+            } });
+            if (moved) return Response.json({ meta: { id: moved[2], type: moved[1], name: 'Moved title' } });
             const type = url.includes('/series/') ? 'series' : 'movie';
             const item = { id: 'tt0078748', type, name: 'Example', poster, releaseInfo: '1979' };
             return fail ? new Response(null, { status: 503 }) : url.includes('/meta/')
                 ? Response.json({ meta: item }) : Response.json({ metas: [item, null, { ...item, id: 'untrusted' }] });
         },
+        URL,
     });
     const service = load('lib/discovery.ts', {
         'server-only': {}, '@/lib/cinemeta': cinemeta,
@@ -42,6 +50,8 @@ async function main() {
     assert.equal(await cinemeta.cinemetaMetadata('movie', '../../private'), null);
     assert.equal(await cinemeta.cinemetaMetadata('movie', 'tt1111111'), null, 'Ignore mismatched metadata IDs');
     assert.equal((await cinemeta.cinemetaMetadata('movie', 'tt0078748')).name, 'Example');
+    assert.equal((await cinemeta.cinemetaMetadata('series', 'tt2222222')).name, 'Moved title', 'Follow a redirect to the Cinemeta live host');
+    await assert.rejects(cinemeta.cinemetaMetadata('series', 'tt3333333'), /Cinemeta is temporarily unavailable/, 'Refuse a redirect to another host');
     const before = calls.length;
     token = 'configured';
     assert.equal((await service.searchDiscovery('Alien')).provider, 'TMDB');
