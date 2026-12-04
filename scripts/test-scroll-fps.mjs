@@ -96,8 +96,15 @@ async function postInput(action, x, y, dpr) {
   } catch (error) { return 'unavailable: ' + error.message; }
 }
 
+let posted;
+const reported = new Promise(resolve => { posted = resolve; });
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://fixture');
+  if (url.pathname === '/report' && req.method === 'POST') {
+    let body = ''; for await (const chunk of req) body += chunk;
+    try { posted(JSON.parse(body)); } catch { /* Ignore a malformed report. */ }
+    return res.end('ok');
+  }
   if (url.pathname === '/input') {
     const p = url.searchParams;
     return res.end(await postInput(p.get('action'), Number(p.get('x')), Number(p.get('y')), Number(p.get('dpr')) || 1));
@@ -151,7 +158,13 @@ async function webdriver(driverPath, args, capabilities) {
 
 const driverDir = variable => process.env[variable] ? resolve(process.env[variable], process.platform === 'win32' ? (variable === 'EDGEWEBDRIVER' ? 'msedgedriver.exe' : 'chromedriver.exe') : 'chromedriver') : null;
 const targets = {
-  safari: () => webdriver('/usr/bin/safaridriver', [], { browserName: 'safari' }),
+  // A WebDriver session blocks real input in Safari, so open a normal window.
+  async safari() {
+    await run('open', ['-a', 'Safari', pageUrl]);
+    try {
+      return await Promise.race([reported, delay(240_000).then(() => { throw Error('Safari did not finish the fixture'); })]);
+    } finally { await run('pkill', ['-x', 'Safari']).catch(() => {}); }
+  },
   chrome: () => webdriver(driverDir('CHROMEWEBDRIVER') || 'chromedriver', [], { browserName: 'chrome', 'goog:chromeOptions': { args: ['--no-first-run', '--disable-search-engine-choice-screen'] } }),
   edge: () => webdriver(driverDir('EDGEWEBDRIVER') || 'msedgedriver', [], { browserName: 'MicrosoftEdge', 'ms:edgeOptions': { args: ['--no-first-run'] } }),
   async native() {

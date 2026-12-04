@@ -147,5 +147,7 @@ async function main(){
 main().catch(error=>({ok:false,error:String(error.stack||error)})).then(report=>{
   window.scrollFpsReport=report;
   window.ipc?.postMessage(JSON.stringify(report));
+  // Browsers opened without WebDriver report through the fixture server.
+  fetch('/report',{method:'POST',body:JSON.stringify(report)}).catch(()=>{});
   document.querySelector('#phase').textContent=report.ok?'Done':'Failed';
 });
