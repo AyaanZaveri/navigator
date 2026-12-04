@@ -44,7 +44,7 @@ export function usePlaybackWarmup() {
     const { authenticated } = useAccountAccess();
     const { playbackPreferences } = useSettings();
     useLayoutEffect(() => { queries = streamQueries; });
-    const allowed = authenticated && playbackPreferences.titlePrefetch && !playing;
+    const allowed = authenticated && playbackPreferences.playbackPrefetch && !playing;
     const checksStreams = !native() && playbackPreferences.autoSelectWebStream;
     const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     // Never compete with the player for bandwidth.
