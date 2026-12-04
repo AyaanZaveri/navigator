@@ -221,6 +221,11 @@ const server = load('lib/server/desktop-video-preload.ts', { 'server-only': {} }
   warmed.claim();assert.equal(episode.nativePreload,undefined,'The player keeps the original URL, which the engine adopts');
   await warmShell.preloadNextVideo({...episode,streamUrl:'https://cdn.example/live.m3u8'},true,1400,new AbortController().signal);
   assert.equal(sent.length,1,'Manifests are not warmed as files');
+  const macSent=[];
+  const macShell=load('lib/media/preload-next-video.ts',{'@/lib/desktop/bridge':{desktopBridge:()=>({platform:'macos',capabilities:{streamWarm:true,aetherPlayback:true},send:request=>macSent.push(request)})},'./web-video-preload':web,
+    './playback-preferences':{readPlaybackPreferences:()=>({macPlaybackEngine:'automatic',audioLanguage:'en'})}},{...globals,document});
+  await macShell.preloadNextVideo(episode,true,1400,new AbortController().signal);
+  assert.deepEqual(macSent.map(request=>request.type),['native-engine','stream-warm'],'The engine setting reaches the shell before a warm on a title page');
   console.log('PASS: desktop shells warm the playing engine with the original URL and headers');
 
   const nativeHost=hooks(),loads=[],released=[];

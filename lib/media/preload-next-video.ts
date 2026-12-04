@@ -44,6 +44,12 @@ export async function preloadNextVideo(media: MediaToPlay, native: boolean, dura
         // The engine that will play this URL loads its opening bytes and its end
         // of file (Matroska cues, a trailing MP4 index) over a warm connection.
         // A load of the same URL adopts them, so the URL does not change.
+        // The shell picks the engine from this setting, which it otherwise
+        // learns only at the first load.
+        if (bridge.capabilities.aetherPlayback) {
+            const preferences = readPlaybackPreferences();
+            bridge.send({ type: "native-engine", engine: preferences.macPlaybackEngine, audioLanguage: preferences.audioLanguage });
+        }
         bridge.send({ type: "stream-warm", url: media.streamUrl, headers: media.requestHeaders || {}, bytes: Math.max(bytes, 8 * 1024 * 1024) });
         return { claim() {}, dispose() {} };
     }
