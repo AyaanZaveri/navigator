@@ -154,7 +154,8 @@ assert.match(windows, /limit\(64 \* 1024\)/);
 assert.match(windows, /windows_update_available\(&feed, env!\("CARGO_PKG_VERSION"\)\)/);
 assert.doesNotMatch(windows, /get!\("win_sparkle_check_update_without_ui"/);
 const header = fs.readFileSync('components/app-header.tsx', 'utf8');
-assert.ok(header.indexOf('<DesktopUpdateButton />') < header.indexOf('{authenticated ? <ProfileMenu'), 'Update button sits immediately before the avatar');
+const accountControl = header.indexOf('{authenticated ? (profile ? <Suspense');
+assert.ok(accountControl > 0 && header.indexOf('<DesktopUpdateButton />') < accountControl, 'Update button sits immediately before the avatar');
 console.log('PASS: silent launch/hourly probes, automatic-check preference, native download handoff and avatar-side placement');
 
 async function checkReleaseNotes() {
