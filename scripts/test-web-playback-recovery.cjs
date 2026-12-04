@@ -5,6 +5,7 @@ const ts = require('typescript');
 const { randomUUID } = require('node:crypto');
 const { load, hooks: fixtureHooks } = require('./test-support/react-hooks.cjs');
 function languageRequire(name) {
+    if (name === '@/lib/media/playback-session-id') return load('lib/media/playback-session-id.ts');
     if (!['@/lib/media/audio-language', '@/lib/media/stream-release-info', '@/lib/media/stream-codecs', '@/lib/media/stream-cache-status', '@/lib/media/playback-limits', '@/lib/series-route'].includes(name)) return require(name);
     const context = { exports: {}, require: languageRequire };
     vm.runInNewContext(ts.transpileModule(fs.readFileSync(name.replace('@/', '') + '.ts', 'utf8'), {

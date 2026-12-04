@@ -1,3 +1,4 @@
+import { createPlaybackSessionId } from "@/lib/media/playback-session-id";
 import type { PlaybackReportInput, PlaybackReportResult } from "@/app/actions/media";
 
 export const PROGRESS_REPORT_INTERVAL_MS = 30_000;
@@ -51,7 +52,7 @@ export function createPlaybackReporter(
             clearTimeout(retry); retry = undefined;
         },
         begin() {
-            sessionId = crypto.randomUUID(); watched = 0; previous = undefined;
+            sessionId = createPlaybackSessionId(crypto); watched = 0; previous = undefined;
             lastReportAt = now(); acknowledged = "";
         },
         observe(time: number, paused: boolean, seeking: boolean, rate = 1) {
