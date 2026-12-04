@@ -13,8 +13,8 @@ function errorMessage(error: unknown) {
 
 export async function getInstalledAddonLinks(key: string) {
     try {
-        const { authKey } = await getAuthData();
-        const addon = findInstalledAddon(await readAddonCollection(authKey), key);
+        const { backends } = await getAuthData();
+        const addon = findInstalledAddon(await readAddonCollection(backends), key);
         return { ...addonLinks(addon), error: null };
     } catch (error) {
         return { shareUrl: null, configureUrl: null, error: errorMessage(error) };
@@ -23,8 +23,8 @@ export async function getInstalledAddonLinks(key: string) {
 
 export async function uninstallAddon(key: string) {
     try {
-        const { authKey } = await getAuthData();
-        await removeInstalledAddon(authKey, key);
+        const { backends } = await getAuthData();
+        await removeInstalledAddon(backends, key);
         await invalidateAddonCollection();
         revalidatePath("/", "layout");
         return { error: null };
@@ -35,9 +35,9 @@ export async function uninstallAddon(key: string) {
 
 export async function previewAddon(link: string) {
     try {
-        const { authKey } = await getAuthData();
+        const { backends } = await getAuthData();
         const addon = await loadAddonForInstall(link);
-        const installed = await readAddonCollection(authKey);
+        const installed = await readAddonCollection(backends);
         if (installed.some(item => item.transportUrl === addon.transportUrl)) {
             throw new Error("This add-on is already installed");
         }
@@ -54,12 +54,12 @@ export async function previewAddon(link: string) {
 
 export async function installAddon(link: string, expectedId: string) {
     try {
-        const { authKey } = await getAuthData();
+        const { backends } = await getAuthData();
         // Fetch again on install. Never trust a manifest sent back by the browser.
         const addon = await loadAddonForInstall(link);
         if (`${addon.manifest.id}:0` !== expectedId) throw new Error("This add-on changed. Review the link before installing again.");
         if (addon.manifest.behaviorHints?.configurationRequired) throw new Error("Configure this add-on, then paste its configured link");
-        await addInstalledAddon(authKey, addon);
+        await addInstalledAddon(backends, addon);
         await invalidateAddonCollection();
         revalidatePath("/", "layout");
         return { error: null };
