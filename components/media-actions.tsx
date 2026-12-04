@@ -38,6 +38,7 @@ import { desktopBridge } from "@/lib/desktop/bridge";
 import { StreamActionsMenu } from "@/components/stream-actions-menu";
 import { SignInForStreams } from "@/components/sign-in-for-streams";
 import { Drawer, DrawerClose, DrawerContent, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
+import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
 import { getStreamFilterTags } from "@/lib/media/stream-release-info";
 import { getAvailableStreamFilterGroups, matchesStreamFilters, retainAvailableStreamFilters } from "@/lib/media/stream-filter-options";
 import { StreamFilterPopover } from "@/components/stream-filter-popover";
@@ -78,6 +79,8 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
   const [selectedStreamFilters, setStreamFilters] = useState<string[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerMounted, setDrawerMounted] = useState(false);
+  // The heading and the footer button both open the same drawer.
+  const [drawerHandle] = useState(() => DrawerPrimitive.createHandle());
   const [mobileDrawer, setMobileDrawer] = useState(false);
   const [titleDrawerContainer, setTitleDrawerContainer] = useState<HTMLDivElement | null>(null);
   const [visibleCount, setVisibleCount] = useState(RESULT_BATCH_SIZE);
@@ -543,15 +546,23 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
 
   if (switchingStream) return renderPicker();
 
+  const hasStreamDrawer = streams.length > featuredStreams.length || drawerMounted;
+
   return (
     <div className={styles.root} data-stream-preview="">
       <div className={styles.previewHeader}>
-        <h2 className="text-lg font-semibold">Streams</h2>
+        <h2 className="text-lg font-semibold">
+          {hasStreamDrawer ? (
+            <DrawerTrigger handle={drawerHandle} className={styles.previewHeading}>
+              Streams <ChevronRight aria-hidden="true" className={styles.previewHeadingChevron} />
+            </DrawerTrigger>
+          ) : "Streams"}
+        </h2>
         <span className={styles.loading} role="status">{streamStatus(streams.length, false)}</span>
       </div>
       {renderResults(featuredStreams, false)}
-      {(streams.length > featuredStreams.length || drawerMounted) && (
-        <Drawer modal swipeDirection={mobileDrawer ? "down" : "right"} showSwipeHandle={mobileDrawer} open={drawerOpen} onOpenChange={open => {
+      {hasStreamDrawer && (
+        <Drawer handle={drawerHandle} modal swipeDirection={mobileDrawer ? "down" : "right"} showSwipeHandle={mobileDrawer} open={drawerOpen} onOpenChange={open => {
           if (open) {
             if (typeof window !== "undefined") setMobileDrawer(window.matchMedia("(max-width: 639px)").matches);
             setStreamSearchQuery("");
