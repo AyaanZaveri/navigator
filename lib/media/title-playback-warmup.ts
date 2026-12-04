@@ -4,9 +4,10 @@ import type { EpisodePreload } from "./episode-continuation";
 /** A prepared stream is reused only this long, as for the next episode. */
 export const TITLE_WARMUP_TTL = 5 * 60_000;
 
-/** The stream does not depend on the resume position, so a key leaves it out. */
+/** The stream does not depend on the resume position, so a key leaves it out.
+ * A chosen stream (a row in the stream list) is part of the key. */
 export function titleWarmupKey(media: MediaToPlay) {
-    return `${media.type}:${media.seriesId || media.id}:${media.mediaSourceId || ""}`;
+    return `${media.type}:${media.seriesId || media.id}:${media.mediaSourceId || ""}:${media.streamUrl || ""}`;
 }
 
 type Entry = { key: string; controller: AbortController; expires: number; media?: MediaToPlay; preload?: EpisodePreload };
@@ -24,7 +25,9 @@ export function createTitlePlaybackWarmup(dependencies: {
 }) {
     const now = dependencies.now || Date.now;
     let entry: Entry | undefined;
-    const cancel = () => {
+    /** Stops the warmup, or only the one for this target when it is given. */
+    const cancel = (target?: MediaToPlay) => {
+        if (target && entry?.key !== titleWarmupKey(target)) return;
         const current = entry;
         entry = undefined;
         current?.controller.abort();

@@ -1,0 +1,68 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useStreamQueries } from "@/components/stream-query-provider";
+import { useAccountAccess } from "@/contexts/account-context";
+import { useIsPlayerVisible } from "@/contexts/MediaPlayerContext";
+import { useSettings } from "@/contexts/settings-context";
+import { desktopBridge } from "@/lib/desktop/bridge";
+import { prepareNextEpisode } from "@/lib/media/prefetch-next-episode";
+import { preloadNextVideo } from "@/lib/media/preload-next-video";
+import { createTitlePlaybackWarmup } from "@/lib/media/title-playback-warmup";
+import { routePrefetchAllowed } from "@/lib/route-prefetch";
+import type { MediaToPlay } from "@/lib/atoms";
+
+/** A pointer that rests this long on a play control is a sign of intent. */
+const INTENT_DELAY_MS = 150;
+
+// One title warms at a time across the app: a new intent replaces the last.
+let owner: ReturnType<typeof createTitlePlaybackWarmup> | undefined;
+let queries: ReturnType<typeof useStreamQueries> | null = null;
+const native = () => Boolean(desktopBridge());
+function sharedWarmup() {
+    return owner ??= createTitlePlaybackWarmup({
+        // A chosen stream needs no choice; anything else picks what Play would.
+        prepare: (media, signal) => media.streamUrl ? Promise.resolve(media)
+            : prepareNextEpisode(media, native(), signal, queries?.speculate, queries?.metadata?.details),
+        warm: (media, signal) => preloadNextVideo(media, native(), 0, signal),
+    });
+}
+
+/**
+ * Prepares the stream behind a play control before it is pressed: it picks
+ * the stream that playback would pick and loads its opening bytes, or the
+ * bytes at the resume position. Play then starts that stream at once.
+ */
+export function usePlaybackWarmup() {
+    const streamQueries = useStreamQueries();
+    const playing = useIsPlayerVisible();
+    const { authenticated } = useAccountAccess();
+    const { playbackPreferences } = useSettings();
+    useLayoutEffect(() => { queries = streamQueries; });
+    const allowed = authenticated && playbackPreferences.titlePrefetch && !playing;
+    const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    // Never compete with the player for bandwidth.
+    useEffect(() => { if (playing) sharedWarmup().cancel(); }, [playing]);
+    useEffect(() => () => clearTimeout(timer.current), []);
+    return useMemo(() => ({
+        allowed,
+        /** Warms after a short rest, so a pointer that passes over does nothing. */
+        intent(media: MediaToPlay, delay = INTENT_DELAY_MS) {
+            clearTimeout(timer.current);
+            if (!allowed) return;
+            timer.current = setTimeout(() => { if (routePrefetchAllowed()) sharedWarmup().warm(media); }, delay);
+        },
+        /** The person left this control: stop its warmup. */
+        leave(media: MediaToPlay) {
+            clearTimeout(timer.current);
+            sharedWarmup().cancel(media);
+        },
+        /** The prepared media for Play. Unfinished work stops, so it cannot compete with playback. */
+        take(media: MediaToPlay) {
+            clearTimeout(timer.current);
+            const prepared = allowed ? sharedWarmup().take(media) : undefined;
+            if (!prepared) sharedWarmup().cancel();
+            return prepared;
+        },
+    }), [allowed]);
+}
