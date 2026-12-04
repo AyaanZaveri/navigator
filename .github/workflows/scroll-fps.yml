@@ -51,9 +51,9 @@ jobs:
           safari safari
           chrome chrome
           app-current native --transparent --video-layer --surface transparent --wheel js
-          app-current-active native --activate --transparent --video-layer --surface transparent --wheel js
-          app-native-wheel-active native --activate --transparent --video-layer --surface transparent --wheel native
-          opaque-native-wheel-active native --activate --surface opaque --wheel native
+          app-current-bundled native --bundle --transparent --video-layer --surface transparent --wheel js
+          app-native-wheel-bundled native --bundle --transparent --video-layer --surface transparent --wheel native
+          opaque-native-wheel-bundled native --bundle --surface opaque --wheel native
           RUNS
           done
           node scripts/summarize-scroll-fps.mjs scroll-fps-results
