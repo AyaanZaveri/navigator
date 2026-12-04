@@ -1391,7 +1391,7 @@ mod tests {
             (url, reply["ms"].as_f64().unwrap_or(0.0))
         };
         // A fresh player per load, so no relay or demuxer cache carries over.
-        let play = |url: &str, start: f64, sample: u32| -> Value {
+        let play = |url: &str, start: f64, sample: u32, warm_during: Option<&str>| -> Value {
             let mpv = Arc::new(Mpv::new(&library, &[("config", "no"), ("vo", "null"), ("ao", "null"), ("idle", "yes"), ("terminal", "no")]).unwrap());
             let (send, inbox) = mpsc::channel::<Value>();
             let mut player = Player::start(mpv, move |value| { let _ = send.send(value); }, |_, _| {}).unwrap();
@@ -1418,7 +1418,11 @@ mod tests {
             let mut result = json!({"error": error, "start": start, "loadedMs": loaded, "readyMs": ready, "playingMs": playing});
             if sample > 0 {
                 let mut ahead = Vec::new();
-                for _ in 0..sample {
+                for second in 0..sample {
+                    // The next episode warms while this one plays, from the same origin.
+                    if second == 4 && let Some(next) = warm_during {
+                        player.send(Command::StreamWarm { url: next.into(), headers: BTreeMap::new(), bytes: Some(bytes) });
+                    }
                     let until = Instant::now() + Duration::from_secs(1);
                     while let Some(left) = until.checked_duration_since(Instant::now()) {
                         match inbox.recv_timeout(left) {
@@ -1443,7 +1447,7 @@ mod tests {
             for start in [0.0, 200.0] {
                 let label = if start > 0.0 { "resume" } else { "start" };
                 run += 1;
-                let mut direct = play(&format!("{origin}?run={run}"), start, 0);
+                let mut direct = play(&format!("{origin}?run={run}"), start, 0, None);
                 direct["round"] = json!(round);
                 row(&format!("direct-{label}"), direct);
                 run += 1;
@@ -1452,16 +1456,38 @@ mod tests {
                     row(&format!("preload-{label}"), json!({"round": round, "prepared": false, "prepareMs": prepare_ms}));
                     continue;
                 };
-                let mut cached = play(&url, start, 0);
+                let mut cached = play(&url, start, 0, None);
                 cached["round"] = json!(round);
                 cached["prepared"] = json!(true);
                 cached["prepareMs"] = json!(prepare_ms);
                 cached["bytes"] = json!(bytes);
                 row(&format!("preload-{label}"), cached);
+                // The relay's own standby source, as a stream-warm command prepares it.
+                run += 1;
+                let source = format!("{origin}?run={run}");
+                let started = Instant::now();
+                crate::media_cache::MediaSource::warm(&source, &BTreeMap::new(), Some(bytes));
+                while !crate::media_cache::MediaSource::warmed(&source) && started.elapsed() < Duration::from_secs(60) {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                let (prepared, prepare_ms) = (crate::media_cache::MediaSource::warmed(&source), started.elapsed().as_secs_f64() * 1000.0);
+                let mut warmed = play(&source, start, 0, None);
+                warmed["round"] = json!(round);
+                warmed["prepared"] = json!(prepared);
+                warmed["prepareMs"] = json!(prepare_ms);
+                warmed["bytes"] = json!(bytes);
+                row(&format!("prewarm-{label}"), warmed);
             }
         }
         // The next-episode preload starts only with 20 s buffered after the clock.
         run += 1;
-        row("buffer-ahead", play(&format!("{origin}?run={run}"), 30.0, 25));
+        let next = format!("{origin}?run={}", run + 1);
+        let mut buffer = play(&format!("{origin}?run={run}"), 30.0, 25, Some(&next));
+        buffer["nextWarmed"] = json!(crate::media_cache::MediaSource::warmed(&next));
+        row("buffer-ahead", buffer);
+        // The prewarmed next episode, loaded after the current one stops.
+        let mut following = play(&next, 0.0, 0, None);
+        following["warmedDuringPlayback"] = json!(true);
+        row("next-after-prewarm", following);
     }
 }
