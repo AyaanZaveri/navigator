@@ -61,9 +61,14 @@ export function HomeCatalogSectionsLazy({ initialSections, initialRows, remainin
     if (!initialRows?.length || !saveCatalogs) return;
     const revision = Date.now();
     let active = true;
-    void Promise.all(initialRows.slice(0, INITIAL_CATALOG_COUNT).map(row =>
-      row.result.then(result => ({ key: row.key, result }), () => ({ key: row.key, result: { status: "error" as const } })),
-    )).then(rows => { if (active) saveCatalogs(rows, revision); });
+    // Flight results are thenables whose .then() does not return a Promise.
+    void Promise.all(initialRows.slice(0, INITIAL_CATALOG_COUNT).map(async row => {
+      try {
+        return { key: row.key, result: await row.result };
+      } catch {
+        return { key: row.key, result: { status: "error" as const } };
+      }
+    })).then(rows => { if (active) saveCatalogs(rows, revision); });
     return () => { active = false; };
   }, [initialRows, saveCatalogs]);
 
