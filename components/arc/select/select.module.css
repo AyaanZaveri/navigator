@@ -22,7 +22,7 @@
 .content[data-state="closed"] { animation: select-out var(--duration-instant) var(--ease-standard) both; }
 .viewport { padding-block: var(--keyboard-focus-halo-width); }
 .separator { height: 1px; margin-block: 4px; background: var(--border); }
-.item { position: relative; display: flex; gap: 8px; align-items: center; min-height: 36px; margin-inline: var(--select-item-inset); border-radius: calc(var(--radius-control) - 4px); padding: 0 34px 0 11px; color: var(--foreground); font-size: var(--text-sm); cursor: default; outline: none; user-select: none; transition: background-color var(--duration-instant) var(--ease-standard), color var(--duration-instant) var(--ease-standard); }
+.item { position: relative; display: flex; gap: 8px; align-items: center; min-height: 36px; margin-inline: var(--select-item-inset); border-radius: calc(var(--radius-control) - 4px); padding: 8px 34px 8px 11px; color: var(--foreground); font-size: var(--text-sm); line-height: 20px; overflow-wrap: anywhere; cursor: default; outline: none; user-select: none; transition: background-color var(--duration-instant) var(--ease-standard), color var(--duration-instant) var(--ease-standard); }
 .item[data-label-weight="medium"], .valueText > [data-label-weight="medium"] { font-weight: 500; }
 .item[data-highlighted] { background: color-mix(in oklab, var(--surface-raised) 96%, var(--foreground) 4%); }
 .item[data-disabled] { opacity: .45; }
