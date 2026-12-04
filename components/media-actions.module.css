@@ -22,6 +22,8 @@
 .previewHeading {
   display: inline-flex;
   align-items: center;
+  /* With Lucide's side bearing, this leaves about half an em before the chevron. */
+  gap: 0.125rem;
   margin: -0.25rem -0.375rem;
   border-radius: 0.5rem;
   padding: 0.25rem 0.375rem;
@@ -39,8 +41,6 @@
   /* Sized and weighted to match the semibold 18px heading, not a body icon. */
   width: 1.25rem;
   height: 1.25rem;
-  /* Offset Lucide's side bearing so the gap after the text reads as one word space. */
-  margin-inline-start: -0.125rem;
   margin-block-start: 0.0625rem;
   color: var(--text-muted, var(--muted-foreground));
   transition: transform var(--duration-fast, 150ms) var(--ease-standard, ease), color var(--duration-fast, 150ms) var(--ease-standard, ease);
