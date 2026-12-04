@@ -162,6 +162,19 @@ impl Router {
             self.audio_language = audio_language;
             return;
         }
+        if let Command::StreamWarm { url, headers, bytes } = command {
+            // Warm the engine that a load of this URL would use.
+            let reason = selection_reason(self.preference, self.bridge.is_some(), self.manual_hdr, &url, &headers);
+            if let Some(bridge) = &self.bridge
+                && self.preference != NativeEngine::Mpv
+                && reason.is_none()
+            {
+                bridge.send(json!({"type":"prewarm","url":url,"headers":headers,"bytes":bytes}));
+            } else {
+                mpv.send(Command::StreamWarm { url, headers, bytes });
+            }
+            return;
+        }
         if let Command::Load {
             session,
             url,
