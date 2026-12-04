@@ -4,6 +4,7 @@ const vm = require("node:vm");
 const crypto = require("node:crypto");
 const ts = require("typescript");
 function languageRequire(name) {
+    if (name === '@/lib/media/playback-session-id') return require('./test-support/react-hooks.cjs').load('lib/media/playback-session-id.ts');
     if (name === './preview-images') return require('./test-support/react-hooks.cjs').load('lib/desktop/preview-images.ts', {}, { URL });
     if (!['@/lib/media/audio-language', '@/lib/media/playback-preferences'].includes(name)) return require(name);
     const context = { exports: {}, require: languageRequire };
@@ -184,7 +185,9 @@ async function testController(platform) {
 }
 
 function testAetherController() {
-    const { MpvController } = load("lib/desktop/mpv-controller.ts");
+    const { MpvController } = load("lib/desktop/mpv-controller.ts", {
+        crypto: { getRandomValues: crypto.webcrypto.getRandomValues.bind(crypto.webcrypto) },
+    });
     const sent = [];
     let listener;
     const controller = new MpvController({
@@ -195,6 +198,7 @@ function testAetherController() {
     assert.equal(sent[0].type, "native-engine");
     assert.equal(sent[0].engine, "mpv", "The experimental engine is opt-in");
     const session = sent.find(message => message.type === "load").session;
+    assert.match(session, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, "Native playback loads without randomUUID on HTTP");
     const state = { position: 20, duration: 120, paused: true, volume: 0.5, muted: false, rate: 1, buffering: false, seeking: false, buffered: 40, width: 320, height: 180 };
     let metadata = 0;
     controller.addEventListener("loadedmetadata", () => metadata++);

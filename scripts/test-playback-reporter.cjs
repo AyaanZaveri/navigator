@@ -10,6 +10,21 @@ const tick = () => new Promise(setImmediate);
 const input = { libraryItemId: 'tt123', videoId: 'tt123:1:2', mediaType: 'series', mediaName: 'Show', currentTimeSeconds: 0, durationSeconds: 1000 };
 
 (async () => {
+    // HTTP development origins in WebKit can lack randomUUID while still
+    // supporting getRandomValues.
+    const { webcrypto } = require('node:crypto');
+    const { createPlaybackReporter: createHttpReporter } = load('lib/media/playback-reporter.ts', {}, {
+        crypto: { getRandomValues: webcrypto.getRandomValues.bind(webcrypto) },
+    });
+    const httpWrites = [];
+    const http = createHttpReporter(async (kind, value) => { httpWrites.push(value); return true; });
+    http.begin(); http.report('start', input); await tick();
+    http.report('stopped', input); await tick();
+    http.begin(); http.report('start', input); await tick();
+    for (const value of httpWrites) assert.match(value.sessionId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.equal(httpWrites[0].sessionId, httpWrites[1].sessionId, 'Reuse the ID within a playback session');
+    assert.notEqual(httpWrites[1].sessionId, httpWrites[2].sessionId, 'New playback gets a new ID');
+
     let now = 0;
     const writes = [];
     const reporter = createPlaybackReporter(async (kind, value) => { writes.push({ kind, ...value }); return true; }, () => now);
