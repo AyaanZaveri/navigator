@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useRouter } from "next/navigation";
+import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { Check, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { getAccountsOverview, setPrimaryAccount, signOutAccount, switchProfile, type AccountOverview } from "@/app/actions/accounts";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/account-ui/input";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/account-ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/account-ui/dialog";
 import { LoginForm } from "@/components/login-form";
@@ -178,6 +179,9 @@ function ProfileList({ account, pending, busy, onSelect }: {
     </div>;
 }
 
+// Stremio and Nuvio profile PINs are four digits.
+const PIN_LENGTH = 4;
+
 function PinDialog({ request, finalFocus, onClose, onPinChange, onSubmit }: {
     request: PinRequest | null;
     finalFocus: RefObject<HTMLElement | null>;
@@ -194,11 +198,15 @@ function PinDialog({ request, finalFocus, onClose, onPinChange, onSubmit }: {
     // Return to the field after a wrong PIN so the next attempt is one step.
     useEffect(() => { if (error) input.current?.focus(); }, [error]);
 
-    async function submit(event: FormEvent) {
-        event.preventDefault();
-        if (submitting || !pin) return;
+    async function send(value: string) {
+        if (submitting || value.length !== PIN_LENGTH) return;
         setSubmitting(true);
-        try { await onSubmit(pin); } finally { setSubmitting(false); setPin(""); }
+        try { await onSubmit(value); } finally { setSubmitting(false); setPin(""); }
+    }
+
+    function submit(event: FormEvent) {
+        event.preventDefault();
+        void send(pin);
     }
 
     return <Dialog open={!!request} onOpenChange={open => { if (!open && !submitting) { setPin(""); onClose(); } }}>
@@ -212,14 +220,23 @@ function PinDialog({ request, finalFocus, onClose, onPinChange, onSubmit }: {
             <form className="flex flex-col gap-3" onSubmit={submit} aria-busy={submitting}>
                 <div className="flex flex-col gap-2.5">
                     <Label htmlFor={`${id}-pin`}>PIN</Label>
-                    <Input ref={input} id={`${id}-pin`} className="h-10" type="password" inputMode="numeric" autoComplete="off"
-                        data-1p-ignore data-lpignore="true" data-bwignore maxLength={32}
+                    {/* The last digit opens the profile, so the button is only a fallback. */}
+                    <InputOTP ref={input} id={`${id}-pin`} maxLength={PIN_LENGTH} pattern={REGEXP_ONLY_DIGITS}
+                        inputMode="numeric" autoComplete="off" pushPasswordManagerStrategy="none"
+                        data-1p-ignore data-lpignore="true" data-bwignore
                         value={pin} readOnly={submitting} aria-invalid={Boolean(error)}
                         aria-describedby={error ? `${id}-error` : undefined}
-                        onChange={event => { setPin(event.target.value); if (error) onPinChange(); }} />
+                        containerClassName="w-full"
+                        onChange={value => { setPin(value); if (error) onPinChange(); }}
+                        onComplete={(value: string) => void send(value)}>
+                        <InputOTPGroup className="w-full">
+                            {Array.from({ length: PIN_LENGTH }, (_, index) =>
+                                <InputOTPSlot key={index} index={index} masked aria-invalid={Boolean(error) || undefined} className="w-auto flex-1" />)}
+                        </InputOTPGroup>
+                    </InputOTP>
                 </div>
                 {error && <p id={`${id}-error`} role="alert" className="text-sm text-destructive">{error}</p>}
-                <Button type="submit" size="sm" className="h-10 w-full justify-center" disabled={submitting || !pin} aria-busy={submitting || undefined}>
+                <Button type="submit" size="sm" className="h-10 w-full justify-center" disabled={submitting || pin.length !== PIN_LENGTH} aria-busy={submitting || undefined}>
                     {submitting ? <ActivityTextShimmer>Opening profile…</ActivityTextShimmer> : "Open profile"}
                 </Button>
             </form>
