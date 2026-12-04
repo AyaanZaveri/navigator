@@ -203,7 +203,7 @@ function MDBListIcon() {
 function RottenTomatoes() {
     return <span className="whitespace-nowrap">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo/tomatometer-fresh.svg" alt="" aria-hidden="true" width={14} height={14} className="mr-1 inline-block size-3.5 align-[-0.15em]" />
+        <img src="/logo/tomatometer-fresh.svg" alt="" aria-hidden="true" width={12} height={12} className="mr-1 inline-block size-3 align-[-0.1em]" />
         Rotten Tomatoes
     </span>;
 }
@@ -452,12 +452,14 @@ function TorboxSettings() {
     return <section id="torbox" aria-labelledby="torbox-settings-title" className={styles.section} aria-busy={!state || !!pending}>
         <h2 id="torbox-settings-title">TorBox</h2>
         {!state?.connected && <p className={styles.description}>{description}</p>}
-        {state?.connected ? <div className="flex min-w-0 max-w-[32rem] items-center gap-3">
-            <ProviderLogo provider="torbox" className="size-7" />
-            <span className="flex min-w-0 flex-1 flex-col text-sm">
-                <span className="truncate font-medium" title={state.email ?? undefined}>{state.email ?? "TorBox"}</span>
-                <span className="text-[.8125rem] text-muted-foreground">Connected</span>
-            </span>
+        {state?.connected ? <div className="flex min-w-0 flex-col items-start gap-4">
+            <div className="flex min-w-0 max-w-full items-center gap-3">
+                <ProviderLogo provider="torbox" className="size-7" />
+                <span className="flex min-w-0 flex-col text-sm">
+                    <span className="truncate font-medium" title={state.email ?? undefined}>{state.email ?? "TorBox"}</span>
+                    <span className="text-[.8125rem] text-muted-foreground">Connected</span>
+                </span>
+            </div>
             <Button type="button" variant="outline" size="sm" disabled={!!pending} aria-busy={pending === "disconnect" || undefined} onClick={() => void disconnect()}>
                 {pending === "disconnect" ? <ActivityTextShimmer>Disconnecting…</ActivityTextShimmer> : "Disconnect"}
             </Button>
