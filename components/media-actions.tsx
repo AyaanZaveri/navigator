@@ -396,7 +396,7 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
           </InputGroupAddon>
         </InputGroup>
           <div className={styles.pickerSelects}>
-            <Select label="Add-on" hideLabel value={selectedAddon}
+            <Select label="Add-on" hideLabel value={selectedAddon} className={styles.pickerControl}
               options={[{ value: "all", label: "All add-ons", icon: <Layers aria-hidden="true" strokeWidth={1.75} className="text-muted-foreground" /> }, ...addonOptions]}
               portalContainer={switchingStream ? pickerContainer : titleDrawerContainer}
               onValueChange={value => {
@@ -405,7 +405,7 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
                 setStreamFilters(previous => retainAvailableStreamFilters(previous, groups));
                 resetResultWindow();
               }} />
-            <StreamFilterPopover value={streamFilters} groups={availableFilterGroups} loading={showStreamLoader}
+            <StreamFilterPopover value={streamFilters} groups={availableFilterGroups} loading={showStreamLoader} triggerClassName={styles.pickerControl}
               container={switchingStream ? pickerContainer : titleDrawerContainer}
               onChange={value => { setStreamFilters(value); resetResultWindow(); }} />
           </div>
