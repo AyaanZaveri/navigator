@@ -114,13 +114,15 @@ const globals = { Error, Request, Response, URL, URLSearchParams, ReadableStream
   let allowed = true, playerVisible = false;
   let progressivePublish, progressiveFinish;
   let timerId = 0;
+  let pathname = '/';
+  const pushed = [], popListeners = new Set(), frames = [];
   const { SearchBar } = load('components/search-component.tsx', {
     react: h.react, 'react/jsx-runtime': h.jsx,
     '@/components/artwork-image': { ArtworkImage: 'artwork' },
     '@/components/stream-query-provider': { useMetadataWarmup: () => ({ enqueue: (title, intent) => { metadata.push([title.id, title.type, intent]); metadataDetails.push(title); } }) },
     '@/lib/route-prefetch': { routePrefetchAllowed: () => allowed, scheduleRoutePrefetch(href, warm) { const entry = { href, warm, cancelled: false }; warmups.push(entry); return () => { entry.cancelled = true; }; } },
     'lucide-react': { Film: 'film', Star: 'star', Tv: 'tv' },
-    'next/navigation': { useRouter: () => ({ prefetch: (href, options) => { prefetched.push(href); prefetchKinds.push(options?.kind); } }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() },
+    'next/navigation': { useRouter: () => ({ push: href => pushed.push(href), prefetch: (href, options) => { prefetched.push(href); prefetchKinds.push(options?.kind); } }), usePathname: () => pathname, useSearchParams: () => new URLSearchParams() },
     '@/lib/search-catalog-stream': { fetchSearchSuggestions: async (query, publish, signal) => {
       suggestions.push({ query, signal });
       if (query === 'The rookie') {
@@ -141,6 +143,8 @@ const globals = { Error, Request, Response, URL, URLSearchParams, ReadableStream
     '@/components/arc/expanding-search/expanding-search': { ExpandingSearch: 'search' },
     '@/contexts/MediaPlayerContext': { useIsPlayerVisible: () => playerVisible },
   }, { AbortController, document: { addEventListener() {}, removeEventListener() {} },
+    window: { addEventListener: (type, listener) => type === 'popstate' && popListeners.add(listener), removeEventListener: (_type, listener) => popListeners.delete(listener) },
+    requestAnimationFrame: run => frames.push(run), cancelAnimationFrame() {},
     setTimeout(fn, delay) { assert.ok(delay === 300 || delay === 120); (delay === 120 ? intentTimers : timers).set(++timerId, fn); return timerId; },
     clearTimeout(id) { timers.delete(id); intentTimers.delete(id); },
   });
@@ -236,6 +240,28 @@ const globals = { Error, Request, Response, URL, URLSearchParams, ReadableStream
   progressiveFinish(); await streamed; tree = render();
   assert.equal(tree.props.items.length, 0, 'Old queries cannot publish late suggestions');
   assert.ok(tree.props.loading, 'Completion of an old query cannot clear a new query’s loading state');
+
+  // Back from a title opened through a suggestion reopens the same search.
+  tree.props.onValueChange('amazing race'); tree = render();
+  for (const [id, run] of timers) { timers.delete(id); await run(); }
+  tree = render();
+  const chosen = tree.props.items[0], select = tree.props.onSelect;
+  // A compact field clears its query as it closes, before onSelect runs.
+  tree.props.onValueChange(''); tree = render();
+  select(chosen);
+  assert.deepEqual(pushed, ['/series/tmdb:30957']);
+  pathname = '/series/tmdb:30957'; tree = render(); tree = render();
+  assert.equal(tree.props.value, '', 'Opening the title does not restore the search on the title page');
+  popListeners.forEach(listener => listener());
+  pathname = '/'; render(); tree = render();
+  assert.equal(tree.props.value, 'amazing race', 'Back restores the query');
+  assert.equal(tree.props.items[0].id, chosen.id, 'Back restores the suggestions without searching again');
+  assert.equal(tree.props.loading, false);
+  assert.equal(timers.size, 0, 'Restored suggestions do not start a new request');
+  let opened = 0;
+  tree.props.controlRef.current = { open: () => { opened++; } };
+  frames.splice(0).forEach(run => run());
+  assert.equal(opened, 1, 'Back reopens the results panel');
   h.unmount();
   console.log('PASS: public TMDB suggestions, native result ordering, one-request lookup, cancellation, token errors, split UTF-8 chunks and reader cleanup.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

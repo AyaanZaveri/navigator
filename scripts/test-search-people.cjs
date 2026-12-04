@@ -32,7 +32,7 @@ const { SearchBar } = load('components/search-component.tsx', {
     '@/components/arc/expanding-search/expanding-search': { ExpandingSearch: 'search' },
     '@/contexts/MediaPlayerContext': { useIsPlayerVisible: () => false },
     '@/lib/route-prefetch': { scheduleRoutePrefetch: (href, start) => { start(); return () => {}; } },
-}, { URLSearchParams, document: { addEventListener() {}, removeEventListener() {} },
+}, { URLSearchParams, document: { addEventListener() {}, removeEventListener() {} }, window: { addEventListener() {}, removeEventListener() {} },
     setTimeout(callback) { timers.set(++timerId, callback); return timerId; }, clearTimeout(id) { timers.delete(id); } });
 (async () => {
     let tree = h.render(SearchBar, {}); h.flush();

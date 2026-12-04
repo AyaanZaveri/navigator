@@ -3,7 +3,7 @@ const React = require('react');
 const { PassThrough } = require('node:stream');
 const { once } = require('node:events');
 const { renderToPipeableStream, renderToStaticMarkup } = require('react-dom/server');
-const { load } = require('./test-support/react-hooks.cjs');
+const { load, hooks } = require('./test-support/react-hooks.cjs');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 const section = key => ({ key, sectionName: `Catalog ${key}`, mediaItems: [{ id: key, name: 'Title', type: 'movie' }] });
@@ -27,6 +27,36 @@ const section = key => ({ key, sectionName: `Catalog ${key}`, mediaItems: [{ id:
         './media-section.module.css': { viewport: 'viewport', track: 'track', skeletonHeading: 'skeletonHeading', skeletonHeadingText: 'skeletonHeadingText' },
     };
     const { HomeCatalogSectionsLazy } = load('components/home-catalog-sections-lazy.tsx', viewDependencies);
+    // React Flight chunks implement then(), but do not return a chained Promise.
+    const host = hooks(), savedRows = [];
+    const { HomeCatalogSectionsLazy: ClientCatalogs } = load('components/home-catalog-sections-lazy.tsx', {
+        ...viewDependencies, react: host.react, 'react/jsx-runtime': host.jsx,
+        '@/components/home-snapshot-provider': {
+            useHomeSnapshot: () => ({ catalogs: [], saveCatalogs: rows => savedRows.push(rows) }),
+        },
+    });
+    const delayed = deferred(), rejected = deferred();
+    const flightChunk = promise => ({ then(resolve, reject) { promise.then(resolve, reject); } });
+    host.render(ClientCatalogs, {
+        initialSections: [], remainingEntries: [], batchSize: 2,
+        initialRows: [
+            { key: 'fast', sectionName: 'Fast', result: flightChunk(Promise.resolve({ status: 'ready', section: section('fast') })) },
+            { key: 'slow', sectionName: 'Slow', result: flightChunk(delayed.promise) },
+            { key: 'error', sectionName: 'Error', result: flightChunk(rejected.promise) },
+        ],
+    });
+    host.flush();
+    await tick();
+    assert.equal(savedRows.length, 0, 'Do not persist undefined rows while Flight chunks are pending');
+    delayed.resolve({ status: 'ready', section: section('slow') });
+    rejected.reject(Error('offline'));
+    await tick();
+    assert.equal(savedRows.length, 1);
+    assert.deepEqual(Array.from(savedRows[0], row => [row.key, row.result.status]), [
+        ['fast', 'ready'], ['slow', 'ready'], ['error', 'error'],
+    ], 'Resolve Flight chunks into concrete rows in catalog order');
+    host.unmount();
+
     const { default: Home } = load('app/(main)/page.tsx', {
         ...viewDependencies,
         '@/app/actions/auth': { getUser: async () => ({ _id: 'fixture' }), getInstalledAddons: () => addons.promise },
