@@ -1,7 +1,7 @@
 "use client";
 import { useStreamQueries } from "@/components/stream-query-provider";
 
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Cerebras, Claude, Gemini, Groq, Ollama, OpenAI, OpenRouter } from "@lobehub/icons";
 import { ArrowUpRight, Eye, EyeOff, Hexagon, KeyRound, Link2 } from "lucide-react";
 import Image from "next/image";
@@ -38,6 +38,8 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { getArtworkSettings, saveArtworkToken, removeArtworkToken, saveMetadataProvider, savePreferAddonMetadata, type ArtworkSettingsState } from "@/app/actions/artwork-settings";
 import { getMDBListSettings, saveMDBListKey, removeMDBListKey, type MDBListSettingsState } from "@/app/actions/mdblist-settings";
+import { disconnectTorbox, finishTorboxSignIn, getTorboxStatus, saveTorboxKey, startTorboxSignIn, type TorboxSignIn, type TorboxStatus } from "@/app/actions/torbox";
+import { resetTorboxStreams } from "@/lib/media/torbox-streams";
 import { continueWatchingKey } from "@/lib/media/continue-watching-query";
 import { invalidateSeriesSeasons } from "@/lib/media/series-season";
 import { AppUpdates } from "./app-updates";
@@ -338,6 +340,142 @@ function MDBListSettings() {
                 <p role="status" className={styles.feedback}>{status || (state.configured && !state.personal ? "Using the shared MDBList connection" : "")}</p>
             </FieldGroup>
         </form>
+    </section>;
+}
+
+/** Connects TorBox so torrent results that TorBox has cached can play. The
+ * device code flow matches TorBox's own sign-in; a key works as a fallback. */
+function TorboxSettings() {
+    const queries = useStreamQueries();
+    const [state, setState] = useState<TorboxStatus | null>(null);
+    const [signIn, setSignIn] = useState<TorboxSignIn | null>(null);
+    const [usingKey, setUsingKey] = useState(false);
+    const [key, setKey] = useState("");
+    const [pending, setPending] = useState<"connect" | "key" | "disconnect" | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [status, setStatus] = useState("");
+    const mounted = useRef(true);
+
+    useEffect(() => {
+        mounted.current = true;
+        void getTorboxStatus().then(value => { if (mounted.current) setState(value); })
+            .catch(() => { if (mounted.current) setError("Couldn’t load TorBox settings. Reload to try again."); });
+        return () => { mounted.current = false; };
+    }, []);
+
+    const connected = useCallback((email: string | null) => {
+        setState({ connected: true, email, error: null });
+        setSignIn(null); setUsingKey(false); setKey("");
+        setStatus("TorBox connected");
+        resetTorboxStreams();
+        void queries?.client.invalidateQueries();
+    }, [queries]);
+
+    // Wait for approval on torbox.app. Stop when the code expires or the section closes.
+    useEffect(() => {
+        if (!signIn) return;
+        let active = true;
+        let timer: ReturnType<typeof setTimeout>;
+        const poll = async () => {
+            if (!active) return;
+            if (Date.now() > signIn.expiresAt) { setSignIn(null); setError("This code expired. Start again."); return; }
+            const result = await finishTorboxSignIn(signIn.attempt).catch(() => null);
+            if (!active) return;
+            if (result?.success && result.status === "connected") { connected(result.email); return; }
+            if (result && !result.success) { setSignIn(null); setError(result.error); return; }
+            timer = setTimeout(() => void poll(), signIn.interval * 1000);
+        };
+        timer = setTimeout(() => void poll(), signIn.interval * 1000);
+        return () => { active = false; clearTimeout(timer); };
+    }, [signIn, connected]);
+
+    async function start() {
+        setPending("connect"); setError(null); setStatus("");
+        try {
+            const result = await startTorboxSignIn();
+            if (!result.success) { setError(result.error); return; }
+            setSignIn(result);
+        } catch { setError("Couldn’t reach TorBox. Try again in a moment."); }
+        finally { setPending(null); }
+    }
+
+    async function save() {
+        setPending("key"); setError(null); setStatus("");
+        try {
+            const result = await saveTorboxKey(key);
+            if (!result.success) { setError(result.error); return; }
+            connected(result.email);
+        } catch { setError("Couldn’t reach TorBox. Try again in a moment."); }
+        finally { setPending(null); }
+    }
+
+    async function disconnect() {
+        setPending("disconnect"); setError(null); setStatus("");
+        try {
+            const result = await disconnectTorbox();
+            if (!result.success) { setError(result.error); return; }
+            setState({ connected: false, email: null, error: null });
+            setStatus("TorBox disconnected");
+            resetTorboxStreams();
+            void queries?.client.invalidateQueries();
+        } catch { setError("Couldn’t disconnect TorBox. Try again."); }
+        finally { setPending(null); }
+    }
+
+    return <section id="torbox" aria-labelledby="torbox-settings-title" className={styles.section} aria-busy={!state || !!pending}>
+        <h2 id="torbox-settings-title">TorBox</h2>
+        <p className={styles.description}>
+            Play torrent results from your add-ons through your TorBox account. Navigator plays results that TorBox already has cached.
+        </p>
+        {state?.connected ? <div className="flex flex-col gap-3">
+            <p className={`${styles.description} [overflow-wrap:anywhere]`}>
+                {state.email ? <>{"Connected as "}<span className="text-foreground">{state.email}</span></> : "Connected"}
+            </p>
+            {state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
+            <div>
+                <Button type="button" variant="outline" size="sm" disabled={!!pending} aria-busy={pending === "disconnect" || undefined} onClick={() => void disconnect()}>
+                    {pending === "disconnect" ? <ActivityTextShimmer>Disconnecting…</ActivityTextShimmer> : "Disconnect TorBox"}
+                </Button>
+            </div>
+        </div> : signIn ? <div className="flex flex-col gap-3">
+            <p className={styles.description}>Open TorBox and enter this code to connect Navigator.</p>
+            <p className="font-mono text-2xl font-semibold tracking-[0.2em] tabular-nums" aria-label={`Code ${signIn.code.split("").join(" ")}`}>{signIn.code}</p>
+            <div className="flex flex-wrap items-center gap-1">
+                <Button asChild variant="outline" size="sm">
+                    <a draggable={false} className={externalLink.link} href={signIn.url} target="_blank" rel="noopener noreferrer">
+                        <span className="inline-flex items-center">
+                            Open TorBox
+                            <span className={externalLink.arrow} aria-hidden="true"><ArrowUpRight className="size-4" strokeWidth={2} absoluteStrokeWidth /></span>
+                        </span>
+                    </a>
+                </Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setSignIn(null)}>Cancel</Button>
+            </div>
+            <p role="status" className={styles.feedback}><ActivityTextShimmer>Waiting for TorBox…</ActivityTextShimmer></p>
+        </div> : usingKey ? <form autoComplete="off" data-form-type="other" className="min-w-0"
+            onSubmit={event => { event.preventDefault(); if (!pending && key.trim()) void save(); }}>
+            <FieldGroup className="gap-4">
+                <ApiKeyInput id="torbox-api-key" label="TorBox API key" value={key}
+                    onValueChange={value => { setKey(value); setError(null); }}
+                    keyUrl="https://torbox.app/settings" keyLinkLabel="Get your TorBox key"
+                    disabled={!!pending} error={error} />
+                <div className="flex flex-wrap items-center gap-1">
+                    <Button type="submit" variant="outline" size="sm" disabled={!!pending || !key.trim()} aria-busy={pending === "key" || undefined}>
+                        {pending === "key" ? <ActivityTextShimmer>Checking key…</ActivityTextShimmer> : "Save key"}
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" disabled={!!pending} onClick={() => { setUsingKey(false); setKey(""); setError(null); }}>Cancel</Button>
+                </div>
+            </FieldGroup>
+        </form> : <div className="flex flex-wrap items-center gap-1">
+            <Button type="button" variant="outline" size="sm" disabled={!state || !!pending} aria-busy={pending === "connect" || undefined} onClick={() => void start()}>
+                {pending === "connect" ? <ActivityTextShimmer>Connecting…</ActivityTextShimmer> : "Connect TorBox"}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" disabled={!state || !!pending} onClick={() => { setUsingKey(true); setError(null); setStatus(""); }}>
+                Use an API key
+            </Button>
+        </div>}
+        {!usingKey && error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <p role="status" className={styles.feedback}>{status}</p>
     </section>;
 }
 
@@ -892,6 +1030,6 @@ export function SettingsView({ category, accounts }: { category: SettingsCategor
     case "navigator":
         return <NavigatorSettings />;
     case "connections":
-        return <><ArtworkSettings /><MDBListSettings /><WebSearchSettings variant="connection" /></>;
+        return <><ArtworkSettings /><MDBListSettings /><TorboxSettings /><WebSearchSettings variant="connection" /></>;
     }
 }
