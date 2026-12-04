@@ -127,7 +127,7 @@ function ApiKeyInput({ id, value, onValueChange, keyUrl, label = "API key", plac
     keyUrl?: string;
     label?: string;
     placeholder?: string;
-    description?: string;
+    description?: ReactNode;
     keyLinkLabel?: string;
     error?: string | null;
     disabled?: boolean;
@@ -193,9 +193,18 @@ function ApiKeyInput({ id, value, onValueChange, keyUrl, label = "API key", plac
     );
 }
 
-function TomatoIcon() {
+function MDBListIcon() {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src="/logo/tomatometer-fresh.svg" alt="" aria-hidden="true" width={16} height={16} className="size-4 shrink-0" />;
+    return <img src="/logo/mdblist.png" alt="" aria-hidden="true" width={16} height={16} className="size-4 shrink-0 rounded-[4px]" />;
+}
+
+/** The Rotten Tomatoes name with its mark, for text that names the source. */
+function RottenTomatoes() {
+    return <span className="whitespace-nowrap">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/logo/tomatometer-fresh.svg" alt="" aria-hidden="true" width={14} height={14} className="mr-1 inline-block size-3.5 align-[-0.15em]" />
+        Rotten Tomatoes
+    </span>;
 }
 
 /** Saves the key from inside its field. It shows only when the text changed. */
@@ -344,10 +353,12 @@ function MDBListSettings() {
         <form autoComplete="off" data-form-type="other" className="min-w-0" aria-busy={loading || !!pending}
             onSubmit={event => { event.preventDefault(); if (!loading && !pending && changed) void update("save"); }}>
             <FieldGroup className="gap-2">
-                <ApiKeyInput id="mdblist-api-key" label="MDBList API key" value={key} icon={<TomatoIcon />}
+                <ApiKeyInput id="mdblist-api-key" label="MDBList API key" value={key} icon={<MDBListIcon />}
                     onValueChange={value => { setKey(value); setError(null); setStatus(""); }}
                     keyUrl="https://mdblist.com/preferences/#api" keyLinkLabel="Get an MDBList key"
-                    description={state.configured && !state.personal ? "Rotten Tomatoes scores use the shared MDBList connection" : "Show Rotten Tomatoes critic scores on title details"}
+                    description={state.configured && !state.personal
+                        ? <><RottenTomatoes /> scores use the shared MDBList connection</>
+                        : <>Show <RottenTomatoes /> critic scores on title details</>}
                     action={changed && <SaveKeyButton pending={pending === "save"} disabled={loading || !!pending} />}
                     labelAction={state.personal && !changed ? <RemoveKeyButton pending={pending === "remove"} disabled={loading} onClick={() => void update("remove")} /> : undefined}
                     disabled={loading || !!pending} error={error} />
