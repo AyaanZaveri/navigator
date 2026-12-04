@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
+const { load } = require('./test-support/react-hooks.cjs');
 class OutboundRequestError extends Error {}
 const logs = [];
 const exportsObject = {};
@@ -11,6 +12,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync('app/api/streams/addon/rou
   require: name => name === '@/lib/server/outbound-fetch' ? { OutboundRequestError,
     outboundFetch: async () => { throw new OutboundRequestError('Private and reserved network destinations are not allowed.'); },
   } : name === 'next/server' ? { NextResponse: { json: (body, init) => Response.json(body, init) } }
+    : name === '@/lib/server/stream-addon-identity' ? load('lib/server/stream-addon-identity.ts')
     : name === '@/app/actions/auth' ? { getInstalledAddons: async () => [{ transportUrl: 'http://192.168.1.5/private-secret/manifest.json', manifest: { id: 'local', resources: ['stream'] } }] } : {},
 });
 (async () => {
