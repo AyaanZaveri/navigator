@@ -38,6 +38,7 @@ import { useSettings } from "@/contexts/settings-context";
 import { requestEpisodeStreamDrawer } from "@/lib/media/episode-stream-intent";
 import cardStyles from "./media-card.module.css";
 import styles from "./season-episodes.module.css";
+import { smoothScrollBy } from "@/lib/smooth-scroll";
 import { WatchedIndicator } from "@/components/watched-indicator";
 
 interface SeasonEpisodesProps {
@@ -421,10 +422,7 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
     const animateSelection = pointerSelectionRef.current === identity;
     pointerSelectionRef.current = null;
     const offset = element.getBoundingClientRect().left - viewport.getBoundingClientRect().left;
-    viewport.scrollBy({
-      left: offset - (viewport.clientWidth - element.clientWidth) / 2,
-      behavior: episodeScrollBehavior(animateSelection),
-    });
+    smoothScrollBy(viewport, { left: offset - (viewport.clientWidth - element.clientWidth) / 2 }, animateSelection);
     lastScrolledEpisodeRef.current = identity;
   }, [episodes, episodesLoading, showId, currentSeasonNumber, currentEpisodeNumber, selectedSeason]);
 
@@ -469,7 +467,7 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
   const scrollEpisodes = (direction: -1 | 1, keyboard: boolean) => {
     const card = scrollContentRef.current?.querySelector<HTMLElement>("[data-episode-id]");
     const step = (card?.clientWidth || 288) + 12;
-    viewportRef.current?.scrollBy({ left: direction * step, behavior: episodeScrollBehavior(!keyboard) });
+    if (viewportRef.current) smoothScrollBy(viewportRef.current, { left: direction * step }, !keyboard);
   };
 
   if (loading) {
@@ -592,10 +590,6 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
     </div>
   );
 });
-
-function episodeScrollBehavior(animate: boolean): ScrollBehavior {
-  return animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant";
-}
 
 const EpisodeCard = React.memo(function EpisodeCard({
   episode,

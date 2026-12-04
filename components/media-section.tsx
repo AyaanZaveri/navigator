@@ -8,6 +8,7 @@ import { Play, ChevronLeft, ChevronRight } from "lucide-react";
 import { observeCarouselControls } from "@/lib/media/carousel-controls";
 import { warmCarouselArtwork } from "@/lib/media/carousel-artwork";
 import { installRetainedRailWheel } from "@/lib/media/retained-rail-wheel";
+import { smoothScrollBy } from "@/lib/smooth-scroll";
 import { continueWatchingCardKey } from "@/lib/media/continue-watching-query";
 import { createAddonRemovalMotion } from "./addon-removal-motion";
 import styles from "./media-section.module.css";
@@ -118,13 +119,13 @@ export function MediaSection({
 
   const scrollLeft = () => {
     if (viewportRef.current) {
-      viewportRef.current.scrollBy({ left: -300, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+      smoothScrollBy(viewportRef.current, { left: -300 });
     }
   };
 
   const scrollRight = () => {
     if (viewportRef.current) {
-      viewportRef.current.scrollBy({ left: 300, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+      smoothScrollBy(viewportRef.current, { left: 300 });
     }
   };
 

@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./segmented-control.module.css";
+import { smoothScrollTo } from "@/lib/smooth-scroll";
 
 export interface Segment { value: string; label: string; /** Optional content after the label, such as a badge. */ accessory?: ReactNode; tooltip?: string; }
 export interface SegmentedControlProps {
@@ -65,7 +66,7 @@ export default function SegmentedControl({ options, value, onValueChange, label,
     if (!node || !button || node.scrollWidth <= node.clientWidth) { first.current = false; return; }
     const room = 20, start = button.offsetLeft - room, end = button.offsetLeft + button.offsetWidth + room - node.clientWidth;
     const left = node.scrollLeft > start ? start : node.scrollLeft < end ? end : node.scrollLeft;
-    if (left !== node.scrollLeft) node.scrollTo({ left: Math.max(0, left), behavior: first.current || reduced ? "auto" : "smooth" });
+    if (left !== node.scrollLeft) smoothScrollTo(node, { left: Math.max(0, left) }, !first.current && !reduced);
     first.current = false;
   }, [value, reduced]);
 

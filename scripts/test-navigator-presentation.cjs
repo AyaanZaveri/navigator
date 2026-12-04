@@ -126,6 +126,7 @@ const { NavigatorFocus } = load('components/navigator/focus.tsx', {
     '@/lib/navigator-timing': timing,
     '@/lib/navigator-rows': load('lib/navigator-rows.ts', { './navigator-chat': chat, './navigator-timing': timing }),
     '@/lib/navigator-chat': chat,
+    '@/lib/smooth-scroll': load('lib/smooth-scroll.ts', {}),
 });
 const focusTree = NavigatorFocus({ open: true, showLauncher: true, messages: [{ id: 'user', role: 'user', parts: [{ type: 'text', text: 'Play a show' }] }], input: '', isBusy: false, responseDurations: {} });
 function findTranscript(node) {

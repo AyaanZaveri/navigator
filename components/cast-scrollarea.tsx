@@ -7,6 +7,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { CarouselAction } from "@/components/carousel-action";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { CastMember } from "@/lib/cast";
+import { smoothScrollBy } from "@/lib/smooth-scroll";
 
 function CastRole({ role, name }: { role: string; name: string }) {
     const textRef = useRef<HTMLSpanElement>(null);
@@ -76,10 +77,7 @@ export function CastScrollArea({ cast }: { cast: CastMember[] }) {
     const scroll = (direction: number) => {
         const element = viewport.current;
         if (!element) return;
-        element.scrollBy({
-            left: direction * element.clientWidth * 0.8,
-            behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
-        });
+        smoothScrollBy(element, { left: direction * element.clientWidth * 0.8 });
     };
 
     if (!cast.length) return null;

@@ -19,7 +19,7 @@
     "test:artwork-loading": "node scripts/test-raster-artwork-glass.cjs && node scripts/test-motion-endpoints.cjs && node scripts/test-artwork-loading.cjs && node scripts/test-artwork-reveal.cjs && node scripts/test-episode-hero-resolution.cjs",
     "test:continue-watching-reveal-browser": "node scripts/test-continue-watching-reveal-browser.mjs",
     "test:artwork-surfaces-browser": "node scripts/test-artwork-surfaces-browser.mjs",
-    "test:carousel-artwork": "node scripts/test-carousel-artwork.cjs && node scripts/test-retained-rail-wheel.cjs",
+    "test:carousel-artwork": "node scripts/test-carousel-artwork.cjs && node scripts/test-retained-rail-wheel.cjs && node scripts/test-smooth-scroll.cjs",
     "test:player-settings": "node scripts/test-player-settings.cjs && node scripts/test-subtitle-appearance.cjs && node scripts/test-subtitle-timing.cjs && node scripts/test-native-subtitle-timing.cjs && node scripts/test-player-subtitles.cjs && node scripts/test-native-readiness.cjs && node scripts/test-playback-preferences.cjs && node scripts/test-audio-language.cjs && node scripts/test-player-clock-work.cjs",
     "test:people": "node scripts/test-cast.cjs && node scripts/test-person-filmography.cjs && node scripts/test-tmdb-known-for.cjs && node scripts/test-person-skeleton.cjs && node scripts/test-episode-skeleton.cjs",
     "test:search": "node scripts/test-search-results-stream.cjs && node scripts/test-search-stream.cjs && node scripts/test-tmdb-search-page.cjs && node scripts/test-tmdb-playback-id.cjs && node scripts/test-tmdb-discovery.cjs && node scripts/test-search-infinite-scroll.cjs && node scripts/test-search-results-route.cjs && node scripts/test-search-people.cjs",
