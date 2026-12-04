@@ -3,7 +3,7 @@ import { useStreamQueries } from "@/components/stream-query-provider";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Cerebras, Claude, Gemini, Groq, Ollama, OpenAI, OpenRouter } from "@lobehub/icons";
-import { ArrowUpRight, Eye, EyeOff, Hexagon, KeyRound, Link2 } from "lucide-react";
+import { ArrowUpRight, Check, Copy, Eye, EyeOff, Hexagon, KeyRound, Link2 } from "lucide-react";
 import Image from "next/image";
 import { OpenCodeIcon } from "@/components/opencode-icon";
 import { useProviderModels } from "./use-provider-models";
@@ -44,6 +44,7 @@ import { continueWatchingKey } from "@/lib/media/continue-watching-query";
 import { invalidateSeriesSeasons } from "@/lib/media/series-season";
 import { AppUpdates } from "./app-updates";
 import { AccountSettings } from "./account-settings";
+import { ProviderLogo } from "@/components/provider-logo";
 import type { AccountOverview } from "@/app/actions/accounts";
 import { PlaybackSettings } from "@/components/playback-settings";
 import { PlaybackLanguageSettings } from "@/components/playback-language-settings";
@@ -422,27 +423,25 @@ function TorboxSettings() {
         finally { setPending(null); }
     }
 
+    const description = signIn ? "Enter this code on TorBox to connect" : "Play cached torrents from your add-ons";
     return <section id="torbox" aria-labelledby="torbox-settings-title" className={styles.section} aria-busy={!state || !!pending}>
         <h2 id="torbox-settings-title">TorBox</h2>
-        <p className={styles.description}>
-            Play torrent results from your add-ons through your TorBox account. Navigator plays results that TorBox already has cached.
-        </p>
-        {state?.connected ? <div className="flex flex-col gap-3">
-            <p className={`${styles.description} [overflow-wrap:anywhere]`}>
-                {state.email ? <>{"Connected as "}<span className="text-foreground">{state.email}</span></> : "Connected"}
-            </p>
-            {state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
-            <div>
-                <Button type="button" variant="outline" size="sm" disabled={!!pending} aria-busy={pending === "disconnect" || undefined} onClick={() => void disconnect()}>
-                    {pending === "disconnect" ? <ActivityTextShimmer>Disconnecting…</ActivityTextShimmer> : "Disconnect TorBox"}
-                </Button>
-            </div>
-        </div> : signIn ? <div className="flex flex-col gap-3">
-            <p className={styles.description}>Open TorBox and enter this code to connect Navigator.</p>
-            <p className="font-mono text-2xl font-semibold tracking-[0.2em] tabular-nums" aria-label={`Code ${signIn.code.split("").join(" ")}`}>{signIn.code}</p>
+        {!state?.connected && <p className={styles.description}>{description}</p>}
+        {state?.connected ? <div className="flex min-w-0 max-w-[32rem] items-center gap-3">
+            <ProviderLogo provider="torbox" className="size-7" />
+            <span className="flex min-w-0 flex-1 flex-col text-sm">
+                <span className="truncate font-medium" title={state.email ?? undefined}>{state.email ?? "TorBox"}</span>
+                <span className="text-[.8125rem] text-muted-foreground">Connected</span>
+            </span>
+            <Button type="button" variant="outline" size="sm" disabled={!!pending} aria-busy={pending === "disconnect" || undefined} onClick={() => void disconnect()}>
+                {pending === "disconnect" ? <ActivityTextShimmer>Disconnecting…</ActivityTextShimmer> : "Disconnect"}
+            </Button>
+        </div> : signIn ? <div className="flex flex-col gap-4">
+            <DeviceCode code={signIn.code} />
             <div className="flex flex-wrap items-center gap-1">
                 <Button asChild variant="outline" size="sm">
                     <a draggable={false} className={externalLink.link} href={signIn.url} target="_blank" rel="noopener noreferrer">
+                        <ProviderLogo provider="torbox" />
                         <span className="inline-flex items-center">
                             Open TorBox
                             <span className={externalLink.arrow} aria-hidden="true"><ArrowUpRight className="size-4" strokeWidth={2} absoluteStrokeWidth /></span>
@@ -451,11 +450,11 @@ function TorboxSettings() {
                 </Button>
                 <Button type="button" variant="ghost" size="sm" onClick={() => setSignIn(null)}>Cancel</Button>
             </div>
-            <p role="status" className={styles.feedback}><ActivityTextShimmer>Waiting for TorBox…</ActivityTextShimmer></p>
+            <p role="status" className={styles.feedback}><ActivityTextShimmer>Waiting for approval…</ActivityTextShimmer></p>
         </div> : usingKey ? <form autoComplete="off" data-form-type="other" className="min-w-0"
             onSubmit={event => { event.preventDefault(); if (!pending && key.trim()) void save(); }}>
             <FieldGroup className="gap-4">
-                <ApiKeyInput id="torbox-api-key" label="TorBox API key" value={key}
+                <ApiKeyInput id="torbox-api-key" label="TorBox API key" value={key} icon={<ProviderLogo provider="torbox" />}
                     onValueChange={value => { setKey(value); setError(null); }}
                     keyUrl="https://torbox.app/settings" keyLinkLabel="Get your TorBox key"
                     disabled={!!pending} error={error} />
@@ -468,6 +467,7 @@ function TorboxSettings() {
             </FieldGroup>
         </form> : <div className="flex flex-wrap items-center gap-1">
             <Button type="button" variant="outline" size="sm" disabled={!state || !!pending} aria-busy={pending === "connect" || undefined} onClick={() => void start()}>
+                <ProviderLogo provider="torbox" />
                 {pending === "connect" ? <ActivityTextShimmer>Connecting…</ActivityTextShimmer> : "Connect TorBox"}
             </Button>
             <Button type="button" variant="ghost" size="sm" disabled={!state || !!pending} onClick={() => { setUsingKey(true); setError(null); setStatus(""); }}>
@@ -475,8 +475,31 @@ function TorboxSettings() {
             </Button>
         </div>}
         {!usingKey && error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <p role="status" className={styles.feedback}>{status}</p>
+        {/* The section's own change already shows the result. */}
+        <p role="status" className="sr-only">{status}</p>
     </section>;
+}
+
+/** Shows a sign-in code in boxes that match the PIN field, with a copy button. */
+function DeviceCode({ code }: { code: string }) {
+    const [copied, setCopied] = useState(false);
+    useEffect(() => {
+        if (!copied) return;
+        const timer = setTimeout(() => setCopied(false), 1600);
+        return () => clearTimeout(timer);
+    }, [copied]);
+    return <div className="flex flex-wrap items-center gap-2">
+        <span role="img" aria-label={`Code ${Array.from(code).join(" ")}`} className="flex items-center gap-1.5">
+            {Array.from(code).map((char, index) => <span key={index} aria-hidden="true"
+                className="flex h-12 w-10 items-center justify-center rounded-[12px] border border-[var(--text-input-border)] bg-[var(--text-input-fill)] font-mono text-xl font-medium tabular-nums">
+                {char}
+            </span>)}
+        </span>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label={copied ? "Code copied" : "Copy code"}
+            onClick={() => { void navigator.clipboard?.writeText(code).then(() => setCopied(true), () => {}); }}>
+            {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        </Button>
+    </div>;
 }
 
 function ArtworkSettings() {
