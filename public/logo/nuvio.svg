@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 488 536">
+  <defs>
+    <linearGradient id="nuvio-base" x1="0" y1="140" x2="420" y2="536" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2456d2"/>
+      <stop offset=".4" stop-color="#5f52e3"/>
+      <stop offset=".66" stop-color="#ab4cf3"/>
+      <stop offset="1" stop-color="#e467c6"/>
+    </linearGradient>
+    <linearGradient id="nuvio-fold" x1="0" y1="40" x2="470" y2="200" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2aa6d9"/>
+      <stop offset="1" stop-color="#55ebf3"/>
+    </linearGradient>
+    <linearGradient id="nuvio-band" x1="0" y1="90" x2="280" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1a7fcb"/>
+      <stop offset="1" stop-color="#2fb3e0"/>
+    </linearGradient>
+    <clipPath id="nuvio-shape"><path clip-rule="evenodd" d="M2 74L2 462A72 72 0 0 0 109.5 524.6L451.5 330.6A72 72 0 0 0 451.5 205.4L109.5 11.4A72 72 0 0 0 2 74ZM118 185L118 351A35 35 0 0 0 170.5 381.3L314.5 298.3A35 35 0 0 0 314.5 237.7L170.5 154.7A35 35 0 0 0 118 185Z"/></clipPath>
+  </defs>
+  <g clip-path="url(#nuvio-shape)">
+    <path fill="url(#nuvio-base)" d="M0 0h488v536H0z"/>
+    <path fill="#3a2fa8" fill-opacity=".32" d="M28 536C12 420 60 300 176 246C104 300 78 420 96 536z"/>
+    <path fill="url(#nuvio-band)" fill-opacity=".9" d="M0 90C140 92 236 128 278 210L290 200C250 110 150 52 0 40z"/>
+    <path fill="url(#nuvio-fold)" d="M0 0h488v196L286 200C250 110 150 52 0 40z"/>
+  </g>
+  <path fill="#fff" d="M170 233L170 305A12 12 0 0 0 187.9 315.5L251.9 279.5A12 12 0 0 0 251.9 258.5L187.9 222.5A12 12 0 0 0 170 233Z"/>
+</svg>

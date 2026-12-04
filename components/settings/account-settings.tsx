@@ -11,6 +11,7 @@ import { Label } from "@/components/account-ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/account-ui/dialog";
 import { LoginForm } from "@/components/login-form";
 import { NuvioLoginForm } from "@/components/nuvio-login-form";
+import { ProviderLogo } from "@/components/provider-logo";
 import { ActivityTextShimmer } from "@/components/motion-primitives/activity-text-shimmer";
 import { useStreamQueries } from "@/components/stream-query-provider";
 import { useAccountAccess } from "@/contexts/account-context";
@@ -334,7 +335,8 @@ export function AccountSettings() {
             </p>
             <RadioRows labelledBy="accounts-main" describedBy="accounts-main-description" value={primary}
                 pending={pending("primary:")} busy={!!busy} pendingLabel="Saving…"
-                rows={accounts.map(account => ({ value: account.provider, label: PROVIDER_NAMES[account.provider], detail: account.email }))}
+                rows={accounts.map(account => ({ value: account.provider, label: PROVIDER_NAMES[account.provider], detail: account.email,
+                    leading: <ProviderLogo provider={account.provider} className="size-7" /> }))}
                 onSelect={value => { if (value === "stremio" || value === "nuvio") void makePrimary(value); }} />
         </section>}
         {accounts.map(account => {
@@ -366,6 +368,7 @@ export function AccountSettings() {
             <div>
                 <Button type="button" variant="outline" size="sm" disabled={!!busy}
                     onClick={event => { returnFocus.current = event.currentTarget; setAdding(provider); }}>
+                    <ProviderLogo provider={provider} />
                     {`Sign in to ${PROVIDER_NAMES[provider]}`}
                 </Button>
             </div>
