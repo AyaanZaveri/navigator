@@ -6,6 +6,8 @@ const path = require('node:path');
 function load(file, dependencies = {}, globals = {}) {
   const context = { exports: {}, console, setTimeout, clearTimeout, queueMicrotask, AbortController, AbortSignal, ...globals,
     require: name => {
+      // A build-time marker with no runtime behavior.
+      if (name === 'server-only' && !(name in dependencies)) return {};
       if (name in dependencies) {
         const dependency = dependencies[name];
         if (name === '@/lib/server/outbound-fetch' && dependency.outboundFetch === 'fixture-fetch') {

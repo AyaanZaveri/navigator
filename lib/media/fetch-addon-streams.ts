@@ -1,5 +1,6 @@
 import { parseStreamResponse } from "./stream-schema";
 import { getStreamCacheStatus } from "./stream-cache-status";
+import { withTorboxLinks } from "./torbox-streams";
 import type { StremioStream } from "@/types/stremio";
 
 export type StreamAddonTarget = { id: string; name?: string; logo?: string; transportUrl?: string };
@@ -86,8 +87,13 @@ export async function fetchAddonStreams(
         void response.body?.cancel();
         throw new AddonStreamError([401, 403].includes(response.status) ? "rejected" : "unavailable");
     }
-    // A debrid add-on marks a release it has not cached. Playing one starts a
-    // download, not playback, so the app does not list it. Unknown status stays.
-    const streams = parseStreamResponse(await response.json()).filter(stream => getStreamCacheStatus(stream) !== "uncached");
-    return streams.map(stream => ({ ...stream, name: stream.name || addon.name || "Unknown source" }));
+    const streams = parseStreamResponse(await response.json())
+        // `torbox` is Navigator's own mark. An add-on cannot set it.
+        .map(({ torbox: _torbox, ...stream }) => ({ ...stream, name: stream.name || addon.name || "Unknown source" }));
+    // Torrent results play through TorBox when it is connected and has them
+    // cached. Anything still uncached afterwards (a debrid add-on's own mark,
+    // a raw torrent, or TorBox's answer) starts a download rather than
+    // playback, so the app does not list it. Unknown status stays.
+    return (await withTorboxLinks(streams, id, signal, fetchFn))
+        .filter(stream => getStreamCacheStatus(stream) !== "uncached");
 }

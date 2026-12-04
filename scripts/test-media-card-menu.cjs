@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { QueryClient } = require('@tanstack/react-query');
 const { load, hooks } = require('./test-support/react-hooks.cjs');
+const { stremioStore } = require('./test-support/stremio-store.cjs');
 const nodes = node => !node || typeof node !== 'object' ? [] : [node, ...[node.props?.children].flat(Infinity).flatMap(nodes)];
 const tick = () => new Promise(setImmediate);
 class Node {}
@@ -212,16 +213,17 @@ function setup({ mobile = false, authenticated = true, continueWatching = true, 
 
     const writes = [];
     let result, readOK = true, writeOK = true, apiError = false;
-    const { removeFromContinueWatching } = load('app/actions/continue-watching.ts', {
-        '@/lib/server/auth': { getAuthData: async () => ({ authKey: 'fixture' }) },
-    }, { fetch: async (url, options) => {
+    const continueWatchingFetch = async (url, options) => {
         const body = JSON.parse(options.body);
         assert.equal(body.collection, 'libraryItem');
         assert.equal(options.cache, 'no-store');
         if (url.endsWith('/datastoreGet')) return { ok: readOK, json: async () => ({ result }) };
         writes.push(body.changes[0]);
         return { ok: writeOK, json: async () => apiError ? { error: 'rejected' } : { result: { success: true } } };
-    } });
+    };
+    const { removeFromContinueWatching } = load('app/actions/continue-watching.ts', {
+        '@/lib/server/sync/store': stremioStore({ fetch: continueWatchingFetch }).store,
+    });
     const state = { video_id: 'tt123:1:2', timeOffset: 120000, timeWatched: 90000, watched: 'existing-bitfield', timesWatched: 3, flaggedWatched: 1 };
     const existing = { _id: 'tt123', type: 'series', name: 'Show', removed: false, temp: false, _ctime: '2026-01-01', state };
     result = [existing];

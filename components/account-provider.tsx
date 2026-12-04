@@ -4,6 +4,9 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type React
 import { useRouter, useSearchParams } from "next/navigation";
 import { AccountContext } from "@/contexts/account-context";
 import { LoginForm } from "@/components/login-form";
+import { NuvioLoginForm } from "@/components/nuvio-login-form";
+import { ProviderLogo } from "@/components/provider-logo";
+import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/account-ui/drawer";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/account-ui/dialog";
 import styles from "@/components/account-ui/surface.module.css";
@@ -34,16 +37,34 @@ function useIsMobile() {
     return isMobile;
 }
 
+type SignInProvider = "stremio" | "nuvio";
+
+const SIGN_IN_DESCRIPTIONS: Record<SignInProvider, string> = {
+    stremio: "Sign in through Stremio or enter your email and password",
+    nuvio: "Enter the email and password for your Nuvio account",
+};
+
 export function AccountProvider({ authenticated, children }: { authenticated: boolean; children: ReactNode }) {
     const router = useRouter();
     const isMobile = useIsMobile();
     const [open, setOpen] = useState(false);
+    const [provider, setProvider] = useState<SignInProvider>("stremio");
     const returnFocus = useRef<HTMLElement | null>(null);
     const requestSignIn = useCallback(() => {
         returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         setOpen(true);
     }, []);
     const value = useMemo(() => ({ authenticated, requestSignIn }), [authenticated, requestSignIn]);
+    const onSuccess = () => { setOpen(false); router.refresh(); };
+    const choice = <div className="flex flex-col gap-5">
+        <SegmentedControl label="Account type" value={provider} fill
+            options={[
+                { value: "stremio", label: "Stremio", icon: <ProviderLogo provider="stremio" /> },
+                { value: "nuvio", label: "Nuvio", icon: <ProviderLogo provider="nuvio" /> },
+            ]}
+            onValueChange={next => { if (next === "stremio" || next === "nuvio") setProvider(next); }} />
+        {provider === "nuvio" ? <NuvioLoginForm onSuccess={onSuccess} /> : <LoginForm onSuccess={onSuccess} />}
+    </div>;
 
     return (
         <AccountContext.Provider value={value}>
@@ -55,10 +76,10 @@ export function AccountProvider({ authenticated, children }: { authenticated: bo
                         <DrawerContent className={`${styles.surface} [--drawer-inset:0.5rem] after:hidden`} finalFocus={returnFocus}>
                             <DrawerHeader className="p-6 pb-0">
                                 <DrawerTitle>Sign in</DrawerTitle>
-                                <DrawerDescription>Sign in through Stremio or enter your email and password</DrawerDescription>
+                                <DrawerDescription>{SIGN_IN_DESCRIPTIONS[provider]}</DrawerDescription>
                             </DrawerHeader>
                             <div className="min-h-0 overflow-y-auto overscroll-contain p-6 pb-4">
-                                <LoginForm onSuccess={() => { setOpen(false); router.refresh(); }} />
+                                {choice}
                             </div>
                         </DrawerContent>
                     </Drawer>
@@ -67,9 +88,9 @@ export function AccountProvider({ authenticated, children }: { authenticated: bo
                         <DialogContent className={`${styles.surface} max-h-[calc(100dvh-2rem)] overflow-y-auto gap-6 p-6 sm:max-w-[440px]`} finalFocus={returnFocus}>
                             <DialogHeader className="pr-8">
                                 <DialogTitle>Sign in</DialogTitle>
-                                <DialogDescription>Sign in through Stremio or enter your email and password</DialogDescription>
+                                <DialogDescription>{SIGN_IN_DESCRIPTIONS[provider]}</DialogDescription>
                             </DialogHeader>
-                            <LoginForm onSuccess={() => { setOpen(false); router.refresh(); }} />
+                            {choice}
                         </DialogContent>
                     </Dialog>
                 )}

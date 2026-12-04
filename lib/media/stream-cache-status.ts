@@ -9,6 +9,8 @@ const cachedService = new RegExp("\\[\\s*" + service + "\\s*\\+\\s*\\]", "i");
 // Cache status is add-on metadata, not a property of a playable HTTP URL.
 // Do not infer it from release filenames, quality, codecs or URL paths.
 export function getStreamCacheStatus(stream: StremioStream): StreamCacheStatus {
+    // Navigator checked this torrent with the connected TorBox account.
+    if (stream.torbox) return stream.torbox;
     const metadata = stream as StremioStream & { cached?: unknown; isCached?: unknown };
     const hints = stream.behaviorHints as (StremioStream["behaviorHints"] & { cached?: unknown; isCached?: unknown }) | undefined;
     const flags = [metadata.cached, metadata.isCached, hints?.cached, hints?.isCached];

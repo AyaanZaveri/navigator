@@ -62,7 +62,7 @@ async function main() {
     assert.equal(await actions.authenticateUser(user.email, 'password'), true);
     assert.equal(written[0][2].httpOnly, true); assert.equal(written[0][2].secure, true);
     cookie = written[0][1];
-    assert.equal((await auth.getAuthData()).authKey, 'login-private-key');
+    assert.equal((await auth.getAuthData()).stremio.authKey, 'login-private-key');
     const proxy = load('proxy.ts', { 'next/server': { NextResponse: { next: () => ({ status: 200 }), redirect: url => ({ status: 307, url }) } }, '@/lib/server/session': session }, globals).proxy;
     const page = (pathname, value) => ({ nextUrl: new URL(pathname, 'https://navigator.example'), cookies: { get: () => value ? { value } : undefined } });
     for (const path of ['/settings', '/settings/connections', '/settings/playback', '/settings/about/private', '/addons', '/library/private', '/movie/tt123.json', '/series/tmdb:20/extra', '/person/not-an-id', '/person/7/private']) {

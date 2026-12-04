@@ -10,6 +10,7 @@ import { AccountProvider } from "@/components/account-provider";
 import { AppUpdateProvider } from "@/components/desktop/app-update-provider";
 
 import { getAuthData } from "@/lib/server/auth";
+import { readHeaderProfile } from "@/lib/server/header-profile";
 import { StreamQueryProvider } from "@/components/stream-query-provider";
 import { HomeSnapshotProvider } from "@/components/home-snapshot-provider";
 
@@ -20,20 +21,22 @@ export default async function MainLayout({
 }) {
     const session = await getAuthData().catch(() => null);
     const user = session?.user;
-    const scope = session ? `${session.user._id}:${session.issuedAt}` : "anonymous";
+    const scope = session ? `${session.user._id}:${session.scopeKey}` : "anonymous";
+    // Not awaited: the header shows the email first and adds the profile when it arrives.
+    const profile = session ? readHeaderProfile(session).catch(() => null) : undefined;
 
     return (
         <JotaiProvider key={scope}>
             <StreamQueryProvider key={scope} scope={scope}>
-                <AccountProvider key={user?._id ?? "anonymous"} authenticated={Boolean(user)}>
+                <AccountProvider key={session?.scopeKey ?? "anonymous"} authenticated={Boolean(user)}>
                     <AppUpdateProvider>
                         <MetadataPreloadPolicy />
                         <FullscreenDetector />
                         <KeyboardShortcuts />
                         <SettingsShortcut />
-                        <WatchHistoryProvider key={user?._id ?? "anonymous"} enabled={Boolean(user)}>
+                        <WatchHistoryProvider key={session?.scopeKey ?? "anonymous"} enabled={Boolean(user)}>
                             <HomeSnapshotProvider scope={scope}>
-                                <LayoutContent email={user?.email ?? ""} userId={user?._id ?? ""}>{children}</LayoutContent>
+                                <LayoutContent email={user?.email ?? ""} userId={user?._id ?? ""} profile={profile}>{children}</LayoutContent>
                             </HomeSnapshotProvider>
                         </WatchHistoryProvider>
                     </AppUpdateProvider>

@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { readSession, SESSION_COOKIE } from "@/lib/server/session";
+import { NUVIO_SESSION_COOKIE, nuvioNeedsRefresh, readNuvioSession, refreshNuvioSession, sealNuvioSession } from "@/lib/server/sync/nuvio/session";
+import { SESSION_SECONDS } from "@/lib/server/session";
+import { cookieRequiresHttps } from "@/lib/cookie-policy";
 
 export async function proxy(request: NextRequest) {
     const path = request.nextUrl.pathname;
@@ -33,17 +36,46 @@ export async function proxy(request: NextRequest) {
         || /^\/movie\/(?:tmdb(?::|%3A)[1-9]\d*|tt\d+)\/?$/i.test(path)
         || /^\/series\/(?:tmdb(?::|%3A)[1-9]\d*|tt\d+)(?:\/\d+\/[1-9]\d*)?\/?$/i.test(path);
 
-    const isAuthenticated = !!await readSession(request.cookies.get(SESSION_COOKIE)?.value);
+    const nuvio = await refreshedNuvioSession(request);
+    const isAuthenticated = !!await readSession(request.cookies.get(SESSION_COOKIE)?.value) || !!nuvio?.session;
 
+    let response: NextResponse;
     if (isPublicPath && isAuthenticated && path === "/login") {
-        return NextResponse.redirect(new URL("/", request.nextUrl));
+        response = NextResponse.redirect(new URL("/", request.nextUrl));
+    } else if (!isPublicPath && !isAuthenticated) {
+        response = NextResponse.redirect(new URL("/?signIn=1", request.nextUrl));
+    } else if (nuvio?.cookie !== undefined) {
+        // Server components read cookies from the request, so pass the
+        // refreshed token to this render as well as to the browser.
+        if (nuvio.cookie) request.cookies.set(NUVIO_SESSION_COOKIE, nuvio.cookie);
+        else request.cookies.delete(NUVIO_SESSION_COOKIE);
+        response = NextResponse.next({ request: { headers: request.headers } });
+    } else {
+        response = NextResponse.next();
     }
-
-    if (!isPublicPath && !isAuthenticated) {
-        return NextResponse.redirect(new URL("/?signIn=1", request.nextUrl));
+    if (nuvio?.cookie) {
+        response.cookies.set(NUVIO_SESSION_COOKIE, nuvio.cookie, {
+            path: "/", maxAge: SESSION_SECONDS, sameSite: "lax", secure: cookieRequiresHttps(), httpOnly: true,
+        });
+    } else if (nuvio?.cookie === null) {
+        response.cookies.delete(NUVIO_SESSION_COOKIE);
     }
+    return response;
+}
 
-    return NextResponse.next();
+/** Nuvio access tokens expire, and only a response can store a new one.
+ * `cookie` is a new value, null to remove a revoked session, or undefined. */
+async function refreshedNuvioSession(request: NextRequest) {
+    const session = await readNuvioSession(request.cookies.get(NUVIO_SESSION_COOKIE)?.value);
+    if (!session || !nuvioNeedsRefresh(session)) return session ? { session, cookie: undefined } : null;
+    try {
+        const refreshed = await refreshNuvioSession(session);
+        if (!refreshed) return { session: null, cookie: null };
+        return { session: refreshed, cookie: await sealNuvioSession(refreshed) };
+    } catch {
+        // Nuvio is unreachable. Keep the session while the token still works.
+        return { session: session.expiresAt > Date.now() ? session : null, cookie: undefined };
+    }
 }
 
 // See "Matching Paths" below to learn more, this matcher is used to apply the proxy only to specific paths

@@ -13,6 +13,8 @@ async function main() {
         const { proxy } = load('proxy.ts', {
             'next/server': { NextResponse },
             '@/lib/server/session': { readSession: async () => ({ user: { _id: 'fixture' } }), SESSION_COOKIE: 'session' },
+            '@/lib/server/sync/nuvio/session': { readNuvioSession: async () => null, NUVIO_SESSION_COOKIE: 'nuvio' },
+            '@/lib/cookie-policy': { cookieRequiresHttps: () => false },
         }, globals);
         const { default: layout } = load('app/states/layout.tsx', {
             'next/navigation': { notFound: () => { throw Error('not found'); } },

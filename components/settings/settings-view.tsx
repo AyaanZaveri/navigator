@@ -1,9 +1,9 @@
 "use client";
 import { useStreamQueries } from "@/components/stream-query-provider";
 
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Cerebras, Claude, Gemini, Groq, Ollama, OpenAI, OpenRouter } from "@lobehub/icons";
-import { ArrowUpRight, Eye, EyeOff, Hexagon, KeyRound, Link2 } from "lucide-react";
+import { ArrowUpRight, Check, Copy, Eye, EyeOff, Hexagon, KeyRound, Link2, Loader2 } from "lucide-react";
 import Image from "next/image";
 import { OpenCodeIcon } from "@/components/opencode-icon";
 import { useProviderModels } from "./use-provider-models";
@@ -38,9 +38,14 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { getArtworkSettings, saveArtworkToken, removeArtworkToken, saveMetadataProvider, savePreferAddonMetadata, type ArtworkSettingsState } from "@/app/actions/artwork-settings";
 import { getMDBListSettings, saveMDBListKey, removeMDBListKey, type MDBListSettingsState } from "@/app/actions/mdblist-settings";
+import { disconnectTorbox, finishTorboxSignIn, getTorboxStatus, saveTorboxKey, startTorboxSignIn, type TorboxSignIn, type TorboxStatus } from "@/app/actions/torbox";
+import { resetTorboxStreams } from "@/lib/media/torbox-streams";
 import { continueWatchingKey } from "@/lib/media/continue-watching-query";
 import { invalidateSeriesSeasons } from "@/lib/media/series-season";
 import { AppUpdates } from "./app-updates";
+import { AccountSettings } from "./account-settings";
+import { ProviderLogo } from "@/components/provider-logo";
+import type { AccountOverview } from "@/app/actions/accounts";
 import { PlaybackSettings } from "@/components/playback-settings";
 import { PlaybackLanguageSettings } from "@/components/playback-language-settings";
 import { SubtitleSettings } from "@/components/subtitle-settings";
@@ -55,6 +60,7 @@ import { createOptimisticToggle } from "@/lib/optimistic-toggle";
 import type { SettingsCategory } from "@/lib/settings-navigation";
 import styles from "@/app/(main)/settings/settings.module.css";
 import externalLink from "@/components/external-link-reveal.module.css";
+import copyIcons from "@/components/addon-preview.module.css";
 
 // Configuration fields are not sign-in credentials. Keep browser history and
 // password managers out of these controls, including model search inputs.
@@ -115,18 +121,22 @@ function SettingsInput({ id, label, value, onValueChange, placeholder, descripti
     );
 }
 
-function ApiKeyInput({ id, value, onValueChange, keyUrl, label = "API key", placeholder = "abc123…", description, keyLinkLabel = "Get an API key", error, disabled, icon }: {
+function ApiKeyInput({ id, value, onValueChange, keyUrl, label = "API key", placeholder = "abc123…", description, keyLinkLabel = "Get an API key", error, disabled, icon, action, labelAction }: {
     id: string;
     value: string;
     onValueChange: (_value: string) => void;
     keyUrl?: string;
     label?: string;
     placeholder?: string;
-    description?: string;
+    description?: ReactNode;
     keyLinkLabel?: string;
     error?: string | null;
     disabled?: boolean;
     icon?: ReactNode;
+    /** A button inside the field, before the show button. */
+    action?: ReactNode;
+    /** Replaces the key link beside the label. */
+    labelAction?: ReactNode;
 }) {
     const [visible, setVisible] = useState(false);
 
@@ -134,7 +144,7 @@ function ApiKeyInput({ id, value, onValueChange, keyUrl, label = "API key", plac
         <Field data-invalid={!!error || undefined} data-disabled={disabled || undefined}>
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <FieldLabel htmlFor={id}>{label}</FieldLabel>
-                {keyUrl && (
+                {labelAction ?? (keyUrl && (
                     <a draggable={false}
                         href={keyUrl}
                         target="_blank"
@@ -143,7 +153,7 @@ function ApiKeyInput({ id, value, onValueChange, keyUrl, label = "API key", plac
                     >
                         {keyLinkLabel}
                     </a>
-                )}
+                ))}
             </div>
             <InputGroup className={styles.apiKeyInput}>
                 <InputGroupInput
@@ -162,6 +172,7 @@ function ApiKeyInput({ id, value, onValueChange, keyUrl, label = "API key", plac
                     {icon || <KeyRound aria-hidden="true" />}
                 </InputGroupAddon>
                 <InputGroupAddon align="inline-end">
+                    {action}
                     <InputGroupButton
                         size="icon-xs"
                         type="button"
@@ -183,11 +194,40 @@ function ApiKeyInput({ id, value, onValueChange, keyUrl, label = "API key", plac
     );
 }
 
+function MDBListIcon() {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src="/logo/mdblist.png" alt="" aria-hidden="true" width={16} height={16} className="size-4 shrink-0 rounded-[4px]" />;
+}
+
+/** The Rotten Tomatoes name with its mark, for text that names the source. */
+function RottenTomatoes() {
+    return <span className="whitespace-nowrap">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/logo/tomatometer-fresh.svg" alt="" aria-hidden="true" width={12} height={12} className="mr-1 inline-block size-3 align-[-0.1em]" />
+        Rotten Tomatoes
+    </span>;
+}
+
+/** Saves the key from inside its field. It shows only when the text changed. */
+function SaveKeyButton({ pending, disabled }: { pending: boolean; disabled?: boolean }) {
+    return <InputGroupButton type="submit" variant="secondary" size="xs" className="rounded-[8px] font-medium" disabled={disabled || pending} aria-busy={pending || undefined}>
+        {pending ? <ActivityTextShimmer>Checking…</ActivityTextShimmer> : "Save"}
+    </InputGroupButton>;
+}
+
+/** Sits beside the field label in place of the key link once a key is saved. */
+function RemoveKeyButton({ pending, disabled, onClick, label = "Remove key" }: { pending: boolean; disabled?: boolean; onClick: () => void; label?: string }) {
+    return <button type="button" className={`${styles.keyLink} min-w-0 disabled:opacity-60`} disabled={disabled || pending}
+        aria-busy={pending || undefined} onClick={onClick}>
+        {pending ? <ActivityTextShimmer>Removing…</ActivityTextShimmer> : label}
+    </button>;
+}
+
 function WebSearchSettings({ variant }: { variant: "preference" | "connection" }) {
     const [state, setState] = useState<Awaited<ReturnType<typeof getWebSearchSettings>>>({ configured: false, personal: false, enabled: true });
-    const { value: key, setValue: setKey, persist: persistKey } = useConnectionCredential("tinyfish");
+    const { value: key, changed, setValue: setKey, persist: persistKey } = useConnectionCredential("tinyfish");
     const [loading, setLoading] = useState(true);
-    const [pending, setPending] = useState(false);
+    const [pending, setPending] = useState<"save" | "remove" | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [status, setStatus] = useState("");
     const stateRef = useRef(state);
@@ -229,7 +269,7 @@ function WebSearchSettings({ variant }: { variant: "preference" | "connection" }
         return () => { active = false; window.removeEventListener(CONNECTION_CREDENTIALS_EVENT, load); };
     }, []);
     async function update(operation: "save" | "remove") {
-        setPending(true); setError(null); setStatus("");
+        setPending(operation); setError(null); setStatus("");
         try {
             const result = operation === "save" ? await saveWebSearchKey(key) : await removeWebSearchKey();
             if (!result.success) { setError(result.error); return; }
@@ -239,14 +279,14 @@ function WebSearchSettings({ variant }: { variant: "preference" | "connection" }
             if (operation === "remove") persistKey("");
             setStatus(operation === "save" ? "Key saved" : operation === "remove" ? "Key removed" : "");
         } catch { setError("Couldn’t update web search. Try again."); }
-        finally { setPending(false); }
+        finally { setPending(null); }
     }
     return <section aria-label={variant === "connection" ? "TinyFish connection" : "Web search"} className={styles.section}>
         <h2>Web search</h2>
         <div className={`flex min-w-0 flex-col ${variant === "preference" ? "gap-2" : "gap-4"}`}>
             {variant === "preference" && <Field orientation="horizontal">
                 <FieldContent><FieldLabel htmlFor="tinyfish-web-search"><TinyFishIcon size={16} className="shrink-0" />Use TinyFish web search</FieldLabel></FieldContent>
-                <Switch id="tinyfish-web-search" checked={state.enabled && state.configured} disabled={loading || pending || !state.configured}
+                <Switch id="tinyfish-web-search" checked={state.enabled && state.configured} disabled={loading || !!pending || !state.configured}
                     onCheckedChange={enabled => {
                         loadVersion.current++;
                         setError(null);
@@ -254,18 +294,12 @@ function WebSearchSettings({ variant }: { variant: "preference" | "connection" }
                     }} />
             </Field>}
             {variant === "preference" && error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-            {variant === "connection" && <form autoComplete="off" data-form-type="other" className="min-w-0" aria-busy={loading || pending} onSubmit={event => { event.preventDefault(); if (!pending && key.trim()) void update("save"); }}>
-                <FieldGroup className="gap-4">
-                    <ApiKeyInput id="tinyfish-api-key" label="TinyFish API key" value={key} icon={<TinyFishIcon />}
-                        onValueChange={value => { setKey(value); setError(null); setStatus(""); }} keyUrl="https://agent.tinyfish.ai/api-keys" keyLinkLabel="Get a TinyFish key"
-                        disabled={loading || pending} error={error} />
-                    <div className="flex flex-wrap items-center gap-1">
-                        <Button type="submit" variant="outline" size="sm" disabled={loading || pending || !key.trim()} aria-busy={pending || undefined}>
-                            {pending ? <ActivityTextShimmer>Updating…</ActivityTextShimmer> : "Save key"}
-                        </Button>
-                        {(state.personal || key) && <Button type="button" variant="ghost" size="sm" disabled={loading || pending} onClick={() => void update("remove")}>Remove key</Button>}
-                    </div>
-                </FieldGroup>
+            {variant === "connection" && <form autoComplete="off" data-form-type="other" className="min-w-0" aria-busy={loading || !!pending} onSubmit={event => { event.preventDefault(); if (!pending && changed) void update("save"); }}>
+                <ApiKeyInput id="tinyfish-api-key" label="TinyFish API key" value={key} icon={<TinyFishIcon />}
+                    onValueChange={value => { setKey(value); setError(null); setStatus(""); }} keyUrl="https://agent.tinyfish.ai/api-keys" keyLinkLabel="Get a TinyFish key"
+                    action={changed && <SaveKeyButton pending={pending === "save"} disabled={loading || !!pending} />}
+                    labelAction={state.personal && !changed ? <RemoveKeyButton pending={pending === "remove"} disabled={loading} onClick={() => void update("remove")} /> : undefined}
+                    disabled={loading || !!pending} error={error} />
             </form>}
             <p role="status" className={styles.feedback}>{status}</p>
         </div>
@@ -275,7 +309,7 @@ function WebSearchSettings({ variant }: { variant: "preference" | "connection" }
 function MDBListSettings() {
     const queries = useStreamQueries();
     const [state, setState] = useState<MDBListSettingsState>({ configured: false, personal: false });
-    const { value: key, setValue: setKey, persist: persistKey } = useConnectionCredential("mdblist");
+    const { value: key, changed, setValue: setKey, persist: persistKey } = useConnectionCredential("mdblist");
     const [loading, setLoading] = useState(true);
     const [pending, setPending] = useState<"save" | "remove" | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -318,31 +352,192 @@ function MDBListSettings() {
     return <section id="mdblist" aria-labelledby="mdblist-settings-title" className={styles.section}>
         <h2 id="mdblist-settings-title">Review scores</h2>
         <form autoComplete="off" data-form-type="other" className="min-w-0" aria-busy={loading || !!pending}
-            onSubmit={event => { event.preventDefault(); if (!loading && !pending && key.trim()) void update("save"); }}>
-            <FieldGroup className="gap-4">
-                <ApiKeyInput id="mdblist-api-key" label="MDBList API key" value={key}
+            onSubmit={event => { event.preventDefault(); if (!loading && !pending && changed) void update("save"); }}>
+            <FieldGroup className="gap-2">
+                <ApiKeyInput id="mdblist-api-key" label="MDBList API key" value={key} icon={<MDBListIcon />}
                     onValueChange={value => { setKey(value); setError(null); setStatus(""); }}
                     keyUrl="https://mdblist.com/preferences/#api" keyLinkLabel="Get an MDBList key"
-                    description="Optional. Show Rotten Tomatoes critic scores on movie and TV show details."
+                    description={state.configured && !state.personal
+                        ? <><RottenTomatoes /> scores use the shared MDBList connection</>
+                        : <>Show <RottenTomatoes /> critic scores on title details</>}
+                    action={changed && <SaveKeyButton pending={pending === "save"} disabled={loading || !!pending} />}
+                    labelAction={state.personal && !changed ? <RemoveKeyButton pending={pending === "remove"} disabled={loading} onClick={() => void update("remove")} /> : undefined}
                     disabled={loading || !!pending} error={error} />
-                <div className="flex flex-wrap items-center gap-1">
-                    <Button type="submit" variant="outline" size="sm" disabled={loading || !!pending || !key.trim()} aria-busy={pending === "save" || undefined}>
-                        {pending === "save" ? <ActivityTextShimmer>Checking key…</ActivityTextShimmer> : "Save key"}
-                    </Button>
-                    {(state.personal || key) && <Button type="button" variant="ghost" size="sm" disabled={loading || !!pending} aria-busy={pending === "remove" || undefined} onClick={() => void update("remove")}>
-                        {pending === "remove" ? <ActivityTextShimmer>Removing…</ActivityTextShimmer> : "Remove key"}
-                    </Button>}
-                </div>
-                <p role="status" className={styles.feedback}>{status || (state.configured && !state.personal ? "Using the shared MDBList connection" : "")}</p>
+                <p role="status" className="sr-only">{status}</p>
             </FieldGroup>
         </form>
     </section>;
 }
 
+/** Connects TorBox so torrent results that TorBox has cached can play. The
+ * device code flow matches TorBox's own sign-in; a key works as a fallback. */
+function TorboxSettings() {
+    const queries = useStreamQueries();
+    const [state, setState] = useState<TorboxStatus | null>(null);
+    const [signIn, setSignIn] = useState<TorboxSignIn | null>(null);
+    const [usingKey, setUsingKey] = useState(false);
+    const [key, setKey] = useState("");
+    const [pending, setPending] = useState<"connect" | "key" | "disconnect" | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [status, setStatus] = useState("");
+    const mounted = useRef(true);
+
+    useEffect(() => {
+        mounted.current = true;
+        void getTorboxStatus().then(value => { if (mounted.current) setState(value); })
+            .catch(() => { if (mounted.current) setError("Couldn’t load TorBox settings. Reload to try again."); });
+        return () => { mounted.current = false; };
+    }, []);
+
+    const connected = useCallback((email: string | null) => {
+        setState({ connected: true, email, error: null });
+        setSignIn(null); setUsingKey(false); setKey("");
+        setStatus("TorBox connected");
+        resetTorboxStreams();
+        void queries?.client.invalidateQueries();
+    }, [queries]);
+
+    // Wait for approval on torbox.app. Stop when the code expires or the section closes.
+    useEffect(() => {
+        if (!signIn) return;
+        let active = true;
+        let timer: ReturnType<typeof setTimeout>;
+        const poll = async () => {
+            if (!active) return;
+            if (Date.now() > signIn.expiresAt) { setSignIn(null); setError("This code expired. Start again."); return; }
+            const result = await finishTorboxSignIn(signIn.attempt).catch(() => null);
+            if (!active) return;
+            if (result?.success && result.status === "connected") { connected(result.email); return; }
+            if (result && !result.success) { setSignIn(null); setError(result.error); return; }
+            timer = setTimeout(() => void poll(), signIn.interval * 1000);
+        };
+        timer = setTimeout(() => void poll(), signIn.interval * 1000);
+        return () => { active = false; clearTimeout(timer); };
+    }, [signIn, connected]);
+
+    async function start() {
+        setPending("connect"); setError(null); setStatus("");
+        try {
+            const result = await startTorboxSignIn();
+            if (!result.success) { setError(result.error); return; }
+            setSignIn(result);
+        } catch { setError("Couldn’t reach TorBox. Try again in a moment."); }
+        finally { setPending(null); }
+    }
+
+    async function save() {
+        setPending("key"); setError(null); setStatus("");
+        try {
+            const result = await saveTorboxKey(key);
+            if (!result.success) { setError(result.error); return; }
+            connected(result.email);
+        } catch { setError("Couldn’t reach TorBox. Try again in a moment."); }
+        finally { setPending(null); }
+    }
+
+    async function disconnect() {
+        setPending("disconnect"); setError(null); setStatus("");
+        try {
+            const result = await disconnectTorbox();
+            if (!result.success) { setError(result.error); return; }
+            setState({ connected: false, email: null, error: null });
+            setStatus("TorBox disconnected");
+            resetTorboxStreams();
+            void queries?.client.invalidateQueries();
+        } catch { setError("Couldn’t disconnect TorBox. Try again."); }
+        finally { setPending(null); }
+    }
+
+    const description = signIn ? "Enter this code on TorBox to connect" : "Play cached torrents from your add-ons";
+    return <section id="torbox" aria-labelledby="torbox-settings-title" className={styles.section} aria-busy={!state || !!pending}>
+        <h2 id="torbox-settings-title">TorBox</h2>
+        {!state?.connected && <p className={styles.description}>{description}</p>}
+        {state?.connected ? <div className="flex min-w-0 flex-col items-start gap-4">
+            <div className="flex min-w-0 max-w-full items-center gap-3">
+                <ProviderLogo provider="torbox" className="size-7" />
+                <span className="flex min-w-0 flex-col text-sm">
+                    <span className="truncate font-medium" title={state.email ?? undefined}>{state.email ?? "TorBox"}</span>
+                    <span className="text-[.8125rem] text-muted-foreground">Connected</span>
+                </span>
+            </div>
+            <Button type="button" variant="outline" size="sm" disabled={!!pending} aria-busy={pending === "disconnect" || undefined} onClick={() => void disconnect()}>
+                {pending === "disconnect" ? <ActivityTextShimmer>Disconnecting…</ActivityTextShimmer> : "Disconnect"}
+            </Button>
+        </div> : signIn ? <div className="flex flex-col gap-4">
+            <DeviceCode code={signIn.code} />
+            <div className="flex flex-wrap items-center gap-1">
+                <Button asChild variant="outline" size="sm">
+                    <a draggable={false} className={externalLink.link} href={signIn.url} target="_blank" rel="noopener noreferrer">
+                        <ProviderLogo provider="torbox" />
+                        <span className="inline-flex items-center">
+                            Open TorBox
+                            <span className={externalLink.arrow} aria-hidden="true"><ArrowUpRight className="size-4" strokeWidth={2} absoluteStrokeWidth /></span>
+                        </span>
+                    </a>
+                </Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setSignIn(null)}>Cancel</Button>
+            </div>
+            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
+                <ActivityTextShimmer>Waiting for approval…</ActivityTextShimmer>
+            </p>
+        </div> : usingKey ? <form autoComplete="off" data-form-type="other" className="min-w-0"
+            onSubmit={event => { event.preventDefault(); if (!pending && key.trim()) void save(); }}>
+            <FieldGroup className="gap-2">
+                <ApiKeyInput id="torbox-api-key" label="TorBox API key" value={key} icon={<ProviderLogo provider="torbox" />}
+                    onValueChange={value => { setKey(value); setError(null); }}
+                    keyUrl="https://torbox.app/settings" keyLinkLabel="Get your TorBox key"
+                    action={key.trim() && <SaveKeyButton pending={pending === "key"} disabled={!!pending} />}
+                    disabled={!!pending} error={error} />
+                <button type="button" className={`${styles.keyLink} self-start disabled:opacity-60`} disabled={!!pending}
+                    onClick={() => { setUsingKey(false); setKey(""); setError(null); void start(); }}>
+                    Use a sign-in code instead
+                </button>
+            </FieldGroup>
+        </form> : <div className="flex flex-wrap items-center gap-1">
+            <Button type="button" variant="outline" size="sm" disabled={!state || !!pending} aria-busy={pending === "connect" || undefined} onClick={() => void start()}>
+                <ProviderLogo provider="torbox" />
+                {pending === "connect" ? <ActivityTextShimmer>Connecting…</ActivityTextShimmer> : "Connect TorBox"}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" disabled={!state || !!pending} onClick={() => { setUsingKey(true); setError(null); setStatus(""); }}>
+                Use an API key
+            </Button>
+        </div>}
+        {!usingKey && error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {/* The section's own change already shows the result. */}
+        <p role="status" className="sr-only">{status}</p>
+    </section>;
+}
+
+/** Shows a sign-in code in boxes that match the PIN field, with a copy button. */
+function DeviceCode({ code }: { code: string }) {
+    const [copied, setCopied] = useState(false);
+    useEffect(() => {
+        if (!copied) return;
+        const timer = setTimeout(() => setCopied(false), 1600);
+        return () => clearTimeout(timer);
+    }, [copied]);
+    return <div className="flex flex-wrap items-center gap-2">
+        <span role="img" aria-label={`Code ${Array.from(code).join(" ")}`} className="flex items-center gap-1.5">
+            {Array.from(code).map((char, index) => <span key={index} aria-hidden="true"
+                className="flex h-12 w-10 items-center justify-center rounded-[12px] border border-[var(--text-input-border)] bg-[var(--text-input-fill)] font-mono text-xl font-medium tabular-nums">
+                {char}
+            </span>)}
+        </span>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label={copied ? "Code copied" : "Copy code"}
+            onClick={() => { void navigator.clipboard?.writeText(code).then(() => setCopied(true), () => {}); }}>
+            <span className={copyIcons.copyIcons} data-copied={copied || undefined} aria-hidden="true">
+                <Copy />
+                <Check />
+            </span>
+        </Button>
+    </div>;
+}
+
 function ArtworkSettings() {
     const queries = useStreamQueries();
     const [state, setState] = useState<ArtworkSettingsState>({ configured: false, personal: false, provider: "auto", preferAddonMetadata: false });
-    const { value: token, setValue: setToken, persist: persistToken } = useConnectionCredential("tmdb");
+    const { value: token, changed, setValue: setToken, persist: persistToken } = useConnectionCredential("tmdb");
     const [loading, setLoading] = useState(true);
     const [pending, setPending] = useState<"save" | "remove" | "provider" | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -391,8 +586,8 @@ function ArtworkSettings() {
             <Select id="metadata-provider" label="Metadata provider" value={state.provider}
                 disabled={loading || !!pending}
                 aria-describedby={providerError ? "metadata-provider-error" : undefined}
-                description={state.configured ? "Choose the source for browsing, search, and title details. Age ratings use TMDB."
-                    : "Connect a TMDB token to use TMDB. Cinemeta works without a token."}
+                description={state.configured ? "Used for browsing, search and title details"
+                    : "Add a TMDB token below to use TMDB"}
                 options={[
                     { value: "auto", label: "Automatic" },
                     { value: "tmdb", label: "TMDB", disabled: !state.configured },
@@ -404,15 +599,15 @@ function ArtworkSettings() {
             <Field orientation="horizontal">
                 <FieldContent>
                     <FieldLabel htmlFor="prefer-addon-metadata">Prefer add-on metadata</FieldLabel>
-                    <FieldDescription id="prefer-addon-metadata-description">Use artwork and title details from your add-ons when available.</FieldDescription>
+                    <FieldDescription id="prefer-addon-metadata-description">Use artwork and title details from your add-ons when available</FieldDescription>
                 </FieldContent>
                 <Switch id="prefer-addon-metadata" checked={state.preferAddonMetadata}
                     aria-describedby={providerError ? "prefer-addon-metadata-description metadata-provider-error" : "prefer-addon-metadata-description"} disabled={loading || !!pending}
                     onCheckedChange={enabled => void update(enabled)} />
             </Field>
             {providerError && <p id="metadata-provider-error" role="alert" className="text-sm text-destructive">{providerError}</p>}
-            <form autoComplete="off" data-form-type="other" className="min-w-0" aria-busy={loading || !!pending} onSubmit={(event) => { event.preventDefault(); if (!pending && token.trim()) void update("save"); }}>
-                <FieldGroup className="gap-4">
+            <form autoComplete="off" data-form-type="other" className="min-w-0" aria-busy={loading || !!pending} onSubmit={(event) => { event.preventDefault(); if (!pending && changed) void update("save"); }}>
+                <FieldGroup className="gap-2">
                     <ApiKeyInput
                         id="tmdb-read-access-token"
                         label="TMDB read access token"
@@ -421,18 +616,12 @@ function ArtworkSettings() {
                         onValueChange={(value) => { setToken(value); setError(null); setStatus(""); }}
                         keyUrl="https://www.themoviedb.org/settings/api"
                         keyLinkLabel="Get a TMDB token"
+                        action={changed && <SaveKeyButton pending={pending === "save"} disabled={loading || !!pending} />}
+                        labelAction={state.personal && !changed ? <RemoveKeyButton label="Remove token" pending={pending === "remove"} disabled={loading} onClick={() => void update("remove")} /> : undefined}
                         disabled={loading || !!pending}
                         error={error}
                     />
-                    <div className="flex flex-wrap items-center gap-1">
-                        <Button type="submit" variant="outline" size="sm" disabled={loading || !!pending || !token.trim()} aria-busy={pending === "save" || undefined}>
-                            {pending === "save" ? <ActivityTextShimmer>Checking token…</ActivityTextShimmer> : "Save token"}
-                        </Button>
-                        {(state.personal || token) && <Button type="button" variant="ghost" size="sm" disabled={loading || !!pending} aria-busy={pending === "remove" || undefined} onClick={() => void update("remove")}>
-                            {pending === "remove" ? <ActivityTextShimmer>Removing…</ActivityTextShimmer> : "Remove token"}
-                        </Button>}
-                    </div>
-                    <p role="status" className={styles.feedback}>{status}</p>
+                    <p role="status" className="sr-only">{status}</p>
                 </FieldGroup>
             </form>
         </section>
@@ -857,8 +1046,10 @@ const skipTimingProviders = [
     { name: "SkipDB", href: "https://skipdb.tv/license", logo: "/logo/credits/skipdb.png" },
 ];
 
-export function SettingsView({ category }: { category: SettingsCategory }) {
+export function SettingsView({ category, accounts }: { category: SettingsCategory; accounts?: AccountOverview[] }) {
     switch (category) {
+    case "accounts":
+        return <AccountSettings initial={accounts} />;
     case "about":
         return <><AppUpdates />
             <section aria-labelledby="settings-credits" className={styles.section}>
@@ -888,6 +1079,6 @@ export function SettingsView({ category }: { category: SettingsCategory }) {
     case "navigator":
         return <NavigatorSettings />;
     case "connections":
-        return <><ArtworkSettings /><MDBListSettings /><WebSearchSettings variant="connection" /></>;
+        return <><ArtworkSettings /><MDBListSettings /><TorboxSettings /><WebSearchSettings variant="connection" /></>;
     }
 }

@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
+const { stremioStore } = require('./test-support/stremio-store.cjs');
 
 function load(file, globals = {}) {
   const context = { exports: {}, URLSearchParams, AbortController, setTimeout, clearTimeout, console, ...globals };
@@ -22,11 +23,15 @@ function setup(items, metadata = { id: 'tt0816692', name: 'Interstellar', type: 
   const artworkResolver = load('lib/server/media-artwork.ts', { require: name => ({
     '@/lib/artwork': artwork, '@/lib/tmdb-artwork': tmdb, 'server-only': {},
   })[name] });
-  const actions = load('app/actions/media.ts', {
+  const sync = stremioStore({ authKey: 'test-only', fetch: (...args) => mediaGlobals.fetch(...args) });
+  const mediaGlobals = {
     require(name) {
       if (name === "@/lib/server/outbound-fetch") return { outboundFetch: (...args) => context.fetch(...args) };
+      if (name === '@/lib/server/sync/store') return sync.store;
+      if (name === '@/lib/server/sync/types') return sync.types;
+      if (name === '@/lib/server/sync/merge') return sync.merge;
       if (name === './auth' || name === '@/lib/server/auth') return {
-        getAuthData: async () => ({ authKey: 'test-only' }),
+        getAuthData: sync.getAuthData,
         getInstalledAddons: async () => {
           calls.push('addons');
           return [{ transportUrl: 'https://addon.test/manifest.json', manifest: { resources: ['meta'], catalogs: [] } }];
@@ -52,7 +57,8 @@ function setup(items, metadata = { id: 'tt0816692', name: 'Interstellar', type: 
       await new Promise(resolve => pending.push(resolve));
       return { ok: true, json: async () => ({ meta: metadata }) };
     },
-  });
+  };
+  const actions = load('app/actions/media.ts', mediaGlobals);
   return { actions, calls, release() { pending.splice(0).forEach(resolve => resolve()); } };
 }
 
