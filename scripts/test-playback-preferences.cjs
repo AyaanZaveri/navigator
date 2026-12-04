@@ -10,9 +10,20 @@ const audio = load('lib/media/audio-language.ts');
 const subtitles = load('lib/media/subtitle-preference.ts', { './audio-language': audio });
 const appearance = load('lib/subtitle-appearance.ts');
 const plain = value => JSON.parse(JSON.stringify(value));
-const defaults = { keyboardSeekBackwardSeconds: 10, keyboardSeekForwardSeconds: 10, continueWatchingPrefetch: true, metadataPrefetch: true, episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false, autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: 'mpv', mediaFlowMode: 'off', mediaFlowUrl: '', mediaFlowPassword: '', audioLanguage: 'en', subtitleLanguage: 'en', subtitleMode: 'normal', subtitlesEnabledByDefault: false };
+const defaults = { keyboardSeekBackwardSeconds: 10, keyboardSeekForwardSeconds: 10, playbackPrefetch: true, metadataPrefetch: true, episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false, autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: 'mpv', mediaFlowMode: 'off', mediaFlowUrl: '', mediaFlowPassword: '', audioLanguage: 'en', subtitleLanguage: 'en', subtitleMode: 'normal', subtitlesEnabledByDefault: false };
 assert.deepEqual(plain(preferences.readPlaybackPreferences()), defaults);
 assert.equal(preferences.normalizePlaybackPreferences({ openStreamsOnEpisodeSelect: true }).openStreamsOnEpisodeSelect, true);
+for (const [saved, expected, why] of [
+    [{}, true, 'Playback preloading is on by default'],
+    [{ continueWatchingPrefetch: false }, false, 'A saved Continue Watching opt-out keeps playback preloading off'],
+    [{ titlePrefetch: false }, false, 'A saved title page opt-out keeps playback preloading off'],
+    [{ continueWatchingPrefetch: true, titlePrefetch: true }, true, 'Earlier switches that were on keep it on'],
+    [{ continueWatchingPrefetch: false, playbackPrefetch: true }, true, 'The new switch wins once it is saved'],
+]) {
+    const normalized = preferences.normalizePlaybackPreferences(saved);
+    assert.equal(normalized.playbackPrefetch, expected, why);
+    assert.equal('continueWatchingPrefetch' in normalized || 'titlePrefetch' in normalized, false, 'The old switches are not saved again');
+}
 assert.equal(preferences.normalizePlaybackPreferences({ openStreamsOnEpisodeSelect: 'yes' }).openStreamsOnEpisodeSelect, false);
 assert.equal(preferences.normalizePlaybackPreferences({ keyboardSeekBackwardSeconds: NaN }).keyboardSeekBackwardSeconds, 10);
 assert.equal(preferences.normalizePlaybackPreferences({ keyboardSeekForwardSeconds: '5' }).keyboardSeekForwardSeconds, 10);
@@ -50,8 +61,8 @@ settings.value.updatePlaybackPreferences({ keyboardSeekBackwardSeconds: 10, keyb
 settings.value.updatePlaybackPreferences({ audioLanguage: 'fra', subtitleLanguage: 'bs', subtitleMode: 'forced', subtitlesEnabledByDefault: true });
 settings.render(); settings = mount();
 assert.deepEqual(plain(settings.value.playbackPreferences), { ...defaults, audioLanguage: 'fr', subtitleLanguage: 'bs', subtitleMode: 'forced', subtitlesEnabledByDefault: true });
-settings.value.updatePlaybackPreferences({ continueWatchingPrefetch: false, metadataPrefetch: false, episodeAutoplay: false, episodePrefetch: false, autoSelectWebStream: true }); settings.render(); settings = mount();
-assert.equal(settings.value.playbackPreferences.continueWatchingPrefetch, false, 'Continue Watching preloading stays disabled across remounts');
+settings.value.updatePlaybackPreferences({ playbackPrefetch: false, metadataPrefetch: false, episodeAutoplay: false, episodePrefetch: false, autoSelectWebStream: true }); settings.render(); settings = mount();
+assert.equal(settings.value.playbackPreferences.playbackPrefetch, false, 'Playback preloading stays disabled across remounts');
 assert.equal(settings.value.playbackPreferences.metadataPrefetch, false, 'Metadata preference is independent and persists');
 assert.equal(settings.value.playbackPreferences.episodeAutoplay, false); assert.equal(settings.value.playbackPreferences.episodePrefetch, false);
 assert.equal(settings.value.playbackPreferences.autoSelectWebStream, true, 'Automatic web stream selection persists across remounts');

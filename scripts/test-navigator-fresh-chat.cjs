@@ -25,6 +25,7 @@ function mount() {
         '@/contexts/settings-context': { useSettings: () => ({}) },
         '@/contexts/MediaPlayerContext': { useMediaPlayer: () => ({}) },
         '@/lib/preload-tools': { preloadPlayer() {} },
+        '@/components/use-playback-warmup': { usePlaybackWarmup: () => ({ intent() {}, leave() {}, take() {} }) },
         '@/lib/desktop/bridge': { desktopBridge: () => undefined },
         './focus': { NavigatorFocus: 'focus' },
     }, { document: new EventTarget(), localStorage: storage });

@@ -3,7 +3,10 @@
 Optional environment variables simulate a remote origin:
 FIXTURE_CONNECT_MS (first request on a connection), FIXTURE_LATENCY_MS
 (every request) and FIXTURE_BYTES_PER_SECOND (per connection).
+FIXTURE_VALIDATOR=0 omits ETag and Last-Modified, as some debrid CDNs do.
+A query string is ignored, so a test can give each run its own URL.
 """
+import email.utils
 import http.server
 import os
 import pathlib
@@ -16,6 +19,7 @@ port = int(sys.argv[2])
 CONNECT = int(os.environ.get("FIXTURE_CONNECT_MS", "0")) / 1000
 LATENCY = int(os.environ.get("FIXTURE_LATENCY_MS", "0")) / 1000
 RATE = int(os.environ.get("FIXTURE_BYTES_PER_SECOND", "0"))
+VALIDATOR = os.environ.get("FIXTURE_VALIDATOR", "1") != "0"
 NAME = re.compile(r"/[A-Za-z0-9-]+\.mkv")
 
 
@@ -27,15 +31,17 @@ class FixtureHandler(http.server.BaseHTTPRequestHandler):
         pass
 
     def serve(self, send_body):
-        path = root / self.path.removeprefix("/")
-        if not NAME.fullmatch(self.path) or not path.is_file():
+        name = self.path.split("?", 1)[0]
+        path = root / name.removeprefix("/")
+        if not NAME.fullmatch(name) or not path.is_file():
             self.send_error(404)
             return
         if not getattr(self, "connected", False):
             self.connected = True
             time.sleep(CONNECT)
         time.sleep(LATENCY)
-        size = path.stat().st_size
+        stat = path.stat()
+        size = stat.st_size
         start, end = 0, size - 1
         status = 200
         if header := self.headers.get("Range"):
@@ -53,6 +59,9 @@ class FixtureHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "video/x-matroska")
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(end - start + 1))
+        if VALIDATOR:
+            self.send_header("ETag", f'"{stat.st_mtime_ns:x}-{size:x}"')
+            self.send_header("Last-Modified", email.utils.formatdate(stat.st_mtime, usegmt=True))
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.end_headers()

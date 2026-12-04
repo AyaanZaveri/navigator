@@ -90,7 +90,8 @@ export type NativeRequest =
   | { type: "window-control"; action: "minimize" | "toggle-maximize" | "close" }
   | { type: "settings" }
   | { type: "seek-feedback"; session: string }
-  | { type: "preview-warm"; session: string };
+  | { type: "preview-warm"; session: string }
+  | { type: "stream-warm"; url: string; headers?: Record<string, string>; bytes?: number; startPosition?: number };
 
 export type SystemMediaMetadata = { title: string; subtitle?: string; artwork?: string };
 
@@ -98,7 +99,7 @@ export interface DesktopBridge {
   readonly protocol: 1;
   readonly platform: "macos" | "windows" | "linux" | "android" | "ios";
   readonly engine?: "mpv" | "exoplayer" | "vlc";
-  readonly capabilities?: { aetherPlayback?: boolean; subtitleTiming?: boolean; audioTiming?: boolean; macHdrPeak?: boolean; nativeHdrPeak?: boolean; updates?: boolean; updateReview?: boolean; chapters?: boolean; initialSeek?: boolean; windowControlsVisibility?: boolean; videoFit?: boolean; timings?: boolean; glass?: boolean; glassPixels?: boolean; nativePreviews?: boolean; previewWarm?: boolean; nativeSurfaceGestures?: boolean; nativeMaterials?: boolean; nativeSystemVolume?: boolean; pip?: boolean; airplay?: boolean; systemVolume?: boolean; systemMedia?: boolean };
+  readonly capabilities?: { aetherPlayback?: boolean; subtitleTiming?: boolean; audioTiming?: boolean; macHdrPeak?: boolean; nativeHdrPeak?: boolean; updates?: boolean; updateReview?: boolean; chapters?: boolean; initialSeek?: boolean; windowControlsVisibility?: boolean; videoFit?: boolean; timings?: boolean; glass?: boolean; glassPixels?: boolean; nativePreviews?: boolean; previewWarm?: boolean; streamWarm?: boolean; nativeSurfaceGestures?: boolean; nativeMaterials?: boolean; nativeSystemVolume?: boolean; pip?: boolean; airplay?: boolean; systemVolume?: boolean; systemMedia?: boolean };
   readonly fullscreen: boolean;
   send(request: NativeRequest): void;
   subscribe(listener: (message: NativeMessage) => void): () => void;

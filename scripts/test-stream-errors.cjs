@@ -11,6 +11,7 @@ const visibleText = node => Array.isArray(node) ? node.map(visibleText).join('')
     const viewport = { matches: false, addEventListener() {}, removeEventListener() {} };
     let attempts = 0, invalidations = 0, released = 0;
     const played = [];
+    const warmed = [];
     const playedTargets = [];
     const progressReads = [];
     const windowListeners = new Map();
@@ -44,6 +45,7 @@ const visibleText = node => Array.isArray(node) ? node.map(visibleText).join('')
         react: new Proxy({}, { get: (_, key) => h.react[key] }), 'react/jsx-runtime': h.jsx,
         '@/lib/media/fetch-addon-streams': addonApi,
         '@/components/stream-query-provider': { useStreamQueries: () => queries },
+        '@/components/use-playback-warmup': { usePlaybackWarmup: () => ({ allowed: true, intent: media => warmed.push(media.streamUrl), leave: media => warmed.push(null), take: media => ({ ...media, nativePreload: { url: 'http://127.0.0.1/warm', source: media.streamUrl, expires: 1 } }) }) },
         '@/contexts/account-context': { useAccountAccess: () => ({ authenticated }) },
         '@/contexts/MediaPlayerContext': { usePlaybackActions: () => ({
             playMedia: async media => { played.push(media.streamUrl); playedTargets.push(media); }, setIsPlayerVisible() {},
@@ -161,13 +163,20 @@ const visibleText = node => Array.isArray(node) ? node.map(visibleText).join('')
     assert.equal(visibleText(find(content, node => node.props.role === 'status')[0]), '1 stream', 'An unavailable filter does not empty the list');
     filter().props.onChange(['2160p', 'bluray', 'dolby-vision']);
     content = find(render(), node => node.type === 'DrawerContent')[0];
-    find(content, node => node.type === 'button' && node.props['data-player-selection-choice'] === '')[0].props.onClick();
+    const chosen = find(content, node => node.type === 'button' && node.props['data-player-selection-choice'] === '')[0];
+    chosen.props.onPointerEnter({ pointerType: 'touch' });
+    chosen.props.onPointerEnter({ pointerType: 'mouse' });
+    chosen.props.onPointerLeave();
+    chosen.props.onFocus({ currentTarget: { matches: () => true } });
+    assert.deepEqual(warmed, [manyStreams[102].url, null, manyStreams[102].url], 'A stream row warms its exact stream on mouse hover or keyboard focus');
+    chosen.props.onClick();
     const closing = find(render(), node => node.type === 'Drawer')[0];
     assert.equal(closing.props.open, false);
     assert.equal(played.length, 0, 'Close before launching playback');
     closing.props.onOpenChangeComplete(false);
     await tick();
     assert.equal(played[0], manyStreams[102].url);
+    assert.equal(playedTargets[0].nativePreload?.source, manyStreams[102].url, 'Play adopts the warmed bytes of the chosen row');
     assert.equal(find(render(), node => node.type === 'summary').length, 3);
     viewport.matches = true;
     find(render(), node => node.type === 'Drawer')[0].props.onOpenChange(true);

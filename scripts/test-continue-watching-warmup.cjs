@@ -91,7 +91,7 @@ const resolve = load('lib/media/resolve-playback.ts');
     const { ContinueWatchingWarmup } = load('components/continue-watching-warmup.tsx', {
         react: host.react, 'react/jsx-runtime': host.jsx,
         '@/contexts/account-context': { useAccountAccess: () => ({ authenticated }) },
-        '@/contexts/settings-context': { useSettings: () => ({ playbackPreferences: { continueWatchingPrefetch: enabled } }) },
+        '@/contexts/settings-context': { useSettings: () => ({ playbackPreferences: { playbackPrefetch: enabled } }) },
         '@/contexts/MediaPlayerContext': { useIsPlayerVisible: () => playing },
         '@/lib/route-prefetch': { routePrefetchAllowed: () => network },
         '@/lib/media/continue-watching-warmup': { continueWatchingTarget: moduleApi.continueWatchingTarget,

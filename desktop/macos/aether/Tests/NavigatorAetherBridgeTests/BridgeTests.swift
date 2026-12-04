@@ -499,4 +499,143 @@ struct BridgeTests {
         #expect(abs((events.state["position"] as? Double ?? -1) - clock) < 0.5)
         try send("stop")
     }
+
+    /// Seconds buffered after the clock, read as `videoPreloadAllowed` reads the
+    /// native handle: reported ranges replace the single buffered position.
+    static func bufferedAhead(_ state: [String: Any]) -> Double {
+        let position = state["position"] as? Double ?? 0
+        var ranges = (state["bufferedRanges"] as? [[String: Double]])?.compactMap { range -> (Double, Double)? in
+            guard let start = range["start"], let end = range["end"], end > max(0, start) else { return nil }
+            return (max(0, start), end)
+        } ?? [(0, max(position, state["buffered"] as? Double ?? 0))]
+        ranges.sort { $0.0 < $1.0 }
+        var merged: [(Double, Double)] = []
+        for range in ranges {
+            if let last = merged.last, last.1 >= range.0 { merged[merged.count - 1].1 = max(last.1, range.1) } else { merged.append(range) }
+        }
+        return merged.first { $0.0 <= position && $0.1 > position }.map { $0.1 - position } ?? 0
+    }
+
+    /// Time to the first picture from a slow origin, directly and through
+    /// Navigator's real preload cache, plus the buffered-ahead seconds that the
+    /// next-episode preload gate reads. CI sets the origin and the cache server.
+    @Test func streamPreload() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let origin = environment["NAVIGATOR_STREAM_PRELOAD_ORIGIN"],
+              let server = environment["NAVIGATOR_STREAM_PRELOAD_SERVER"] else { return }
+        let profile = environment["NAVIGATOR_STREAM_PRELOAD_PROFILE"] ?? ""
+        let rounds = Int(environment["NAVIGATOR_STREAM_PRELOAD_ROUNDS"] ?? "") ?? 3
+        let bytes = Int(environment["NAVIGATOR_STREAM_PRELOAD_BYTES"] ?? "") ?? 8 * 1024 * 1024
+        _ = NSApplication.shared
+        var run = 0
+        func row(_ scenario: String, _ fields: [String: Any]) throws {
+            var value = fields
+            value["engine"] = profile.isEmpty ? "aether" : "aether/\(profile)"
+            value["scenario"] = scenario
+            let data = try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+            print("STREAM_PRELOAD \(String(decoding: data, as: UTF8.self))")
+        }
+        func prepare(_ source: String) async throws -> (url: String?, ms: Double) {
+            var components = try #require(URLComponents(string: server + "/prepare"))
+            components.queryItems = [URLQueryItem(name: "url", value: source), URLQueryItem(name: "bytes", value: String(bytes))]
+            let (data, _) = try await URLSession.shared.data(from: try #require(components.url))
+            let reply = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let ms = reply["ms"] as? Double ?? 0
+            guard let token = reply["token"] as? String else { return (nil, ms) }
+            return ("\(server)/preload?token=\(token)", ms)
+        }
+        /// Loads one URL in a fresh player, so no engine cache carries over.
+        func play(_ url: String, start: Double, sampleSeconds: Int = 0, prewarm: Bool = false, warmDuring: String? = nil) async throws -> [String: Any] {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 360), styleMask: [.titled], backing: .buffered, defer: false)
+            let parent = try #require(window.contentView)
+            let events = Events()
+            let bridge = try PlaybackBridge(parent: parent, callback: events.callback, context: Unmanaged.passUnretained(events).toOpaque())
+            defer { bridge.close(); window.orderOut(nil) }
+            window.orderFront(nil)
+            let session = "preload-\(run)"
+            // AetherEngine's own prewarm, as the app sends it before a load.
+            var warm: [String: Any] = [:]
+            if prewarm {
+                let started = ProcessInfo.processInfo.systemUptime
+                bridge.command(try JSONSerialization.data(withJSONObject: ["type": "prewarm", "url": url, "bytes": bytes] as [String: Any]))
+                try await events.waitFor({ events.has("prewarm") }, seconds: 60)
+                let reply = events.messages.last { $0["type"] as? String == "prewarm" } ?? [:]
+                warm = ["prepared": reply["warm"] as? Bool ?? false, "prepareMs": (ProcessInfo.processInfo.systemUptime - started) * 1000,
+                        "retainedBytes": reply["retainedBytes"] ?? NSNull(), "declined": reply["declined"] ?? NSNull()]
+            }
+            let began = ProcessInfo.processInfo.systemUptime
+            bridge.command(try JSONSerialization.data(withJSONObject: ["type": "load", "session": session, "url": url, "startPosition": start] as [String: Any]))
+            func first(_ match: ([String: Any]) -> Bool) -> Any {
+                guard let index = events.messages.firstIndex(where: match) else { return NSNull() }
+                return (events.arrivals[index] - began) * 1000
+            }
+            let moving: ([String: Any]) -> Bool = { message in
+                message["type"] as? String == "state" && ((message["state"] as? [String: Any])?["position"] as? Double ?? 0) > start + 0.3
+            }
+            try await events.waitFor({ events.has("ready") || events.has("error") }, seconds: 60)
+            try await events.waitFor({ events.has("error") || events.messages.contains(where: moving) }, seconds: 30)
+            var result: [String: Any] = [
+                "error": events.has("error"), "start": start,
+                "loadedMs": first { $0["type"] as? String == "loaded" },
+                "readyMs": first { $0["type"] as? String == "ready" },
+                "playingMs": first(moving),
+            ]
+            result.merge(warm) { $1 }
+            if sampleSeconds > 0 {
+                var ahead: [Double] = []
+                for second in 0..<sampleSeconds {
+                    try await Task.sleep(for: .seconds(1))
+                    ahead.append(Self.bufferedAhead(events.state))
+                    // The next episode warms while this one plays, from the same origin.
+                    if second == 4, let next = warmDuring {
+                        bridge.command(try JSONSerialization.data(withJSONObject: ["type": "prewarm", "url": next, "bytes": bytes] as [String: Any]))
+                    }
+                }
+                if warmDuring != nil {
+                    let reply = events.messages.last { $0["type"] as? String == "prewarm" }
+                    result["warmDuringPlayback"] = reply ?? NSNull()
+                }
+                result["ahead"] = ahead
+                result["bufferedRanges"] = events.state["bufferedRanges"] ?? NSNull()
+                result["buffered"] = events.state["buffered"] ?? NSNull()
+                result["position"] = events.state["position"] ?? NSNull()
+            }
+            bridge.command(try JSONSerialization.data(withJSONObject: ["type": "stop", "session": session]))
+            return result
+        }
+        for round in 1...rounds {
+            for start in [0.0, 200.0] {
+                let label = start > 0 ? "resume" : "start"
+                run += 1
+                var direct = try await play("\(origin)?run=\(run)", start: start)
+                direct["round"] = round
+                try row("direct-\(label)", direct)
+                run += 1
+                let prepared = try await prepare("\(origin)?run=\(run)")
+                guard let url = prepared.url else {
+                    try row("preload-\(label)", ["round": round, "prepared": false, "prepareMs": prepared.ms])
+                    continue
+                }
+                var cached = try await play(url, start: start)
+                cached["round"] = round
+                cached["prepared"] = true
+                cached["prepareMs"] = prepared.ms
+                cached["bytes"] = bytes
+                try row("preload-\(label)", cached)
+                run += 1
+                var warmed = try await play("\(origin)?run=\(run)", start: start, prewarm: true)
+                warmed["round"] = round
+                try row("prewarm-\(label)", warmed)
+            }
+        }
+        // The next-episode preload starts only with 20 s buffered after the clock.
+        run += 1
+        let next = "\(origin)?run=\(run + 1)"
+        try row("buffer-ahead", try await play("\(origin)?run=\(run)", start: 30, sampleSeconds: 25, warmDuring: next))
+        // The prewarmed next episode, loaded after the current one stops.
+        run += 1
+        var following = try await play(next, start: 0)
+        following["warmedDuringPlayback"] = true
+        try row("next-after-prewarm", following)
+    }
 }

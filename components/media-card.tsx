@@ -19,6 +19,8 @@ import styles from "./media-card.module.css";
 import { WatchedIndicator } from "@/components/watched-indicator";
 import { MediaCardMenu, type CardPlayback } from "@/components/media-card-menu";
 import { useContinueWatchingWarmup } from "@/components/continue-watching-warmup";
+import { usePlaybackWarmup } from "@/components/use-playback-warmup";
+import type { MediaToPlay } from "@/lib/atoms";
 
 
 const RESUME_IMAGE_SIZES = "(min-width: 1024px) 360px, (min-width: 720px) min(360px, calc((100vw - 48px) / 2.4)), min(264px, max(216px, 64vw))";
@@ -86,13 +88,18 @@ export function MediaCard({
   const artwork = mediaArtwork(item);
   const metadataIntent = useMetadataIntent({ ...item, details: item, backdropUrl: artwork.background });
   const warmup = useContinueWatchingWarmup();
+  const playbackWarmup = usePlaybackWarmup();
   const cancelWarmup = useRef<(() => void) | null>(null);
+  // Resume cards warm the whole card: the stream and its bytes at the resume
+  // position. Other cards warm only from their Play button.
   const warmOnIntent = () => {
     metadataIntent.start();
     if (!continueWatching) return;
     cancelWarmup.current?.();
     cancelWarmup.current = warmup?.intent(item) ?? null;
+    playbackWarmup.intent(cardMedia());
   };
+  const leaveWarmup = () => { cancelWarmup.current?.(); playbackWarmup.leave(cardMedia()); };
   useEffect(() => () => { cancelWarmup.current?.(); }, [item.id, item.mediaSourceId]);
   // Search already supplies an exact TMDB poster. Reusing it avoids another
   // metadata request per card and preserves posters in the title's own language.
@@ -161,32 +168,36 @@ export function MediaCard({
   const progressPercent = continueWatching && typeof resumeProgress === "number" && Number.isFinite(resumeProgress)
     ? Math.min(100, Math.max(0, resumeProgress)) : null;
 
+  function cardMedia(options?: CardPlayback): MediaToPlay {
+    const episode = options?.videoId ? parseSeriesRouteId(options.videoId) : null;
+    return {
+      details: projectPlaybackDetails({ ...item, id: item.seriesId || item.id, name: item.showName || item.name }),
+      detailsPath: linkHref,
+      id: options?.titleId || item.id,
+      name: item.episodeTitle || item.name,
+      type: item.type,
+      resumePositionTicks: options ? options.resumePosition : item.resumePositionTicks,
+      streamUrl: item.streamUrl,
+      mediaSourceId: options?.videoId || item.mediaSourceId,
+      seriesId: item.type === "series" ? options?.titleId || item.seriesId || item.id : undefined,
+      showName: item.type === "series" ? item.showName || item.name : undefined,
+      episodeTitle:
+        item.type === "series" ? item.episodeTitle : undefined,
+      seasonNumber: episode?.season ?? item.seasonNumber,
+      episodeNumber: episode?.episode ?? item.episodeNumber,
+      backdropUrl: artwork.background,
+      subtitleFilename: item.subtitleFilename,
+      subtitleVideoSize: item.subtitleVideoSize,
+    };
+  }
+
   const playCard = async (options?: CardPlayback, animateEntrance = true) => {
-    if (item) {
-      const episode = options?.videoId ? parseSeriesRouteId(options.videoId) : null;
-      await playMedia({
-        details: projectPlaybackDetails({ ...item, id: item.seriesId || item.id, name: item.showName || item.name }),
-        detailsPath: linkHref,
-        animateEntrance,
-        id: options?.titleId || item.id,
-        name: item.episodeTitle || item.name,
-        type: item.type,
-        resumePositionTicks: options ? options.resumePosition : item.resumePositionTicks,
-        streamUrl: item.streamUrl,
-        streamRequest: continueWatching ? warmup?.claim(item) : undefined,
-        mediaSourceId: options?.videoId || item.mediaSourceId,
-        seriesId: item.type === "series" ? options?.titleId || item.seriesId || item.id : undefined,
-        showName: item.type === "series" ? item.showName || item.name : undefined,
-        episodeTitle:
-          item.type === "series" ? item.episodeTitle : undefined,
-        seasonNumber: episode?.season ?? item.seasonNumber,
-        episodeNumber: episode?.episode ?? item.episodeNumber,
-        backdropUrl: artwork.background,
-        subtitleFilename: item.subtitleFilename,
-        subtitleVideoSize: item.subtitleVideoSize,
-      });
-      setIsPlayerVisible(true);
-    }
+    const target = cardMedia(options);
+    // A warmed stream starts at once; otherwise a resume card hands over its stream list.
+    const prepared = options ? undefined : playbackWarmup.take(target);
+    await playMedia(prepared ? { ...prepared, animateEntrance }
+      : { ...target, animateEntrance, streamRequest: continueWatching ? warmup?.claim(item) : undefined });
+    setIsPlayerVisible(true);
   };
 
   const handlePlayClick = async (e: React.MouseEvent) => {
@@ -215,8 +226,8 @@ export function MediaCard({
       }}
       onPointerUpCapture={() => setPressed(false)}
       onPointerCancelCapture={() => setPressed(false)}
-      onPointerLeave={() => { setPressed(false); homeScene?.leave(paletteOwner.current); cancelWarmup.current?.(); metadataIntent.cancel(); }}
-      onBlurCapture={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) { setPressed(false); cancelWarmup.current?.(); metadataIntent.cancel(); } }}
+      onPointerLeave={() => { setPressed(false); homeScene?.leave(paletteOwner.current); leaveWarmup(); metadataIntent.cancel(); }}
+      onBlurCapture={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) { setPressed(false); leaveWarmup(); metadataIntent.cancel(); } }}
       onFocusCapture={event => {
         // Pointer clicks focus links too; only keyboard focus selects instantly.
         if (!(event.target instanceof Element) || !event.target.matches(":focus-visible")) return;
@@ -284,7 +295,11 @@ export function MediaCard({
         </div>
         <div className={`${styles.playOverlay} absolute inset-0 z-30 flex items-center justify-center`}>
           <button type="button" aria-label={`Play ${item.episodeTitle || item.name}`}
-            onClick={handlePlayClick} onPointerEnter={preloadPlayer} onFocus={preloadPlayer}
+            onClick={handlePlayClick}
+            onPointerEnter={() => { preloadPlayer(); if (!continueWatching) playbackWarmup.intent(cardMedia()); }}
+            onFocus={() => { preloadPlayer(); if (!continueWatching) playbackWarmup.intent(cardMedia()); }}
+            onPointerLeave={() => { if (!continueWatching) playbackWarmup.leave(cardMedia()); }}
+            onBlur={() => { if (!continueWatching) playbackWarmup.leave(cardMedia()); }}
             className={`${styles.playButton} relative z-40 rounded-full p-3 backdrop-blur-md`} draggable={false}>
             <Play className="h-6 w-6 text-white fill-white" aria-hidden="true" />
           </button>
