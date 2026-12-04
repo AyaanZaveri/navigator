@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const postcss = require('postcss');
 const { load } = require('./test-support/react-hooks.cjs');
 
 const { getStreamCardMetadata } = load('lib/media/stream-card-metadata.ts');
@@ -29,4 +31,16 @@ assert.equal(prose.resolution, undefined);
 assert.equal(prose.label, 'Custom source');
 assert.deepEqual(prose.badges, []);
 
-console.log('PASS: stream card heading, file size, filename and format badges match the Expo card.');
+const css = postcss.parse(fs.readFileSync('components/media-actions.module.css', 'utf8'));
+const declarations = selector => Object.fromEntries(css.nodes.find(rule => rule.selector === selector).nodes.map(node => [node.prop, node.value]));
+const badge = declarations('.streamBadge');
+assert.equal(badge['min-height'], '1.625rem', 'Give logos a roomy 26px pill');
+assert.equal(badge['padding-inline'], '0.625rem', 'Keep logos clear of the curved pill edges');
+assert.equal(badge['padding-block'], '0.25rem', 'Balance the vertical inset around large marks');
+for (const format of ['dolby-vision', 'dolby-atmos']) {
+    const logo = declarations(`.streamBadgeLogo[data-format-logo="${format}"]`);
+    assert.ok(parseFloat(logo.height) >= 0.9, 'Preserve legibility of the stacked logo rather than shrinking it');
+    assert.ok((parseFloat(badge['min-height']) - parseFloat(logo.height)) / 2 >= 0.3, 'Allow visible breathing room above and below the mark');
+}
+
+console.log('PASS: stream card heading, file size, filename and readable format badges match the Expo card.');

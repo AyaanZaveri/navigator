@@ -107,7 +107,9 @@ const visibleText = node => Array.isArray(node) ? node.map(visibleText).join('')
     assert.equal(find(tree, node => node.type === 'summary').length, 3, 'Limit even hundreds of streams to three playable previews');
     const rootDrawer = find(tree, node => node.type === 'Drawer')[0];
     assert.equal(rootDrawer.props.swipeDirection, 'right', 'Desktop uses a side drawer');
-    assert.match(visibleText(find(tree, node => node.type === 'DrawerTrigger')[0]), /View all 104 streams/);
+    const viewAll = find(tree, node => node.type === 'DrawerTrigger')[0];
+    assert.match(visibleText(viewAll), /View all 104 streams/);
+    assert.equal(viewAll.props.render.props.variant, 'outline', 'Keep a visible button boundary aligned with the stream cards at rest');
     assert.equal(find(tree, node => node.type === 'DrawerContent').length, 0, 'Do not construct drawer rows while closed');
     rootDrawer.props.onOpenChange(true);
     tree = render();

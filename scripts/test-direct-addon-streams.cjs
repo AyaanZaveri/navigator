@@ -105,6 +105,65 @@ const streams = () => Response.json({ streams: [{ url: 'https://video.example/mo
     const limited = await route.GET(new Request('https://app.example/api/streams/addon?mediaItemId=tt123&addonId=fixture'));
     assert.equal(limited.status, 429); assert.equal(limited.headers.get('Retry-After'), '120');
 
+    // Configured copies can share a manifest ID but return different sources.
+    let installed = [
+        { transportUrl: 'https://addon.example/private-config-a/manifest.json', manifest: { id: 'shared-provider', name: 'Cached provider A', resources: ['stream'] } },
+        { transportUrl: 'https://addon.example/private-config-b/manifest.json', manifest: { id: 'shared-provider', name: 'TB Instant', resources: ['stream'] } },
+        { transportUrl: 'https://other.example/manifest.json', manifest: { id: 'unique-provider', name: 'Other', resources: ['stream'] } },
+    ];
+    const called = [];
+    const sharedDependencies = {
+        'next/server': { NextResponse: Response },
+        '@/app/actions/auth': { getInstalledAddons: async () => installed },
+        '@/lib/server/outbound-fetch': { outboundFetch: async url => {
+            called.push(url);
+            return Response.json({ streams: [{ url: url.includes('private-config-a') ? 'https://video.example/a.mkv' : 'https://video.example/b.mkv' }] });
+        } },
+    };
+    const sharedListing = load('app/api/streams/addons/route.ts', sharedDependencies, globals);
+    const sharedRoute = load('app/api/streams/addon/route.ts', sharedDependencies, globals);
+    const readTargets = async () => (await (await sharedListing.GET(new Request('https://app.example/api/streams/addons'))).json()).addons;
+    const configured = await readTargets();
+    assert.notEqual(configured[0].id, configured[1].id, 'Configured copies need different IDs so both can appear in the source filter');
+    assert.equal(configured[2].id, 'unique-provider', 'Preserve IDs of unique providers for compatibility');
+    for (const target of configured.slice(0, 2)) {
+        assert.ok(!target.id.includes('private-config') && !target.id.includes('https:'), 'Do not leak configured URLs in provider IDs');
+    }
+    installed = [...installed].reverse();
+    const reordered = await readTargets();
+    assert.deepEqual(reordered.map(target => target.id), [...configured].reverse().map(target => target.id), 'IDs follow configured instances, not list order');
+    const actions = load('app/actions/media.ts', { './auth': sharedDependencies['@/app/actions/auth'] }, globals);
+    assert.deepEqual(Array.from(await actions.getStreamAddonTargets('movie'), target => target.id), reordered.map(target => target.id),
+        'Server-side stream searches use the same configured instance identities');
+    for (const target of configured.slice(0, 2)) {
+        const request = new Request('https://app.example/api/streams/addon?' + new URLSearchParams({ mediaItemId: 'tt123', type: 'movie', addonId: target.id }));
+        const result = await sharedRoute.GET(request);
+        assert.equal(result.status, 200);
+        assert.equal((await result.json()).streams[0].url, target.name === 'TB Instant' ? 'https://video.example/b.mkv' : 'https://video.example/a.mkv', 'Fallback lookups must find the matching configuration');
+    }
+    assert.deepEqual(called, ['https://addon.example/private-config-a/stream/movie/tt123.json', 'https://addon.example/private-config-b/stream/movie/tt123.json']);
+
+    // The identity must not change based on supported content types. The same
+    // copies can appear in different type-specific target lists.
+    installed = installed.map(addon => addon.manifest.id !== 'shared-provider' ? addon : ({
+        ...addon, manifest: { ...addon.manifest, resources: [{ name: 'stream', types: [addon.manifest.name === 'TB Instant' ? 'series' : 'movie'] }] },
+    }));
+    const movieTargets = await readTargets();
+    assert.equal(movieTargets.find(target => target.name === 'Cached provider A').id, configured[0].id);
+    const seriesTargets = (await (await sharedListing.GET(new Request('https://app.example/api/streams/addons?type=series'))).json()).addons;
+    assert.equal(seriesTargets.find(target => target.name === 'TB Instant').id, configured[1].id);
+    const lookup = (addonId, type) => new Request('https://app.example/api/streams/addon?' + new URLSearchParams({ mediaItemId: 'tt123', type, addonId }));
+    assert.equal((await sharedRoute.GET(lookup(configured[1].id, 'movie'))).status, 404);
+    assert.equal((await sharedRoute.GET(lookup(configured[1].id, 'series'))).status, 200);
+    assert.equal(called.at(-1), 'https://addon.example/private-config-b/stream/series/tt123.json');
+    installed = installed.filter(addon => addon.manifest.name !== 'Cached provider A');
+    assert.equal((await sharedRoute.GET(lookup(configured[1].id, 'series'))).status, 200,
+        'Previously issued instance IDs remain usable if the other copy has been removed');
+    installed = installed.filter(addon => addon.manifest.id === 'unique-provider');
+    const removed = await sharedRoute.GET(new Request('https://app.example/api/streams/addon?' + new URLSearchParams({ mediaItemId: 'tt123', addonId: configured[1].id })));
+    assert.equal(removed.status, 404, 'An opaque ID does not bypass ownership');
+    assert.equal(called.length, 4);
+
     // Both client entry points must preserve the rate-limit reason and honor
     // the same cooldown on a different title rather than starting another request.
     for (const shared of [false, true]) {
