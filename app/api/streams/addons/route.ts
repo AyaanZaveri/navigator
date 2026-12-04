@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getInstalledAddons } from "@/app/actions/auth";
 import type { StremioAddon } from "@/types/stremio";
 import { createHash } from "node:crypto";
+import { streamAddonIdentities } from "@/lib/server/stream-addon-identity";
 
 function addonSupportsStream(addon: StremioAddon, type?: string): boolean {
   return addon.manifest.resources.some((resource) => {
@@ -21,10 +22,10 @@ export async function GET(request: Request) {
     const type = searchParams.get("type") ?? "movie";
 
     const addons = await getInstalledAddons();
-    const streamAddons = addons
-      .filter((addon) => addonSupportsStream(addon, type))
-      .map((addon) => ({
-        id: addon.manifest.id || addon.transportUrl,
+    const streamAddons = streamAddonIdentities(addons)
+      .filter(({ addon }) => addonSupportsStream(addon, type))
+      .map(({ id, addon }) => ({
+        id,
         name: addon.manifest.name || "Unknown addon",
         logo: addon.manifest.logo,
         transportUrl: addon.transportUrl,
