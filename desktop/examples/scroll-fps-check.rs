@@ -47,8 +47,11 @@ fn main() {
         .with_ipc_handler(move |request| {
             let _ = proxy.send_event(request.into_body());
         });
+    // The app attaches WKWebView as a child of Tao's content view. `--direct`
+    // lets Wry own the content view instead, as most Wry apps do.
     #[cfg(target_os = "macos")]
-    let webview = macos_webview::build_window_webview(builder, &window).expect("start WKWebView");
+    let webview = if flag("--direct") { builder.build(&window).expect("start WKWebView") }
+        else { macos_webview::build_window_webview(builder, &window).expect("start WKWebView") };
     #[cfg(target_os = "windows")]
     let webview = builder.build(&window).expect("start WebView2");
 
@@ -59,6 +62,8 @@ fn main() {
         #[cfg(target_os = "macos")]
         mac::activate();
     }
+    // Make the web view the window's first responder, as a click would.
+    if flag("--focus") { let _ = webview.focus(); }
     #[cfg(target_os = "macos")]
     let info = mac::configure(&webview, flag("--fps120"));
     #[cfg(target_os = "windows")]
