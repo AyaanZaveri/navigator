@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AccountContext } from "@/contexts/account-context";
 import { LoginForm } from "@/components/login-form";
 import { NuvioLoginForm } from "@/components/nuvio-login-form";
+import { ProviderLogo } from "@/components/provider-logo";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/account-ui/drawer";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/account-ui/dialog";
@@ -57,7 +58,10 @@ export function AccountProvider({ authenticated, children }: { authenticated: bo
     const onSuccess = () => { setOpen(false); router.refresh(); };
     const choice = <div className="flex flex-col gap-5">
         <SegmentedControl label="Account type" value={provider} fill
-            options={[{ value: "stremio", label: "Stremio" }, { value: "nuvio", label: "Nuvio" }]}
+            options={[
+                { value: "stremio", label: "Stremio", icon: <ProviderLogo provider="stremio" /> },
+                { value: "nuvio", label: "Nuvio", icon: <ProviderLogo provider="nuvio" /> },
+            ]}
             onValueChange={next => { if (next === "stremio" || next === "nuvio") setProvider(next); }} />
         {provider === "nuvio" ? <NuvioLoginForm onSuccess={onSuccess} /> : <LoginForm onSuccess={onSuccess} />}
     </div>;
