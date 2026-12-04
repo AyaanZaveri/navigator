@@ -56,7 +56,7 @@ export function AccountProvider({ authenticated, children }: { authenticated: bo
     const value = useMemo(() => ({ authenticated, requestSignIn }), [authenticated, requestSignIn]);
     const onSuccess = () => { setOpen(false); router.refresh(); };
     const choice = <div className="flex flex-col gap-5">
-        <SegmentedControl label="Account type" value={provider} className="w-full [&>div]:flex-1 [&_button]:flex-1"
+        <SegmentedControl label="Account type" value={provider} fill
             options={[{ value: "stremio", label: "Stremio" }, { value: "nuvio", label: "Nuvio" }]}
             onValueChange={next => { if (next === "stremio" || next === "nuvio") setProvider(next); }} />
         {provider === "nuvio" ? <NuvioLoginForm onSuccess={onSuccess} /> : <LoginForm onSuccess={onSuccess} />}
