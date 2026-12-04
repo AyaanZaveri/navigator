@@ -1,0 +1,23 @@
+# Navigator's patched copy of aiostreams-thumbs from AIOStreams/media at
+# 87dee2ccd7c39aa9baf1e739292e14fa9f0d8ec7. See ../README.md.
+[package]
+name = "aiostreams-thumbs"
+description = "Seek-bar thumbnails decoded from single keyframes"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+repository = "https://github.com/AIOStreams/media"
+publish = false
+
+[dependencies]
+aiostreams-container = { git = "https://github.com/AIOStreams/media", rev = "87dee2ccd7c39aa9baf1e739292e14fa9f0d8ec7" }
+dolby_vision = "3.4"
+jpeg-encoder = "0.6"
+libloading = "0.9"
+log = "0.4"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_ProcessStatus"] }
