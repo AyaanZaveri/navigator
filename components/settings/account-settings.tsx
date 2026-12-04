@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { Check, Lock } from "lucide-react";
 import { toast } from "sonner";
-import { getAccountsOverview, setPrimaryAccount, signOutAccount, switchProfile, type AccountOverview } from "@/app/actions/accounts";
+import { getAccountsOverview, signOutAccount, switchProfile, type AccountOverview } from "@/app/actions/accounts";
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { Button } from "@/components/ui/button";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/account-ui/label";
@@ -140,15 +141,35 @@ function RadioRows({ labelledBy, describedBy, rows, value, pending, busy, pendin
     </div>;
 }
 
-function ProfileList({ account, pending, busy, onSelect }: {
+/** Reserves the profile rows while they load. It appears only after a short delay. */
+function ProfilePlaceholder() {
+    return <LoadingPlaceholder className="flex min-w-0 max-w-[32rem] flex-col gap-1">
+        {[0, 1].map(row => <div key={row} className="flex min-h-11 items-center gap-3 px-3 py-1.5">
+            <span className="size-7 shrink-0 rounded-full bg-muted" />
+            <span className="h-3.5 w-24 rounded-full bg-muted" />
+        </div>)}
+    </LoadingPlaceholder>;
+}
+
+function ProfileList({ account, pending, busy, retrying, onRetry, onSelect }: {
     account: AccountOverview;
     pending: string | null;
     busy: boolean;
+    retrying: boolean;
+    onRetry: () => void;
     onSelect: (_profile: AccountProfile, _element: HTMLButtonElement) => void;
 }) {
     const id = useId();
     const name = PROVIDER_NAMES[account.provider];
-    if (account.profilesError) return <p role="alert" className="text-sm text-destructive">{account.profilesError}</p>;
+    if (account.profilesError) {
+        return <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <p role="alert" className={styles.description}>{account.profilesError}</p>
+            <Button type="button" variant="outline" size="sm" disabled={retrying} aria-busy={retrying || undefined} onClick={onRetry}>
+                {retrying ? <ActivityTextShimmer>Trying again…</ActivityTextShimmer> : "Try again"}
+            </Button>
+        </div>;
+    }
+    if (!account.profiles) return <ProfilePlaceholder />;
     if (account.profiles.length < 2) {
         return <p className={styles.description}>
             {account.provider === "stremio" && account.profileLimit <= 1
@@ -173,7 +194,7 @@ function ProfileList({ account, pending, busy, onSelect }: {
                 unavailable: profile.locked,
             }))}
             onSelect={(value, element) => {
-                const profile = account.profiles.find(item => item.id === value);
+                const profile = account.profiles?.find(item => item.id === value);
                 if (profile) onSelect(profile, element);
             }} />
     </div>;
@@ -244,11 +265,12 @@ function PinDialog({ request, finalFocus, onClose, onPinChange, onSubmit }: {
     </Dialog>;
 }
 
-export function AccountSettings() {
+export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
     const router = useRouter();
     const queries = useStreamQueries();
     const { requestSignIn } = useAccountAccess();
-    const [accounts, setAccounts] = useState<AccountOverview[] | null>(null);
+    const [accounts, setAccounts] = useState<AccountOverview[] | null>(initial ?? null);
+    const [retrying, setRetrying] = useState(false);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
     const [pinRequest, setPinRequest] = useState<PinRequest | null>(null);
@@ -301,15 +323,6 @@ export function AccountSettings() {
         }, "Couldn’t switch profiles. Check your connection and try again.");
     }
 
-    function makePrimary(provider: SyncProvider) {
-        return run(`primary:${provider}`, async () => {
-            const result = await setPrimaryAccount(provider);
-            if (result.error) { toast.error(result.error); return; }
-            toast.success(`${PROVIDER_NAMES[provider]} is now your main account`);
-            await afterChange();
-        }, "Couldn’t change your main account. Check your connection and try again.");
-    }
-
     function signOut(provider: SyncProvider) {
         return run(`signout:${provider}`, async () => {
             const result = await signOutAccount(provider);
@@ -328,9 +341,9 @@ export function AccountSettings() {
         </section>;
     }
     if (!accounts) {
-        return <section aria-labelledby="accounts-loading" aria-busy="true" className={styles.section}>
-            <h2 id="accounts-loading">Accounts</h2>
-            <p role="status" className={styles.description}><ActivityTextShimmer>Loading accounts…</ActivityTextShimmer></p>
+        return <section aria-label="Accounts" aria-busy="true" className={styles.section}>
+            <LoadingPlaceholder className="h-6 w-28 rounded-full bg-muted" />
+            <ProfilePlaceholder />
         </section>;
     }
 
@@ -343,22 +356,13 @@ export function AccountSettings() {
     }
 
     const missing = PROVIDERS.filter(provider => !accounts.some(account => account.provider === provider));
-    const primary = accounts.find(account => account.primary)?.provider ?? accounts[0].provider;
     const other = (provider: SyncProvider) => PROVIDER_NAMES[provider === "stremio" ? "nuvio" : "stremio"];
     const pending = (prefix: string) => busy?.startsWith(prefix) ? busy.slice(prefix.length) : null;
 
     return <>
-        {accounts.length > 1 && <section aria-labelledby="accounts-main" className={styles.section}>
-            <h2 id="accounts-main">Main account</h2>
-            <p id="accounts-main-description" className={styles.description}>
-                Navigator shows your library, Continue Watching and add-ons from both accounts, and saves your progress to both. Your main account’s add-ons and settings come first.
-            </p>
-            <RadioRows labelledBy="accounts-main" describedBy="accounts-main-description" value={primary}
-                pending={pending("primary:")} busy={!!busy} pendingLabel="Saving…"
-                rows={accounts.map(account => ({ value: account.provider, label: PROVIDER_NAMES[account.provider], detail: account.email,
-                    leading: <ProviderLogo provider={account.provider} className="size-7" /> }))}
-                onSelect={value => { if (value === "stremio" || value === "nuvio") void makePrimary(value); }} />
-        </section>}
+        {accounts.length > 1 && <p className={styles.description}>
+            Navigator combines your accounts. Your library, Continue Watching and add-ons come from both, and your progress saves to both.
+        </p>}
         {accounts.map(account => {
             const name = PROVIDER_NAMES[account.provider];
             const signingOut = busy === `signout:${account.provider}`;
@@ -368,6 +372,7 @@ export function AccountSettings() {
                     {"Signed in as "}<span className="text-foreground">{account.email}</span>
                 </p>
                 <ProfileList account={account} pending={pending(`${account.provider}:`)} busy={!!busy}
+                    retrying={retrying} onRetry={() => { setRetrying(true); void load().finally(() => setRetrying(false)); }}
                     onSelect={(profile, element) => {
                         returnFocus.current = element;
                         void selectProfile(account.provider, profile);

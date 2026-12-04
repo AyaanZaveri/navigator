@@ -42,6 +42,7 @@ import { continueWatchingKey } from "@/lib/media/continue-watching-query";
 import { invalidateSeriesSeasons } from "@/lib/media/series-season";
 import { AppUpdates } from "./app-updates";
 import { AccountSettings } from "./account-settings";
+import type { AccountOverview } from "@/app/actions/accounts";
 import { PlaybackSettings } from "@/components/playback-settings";
 import { PlaybackLanguageSettings } from "@/components/playback-language-settings";
 import { SubtitleSettings } from "@/components/subtitle-settings";
@@ -858,10 +859,10 @@ const skipTimingProviders = [
     { name: "SkipDB", href: "https://skipdb.tv/license", logo: "/logo/credits/skipdb.png" },
 ];
 
-export function SettingsView({ category }: { category: SettingsCategory }) {
+export function SettingsView({ category, accounts }: { category: SettingsCategory; accounts?: AccountOverview[] }) {
     switch (category) {
     case "accounts":
-        return <AccountSettings />;
+        return <AccountSettings initial={accounts} />;
     case "about":
         return <><AppUpdates />
             <section aria-labelledby="settings-credits" className={styles.section}>
