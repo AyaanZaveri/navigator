@@ -21,14 +21,17 @@ import { HomeAuroraController } from "@/components/home-aurora-controller";
 import { ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
 import styles from "./layout-content.module.css";
 import { useAccountAccess } from "@/contexts/account-context";
+import type { HeaderProfile } from "@/lib/server/header-profile";
 
 interface LayoutContentProps {
   children: ReactNode;
   email: string;
   userId?: string;
+  /** Resolves after the page renders, so profile reads never delay it. */
+  profile?: Promise<HeaderProfile | null>;
 }
 
-export function LayoutContent({ children, email, userId }: LayoutContentProps) {
+export function LayoutContent({ children, email, userId, profile }: LayoutContentProps) {
     const { authenticated } = useAccountAccess();
     const pathname = usePathname();
     const seriesRoute = pathname.match(/^\/series\/([^/]+)(?:\/\d+\/\d+)?\/?$/);
@@ -104,7 +107,7 @@ export function LayoutContent({ children, email, userId }: LayoutContentProps) {
                             event.preventDefault();
                             viewportRef.current?.focus({ preventScroll: true });
                         }}>Skip to content</a>
-                        <AppHeader email={email} overlay={detailHeader} />
+                        <AppHeader email={email} profile={profile} overlay={detailHeader} />
                         <ScrollAreaViewport ref={viewportRef} id="page-content" role="main" aria-label="Page content" tabIndex={-1} data-page-scroll="" data-header-overlay={hasHero ? "true" : "false"} className={`${styles.viewport} relative z-[1] col-start-1 min-h-0 min-w-0 overscroll-contain pb-[env(safe-area-inset-bottom)] row-start-1 row-span-2 [scroll-padding-top:calc(var(--app-header-height,5.25rem)+1rem)]`}>
                             <PersistentAuroraBackground />
                             {pathname === "/" && <HomeAuroraController />}
