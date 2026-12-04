@@ -403,16 +403,35 @@ impl Shared {
         state.entity = Some(next);
         Ok(())
     }
-    /// Loads the opening bytes and the end of the file before playback asks.
+    /// Loads the opening bytes and the end of the file before playback asks,
+    /// then, for a resume, the bytes from the keyframe before that position.
     /// Best effort: it stops when the source closes or the origin refuses.
-    fn prefetch(&self, head: u64) {
+    fn prefetch(&self, head: u64, start_position: f64, index_url: &str) {
         let Some(size) = self.prefetch_range(0, head.max(1) - 1) else {
             return;
         };
         let tail = size.saturating_sub(WARM_TAIL).max(head);
-        if tail >= size || self.prefetch_range(tail, size - 1).is_some() {
-            self.prefetched.store(true, Ordering::Release);
+        if tail < size && self.prefetch_range(tail, size - 1).is_none() {
+            return;
         }
+        if start_position > 0.0 && let Some(offset) = resume_offset(index_url, start_position) {
+            let end = offset.saturating_add(head).min(size) - 1;
+            if offset < size && !self.cached_through(offset, end) && self.prefetch_range(offset, end).is_none() {
+                return;
+            }
+        }
+        self.prefetched.store(true, Ordering::Release);
+    }
+    fn cached_through(&self, start: u64, end: u64) -> bool {
+        let mut state = self.state.lock().unwrap();
+        let mut at = start;
+        while at <= end {
+            let Some((piece, from)) = state.bytes.get(at) else {
+                return false;
+            };
+            at += (piece.len() - from) as u64;
+        }
+        true
     }
     fn prefetch_range(&self, start: u64, end: u64) -> Option<u64> {
         let response = self.open("GET", Some(&format!("bytes={start}-{end}")), None, false).ok()?;
@@ -527,7 +546,7 @@ impl MediaSource {
 
     /// Prepares the source that a later `new` with the same URL and headers
     /// adopts. It replaces an earlier standby source.
-    pub fn warm(original: &str, headers: &Headers, bytes: Option<u64>) {
+    pub fn warm(original: &str, headers: &Headers, bytes: Option<u64>, start_position: f64) {
         if STANDBY.lock().unwrap().as_ref().is_some_and(|(source, at)| {
             source.serves(original, headers) && at.elapsed() < STANDBY_TTL
         }) {
@@ -540,14 +559,14 @@ impl MediaSource {
             return;
         };
         source.shared.spares.store(!cfg!(test), Ordering::Relaxed);
-        let shared = source.shared.clone();
+        let (shared, index_url) = (source.shared.clone(), source.preview_url());
         let head = bytes.unwrap_or(WARM_BYTES).clamp(1 << 20, WARM_MAX_BYTES);
         // The replaced source closes outside the lock.
         let previous = STANDBY.lock().unwrap().replace((source, Instant::now()));
         drop(previous);
         let _ = std::thread::Builder::new()
             .name("media-warm".into())
-            .spawn(move || shared.prefetch(head));
+            .spawn(move || shared.prefetch(head, start_position, &index_url));
     }
 
     /// Whether the standby source for this URL has its opening and closing bytes.
@@ -683,6 +702,23 @@ impl MediaSource {
         )
     }
 }
+/// The byte offset of the video keyframe at or before a resume position. The
+/// index reads go through the source's own relay, so the opening bytes and the
+/// Matroska cues or MP4 index it already holds answer most of them.
+fn resume_offset(index_url: &str, seconds: f64) -> Option<u64> {
+    let options = aiostreams_container::Options {
+        timeout: Duration::from_secs(10),
+        connect_timeout: Duration::from_secs(3),
+        max_bytes: Some(16 << 20),
+        max_requests: Some(64),
+        ..aiostreams_container::Options::default()
+    };
+    let mut reader = aiostreams_container::RangeReader::new(index_url, options).ok()?;
+    let index = aiostreams_container::keyframes(&mut reader).ok()?;
+    let keyframe = index.entries.get(index.at((seconds * 1000.0) as u64))?;
+    Some(keyframe.offset)
+}
+
 /// The container extension of a source the relay can cache, from the URL path.
 fn relay_extension(original: &str) -> Option<String> {
     let url = url::Url::parse(original).ok()?;
@@ -1623,7 +1659,7 @@ pub(crate) mod tests {
     fn a_warmed_standby_source_is_adopted_by_the_next_load() {
         let expected = data();
         let origin = Origin::new(expected.clone());
-        MediaSource::warm(&origin.url, &Headers::new(), Some(1 << 20));
+        MediaSource::warm(&origin.url, &Headers::new(), Some(1 << 20), 0.0);
         let until = Instant::now() + Duration::from_secs(10);
         while !MediaSource::warmed(&origin.url) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));

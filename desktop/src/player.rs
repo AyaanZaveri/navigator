@@ -149,10 +149,10 @@ impl Player {
                     batch += 1;
                     // Prepares a later load's relay off this thread. A shared-cache
                     // load of the same URL adopts it; direct mode has no relay.
-                    if let Command::StreamWarm { url, headers, bytes } = command {
+                    if let Command::StreamWarm { url, headers, bytes, start_position } = command {
                         if source_mode == crate::media_cache::PlaybackSourceMode::SharedCache {
                             let _ = std::thread::Builder::new().name("media-warm-start".into())
-                                .spawn(move || crate::media_cache::MediaSource::warm(&url, &headers, bytes));
+                                .spawn(move || crate::media_cache::MediaSource::warm(&url, &headers, bytes, start_position));
                         }
                         continue;
                     }
@@ -1421,7 +1421,7 @@ mod tests {
                 for second in 0..sample {
                     // The next episode warms while this one plays, from the same origin.
                     if second == 4 && let Some(next) = warm_during {
-                        player.send(Command::StreamWarm { url: next.into(), headers: BTreeMap::new(), bytes: Some(bytes) });
+                        player.send(Command::StreamWarm { url: next.into(), headers: BTreeMap::new(), bytes: Some(bytes), start_position: 0.0 });
                     }
                     let until = Instant::now() + Duration::from_secs(1);
                     while let Some(left) = until.checked_duration_since(Instant::now()) {
@@ -1466,7 +1466,7 @@ mod tests {
                 run += 1;
                 let source = format!("{origin}?run={run}");
                 let started = Instant::now();
-                crate::media_cache::MediaSource::warm(&source, &BTreeMap::new(), Some(bytes));
+                crate::media_cache::MediaSource::warm(&source, &BTreeMap::new(), Some(bytes), start);
                 while !crate::media_cache::MediaSource::warmed(&source) && started.elapsed() < Duration::from_secs(60) {
                     std::thread::sleep(Duration::from_millis(20));
                 }

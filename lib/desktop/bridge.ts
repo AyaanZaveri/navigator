@@ -91,7 +91,7 @@ export type NativeRequest =
   | { type: "settings" }
   | { type: "seek-feedback"; session: string }
   | { type: "preview-warm"; session: string }
-  | { type: "stream-warm"; url: string; headers?: Record<string, string>; bytes?: number };
+  | { type: "stream-warm"; url: string; headers?: Record<string, string>; bytes?: number; startPosition?: number };
 
 export type SystemMediaMetadata = { title: string; subtitle?: string; artwork?: string };
 
