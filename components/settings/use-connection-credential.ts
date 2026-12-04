@@ -7,12 +7,14 @@ export function useConnectionCredential(service: ConnectionService) {
     const [value, setValue] = useState("");
     const dirty = useRef(false);
     const saved = useRef<string | undefined>(undefined);
+    const [savedValue, setSavedValue] = useState("");
     useEffect(() => {
         const restore = () => {
             try {
                 const next = readConnectionCredential(service);
                 if (saved.current !== next) {
                     saved.current = next;
+                    setSavedValue(next || "");
                     if (!dirty.current) setValue(next || "");
                 }
             } catch { /* The input still works without browser storage. */ }
@@ -28,13 +30,16 @@ export function useConnectionCredential(service: ConnectionService) {
             window.removeEventListener("storage", storage);
         };
     }, [service]);
-    return { value, setValue: (next: string) => {
+    /** True when the field holds text that is not saved yet. */
+    const changed = value.trim() !== "" && value.trim() !== savedValue;
+    return { value, changed, setValue: (next: string) => {
         dirty.current = true;
         setValue(next);
     }, persist: (next: string) => {
         saveConnectionCredential(service, next);
         dirty.current = false;
         saved.current = next;
+        setSavedValue(next);
         setValue(next);
     } };
 }
