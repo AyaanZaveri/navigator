@@ -12,7 +12,7 @@ export const metadataIdentity = cache(async () => {
     const [addons, token, provider, mdbKey, preferAddonMetadata] = await Promise.all([
         session ? getInstalledAddons() : Promise.resolve([]), getTMDBToken(), getMetadataProvider(), getMDBListKey(), session ? getPreferAddonMetadata() : false,
     ]);
-    const scope = session ? `${session.user._id}:${session.issuedAt}` : "anonymous";
+    const scope = session ? `${session.user._id}:${session.scopeKey}` : "anonymous";
     return {
         scope, provider, preferAddonMetadata, tmdbConfigured: Boolean(token),
         revision: opaqueMetadataIdentity([scope, addons.map(addon => [addon.transportUrl, addon.manifest.id]), token, provider, mdbKey, preferAddonMetadata, "en-US"]),
