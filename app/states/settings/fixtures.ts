@@ -158,7 +158,6 @@ type Action = keyof typeof actions;
 const accountActions = {
     getAccounts: () => accounts.getAccountsOverview(),
     switchProfile: () => accounts.switchProfile("stremio", "fixture"),
-    setPrimary: () => accounts.setPrimaryAccount("stremio"),
     signOut: () => accounts.signOutAccount("stremio"),
     signInNuvio: () => accounts.signInToNuvio("fixture@example.com", "fixture"),
 };
@@ -194,10 +193,10 @@ function accountFixtures(id: StateId): accounts.AccountOverview[] {
     case "accounts-nuvio": return [{ ...nuvio, primary: true }];
     case "accounts-long": return [
         { ...stremio, email: "morgan.alexandra.featherstonehaugh-montgomery.household@extremely-long-example-domain.example.com",
-            profiles: stremio.profiles.map((profile, index) => index === 1 ? { ...profile, name: "Weekend family movie night with the grandparents and cousins" } : profile) },
+            profiles: stremio.profiles!.map((profile, index) => index === 1 ? { ...profile, name: "Weekend family movie night with the grandparents and cousins" } : profile) },
         { ...nuvio, email: "a.very.long.unbroken.address.without.any.spaces.at.all@example.net" },
     ];
-    case "accounts-profiles-error": return [{ ...stremio, profiles: [], profilesError: "Couldn’t load Stremio profiles. Reload to try again." }, nuvio];
+    case "accounts-profiles-error": return [{ ...stremio, profiles: null, profilesError: "Couldn’t load Stremio profiles." }, nuvio];
     case "accounts-signed-out": return [];
     default: return [stremio, nuvio];
     }
@@ -279,16 +278,11 @@ export function installFixtures(id: StateId) {
         if (action === "switchProfile") {
             const [provider, profileId, pin] = args;
             const account = accountState.find(item => item.provider === provider);
-            const profile = account?.profiles.find(item => item.id === profileId);
+            const profile = account?.profiles?.find(item => item.id === profileId);
             if (!account || !profile) return flight({ error: "This profile no longer exists. Reload the page." });
             if (profile.hasPin && !pin) return flight({ error: null, pinRequired: true });
             if (profile.hasPin && pin !== "1234") return flight({ error: "Wrong PIN. Try again.", pinRequired: true });
-            account.profiles = account.profiles.map(item => ({ ...item, active: item.id === profileId }));
-            return flight({ error: null });
-        }
-        if (action === "setPrimary") {
-            accountState = accountState.map(item => ({ ...item, primary: item.provider === args[0] }))
-                .sort((a, b) => Number(b.primary) - Number(a.primary));
+            account.profiles = account.profiles!.map(item => ({ ...item, active: item.id === profileId }));
             return flight({ error: null });
         }
         if (action === "signOut") {

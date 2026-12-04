@@ -34,6 +34,13 @@ let addonCollectionRequest:
 
 async function setAuthCookie(data: StremioAuthData, profile: StremioProfileState = {}) {
   const cookieStore = await cookies();
+  // Adding Stremio to a Nuvio session keeps Nuvio first, so settings and
+  // add-on order do not change under the person.
+  if (!cookieStore.get(SESSION_COOKIE) && cookieStore.get(NUVIO_SESSION_COOKIE) && !cookieStore.get(PRIMARY_ACCOUNT_COOKIE)) {
+    cookieStore.set(PRIMARY_ACCOUNT_COOKIE, "nuvio", {
+      path: "/", maxAge: SESSION_SECONDS, sameSite: "lax", secure: cookieRequiresHttps(), httpOnly: false,
+    });
+  }
   cookieStore.set(SESSION_COOKIE, await createSession(data.authKey, data.user, profile), {
     path: "/",
     maxAge: SESSION_SECONDS,
