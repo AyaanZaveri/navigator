@@ -328,7 +328,7 @@ function MDBListSettings() {
                 <ApiKeyInput id="mdblist-api-key" label="MDBList API key" value={key}
                     onValueChange={value => { setKey(value); setError(null); setStatus(""); }}
                     keyUrl="https://mdblist.com/preferences/#api" keyLinkLabel="Get an MDBList key"
-                    description="Optional. Show Rotten Tomatoes critic scores on movie and TV show details."
+                    description="Show Rotten Tomatoes critic scores on title details"
                     disabled={loading || !!pending} error={error} />
                 <div className="flex flex-wrap items-center gap-1">
                     <Button type="submit" variant="outline" size="sm" disabled={loading || !!pending || !key.trim()} aria-busy={pending === "save" || undefined}>
@@ -567,7 +567,7 @@ function ArtworkSettings() {
             <Field orientation="horizontal">
                 <FieldContent>
                     <FieldLabel htmlFor="prefer-addon-metadata">Prefer add-on metadata</FieldLabel>
-                    <FieldDescription id="prefer-addon-metadata-description">Use artwork and title details from your add-ons when available.</FieldDescription>
+                    <FieldDescription id="prefer-addon-metadata-description">Use artwork and title details from your add-ons when available</FieldDescription>
                 </FieldContent>
                 <Switch id="prefer-addon-metadata" checked={state.preferAddonMetadata}
                     aria-describedby={providerError ? "prefer-addon-metadata-description metadata-provider-error" : "prefer-addon-metadata-description"} disabled={loading || !!pending}
