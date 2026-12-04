@@ -211,6 +211,18 @@ const server = load('lib/server/desktop-video-preload.ts', { 'server-only': {} }
   document.visibilityState='hidden';assert.equal(conditions.videoPreloadAllowed(current),false);
   console.log('PASS: current-playback buffer priority, pause/background gating and hysteresis');
 
+  const sent=[];let fetched=0;
+  const warmShell=load('lib/media/preload-next-video.ts',{'@/lib/desktop/bridge':{desktopBridge:()=>({platform:'windows',capabilities:{streamWarm:true},send:request=>sent.push(request)})},'./web-video-preload':web},
+    {...globals,document,location:{protocol:'http:',hostname:'127.0.0.1',origin:'http://127.0.0.1:3000'},fetch:async()=>{fetched++;return new Response(null,{status:204});}});
+  const episode={id:'e2',type:'series',streamUrl:'https://cdn.example/e2.mkv',requestHeaders:{Referer:'https://addon.example/'}};
+  const warmed=await warmShell.preloadNextVideo(episode,true,1400,new AbortController().signal);
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)),[{type:'stream-warm',url:'https://cdn.example/e2.mkv',headers:{Referer:'https://addon.example/'},bytes:8*1024*1024}],'The shell warms the engine that will play the original URL');
+  assert.equal(fetched,0,'No loopback cache copy is made when the shell can warm the engine');
+  warmed.claim();assert.equal(episode.nativePreload,undefined,'The player keeps the original URL, which the engine adopts');
+  await warmShell.preloadNextVideo({...episode,streamUrl:'https://cdn.example/live.m3u8'},true,1400,new AbortController().signal);
+  assert.equal(sent.length,1,'Manifests are not warmed as files');
+  console.log('PASS: desktop shells warm the playing engine with the original URL and headers');
+
   const nativeHost=hooks(),loads=[],released=[];
   let clock=0,errors=0,fallbacks=0;
   const nativeReact={...nativeHost.react,useLayoutEffect:nativeHost.react.useEffect,createElement:(type,props)=>({type,props})};
