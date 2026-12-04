@@ -120,7 +120,7 @@ function SettingsInput({ id, label, value, onValueChange, placeholder, descripti
     );
 }
 
-function ApiKeyInput({ id, value, onValueChange, keyUrl, label = "API key", placeholder = "abc123…", description, keyLinkLabel = "Get an API key", error, disabled, icon }: {
+function ApiKeyInput({ id, value, onValueChange, keyUrl, label = "API key", placeholder = "abc123…", description, keyLinkLabel = "Get an API key", error, disabled, icon, action, labelAction }: {
     id: string;
     value: string;
     onValueChange: (_value: string) => void;
@@ -132,6 +132,10 @@ function ApiKeyInput({ id, value, onValueChange, keyUrl, label = "API key", plac
     error?: string | null;
     disabled?: boolean;
     icon?: ReactNode;
+    /** A button inside the field, before the show button. */
+    action?: ReactNode;
+    /** Replaces the key link beside the label. */
+    labelAction?: ReactNode;
 }) {
     const [visible, setVisible] = useState(false);
 
@@ -139,7 +143,7 @@ function ApiKeyInput({ id, value, onValueChange, keyUrl, label = "API key", plac
         <Field data-invalid={!!error || undefined} data-disabled={disabled || undefined}>
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <FieldLabel htmlFor={id}>{label}</FieldLabel>
-                {keyUrl && (
+                {labelAction ?? (keyUrl && (
                     <a draggable={false}
                         href={keyUrl}
                         target="_blank"
@@ -148,7 +152,7 @@ function ApiKeyInput({ id, value, onValueChange, keyUrl, label = "API key", plac
                     >
                         {keyLinkLabel}
                     </a>
-                )}
+                ))}
             </div>
             <InputGroup className={styles.apiKeyInput}>
                 <InputGroupInput
@@ -167,6 +171,7 @@ function ApiKeyInput({ id, value, onValueChange, keyUrl, label = "API key", plac
                     {icon || <KeyRound aria-hidden="true" />}
                 </InputGroupAddon>
                 <InputGroupAddon align="inline-end">
+                    {action}
                     <InputGroupButton
                         size="icon-xs"
                         type="button"
@@ -188,11 +193,31 @@ function ApiKeyInput({ id, value, onValueChange, keyUrl, label = "API key", plac
     );
 }
 
+function TomatoIcon() {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src="/logo/tomatometer-fresh.svg" alt="" aria-hidden="true" width={16} height={16} className="size-4 shrink-0" />;
+}
+
+/** Saves the key from inside its field. It shows only when the text changed. */
+function SaveKeyButton({ pending, disabled }: { pending: boolean; disabled?: boolean }) {
+    return <InputGroupButton type="submit" variant="secondary" size="xs" className="rounded-[8px] font-medium" disabled={disabled || pending} aria-busy={pending || undefined}>
+        {pending ? <ActivityTextShimmer>Checking…</ActivityTextShimmer> : "Save"}
+    </InputGroupButton>;
+}
+
+/** Sits beside the field label in place of the key link once a key is saved. */
+function RemoveKeyButton({ pending, disabled, onClick, label = "Remove key" }: { pending: boolean; disabled?: boolean; onClick: () => void; label?: string }) {
+    return <button type="button" className={`${styles.keyLink} min-w-0 disabled:opacity-60`} disabled={disabled || pending}
+        aria-busy={pending || undefined} onClick={onClick}>
+        {pending ? <ActivityTextShimmer>Removing…</ActivityTextShimmer> : label}
+    </button>;
+}
+
 function WebSearchSettings({ variant }: { variant: "preference" | "connection" }) {
     const [state, setState] = useState<Awaited<ReturnType<typeof getWebSearchSettings>>>({ configured: false, personal: false, enabled: true });
-    const { value: key, setValue: setKey, persist: persistKey } = useConnectionCredential("tinyfish");
+    const { value: key, changed, setValue: setKey, persist: persistKey } = useConnectionCredential("tinyfish");
     const [loading, setLoading] = useState(true);
-    const [pending, setPending] = useState(false);
+    const [pending, setPending] = useState<"save" | "remove" | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [status, setStatus] = useState("");
     const stateRef = useRef(state);
@@ -234,7 +259,7 @@ function WebSearchSettings({ variant }: { variant: "preference" | "connection" }
         return () => { active = false; window.removeEventListener(CONNECTION_CREDENTIALS_EVENT, load); };
     }, []);
     async function update(operation: "save" | "remove") {
-        setPending(true); setError(null); setStatus("");
+        setPending(operation); setError(null); setStatus("");
         try {
             const result = operation === "save" ? await saveWebSearchKey(key) : await removeWebSearchKey();
             if (!result.success) { setError(result.error); return; }
@@ -244,14 +269,14 @@ function WebSearchSettings({ variant }: { variant: "preference" | "connection" }
             if (operation === "remove") persistKey("");
             setStatus(operation === "save" ? "Key saved" : operation === "remove" ? "Key removed" : "");
         } catch { setError("Couldn’t update web search. Try again."); }
-        finally { setPending(false); }
+        finally { setPending(null); }
     }
     return <section aria-label={variant === "connection" ? "TinyFish connection" : "Web search"} className={styles.section}>
         <h2>Web search</h2>
         <div className={`flex min-w-0 flex-col ${variant === "preference" ? "gap-2" : "gap-4"}`}>
             {variant === "preference" && <Field orientation="horizontal">
                 <FieldContent><FieldLabel htmlFor="tinyfish-web-search"><TinyFishIcon size={16} className="shrink-0" />Use TinyFish web search</FieldLabel></FieldContent>
-                <Switch id="tinyfish-web-search" checked={state.enabled && state.configured} disabled={loading || pending || !state.configured}
+                <Switch id="tinyfish-web-search" checked={state.enabled && state.configured} disabled={loading || !!pending || !state.configured}
                     onCheckedChange={enabled => {
                         loadVersion.current++;
                         setError(null);
@@ -259,18 +284,12 @@ function WebSearchSettings({ variant }: { variant: "preference" | "connection" }
                     }} />
             </Field>}
             {variant === "preference" && error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-            {variant === "connection" && <form autoComplete="off" data-form-type="other" className="min-w-0" aria-busy={loading || pending} onSubmit={event => { event.preventDefault(); if (!pending && key.trim()) void update("save"); }}>
-                <FieldGroup className="gap-4">
-                    <ApiKeyInput id="tinyfish-api-key" label="TinyFish API key" value={key} icon={<TinyFishIcon />}
-                        onValueChange={value => { setKey(value); setError(null); setStatus(""); }} keyUrl="https://agent.tinyfish.ai/api-keys" keyLinkLabel="Get a TinyFish key"
-                        disabled={loading || pending} error={error} />
-                    <div className="flex flex-wrap items-center gap-1">
-                        <Button type="submit" variant="outline" size="sm" disabled={loading || pending || !key.trim()} aria-busy={pending || undefined}>
-                            {pending ? <ActivityTextShimmer>Updating…</ActivityTextShimmer> : "Save key"}
-                        </Button>
-                        {(state.personal || key) && <Button type="button" variant="ghost" size="sm" disabled={loading || pending} onClick={() => void update("remove")}>Remove key</Button>}
-                    </div>
-                </FieldGroup>
+            {variant === "connection" && <form autoComplete="off" data-form-type="other" className="min-w-0" aria-busy={loading || !!pending} onSubmit={event => { event.preventDefault(); if (!pending && changed) void update("save"); }}>
+                <ApiKeyInput id="tinyfish-api-key" label="TinyFish API key" value={key} icon={<TinyFishIcon />}
+                    onValueChange={value => { setKey(value); setError(null); setStatus(""); }} keyUrl="https://agent.tinyfish.ai/api-keys" keyLinkLabel="Get a TinyFish key"
+                    action={changed && <SaveKeyButton pending={pending === "save"} disabled={loading || !!pending} />}
+                    labelAction={state.personal && !changed ? <RemoveKeyButton pending={pending === "remove"} disabled={loading} onClick={() => void update("remove")} /> : undefined}
+                    disabled={loading || !!pending} error={error} />
             </form>}
             <p role="status" className={styles.feedback}>{status}</p>
         </div>
@@ -280,7 +299,7 @@ function WebSearchSettings({ variant }: { variant: "preference" | "connection" }
 function MDBListSettings() {
     const queries = useStreamQueries();
     const [state, setState] = useState<MDBListSettingsState>({ configured: false, personal: false });
-    const { value: key, setValue: setKey, persist: persistKey } = useConnectionCredential("mdblist");
+    const { value: key, changed, setValue: setKey, persist: persistKey } = useConnectionCredential("mdblist");
     const [loading, setLoading] = useState(true);
     const [pending, setPending] = useState<"save" | "remove" | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -323,22 +342,16 @@ function MDBListSettings() {
     return <section id="mdblist" aria-labelledby="mdblist-settings-title" className={styles.section}>
         <h2 id="mdblist-settings-title">Review scores</h2>
         <form autoComplete="off" data-form-type="other" className="min-w-0" aria-busy={loading || !!pending}
-            onSubmit={event => { event.preventDefault(); if (!loading && !pending && key.trim()) void update("save"); }}>
-            <FieldGroup className="gap-4">
-                <ApiKeyInput id="mdblist-api-key" label="MDBList API key" value={key}
+            onSubmit={event => { event.preventDefault(); if (!loading && !pending && changed) void update("save"); }}>
+            <FieldGroup className="gap-2">
+                <ApiKeyInput id="mdblist-api-key" label="MDBList API key" value={key} icon={<TomatoIcon />}
                     onValueChange={value => { setKey(value); setError(null); setStatus(""); }}
                     keyUrl="https://mdblist.com/preferences/#api" keyLinkLabel="Get an MDBList key"
-                    description="Show Rotten Tomatoes critic scores on title details"
+                    description={state.configured && !state.personal ? "Rotten Tomatoes scores use the shared MDBList connection" : "Show Rotten Tomatoes critic scores on title details"}
+                    action={changed && <SaveKeyButton pending={pending === "save"} disabled={loading || !!pending} />}
+                    labelAction={state.personal && !changed ? <RemoveKeyButton pending={pending === "remove"} disabled={loading} onClick={() => void update("remove")} /> : undefined}
                     disabled={loading || !!pending} error={error} />
-                <div className="flex flex-wrap items-center gap-1">
-                    <Button type="submit" variant="outline" size="sm" disabled={loading || !!pending || !key.trim()} aria-busy={pending === "save" || undefined}>
-                        {pending === "save" ? <ActivityTextShimmer>Checking key…</ActivityTextShimmer> : "Save key"}
-                    </Button>
-                    {(state.personal || key) && <Button type="button" variant="ghost" size="sm" disabled={loading || !!pending} aria-busy={pending === "remove" || undefined} onClick={() => void update("remove")}>
-                        {pending === "remove" ? <ActivityTextShimmer>Removing…</ActivityTextShimmer> : "Remove key"}
-                    </Button>}
-                </div>
-                <p role="status" className={styles.feedback}>{status || (state.configured && !state.personal ? "Using the shared MDBList connection" : "")}</p>
+                <p role="status" className="sr-only">{status}</p>
             </FieldGroup>
         </form>
     </section>;
@@ -453,15 +466,13 @@ function TorboxSettings() {
             <p role="status" className={styles.feedback}><ActivityTextShimmer>Waiting for approval…</ActivityTextShimmer></p>
         </div> : usingKey ? <form autoComplete="off" data-form-type="other" className="min-w-0"
             onSubmit={event => { event.preventDefault(); if (!pending && key.trim()) void save(); }}>
-            <FieldGroup className="gap-4">
+            <FieldGroup className="gap-3">
                 <ApiKeyInput id="torbox-api-key" label="TorBox API key" value={key} icon={<ProviderLogo provider="torbox" />}
                     onValueChange={value => { setKey(value); setError(null); }}
                     keyUrl="https://torbox.app/settings" keyLinkLabel="Get your TorBox key"
+                    action={key.trim() && <SaveKeyButton pending={pending === "key"} disabled={!!pending} />}
                     disabled={!!pending} error={error} />
-                <div className="flex flex-wrap items-center gap-1">
-                    <Button type="submit" variant="outline" size="sm" disabled={!!pending || !key.trim()} aria-busy={pending === "key" || undefined}>
-                        {pending === "key" ? <ActivityTextShimmer>Checking key…</ActivityTextShimmer> : "Save key"}
-                    </Button>
+                <div>
                     <Button type="button" variant="ghost" size="sm" disabled={!!pending} onClick={() => { setUsingKey(false); setKey(""); setError(null); }}>Cancel</Button>
                 </div>
             </FieldGroup>
@@ -505,7 +516,7 @@ function DeviceCode({ code }: { code: string }) {
 function ArtworkSettings() {
     const queries = useStreamQueries();
     const [state, setState] = useState<ArtworkSettingsState>({ configured: false, personal: false, provider: "auto", preferAddonMetadata: false });
-    const { value: token, setValue: setToken, persist: persistToken } = useConnectionCredential("tmdb");
+    const { value: token, changed, setValue: setToken, persist: persistToken } = useConnectionCredential("tmdb");
     const [loading, setLoading] = useState(true);
     const [pending, setPending] = useState<"save" | "remove" | "provider" | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -554,8 +565,8 @@ function ArtworkSettings() {
             <Select id="metadata-provider" label="Metadata provider" value={state.provider}
                 disabled={loading || !!pending}
                 aria-describedby={providerError ? "metadata-provider-error" : undefined}
-                description={state.configured ? "Choose the source for browsing, search, and title details. Age ratings use TMDB."
-                    : "Connect a TMDB token to use TMDB. Cinemeta works without a token."}
+                description={state.configured ? "Used for browsing, search and title details"
+                    : "Add a TMDB token below to use TMDB"}
                 options={[
                     { value: "auto", label: "Automatic" },
                     { value: "tmdb", label: "TMDB", disabled: !state.configured },
@@ -574,8 +585,8 @@ function ArtworkSettings() {
                     onCheckedChange={enabled => void update(enabled)} />
             </Field>
             {providerError && <p id="metadata-provider-error" role="alert" className="text-sm text-destructive">{providerError}</p>}
-            <form autoComplete="off" data-form-type="other" className="min-w-0" aria-busy={loading || !!pending} onSubmit={(event) => { event.preventDefault(); if (!pending && token.trim()) void update("save"); }}>
-                <FieldGroup className="gap-4">
+            <form autoComplete="off" data-form-type="other" className="min-w-0" aria-busy={loading || !!pending} onSubmit={(event) => { event.preventDefault(); if (!pending && changed) void update("save"); }}>
+                <FieldGroup className="gap-2">
                     <ApiKeyInput
                         id="tmdb-read-access-token"
                         label="TMDB read access token"
@@ -584,18 +595,12 @@ function ArtworkSettings() {
                         onValueChange={(value) => { setToken(value); setError(null); setStatus(""); }}
                         keyUrl="https://www.themoviedb.org/settings/api"
                         keyLinkLabel="Get a TMDB token"
+                        action={changed && <SaveKeyButton pending={pending === "save"} disabled={loading || !!pending} />}
+                        labelAction={state.personal && !changed ? <RemoveKeyButton label="Remove token" pending={pending === "remove"} disabled={loading} onClick={() => void update("remove")} /> : undefined}
                         disabled={loading || !!pending}
                         error={error}
                     />
-                    <div className="flex flex-wrap items-center gap-1">
-                        <Button type="submit" variant="outline" size="sm" disabled={loading || !!pending || !token.trim()} aria-busy={pending === "save" || undefined}>
-                            {pending === "save" ? <ActivityTextShimmer>Checking token…</ActivityTextShimmer> : "Save token"}
-                        </Button>
-                        {(state.personal || token) && <Button type="button" variant="ghost" size="sm" disabled={loading || !!pending} aria-busy={pending === "remove" || undefined} onClick={() => void update("remove")}>
-                            {pending === "remove" ? <ActivityTextShimmer>Removing…</ActivityTextShimmer> : "Remove token"}
-                        </Button>}
-                    </div>
-                    <p role="status" className={styles.feedback}>{status}</p>
+                    <p role="status" className="sr-only">{status}</p>
                 </FieldGroup>
             </form>
         </section>
