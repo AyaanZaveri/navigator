@@ -10,7 +10,7 @@ const audio = load('lib/media/audio-language.ts');
 const subtitles = load('lib/media/subtitle-preference.ts', { './audio-language': audio });
 const appearance = load('lib/subtitle-appearance.ts');
 const plain = value => JSON.parse(JSON.stringify(value));
-const defaults = { keyboardSeekBackwardSeconds: 10, keyboardSeekForwardSeconds: 10, continueWatchingPrefetch: true, metadataPrefetch: true, episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false, autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: 'mpv', mediaFlowMode: 'off', mediaFlowUrl: '', mediaFlowPassword: '', audioLanguage: 'en', subtitleLanguage: 'en', subtitleMode: 'normal', subtitlesEnabledByDefault: false };
+const defaults = { keyboardSeekBackwardSeconds: 10, keyboardSeekForwardSeconds: 10, continueWatchingPrefetch: true, titlePrefetch: true, metadataPrefetch: true, episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false, autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: 'mpv', mediaFlowMode: 'off', mediaFlowUrl: '', mediaFlowPassword: '', audioLanguage: 'en', subtitleLanguage: 'en', subtitleMode: 'normal', subtitlesEnabledByDefault: false };
 assert.deepEqual(plain(preferences.readPlaybackPreferences()), defaults);
 assert.equal(preferences.normalizePlaybackPreferences({ openStreamsOnEpisodeSelect: true }).openStreamsOnEpisodeSelect, true);
 assert.equal(preferences.normalizePlaybackPreferences({ openStreamsOnEpisodeSelect: 'yes' }).openStreamsOnEpisodeSelect, false);

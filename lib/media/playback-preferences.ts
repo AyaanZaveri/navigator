@@ -4,6 +4,7 @@ export interface PlaybackPreferences {
   keyboardSeekBackwardSeconds: number;
   keyboardSeekForwardSeconds: number;
   continueWatchingPrefetch: boolean;
+  titlePrefetch: boolean;
   metadataPrefetch: boolean;
   episodeAutoplay: boolean;
   episodePrefetch: boolean;
@@ -26,7 +27,7 @@ export interface PlaybackPreferences {
 export const DEFAULT_PLAYBACK_PREFERENCES: PlaybackPreferences = {
   keyboardSeekBackwardSeconds: KEYBOARD_SEEK_SECONDS.default,
   keyboardSeekForwardSeconds: KEYBOARD_SEEK_SECONDS.default,
-  continueWatchingPrefetch: true, metadataPrefetch: true,
+  continueWatchingPrefetch: true, titlePrefetch: true, metadataPrefetch: true,
   episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false,
   autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: "mpv",
   mediaFlowMode: "off", mediaFlowUrl: "", mediaFlowPassword: "",
@@ -72,6 +73,7 @@ export function normalizePlaybackPreferences(value: unknown): PlaybackPreference
     keyboardSeekBackwardSeconds: normalizeSeekSeconds(candidate.keyboardSeekBackwardSeconds ?? candidate.keyboardSeekSeconds),
     keyboardSeekForwardSeconds: normalizeSeekSeconds(candidate.keyboardSeekForwardSeconds ?? candidate.keyboardSeekSeconds),
     continueWatchingPrefetch: candidate.continueWatchingPrefetch !== false, metadataPrefetch: candidate.metadataPrefetch !== false,
+    titlePrefetch: candidate.titlePrefetch !== false,
     episodeAutoplay: candidate.episodeAutoplay !== false,
     episodePrefetch: candidate.episodePrefetch !== false,
     openStreamsOnEpisodeSelect: candidate.openStreamsOnEpisodeSelect === true,

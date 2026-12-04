@@ -112,6 +112,14 @@ export function PlaybackSettings() {
           <Switch id="continue-watching-prefetch" aria-describedby="continue-watching-prefetch-description" checked={playbackPreferences.continueWatchingPrefetch}
             onCheckedChange={continueWatchingPrefetch => updatePlaybackPreferences({ continueWatchingPrefetch })} />
         </Field>
+        <Field orientation="horizontal">
+          <FieldContent>
+            <FieldLabel htmlFor="title-prefetch">Preload Play on title pages</FieldLabel>
+            <FieldDescription id="title-prefetch-description">Find the stream and load its start before you press Play</FieldDescription>
+          </FieldContent>
+          <Switch id="title-prefetch" aria-describedby="title-prefetch-description" checked={playbackPreferences.titlePrefetch}
+            onCheckedChange={titlePrefetch => updatePlaybackPreferences({ titlePrefetch })} />
+        </Field>
         {!desktop && <Field orientation="horizontal">
           <FieldContent>
             <FieldLabel htmlFor="automatic-web-stream">Automatically find a playable stream</FieldLabel>
