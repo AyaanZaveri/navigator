@@ -1,0 +1,135 @@
+name: Stream preload
+
+# Measures time to the first picture on AetherEngine (macOS) and libmpv (macOS
+# and Windows) from a slow debrid-like origin, loaded directly and through
+# Navigator's real loopback preload cache. It also records the buffered-ahead
+# seconds that the next-episode preload gate reads during playback.
+on:
+  workflow_dispatch:
+  push:
+    branches: [stream-preload, 'stream-preload-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stream-preload-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NAVIGATOR_STREAM_PRELOAD_SERVER: http://127.0.0.1:18770
+  NAVIGATOR_STREAM_PRELOAD_ROUNDS: "3"
+
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: aether-macos
+            engine: aether
+            os: xcode-27
+            library: ""
+          - name: libmpv-macos
+            engine: libmpv
+            os: macos-15
+            library: desktop/vendor/macos-aarch64/libmpv.2.dylib
+          - name: libmpv-windows
+            engine: libmpv
+            os: windows-2025
+            library: desktop/vendor/windows-x86_64/libmpv-2.dll
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.7.0
+      - name: Install FFmpeg if needed (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: command -v ffmpeg >/dev/null || brew install ffmpeg
+      - name: Install FFmpeg if needed (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            "$env:ChocolateyInstall\bin" >> $env:GITHUB_PATH
+          }
+      - name: Generate a 1080p HEVC episode and serve it with the preload cache
+        shell: bash
+        run: |
+          PYTHON=$(command -v python3 || command -v python)
+          fixture="$RUNNER_TEMP/preload-fixture"
+          mkdir -p "$fixture"
+          ffmpeg -v error -y -f lavfi -i 'testsrc2=size=1920x1080:rate=24:duration=330' -f lavfi -i 'sine=frequency=440:duration=330' \
+            -vf 'noise=alls=8:allf=t,format=yuv420p10le' -c:v libx265 -preset ultrafast -b:v 6M \
+            -x265-params 'log-level=error:keyint=120:min-keyint=120:scenecut=0' -c:a aac "$fixture/episode.mkv"
+          ls -l "$fixture"
+          # A debrid-like origin: slow connection setup, time to first byte and bandwidth.
+          FIXTURE_CONNECT_MS=250 FIXTURE_LATENCY_MS=350 FIXTURE_BYTES_PER_SECOND=12000000 \
+            "$PYTHON" scripts/aether-fixture-server.py "$fixture" 18767 > "$RUNNER_TEMP/slow-origin.log" 2>&1 &
+          # A CDN-like origin, as in the preview latency workflow.
+          FIXTURE_CONNECT_MS=150 FIXTURE_LATENCY_MS=60 FIXTURE_BYTES_PER_SECOND=25000000 \
+            "$PYTHON" scripts/aether-fixture-server.py "$fixture" 18766 > "$RUNNER_TEMP/cdn-origin.log" 2>&1 &
+          node --no-warnings scripts/stream-preload-server.mjs 18770 > "$RUNNER_TEMP/preload-server.log" 2>&1 &
+          curl --fail --retry 8 --retry-connrefused --head http://127.0.0.1:18767/episode.mkv
+          curl --fail --retry 8 --retry-connrefused --head http://127.0.0.1:18766/episode.mkv
+          curl --retry 8 --retry-connrefused --silent --output /dev/null http://127.0.0.1:18770/
+      - name: Measure AetherEngine (debrid-like origin)
+        if: matrix.engine == 'aether'
+        shell: bash
+        env:
+          NAVIGATOR_STREAM_PRELOAD_ORIGIN: http://127.0.0.1:18767/episode.mkv
+          NAVIGATOR_STREAM_PRELOAD_PROFILE: debrid
+        run: |
+          swift --version
+          swift test -c release --package-path desktop/macos/aether --filter streamPreload 2>&1 | tee "$RUNNER_TEMP/debrid.log"
+      - name: Measure AetherEngine (CDN-like origin)
+        if: always() && matrix.engine == 'aether'
+        shell: bash
+        env:
+          NAVIGATOR_STREAM_PRELOAD_ORIGIN: http://127.0.0.1:18766/episode.mkv
+          NAVIGATOR_STREAM_PRELOAD_PROFILE: cdn
+        run: swift test -c release --package-path desktop/macos/aether --filter streamPreload 2>&1 | tee "$RUNNER_TEMP/cdn.log"
+      - uses: dtolnay/rust-toolchain@3da603d4464771f1a8c3dd4acb41f03bc8107551 # 1.92.0
+        if: matrix.engine == 'libmpv'
+        with:
+          toolchain: 1.92.0
+      - name: Download pinned playback libraries
+        if: matrix.engine == 'libmpv'
+        run: node scripts/fetch-desktop-libs.mjs
+      - name: Measure libmpv (debrid-like origin)
+        if: matrix.engine == 'libmpv'
+        shell: bash
+        env:
+          LIBMPV_PATH: ${{ matrix.library }}
+          NAVIGATOR_STREAM_PRELOAD_ORIGIN: http://127.0.0.1:18767/episode.mkv
+          NAVIGATOR_STREAM_PRELOAD_PROFILE: debrid
+        run: |
+          NAVIGATOR_TEST_LIBMPV=$(node -p "require('node:path').resolve(process.env.LIBMPV_PATH)")
+          export NAVIGATOR_TEST_LIBMPV
+          cargo test --release --manifest-path desktop/Cargo.toml --locked headless_stream_preload -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/debrid.log"
+      - name: Measure libmpv (CDN-like origin)
+        if: always() && matrix.engine == 'libmpv'
+        shell: bash
+        env:
+          LIBMPV_PATH: ${{ matrix.library }}
+          NAVIGATOR_STREAM_PRELOAD_ORIGIN: http://127.0.0.1:18766/episode.mkv
+          NAVIGATOR_STREAM_PRELOAD_PROFILE: cdn
+        run: |
+          NAVIGATOR_TEST_LIBMPV=$(node -p "require('node:path').resolve(process.env.LIBMPV_PATH)")
+          export NAVIGATOR_TEST_LIBMPV
+          cargo test --release --manifest-path desktop/Cargo.toml --locked headless_stream_preload -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/cdn.log"
+      - name: Summarize
+        if: always()
+        shell: bash
+        run: |
+          PYTHON=$(command -v python3 || command -v python)
+          "$PYTHON" scripts/summarize-stream-preload.py "$RUNNER_TEMP/debrid.log" "$RUNNER_TEMP/cdn.log" | tee -a "$GITHUB_STEP_SUMMARY"
+          tail -20 "$RUNNER_TEMP/preload-server.log" || true
