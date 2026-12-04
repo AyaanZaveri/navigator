@@ -49,7 +49,8 @@ export function usePlaybackWarmup() {
         /** Warms after a short rest, so a pointer that passes over does nothing. */
         intent(media: MediaToPlay, delay = INTENT_DELAY_MS) {
             clearTimeout(timer.current);
-            if (!allowed) return;
+            // A series without an episode could warm the wrong one.
+            if (!allowed || (media.type === "series" && !media.mediaSourceId && !media.streamUrl)) return;
             timer.current = setTimeout(() => { if (routePrefetchAllowed()) sharedWarmup().warm(media); }, delay);
         },
         /** The person left this control: stop its warmup. */

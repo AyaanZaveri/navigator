@@ -17,6 +17,8 @@ import { backdropVariantUrl, mediaArtwork } from "@/lib/artwork";
 import { formatHeroMetadata, heroDetailsHref, HOME_HERO_ITEM_LIMIT, type HomeHeroItem } from "@/lib/home-hero";
 import { projectPlaybackDetails } from "@/lib/media/playback-details";
 import { preloadPlayer } from "@/lib/preload-tools";
+import { usePlaybackWarmup } from "@/components/use-playback-warmup";
+import type { MediaToPlay } from "@/lib/atoms";
 import styles from "./home-hero.module.css";
 
 const reducedMotionQuery = "(prefers-reduced-motion: reduce)";
@@ -129,23 +131,29 @@ export function HomeHero({ items, resume, onViewChange }: {
         });
     }, [keys]);
 
+    const playbackWarmup = usePlaybackWarmup();
+    // A series hero has no episode yet, so only a movie warms its stream.
+    const heroMedia = (): MediaToPlay | undefined => activeItem ? {
+        details: projectPlaybackDetails(activeItem),
+        detailsPath: detailsHref,
+        id: activeItem.id,
+        name: activeItem.name,
+        type: activeItem.type,
+        seriesId: activeItem.type === "series" ? activeItem.id : undefined,
+        showName: activeItem.type === "series" ? activeItem.name : undefined,
+        backdropUrl: artwork?.background,
+    } : undefined;
+    const warmHero = () => { const media = heroMedia(); if (media) playbackWarmup.intent(media); };
+    const leaveHero = () => { const media = heroMedia(); if (media) playbackWarmup.leave(media); };
+
     const handlePlay = async (event: MouseEvent<HTMLButtonElement>) => {
-        if (!activeItem) return;
+        const media = heroMedia();
+        if (!media) return;
         if (!authenticated) {
             requestSignIn();
             return;
         }
-        await playMedia({
-            details: projectPlaybackDetails(activeItem),
-            detailsPath: detailsHref,
-            animateEntrance: event.detail > 0,
-            id: activeItem.id,
-            name: activeItem.name,
-            type: activeItem.type,
-            seriesId: activeItem.type === "series" ? activeItem.id : undefined,
-            showName: activeItem.type === "series" ? activeItem.name : undefined,
-            backdropUrl: artwork?.background,
-        });
+        await playMedia({ ...(playbackWarmup.take(media) ?? media), animateEntrance: event.detail > 0 });
         setIsPlayerVisible(true);
     };
 
@@ -291,14 +299,16 @@ export function HomeHero({ items, resume, onViewChange }: {
                                 if (!authenticated) return;
                                 preloadPlayer();
                                 metadataIntent.start();
+                                warmHero();
                             }}
                             onFocus={() => {
                                 if (!authenticated) return;
                                 preloadPlayer();
                                 metadataIntent.start();
+                                warmHero();
                             }}
-                            onPointerLeave={() => { setActionHovered(false); metadataIntent.cancel(); }}
-                            onBlur={metadataIntent.cancel}
+                            onPointerLeave={() => { setActionHovered(false); metadataIntent.cancel(); leaveHero(); }}
+                            onBlur={() => { metadataIntent.cancel(); leaveHero(); }}
                             onClick={handlePlay}
                         >
                             <Play aria-hidden="true" className="size-4 fill-current" />
