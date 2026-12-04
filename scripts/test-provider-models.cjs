@@ -36,6 +36,7 @@ async function main() {
         '@/app/actions/artwork-settings': artworkActions,
         '@/app/actions/web-search-settings': searchActions,
         '@/app/actions/mdblist-settings': mdbActions,
+        '@/app/actions/accounts': {},
     }, { window, location, URL, URLSearchParams, Request, Response, Headers });
     const workbench = installFixtures('navigator-openai');
     await workbench.ready;
