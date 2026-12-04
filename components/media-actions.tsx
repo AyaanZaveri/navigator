@@ -25,6 +25,7 @@ import { StreamSummary } from "@/components/stream-summary";
 import { createPlaybackStreamRequest, type PlaybackStreamSnapshot, type StreamWithAddon } from "@/lib/media/fetch-playback-streams";
 import { getAddonStreamErrorMessage } from "@/lib/media/fetch-addon-streams";
 import { useStreamQueries } from "@/components/stream-query-provider";
+import { usePlaybackWarmup } from "@/components/use-playback-warmup";
 import { projectPlaybackDetails } from "@/lib/media/playback-details";
 import { resumePlaybackTarget, safeResumePosition, type ResumeProgress } from "@/lib/media/resume-playback";
 import { consumeEpisodeStreamDrawer, episodeStreamKey, subscribeEpisodeStreamDrawer } from "@/lib/media/episode-stream-intent";
@@ -66,6 +67,7 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
     ? queries?.peek({ id: activeId, type: activeType }) : undefined);
   const drawerSearch = useRef<HTMLInputElement>(null);
   const { setIsPlayerVisible, playMedia } = usePlaybackActions();
+  const playbackWarmup = usePlaybackWarmup();
   const [streams, setStreams] = useState<StreamWithAddon[]>(initialStreams?.streams ?? []);
   const [loading, setLoading] = useState(preview && initialStreams?.complete === false);
   const [streamError, setStreamError] = useState<string | null>(null);
@@ -278,15 +280,9 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
   const featuredStreams = (playableStreams.length ? playableStreams : streams).slice(0, PREVIEW_COUNT);
   const isAddonLoading = loading && totalAddons > 0 && pendingAddons > 0;
 
-  const handlePlay = async (stream: StremioStream) => {
-    if (!activeMedia) return;
-
+  const streamTarget = (stream: StremioStream): MediaToPlay | undefined => {
     const streamUrl = stream.url || stream.externalUrl || undefined;
-    if (!streamUrl) return;
-    if (streamSelection) {
-      streamSelection.onSelect(stream);
-      return;
-    }
+    if (!activeMedia || !streamUrl) return undefined;
     const isEpisode =
       activeMedia.type === "series" &&
       !!activeMedia.seriesId &&
@@ -317,9 +313,36 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
       subtitleFilename: stream.behaviorHints?.filename,
       subtitleVideoSize: stream.behaviorHints?.videoSize,
     };
+    return target;
+  };
+
+  // The row already names its stream, so a hover can warm those exact bytes.
+  // The player's own source picker never warms: playback owns the bandwidth.
+  const warmStream = (stream: StremioStream) => {
+    const target = streamSelection ? undefined : streamTarget(stream);
+    if (target) playbackWarmup.intent({ ...target,
+      resumePositionTicks: safeResumePosition(target.resumePositionTicks, activeMedia?.resumeDurationSeconds, activeType === "series") });
+  };
+  const leaveStream = (stream: StremioStream) => {
+    const target = streamTarget(stream);
+    if (target) playbackWarmup.leave(target);
+  };
+  /** Adds the warmed bytes to the final target. Its position comes from the saved progress. */
+  const withWarmedBytes = (playback: MediaToPlay): MediaToPlay => {
+    const prepared = playbackWarmup.take(playback);
+    return prepared?.nativePreload ? { ...playback, nativePreload: prepared.nativePreload } : playback;
+  };
+
+  const handlePlay = async (stream: StremioStream) => {
+    const target = streamTarget(stream);
+    if (!target) return;
+    if (streamSelection) {
+      streamSelection.onSelect(stream);
+      return;
+    }
 
     if (preview) {
-      await playMedia(target);
+      await playMedia(withWarmedBytes(target));
     } else {
       const intent = ++playIntent.current;
       let request = progressRequest.current?.key === progressKey ? progressRequest.current : readProgress();
@@ -336,7 +359,7 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
       const playback = progress === undefined
         ? { ...target, resumePositionTicks: safeResumePosition(activeMedia.resumePositionTicks, activeMedia.resumeDurationSeconds, activeType === "series") }
         : resumePlaybackTarget(target, progress);
-      await playMedia(playback);
+      await playMedia(withWarmedBytes(playback));
     }
     setIsPlayerVisible(true);
   };
@@ -429,6 +452,10 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
                   aria-current={current || undefined}
                   data-player-selection-choice={picker ? "" : undefined}
                   aria-label={`Play ${getSourceLabel(stream)}${stream.title ? `: ${stream.title}` : ""}`}
+                  onPointerEnter={event => { if (event.pointerType === "mouse") warmStream(stream); }}
+                  onPointerLeave={() => leaveStream(stream)}
+                  onFocus={event => { if (event.currentTarget.matches(":focus-visible")) warmStream(stream); }}
+                  onBlur={() => leaveStream(stream)}
                   onClick={() => {
                     if (picker && !switchingStream) {
                       if (afterClose.current) return;

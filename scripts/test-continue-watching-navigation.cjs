@@ -48,6 +48,7 @@ async function navigate(emptyProvider) {
         const { MediaActions } = load('components/media-actions.tsx', {
             react: pageHost.react, 'react/jsx-runtime': pageHost.jsx,
             '@/components/stream-query-provider': { useStreamQueries: () => queries },
+            '@/components/use-playback-warmup': { usePlaybackWarmup: () => ({ allowed: false, intent() {}, leave() {}, take() {} }) },
             '@/contexts/account-context': { useAccountAccess: () => ({ authenticated: true }) },
             '@/contexts/MediaPlayerContext': { usePlaybackActions: () => ({}) },
             '@/app/actions': { fetchPlaybackProgress: async () => null },

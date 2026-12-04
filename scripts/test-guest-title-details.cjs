@@ -50,6 +50,7 @@ async function main() {
         '@/components/ui/avatar': {},
         '@/components/sign-in-for-streams': { SignInForStreams: 'sign-in-for-streams' },
         '@/contexts/MediaPlayerContext': { usePlaybackActions: () => ({}) },
+        '@/components/use-playback-warmup': { usePlaybackWarmup: () => ({ allowed: false, intent() {}, leave() {}, take() {} }) },
         '@/components/playback-page-provider': { usePlaybackPage: () => null },
         '@/app/actions': { fetchPlaybackProgress: async () => { personalReads++; } },
         '@/lib/media/fetch-playback-streams': { createPlaybackStreamRequest: () => { personalReads++; throw Error('Guest stream lookup'); } },
