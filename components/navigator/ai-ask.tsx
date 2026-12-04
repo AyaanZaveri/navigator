@@ -16,6 +16,8 @@ import { isAIAskOpenAtom, currentTimestampAtom } from "@/lib/atoms";
 import { useSettings } from "@/contexts/settings-context";
 import { NavigatorFocus } from "./focus";
 import { preloadPlayer } from "@/lib/preload-tools";
+import { usePlaybackWarmup } from "@/components/use-playback-warmup";
+import type { MediaToPlay } from "@/lib/atoms";
 import { desktopBridge } from "@/lib/desktop/bridge";
 import { isNavigatorRequestSettled, navigatorResponseDurations } from "@/lib/navigator-timing";
 import { publicArtworkUrl } from "@/lib/artwork";
@@ -240,6 +242,18 @@ const AIAsk = ({ userId }: { userId: string }) => {
         } finally { setIsApplyingAction(false); }
     }
 
+    // A play action that already names its stream warms it while the reply finishes.
+    const playbackWarmup = usePlaybackWarmup();
+    const warmedActions = useRef(new Set<string>());
+    useEffect(() => {
+        for (const { toolCallId, output } of preparedNavigatorActions(messages)) {
+            const target = output.action === "play" && typeof output.streamUrl === "string" ? playTarget(output, toolCallId) : undefined;
+            if (!target || warmedActions.current.has(toolCallId)) continue;
+            warmedActions.current.add(toolCallId);
+            playbackWarmup.intent(target, 0);
+        }
+    }, [messages, playbackWarmup]);
+
     async function executePreparedAction(preparedToolCallId: string, output: unknown, signal: AbortSignal): Promise<ActionOutcome> {
         if (signal.aborted) return { success: false, status: "cancelled", message: "Action cancelled." };
         const action = record(output);
@@ -255,21 +269,11 @@ const AIAsk = ({ userId }: { userId: string }) => {
                 return { success: true, status: "requested", message: person ? "Navigation to the selected profile was requested." : "Navigation to the selected title was requested." };
             }
             case "play": {
-                if (!action.mediaId || !action.mediaName || !["Movie", "Series", "Episode"].includes(action.mediaType)) throw new Error("Missing playback details.");
-                const isEpisode = action.mediaType === "Episode";
+                const target = playTarget(action, preparedToolCallId);
+                if (!target) throw new Error("Missing playback details.");
                 playbackHandoffTimeRef.current = Date.now();
-                return await acknowledgePlayback(document, preparedToolCallId, () => playMedia({
-                    navigatorActionId: preparedToolCallId,
-                    resumePositionTicks: action.resumePositionTicks,
-                    id: isEpisode && action.seriesId ? action.seriesId : action.mediaId,
-                    name: action.mediaName,
-                    type: action.mediaType === "Movie" ? "movie" : "series",
-                    streamUrl: action.streamUrl,
-                    mediaSourceId: action.mediaSourceId || (isEpisode ? action.mediaId : undefined),
-                    seriesId: action.seriesId, showName: action.showName, episodeTitle: action.episodeTitle,
-                    seasonNumber: action.seasonNumber, episodeNumber: action.episodeNumber,
-                    subtitleFilename: action.subtitleFilename, subtitleVideoSize: action.subtitleVideoSize,
-                }), signal);
+                return await acknowledgePlayback(document, preparedToolCallId,
+                    () => playMedia(playbackWarmup.take(target) ?? target), signal);
             }
             case "skipTo": {
                 if (!isPlayerVisible || !Number.isFinite(action.timestamp) || action.timestamp < 0) throw new Error("There is no active player to seek.");
@@ -452,3 +456,20 @@ const AIAsk = ({ userId }: { userId: string }) => {
 };
 
 export default AIAsk;
+
+function playTarget(action: Record<string, any>, toolCallId: string): MediaToPlay | undefined {
+    if (!action.mediaId || !action.mediaName || !["Movie", "Series", "Episode"].includes(action.mediaType)) return undefined;
+    const isEpisode = action.mediaType === "Episode";
+    return {
+        navigatorActionId: toolCallId,
+        resumePositionTicks: action.resumePositionTicks,
+        id: isEpisode && action.seriesId ? action.seriesId : action.mediaId,
+        name: action.mediaName,
+        type: action.mediaType === "Movie" ? "movie" : "series",
+        streamUrl: action.streamUrl,
+        mediaSourceId: action.mediaSourceId || (isEpisode ? action.mediaId : undefined),
+        seriesId: action.seriesId, showName: action.showName, episodeTitle: action.episodeTitle,
+        seasonNumber: action.seasonNumber, episodeNumber: action.episodeNumber,
+        subtitleFilename: action.subtitleFilename, subtitleVideoSize: action.subtitleVideoSize,
+    };
+}
