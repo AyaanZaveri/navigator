@@ -927,15 +927,17 @@ mod tests {
         let after_idle_uncached = hover(45.0, &mut failures, "after-idle-uncached", 1500.0);
         row("after-idle-uncached", json!({"ms": after_idle_uncached.0, "image": after_idle_uncached.1}));
         drop(hover);
-        // Fast scrub: one sweep across the title, each target more than three
-        // keyframes past the one before and sent before any read can finish.
-        // Reads for passed targets must still show while the pointer moves.
-        // A reload gives fresh caches, so every picture here is a new read.
-        player.send(Command::Load { session: session(), url: std::env::var("NAVIGATOR_PREVIEW_LATENCY_FIXTURE").unwrap(), headers: BTreeMap::new(), start_position: 30.0 });
+        // Fast scrub: one sweep across the title at the seek bar's 24 ms request
+        // interval, each target more than three keyframes past the one before.
+        // Reads for passed targets must finish and show before the final
+        // target does; a scrub that shows nothing until the pointer stops fails.
+        // A new session gives fresh caches, so every picture here is a new read.
+        let fast = || "fast-scrub".to_string();
+        player.send(Command::Load { session: fast(), url: std::env::var("NAVIGATOR_PREVIEW_LATENCY_FIXTURE").unwrap(), headers: BTreeMap::new(), start_position: 30.0 });
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             let value = inbox.recv_timeout(deadline - Instant::now()).expect("Playback must become ready again");
-            if value["type"] == "ready" { break; }
+            if value["type"] == "ready" && value["session"] == "fast-scrub" { break; }
         }
         std::thread::sleep(Duration::from_secs(2));
         let position = |value: &Value| value["src"].is_string().then(|| value["position"].as_f64()).flatten()
@@ -943,25 +945,29 @@ mod tests {
             .map(|at| (at * 1000.0).round() as i64);
         let known: std::collections::HashSet<i64> = std::iter::from_fn(|| inbox.try_recv().ok())
             .filter_map(|value| position(&value)).collect();
-        let mut fresh = std::collections::HashSet::<i64>::new();
+        let mut sweep = Vec::<(Instant, Value)>::new();
         for step in 0..16 {
             request += 1;
-            player.send(Command::Thumbnail { session: session(), request, position: Some(12.0 + step as f64 * 20.0) });
-            let until = Instant::now() + Duration::from_millis(48);
+            player.send(Command::Thumbnail { session: fast(), request, position: Some(12.0 + step as f64 * 20.0) });
+            let until = Instant::now() + Duration::from_millis(24);
             while let Some(left) = until.checked_duration_since(Instant::now()) {
-                let Ok(value) = inbox.recv_timeout(left) else { continue };
-                fresh.extend(position(&value).filter(|at| !known.contains(at)));
-                seen.borrow_mut().push(value);
+                if let Ok(value) = inbox.recv_timeout(left) { sweep.push((Instant::now(), value)); }
             }
         }
         let stopped = Instant::now();
-        let early = seen.borrow().iter().find(|v| v["type"] == "thumbnail" && v["request"] == request).cloned();
-        let last = early.map(|value| (value, stopped)).or_else(|| wait(request, Duration::from_secs(6)));
-        let settle = last.as_ref().map_or(6000.0, |(_, at)| (*at - stopped).as_secs_f64() * 1000.0);
-        let fast_image = last.as_ref().is_some_and(|(value, _)| value["src"].is_string());
-        row("fast-scrub", json!({"settleMs": settle, "image": fast_image, "newKeyframesDuringMotion": fresh.len()}));
+        let final_reply = |sweep: &[(Instant, Value)]| sweep.iter().position(|(_, v)| v["type"] == "thumbnail" && v["request"] == request);
+        while final_reply(&sweep).is_none() && stopped.elapsed() < Duration::from_secs(6) {
+            if let Ok(value) = inbox.recv_timeout(Duration::from_millis(20)) { sweep.push((Instant::now(), value)); }
+        }
+        let reply = final_reply(&sweep);
+        let settle = reply.map_or(6000.0, |at| sweep[at].0.saturating_duration_since(stopped).as_secs_f64() * 1000.0);
+        let fast_image = reply.is_some_and(|at| sweep[at].1["src"].is_string());
+        let target = reply.and_then(|at| position(&sweep[at].1));
+        let passed: std::collections::HashSet<i64> = sweep[..reply.unwrap_or(sweep.len())].iter()
+            .filter_map(|(_, value)| position(value)).filter(|at| !known.contains(at) && Some(*at) != target).collect();
+        row("fast-scrub", json!({"settleMs": settle, "image": fast_image, "passedKeyframesShown": passed.len()}));
         if !fast_image || settle > 1500.0 { failures.push(format!("fast-scrub: image={fast_image} ms={settle:.0}")); }
-        if fresh.len() < 2 { failures.push(format!("fast-scrub: only {} new keyframes during motion", fresh.len())); }
+        if passed.len() < 2 { failures.push(format!("fast-scrub: only {} passed keyframes shown", passed.len())); }
         later.sort_by(f64::total_cmp);
         row("summary", json!({"firstMs": first.0, "laterMedianMs": later[later.len() / 2],
             "jumpFirstMedianMs": jump_firsts[1], "jumpSettleMedianMs": jump_settles[1], "failures": failures}));
