@@ -97,7 +97,6 @@ console.log('PASS: persistent navbar across all routes, media overlay mode, meas
 const { hooks } = require('./test-support/react-hooks.cjs');
 const navigationHooks = hooks();
 let pathname = '/movie/first';
-let homeWheelInstalls = 0, homeWheelRemovals = 0;
 const { LayoutContent: NavigatingLayout } = load('components/layout-content.tsx', name => {
   if (name === 'react') return { ...React, ...navigationHooks.react, useLayoutEffect: navigationHooks.react.useEffect };
   if (name === 'react/jsx-runtime') return require(name);
@@ -105,11 +104,6 @@ const { LayoutContent: NavigatingLayout } = load('components/layout-content.tsx'
   if (name === 'jotai') return { useAtom: () => [false, () => {}] };
   if (name === 'next/navigation') return { usePathname: () => pathname };
   if (name === '@/contexts/settings-context') return { useSettings: () => ({ navigatorEnabled: false }) };
-  if (name === '@/lib/media/retained-rail-wheel') return { installRetainedHomeWheel(target) {
-    assert.equal(target, viewport);
-    homeWheelInstalls++;
-    return () => { homeWheelRemovals++; };
-  } };
   return new Proxy({}, { get: (_, key) => key });
 });
 let top = 1200, resets = 0;
@@ -145,17 +139,6 @@ for (const route of ['/movie/first', '/series/second', '/movie/third', '/']) {
   assert.equal(top, 450, 'Metadata/palette/player updates on the same route must preserve scrolling');
   assert.equal(resets, previous + 1);
 }
-assert.equal(homeWheelInstalls,1,'Only the macOS Home page installs paint-safe scrolling');
-assert.equal(homeWheelRemovals,0,'Rerenders do not reattach the wheel handler');
-pathname='/movie/leave-home';renderNavigation();
-assert.equal(homeWheelRemovals,1,'Leaving Home restores native page scrolling');
-viewport.ownerDocument.documentElement.dataset.nativePlatform='windows';
-pathname='/';renderNavigation();
-assert.equal(homeWheelInstalls,1,'Windows and web do not intercept Home wheels');
-pathname='/movie/leave-home';renderNavigation();
-delete viewport.ownerDocument.documentElement.dataset.nativePlatform;
-pathname='/';renderNavigation();
-assert.equal(homeWheelInstalls,1,'Browser Home scroll remains native');
 const seriesId = path => {
   const value = path.split('/')[2];
   try { return decodeURIComponent(value); } catch { return value; }

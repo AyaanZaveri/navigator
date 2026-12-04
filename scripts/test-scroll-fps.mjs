@@ -1,7 +1,7 @@
 // Measure Home-like scrolling frame pacing in a browser or Navigator's native
 // webview. Usage:
 //   node scripts/test-scroll-fps.mjs <safari|chrome|edge|native> [--name label]
-//     [--wheel js|native] [--surface transparent|opaque] [native flags...]
+//     [--surface transparent|opaque] [native flags...]
 // Native flags pass through to desktop/examples/scroll-fps-check.
 import assert from 'node:assert/strict';
 import { spawn, execFile, execFileSync } from 'node:child_process';
@@ -17,12 +17,11 @@ import tailwind from '@tailwindcss/postcss';
 const [target, ...rest] = process.argv.slice(2);
 assert.ok(['safari', 'chrome', 'edge', 'native'].includes(target), 'Choose safari, chrome, edge or native');
 const option = (name, fallback) => { const i = rest.indexOf(name); return i >= 0 ? rest[i + 1] : fallback; };
-const wheel = option('--wheel', 'native');
 const surface = option('--surface', 'opaque');
 const name = option('--name', target);
-const runnerFlags = ['--name', '--wheel', '--surface', '--bundle'];
+const runnerFlags = ['--name', '--surface', '--bundle'];
 const bundled = rest.includes('--bundle');
-const nativeFlags = rest.filter((arg, i) => arg.startsWith('--') && !runnerFlags.includes(arg) && !['--name', '--wheel', '--surface'].includes(rest[i - 1]));
+const nativeFlags = rest.filter((arg, i) => arg.startsWith('--') && !runnerFlags.includes(arg) && !['--name', '--surface'].includes(rest[i - 1]));
 const output = resolve(process.env.SCROLL_FPS_OUTPUT || 'scroll-fps-results');
 await mkdir(output, { recursive: true });
 const run = promisify(execFile);
@@ -125,7 +124,7 @@ const server = createServer(async (req, res) => {
   res.writeHead(404).end();
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
-const pageUrl = `http://127.0.0.1:${server.address().port}/?wheel=${wheel}`;
+const pageUrl = `http://127.0.0.1:${server.address().port}/`;
 
 async function webdriver(driverPath, args, capabilities) {
   const port = 48000 + Math.floor(Math.random() * 1000);
@@ -209,7 +208,7 @@ const targets = {
 };
 
 try {
-  const report = { name, target, platform: process.platform, wheel, surface, nativeFlags, ...await targets[target]() };
+  const report = { name, target, platform: process.platform, surface, nativeFlags, ...await targets[target]() };
   await writeFile(resolve(output, `${name}.json`), JSON.stringify(report, null, 2));
   assert.equal(report.ok, true, report.error);
   console.log(JSON.stringify({ name, inputs: report.inputs, results: report.results, nativeInfo: report.nativeInfo }, null, 2));
