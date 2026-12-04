@@ -1,3 +1,4 @@
+import { createPlaybackSessionId } from "@/lib/media/playback-session-id";
 import { readPlaybackPreferences } from "@/lib/media/playback-preferences";
 import { preferredAudioTrack } from "@/lib/media/audio-language";
 import type { DesktopBridge, NativeMessage, NativeState, NativeTrack, SystemMediaMetadata } from "./bridge";
@@ -229,7 +230,7 @@ export class MpvController extends EventTarget {
     if (this.session) this.bridge.send({ type: "stop", session: this.session });
     this.previewFrames.clear(); this.previewAliases.clear(); this.previewRanges.clear(); this.decodedPreviews.clear();
     this.source = url;
-    this.session = crypto.randomUUID();
+    this.session = createPlaybackSessionId(crypto);
     this.loaded = this.ready = this.finished = false;
     this.failure = null;
     this.tracks = [];
