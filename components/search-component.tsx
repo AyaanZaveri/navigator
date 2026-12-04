@@ -9,7 +9,8 @@ import { PrefetchKind } from "next/dist/client/components/router-reducer/router-
 import { groupSearchSuggestions } from "@/lib/search-suggestion-groups";
 import { appendAddonSearchItems, mergeSearchSources, uniqueSearchItems } from "@/lib/search-item-identity";
 import { fetchSearchSuggestions } from "@/lib/search-catalog-stream";
-import { ExpandingSearch, type ExpandingSearchItem } from "@/components/arc/expanding-search/expanding-search";
+import { ExpandingSearch, type ExpandingSearchControl, type ExpandingSearchItem } from "@/components/arc/expanding-search/expanding-search";
+import { rememberSearchReturn, takeSearchReturn } from "@/lib/search-return";
 import { useMetadataWarmup } from "@/components/stream-query-provider";
 import { useIsPlayerVisible } from "@/contexts/MediaPlayerContext";
 import type { SearchResult } from "@/types/stremio";
@@ -39,6 +40,11 @@ export function SearchBar({ className = "", initialQuery = "", compact = false, 
     const skipNextSuggestSearchRef = useRef(false);
     const lastAppliedUrlQueryRef = useRef<string | null>(null);
     const urlQuery = (searchParams.get("q") ?? "").trim();
+    const search = searchParams.toString();
+    const href = search ? `${pathname}?${search}` : pathname;
+    const searchControl = useRef<ExpandingSearchControl>(null);
+    const poppedHistoryRef = useRef(false);
+    const [reopenRequest, setReopenRequest] = useState(0);
 
     const cancelPrefetch = useRef<(() => void) | null>(null);
     const latestSuggestions = useRef(suggestions);
@@ -88,6 +94,37 @@ export function SearchBar({ className = "", initialQuery = "", compact = false, 
         setSuggestions([]);
         setIsLoading(false);
     }, [pathname, urlQuery, initialQuery, cancelItemIntent]);
+
+    // Back and Forward fire popstate before the router renders the page.
+    useEffect(() => {
+        const handlePopState = () => { poppedHistoryRef.current = true; };
+        window.addEventListener("popstate", handlePopState);
+        return () => window.removeEventListener("popstate", handlePopState);
+    }, []);
+
+    // Going Back from a title opened through a suggestion restores that search.
+    // This runs after the /search URL sync above, so the restored query wins.
+    useEffect(() => {
+        const popped = poppedHistoryRef.current;
+        poppedHistoryRef.current = false;
+        const saved = takeSearchReturn<SearchResult>(href, popped);
+        if (!saved || isPlayerVisible) return;
+        cancelItemIntent();
+        skipNextSuggestSearchRef.current = true;
+        searchRequestIdRef.current += 1;
+        setSearchQuery(saved.query);
+        setSuggestions(saved.suggestions);
+        setIsLoading(false);
+        setSearchError(null);
+        setReopenRequest(request => request + 1);
+    }, [href, isPlayerVisible, cancelItemIntent]);
+
+    useEffect(() => {
+        if (!reopenRequest) return;
+        // Open after the restored query renders. Expanding flushes its own state.
+        const frame = requestAnimationFrame(() => searchControl.current?.open());
+        return () => cancelAnimationFrame(frame);
+    }, [reopenRequest]);
 
     // Debounced search
     useEffect(() => {
@@ -168,7 +205,12 @@ export function SearchBar({ className = "", initialQuery = "", compact = false, 
         cancelItemIntent();
         const item = suggestions.find(result => `${result.type}:${result.id}` === selected.id);
         if (!item) return;
-        if (item.type === "movie" || item.type === "series" || item.type === "person") router.push(`/${item.type}/${item.id}`);
+        if (item.type === "movie" || item.type === "series" || item.type === "person") {
+            // A compact field clears itself as it closes. This render's values
+            // still hold the search the person chose from.
+            rememberSearchReturn({ from: href, query: searchQuery, suggestions });
+            router.push(`/${item.type}/${item.id}`);
+        }
         else handleSearch(item.name);
     };
 
@@ -209,6 +251,7 @@ export function SearchBar({ className = "", initialQuery = "", compact = false, 
             loading={isLoading}
             filterResults={false}
             minQueryLength={1}
+            controlRef={searchControl}
             onSelect={handleSelect}
             onItemIntent={handleItemIntent}
             onSubmit={handleSearch}

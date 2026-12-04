@@ -48,6 +48,8 @@ export interface ExpandingSearchProps {
   /** Let the slash key open and focus this search from elsewhere on the page. */
   keyboardShortcut?: boolean;
   ref?: Ref<HTMLInputElement>;
+  /** Navigator extension: reopens the field and its results, such as when Back returns to a search. */
+  controlRef?: Ref<ExpandingSearchControl>;
   /** Shown before anything is typed, such as recent searches. */
   suggestions?: ExpandingSearchItem[];
   suggestionsLabel?: string;
@@ -64,6 +66,11 @@ export interface ExpandingSearchProps {
   /** A short tip under the empty state. */
   emptyHint?: string;
   className?: string;
+}
+
+export interface ExpandingSearchControl {
+  /** Expands the field if needed, focuses it, and shows the current results. */
+  open: () => void;
 }
 
 type Group = { name: string; items: ExpandingSearchItem[] };
@@ -221,7 +228,7 @@ function Listbox({ id, label, groups, query, activeIndex, optionId, reduced, key
   </div>;
 }
 
-export function ExpandingSearch({ label, items, suggestions = [], suggestionsLabel = "Recent", placeholder, onSelect, onItemIntent, onExpandedChange, expandedWidth = 360, maxResults = 6, anchor = "end", emptyHint = "Try a shorter word or check the spelling.", className, value, onValueChange, loading = false, filterResults = true, minQueryLength = 1, onSubmit, persistent = false, keyboardShortcut = persistent, ref }: ExpandingSearchProps) {
+export function ExpandingSearch({ label, items, suggestions = [], suggestionsLabel = "Recent", placeholder, onSelect, onItemIntent, onExpandedChange, expandedWidth = 360, maxResults = 6, anchor = "end", emptyHint = "Try a shorter word or check the spelling.", className, value, onValueChange, loading = false, filterResults = true, minQueryLength = 1, onSubmit, persistent = false, keyboardShortcut = persistent, ref, controlRef }: ExpandingSearchProps) {
   const id = useId();
   const reduced = useReducedMotion() ?? false;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -297,6 +304,15 @@ export function ExpandingSearch({ label, items, suggestions = [], suggestionsLab
     morphTo(size.current.expanded);
     onExpandedChange?.(true);
   }
+
+  useImperativeHandle(controlRef, () => ({
+    open: () => {
+      if (!open.current) { expand(); return; }
+      setActive(null);
+      setFocused(true);
+      inputRef.current?.focus({ preventScroll: true });
+    },
+  }));
 
   function collapse(returnFocus: boolean) {
     if (!open.current) return;
