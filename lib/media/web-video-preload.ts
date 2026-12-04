@@ -18,7 +18,7 @@ export interface WebVideoSession {
   stopLoading(): void;
   dispose(): void;
 }
-let pending: { url: string; session: WebVideoSession; claimed: boolean; timer: ReturnType<typeof setTimeout>; release(): void } | undefined;
+let pending: { url: string; startPosition: number; session: WebVideoSession; claimed: boolean; timer: ReturnType<typeof setTimeout>; release(): void } | undefined;
 
 /** One paused, unmounted media element. Adoption moves this exact element and
  * its Mux engine into the player; changing src would discard the buffer. */
@@ -170,12 +170,13 @@ function tryNativeWebGpuVideo(video: HTMLVideoElement, url: string, fallback: (_
     };
 }
 
-export async function preloadWebVideo(url: string, signal: AbortSignal) {
+export async function preloadWebVideo(url: string, signal: AbortSignal, startPosition = 0) {
     if (pending) pending.release();
     // A native standby cannot be adopted by the GPU decoder. Do not download
     // a second opening buffer that the active engine would have to discard.
     if (canUseWebGpu(url)) return;
-    const session = createWebVideoSession(url, true);
+    // A resume reads from the middle of the file, so buffer from there.
+    const session = createWebVideoSession(url, true, startPosition);
     if (signal.aborted) { session.dispose(); return; }
     let claimed = false;
     const release = () => {
@@ -189,7 +190,7 @@ export async function preloadWebVideo(url: string, signal: AbortSignal) {
     // Bound speculative time as well; the browser may buffer less than 8 seconds.
     const stopTimer = setTimeout(() => session.stopLoading(), 20_000);
     const timer = setTimeout(release, 6 * 60_000);
-    pending = { url, session, claimed: false, timer, release };
+    pending = { url, startPosition, session, claimed: false, timer, release };
     signal.addEventListener("abort", release, { once: true });
     return {
         claim() {
@@ -204,8 +205,9 @@ export async function preloadWebVideo(url: string, signal: AbortSignal) {
     };
 }
 
-export function takeWebVideo(url: string): WebVideoSession | undefined {
-    if (!pending?.claimed || pending.url !== url) return;
+export function takeWebVideo(url: string, startPosition = 0): WebVideoSession | undefined {
+    // A standby buffered at another position would start playback there.
+    if (!pending?.claimed || pending.url !== url || Math.abs(pending.startPosition - startPosition) > 1) return;
     const { session, timer } = pending; pending = undefined; clearTimeout(timer);
     // A standby created before WebGPU was enabled belongs to the native engine.
     if (canUseWebGpu(url)) { session.dispose(); return; }

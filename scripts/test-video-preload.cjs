@@ -97,6 +97,9 @@ const server = load('lib/server/desktop-video-preload.ts', { 'server-only': {} }
   assert.equal(engine.starts,1);assert.equal(engine.config.maxBufferLength,30,'Restore normal budgets on playback');
   assert.equal(web.takeWebVideo(url),undefined,'Adoption is single-use');adopted.dispose();assert.ok(standby.tornDown);
   const stop=new AbortController();await web.preloadWebVideo(url,stop.signal);const discarded=videos.at(-1);stop.abort();assert.ok(discarded.tornDown);
+  const resumeLease=await web.preloadWebVideo(url,new AbortController().signal,600);resumeLease.claim();
+  assert.equal(web.takeWebVideo(url,0),undefined,'A standby buffered at the resume point is not used to play from the start');
+  const resumedWarm=web.takeWebVideo(url,600);assert.ok(resumedWarm,'Playback at the warmed position adopts it');resumedWarm.dispose();
   assert.equal(timers.size,0,'Aborted/consumed preloads leave no timers');
 
   const outdated = await web.preloadWebVideo(url, new AbortController().signal);
@@ -216,11 +219,14 @@ const server = load('lib/server/desktop-video-preload.ts', { 'server-only': {} }
     {...globals,document,location:{protocol:'http:',hostname:'127.0.0.1',origin:'http://127.0.0.1:3000'},fetch:async()=>{fetched++;return new Response(null,{status:204});}});
   const episode={id:'e2',type:'series',streamUrl:'https://cdn.example/e2.mkv',requestHeaders:{Referer:'https://addon.example/'}};
   const warmed=await warmShell.preloadNextVideo(episode,true,1400,new AbortController().signal);
-  assert.deepEqual(JSON.parse(JSON.stringify(sent)),[{type:'stream-warm',url:'https://cdn.example/e2.mkv',headers:{Referer:'https://addon.example/'},bytes:8*1024*1024}],'The shell warms the engine that will play the original URL');
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)),[{type:'stream-warm',url:'https://cdn.example/e2.mkv',headers:{Referer:'https://addon.example/'},bytes:8*1024*1024,startPosition:0}],'The shell warms the engine that will play the original URL');
   assert.equal(fetched,0,'No loopback cache copy is made when the shell can warm the engine');
   warmed.claim();assert.equal(episode.nativePreload,undefined,'The player keeps the original URL, which the engine adopts');
   await warmShell.preloadNextVideo({...episode,streamUrl:'https://cdn.example/live.m3u8'},true,1400,new AbortController().signal);
   assert.equal(sent.length,1,'Manifests are not warmed as files');
+  await warmShell.preloadNextVideo({...episode,resumePositionTicks:1260},true,1400,new AbortController().signal);
+  assert.equal(sent.at(-1).startPosition,1260,'A resume warms the bytes at the resume position');
+  sent.pop();
   const macSent=[];
   const macShell=load('lib/media/preload-next-video.ts',{'@/lib/desktop/bridge':{desktopBridge:()=>({platform:'macos',capabilities:{streamWarm:true,aetherPlayback:true},send:request=>macSent.push(request)})},'./web-video-preload':web,
     './playback-preferences':{readPlaybackPreferences:()=>({macPlaybackEngine:'automatic',audioLanguage:'en'})}},{...globals,document});

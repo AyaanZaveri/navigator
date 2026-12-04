@@ -162,16 +162,17 @@ impl Router {
             self.audio_language = audio_language;
             return;
         }
-        if let Command::StreamWarm { url, headers, bytes } = command {
+        if let Command::StreamWarm { url, headers, bytes, start_position } = command {
             // Warm the engine that a load of this URL would use.
             let reason = selection_reason(self.preference, self.bridge.is_some(), self.manual_hdr, &url, &headers);
             if let Some(bridge) = &self.bridge
                 && self.preference != NativeEngine::Mpv
                 && reason.is_none()
             {
+                // AetherEngine's prewarm takes the opening bytes and the index only.
                 bridge.send(json!({"type":"prewarm","url":url,"headers":headers,"bytes":bytes}));
             } else {
-                mpv.send(Command::StreamWarm { url, headers, bytes });
+                mpv.send(Command::StreamWarm { url, headers, bytes, start_position });
             }
             return;
         }

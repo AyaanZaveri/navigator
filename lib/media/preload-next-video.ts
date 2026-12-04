@@ -19,6 +19,12 @@ export function videoPreloadAllowed(node?: HTMLVideoElement | null, seconds = 20
     return false;
 }
 
+/** Where playback of this media starts, in seconds. */
+function resumeSeconds(media: MediaToPlay) {
+    const position = media.resumePositionTicks;
+    return typeof position === "number" && Number.isFinite(position) && position > 0 ? position : 0;
+}
+
 export function releaseNativePreload(url: string) {
     try {
         const target = new URL(url);
@@ -35,7 +41,7 @@ export async function preloadNextVideo(media: MediaToPlay, native: boolean, dura
         const preferences = readPlaybackPreferences();
         const source = preferences.mediaFlowMode && preferences.mediaFlowMode !== "off"
             ? await resolveMediaFlowSource(media.streamUrl, signal, preferences) : media.streamUrl;
-        return preloadWebVideo(source, signal);
+        return preloadWebVideo(source, signal, resumeSeconds(media));
     }
     if (/\.(?:m3u8|mpd)(?:[?#]|$)/i.test(media.streamUrl)) return;
     const bytes = media.subtitleVideoSize && duration > 0 ? Math.ceil(media.subtitleVideoSize / duration * 8) : 8 * 1024 * 1024;
@@ -50,7 +56,8 @@ export async function preloadNextVideo(media: MediaToPlay, native: boolean, dura
             const preferences = readPlaybackPreferences();
             bridge.send({ type: "native-engine", engine: preferences.macPlaybackEngine, audioLanguage: preferences.audioLanguage });
         }
-        bridge.send({ type: "stream-warm", url: media.streamUrl, headers: media.requestHeaders || {}, bytes: Math.max(bytes, 8 * 1024 * 1024) });
+        bridge.send({ type: "stream-warm", url: media.streamUrl, headers: media.requestHeaders || {},
+            bytes: Math.max(bytes, 8 * 1024 * 1024), startPosition: resumeSeconds(media) });
         return { claim() {}, dispose() {} };
     }
     // Older shells: the packaged desktop already owns a loopback Next server.

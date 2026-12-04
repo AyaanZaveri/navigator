@@ -62,6 +62,9 @@ pub enum Command {
         headers: BTreeMap<String, String>,
         #[serde(default)]
         bytes: Option<u64>,
+        /// A resume position in seconds. The relay also loads the bytes there.
+        #[serde(default, rename = "startPosition")]
+        start_position: f64,
     },
     NativeEngine {
         engine: NativeEngine,
