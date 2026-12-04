@@ -18,57 +18,44 @@
   gap: var(--space-2);
 }
 
-/* "View all" chevron that morphs into Lucide's ArrowRight on hover or keyboard focus.
-   Browsers with CSS `d` morph the paths exactly. Others (Safari, WebKit desktop)
-   grow the shaft and slide the chevron forward to its tip. */
+/* "View all" chevron that becomes an arrow on hover or keyboard focus.
+   The chevron stays rigid and slides forward; the shaft grows back out of its
+   tip, so the two parts never separate or fade through grey. Both use the same
+   transform clock, which keeps the shaft's end on the chevron's tip every frame.
+   Transforms only (no CSS `d`), so WebKit animates it the same way. */
 .viewAllArrow {
   overflow: visible;
+  --view-all-arrow-ease: cubic-bezier(0.215, 0.61, 0.355, 1);
 }
 
 .viewAllArrowHead,
 .viewAllArrowShaft {
-  transition:
-    transform 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
-    opacity 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
-    d 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  transition: transform 150ms var(--view-all-arrow-ease);
 }
 
+/* Collapsed onto the chevron's tip (x 15) at rest; full shaft (x 5 to 19) when shown. */
 .viewAllArrowShaft {
-  opacity: 0;
-  transform: scaleX(0);
   transform-box: fill-box;
-  transform-origin: left center;
+  transform-origin: right center;
+  transform: translateX(-4px) scaleX(0);
 }
 
 @media (hover: hover) and (pointer: fine) {
+  .viewAll:hover .viewAllArrowHead,
+  .viewAll:hover .viewAllArrowShaft { transition-duration: 200ms; }
   .viewAll:hover .viewAllArrowHead { transform: translateX(4px); }
-  .viewAll:hover .viewAllArrowShaft { opacity: 1; transform: scaleX(1); }
+  .viewAll:hover .viewAllArrowShaft { transform: translateX(0) scaleX(1); }
 }
 
 .viewAll:focus-visible .viewAllArrowHead { transform: translateX(4px); }
-.viewAll:focus-visible .viewAllArrowShaft { opacity: 1; transform: scaleX(1); }
+.viewAll:focus-visible .viewAllArrowShaft { transform: translateX(0) scaleX(1); }
 
-@supports (d: path("M0 0")) {
-  .viewAllArrowHead { d: path("M9 18L15 12L9 6"); }
-  .viewAllArrowShaft { d: path("M15 12H15"); transform: none; }
-
-  @media (hover: hover) and (pointer: fine) {
-    .viewAll:hover .viewAllArrowHead { d: path("M12 19L19 12L12 5"); transform: none; }
-    .viewAll:hover .viewAllArrowShaft { d: path("M5 12H19"); transform: none; }
-  }
-
-  .viewAll:focus-visible .viewAllArrowHead { d: path("M12 19L19 12L12 5"); transform: none; }
-  .viewAll:focus-visible .viewAllArrowShaft { d: path("M5 12H19"); transform: none; }
-}
-
+/* Reduced motion shows the finished arrow without animating. */
 @media (prefers-reduced-motion: reduce) {
   .viewAllArrowHead,
-  .viewAllArrowShaft { transition: none; }
-  .viewAll:hover .viewAllArrowHead,
-  .viewAll:focus-visible .viewAllArrowHead { transform: none; d: path("M9 18L15 12L9 6"); }
   .viewAllArrowShaft,
-  .viewAll:hover .viewAllArrowShaft,
-  .viewAll:focus-visible .viewAllArrowShaft { transform: none; opacity: 0; }
+  .viewAll:hover .viewAllArrowHead,
+  .viewAll:hover .viewAllArrowShaft { transition: none; }
 }
 
 /* The heading opens the stream drawer, like a "See all" header link. */
