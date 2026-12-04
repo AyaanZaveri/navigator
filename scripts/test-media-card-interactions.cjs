@@ -10,6 +10,9 @@ const routes = [];
 const palettes = [];
 let finePointer = true;
 let resumeWarmup = null;
+const warmCalls = [];
+let warmed = null;
+const playbackWarmup = { allowed: true, intent: media => warmCalls.push(['intent', media.id, media.resumePositionTicks]), leave: media => warmCalls.push(['leave', media.id]), take: () => warmed };
 const backdrop = 'https://image.tmdb.org/t/p/original/backdrop.jpg';
 let cardArtwork = { poster: '/poster.jpg', background: backdrop };
 class TestNode {}
@@ -26,6 +29,7 @@ const context = { exports: {}, Element: TestElement, Node: TestNode, window: { m
     if (name === '@/lib/preload-tools') return { preloadPlayer() {} };
     if (name === '@/lib/media/playback-details') return require('./test-support/playback-context.cjs').details;
     if (name === '@/components/continue-watching-warmup') return { useContinueWatchingWarmup: () => resumeWarmup };
+    if (name === '@/components/use-playback-warmup') return { usePlaybackWarmup: () => playbackWarmup };
     if (name === '@/components/home-palette-provider') return { useHomePaletteScene: () => ({
         hover: (...args) => palettes.push(['hover', ...args]), focus: (...args) => palettes.push(['focus', ...args]),
         leave: (...args) => palettes.push(['leave', ...args]), release() {},
@@ -188,6 +192,26 @@ function findButton(node) {
     await findButton(render(true)).props.onClick({ preventDefault() {}, stopPropagation() {} });
     assert.equal(playback.at(-2).streamRequest, shared, 'Continue Watching Play hands the existing discovery request to playback');
     resumeWarmup = null;
+
+    warmCalls.length = 0;
+    const resumeCard = render(true);
+    resumeCard.props.onPointerEnter({ pointerType: 'mouse' });
+    findButton(resumeCard).props.onPointerEnter();
+    resumeCard.props.onPointerLeave();
+    assert.deepEqual(warmCalls, [['intent', 'tt123', 30], ['leave', 'tt123']],
+        'A resume card warms its stream at the resume position from the whole card, and stops when the pointer leaves');
+    warmCalls.length = 0;
+    const catalogCard = render();
+    catalogCard.props.onPointerEnter({ pointerType: 'mouse' });
+    assert.deepEqual(warmCalls, [], 'A catalog card does not warm a stream when the pointer only crosses it');
+    findButton(catalogCard).props.onPointerEnter();
+    findButton(catalogCard).props.onPointerLeave();
+    assert.deepEqual(warmCalls, [['intent', 'tt123', 30], ['leave', 'tt123']], 'A catalog card warms from its Play button only');
+    warmed = { id: 'tt123', type: 'movie', name: 'Prepared', streamUrl: 'https://cdn.test/warm.mkv', resumePositionTicks: 30 };
+    await findButton(render(true)).props.onClick({ preventDefault() {}, stopPropagation() {}, detail: 1 });
+    assert.equal(playback.at(-2).streamUrl, 'https://cdn.test/warm.mkv', 'Play starts the warmed stream');
+    assert.equal(playback.at(-2).animateEntrance, true);
+    warmed = null;
     for (const continueWatching of [false, true]) {
         stateIndex = 0;
         const card = context.exports.MediaCard({ continueWatching, item: { id: 'tt-show', name: 'Show', type: 'series', seasonNumber: 2, episodeNumber: 3, mediaSourceId: 'tt-show:2:3', resumePositionTicks: 42 } });

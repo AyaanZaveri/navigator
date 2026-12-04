@@ -86,7 +86,7 @@ export function WebPlaybackVideo(props: Props) {
                 if (owned.video.dataset.webgpuAudio === "unavailable") reportAudio();
             });
         };
-        const warm = takeWebVideo(props.src);
+        const warm = takeWebVideo(props.src, props.startPosition);
         if (warm) install(warm, true);
         else install(createWebVideoSession(props.src, false, props.startPosition));
         return () => {

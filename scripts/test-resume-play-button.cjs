@@ -61,6 +61,7 @@ const { MediaPlayButton } = load('components/media-page/play-button.tsx', {
         if (name === '@/contexts/account-context') return { useAccountAccess: () => ({ authenticated: true }) };
         if (name === '@/components/series-overview-playback') return { useSeriesOverviewPlayback: () => sharedPlayback };
         if (name === '@/components/metadata-preload') return { useMetadataIntent: () => ({}) };
+        if (name === '@/components/media-page/use-title-playback-warmup') return { useTitlePlaybackWarmup: () => ({ intent() {}, take: () => undefined }) };
         if (name === '@/components/ui/button') return { Button: 'button' };
         return new Proxy({}, { get: (_, key) => key });
     },
@@ -134,6 +135,7 @@ async function testDetailProgress() {
         '@/contexts/account-context': { useAccountAccess: () => ({ authenticated: true }) },
         '@/components/series-overview-playback': { useSeriesOverviewPlayback: () => null },
         '@/components/metadata-preload': { useMetadataIntent: () => ({}) },
+        '@/components/media-page/use-title-playback-warmup': { useTitlePlaybackWarmup: () => ({ intent() {}, take: () => undefined }) },
         '@/components/ui/button': { Button: 'button' },
         '@/components/ui/tooltip': {}, '@/components/media-page/watch-toggle-button': {},
         '@/components/media-page/shuffle-episode-button': {}, '@/lib/preload-tools': {},

@@ -8,6 +8,7 @@ import { usePlaybackActions } from "@/contexts/MediaPlayerContext";
 import { getRandomEpisodeForSeries } from "@/app/actions/tv-shows";
 import { pickRandomEpisode, type ShuffleEpisode } from "@/lib/media/shuffle-episode";
 import type { MediaToPlay } from "@/lib/atoms";
+import { usePlaybackWarmup } from "@/components/use-playback-warmup";
 
 export function ShuffleEpisodeButton({ media, episodes, preview = false }: { media: MediaToPlay; episodes?: ShuffleEpisode[]; preview?: boolean }) {
     const { playMedia } = usePlaybackActions();
@@ -16,6 +17,26 @@ export function ShuffleEpisodeButton({ media, episodes, preview = false }: { med
     const active = useRef(true);
     const pending = useRef(false);
     const id = media.seriesId || media.id;
+    const warmup = usePlaybackWarmup();
+    // Intent picks the episode early, so its stream can warm and the click plays that same episode.
+    const chosen = useRef<ShuffleEpisode | null>(null);
+    const episodeMedia = (episode: ShuffleEpisode): MediaToPlay => {
+        const title = episode.title || episode.name || `Episode ${episode.episode}`;
+        return {
+            id, type: "series", seriesId: id,
+            details: media.details, detailsLoaded: media.detailsLoaded,
+            name: title, showName: media.showName || media.name,
+            mediaSourceId: episode.id, episodeTitle: title,
+            seasonNumber: episode.season, episodeNumber: episode.episode,
+            resumePositionTicks: 0, backdropUrl: media.backdropUrl,
+        };
+    };
+    const warm = () => {
+        if (preview || !episodes) return;
+        chosen.current ??= pickRandomEpisode(episodes);
+        if (chosen.current) warmup.intent(episodeMedia(chosen.current));
+    };
+    const leave = () => { if (chosen.current) warmup.leave(episodeMedia(chosen.current)); };
     useEffect(() => {
         active.current = true;
         return () => { active.current = false; };
@@ -33,6 +54,10 @@ export function ShuffleEpisodeButton({ media, episodes, preview = false }: { med
                         aria-label="Shuffle episodes"
                         aria-busy={loading || undefined}
                         disabled={loading}
+                        onPointerEnter={event => { if (event.pointerType === "mouse") warm(); }}
+                        onPointerLeave={leave}
+                        onFocus={event => { if (event.currentTarget.matches(":focus-visible")) warm(); }}
+                        onBlur={leave}
                         onClick={async () => {
                             if (preview || pending.current) return;
                             pending.current = true;
@@ -41,21 +66,16 @@ export function ShuffleEpisodeButton({ media, episodes, preview = false }: { med
                             try {
                                 // The overview already has the full episode list.
                                 // Only fall back to a server lookup when it is absent.
-                                const episode: ShuffleEpisode | null = episodes ? pickRandomEpisode(episodes) : await getRandomEpisodeForSeries(id);
+                                const picked = chosen.current;
+                                chosen.current = null;
+                                const episode: ShuffleEpisode | null = picked ?? (episodes ? pickRandomEpisode(episodes) : await getRandomEpisodeForSeries(id));
                                 if (!active.current) return;
                                 if (!episode) {
                                     setError("No released episodes are available to shuffle.");
                                     return;
                                 }
-                                const title = episode.title || episode.name || `Episode ${episode.episode}`;
-                                await playMedia({
-                                    id, type: "series", seriesId: id,
-                                    details: media.details, detailsLoaded: media.detailsLoaded,
-                                    name: title, showName: media.showName || media.name,
-                                    mediaSourceId: episode.id, episodeTitle: title,
-                                    seasonNumber: episode.season, episodeNumber: episode.episode,
-                                    resumePositionTicks: 0, backdropUrl: media.backdropUrl,
-                                });
+                                const target = episodeMedia(episode);
+                                await playMedia(warmup.take(target) ?? target);
                             } catch {
                                 if (active.current) setError("Couldn't choose an episode. Try again.");
                             } finally {

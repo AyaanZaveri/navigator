@@ -34,6 +34,8 @@ import { buildEpisodePath } from "@/lib/series-route";
 import { episodeThumbnailUrl, episodeHeroStillUrl, publicArtworkUrl } from "@/lib/artwork";
 import type { StremioVideo } from "@/types/stremio";
 import { usePlaybackActions } from "@/contexts/MediaPlayerContext";
+import { usePlaybackWarmup } from "@/components/use-playback-warmup";
+import type { MediaToPlay } from "@/lib/atoms";
 import { useSettings } from "@/contexts/settings-context";
 import { requestEpisodeStreamDrawer } from "@/lib/media/episode-stream-intent";
 import cardStyles from "./media-card.module.css";
@@ -591,6 +593,9 @@ export const SeasonEpisodes = React.memo(function SeasonEpisodes({
   );
 });
 
+/** A pointer that rests this long on an episode row warms that episode. */
+const ROW_WARM_DELAY_MS = 400;
+
 const EpisodeCard = React.memo(function EpisodeCard({
   episode,
   showId,
@@ -611,25 +616,31 @@ const EpisodeCard = React.memo(function EpisodeCard({
   previewPlayback?: boolean;
 }) {
   const { playMedia } = usePlaybackActions();
+  const playbackWarmup = usePlaybackWarmup();
   const metadataIntent = useMetadataIntent({ id: showId, type: "series", name: episode.title, seriesId: showId,
     seasonNumber: episode.season, episodeNumber: episode.episode, mediaSourceId: episode.id,
     backdropUrl: episodeHeroStillUrl(episode.thumbnail) });
+  const episodeMedia = (): MediaToPlay => ({
+    id: showId,
+    name: episode.title || "Episode " + episode.episode,
+    type: "series",
+    seriesId: showId,
+    mediaSourceId: episode.id,
+    episodeTitle: episode.title || "Episode " + episode.episode,
+    seasonNumber: episode.season,
+    episodeNumber: episode.episode,
+    resumePositionTicks: episode.resumePositionTicks,
+    backdropUrl: episode.thumbnail,
+  });
+  // A row warms after a longer rest than its Play button, since people scan lists.
+  const warmEpisode = (delay?: number) => { if (!previewPlayback && !isUpcoming) playbackWarmup.intent(episodeMedia(), delay); };
+  const leaveEpisode = () => playbackWarmup.leave(episodeMedia());
   const handlePlay = (event: React.MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
     if (previewPlayback) return;
-    void playMedia({
-      id: showId,
-      name: episode.title || "Episode " + episode.episode,
-      type: "series",
-      seriesId: showId,
-      mediaSourceId: episode.id,
-      episodeTitle: episode.title || "Episode " + episode.episode,
-      seasonNumber: episode.season,
-      episodeNumber: episode.episode,
-      resumePositionTicks: episode.resumePositionTicks,
-      backdropUrl: episode.thumbnail,
-    });
+    const media = episodeMedia();
+    void playMedia(playbackWarmup.take(media) ?? media);
   };
   const still = episodeThumbnailUrl(episode.thumbnail, showId, episode.season, episode.episode);
   const fallback = publicArtworkUrl(backdrop);
@@ -681,10 +692,10 @@ const EpisodeCard = React.memo(function EpisodeCard({
         draggable={false}
         scroll={false}
         onClick={event => onSelect(event, episodeKey)}
-        onPointerEnter={event => { if (!previewPlayback && !isUpcoming && event.pointerType === "mouse") metadataIntent.start(); }}
-        onPointerLeave={metadataIntent.cancel}
-        onFocus={event => { if (!previewPlayback && !isUpcoming && event.currentTarget.matches(":focus-visible")) metadataIntent.start(); }}
-        onBlur={metadataIntent.cancel}
+        onPointerEnter={event => { if (!previewPlayback && !isUpcoming && event.pointerType === "mouse") { metadataIntent.start(); warmEpisode(ROW_WARM_DELAY_MS); } }}
+        onPointerLeave={() => { metadataIntent.cancel(); leaveEpisode(); }}
+        onFocus={event => { if (!previewPlayback && !isUpcoming && event.currentTarget.matches(":focus-visible")) { metadataIntent.start(); warmEpisode(ROW_WARM_DELAY_MS); } }}
+        onBlur={() => { metadataIntent.cancel(); leaveEpisode(); }}
         aria-current={isActive || undefined}
       >
         <div className={styles.episodeBody}>
@@ -736,10 +747,10 @@ const EpisodeCard = React.memo(function EpisodeCard({
               type="button"
               aria-label={"Play " + (episode.title || "Episode " + episode.episode)}
               onClick={handlePlay}
-              onPointerEnter={event => { if (!previewPlayback && event.pointerType === "mouse") metadataIntent.start(); }}
-              onPointerLeave={metadataIntent.cancel}
-              onFocus={event => { if (!previewPlayback && event.currentTarget.matches(":focus-visible")) metadataIntent.start(); }}
-              onBlur={metadataIntent.cancel}
+              onPointerEnter={event => { if (!previewPlayback && event.pointerType === "mouse") { metadataIntent.start(); warmEpisode(); } }}
+              onPointerLeave={() => { metadataIntent.cancel(); leaveEpisode(); }}
+              onFocus={event => { if (!previewPlayback && event.currentTarget.matches(":focus-visible")) { metadataIntent.start(); warmEpisode(); } }}
+              onBlur={() => { metadataIntent.cancel(); leaveEpisode(); }}
               className={cardStyles.playButton + " relative rounded-full p-3 backdrop-blur-md"} draggable={false}
             >
               <Play aria-hidden="true" className="h-6 w-6 text-white fill-white" />

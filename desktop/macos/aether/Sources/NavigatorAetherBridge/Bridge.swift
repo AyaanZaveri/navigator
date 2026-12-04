@@ -115,6 +115,10 @@ final class PlaybackBridge {
             begin(name: name, url: url, message: message)
             return
         }
+        if type == "prewarm" {
+            prewarm(message)
+            return
+        }
         guard let session, message["session"] as? String == session else { return }
         switch type {
         case "stop": stop()
@@ -185,6 +189,30 @@ final class PlaybackBridge {
         default: break
         }
         if type != "stop" { tick(force: true) }
+    }
+
+    /// Fetches the opening bytes of a source the player may load next, such as
+    /// the next episode or the title on screen, plus Matroska cues or a trailing
+    /// MP4 index when a cold open would read them. AetherEngine keys them by the
+    /// exact URL, and the first load of that URL adopts them. It needs no
+    /// session, so it runs while another title plays, and it never queues behind
+    /// the playing session for the origin.
+    private func prewarm(_ message: [String: Any]) {
+        guard let raw = message["url"] as? String, let url = URL(string: raw),
+              ["http", "https"].contains(url.scheme ?? ""), url.host != nil else { return }
+        if AetherEngine.isPrewarmed(url: url) {
+            send(["type": "prewarm", "url": raw, "warm": true])
+            return
+        }
+        let headers = message["headers"] as? [String: String] ?? [:]
+        let bytes = (message["bytes"] as? Int).map { min(max($0, 2 << 20), 32 << 20) }
+        Task { [weak self] in
+            let report = await Task.detached(priority: .utility) {
+                await AetherEngine.prewarm(url: url, httpHeaders: headers, byteBudget: bytes)
+            }.value
+            self?.send(["type": "prewarm", "url": raw, "warm": report.isWarm,
+                        "retainedBytes": report.retainedBytes, "declined": report.declined.map { $0 as Any } ?? NSNull()])
+        }
     }
 
     private func begin(name: String, url: URL, message: [String: Any]) {
@@ -624,6 +652,12 @@ final class PlaybackBridge {
         var message = fields
         message["type"] = type
         message["session"] = session
+        send(message)
+    }
+
+    /// Sends one event. Events without a session (a prewarm result) are for
+    /// diagnostics; the shell forwards only the active session's events.
+    private func send(_ message: [String: Any]) {
         guard let data = encoded(message) else { return }
         data.withUnsafeBytes { callback(context, $0.bindMemory(to: UInt8.self).baseAddress, data.count) }
     }

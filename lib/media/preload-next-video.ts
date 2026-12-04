@@ -19,6 +19,12 @@ export function videoPreloadAllowed(node?: HTMLVideoElement | null, seconds = 20
     return false;
 }
 
+/** Where playback of this media starts, in seconds. */
+function resumeSeconds(media: MediaToPlay) {
+    const position = media.resumePositionTicks;
+    return typeof position === "number" && Number.isFinite(position) && position > 0 ? position : 0;
+}
+
 export function releaseNativePreload(url: string) {
     try {
         const target = new URL(url);
@@ -35,14 +41,29 @@ export async function preloadNextVideo(media: MediaToPlay, native: boolean, dura
         const preferences = readPlaybackPreferences();
         const source = preferences.mediaFlowMode && preferences.mediaFlowMode !== "off"
             ? await resolveMediaFlowSource(media.streamUrl, signal, preferences) : media.streamUrl;
-        return preloadWebVideo(source, signal);
+        return preloadWebVideo(source, signal, resumeSeconds(media));
     }
-    // The packaged desktop already owns a loopback Next server. Reuse it rather
-    // than spawning another mpv decoder or relying on WebKit's unrelated cache.
-    if (!["macos", "windows", "linux"].includes(desktopBridge()?.platform || "")
-    || location.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
-    || /\.(?:m3u8|mpd)(?:[?#]|$)/i.test(media.streamUrl)) return;
+    if (/\.(?:m3u8|mpd)(?:[?#]|$)/i.test(media.streamUrl)) return;
     const bytes = media.subtitleVideoSize && duration > 0 ? Math.ceil(media.subtitleVideoSize / duration * 8) : 8 * 1024 * 1024;
+    const bridge = desktopBridge();
+    if (bridge?.capabilities?.streamWarm) {
+        // The engine that will play this URL loads its opening bytes and its end
+        // of file (Matroska cues, a trailing MP4 index) over a warm connection.
+        // A load of the same URL adopts them, so the URL does not change.
+        // The shell picks the engine from this setting, which it otherwise
+        // learns only at the first load.
+        if (bridge.capabilities.aetherPlayback) {
+            const preferences = readPlaybackPreferences();
+            bridge.send({ type: "native-engine", engine: preferences.macPlaybackEngine, audioLanguage: preferences.audioLanguage });
+        }
+        bridge.send({ type: "stream-warm", url: media.streamUrl, headers: media.requestHeaders || {},
+            bytes: Math.max(bytes, 8 * 1024 * 1024), startPosition: resumeSeconds(media) });
+        return { claim() {}, dispose() {} };
+    }
+    // Older shells: the packaged desktop already owns a loopback Next server.
+    // Reuse it rather than spawning another decoder or using WebKit's cache.
+    if (!["macos", "windows", "linux"].includes(bridge?.platform || "")
+    || location.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) return;
     const response = await fetch("/api/playback/preload", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: media.streamUrl, headers: media.requestHeaders, bytes }), signal });
     if (response.status !== 200) return;

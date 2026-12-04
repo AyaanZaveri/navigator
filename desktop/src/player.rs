@@ -147,11 +147,20 @@ impl Player {
                 let mut batch = 0;
                 for command in inbox.try_iter().take(32) {
                     batch += 1;
+                    // Prepares a later load's relay off this thread. A shared-cache
+                    // load of the same URL adopts it; direct mode has no relay.
+                    if let Command::StreamWarm { url, headers, bytes, start_position } = command {
+                        if source_mode == crate::media_cache::PlaybackSourceMode::SharedCache {
+                            let _ = std::thread::Builder::new().name("media-warm-start".into())
+                                .spawn(move || crate::media_cache::MediaSource::warm(&url, &headers, bytes, start_position));
+                        }
+                        continue;
+                    }
                     let target = match &command {
                         Command::Load { session, .. } | Command::Play { session } | Command::Pause { session }
                         | Command::Seek { session, .. } | Command::Volume { session, .. } | Command::Muted { session, .. }
                         | Command::SubtitleDelay { session, .. } | Command::AudioDelay { session, .. } | Command::Rate { session, .. } | Command::Track { session, .. } | Command::Stop { session } | Command::Thumbnail { session, .. } | Command::PreviewWarm { session } | Command::VideoFit { session, .. } | Command::Glass { session, .. } => session,
-                        Command::MediaMetadata { .. } | Command::UpdateStatus {} | Command::UpdateCheck { .. } | Command::UpdateAutomatic { .. } | Command::WindowControlsVisible { .. } | Command::Fullscreen { .. } | Command::WindowDrag { .. } | Command::WindowControl { .. } | Command::AppReady { .. } | Command::ClientStage { .. } | Command::GlassConsumed { .. } | Command::NativeHdrPeak { .. } | Command::NativeEngine { .. } => continue,
+                        Command::MediaMetadata { .. } | Command::UpdateStatus {} | Command::UpdateCheck { .. } | Command::UpdateAutomatic { .. } | Command::WindowControlsVisible { .. } | Command::Fullscreen { .. } | Command::WindowDrag { .. } | Command::WindowControl { .. } | Command::AppReady { .. } | Command::ClientStage { .. } | Command::GlassConsumed { .. } | Command::NativeHdrPeak { .. } | Command::NativeEngine { .. } | Command::StreamWarm { .. } => continue,
                     };
                     if !matches!(command, Command::Load { .. }) && target != &desired { continue; }
                     let target = target.clone();
@@ -260,7 +269,7 @@ impl Player {
                             if let Some(previews) = &previews { previews.warm(); }
                             Ok(())
                         },
-                        Command::MediaMetadata { .. } | Command::UpdateStatus {} | Command::UpdateCheck { .. } | Command::UpdateAutomatic { .. } | Command::WindowControlsVisible { .. } | Command::Fullscreen { .. } | Command::WindowDrag { .. } | Command::WindowControl { .. } | Command::AppReady { .. } | Command::ClientStage { .. } | Command::GlassConsumed { .. } | Command::NativeHdrPeak { .. } | Command::NativeEngine { .. } => unreachable!(),
+                        Command::MediaMetadata { .. } | Command::UpdateStatus {} | Command::UpdateCheck { .. } | Command::UpdateAutomatic { .. } | Command::WindowControlsVisible { .. } | Command::Fullscreen { .. } | Command::WindowDrag { .. } | Command::WindowControl { .. } | Command::AppReady { .. } | Command::ClientStage { .. } | Command::GlassConsumed { .. } | Command::NativeHdrPeak { .. } | Command::NativeEngine { .. } | Command::StreamWarm { .. } => unreachable!(),
                     };
                     if let Err(message) = result { emit(json!({"type":"error","session":target,"message":message})); }
                 }
@@ -1326,5 +1335,159 @@ mod tests {
         player.join();
         std::fs::remove_file(subtitle).unwrap();
         std::fs::remove_file(bitmap).unwrap();
+    }
+
+    /// Seconds buffered after the clock, read as `videoPreloadAllowed` reads the
+    /// native handle: reported ranges replace the single buffered position.
+    fn buffered_ahead(state: &Value) -> f64 {
+        let position = state["position"].as_f64().unwrap_or(0.0);
+        let mut ranges: Vec<(f64, f64)> = match state["bufferedRanges"].as_array() {
+            Some(list) => list.iter().filter_map(|range| {
+                let (start, end) = (range["start"].as_f64()?, range["end"].as_f64()?);
+                (end > start.max(0.0)).then_some((start.max(0.0), end))
+            }).collect(),
+            None => vec![(0.0, position.max(state["buffered"].as_f64().unwrap_or(0.0)))],
+        };
+        ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut merged: Vec<(f64, f64)> = Vec::new();
+        for (start, end) in ranges {
+            match merged.last_mut() {
+                Some(last) if last.1 >= start => last.1 = last.1.max(end),
+                _ => merged.push((start, end)),
+            }
+        }
+        merged.iter().find(|range| range.0 <= position && range.1 > position).map_or(0.0, |range| range.1 - position)
+    }
+
+    /// Time to the first picture from a slow origin, directly and through
+    /// Navigator's real preload cache, plus the buffered-ahead seconds that the
+    /// next-episode preload gate reads. Same scenarios as the Aether bridge's
+    /// streamPreload test.
+    #[test]
+    #[ignore = "set NAVIGATOR_TEST_LIBMPV, NAVIGATOR_STREAM_PRELOAD_ORIGIN and NAVIGATOR_STREAM_PRELOAD_SERVER"]
+    fn headless_stream_preload() {
+        let library = std::path::absolute(std::env::var("NAVIGATOR_TEST_LIBMPV").unwrap()).unwrap();
+        #[cfg(windows)]
+        crate::platform::prepare_library(&library);
+        aiostreams_thumbs::library_dirs(vec![library.parent().unwrap().to_path_buf()]);
+        let origin = std::env::var("NAVIGATOR_STREAM_PRELOAD_ORIGIN").unwrap();
+        let server = std::env::var("NAVIGATOR_STREAM_PRELOAD_SERVER").unwrap();
+        let rounds: u32 = std::env::var("NAVIGATOR_STREAM_PRELOAD_ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
+        let bytes: u64 = std::env::var("NAVIGATOR_STREAM_PRELOAD_BYTES").ok().and_then(|v| v.parse().ok()).unwrap_or(8 << 20);
+        let engine = match std::env::var("NAVIGATOR_STREAM_PRELOAD_PROFILE") {
+            Ok(profile) if !profile.is_empty() => format!("libmpv-{}/{profile}", std::env::consts::OS),
+            _ => format!("libmpv-{}", std::env::consts::OS),
+        };
+        let row = |scenario: &str, mut value: Value| {
+            value["engine"] = json!(engine);
+            value["scenario"] = json!(scenario);
+            println!("STREAM_PRELOAD {value}");
+        };
+        let prepare = |source: &str| -> (Option<String>, f64) {
+            let text = ureq::get(format!("{server}/prepare")).query("url", source).query("bytes", bytes.to_string())
+                .call().unwrap().body_mut().read_to_string().unwrap();
+            let reply: Value = serde_json::from_str(&text).unwrap();
+            let url = reply["token"].as_str().map(|token| format!("{server}/preload?token={token}"));
+            (url, reply["ms"].as_f64().unwrap_or(0.0))
+        };
+        // A fresh player per load, so no relay or demuxer cache carries over.
+        let play = |url: &str, start: f64, sample: u32, warm_during: Option<&str>| -> Value {
+            let mpv = Arc::new(Mpv::new(&library, &[("config", "no"), ("vo", "null"), ("ao", "null"), ("idle", "yes"), ("terminal", "no")]).unwrap());
+            let (send, inbox) = mpsc::channel::<Value>();
+            let mut player = Player::start(mpv, move |value| { let _ = send.send(value); }, |_, _| {}).unwrap();
+            let began = Instant::now();
+            let ms = || began.elapsed().as_secs_f64() * 1000.0;
+            player.send(Command::Load { session: "preload".into(), url: url.into(), headers: BTreeMap::new(), start_position: start });
+            let (mut loaded, mut ready, mut playing, mut error) = (None, None, None, false);
+            let mut state = json!({});
+            let deadline = began + Duration::from_secs(90);
+            while playing.is_none() && !error {
+                let Some(left) = deadline.checked_duration_since(Instant::now()) else { break };
+                let Ok(value) = inbox.recv_timeout(left) else { break };
+                match value["type"].as_str() {
+                    Some("loaded") if loaded.is_none() => loaded = Some(ms()),
+                    Some("ready") if ready.is_none() => ready = Some(ms()),
+                    Some("error") => error = true,
+                    Some("state") => {
+                        state = value["state"].clone();
+                        if state["position"].as_f64().unwrap_or(0.0) > start + 0.3 { playing = Some(ms()); }
+                    }
+                    _ => {}
+                }
+            }
+            let mut result = json!({"error": error, "start": start, "loadedMs": loaded, "readyMs": ready, "playingMs": playing});
+            if sample > 0 {
+                let mut ahead = Vec::new();
+                for second in 0..sample {
+                    // The next episode warms while this one plays, from the same origin.
+                    if second == 4 && let Some(next) = warm_during {
+                        player.send(Command::StreamWarm { url: next.into(), headers: BTreeMap::new(), bytes: Some(bytes), start_position: 0.0 });
+                    }
+                    let until = Instant::now() + Duration::from_secs(1);
+                    while let Some(left) = until.checked_duration_since(Instant::now()) {
+                        match inbox.recv_timeout(left) {
+                            Ok(value) if value["type"] == "state" => state = value["state"].clone(),
+                            Ok(_) => {}
+                            Err(_) => break,
+                        }
+                    }
+                    ahead.push(buffered_ahead(&state));
+                }
+                result["ahead"] = json!(ahead);
+                result["bufferedRanges"] = state["bufferedRanges"].clone();
+                result["buffered"] = state["buffered"].clone();
+                result["position"] = state["position"].clone();
+            }
+            player.begin_shutdown();
+            player.join();
+            result
+        };
+        let mut run = 0;
+        for round in 1..=rounds {
+            for start in [0.0, 200.0] {
+                let label = if start > 0.0 { "resume" } else { "start" };
+                run += 1;
+                let mut direct = play(&format!("{origin}?run={run}"), start, 0, None);
+                direct["round"] = json!(round);
+                row(&format!("direct-{label}"), direct);
+                run += 1;
+                let (url, prepare_ms) = prepare(&format!("{origin}?run={run}"));
+                let Some(url) = url else {
+                    row(&format!("preload-{label}"), json!({"round": round, "prepared": false, "prepareMs": prepare_ms}));
+                    continue;
+                };
+                let mut cached = play(&url, start, 0, None);
+                cached["round"] = json!(round);
+                cached["prepared"] = json!(true);
+                cached["prepareMs"] = json!(prepare_ms);
+                cached["bytes"] = json!(bytes);
+                row(&format!("preload-{label}"), cached);
+                // The relay's own standby source, as a stream-warm command prepares it.
+                run += 1;
+                let source = format!("{origin}?run={run}");
+                let started = Instant::now();
+                crate::media_cache::MediaSource::warm(&source, &BTreeMap::new(), Some(bytes), start);
+                while !crate::media_cache::MediaSource::warmed(&source) && started.elapsed() < Duration::from_secs(60) {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                let (prepared, prepare_ms) = (crate::media_cache::MediaSource::warmed(&source), started.elapsed().as_secs_f64() * 1000.0);
+                let mut warmed = play(&source, start, 0, None);
+                warmed["round"] = json!(round);
+                warmed["prepared"] = json!(prepared);
+                warmed["prepareMs"] = json!(prepare_ms);
+                warmed["bytes"] = json!(bytes);
+                row(&format!("prewarm-{label}"), warmed);
+            }
+        }
+        // The next-episode preload starts only with 20 s buffered after the clock.
+        run += 1;
+        let next = format!("{origin}?run={}", run + 1);
+        let mut buffer = play(&format!("{origin}?run={run}"), 30.0, 25, Some(&next));
+        buffer["nextWarmed"] = json!(crate::media_cache::MediaSource::warmed(&next));
+        row("buffer-ahead", buffer);
+        // The prewarmed next episode, loaded after the current one stops.
+        let mut following = play(&next, 0.0, 0, None);
+        following["warmedDuringPlayback"] = json!(true);
+        row("next-after-prewarm", following);
     }
 }
