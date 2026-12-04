@@ -52,7 +52,9 @@ export async function nuvioSignIn(email: string, password: string): Promise<Nuvi
 }
 
 export async function nuvioSignOut(session: NuvioSession) {
-    await nuvioFetch("/auth/v1/logout", { method: "POST", token: session.accessToken, body: {}, timeoutMs: 5_000 });
+    // Supabase signs out every device by default. End only this session, so the
+    // user's Nuvio apps on other devices stay signed in.
+    await nuvioFetch("/auth/v1/logout?scope=local", { method: "POST", token: session.accessToken, body: {}, timeoutMs: 5_000 });
 }
 
 export async function sealNuvioSession(session: NuvioSession): Promise<string> {
