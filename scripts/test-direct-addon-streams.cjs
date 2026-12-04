@@ -22,6 +22,15 @@ const streams = () => Response.json({ streams: [{ url: 'https://video.example/mo
     assert.equal(calls.length, 1); assert.equal(result.length, 2);
     assert.equal(result[0].name, 'Provider'); assert.equal(result[1].infoHash, 'fixture');
 
+    const mixed = await fresh()(addon, 'tt123', 'movie', signal, async () => Response.json({ streams: [
+        { url: 'https://video.example/a.mkv', name: '[TB+] 1080p' },
+        { url: 'https://video.example/b.mkv', name: '[TB download] 2160p' },
+        { url: 'https://video.example/c.mkv', name: '⏳ 720p' },
+        { url: 'https://video.example/d.mkv', name: '1080p' },
+    ] }));
+    assert.deepEqual(Array.from(mixed, stream => stream.url), ['https://video.example/a.mkv', 'https://video.example/d.mkv'],
+        'Hide streams the add-on marks as uncached, and keep cached or unknown streams');
+
     for (const failure of ['network', 'timeout', 401, 403, 405]) {
         calls = [];
         await assert.rejects(fresh()(addon, 'tt123', 'movie', signal, async url => {
