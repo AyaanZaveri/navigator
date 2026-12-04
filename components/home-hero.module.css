@@ -407,6 +407,27 @@
   border-radius: 9999px;
 }
 
+/* Frost the dark-mode details button so the artwork tints it, instead of a
+   flat grey disc beside the white Play pill. */
+:global(html.dark) .detailsButton {
+  background: rgb(255 255 255 / 0.14);
+  color: rgb(255 255 255);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :global(html.dark) .detailsButton:hover { background: rgb(255 255 255 / 0.2); }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :global(html.dark) .detailsButton {
+    background: var(--secondary);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 .detailsIcon {
   display: grid;
   place-items: center;
