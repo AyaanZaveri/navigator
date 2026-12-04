@@ -141,6 +141,7 @@ async function main(){
     scrollHeight:page.scrollHeight,
     viewport:[innerWidth,innerHeight,devicePixelRatio],
     nativeInfo:window.__nativeInfo||null,
+    focused:document.hasFocus(),visibility:document.visibilityState,
     userAgent:navigator.userAgent};
 }
 
