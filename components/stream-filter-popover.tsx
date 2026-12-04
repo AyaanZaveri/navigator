@@ -36,12 +36,13 @@ function FormatLabel({ tag, label }: { tag: string; label: string }) {
   return label;
 }
 
-export function StreamFilterPopover({ value, groups, loading, onChange, container }: {
+export function StreamFilterPopover({ value, groups, loading, onChange, container, triggerClassName }: {
   value: string[];
   groups: AvailableStreamFilterGroups;
   loading: boolean;
   onChange(_value: string[]): void;
   container?: HTMLElement | null;
+  triggerClassName?: string;
 }) {
   const reducedMotion = useReducedMotion();
   const toggle = (tag: string) => onChange(value.includes(tag) ? value.filter(item => item !== tag) : [...value, tag]);
@@ -52,7 +53,7 @@ export function StreamFilterPopover({ value, groups, loading, onChange, containe
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" className={styles.trigger} aria-label={value.length ? `Filters, ${value.length} selected` : "Filters"}>
+        <Button type="button" variant="outline" className={triggerClassName ? `${styles.trigger} ${triggerClassName}` : styles.trigger} aria-label={value.length ? `Filters, ${value.length} selected` : "Filters"}>
           <SlidersHorizontal aria-hidden="true" className="text-muted-foreground" />
           <span>Filters</span>
           <AnimatePresence initial={false}>
