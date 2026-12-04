@@ -23,7 +23,7 @@ export async function readCatalog(
     const [session, token, provider, preferAddonMetadata] = await Promise.all([getAuthData(), readArtworkToken(), getMetadataProvider(), getPreferAddonMetadata()]);
     signal?.throwIfAborted();
     const identity = opaqueMetadataIdentity([
-        session.user._id, session.issuedAt, session.authKey, transportUrl, type, catalogId, token, provider, preferAddonMetadata, maxItems,
+        session.user._id, session.scopeKey, session.issuedAt, transportUrl, type, catalogId, token, provider, preferAddonMetadata, maxItems,
     ]);
     const read = unstable_cache(async () => {
         // A caller leaving must not cancel a cache fill used by another caller.

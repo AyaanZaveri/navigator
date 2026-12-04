@@ -14,11 +14,11 @@ export class LibraryNotFound extends Error {}
 /** Account/manifest-scoped short-lived metadata snapshots let paging and search
  * reuse one catalog read. Watched state/progress are fetched independently. */
 export async function loadLibraryPage(addonUrl: string, query: LibraryQuery) {
-    const { authKey } = await getAuthData();
+    const { scopeKey } = await getAuthData();
     const addons = await getInstalledAddons();
     const addon = addons.find(candidate => candidate.transportUrl === addonUrl);
     if (!addon) throw new LibraryNotFound("Library not found");
-    const key = JSON.stringify([authKey, addonUrl, addon.manifest.catalogs]);
+    const key = JSON.stringify([scopeKey, addonUrl, addon.manifest.catalogs]);
     const snapshot = snapshots.get(key);
     let items: MediaItem[];
     if (snapshot && snapshot.expires > Date.now()) {
