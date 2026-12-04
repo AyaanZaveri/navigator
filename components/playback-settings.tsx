@@ -106,19 +106,11 @@ export function PlaybackSettings() {
         </Field>
         <Field orientation="horizontal">
           <FieldContent>
-            <FieldLabel htmlFor="continue-watching-prefetch">Preload Continue Watching</FieldLabel>
-            <FieldDescription id="continue-watching-prefetch-description">Find streams before you resume</FieldDescription>
+            <FieldLabel htmlFor="playback-prefetch">Preload playback</FieldLabel>
+            <FieldDescription id="playback-prefetch-description">Finds the stream and loads its first seconds when you point at Play, Resume or an episode. Uses extra data.</FieldDescription>
           </FieldContent>
-          <Switch id="continue-watching-prefetch" aria-describedby="continue-watching-prefetch-description" checked={playbackPreferences.continueWatchingPrefetch}
-            onCheckedChange={continueWatchingPrefetch => updatePlaybackPreferences({ continueWatchingPrefetch })} />
-        </Field>
-        <Field orientation="horizontal">
-          <FieldContent>
-            <FieldLabel htmlFor="title-prefetch">Preload streams before Play</FieldLabel>
-            <FieldDescription id="title-prefetch-description">When you point at or focus Play, a stream or an episode, find the stream and load its first seconds</FieldDescription>
-          </FieldContent>
-          <Switch id="title-prefetch" aria-describedby="title-prefetch-description" checked={playbackPreferences.titlePrefetch}
-            onCheckedChange={titlePrefetch => updatePlaybackPreferences({ titlePrefetch })} />
+          <Switch id="playback-prefetch" aria-describedby="playback-prefetch-description" checked={playbackPreferences.playbackPrefetch}
+            onCheckedChange={playbackPrefetch => updatePlaybackPreferences({ playbackPrefetch })} />
         </Field>
         {!desktop && <Field orientation="horizontal">
           <FieldContent>

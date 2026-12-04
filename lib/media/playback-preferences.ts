@@ -3,8 +3,9 @@ export const KEYBOARD_SEEK_SECONDS = { min: 1, max: 60, default: 10 } as const;
 export interface PlaybackPreferences {
   keyboardSeekBackwardSeconds: number;
   keyboardSeekForwardSeconds: number;
-  continueWatchingPrefetch: boolean;
-  titlePrefetch: boolean;
+  /** Finds the stream and loads its first seconds on clear intent to play:
+   * Continue Watching, title Play, episodes, stream rows, Shuffle and the hero. */
+  playbackPrefetch: boolean;
   metadataPrefetch: boolean;
   episodeAutoplay: boolean;
   episodePrefetch: boolean;
@@ -27,7 +28,7 @@ export interface PlaybackPreferences {
 export const DEFAULT_PLAYBACK_PREFERENCES: PlaybackPreferences = {
   keyboardSeekBackwardSeconds: KEYBOARD_SEEK_SECONDS.default,
   keyboardSeekForwardSeconds: KEYBOARD_SEEK_SECONDS.default,
-  continueWatchingPrefetch: true, titlePrefetch: true, metadataPrefetch: true,
+  playbackPrefetch: true, metadataPrefetch: true,
   episodeAutoplay: true, episodePrefetch: true, openStreamsOnEpisodeSelect: false,
   autoSelectWebStream: false, webGpuPlayback: true, nativeWebGpuDecoding: false, hdrOutput: false, hdrPeakNits: 1000, nativeHdrPeakNits: null, macPlaybackEngine: "mpv",
   mediaFlowMode: "off", mediaFlowUrl: "", mediaFlowPassword: "",
@@ -66,14 +67,17 @@ function normalizeSeekSeconds(value: unknown) {
 }
 export function normalizePlaybackPreferences(value: unknown): PlaybackPreferences {
   const candidate = value && typeof value === "object"
-    ? value as Partial<PlaybackPreferences> & { macHdrPeakNits?: unknown; keyboardSeekSeconds?: unknown }
+    ? value as Partial<PlaybackPreferences> & { macHdrPeakNits?: unknown; keyboardSeekSeconds?: unknown;
+      continueWatchingPrefetch?: unknown; titlePrefetch?: unknown }
     : {};
   const nativePeak = candidate.nativeHdrPeakNits === undefined ? candidate.macHdrPeakNits : candidate.nativeHdrPeakNits;
   return {
     keyboardSeekBackwardSeconds: normalizeSeekSeconds(candidate.keyboardSeekBackwardSeconds ?? candidate.keyboardSeekSeconds),
     keyboardSeekForwardSeconds: normalizeSeekSeconds(candidate.keyboardSeekForwardSeconds ?? candidate.keyboardSeekSeconds),
-    continueWatchingPrefetch: candidate.continueWatchingPrefetch !== false, metadataPrefetch: candidate.metadataPrefetch !== false,
-    titlePrefetch: candidate.titlePrefetch !== false,
+    // One switch replaced two. Turning off either earlier switch keeps preloading off.
+    playbackPrefetch: typeof candidate.playbackPrefetch === "boolean" ? candidate.playbackPrefetch
+      : candidate.continueWatchingPrefetch !== false && candidate.titlePrefetch !== false,
+    metadataPrefetch: candidate.metadataPrefetch !== false,
     episodeAutoplay: candidate.episodeAutoplay !== false,
     episodePrefetch: candidate.episodePrefetch !== false,
     openStreamsOnEpisodeSelect: candidate.openStreamsOnEpisodeSelect === true,

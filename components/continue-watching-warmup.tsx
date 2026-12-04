@@ -21,7 +21,7 @@ export function ContinueWatchingWarmup({ items, children }: { items: MediaItem[]
     useContinueWatchingMetadata(root, items);
     const manager = useRef<Manager | null>(null);
     const { authenticated } = useAccountAccess();
-    const { playbackPreferences: { continueWatchingPrefetch } } = useSettings();
+    const { playbackPreferences: { playbackPrefetch: continueWatchingPrefetch } } = useSettings();
     const playing = useIsPlayerVisible();
     useEffect(() => {
         if (!continueWatchingPrefetch || !authenticated || playing || !root.current) return;

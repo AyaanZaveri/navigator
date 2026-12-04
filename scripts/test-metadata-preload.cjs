@@ -9,7 +9,7 @@ const window = { innerWidth: 1000, innerHeight: 800, addEventListener() {}, remo
 const globals = { document, navigator, window, IntersectionObserver: class { observe() {} disconnect() {} } };
 const dependencies = h => ({ react: h.react,
     './stream-query-provider': { useMetadataWarmup: () => ({ enqueue: (media, intent) => queued.push({ media, intent }), setAllowed: value => allowed.push(value) }) },
-    '@/contexts/settings-context': { useSettings: () => ({ playbackPreferences: { metadataPrefetch: preference, continueWatchingPrefetch: false } }) },
+    '@/contexts/settings-context': { useSettings: () => ({ playbackPreferences: { metadataPrefetch: preference, playbackPrefetch: false } }) },
     '@/contexts/account-context': { useAccountAccess: () => ({ authenticated: true }) },
 });
 const drainIdle = () => { const callbacks = [...idle.values()]; idle.clear(); callbacks.forEach(callback => callback()); };
