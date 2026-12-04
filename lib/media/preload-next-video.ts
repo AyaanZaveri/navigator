@@ -37,12 +37,20 @@ export async function preloadNextVideo(media: MediaToPlay, native: boolean, dura
             ? await resolveMediaFlowSource(media.streamUrl, signal, preferences) : media.streamUrl;
         return preloadWebVideo(source, signal);
     }
-    // The packaged desktop already owns a loopback Next server. Reuse it rather
-    // than spawning another mpv decoder or relying on WebKit's unrelated cache.
-    if (!["macos", "windows", "linux"].includes(desktopBridge()?.platform || "")
-    || location.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
-    || /\.(?:m3u8|mpd)(?:[?#]|$)/i.test(media.streamUrl)) return;
+    if (/\.(?:m3u8|mpd)(?:[?#]|$)/i.test(media.streamUrl)) return;
     const bytes = media.subtitleVideoSize && duration > 0 ? Math.ceil(media.subtitleVideoSize / duration * 8) : 8 * 1024 * 1024;
+    const bridge = desktopBridge();
+    if (bridge?.capabilities?.streamWarm) {
+        // The engine that will play this URL loads its opening bytes and its end
+        // of file (Matroska cues, a trailing MP4 index) over a warm connection.
+        // A load of the same URL adopts them, so the URL does not change.
+        bridge.send({ type: "stream-warm", url: media.streamUrl, headers: media.requestHeaders || {}, bytes: Math.max(bytes, 8 * 1024 * 1024) });
+        return { claim() {}, dispose() {} };
+    }
+    // Older shells: the packaged desktop already owns a loopback Next server.
+    // Reuse it rather than spawning another decoder or using WebKit's cache.
+    if (!["macos", "windows", "linux"].includes(bridge?.platform || "")
+    || location.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) return;
     const response = await fetch("/api/playback/preload", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: media.streamUrl, headers: media.requestHeaders, bytes }), signal });
     if (response.status !== 200) return;
