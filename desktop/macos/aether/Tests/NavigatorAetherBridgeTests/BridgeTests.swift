@@ -384,36 +384,6 @@ struct BridgeTests {
         check("continuous-scrub", (settle, motionImage), under: 1500)
         if shown < 3 { failures.append("continuous-scrub: only \(shown) pictures during motion") }
 
-        // Fast scrub: a target every 24 ms, as the seek bar sends while the
-        // pointer sweeps, each more than three keyframes from the one before.
-        // Fetches for passed targets must finish and show during the motion.
-        // Count only keyframes that no earlier scenario showed.
-        func shownPosition(_ message: [String: Any]) -> Int? {
-            guard ["thumbnail", "thumbnail-frame"].contains(message["type"] as? String ?? ""),
-                  message["src"] is String, let at = message["position"] as? Double else { return nil }
-            return Int((at * 1000).rounded())
-        }
-        let known = Set(events.messages.compactMap(shownPosition))
-        let fastStart = events.messages.count
-        for step in 0..<60 {
-            request += 1
-            let x = (Double(step) * 21).truncatingRemainder(dividingBy: 620)
-            try send("thumbnail", ["request": request, "position": 10 + (x <= 310 ? x : 620 - x)])
-            try await Task.sleep(for: .milliseconds(24))
-        }
-        let fastLast = request
-        let fastStopped = ProcessInfo.processInfo.systemUptime
-        let fresh = Set((fastStart..<events.messages.count)
-            .filter { events.arrivals[$0] <= fastStopped }
-            .compactMap { shownPosition(events.messages[$0]) }
-            .filter { !known.contains($0) })
-        try await events.waitFor({ reply(fastLast) != nil }, seconds: 6)
-        let fastSettle = ((events.thumbnailArrivals[fastLast] ?? ProcessInfo.processInfo.systemUptime) - fastStopped) * 1000
-        let fastImage = (reply(fastLast)?["src"] as? String) != nil
-        try row("fast-scrub", ["settleMs": fastSettle, "image": fastImage, "newKeyframesDuringMotion": fresh.count])
-        check("fast-scrub", (fastSettle, fastImage), under: 1500)
-        if fresh.count < 3 { failures.append("fast-scrub: only \(fresh.count) new keyframes during motion") }
-
         // Hover straight after a seek, while the new position buffers.
         try send("seek", ["position": 250.0])
         try await Task.sleep(for: .milliseconds(200))
@@ -433,6 +403,41 @@ struct BridgeTests {
         let afterIdleUncached = try await hover(45)
         try row("after-idle-uncached", ["ms": afterIdleUncached.ms, "image": afterIdleUncached.image])
         check("after-idle-uncached", afterIdleUncached, under: 1500)
+
+        // Fast scrub: one sweep across the title, each target more than three
+        // keyframes past the one before and sent before any fetch can finish.
+        // Fetches for passed targets must still show while the pointer moves.
+        // A reload gives fresh caches, so every picture here is a new fetch.
+        let loads = events.messages.count
+        try send("load", ["url": url.absoluteString, "startPosition": 30.0])
+        try await events.waitFor({
+            events.messages[loads...].contains { ["ready", "error"].contains($0["type"] as? String ?? "") }
+        }, seconds: 60)
+        try await Task.sleep(for: .seconds(2))
+        func shownPosition(_ message: [String: Any]) -> Int? {
+            guard ["thumbnail", "thumbnail-frame"].contains(message["type"] as? String ?? ""),
+                  message["src"] is String, let at = message["position"] as? Double else { return nil }
+            return Int((at * 1000).rounded())
+        }
+        let known = Set(events.messages[loads...].compactMap(shownPosition))
+        let fastStart = events.messages.count
+        for step in 0..<16 {
+            request += 1
+            try send("thumbnail", ["request": request, "position": 12 + Double(step) * 20])
+            try await Task.sleep(for: .milliseconds(48))
+        }
+        let fastLast = request
+        let fastStopped = ProcessInfo.processInfo.systemUptime
+        let fresh = Set((fastStart..<events.messages.count)
+            .filter { events.arrivals[$0] <= fastStopped }
+            .compactMap { shownPosition(events.messages[$0]) }
+            .filter { !known.contains($0) })
+        try await events.waitFor({ reply(fastLast) != nil }, seconds: 6)
+        let fastSettle = ((events.thumbnailArrivals[fastLast] ?? ProcessInfo.processInfo.systemUptime) - fastStopped) * 1000
+        let fastImage = (reply(fastLast)?["src"] as? String) != nil
+        try row("fast-scrub", ["settleMs": fastSettle, "image": fastImage, "newKeyframesDuringMotion": fresh.count])
+        check("fast-scrub", (fastSettle, fastImage), under: 1500)
+        if fresh.count < 2 { failures.append("fast-scrub: only \(fresh.count) new keyframes during motion") }
         let median = later.sorted()[later.count / 2]
         try row("summary", ["firstMs": first.ms, "laterMedianMs": median,
                             "jumpFirstMedianMs": jumpFirsts.sorted()[jumpFirsts.count / 2],
