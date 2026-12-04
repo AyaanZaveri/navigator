@@ -20,7 +20,9 @@ const option = (name, fallback) => { const i = rest.indexOf(name); return i >= 0
 const wheel = option('--wheel', 'native');
 const surface = option('--surface', 'opaque');
 const name = option('--name', target);
-const nativeFlags = rest.filter((arg, i) => arg.startsWith('--') && !['--name', '--wheel', '--surface'].includes(arg) && !['--name', '--wheel', '--surface'].includes(rest[i - 1]));
+const runnerFlags = ['--name', '--wheel', '--surface', '--bundle'];
+const bundled = rest.includes('--bundle');
+const nativeFlags = rest.filter((arg, i) => arg.startsWith('--') && !runnerFlags.includes(arg) && !['--name', '--wheel', '--surface'].includes(rest[i - 1]));
 const output = resolve(process.env.SCROLL_FPS_OUTPUT || 'scroll-fps-results');
 await mkdir(output, { recursive: true });
 const run = promisify(execFile);
@@ -169,6 +171,30 @@ const targets = {
   edge: () => webdriver(driverDir('EDGEWEBDRIVER') || 'msedgedriver', [], { browserName: 'MicrosoftEdge', 'ms:edgeOptions': { args: ['--no-first-run'] } }),
   async native() {
     const binary = resolve('desktop/target/debug/examples', mac ? 'scroll-fps-check' : 'scroll-fps-check.exe');
+    if (bundled) {
+      // Launch Services activates a bundled app the way Finder opens Navigator.
+      // A binary spawned from a script stays in the background on macOS.
+      const app = resolve(output, 'ScrollFps.app');
+      await mkdir(resolve(app, 'Contents/MacOS'), { recursive: true });
+      await writeFile(resolve(app, 'Contents/MacOS/scroll-fps-check'), await readFile(binary), { mode: 0o755 });
+      await writeFile(resolve(app, 'Contents/Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>app.navigator.scroll-fps</string>
+<key>CFBundleExecutable</key><string>scroll-fps-check</string>
+<key>CFBundleName</key><string>ScrollFps</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+</dict></plist>`);
+      const stdoutFile = resolve(output, `${name}.stdout`);
+      const launched = run('open', ['-n', '-W', '--stdout', stdoutFile, app, '--args', pageUrl, ...nativeFlags], { timeout: 240_000 });
+      const report = await Promise.race([reported, launched.then(() => delay(2000)).then(() => { throw Error('The bundled app exited before reporting'); })]);
+      await launched.catch(() => {});
+      const native = (await readFile(stdoutFile, 'utf8').catch(() => '')).split('\n').find(line => line.startsWith('NATIVE '));
+      report.nativeInfo = native ? JSON.parse(native.slice(7)) : null;
+      return report;
+    }
     const child = spawn(binary, [pageUrl, ...nativeFlags], { stdio: ['ignore', 'pipe', 'inherit'] });
     let stdout = ''; child.stdout.on('data', b => stdout += b);
     const timer = setTimeout(() => child.kill(), 120_000);
