@@ -18,6 +18,41 @@
   gap: var(--space-2);
 }
 
+/* "View all" chevron that morphs into an arrow on hover or keyboard focus. */
+.viewAllArrow {
+  overflow: visible;
+}
+
+.viewAllArrowHead,
+.viewAllArrowShaft {
+  transition: transform 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), opacity 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.viewAllArrowShaft {
+  opacity: 0;
+  transform: scaleX(0);
+  transform-box: fill-box;
+  transform-origin: left center;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .viewAll:hover .viewAllArrowHead { transform: translateX(3px); }
+  .viewAll:hover .viewAllArrowShaft { opacity: 1; transform: scaleX(1); }
+}
+
+.viewAll:focus-visible .viewAllArrowHead { transform: translateX(3px); }
+.viewAll:focus-visible .viewAllArrowShaft { opacity: 1; transform: scaleX(1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .viewAllArrowHead,
+  .viewAllArrowShaft { transition: opacity 150ms ease-out; }
+  .viewAll:hover .viewAllArrowHead,
+  .viewAll:focus-visible .viewAllArrowHead { transform: none; }
+  .viewAllArrowShaft,
+  .viewAll:hover .viewAllArrowShaft,
+  .viewAll:focus-visible .viewAllArrowShaft { transform: none; opacity: 0; }
+}
+
 /* The heading opens the stream drawer, like a "See all" header link. */
 .previewHeading {
   display: inline-flex;
