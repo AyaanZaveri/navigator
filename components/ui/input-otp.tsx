@@ -1,7 +1,7 @@
 "use client";
 
 // shadcn/ui Input OTP (base-nova), styled with Navigator's text field tokens:
-// 12px outer corners, the text input fill and border, and the shared focus ring.
+// separate 12px slots with the text input fill and border, and the shared focus ring.
 import * as React from "react";
 import { OTPInput, OTPInputContext } from "input-otp";
 import { MinusIcon } from "lucide-react";
@@ -34,7 +34,7 @@ function InputOTPGroup({ className, ...props }: React.ComponentProps<"div">) {
         <div
             data-slot="input-otp-group"
             className={cn(
-                "flex items-center rounded-[12px]",
+                "flex items-center gap-2",
                 className
             )}
             {...props}
@@ -60,7 +60,7 @@ function InputOTPSlot({
             data-slot="input-otp-slot"
             data-active={isActive}
             className={cn(
-                "relative flex size-14 items-center justify-center border-y border-r border-[var(--text-input-border)] bg-[var(--text-input-fill)] text-xl font-medium text-foreground tabular-nums transition-[color,border-color,box-shadow] duration-200 ease-in-out outline-none motion-reduce:transition-none first:rounded-l-[12px] first:border-l last:rounded-r-[12px] aria-invalid:border-destructive data-[active=true]:z-10 data-[active=true]:border-ring data-[active=true]:ring-[3px] data-[active=true]:ring-ring/22 data-[active=true]:aria-invalid:border-destructive data-[active=true]:aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:data-[active=true]:aria-invalid:ring-destructive/40",
+                "relative flex size-14 items-center justify-center rounded-[12px] border border-[var(--text-input-border)] bg-[var(--text-input-fill)] text-xl font-medium text-foreground tabular-nums transition-[color,border-color,box-shadow] duration-200 ease-in-out outline-none motion-reduce:transition-none aria-invalid:border-destructive data-[active=true]:z-10 data-[active=true]:border-ring data-[active=true]:ring-[3px] data-[active=true]:ring-ring/22 data-[active=true]:aria-invalid:border-destructive data-[active=true]:aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:data-[active=true]:aria-invalid:ring-destructive/40",
                 className
             )}
             {...props}

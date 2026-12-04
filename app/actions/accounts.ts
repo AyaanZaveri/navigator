@@ -4,21 +4,15 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { cookieRequiresHttps } from "@/lib/cookie-policy";
 import { getAuthData } from "@/lib/server/auth";
-import { createSession, PRIMARY_ACCOUNT_COOKIE, SESSION_COOKIE, SESSION_SECONDS } from "@/lib/server/session";
+import { createSession, SESSION_COOKIE, SESSION_SECONDS } from "@/lib/server/session";
 import { NUVIO_SESSION_COOKIE, nuvioSignIn, sealNuvioSession } from "@/lib/server/sync/nuvio/session";
 import { listNuvioProfiles, verifyNuvioPin } from "@/lib/server/sync/nuvio/profiles";
 import { authenticateStremioProfile, listStremioProfiles } from "@/lib/server/sync/stremio/profiles";
-import type { AccountProfile, SyncProvider } from "@/lib/server/sync/types";
+import type { SyncProvider } from "@/lib/server/sync/types";
+import { readAccountsOverview, type AccountOverview } from "@/lib/server/account-overview";
 import { invalidateAddonCollection, signOutOfNuvio, signOutOfStremio } from "@/app/actions/auth";
 
-export type AccountOverview = {
-    provider: SyncProvider;
-    email: string;
-    primary: boolean;
-    profiles: AccountProfile[];
-    profileLimit: number;
-    profilesError: string | null;
-};
+export type { AccountOverview } from "@/lib/server/account-overview";
 
 function isProvider(value: unknown): value is SyncProvider {
     return value === "stremio" || value === "nuvio";
@@ -34,26 +28,7 @@ async function refreshAccountViews() {
 }
 
 export async function getAccountsOverview(): Promise<AccountOverview[]> {
-    const session = await getAuthData();
-    const accounts: AccountOverview[] = [];
-    if (session.stremio) {
-        const stremio = session.stremio;
-        const listed = await listStremioProfiles(stremio).catch(() => null);
-        accounts.push({
-            provider: "stremio", email: stremio.user.email, primary: session.primary === "stremio",
-            profiles: listed?.profiles ?? [], profileLimit: listed?.limit ?? 1,
-            profilesError: listed ? null : "Couldn’t load Stremio profiles. Reload to try again.",
-        });
-    }
-    if (session.nuvio) {
-        const listed = await listNuvioProfiles(session.nuvio).catch(() => null);
-        accounts.push({
-            provider: "nuvio", email: session.nuvio.user.email, primary: session.primary === "nuvio",
-            profiles: listed?.profiles ?? [], profileLimit: listed?.limit ?? 1,
-            profilesError: listed ? null : "Couldn’t load Nuvio profiles. Reload to try again.",
-        });
-    }
-    return accounts.sort((a, b) => Number(b.primary) - Number(a.primary));
+    return readAccountsOverview(await getAuthData());
 }
 
 export async function switchProfile(provider: SyncProvider, profileId: string, pin = ""): Promise<{ error: string | null; pinRequired?: boolean }> {
@@ -98,15 +73,6 @@ export async function switchProfile(provider: SyncProvider, profileId: string, p
     } catch {
         return { error: "Couldn’t switch profiles. Check your connection and try again." };
     }
-}
-
-export async function setPrimaryAccount(provider: SyncProvider): Promise<{ error: string | null }> {
-    if (!isProvider(provider)) return { error: "Choose an account and try again." };
-    const session = await getAuthData().catch(() => null);
-    if (!session?.[provider]) return { error: "Sign in to this account first." };
-    (await cookies()).set(PRIMARY_ACCOUNT_COOKIE, provider, { ...await cookieOptions(), httpOnly: false });
-    await refreshAccountViews();
-    return { error: null };
 }
 
 export async function signInToNuvio(email: string, password: string): Promise<{ error: string | null }> {
