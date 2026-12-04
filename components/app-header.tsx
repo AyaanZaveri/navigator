@@ -40,7 +40,7 @@ function ProfileMenu({ email, profile, onSignOut = logout }: ProfileMenuProps) {
             items={[
                 { label: "Home", icon: <Home size={16} aria-hidden="true" />, onSelect: () => router.push("/") },
                 { label: "Settings", keys: [shortcutModifier, ","], icon: <Settings size={16} aria-hidden="true" />, onSelect: () => router.push("/settings") },
-                { label: "Accounts and profiles", icon: <Users size={16} aria-hidden="true" />, onSelect: () => router.push("/settings/accounts") },
+                { label: "Accounts", icon: <Users size={16} aria-hidden="true" />, onSelect: () => router.push("/settings/accounts") },
                 { label: "Add-ons", icon: <Puzzle size={16} aria-hidden="true" />, onSelect: () => router.push("/addons") },
                 ...(mounted && ["android", "ios"].includes(desktopBridge()?.platform ?? "") ? [
                     { label: "App settings", icon: <Settings size={16} aria-hidden="true" />, onSelect: () => desktopBridge()?.send({ type: "settings" }) },
