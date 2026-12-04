@@ -1,6 +1,8 @@
 import * as artwork from "@/app/actions/artwork-settings";
 import * as webSearch from "@/app/actions/web-search-settings";
 import * as mdblist from "@/app/actions/mdblist-settings";
+import * as accounts from "@/app/actions/accounts";
+import type { AccountProfile } from "@/lib/server/sync/types";
 import type { DesktopBridge, NativeMessage, UpdateStatus } from "@/lib/desktop/bridge";
 import { KEYBOARD_SEEK_SECONDS, PLAYBACK_PREFERENCES_KEY, type PlaybackPreferences } from "@/lib/media/playback-preferences";
 import type { ModelsDevModel } from "@/lib/models-dev";
@@ -153,6 +155,54 @@ const actions = {
 };
 type Action = keyof typeof actions;
 
+const accountActions = {
+    getAccounts: () => accounts.getAccountsOverview(),
+    switchProfile: () => accounts.switchProfile("stremio", "fixture"),
+    setPrimary: () => accounts.setPrimaryAccount("stremio"),
+    signOut: () => accounts.signOutAccount("stremio"),
+    signInNuvio: () => accounts.signInToNuvio("fixture@example.com", "fixture"),
+};
+type AccountAction = keyof typeof accountActions;
+
+function fixtureProfile(id: string, name: string, extra: Partial<AccountProfile> = {}): AccountProfile {
+    return { id, name, hasPin: false, locked: false, isMaster: false, active: false, ...extra };
+}
+
+/** Simulated accounts. PIN-protected profiles accept 1234. */
+function accountFixtures(id: StateId): accounts.AccountOverview[] {
+    const origin = window.location.origin;
+    const stremio: accounts.AccountOverview = {
+        provider: "stremio", email: "morgan@example.com", primary: true, profileLimit: 6, profilesError: null,
+        profiles: [
+            fixtureProfile("s-main", "Morgan", { isMaster: true, active: true, imageUrl: `${origin}/web-app-manifest-192x192.png` }),
+            fixtureProfile("s-kids", "Kids", { color: "#f6c945" }),
+            fixtureProfile("s-sam", "Sam", { hasPin: true, color: "#1d4ed8" }),
+            fixtureProfile("s-guest", "Guest", { locked: true, imageUrl: `${origin}/missing-avatar.png`, color: "#0f766e" }),
+        ],
+    };
+    const nuvio: accounts.AccountOverview = {
+        provider: "nuvio", email: "morgan@example.net", primary: false, profileLimit: 6, profilesError: null,
+        profiles: [
+            fixtureProfile("n-morgan", "Morgan", { isMaster: true, active: true, color: "#7c3aed" }),
+            fixtureProfile("n-living-room", "Living room", { hasPin: true }),
+        ],
+    };
+    switch (id) {
+    case "accounts-stremio": return [{ ...stremio, profileLimit: 1, profiles: [fixtureProfile("s-main", "Main profile", { isMaster: true, active: true })] }];
+    case "accounts-stremio-profiles": return [stremio];
+    case "accounts-nuvio-main": return [{ ...nuvio, primary: true }, { ...stremio, primary: false }];
+    case "accounts-nuvio": return [{ ...nuvio, primary: true }];
+    case "accounts-long": return [
+        { ...stremio, email: "morgan.alexandra.featherstonehaugh-montgomery.household@extremely-long-example-domain.example.com",
+            profiles: stremio.profiles.map((profile, index) => index === 1 ? { ...profile, name: "Weekend family movie night with the grandparents and cousins" } : profile) },
+        { ...nuvio, email: "a.very.long.unbroken.address.without.any.spaces.at.all@example.net" },
+    ];
+    case "accounts-profiles-error": return [{ ...stremio, profiles: [], profilesError: "Couldn’t load Stremio profiles. Reload to try again." }, nuvio];
+    case "accounts-signed-out": return [];
+    default: return [stremio, nuvio];
+    }
+}
+
 export function installFixtures(id: StateId) {
     const previousFetch = window.fetch;
     const previousStorage = Object.getOwnPropertyDescriptor(window, "localStorage");
@@ -178,8 +228,8 @@ export function installFixtures(id: StateId) {
             : models });
     }
     const flight = (value: unknown) => new Response(`0:${JSON.stringify({ a: value })}\n`, { headers: { "Content-Type": "text/x-component" } });
-    const actionIds = new Map<string, Action>();
-    let registering: Action | undefined;
+    const actionIds = new Map<string, Action | AccountAction>();
+    let registering: Action | AccountAction | undefined;
     const personal = id === "connections-personal";
     const shared = id === "connections-shared";
     const artworkState: artwork.ArtworkSettingsState = { configured: personal || shared, personal, provider: personal ? "tmdb" : "auto", preferAddonMetadata: false };
@@ -219,6 +269,38 @@ export function installFixtures(id: StateId) {
         return flight({ success: true, ...(action.endsWith("Artwork") || (action === "setProvider" || action === "setPreferAddonMetadata") ? artworkState : searchState) });
     }
 
+    let accountState = accountFixtures(id);
+    function handleAccountAction(action: AccountAction, args: unknown[]) {
+        if (action === "getAccounts") {
+            if (id === "accounts-loading") return pending();
+            if (id === "accounts-error") return new Response("Couldn’t load accounts.", { status: 503 });
+            return flight(accountState);
+        }
+        if (action === "switchProfile") {
+            const [provider, profileId, pin] = args;
+            const account = accountState.find(item => item.provider === provider);
+            const profile = account?.profiles.find(item => item.id === profileId);
+            if (!account || !profile) return flight({ error: "This profile no longer exists. Reload the page." });
+            if (profile.hasPin && !pin) return flight({ error: null, pinRequired: true });
+            if (profile.hasPin && pin !== "1234") return flight({ error: "Wrong PIN. Try again.", pinRequired: true });
+            account.profiles = account.profiles.map(item => ({ ...item, active: item.id === profileId }));
+            return flight({ error: null });
+        }
+        if (action === "setPrimary") {
+            accountState = accountState.map(item => ({ ...item, primary: item.provider === args[0] }))
+                .sort((a, b) => Number(b.primary) - Number(a.primary));
+            return flight({ error: null });
+        }
+        if (action === "signOut") {
+            accountState = accountState.filter(item => item.provider !== args[0]);
+            if (accountState.length && !accountState.some(item => item.primary)) accountState[0] = { ...accountState[0], primary: true };
+            return flight({ error: null, signedOut: accountState.length === 0 });
+        }
+        if (args[1] === "wrong") return flight({ error: "Couldn’t sign in. Check your Nuvio email and password." });
+        accountState = [...accountState, { ...accountFixtures("accounts-both")[1], email: String(args[0]), primary: accountState.length === 0 }];
+        return flight({ error: null });
+    }
+
     const chatGPTAccount = { email: "morgan@example.com", signedIn: true, planEnabled: id !== "navigator-chatgpt-permission" };
     let connection = id === "navigator-chatgpt-plan" || id === "navigator-chatgpt-permission" || id.startsWith("navigator-chatgpt-model-")
         ? chatGPTAccount : null;
@@ -238,10 +320,12 @@ export function installFixtures(id: StateId) {
         }
         const actionId = new Headers(init?.headers).get("Next-Action");
         if (actionId && url.pathname === "/states/settings") {
-            const [argument] = typeof init?.body === "string" ? JSON.parse(init.body) as unknown[] : [];
+            const args = typeof init?.body === "string" ? JSON.parse(init.body) as unknown[] : [];
+            const [argument] = args;
             if (argument && typeof argument === "object") return flight({ success: true, changed: false });
             const action = actionIds.get(actionId);
-            if (action) return handleAction(action, argument);
+            if (action && action in accountActions) return handleAccountAction(action as AccountAction, args);
+            if (action) return handleAction(action as Action, argument);
             if (registering) {
                 actionIds.set(actionId, registering);
                 return flight(null);
@@ -286,6 +370,16 @@ export function installFixtures(id: StateId) {
     // Capture the generated IDs from the same action requests the panels use.
     // The fetch above fulfills every probe locally before the panels mount.
     const ready = (async () => {
+        if (id.startsWith("accounts-")) {
+            for (const [action, probe] of Object.entries(accountActions)) {
+                if (teardown.signal.aborted) return;
+                registering = action as AccountAction;
+                await probe();
+            }
+            registering = undefined;
+            if (actionIds.size !== Object.keys(accountActions).length) throw new Error("Account action fixtures could not register.");
+            return;
+        }
         if (!id.startsWith("navigator-") && !id.startsWith("connections-")) return;
         for (const [action, probe] of Object.entries(actions)) {
             if (teardown.signal.aborted) return;

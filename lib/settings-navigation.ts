@@ -1,4 +1,5 @@
 export const SETTINGS_CATEGORIES = [
+    { id: "accounts", label: "Accounts" },
     { id: "playback", label: "Playback" },
     { id: "subtitles", label: "Subtitles" },
     { id: "navigator", label: "Navigator" },

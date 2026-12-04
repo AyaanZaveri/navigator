@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AdaptiveHeaderLogo } from "@/components/adaptive-header-logo";
 import { useTheme } from "next-themes";
-import { ChevronLeft, Home, LogIn, Puzzle, Settings } from "lucide-react";
+import { ChevronLeft, Home, LogIn, Puzzle, Settings, Users } from "lucide-react";
 import { useAccountAccess } from "@/contexts/account-context";
 import { logout } from "@/app/actions";
 import { useIsPlayerVisible } from "@/contexts/MediaPlayerContext";
@@ -37,6 +37,7 @@ function ProfileMenu({ email, onSignOut = logout }: { email: string; onSignOut?:
             items={[
                 { label: "Home", icon: <Home size={16} aria-hidden="true" />, onSelect: () => router.push("/") },
                 { label: "Settings", keys: [shortcutModifier, ","], icon: <Settings size={16} aria-hidden="true" />, onSelect: () => router.push("/settings") },
+                { label: "Accounts and profiles", icon: <Users size={16} aria-hidden="true" />, onSelect: () => router.push("/settings/accounts") },
                 { label: "Add-ons", icon: <Puzzle size={16} aria-hidden="true" />, onSelect: () => router.push("/addons") },
                 ...(mounted && ["android", "ios"].includes(desktopBridge()?.platform ?? "") ? [
                     { label: "App settings", icon: <Settings size={16} aria-hidden="true" />, onSelect: () => desktopBridge()?.send({ type: "settings" }) },

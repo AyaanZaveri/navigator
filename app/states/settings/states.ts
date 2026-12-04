@@ -1,6 +1,18 @@
 import type { SettingsCategory } from "@/lib/settings-navigation";
 
 export const groups = {
+    accounts: [
+        ["accounts-stremio", "Stremio without profiles"],
+        ["accounts-stremio-profiles", "Stremio profiles"],
+        ["accounts-both", "Stremio and Nuvio"],
+        ["accounts-nuvio-main", "Nuvio as main account"],
+        ["accounts-nuvio", "Nuvio only"],
+        ["accounts-long", "Long names and emails"],
+        ["accounts-profiles-error", "Profiles failed to load"],
+        ["accounts-loading", "Accounts loading"],
+        ["accounts-error", "Accounts failed to load"],
+        ["accounts-signed-out", "Signed out"],
+    ],
     playback: [
         ["playback-default", "Default arrow skip"],
         ["playback-custom", "Different skip amounts"],
