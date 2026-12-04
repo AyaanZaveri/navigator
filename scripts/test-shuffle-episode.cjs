@@ -31,7 +31,8 @@ async function run() {
     assert.equal(pickRandomEpisode([episodes[0], episodes[4]], now), null, 'Do not fall back to specials or future episodes');
     assert.equal(pickRandomEpisode([{ ...first, released: undefined }], now).id, first.id, 'Support add-ons that omit release dates');
 
-    const played = [], lookups = [];
+    const played = [], lookups = [], warms = [];
+    let picks = 0;
     let cursor = 0, fail = false, lookupResult = second, cleanup;
     const state = [];
     const { ShuffleEpisodeButton } = load('components/media-page/shuffle-episode-button.tsx', {
@@ -46,7 +47,8 @@ async function run() {
                 useRef(initial) { return state[cursor++] ??= { current: initial }; },
                 useEffect(fn) { cleanup = fn(); },
             };
-            if (name === '@/lib/media/shuffle-episode') return { pickRandomEpisode: rows => pickRandomEpisode(rows, now, () => 0.99) };
+            if (name === '@/lib/media/shuffle-episode') return { pickRandomEpisode: rows => { picks++; return pickRandomEpisode(rows, now, () => 0.99); } };
+            if (name === '@/components/use-playback-warmup') return { usePlaybackWarmup: () => ({ intent: media => warms.push(media.mediaSourceId), leave: () => warms.push(null), take: () => undefined }) };
             if (name === '@/app/actions/tv-shows') return { getRandomEpisodeForSeries: async id => {
                 lookups.push(id);
                 if (fail) throw new Error('offline');
@@ -77,6 +79,21 @@ async function run() {
     assert.equal(played[0].resumePositionTicks, 0);
     assert.equal(played[0].streamUrl, undefined, 'Fetch the chosen episode’s own stream');
     assert.equal(played[0].backdropUrl, media.backdropUrl);
+
+    picks = 0;
+    const hovered = button(render(episodes));
+    hovered.props.onPointerEnter({ pointerType: 'mouse' });
+    hovered.props.onPointerLeave();
+    hovered.props.onPointerEnter({ pointerType: 'mouse' });
+    assert.deepEqual(warms, [second.id, null, second.id], 'Hover picks the episode once and warms its stream');
+    await hovered.props.onClick();
+    assert.equal(picks, 1, 'Click plays the episode chosen on hover');
+    assert.equal(played.at(-1).mediaSourceId, second.id);
+    const again = button(render(episodes));
+    again.props.onPointerEnter({ pointerType: 'mouse' });
+    assert.equal(picks, 2, 'The next shuffle picks again');
+    await again.props.onClick();
+    played.length = 1;
 
     await button(render(undefined, true)).props.onClick();
     assert.equal(played.length, 1, 'The workbench does not launch playback');
@@ -113,6 +130,8 @@ async function run() {
             if (name === '@/contexts/account-context') return { useAccountAccess: () => ({ authenticated: true, requestSignIn() {} }) };
             if (name === '@/components/metadata-preload') return { useMetadataIntent: () => ({ start() {}, cancel() {} }) };
             if (name === '@/contexts/MediaPlayerContext') return { usePlaybackActions: () => ({ playMedia() {} }) };
+            if (name === '@/contexts/settings-context') return { useSettings: () => ({ playbackPreferences: {} }) };
+            if (name === '@/components/media-page/use-title-playback-warmup') return { useTitlePlaybackWarmup: () => ({ intent() {}, take() {} }) };
             return new Proxy({}, { get: (_, key) => key });
         },
     });
