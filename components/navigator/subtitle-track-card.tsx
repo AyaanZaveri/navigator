@@ -10,7 +10,7 @@ export function SubtitleTrackCard({ track }: { track: NonNullable<SceneProgress[
   return <ResultCard
     title={details.label}
     iconContent={details.flag
-      ? <img src={details.flag} width={24} height={16} alt="" draggable={false} className="block h-4 w-6 shrink-0 rounded-[2px] object-contain" />
+      ? <img src={details.flag} width={16} height={16} alt="" draggable={false} className="block size-4 shrink-0 rounded-full" />
       : <Languages className="size-4" />}
     metadata={<>
       {track.provider && <ResultMeta>{track.provider}</ResultMeta>}

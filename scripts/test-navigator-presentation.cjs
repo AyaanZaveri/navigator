@@ -349,9 +349,9 @@ const subtitleRow = SubtitleTrackCard({ track: { language: 'eng', provider: 'Ope
 assert.equal(subtitleRow.type, widgets['result-row']);
 assert.equal(subtitleRow.props.title, 'English');
 assert.equal(subtitleRow.props.iconContent.type, 'img');
-assert.equal(subtitleRow.props.iconContent.props.src, '/flags/3x2/language/en.svg');
-assert.equal(subtitleRow.props.iconContent.props.width, 24);
-assert.equal(subtitleRow.props.iconContent.props.height, 16, 'Preserve the rectangular flag aspect ratio');
+assert.equal(subtitleRow.props.iconContent.props.src, '/flags/circle/gb.svg');
+assert.equal(subtitleRow.props.iconContent.props.width, 16);
+assert.equal(subtitleRow.props.iconContent.props.height, 16, 'Keep the circular flag square');
 assert.equal(subtitleRow.props.icon, undefined, "A language flag does not need a second boxed icon");
 assert.equal(subtitleRow.props.metadata.props.children[0].props.children, 'OpenSubtitles');
 assert.equal(subtitleRow.props.metadata.props.children[1].props.children.join(''), '2,111 lines');
