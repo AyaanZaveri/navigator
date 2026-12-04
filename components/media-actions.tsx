@@ -581,11 +581,11 @@ export function MediaActions({ media, movie, streamSelection, preview = false, p
         }}>
           <DrawerTrigger render={<Button type="button" variant="outline" size="sm" className={`gap-1 self-start ${styles.viewAll}`} />}>
             View all {streams.length} streams
-            {/* Lucide's chevron at rest; on hover a shaft grows in and the chevron slides forward into an arrow. */}
+            {/* Lucide's ChevronRight at rest, morphing into Lucide's ArrowRight on hover. */}
             <svg aria-hidden="true" className={styles.viewAllArrow} width="16" height="16" viewBox="0 0 24 24" fill="none"
               stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path className={styles.viewAllArrowShaft} d="M6 12h11" />
-              <path className={styles.viewAllArrowHead} d="m9 18 6-6-6-6" />
+              <path className={styles.viewAllArrowShaft} d="M5 12H19" />
+              <path className={styles.viewAllArrowHead} d="M9 18L15 12L9 6" />
             </svg>
           </DrawerTrigger>
           {drawerMounted && (
