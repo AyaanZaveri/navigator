@@ -69,4 +69,19 @@ test('future device builds apply the patch, fingerprint both files, and check it
   assert.match(fingerprint, /native\/title-gesture\/ios-interior-pan\.inc/);
   const workflow = readFileSync(new URL('../../.github/workflows/mobile-dev-device-builds.yml', import.meta.url), 'utf8');
   assert.match(workflow, /grep -Fq RNSNavigatorInteriorPan/);
+  assert.match(workflow, /grep -Fq navigatorRegisterContentScrollView/);
+});
+
+test('zoom title screens register their main scroll view for UIKit content-swipe dismissal', () => {
+  const source = readFileSync(new URL('../native/title-gesture/ios-interior-pan.inc', import.meta.url), 'utf8');
+  const method = source.slice(source.indexOf('- (void)navigatorRegisterContentScrollView:'));
+  assert.match(method, /@available\(iOS 26\.0, \*\)/);
+  assert.match(method, /preferredTransition == nil/, 'only zoom screens');
+  assert.match(method, /scrollViewHasHorizontalPart:scroll/, 'never a horizontal rail');
+  assert.match(method, /continue; \/\/ Rails inside/, 'do not search inside the page content');
+  assert.match(method, /\[controller setContentScrollView:best forEdge:NSDirectionalRectEdgeAll\]/);
+  const hooks = patch.sourceEdits().map(([, after]) => after).filter(after => after.includes('navigatorRegisterContentScrollView:viewController'));
+  assert.equal(hooks.length, 2, 'register on will show and did show');
+  assert.ok(hooks.some(after => after.includes('withConfig:screenView.findHeaderConfig')));
+  assert.ok(hooks.some(after => after.includes('navigatorRestoreDragView')));
 });

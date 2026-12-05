@@ -4,7 +4,8 @@ const { dirname, join } = require('node:path');
 
 // RNS 4.26.2's ordinary iOS 26 content-pop can trigger a noninteractive
 // UIKit zoom. Reuse RNS's own retained interactive stack transition for
-// explicitly opted-in title routes, without private UIKit APIs.
+// explicitly opted-in title routes, without private UIKit APIs. Also register
+// each zoom screen's content scroll view, which RNS's legacy stack omits.
 const version = '4.26.2';
 const originalHash = '58d30df9e72b5fea6eb264b6f166fd98e2704d0afd6ec51469f34b1cd2dc97e4';
 const marker = 'RNSNavigatorInteriorPan';
@@ -56,10 +57,16 @@ function sourceEdits() {
 
 ${methods}
 - (void)handleSwipe:`],
+    ['                                          withConfig:screenView.findHeaderConfig];\n}', `                                          withConfig:screenView.findHeaderConfig];
+#if !TARGET_OS_TV && !TARGET_OS_VISION
+  [self navigatorRegisterContentScrollView:viewController];
+#endif
+}`],
     ['                    animated:(BOOL)animated\n{\n  [self emitOnFinishTransitioningEvent];', `                    animated:(BOOL)animated
 {
 #if !TARGET_OS_TV && !TARGET_OS_VISION
   [self navigatorRestoreDragView];
+  [self navigatorRegisterContentScrollView:viewController];
 #endif
   [self emitOnFinishTransitioningEvent];`],
     ['shouldReceivePressOrTouchEvent:(NSObject *)event\n{\n  RNSScreenView *topScreen', `shouldReceivePressOrTouchEvent:(NSObject *)event
@@ -109,6 +116,6 @@ function patch(root) {
   if (hash(patched) !== patchedHash) throw new Error('RNSScreenStack.mm patched hash mismatch');
   writeFileSync(file, patched);
 }
-const patchedHash = '5b06605569293bb25cef77d4ad38b0fca91cdbc8b06789f9c778cb3c501f3ee5';
+const patchedHash = 'ce1f9b98202b51357ebaaad2cc6e193baa97e9164b7e3c02020f252d57c62eff';
 if (require.main === module) patch(dirname(require.resolve('react-native-screens/package.json')));
 module.exports = { patch, patchSource, sourceEdits, originalHash, patchedHash, version, hash };
