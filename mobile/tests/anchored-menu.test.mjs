@@ -205,7 +205,8 @@ test('the menu animates from its anchored edge and keeps the modal open until di
   assert.match(menu, /withTiming\(1, \{ duration: 190/);
   assert.match(menu, /withTiming\(0, \{ duration: 130/);
   assert.match(menu, /if \(finished\) scheduleOnRN\(finishClose\)/);
-  assert.match(menu, /transformOrigin:.*layout\.opensBelow \? 'top' : 'bottom'/);
+  // Numeric form: the string parser rejects a fractional pixel center.
+  assert.match(menu, /transformOrigin: \[compact \? layout\.anchorCenterX : I18nManager\.isRTL \? '100%' : 0, layout\.opensBelow \? 0 : '100%', 0\]/);
   assert.match(menu, /scale: reduceMotion \? 1 :/);
 });
 

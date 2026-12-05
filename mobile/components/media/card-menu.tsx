@@ -142,7 +142,8 @@ function AndroidCardMenu({ request, anchor, frame, blurTarget, onClosed }: OpenM
     </Animated.View>
     <Animated.View accessibilityViewIsModal accessibilityLabel={`Actions for ${request.label}`} onAccessibilityEscape={close}
       style={[styles.menu, { left: layout.menuLeft, top: layout.menuTop, width: layout.menuWidth, maxHeight: layout.maxHeight,
-        transformOrigin: `${originX}px ${layout.opensBelow ? 'top' : 'bottom'}` }, !canBlur && { backgroundColor: theme.popover }, menuStyle]}>
+        // The string form rejects fractional pixels, so pass numbers.
+        transformOrigin: [originX, layout.opensBelow ? 0 : '100%', 0] }, !canBlur && { backgroundColor: theme.popover }, menuStyle]}>
       {canBlur && <View pointerEvents="none" style={styles.blur}>
         <BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" tint={appearance} intensity={45} style={StyleSheet.absoluteFill} />
         <View style={[StyleSheet.absoluteFill, { backgroundColor: dark ? '#171717cc' : '#ffffffcc' }]} />
