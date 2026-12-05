@@ -20,6 +20,17 @@ Changes from upstream:
   recent keyframes, not 40% above it. While a high-bitrate title plays on a
   slow link, the extra bytes on every keyframe take longer than one more
   request for the few larger keyframes.
+- `src/session.rs`: `Session::fill` asks for a keyframe that is fetched only
+  while nothing else is fetched, one at a time, and `Session::filling` tells
+  whether one waits or is in flight. Navigator fetches a background grid of
+  frames this way, so a later hover can show a nearby frame at once. Every
+  fetched keyframe now renders, the wanted one first, and `ready` receives
+  whether the frame answers the newest request. Upstream rendered only the
+  newest and dropped the rest, but on a slow link a keyframe takes far
+  longer to fetch again than to decode. An answered keyframe is no longer
+  wanted, so a cache eviction cannot fetch it again.
+- `src/lazy.rs`: passes on only the frames that answer the newest request,
+  as before.
 - `Cargo.toml`: workspace fields are written out, and the `thumbs-bench`
   binary and its `bench` feature are removed.
 

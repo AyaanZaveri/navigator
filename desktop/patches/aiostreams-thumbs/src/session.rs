@@ -16,7 +16,12 @@ struct State {
     /// Whether the last fetch or render failed, so a run of failures is logged once.
     failing: bool,
     /// Packets fetched and not yet rendered, with the request each answers.
+    /// A fill answers request 0, so it never takes the screen.
     fetched: Vec<(u64, usize, Vec<u8>)>,
+    /// Navigator patch: a keyframe to fetch only while the link is otherwise
+    /// idle, and the fill being fetched or rendered.
+    fill: Option<usize>,
+    filling: Option<usize>,
     /// The request the last thumbnail passed on answered.
     shown: u64,
     cache: HashMap<usize, Arc<Thumbnail>>,
@@ -29,8 +34,9 @@ struct Shared {
     wake: Condvar,
 }
 
-/// Thumbnails for a seek bar: the newest position asked for wins, several keyframes are fetched
-/// at once, and only the newest fetched renders.
+/// Thumbnails for a seek bar: the newest position asked for wins, and several keyframes are
+/// fetched at once. Every fetched keyframe renders, the wanted one first: decoding one costs far
+/// less than fetching it again.
 pub struct Session {
     shared: Arc<Shared>,
     keyframes: Arc<Keyframes>,
@@ -42,7 +48,7 @@ impl Session {
         url: &str,
         options: Options,
         settings: Settings,
-        ready: impl Fn(Arc<Thumbnail>) + Send + 'static,
+        ready: impl Fn(Arc<Thumbnail>, bool) + Send + 'static,
     ) -> Result<Session> {
         let source = Source::open(url, options)?;
         let keyframes = source.keyframes().clone();
@@ -56,6 +62,8 @@ impl Session {
                 failed: HashSet::new(),
                 failing: false,
                 fetched: Vec::new(),
+                fill: None,
+                filling: None,
                 shown: 0,
                 cache: HashMap::new(),
                 order: VecDeque::new(),
@@ -84,8 +92,20 @@ impl Session {
                                     s.busy.insert(i);
                                     break (i, asked);
                                 }
-                                _ => s = shared.wake.wait(s).unwrap(),
+                                _ => {}
                             }
+                            // A fill waits until nothing else is fetched, so it never shares
+                            // the link with a keyframe someone is waiting for.
+                            let answered = s.wanted.is_none_or(|(i, _)| s.failed.contains(&i));
+                            if answered && s.busy.is_empty() && let Some(i) = s.fill.take() {
+                                if !s.cache.contains_key(&i) {
+                                    s.busy.insert(i);
+                                    s.filling = Some(i);
+                                    break (i, 0);
+                                }
+                                continue;
+                            }
+                            s = shared.wake.wait(s).unwrap();
                         }
                     };
                     let packet = source.packet(index);
@@ -95,6 +115,9 @@ impl Session {
                         Err(e) => {
                             s.busy.remove(&index);
                             s.failed.insert(index);
+                            if s.filling == Some(index) {
+                                s.filling = None;
+                            }
                             if !std::mem::replace(&mut s.failing, true) {
                                 let ms = source.keyframes().entries[index].time_ms;
                                 log::warn!(target: "thumbnails", "reading the keyframe at {ms} ms failed: {e}");
@@ -123,13 +146,7 @@ impl Session {
                                 .find(|&k| Some(s.fetched[k].1) == wanted)
                                 .or_else(|| (0..s.fetched.len()).max_by_key(|&k| s.fetched[k].0));
                             if let Some(k) = pick {
-                                let next = s.fetched.swap_remove(k);
-                                // Rendering them would only fill the cache, which costs a slow
-                                // device more than fetching again.
-                                for (_, stale, _) in std::mem::take(&mut s.fetched) {
-                                    s.busy.remove(&stale);
-                                }
-                                break next;
+                                break s.fetched.swap_remove(k);
                             }
                             let (next, idle) = shared.wake.wait_timeout(s, keep).unwrap();
                             s = next;
@@ -141,6 +158,9 @@ impl Session {
                     let jpeg = renderer.render(&packet);
                     let mut s = shared.state.lock().unwrap();
                     s.busy.remove(&index);
+                    if s.filling == Some(index) {
+                        s.filling = None;
+                    }
                     let jpeg = match jpeg {
                         Ok(jpeg) => jpeg,
                         Err(e) => {
@@ -166,15 +186,18 @@ impl Session {
                             s.cache.remove(&old);
                         }
                     }
-                    let show = asked > s.shown || s.wanted.is_some_and(|w| w.0 == index);
+                    let wanted = s.wanted.is_some_and(|w| w.0 == index);
+                    let show = asked > s.shown || wanted;
                     if show {
                         s.shown = s.shown.max(asked);
                     }
+                    // Answered: the cache may evict it, and that must not fetch it again.
+                    if wanted {
+                        s.wanted = None;
+                    }
                     drop(s);
                     shared.wake.notify_all();
-                    if show {
-                        ready(thumbnail);
-                    }
+                    ready(thumbnail, show);
                 }
             });
         }
@@ -198,11 +221,29 @@ impl Session {
         s.wanted = Some((index, asked));
         if let Some(t) = s.cache.get(&index).cloned() {
             s.shown = asked;
+            s.wanted = None;
             return (Some(t.time_ms) != showing).then_some(t);
         }
         drop(s);
         self.shared.wake.notify_all();
         None
+    }
+
+    /// Navigator patch: fetches the keyframe at `ms` once nothing else is fetched, and passes it
+    /// to `ready` as not shown. A newer fill replaces one not started; `None` clears it.
+    pub fn fill(&self, ms: Option<u64>) {
+        let mut s = self.shared.state.lock().unwrap();
+        s.fill = ms
+            .map(|ms| self.keyframes.at(ms))
+            .filter(|i| !s.cache.contains_key(i) && !s.busy.contains(i));
+        drop(s);
+        self.shared.wake.notify_all();
+    }
+
+    /// Whether a fill waits or is in flight.
+    pub fn filling(&self) -> bool {
+        let s = self.shared.state.lock().unwrap();
+        s.fill.is_some() || s.filling.is_some()
     }
 }
 
