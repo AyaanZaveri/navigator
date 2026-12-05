@@ -64,11 +64,12 @@ export class MpvController extends EventTarget {
   private previewAliases = new Map<number, number>();
   private previewRanges = new Map<number, number>();
   private decodedPreviews = new Map<number, HTMLImageElement>();
+  // Room for the background preview grid (about 300 frames) and recent hovers.
   private previewImages = new PreviewImages(url => {
     for (const [at, src] of this.previewFrames) if (src === url) {
       this.previewFrames.delete(at); this.previewRanges.delete(at); this.decodedPreviews.delete(at);
     }
-  });
+  }, 512, 32 * 1024 * 1024);
   cachedPreview(position: number) {
     let key = this.previewFrames.has(position) ? position : this.previewAliases.get(position);
     if (key === undefined || !this.previewFrames.has(key)) {
@@ -82,12 +83,23 @@ export class MpvController extends EventTarget {
     if (src) { this.previewFrames.delete(key); this.previewFrames.set(key, src); this.previewImages.touch(src); }
     return src;
   }
+  /** The cached frame nearest `position`, within `within` seconds. It answers a hover at once while the exact frame loads. */
+  nearestPreview(position: number, within: number): { position: number; src: string } | undefined {
+    let best: { position: number; src: string } | undefined;
+    let bestDistance = Infinity;
+    for (const [at, src] of this.previewFrames) {
+      const end = this.previewRanges.get(at);
+      const distance = end !== undefined && at <= position && position < end ? 0 : Math.abs(at - position);
+      if (distance <= within && distance < bestDistance) { best = { position: at, src }; bestDistance = distance; }
+    }
+    return best;
+  }
   private rememberPreview(position: number, src: string, range?: { start: number; end: number } | null) {
     if (range && range.start === position && Number.isFinite(range.end) && range.end > position) this.previewRanges.set(position, range.end);
     if (this.previewFrames.get(position) === src) { this.previewFrames.delete(position); this.previewFrames.set(position, src); return; }
     this.previewFrames.delete(position);
     this.previewFrames.set(position, src);
-    while (this.previewFrames.size > 256) {
+    while (this.previewFrames.size > 512) {
       const oldest = this.previewFrames.keys().next().value!;
       this.previewFrames.delete(oldest); this.previewRanges.delete(oldest);
     }
