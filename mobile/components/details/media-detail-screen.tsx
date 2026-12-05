@@ -64,6 +64,7 @@ function ActiveCatalogPlayer(props: CatalogPlayerProps) {
 }
 
 function TitleIdentity({ item, logo, logoUnavailable, width, roomy, left, right, light, hidden, animatedStyle, onLayout }: {
+  /** Left and right include the body gutter. Width only sizes the wordmark. */
   item: MediaItem; logo?: TitleLogo; logoUnavailable: boolean; width: number; roomy: boolean; left: number; right: number; light: boolean;
   hidden: boolean; animatedStyle: ReturnType<typeof useCollapsibleHeader>['largeTitleStyle']; onLayout: (event: LayoutChangeEvent) => void;
 }) {
@@ -81,7 +82,9 @@ function TitleIdentity({ item, logo, logoUnavailable, width, roomy, left, right,
       accessibilityLabel={item.name}
       testID="title-detail-name"
       onLayout={onLayout}
-      style={[{ width, alignSelf: 'center', alignItems: roomy ? 'flex-start' : 'center', justifyContent: 'flex-end', marginLeft: left, marginRight: right }, animatedStyle]}>
+      // Position with margins, not a JS width: on rotation, native layout gets
+      // the new window size several frames before useWindowDimensions does.
+      style={[{ alignSelf: 'stretch', alignItems: roomy ? 'flex-start' : 'center', justifyContent: 'flex-end', marginLeft: left, marginRight: right }, animatedStyle]}>
       <View style={logo ? size : { width: Math.min(width, size.width), minHeight: size.height }}>
         {logoUnavailable && !logo && titleFallback}
         {logo && <TitleWordmark logo={logo} uri={logoUri} light={light} slot={size} canvasWidth={Math.min(width * 0.96, roomy ? 520 : width)}
@@ -317,11 +320,13 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
               {!light && <LinearGradient style={StyleSheet.absoluteFill} colors={['rgba(0,0,0,0.44)', 'transparent', 'transparent', theme.background, theme.background]} locations={[0, 0.32, 0.62, 0.96, 1]} />}
             </Animated.View>}
             {heroArt && <View pointerEvents="none" style={{ position: 'absolute', start: 0, end: 0, bottom: -artworkOverlap, height: 5, backgroundColor: theme.background }} />}
-            <TitleIdentity item={item} logo={logo} logoUnavailable={logoUnavailable} light={light} width={bodyWidth} roomy={roomy} left={left} right={right}
+            <TitleIdentity item={item} logo={logo} logoUnavailable={logoUnavailable} light={light} width={bodyWidth} roomy={roomy} left={left + gutter} right={right + gutter}
               hidden={header.visibility.title} animatedStyle={header.largeTitleStyle} onLayout={header.onTitleLayout} />
           </View>
-          {artworkReady && <Animated.View entering={android ? FadeIn.duration(120).reduceMotion(ReduceMotion.System) : undefined} style={{ paddingLeft: left, paddingRight: right }}>
-            <View className="self-center" style={{ width: bodyWidth, gap: roomy ? 32 : 20 }}>
+          {artworkReady && <Animated.View entering={android ? FadeIn.duration(120).reduceMotion(ReduceMotion.System) : undefined} style={{ paddingLeft: left + gutter, paddingRight: right + gutter }}>
+            {/* Flex width, as above: a stale JS width centers an oversized
+                column off screen for a few frames after rotation. */}
+            <View style={{ width: '100%', gap: roomy ? 32 : 20 }}>
               <View testID="title-detail-content" style={{ width: '100%', gap: 20, maxWidth: roomy ? 680 : undefined, alignSelf: roomy ? 'flex-start' : 'center' }}>
                   <TitleMetadataBadges item={item} rottenTomatoes={rottenTomatoes} centered={!roomy} />
                   <View style={{ width: '100%', maxWidth: roomy ? 460 : undefined, alignSelf: roomy ? 'flex-start' : 'center' }}>

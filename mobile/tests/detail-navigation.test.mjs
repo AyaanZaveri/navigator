@@ -249,3 +249,14 @@ test('detail rails scroll past the body column to the window edges', () => {
     assert.match(rail, /offset: bleed.left \+/);
   }
 });
+
+test('the detail body follows native layout width so rotation never shifts it off screen', () => {
+  const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
+  // useWindowDimensions updates several frames after the native rotation
+  // layout. A JS pixel width centered in the new window overflows it.
+  assert.doesNotMatch(detail, /className="self-center" style=\{\{ width: bodyWidth/);
+  assert.match(detail, /style=\{\{ paddingLeft: left \+ gutter, paddingRight: right \+ gutter \}\}>/);
+  assert.match(detail, /<View style=\{\{ width: '100%', gap: roomy \? 32 : 20 \}\}>/);
+  assert.match(detail, /alignSelf: 'stretch', alignItems: roomy \? 'flex-start' : 'center', justifyContent: 'flex-end', marginLeft: left, marginRight: right/);
+  assert.match(detail, /roomy=\{roomy\} left=\{left \+ gutter\} right=\{right \+ gutter\}/);
+});
