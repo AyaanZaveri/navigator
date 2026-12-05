@@ -43,18 +43,17 @@ jobs:
           path: fixture
           key: ${{ env.FIXTURE_KEY }}
           enableCrossOsArchive: true
-      - name: Generate 4K HEVC 10-bit and 1080p HEVC 8-bit titles with 5-second keyframes
+      # The CI media fixtures workflow saves this cache on main, which every
+      # branch can read. A miss encodes here, for about 40 minutes.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          persist-credentials: false
+      - name: Encode the seek preview titles
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
-          mkdir -p fixture
-          # Film-grain noise keeps keyframes large, as in a UHD remux.
-          ffmpeg -v error -y -f lavfi -i 'testsrc2=size=3840x2160:rate=24:duration=330' -f lavfi -i 'sine=frequency=440:duration=330' \
-            -vf 'noise=alls=8:allf=t,format=yuv420p10le' -c:v libx265 -preset ultrafast -b:v 40M -maxrate 60M -bufsize 80M \
-            -x265-params 'log-level=error:keyint=120:min-keyint=120:scenecut=0' -c:a aac fixture/hevc-2160p.mkv
-          ffmpeg -v error -y -f lavfi -i 'testsrc2=size=1920x1080:rate=24:duration=330' -f lavfi -i 'sine=frequency=440:duration=330' \
-            -vf 'noise=alls=8:allf=t,format=yuv420p' -c:v libx265 -preset ultrafast -b:v 8M \
-            -x265-params 'log-level=error:keyint=120:min-keyint=120:scenecut=0' -c:a aac fixture/hevc-1080p.mkv
+          bash scripts/generate-preview-fixtures.sh fixture
       - run: ls -l fixture
 
   android:
