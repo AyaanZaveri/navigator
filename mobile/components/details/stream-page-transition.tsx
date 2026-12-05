@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRe
 import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector, type PanGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { cancelAnimation, Easing, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, measure, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming, type AnimatedRef, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 const easeOut = Easing.bezier(0.23, 1, 0.32, 1);
@@ -20,6 +20,9 @@ export type StreamDismissGeometry = {
   scrollY: SharedValue<number>;
   identityRight: SharedValue<number>;
   filterPane: SharedValue<boolean>;
+  /** The addon rail, and whether its content is wider than its viewport. */
+  providerRail: AnimatedRef<View>;
+  providerRailOverflows: SharedValue<boolean>;
 };
 
 /** One retained page and stationary gesture host. On iOS the live glass
@@ -45,7 +48,7 @@ export function StreamPageTransition({ animateEntrance, closing, onDismissed, on
   const zone = useSharedValue(0);
   const dragging = useSharedValue(false);
   const committed = useSharedValue(false);
-  const { scrollY, identityRight, filterPane } = geometry;
+  const { scrollY, identityRight, filterPane, providerRail, providerRailOverflows } = geometry;
   const dismissRef = useRef(onDismissed);
   useLayoutEffect(() => { dismissRef.current = onDismissed; }, [onDismissed]);
   const finish = useCallback(() => dismissRef.current(), []);
@@ -63,7 +66,10 @@ export function StreamPageTransition({ animateEntrance, closing, onDismissed, on
       }
       touchX.set(touch.absoluteX);
       touchY.set(touch.absoluteY);
-      const eligible = streamDismissZone(touch.absoluteX, touch.absoluteY, width, height, top, identityRight.get(), scrollY.get());
+      // Measure at touch time so list scrolling and page motion are included.
+      const rail = providerRailOverflows.get() ? measure(providerRail) : null;
+      const onRail = !!rail && touch.absoluteY >= rail.pageY && touch.absoluteY <= rail.pageY + rail.height;
+      const eligible = streamDismissZone(touch.absoluteX, touch.absoluteY, width, height, top, identityRight.get(), scrollY.get(), onRail);
       zone.set(eligible);
       if (!eligible) manager.fail();
     })
@@ -101,7 +107,7 @@ export function StreamPageTransition({ animateEntrance, closing, onDismissed, on
         dragY.set(withSpring(0, { ...settle, velocity: success ? event.velocityY : 0 }));
       }
       dragging.set(false);
-    }), [ios, closing, committed, filterPane, progress, touchX, touchY, width, height, top, identityRight, scrollY, zone, dragging, dragX, dragY, initialX, initialY, onRequestClose]);
+    }), [ios, closing, committed, filterPane, progress, touchX, touchY, width, height, top, identityRight, scrollY, providerRail, providerRailOverflows, zone, dragging, dragX, dragY, initialX, initialY, onRequestClose]);
 
   useLayoutEffect(() => {
     if (reducedMotion) {

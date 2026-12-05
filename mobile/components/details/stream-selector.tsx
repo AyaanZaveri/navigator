@@ -17,9 +17,9 @@ import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useQueryClient } from '@tanstack/react-query';
 import { useColorScheme } from 'nativewind';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Keyboard, Platform, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, BackHandler, Keyboard, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useSharedValue } from 'react-native-reanimated';
+import { useAnimatedRef, useSharedValue } from 'react-native-reanimated';
 
 type StreamSelectorProps = {
   target: StreamTarget;
@@ -41,7 +41,9 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
   const dragScrollY = useSharedValue(0);
   const dragIdentityRight = useSharedValue(0);
   const dragFilterPane = useSharedValue(false);
-  const dismissGeometry: StreamDismissGeometry = { scrollY: dragScrollY, identityRight: dragIdentityRight, filterPane: dragFilterPane };
+  const providerRail = useAnimatedRef<View>();
+  const providerRailOverflows = useSharedValue(false);
+  const dismissGeometry: StreamDismissGeometry = { scrollY: dragScrollY, identityRight: dragIdentityRight, filterPane: dragFilterPane, providerRail, providerRailOverflows };
   const sheet = useRef<BottomSheetModal>(null);
   const discoveryRequest = useRef<AbortController | null>(null);
   const refreshBaseline = useRef<StreamSnapshot | undefined>(undefined);

@@ -45,12 +45,18 @@ const glassRailVerticalInset = STREAM_GLASS_PRESS_INSET;
 
 /** Compact glass grows beyond its resting frame. Preserve the actual
  * horizontal scroll edge when content overflows, but not when all pills fit. */
-function StreamProviderRail({ body, children }: { body: { paddingLeft: number; paddingRight: number }; children: ReactNode }) {
+function StreamProviderRail({ body, geometry, children }: { body: { paddingLeft: number; paddingRight: number }; geometry: StreamDismissGeometry; children: ReactNode }) {
   const ios = Platform.OS === 'ios';
   const pressInset = streamGlassRailInset(body.paddingLeft, body.paddingRight);
   const [viewportWidth, setViewportWidth] = useState(0);
   const [contentWidth, setContentWidth] = useState(0);
   const fits = ios && streamGlassRailFits(viewportWidth, contentWidth);
+  // Sideways pans on an overflowing rail scroll it instead of starting an
+  // edge dismissal. The value is reset when the rail leaves the page.
+  const { providerRailOverflows } = geometry;
+  const overflows = ios && viewportWidth > 0 && contentWidth > 0 && !fits;
+  useLayoutEffect(() => { providerRailOverflows.set(overflows); }, [providerRailOverflows, overflows]);
+  useLayoutEffect(() => () => providerRailOverflows.set(false), [providerRailOverflows]);
   const dismissPan = useStreamDismissPan();
   const nativeScroll = useMemo(() => dismissPan ? Gesture.Native().requireExternalGestureToFail(dismissPan) : undefined, [dismissPan]);
   const rail = <ScrollView horizontal showsHorizontalScrollIndicator={false}
@@ -60,7 +66,9 @@ function StreamProviderRail({ body, children }: { body: { paddingLeft: number; p
     contentContainerStyle={[styles.pillRail, ios && { paddingStart: Math.max(0, pressInset - 4), paddingEnd: pressInset, paddingVertical: glassRailVerticalInset }]}>
     {children}
   </ScrollView>;
-  return nativeScroll ? <GestureDetector gesture={nativeScroll}>{rail}</GestureDetector> : rail;
+  return <Animated.View ref={geometry.providerRail} collapsable={false}>
+    {nativeScroll ? <GestureDetector gesture={nativeScroll}>{rail}</GestureDetector> : rail}
+  </Animated.View>;
 }
 
 // Translate individual recycled cells at the overscroll edge instead of
@@ -263,7 +271,7 @@ export function StreamResultsScreen({ dismissGeometry, identity, episodeLabel, s
           {!!identity.description && <Synopsis description={identity.description} />}
         </View>}
         <View style={[body, { gap: 8, paddingBottom: 4 }]}>
-          <StreamProviderRail body={body}>
+          <StreamProviderRail body={body} geometry={dismissGeometry}>
             {/* Account for icon touch insets: 8 points within groups, 12 between actions and providers. */}
             <View style={[styles.toolbarActions, { gap: filters.length ? 4 : 0, marginEnd: filters.length ? 4 : 0 }]}>
               <GlassButton testID="stream-refresh" size="icon-compact" androidVariant="secondary" className="rounded-full active:bg-secondary"
