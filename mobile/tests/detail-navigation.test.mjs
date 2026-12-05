@@ -234,3 +234,20 @@ test('iOS 26 title routes opt into the patched interior pan without enabling the
     }
   }
 });
+
+test('detail rails scroll past the body column to the window edges', () => {
+  const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
+  const episodes = readFileSync(new URL('../components/details/episode-rail.tsx', import.meta.url), 'utf8');
+  const networks = readFileSync(new URL('../components/details/network-credits.tsx', import.meta.url), 'utf8');
+  assert.match(detail, /const railBleed = useMemo\(\(\) => \(\{ left: left \+ gutter, right: right \+ gutter \}\)/);
+  assert.match(detail, /<EpisodeRail[\s\S]*?bleed=\{railBleed\}/);
+  assert.match(detail, /<NetworkCredits networks=\{item.networks\} bleed=\{railBleed\}/);
+  assert.match(detail, /marginLeft: -railBleed.left, marginRight: -railBleed.right/);
+  assert.match(detail, /paddingLeft: railBleed.left, paddingRight: railBleed.right/);
+  assert.match(detail, /offset: railBleed.left \+ castLayout.itemExtent \* index/);
+  for (const rail of [episodes, networks]) {
+    assert.match(rail, /marginLeft: -bleed.left, marginRight: -bleed.right/);
+    assert.match(rail, /paddingLeft: bleed.left, paddingRight: bleed.right/);
+    assert.match(rail, /offset: bleed.left \+/);
+  }
+});
