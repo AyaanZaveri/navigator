@@ -1312,7 +1312,8 @@ private final class HardwareKeyframeDecoder: @unchecked Sendable {
 ///
 /// A 4K keyframe is about 1 MB, so on such a link a frame nobody fetched
 /// before takes about half a second at best. Only frames fetched before the
-/// hover can appear at once. While nobody hovers and playback has room, a
+/// hover can appear at once. While nobody hovers and playback has at least
+/// 10 seconds buffered, a
 /// background grid fetches one keyframe at a time: dense near the playhead,
 /// then across the title, coarse first.
 actor KeyframePreviewer {
@@ -1441,9 +1442,11 @@ actor KeyframePreviewer {
     /// stalled. The grid fetches only while playback has room.
     func playback(position: Double, ahead: Double, stalled: Bool) {
         if position.isFinite, position >= 0 { playheadMs = UInt64(position * 1000) }
-        // AetherEngine's reader keeps downloading until its cache is full, so
-        // ask for more buffered than libmpv's idle reader needs.
-        room = !stalled && ahead.isFinite && ahead >= 20
+        let now = !stalled && ahead.isFinite && ahead >= 10
+        if now != room, Self.traceEnabled {
+            FileHandle.standardError.write(Data("PREVIEW_TRACE grid room=\(now) ahead=\(ahead) stalled=\(stalled)\n".utf8))
+        }
+        room = now
         gridPump()
     }
 
@@ -1567,6 +1570,9 @@ actor KeyframePreviewer {
               ProcessInfo.processInfo.systemUptime - lastHover >= hoverGrace,
               let index, let decoder, let idx = nextGridIndex(index: index) else { return }
         gridTried.insert(idx)
+        if Self.traceEnabled {
+            FileHandle.standardError.write(Data("PREVIEW_TRACE grid fetch key=\(index.entries[idx].timeMs)ms frames=\(gridTried.count)\n".utf8))
+        }
         let tid = allocTaskID()
         inFlight[idx] = tid
         started[tid] = ProcessInfo.processInfo.systemUptime

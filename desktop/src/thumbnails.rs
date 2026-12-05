@@ -188,8 +188,13 @@ impl Previews {
         if position.is_finite() && position >= 0.0 {
             state.playhead_ms = (position * 1000.0) as u64;
         }
-        if std::mem::replace(&mut state.room, room) != room && room {
-            self.shared.moved.notify_all();
+        if std::mem::replace(&mut state.room, room) != room {
+            if trace() {
+                eprintln!("PREVIEW_TRACE grid room={room} ahead={ahead:.1} idle={idle} stalled={stalled}");
+            }
+            if room {
+                self.shared.moved.notify_all();
+            }
         }
     }
     pub fn want(&self, request: u64, position: Option<f64>) {
@@ -233,6 +238,9 @@ fn fill_grid(shared: &Shared) {
         let next = grid_next(&mut state, shared);
         let wait = match next {
             Some(time) => {
+                if trace() {
+                    eprintln!("PREVIEW_TRACE grid fetch key={time}ms frames={} room={} boost={}", state.tried.len(), state.room, state.boost);
+                }
                 state.boost = false;
                 state.last_use = Instant::now();
                 if let Some(decoder) = &state.decoder {
@@ -244,6 +252,9 @@ fn fill_grid(shared: &Shared) {
         };
         state = shared.moved.wait_timeout(state, wait).unwrap().0;
     }
+}
+fn trace() -> bool {
+    std::env::var_os("NAVIGATOR_PREVIEW_TRACE").is_some_and(|value| value == "1")
 }
 /// The next grid keyframe to fetch, if the grid may fetch now.
 fn grid_next(state: &mut State, shared: &Shared) -> Option<u64> {
