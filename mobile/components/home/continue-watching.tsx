@@ -9,6 +9,7 @@ import { useTitleLogoState, useTitleQuery } from '@/lib/title-cache';
 import { continueWatchingKey, preferredResumeArtwork, resumeArtwork, resumeArtworkCandidates, resumeCardLayout, type ResumeArtwork, type ResumeItem } from '@/lib/continue-watching';
 import { useExhaustedArtworkRetry } from '@/lib/use-exhausted-artwork-retry';
 import { triggerHaptic } from '@/lib/haptics';
+import { formatTimeLeft } from '@/lib/time-left';
 import { THEME } from '@/lib/theme';
 import { useCardPressMotion } from '@/lib/use-card-press-motion';
 import { useRouter, type Href } from 'expo-router';
@@ -55,7 +56,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
   const pending = requested && requested !== current ? requested : undefined;
   const layers = current ? (pending ? [current, pending] : [current]) : [];
   const progress = item.duration > 0 ? Math.min(1, item.position / item.duration) : 0;
-  const remaining = Math.max(0, Math.ceil((item.duration - item.position) / 60));
+  const remaining = formatTimeLeft(item.duration - item.position);
   const resumeHref: Href = item.target.type === 'series'
     ? { pathname: '/series/[id]', params: { id: item.id, season: String(item.target.season), episode: String(item.target.episode), resume: String(item.position) } }
     : { pathname: '/movie/[id]', params: { id: item.id, resume: String(item.position) } };
@@ -65,7 +66,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
   const router = useRouter();
   const card = useRef<View>(null);
   const previewLayout = useCardPreviewLayout();
-  const label = `Resume ${item.name}${item.caption ? ', ' + item.caption : ''}${item.duration ? ', ' + remaining + ' minutes left' : ''}`;
+  const label = `Resume ${item.name}${item.caption ? ', ' + item.caption : ''}${item.duration ? ', ' + remaining.spoken : ''}`;
   const actions: BoundCardMenuAction[] = resumeCardMenu(item).map(action => ({ ...action, run: () => {
     if (action.id === 'resume' || action.id === 'details') { onOpen(item); router.push(action.id === 'resume' ? resumeHref : detailsHref); }
     if (action.id === 'remove') onRemove(item);
@@ -88,7 +89,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
         {item.duration > 0 && <View style={styles.track}><View style={[styles.fill, { width: `${progress * 100}%` }]} /></View>}
         {!!item.caption && <Text style={styles.subtitle}>{item.caption}</Text>}
       </View>
-      {item.duration > 0 && <Text style={[styles.subtitle, styles.remaining]}>{remaining} min left</Text>}
+      {item.duration > 0 && <Text style={[styles.subtitle, styles.remaining]}>{remaining.label}</Text>}
     </View>
     <View pointerEvents="none" style={styles.outline} />
   </View>;

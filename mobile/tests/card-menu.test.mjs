@@ -10,7 +10,8 @@ test('poster and resume menus use Navigator nouns and offer Play instead of Shar
   assert.deepEqual(posterCardMenu({ id: 'kitsu:1', type: 'series' }).map(action => action.label), ['Go to Series', 'Play']);
   const resume = resumeCardMenu({ id: 'tt1', type: 'series', caption: 'S2 • E3', duration: 1800, position: 300 });
   assert.deepEqual(resume.map(action => action.id), ['resume', 'details', 'remove']);
-  assert.equal(resume[0].subtitle, 'S2 • E3 · 25 min left');
+  assert.equal(resume[0].subtitle, 'S2 • E3 · 25m left');
+  assert.equal(resumeCardMenu({ id: 'tt2', type: 'movie', duration: 7200, position: 1080 })[0].subtitle, '1h 42m left');
   assert.equal(resume.at(-1).destructive, true);
   assert.equal(resumeCardMenu({ id: 'tt1', type: 'movie', duration: 0, position: 5 })[0].subtitle, undefined);
 });
