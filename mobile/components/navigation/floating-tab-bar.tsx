@@ -4,8 +4,8 @@ import { TabList, TabSlot, TabTrigger, Tabs, type TabTriggerSlotProps } from 'ex
 import { House, Search, Settings, type LucideIcon } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { useEffect, useRef, useState, type Ref, type RefObject } from 'react';
-import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, withTiming } from 'react-native-reanimated';
+import { I18nManager, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FLOATING_TAB_BAR, floatingTabBarClearance, floatingTabBarOffset } from '@/lib/floating-tab-bar';
 import { androidButtonRipple } from '@/lib/interaction-policy';
@@ -44,6 +44,11 @@ export function FloatingTabs() {
   // The blur tint is the only veil, so the page reads through it. Below
   // Android 12 there is no blur, so a near-opaque plate keeps labels legible.
   const canBlur = Number(Platform.Version) >= 31;
+  // One indicator glides between tabs, like the Search type filter.
+  // -1 hides it until the focused tab places it without animation.
+  const position = useSharedValue(-1);
+  const placed = useRef(false);
+  const tab = { position, placed, dark };
   return (
     <Tabs style={{ flex: 1, backgroundColor: theme.background }}>
       <BlurTargetView ref={blurTarget} style={styles.screens}>
@@ -56,14 +61,15 @@ export function FloatingTabs() {
       }]}>
         <FloatingTabBlur blurTarget={blurTarget} dark={dark} canBlur={canBlur} />
         {!canBlur && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: dark ? 'rgba(23, 23, 23, 0.94)' : 'rgba(255, 255, 255, 0.94)' }]} />}
+        <FloatingTabIndicator position={position} dark={dark} />
         <TabTrigger name="index" href="/" testID="tab-home" asChild>
-          <FloatingTabButton icon={House} label="Home" dark={dark} />
+          <FloatingTabButton icon={House} label="Home" index={0} {...tab} />
         </TabTrigger>
         <TabTrigger name="search" href="/search" testID="tab-search" asChild>
-          <FloatingTabButton icon={Search} label="Search" dark={dark} />
+          <FloatingTabButton icon={Search} label="Search" index={1} {...tab} />
         </TabTrigger>
         <TabTrigger name="settings" href="/settings" testID="tab-settings" asChild>
-          <FloatingTabButton icon={Settings} label="Settings" dark={dark} />
+          <FloatingTabButton icon={Settings} label="Settings" index={2} {...tab} />
         </TabTrigger>
       </TabList>
     </Tabs>
@@ -81,29 +87,41 @@ function FloatingTabBlur({ blurTarget, dark, canBlur }: { blurTarget: RefObject<
     tint={dark ? 'systemUltraThinMaterialDark' : 'systemChromeMaterial'} intensity={70} style={StyleSheet.absoluteFill} />;
 }
 
+/** The Search type filter's spring, so both selection controls move alike. */
+const GLIDE = { duration: 240, dampingRatio: 1, reduceMotion: ReduceMotion.System } as const;
+const STEP = FLOATING_TAB_BAR.itemWidth + FLOATING_TAB_BAR.gap;
+
+/** Separate from the buttons, so rapid taps retarget the spring without layout changes. */
+function FloatingTabIndicator({ position, dark }: { position: SharedValue<number>; dark: boolean }) {
+  const direction = I18nManager.isRTL ? -1 : 1;
+  const style = useAnimatedStyle(() => {
+    const index = position.get();
+    return { opacity: index < 0 ? 0 : 1, transform: [{ translateX: Math.max(0, index) * STEP * direction }] };
+  });
+  return <Animated.View pointerEvents="none" style={[styles.indicator, { backgroundColor: dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.07)' }, style]} />;
+}
+
 type FloatingTabButtonProps = Omit<TabTriggerSlotProps, 'children'> & {
   icon: LucideIcon;
   label: string;
+  index: number;
+  position: SharedValue<number>;
+  placed: RefObject<boolean>;
   dark: boolean;
   ref?: Ref<View>;
 };
 
-function FloatingTabButton({ icon: Icon, label, dark, isFocused = false, style: _style, href: _href, ...props }: FloatingTabButtonProps) {
+function FloatingTabButton({ icon: Icon, label, index, position, placed, dark, isFocused = false, style: _style, href: _href, ...props }: FloatingTabButtonProps) {
   const theme = THEME[dark ? 'dark' : 'light'];
-  const reduceMotion = useReducedMotion();
-  // Material's active indicator: the pill grows out from the center.
-  const indicator = useAnimatedStyle(() => {
-    const timing = { duration: reduceMotion ? 0 : 200, easing: Easing.out(Easing.cubic) };
-    return {
-      opacity: withTiming(isFocused ? 1 : 0, timing),
-      transform: [{ scaleX: withTiming(isFocused ? 1 : 0.6, timing) }],
-    };
-  }, [isFocused, reduceMotion]);
+  useEffect(() => {
+    if (!isFocused) return;
+    if (placed.current) position.set(withSpring(index, GLIDE));
+    else { position.set(index); placed.current = true; }
+  }, [index, isFocused, placed, position]);
   const color = isFocused ? theme.foreground : theme.mutedForeground;
   return (
     <Pressable {...props} role="tab" aria-selected={isFocused} accessibilityLabel={label}
       android_ripple={androidButtonRipple(Platform.OS, dark)} style={styles.item}>
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.indicator, { backgroundColor: dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.07)' }, indicator]} />
       <Icon size={20} color={color} strokeWidth={2} />
       <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.label, { color }]}>{label}</Text>
     </Pressable>
@@ -139,6 +157,11 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   indicator: {
+    position: 'absolute',
+    start: FLOATING_TAB_BAR.padding,
+    top: FLOATING_TAB_BAR.padding,
+    width: FLOATING_TAB_BAR.itemWidth,
+    height: itemHeight,
     borderRadius: itemHeight / 2,
   },
   label: {
