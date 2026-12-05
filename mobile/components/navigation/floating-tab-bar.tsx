@@ -41,9 +41,9 @@ export function FloatingTabs() {
   // The bar would ride up on the keyboard. Search needs that room for results.
   const keyboardVisible = useKeyboardVisible();
   const blurTarget = useRef<View>(null);
-  // Below Android 12 the blur falls back to a plain tint, so firm it up there.
+  // The blur tint is the only veil, so the page reads through it. Below
+  // Android 12 there is no blur, so a near-opaque plate keeps labels legible.
   const canBlur = Number(Platform.Version) >= 31;
-  const plate = dark ? `rgba(0, 0, 0, ${canBlur ? 0.45 : 0.88})` : `rgba(255, 255, 255, ${canBlur ? 0.6 : 0.92})`;
   return (
     <Tabs style={{ flex: 1, backgroundColor: theme.background }}>
       <BlurTargetView ref={blurTarget} style={styles.screens}>
@@ -55,7 +55,7 @@ export function FloatingTabs() {
         display: keyboardVisible ? 'none' : 'flex',
       }]}>
         <FloatingTabBlur blurTarget={blurTarget} dark={dark} canBlur={canBlur} />
-        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: plate }]} />
+        {!canBlur && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: dark ? 'rgba(23, 23, 23, 0.94)' : 'rgba(255, 255, 255, 0.94)' }]} />}
         <TabTrigger name="index" href="/" testID="tab-home" asChild>
           <FloatingTabButton icon={House} label="Home" dark={dark} />
         </TabTrigger>
@@ -78,7 +78,7 @@ function FloatingTabBlur({ blurTarget, dark, canBlur }: { blurTarget: RefObject<
   // Use its tint during preparation and until the outer blur is unmounted.
   const liveBlur = canBlur && !menuPrepared;
   return <BlurView pointerEvents="none" blurTarget={blurTarget} blurMethod={liveBlur ? 'dimezisBlurViewSdk31Plus' : 'none'}
-    tint={dark ? 'systemThinMaterialDark' : 'systemThinMaterial'} intensity={80} style={StyleSheet.absoluteFill} />;
+    tint={dark ? 'systemUltraThinMaterialDark' : 'systemChromeMaterial'} intensity={70} style={StyleSheet.absoluteFill} />;
 }
 
 type FloatingTabButtonProps = Omit<TabTriggerSlotProps, 'children'> & {
@@ -103,7 +103,7 @@ function FloatingTabButton({ icon: Icon, label, dark, isFocused = false, style: 
   return (
     <Pressable {...props} role="tab" aria-selected={isFocused} accessibilityLabel={label}
       android_ripple={androidButtonRipple(Platform.OS, dark)} style={styles.item}>
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.indicator, { backgroundColor: theme.secondary }, indicator]} />
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.indicator, { backgroundColor: dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.07)' }, indicator]} />
       <Icon size={20} color={color} strokeWidth={2} />
       <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.label, { color }]}>{label}</Text>
     </Pressable>

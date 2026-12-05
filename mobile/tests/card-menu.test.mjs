@@ -245,8 +245,8 @@ test('the floating tab bar pauses its blur for the entire outer blur lifetime', 
   assert.match(tabs, /function FloatingTabBlur[\s\S]*?const menuPrepared = useCardMenuPrepared\(\)/);
   assert.match(tabs, /const liveBlur = canBlur && !menuPrepared;/);
   assert.match(tabs, /blurMethod=\{liveBlur \? 'dimezisBlurViewSdk31Plus' : 'none'\}/);
-  // Keep the same plate tint on Android 12+ while the outer blur is prepared.
-  assert.match(tabs, /const plate = dark \?/);
+  // The tint does not depend on liveBlur, so the bar keeps its veil while the outer blur is prepared.
+  assert.match(tabs, /tint=\{dark \? 'systemUltraThinMaterialDark' : 'systemChromeMaterial'\} intensity=\{70\}/);
 });
 
 test('iOS previews reuse the real card content and measure the native viewport', async () => {
