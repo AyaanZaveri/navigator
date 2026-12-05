@@ -108,7 +108,7 @@ impl Previews {
                 last_index: None,
                 direction: 0,
                 last_use: now,
-                hovered: now - HOVER_GRACE,
+                hovered: now.checked_sub(HOVER_GRACE).unwrap_or(now),
                 playhead_ms: 0,
                 room: false,
                 boost: true,
