@@ -232,6 +232,7 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
   const handoff = useSharedValue(0);
   const [shown, setShown] = useState(false);
   const closing = useRef(false);
+  const pendingAction = useRef<(() => void) | undefined>(undefined);
   const metrics = cardMenuMetrics(request.actions, fontScale);
   const layout = cardMenuLayout({ frame: placement.frame, insets: placement.insets, anchor: placement.anchor, menuWidth: metrics.width, menuHeight: metrics.height, bottomPadding: request.bottomPadding });
   const { from, scale } = layout;
@@ -261,9 +262,18 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
     return () => onReady(null);
   }, [id, onReady, show]);
   useAndroidBackPreviewBlocked(shown);
-  const close = useCallback(() => {
+  const finishClose = useCallback(() => {
+    const action = pendingAction.current;
+    pendingAction.current = undefined;
+    onClosed();
+    // A stream sheet, route push or removal must not change the page beneath
+    // the artwork while its dismissal is still returning to the source.
+    action?.();
+  }, [onClosed]);
+  const close = useCallback((action?: () => void) => {
     if (closing.current) return false;
     closing.current = true;
+    pendingAction.current = action;
     scheduleOnUI(() => {
       'worklet';
       // Freeze the live lift pose. Changing its start scale mid-flight jumps
@@ -272,18 +282,18 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
       if (cardScale) cardScale.set(1);
       dismissal.set(withTiming(1, { duration: reduceMotion ? 110 : 190, easing: closeEase }, finished => {
         if (!finished) return;
-        if (reduceMotion) scheduleOnRN(onClosed);
+        if (reduceMotion) scheduleOnRN(finishClose);
         else {
           // The backdrop is now clear and the opaque copy is exactly over
           // the full-size source. Only now crossfade the artwork itself.
           handoff.set(withTiming(1, { duration: 40, easing: Easing.linear }, done => {
-            if (done) scheduleOnRN(onClosed);
+            if (done) scheduleOnRN(finishClose);
           }));
         }
       }));
     });
     return true;
-  }, [onClosed, reduceMotion, progress, cardScale, dismissal, handoff]);
+  }, [finishClose, reduceMotion, progress, cardScale, dismissal, handoff]);
   useEffect(() => {
     if (!shown) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { close(); return true; });
@@ -312,16 +322,16 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
       {canBlur && <BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" tint={dark ? 'systemUltraThinMaterialDark' : 'systemUltraThinMaterial'} intensity={100} style={StyleSheet.absoluteFill} />}
       <View style={[StyleSheet.absoluteFill, { backgroundColor: scrim }]} />
     </Animated.View>
-    {shown && <Pressable accessibilityRole="button" accessibilityLabel="Dismiss actions" onPress={close} style={StyleSheet.absoluteFill} />}
+    {shown && <Pressable accessibilityRole="button" accessibilityLabel="Dismiss actions" onPress={() => close()} style={StyleSheet.absoluteFill} />}
     <AnimatedPressable accessibilityRole="button" accessibilityLabel={primary ? `${primary.label}, ${request.label}` : request.label}
-      disabled={!primary || !shown} onPress={() => { if (close()) primary?.run(); }}
+      disabled={!primary || !shown} onPress={() => close(primary?.run)}
       style={[styles.plate, { left: layout.plate.x, top: layout.plate.y, width: layout.plate.width, height: layout.plate.height }, plateStyle]}>
       <Animated.View pointerEvents="none" style={[styles.plateChrome, { backgroundColor: plate, borderColor: hairline }, chromeStyle]} />
       {/* Keep the border outside artwork layout, and do not clip the caption. */}
       <Animated.View pointerEvents="none" importantForAccessibility="no-hide-descendants" needsOffscreenAlphaCompositing
         style={[styles.previewCopy, { width: placement.anchor.width, height: placement.anchor.height }, previewStyle]}>{request.preview}</Animated.View>
     </AnimatedPressable>
-    <Animated.View accessibilityViewIsModal={shown} accessibilityLabel={`Actions for ${request.label}`} onAccessibilityEscape={close}
+    <Animated.View accessibilityViewIsModal={shown} accessibilityLabel={`Actions for ${request.label}`} onAccessibilityEscape={() => close()}
       style={[styles.menu, { left: layout.menuLeft, top: layout.menuTop, width: layout.menuWidth, maxHeight: layout.maxHeight, backgroundColor: plate, borderColor: hairline }, menuStyle]}>
       <ScrollView bounces={false} style={{ maxHeight: layout.maxHeight }} contentContainerStyle={{ paddingVertical: CARD_MENU_PADDING }}
         showsVerticalScrollIndicator={metrics.height > layout.maxHeight}>
@@ -330,7 +340,7 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
           return <Fragment key={action.id}>
             {separatedBefore(request.actions, index) && <View style={styles.separator}><View style={[styles.rule, { backgroundColor: hairline }]} /></View>}
             <Pressable accessibilityRole="button" accessibilityLabel={action.subtitle ? `${action.label}, ${action.subtitle}` : action.label}
-              android_ripple={androidButtonRipple(Platform.OS, dark)} onPress={() => { if (!close()) return; action.run(); }}
+              android_ripple={androidButtonRipple(Platform.OS, dark)} onPress={() => close(action.run)}
               style={[styles.row, { minHeight: metrics.rowHeight(action) }]}>
               <Icon as={ICONS[action.id]} size={20} color={color} />
               <View style={styles.rowText}>
