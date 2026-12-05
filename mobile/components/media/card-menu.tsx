@@ -1,7 +1,7 @@
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { useAndroidBackPreviewBlocked } from '@/lib/android-predictive-back';
-import { CARD_LIFT_PADDING, CARD_LIFT_RADIUS, CARD_MENU_PADDING, CARD_MENU_SEPARATOR, CARD_MENU_SYMBOLS, CARD_PREVIEW_DETAIL, CARD_PREVIEW_PADDING, CARD_PREVIEW_TITLE, cardMenuLayout, cardMenuMetrics, cardPreviewSize, hostInsets, separatedBefore, type CardMenuAction, type CardMenuActionId, type CardMenuRect } from '@/lib/card-menu';
+import { CARD_LIFT_PADDING, CARD_LIFT_RADIUS, CARD_MENU_PADDING, CARD_MENU_SEPARATOR, CARD_MENU_SYMBOLS, CARD_PREVIEW_DETAIL, CARD_PREVIEW_PADDING, CARD_PREVIEW_TITLE, cardMenuAlphas, cardMenuLayout, cardMenuMetrics, cardMenuPose, cardPreviewSize, hostInsets, separatedBefore, type CardMenuAction, type CardMenuActionId, type CardMenuRect } from '@/lib/card-menu';
 import { triggerHaptic } from '@/lib/haptics';
 import { androidButtonRipple } from '@/lib/interaction-policy';
 import { THEME } from '@/lib/theme';
@@ -11,7 +11,7 @@ import { CircleMinus, Info, Play, type LucideIcon } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { Fragment, createContext, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { BackHandler, I18nManager, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import Animated, { Easing, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
@@ -226,6 +226,8 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
   const canBlur = Number(Platform.Version) >= 31;
   const progress = useSharedValue(0);
   const start = useSharedValue(1);
+  const dismissal = useSharedValue(0);
+  const handoff = useSharedValue(0);
   const [shown, setShown] = useState(false);
   const closing = useRef(false);
   const metrics = cardMenuMetrics(request.actions, fontScale);
@@ -260,28 +262,43 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
   const close = useCallback(() => {
     if (closing.current) return false;
     closing.current = true;
-    // The finger has lifted and the card is back at full size. Land the copy
-    // on that size, or it ends smaller than the card and blinks as it fades.
-    start.set(1);
-    progress.set(withTiming(0, { duration: reduceMotion ? 110 : 230, easing: closeEase }, finished => { if (finished) scheduleOnRN(onClosed); }));
+    scheduleOnUI(() => {
+      'worklet';
+      // Freeze the live lift pose. Changing its start scale mid-flight jumps
+      // the copy if the user dismisses before the entrance has settled.
+      cancelAnimation(progress);
+      if (cardScale) cardScale.set(1);
+      dismissal.set(withTiming(1, { duration: reduceMotion ? 110 : 190, easing: closeEase }, finished => {
+        if (!finished) return;
+        if (reduceMotion) scheduleOnRN(onClosed);
+        else {
+          // The backdrop is now clear and the opaque copy is exactly over
+          // the full-size source. Only now crossfade the artwork itself.
+          handoff.set(withTiming(1, { duration: 40, easing: Easing.linear }, done => {
+            if (done) scheduleOnRN(onClosed);
+          }));
+        }
+      }));
+    });
     return true;
-  }, [onClosed, reduceMotion, progress, start]);
+  }, [onClosed, reduceMotion, progress, cardScale, dismissal, handoff]);
   useEffect(() => {
     if (!shown) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { close(); return true; });
     return () => subscription.remove();
   }, [shown, close]);
-  // Fade the blurred page in with one opacity rather than animating the blur radius.
-  const backdropStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, progress.get())) }));
+  // Keep material and artwork opacity independent. A whole-plate fade
+  // exposes the blurred source before the sharp copy finishes returning.
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: cardMenuAlphas(progress.get(), dismissal.get(), handoff.get(), reduceMotion).backdrop }));
+  const chromeStyle = useAnimatedStyle(() => ({ opacity: cardMenuAlphas(progress.get(), dismissal.get(), handoff.get(), reduceMotion).chrome }));
+  const previewStyle = useAnimatedStyle(() => ({ opacity: cardMenuAlphas(progress.get(), dismissal.get(), handoff.get(), reduceMotion).preview }));
   const plateStyle = useAnimatedStyle(() => {
-    const p = progress.get();
-    if (reduceMotion) return { opacity: Math.min(1, Math.max(0, p)), transform: [{ scale }] };
-    const s0 = start.get();
-    // Quick, because it starts over the very card it copies: only the plate arrives.
-    return { opacity: Math.min(1, Math.max(0, p * 3)), transform: [{ translateX: from.x * (1 - p) }, { translateY: from.y * (1 - p) }, { scale: s0 + (scale - s0) * p }] };
+    if (reduceMotion) return { transform: [{ scale }] };
+    const pose = cardMenuPose(layout, start.get(), progress.get(), dismissal.get());
+    return { transform: [{ translateX: pose.x }, { translateY: pose.y }, { scale: pose.scale }] };
   });
   const menuStyle = useAnimatedStyle(() => {
-    const p = progress.get();
+    const p = progress.get() * (1 - dismissal.get());
     const opacity = Math.min(1, Math.max(0, (p - 0.1) / 0.9));
     if (reduceMotion) return { opacity };
     // Grows out of the corner nearest the card and travels with it.
@@ -296,9 +313,11 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
     {shown && <Pressable accessibilityRole="button" accessibilityLabel="Dismiss actions" onPress={close} style={StyleSheet.absoluteFill} />}
     <AnimatedPressable accessibilityRole="button" accessibilityLabel={primary ? `${primary.label}, ${request.label}` : request.label}
       disabled={!primary || !shown} onPress={() => { if (close()) primary?.run(); }}
-      style={[styles.plate, { left: layout.plate.x, top: layout.plate.y, width: layout.plate.width, height: layout.plate.height, backgroundColor: plate, borderColor: hairline }, plateStyle]}>
-      {/* Not clipped: the card's artwork keeps its own corners, and a clip here cut into the caption. */}
-      <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={{ width: placement.anchor.width, height: placement.anchor.height }}>{request.preview}</View>
+      style={[styles.plate, { left: layout.plate.x, top: layout.plate.y, width: layout.plate.width, height: layout.plate.height }, plateStyle]}>
+      <Animated.View pointerEvents="none" style={[styles.plateChrome, { backgroundColor: plate, borderColor: hairline }, chromeStyle]} />
+      {/* Keep the border outside artwork layout, and do not clip the caption. */}
+      <Animated.View pointerEvents="none" importantForAccessibility="no-hide-descendants" needsOffscreenAlphaCompositing
+        style={[styles.previewCopy, { width: placement.anchor.width, height: placement.anchor.height }, previewStyle]}>{request.preview}</Animated.View>
     </AnimatedPressable>
     <Animated.View accessibilityViewIsModal={shown} accessibilityLabel={`Actions for ${request.label}`} onAccessibilityEscape={close}
       style={[styles.menu, { left: layout.menuLeft, top: layout.menuTop, width: layout.menuWidth, maxHeight: layout.maxHeight, backgroundColor: plate, borderColor: hairline }, menuStyle]}>
@@ -327,7 +346,9 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
 const styles = StyleSheet.create({
   host: { flex: 1 },
   overlay: { ...StyleSheet.absoluteFill, zIndex: 30, direction: 'ltr' },
-  plate: { position: 'absolute', padding: CARD_LIFT_PADDING, borderRadius: CARD_LIFT_RADIUS, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, boxShadow: '0 10px 30px rgba(0, 0, 0, 0.32)' },
+  plate: { position: 'absolute' },
+  previewCopy: { position: 'absolute', left: CARD_LIFT_PADDING, top: CARD_LIFT_PADDING },
+  plateChrome: { ...StyleSheet.absoluteFill, borderRadius: CARD_LIFT_RADIUS, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, boxShadow: '0 10px 30px rgba(0, 0, 0, 0.32)' },
   menu: { position: 'absolute', borderRadius: CARD_LIFT_RADIUS, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, boxShadow: '0 12px 32px rgba(0, 0, 0, 0.30)', direction: I18nManager.isRTL ? 'rtl' : 'ltr' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 8, borderRadius: ROW_RADIUS, overflow: 'hidden' },
   rowText: { flex: 1, gap: 2 },
