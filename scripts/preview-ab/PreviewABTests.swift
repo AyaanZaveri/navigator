@@ -233,9 +233,10 @@ struct PreviewABTests {
         try row("fast-scrub", ["settleMs": fastSettle, "image": fastImage, "passedKeyframesShown": passed.count])
         check("fast-scrub", (fastSettle, fastImage), under: 1500)
         if passed.count < 6 { failures.append("fast-scrub: only \(passed.count) passed keyframes shown") }
-        // Watch, then hunt. A person watches for a while without touching the
-        // seek bar, then looks for a scene: near the playhead first, then
-        // farther away. A reload gives fresh caches, so only frames fetched
+        // Watch, pause, then hunt. A person watches for a while, pauses, and
+        // then looks for a scene: near the playhead first, then farther away.
+        // CI runners cannot play this 4K HEVC title in real time, so playback
+        // never buffers ahead while it plays there; paused, the cache fills. A reload gives fresh caches, so only frames fetched
         // while watching are cached. "Useful" is the first picture within 20
         // seconds of the pointer, which the seek bar shows at once.
         let watchLoads = events.messages.count
@@ -245,7 +246,9 @@ struct PreviewABTests {
         }, seconds: 60)
         let watchStart = events.messages.count
         let watchSeconds = 90
-        try await Task.sleep(for: .seconds(watchSeconds))
+        try await Task.sleep(for: .seconds(20))
+        try send("pause")
+        try await Task.sleep(for: .seconds(watchSeconds - 20))
         func frameAt(_ index: Int) -> Double? {
             let message = events.messages[index]
             guard ["thumbnail", "thumbnail-frame"].contains(message["type"] as? String ?? ""), message["src"] is String else { return nil }
@@ -267,7 +270,7 @@ struct PreviewABTests {
         var usefulAll: [Double] = []
         var exactAll: [Double] = []
         var instantCount = 0
-        for target in [140.0, 170, 110, 200, 60, 260, 20, 230, 90, 300, 155, 40] {
+        for target in [70.0, 100, 50, 130, 20, 190, 160, 5, 250, 110, 300, 40] {
             let before = events.messages.count
             func near(_ index: Int) -> Bool { frameAt(index).map { abs($0 - target) <= 20 } ?? false }
             let instant = (watchStart..<before).contains(where: near)

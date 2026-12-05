@@ -229,9 +229,11 @@ fn ab_navigator_latency() {
     row("fast-scrub", json!({"settleMs": settle, "image": fast_image, "passedKeyframesShown": passed.len()}));
     if !fast_image || settle > 1500.0 { failures.push(format!("fast-scrub: image={fast_image} ms={settle:.0}")); }
     if passed.len() < 6 { failures.push(format!("fast-scrub: only {} passed keyframes shown", passed.len())); }
-    // Watch, then hunt. A person watches for a while without touching the
-    // seek bar, then looks for a scene: near the playhead first, then
-    // farther away. A fresh session, so only frames fetched while watching
+    // Watch, pause, then hunt. A person watches for a while, pauses, and
+    // then looks for a scene: near the playhead first, then farther away.
+    // CI runners cannot play this 4K HEVC title in real time, so playback
+    // never buffers ahead while it plays there; paused, the cache fills as on
+    // a person's computer. A fresh session, so only frames fetched while watching
     // are cached. "Useful" is the first picture within 20 seconds of the
     // pointer, which the seek bar shows at once; "exact" is the keyframe.
     let watched = || "watched".to_string();
@@ -242,7 +244,9 @@ fn ab_navigator_latency() {
         if value["type"] == "ready" && value["session"] == "watched" { break; }
     }
     let mut watch = Watch::default();
-    watch.drain(&inbox, Instant::now() + Duration::from_secs(WATCH_SECONDS));
+    watch.drain(&inbox, Instant::now() + Duration::from_secs(20));
+    player.send(Command::Pause { session: watched() });
+    watch.drain(&inbox, Instant::now() + Duration::from_secs(WATCH_SECONDS - 20));
     let grid_frames = watch.frames.len();
     row("watched-grid", json!({"frames": grid_frames, "stalls": watch.stalls, "seconds": WATCH_SECONDS, "aheadAtEnd": watch.ahead}));
     let (mut useful_all, mut exact_all, mut instant_count) = (Vec::new(), Vec::new(), 0);
@@ -296,9 +300,9 @@ fn ab_navigator_latency() {
 }
 
 const WATCH_SECONDS: u64 = 90;
-/// Where a person hunting for a scene points, in order. Playback ends the
-/// watch near 150 s.
-const HUNT: [f64; 12] = [140.0, 170.0, 110.0, 200.0, 60.0, 260.0, 20.0, 230.0, 90.0, 300.0, 155.0, 40.0];
+/// Where a person hunting for a scene points, in order. Playback pauses
+/// near 80 s.
+const HUNT: [f64; 12] = [70.0, 100.0, 50.0, 130.0, 20.0, 190.0, 160.0, 5.0, 250.0, 110.0, 300.0, 40.0];
 
 /// Frames and playback stalls of the watched session, as they arrive.
 #[derive(Default)]
