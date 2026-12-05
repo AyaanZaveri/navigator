@@ -52,6 +52,14 @@ for row in rows:
     elif scenario == "continuous-scrub":
         put("continuous: settle (ms)", row["settleMs"])
         put("continuous: pictures while moving", row["picturesDuringMotion"])
+    elif scenario == "watched-grid":
+        put("watched: grid frames after 90 s", row["frames"])
+    elif scenario == "watched-hover":
+        put("watched: useful picture (ms)", row["usefulMs"])
+        put("watched: exact frame (ms)", row["exactMs"] if row.get("image") else 6000)
+        put("watched: instant share (%)", 100.0 if row.get("instant") else 0.0)
+    elif scenario == "watched-summary":
+        put("watched: playback stalls", row["stalls"])
     elif scenario == "fast-scrub":
         put("fast scrub: settle (ms)", row["settleMs"])
         put("fast scrub: passed frames shown", row["passedKeyframesShown"])
@@ -65,7 +73,9 @@ for row in stats:
 ORDER = ["first-hover (ms)", "cached-intra-gop (ms)", "later-hover (ms)", "jump: first new picture (ms)",
          "jump: final settle (ms)", "continuous: settle (ms)", "continuous: pictures while moving",
          "after-seek (ms)", "after-idle (ms)", "after-idle-uncached (ms)", "fast scrub: settle (ms)",
-         "fast scrub: passed frames shown", "origin connections", "origin requests", "origin MB served"]
+         "fast scrub: passed frames shown", "watched: grid frames after 90 s", "watched: instant share (%)",
+         "watched: useful picture (ms)", "watched: exact frame (ms)", "watched: playback stalls",
+         "origin connections", "origin requests", "origin MB served"]
 COLUMNS = ["AetherEngine v0.7.7", "AetherEngine v0.8.1", "AetherEngine fixed",
            "libmpv v0.7.7", "libmpv v0.8.1", "libmpv fixed",
            "AIOStreams direct v0.7.7", "AIOStreams direct v0.8.1"]
@@ -88,7 +98,10 @@ for profile in sorted(table):
     print("| Metric | " + " | ".join(columns) + " |")
     print("| --- | " + " | ".join("---:" for _ in columns) + " |")
     for metric in ORDER:
-        values = [fmt(table[profile][c].get(metric, [])) for c in columns]
+        if metric.endswith("(%)"):
+            values = [f"{statistics.mean(v):.0f}" if (v := table[profile][c].get(metric)) else "" for c in columns]
+        else:
+            values = [fmt(table[profile][c].get(metric, [])) for c in columns]
         if any(values):
             print(f"| {metric} | " + " | ".join(values) + " |")
     print()

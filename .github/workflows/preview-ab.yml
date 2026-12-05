@@ -1,8 +1,9 @@
 name: Preview A/B
 
-# Runs the same seek preview scenarios on the 0.7.7 and 0.8.1 release code,
-# on AetherEngine and libmpv (macOS), and on the upstream AIOStreams thumbnail
-# Session reading the origin directly. The origin is a 4K HEVC remux-like file
+# Runs the same seek preview scenarios on the 0.7.7 and 0.8.1 release code and
+# on the preview-fix branch, on AetherEngine and libmpv (macOS), and on the
+# upstream AIOStreams thumbnail Session reading the origin directly. The last
+# scenario watches for 90 seconds, then hunts for a scene. The origin is a 4K HEVC remux-like file
 # behind a debrid-like server with a shared downlink cap.
 on:
   workflow_dispatch:
@@ -85,6 +86,10 @@ jobs:
           printf '\n#[cfg(test)]\nmod preview_ab;\n' >> desktop/src/main.rs
           cp harness/scripts/preview-ab/PreviewABTests.swift desktop/macos/aether/Tests/NavigatorAetherBridgeTests/
           sed -i '' 's/spares.store(!cfg!(test), /spares.store(!cfg!(test) || std::env::var_os("NAVIGATOR_TEST_SPARES").is_some(), /' desktop/src/media_cache.rs
+          # The patched Session passes whether a frame answers the newest request.
+          if grep -q 'pub fn fill' desktop/patches/aiostreams-thumbs/src/session.rs 2>/dev/null; then
+            sed -i '' 's/move |thumbnail| { let _ = send.lock/move |thumbnail, _| { let _ = send.lock/' desktop/src/preview_ab.rs
+          fi
           git diff --stat
           grep -n 'NAVIGATOR_TEST_SPARES' desktop/src/media_cache.rs || echo "No spare connections in this release"
       - name: Start the origins

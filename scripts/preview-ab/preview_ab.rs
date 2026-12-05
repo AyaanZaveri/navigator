@@ -229,12 +229,99 @@ fn ab_navigator_latency() {
     row("fast-scrub", json!({"settleMs": settle, "image": fast_image, "passedKeyframesShown": passed.len()}));
     if !fast_image || settle > 1500.0 { failures.push(format!("fast-scrub: image={fast_image} ms={settle:.0}")); }
     if passed.len() < 6 { failures.push(format!("fast-scrub: only {} passed keyframes shown", passed.len())); }
+    // Watch, then hunt. A person watches for a while without touching the
+    // seek bar, then looks for a scene: near the playhead first, then
+    // farther away. A fresh session, so only frames fetched while watching
+    // are cached. "Useful" is the first picture within 20 seconds of the
+    // pointer, which the seek bar shows at once; "exact" is the keyframe.
+    let watched = || "watched".to_string();
+    player.send(Command::Load { session: watched(), url: std::env::var("NAVIGATOR_PREVIEW_LATENCY_FIXTURE").unwrap(), headers: BTreeMap::new(), start_position: 60.0 });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let value = inbox.recv_timeout(deadline - Instant::now()).expect("Playback must become ready for the watch");
+        if value["type"] == "ready" && value["session"] == "watched" { break; }
+    }
+    let mut watch = Watch::default();
+    watch.drain(&inbox, Instant::now() + Duration::from_secs(WATCH_SECONDS));
+    let grid_frames = watch.frames.len();
+    row("watched-grid", json!({"frames": grid_frames, "stalls": watch.stalls, "seconds": WATCH_SECONDS}));
+    let (mut useful_all, mut exact_all, mut instant_count) = (Vec::new(), Vec::new(), 0);
+    for target in HUNT {
+        request += 1;
+        let near = |at: f64| (at - target).abs() <= 20.0;
+        let instant = watch.frames.iter().any(|(_, at)| near(*at));
+        let asked = Instant::now();
+        let from = watch.frames.len();
+        player.send(Command::Thumbnail { session: watched(), request, position: Some(target) });
+        let reply = watch.until_reply(&inbox, request, asked + Duration::from_secs(6));
+        let useful = if instant { 0.0 } else {
+            watch.frames[from..].iter().find(|(_, at)| near(*at)).map_or(6000.0, |(at, _)| (*at - asked).as_secs_f64() * 1000.0)
+        };
+        let (exact, image) = reply.map_or((6000.0, false), |(at, image)| ((at - asked).as_secs_f64() * 1000.0, image));
+        instant_count += instant as usize;
+        useful_all.push(useful);
+        exact_all.push(exact);
+        row("watched-hover", json!({"target": target, "instant": instant, "usefulMs": useful, "exactMs": exact, "image": image}));
+        // The person looks at the picture before moving on.
+        watch.drain(&inbox, Instant::now() + Duration::from_millis(400));
+    }
+    useful_all.sort_by(f64::total_cmp);
+    exact_all.sort_by(f64::total_cmp);
+    row("watched-summary", json!({"instantShare": instant_count as f64 / HUNT.len() as f64,
+        "usefulMedianMs": useful_all[useful_all.len() / 2], "exactMedianMs": exact_all[exact_all.len() / 2],
+        "gridFrames": grid_frames, "stalls": watch.stalls}));
     later.sort_by(f64::total_cmp);
     row("summary", json!({"firstMs": first.0, "laterMedianMs": later[later.len() / 2],
         "jumpFirstMedianMs": jump_firsts[1], "jumpSettleMedianMs": jump_settles[1], "failures": failures}));
     player.begin_shutdown();
     player.join();
     if strict { assert!(failures.is_empty(), "{failures:?}"); }
+}
+
+const WATCH_SECONDS: u64 = 90;
+/// Where a person hunting for a scene points, in order. Playback ends the
+/// watch near 150 s.
+const HUNT: [f64; 12] = [140.0, 170.0, 110.0, 200.0, 60.0, 260.0, 20.0, 230.0, 90.0, 300.0, 155.0, 40.0];
+
+/// Frames and playback stalls of the watched session, as they arrive.
+#[derive(Default)]
+struct Watch {
+    frames: Vec<(Instant, f64)>,
+    stalls: usize,
+    buffering: bool,
+}
+impl Watch {
+    fn note(&mut self, value: &Value) -> Option<(u64, bool)> {
+        if value["session"] != "watched" { return None; }
+        if (value["type"] == "thumbnail" || value["type"] == "thumbnail-frame") && value["src"].is_string() {
+            if let Some(at) = value["position"].as_f64() { self.frames.push((Instant::now(), at)); }
+        }
+        if value["type"] == "state" {
+            let now = value["state"]["buffering"].as_bool().unwrap_or(false);
+            if now && !self.buffering { self.stalls += 1; }
+            self.buffering = now;
+        }
+        (value["type"] == "thumbnail").then(|| value["request"].as_u64().map(|id| (id, value["src"].is_string()))).flatten()
+    }
+    fn drain(&mut self, inbox: &mpsc::Receiver<Value>, until: Instant) {
+        while let Some(left) = until.checked_duration_since(Instant::now()) {
+            match inbox.recv_timeout(left) {
+                Ok(value) => { self.note(&value); }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(_) => return,
+            }
+        }
+    }
+    /// Waits for the reply to `request`: when it came, and whether it had a picture.
+    fn until_reply(&mut self, inbox: &mpsc::Receiver<Value>, request: u64, until: Instant) -> Option<(Instant, bool)> {
+        loop {
+            let left = until.checked_duration_since(Instant::now())?;
+            let value = inbox.recv_timeout(left).ok()?;
+            if let Some((id, image)) = self.note(&value) {
+                if id == request { return Some((Instant::now(), image)); }
+            }
+        }
+    }
 }
 
 /// Upstream AIOStreams thumbnails with no relay: one `Session` with its default
