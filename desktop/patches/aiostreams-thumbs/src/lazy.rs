@@ -105,7 +105,10 @@ impl Thumbnails {
             .spawn(move || {
                 let ready = {
                     let inner = Arc::downgrade(&inner);
-                    move |t| {
+                    move |t, shown| {
+                        if !shown {
+                            return;
+                        }
                         if let Some(inner) = inner.upgrade() {
                             inner.emit(Event::Thumbnail(t));
                         }
