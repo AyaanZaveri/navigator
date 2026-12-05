@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CARD_MENU_PREVIEW_INSET, cardPreviewSize, hostInsets, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, posterCardMenu, resumeCardMenu, titleShareUrl } from '../lib/card-menu.ts';
+import { CARD_LIFT_PADDING, CARD_MENU_PREVIEW_INSET, CARD_MENU_SEPARATOR, cardPreviewSize, hostInsets, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, posterCardMenu, resumeCardMenu, titleShareUrl } from '../lib/card-menu.ts';
 
 const frame = { width: 400, height: 800 };
 const insets = { top: 40, bottom: 20, left: 0, right: 0 };
@@ -17,37 +17,53 @@ test('poster and resume menus use Navigator nouns and share only IMDb titles', (
   assert.equal(resumeCardMenu({ id: 'tt1', type: 'movie', duration: 0, position: 5 })[0].subtitle, undefined);
 });
 
-test('menu rows keep a 48-point minimum and grow with text size', () => {
+test('menu rows keep a 48-point minimum, grow with text size and separate the destructive action', () => {
   const actions = resumeCardMenu({ id: 'tt1', type: 'movie', duration: 600, position: 60 });
   const regular = cardMenuMetrics(actions, 1);
   assert.equal(regular.rowHeight(actions[1]), 48);
   assert.ok(regular.rowHeight(actions[0]) > 48);
+  assert.equal(regular.height, 12 + CARD_MENU_SEPARATOR + actions.reduce((sum, action) => sum + regular.rowHeight(action), 0));
+  assert.equal(cardMenuMetrics(posterCardMenu({ id: 'tt1', type: 'movie' }), 1).height, 12 + 48 * 2);
   assert.ok(cardMenuMetrics(actions, 2).height > regular.height);
 });
 
-test('the menu opens below, then above, then moves the card up to fit', () => {
-  const menu = { menuWidth: 248, menuHeight: 200 };
-  const below = cardMenuLayout({ frame, insets, anchor: { x: 16, y: 100, width: 140, height: 240 }, ...menu });
+const plated = anchor => ({ x: anchor.x - CARD_LIFT_PADDING, y: anchor.y - CARD_LIFT_PADDING, width: anchor.width + 16, height: anchor.height + 16 });
+
+test('the card lifts in place and the menu opens below, then above, then moves the card up to fit', () => {
+  const menu = { menuWidth: 256, menuHeight: 200 };
+  const card = { x: 24, y: 100, width: 140, height: 240 };
+  const below = cardMenuLayout({ frame, insets, anchor: card, ...menu });
+  // At rest the plate sits centered on the held card, so the copy lands exactly on it.
+  assert.deepEqual(below.plate, plated(card));
+  assert.deepEqual(below.from, { x: 0, y: 0 });
   assert.equal(below.opensBelow, true);
-  assert.equal(below.previewY, 100);
-  assert.equal(below.menuTop, 352);
+  assert.equal(below.menuTop, 92 + 256 + 10);
   const above = cardMenuLayout({ frame, insets, anchor: { x: 16, y: 500, width: 140, height: 240 }, ...menu });
   assert.equal(above.opensBelow, false);
-  assert.equal(above.menuTop, 288);
+  assert.equal(above.menuTop, 492 - 10 - 200);
   const tall = cardMenuLayout({ frame, insets, anchor: { x: 16, y: 260, width: 140, height: 400 }, ...menu });
   assert.equal(tall.opensBelow, true);
-  assert.ok(tall.previewY < 260 && tall.previewY >= insets.top + 12);
-  assert.ok(tall.menuTop + 200 <= frame.height - insets.bottom - 12);
+  assert.ok(tall.plate.y < 252 && tall.plate.y >= insets.top + 8);
+  assert.ok(tall.from.y > 0);
+  assert.ok(tall.menuTop + 200 <= frame.height - insets.bottom - 8);
 });
 
-test('the menu stays inside the side margins and follows the reading direction', () => {
-  const menu = { menuWidth: 248, menuHeight: 120 };
-  const edge = cardMenuLayout({ frame, insets, anchor: { x: 300, y: 100, width: 140, height: 200 }, ...menu });
-  assert.equal(edge.menuLeft, 400 - 12 - 248);
-  const rtl = cardMenuLayout({ frame, insets, anchor: { x: 200, y: 100, width: 140, height: 200 }, rtl: true, ...menu });
-  assert.equal(rtl.menuLeft, 200 + 140 - 248);
+test('the menu hangs off the nearer edge and stays inside the side margins', () => {
+  const menu = { menuWidth: 256, menuHeight: 120 };
+  const left = cardMenuLayout({ frame, insets, anchor: { x: 16, y: 100, width: 140, height: 200 }, ...menu });
+  assert.equal(left.alignEnd, false);
+  assert.equal(left.menuLeft, 12);
+  const right = cardMenuLayout({ frame, insets, anchor: { x: 236, y: 100, width: 140, height: 200 }, ...menu });
+  assert.equal(right.alignEnd, true);
+  assert.equal(right.menuLeft, 236 + 140 + 8 - 256);
   const narrow = cardMenuLayout({ frame: { width: 200, height: 800 }, insets, anchor: { x: 20, y: 100, width: 100, height: 150 }, ...menu });
   assert.equal(narrow.menuWidth, 176);
+});
+
+test('a plate wider than the screen scales down to clear the edges', () => {
+  const wide = cardMenuLayout({ frame, insets, anchor: { x: 0, y: 100, width: 400, height: 225 }, menuWidth: 256, menuHeight: 120 });
+  assert.equal(wide.scale, (400 - 24) / 416);
+  assert.equal(wide.plate.x + wide.plate.width / 2, 200);
 });
 
 test('iOS uses the native Expo Router context menu; Android uses the shared blurred menu', async () => {
@@ -60,10 +76,9 @@ test('iOS uses the native Expo Router context menu; Android uses the shared blur
   assert.match(menu, /const commit = \{ unstable_onPreviewCommit: onPreviewCommit \} as object;/);
   assert.match(menu, /<Link\.MenuAction key=\{action\.id\} icon=\{CARD_MENU_SYMBOLS\[action\.id\]\} destructive=\{action\.destructive\}/);
   assert.match(menu, /if \(Platform\.OS !== 'android'\) return children;/);
-  // Same public-API blur materials as the Android anchored menu.
-  assert.match(menu, /blurMethod="dimezisBlurViewSdk31Plus" tint=\{appearance\} intensity=\{45\}/);
-  assert.match(menu, /dark \? '#171717cc' : '#ffffffcc'/);
-  assert.match(menu, /const MENU_RADIUS = 20;\nconst ROW_RADIUS = 14;/);
+  // One heavy public-API blur of the page; the plates are translucent over it.
+  assert.match(menu, /blurMethod="dimezisBlurViewSdk31Plus" tint=\{dark \? 'systemUltraThinMaterialDark' : 'systemUltraThinMaterial'\} intensity=\{100\}/);
+  assert.match(menu, /const ROW_RADIUS = 14;/);
   assert.match(menu, /useAndroidBackPreviewBlocked\(true\)/);
   assert.match(menu, /BackHandler\.addEventListener\('hardwareBackPress'/);
   assert.match(menu, /accessibilityViewIsModal/);
@@ -78,9 +93,15 @@ test('iOS uses the native Expo Router context menu; Android uses the shared blur
   assert.match(home, /removeClippedSubviews=\{false\} scrollEnabled=\{!cardMenuOpen\}/);
   assert.match(search, /scrollEnabled=\{!cardMenuOpen\}/);
   assert.match(source('components/media/horizontal-rail.tsx'), /scrollEnabled=\{!menuOpen\}/);
-  // Dim the page like iOS; only the menu surface is frosted.
-  assert.match(menu, /backgroundColor: dark \? '#0000008c' : '#00000059'/);
+  // The card and its menu share one frosted plate over the blurred page.
   assert.equal(menu.match(/<BlurView /g).length, 1);
+  assert.match(menu, /backgroundColor: plate, borderColor: hairline \}, plateStyle\]/);
+  assert.match(menu, /backgroundColor: plate, borderColor: hairline,/);
+  // A springy lift, with a plain fade for Reduce Motion.
+  assert.match(menu, /const liftSpring = \{ mass: 1, stiffness: 420, damping: 29\.5 \};/);
+  assert.match(menu, /reduceMotion \? withTiming\(1, \{ duration: 140, easing: Easing\.linear \}\) : withSpring\(1, liftSpring\)/);
+  // Tapping the lifted card does what a tap on the card does.
+  assert.match(menu, /onPress=\{\(\) => \{ if \(close\(\)\) primary\?\.run\(\); \}\}/);
 });
 
 test('iOS cards keep their footprint while giving the native lift mask a clear inset', () => {
@@ -96,8 +117,8 @@ test('the Android menu passes a numeric transform origin', async () => {
   const { readFileSync } = await import('node:fs');
   const menu = readFileSync(new URL('../components/media/card-menu.tsx', import.meta.url), 'utf8');
   // React Native's string parser reads "70.5px" as two values and then rejects "bottom".
-  assert.match(menu, /transformOrigin: \[originX, layout\.opensBelow \? 0 : '100%', 0\]/);
-  assert.doesNotMatch(menu, /transformOrigin: `\$\{originX\}px/);
+  assert.match(menu, /transformOrigin: \[layout\.alignEnd \? '100%' : 0, layout\.opensBelow \? 0 : '100%', 0\]/);
+  assert.doesNotMatch(menu, /transformOrigin: `/);
   for (const card of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
     assert.match(readFileSync(new URL(`../${card}`, import.meta.url), 'utf8'), /style=\{\{ \.\.\.cardMenuTriggerStyle\(width, Platform\.OS\), zIndex:/);
   }
@@ -110,11 +131,11 @@ test('the iOS rich preview fits the card artwork and grows with text size', () =
 });
 
 test('a card under the bottom edge moves into view before the menu is placed', () => {
-  const menu = { menuWidth: 248, menuHeight: 200 };
-  const layout = cardMenuLayout({ frame, insets, anchor: { x: 16, y: 650, width: 140, height: 240 }, ...menu });
-  assert.equal(layout.previewY, 800 - 20 - 12 - 240);
+  const layout = cardMenuLayout({ frame, insets, anchor: { x: 16, y: 650, width: 140, height: 240 }, menuWidth: 256, menuHeight: 200 });
+  assert.equal(layout.plate.y + layout.plate.height, 800 - 20 - 8);
   assert.equal(layout.opensBelow, false);
-  assert.equal(layout.menuTop, layout.previewY - 12 - 200);
+  assert.equal(layout.menuTop, layout.plate.y - 10 - 200);
+  assert.ok(layout.from.y > 0);
 });
 
 test('only the safe-area insets that overlap the host count', () => {
