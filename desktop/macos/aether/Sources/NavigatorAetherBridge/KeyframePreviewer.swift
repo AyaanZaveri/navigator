@@ -226,9 +226,9 @@ private actor RangeFetcher {
         self.activeURL = url
         self.headers = headers
         let config = URLSessionConfiguration.ephemeral
-        // Three scrub slots, superseded reads finishing into the cache, the
-        // express and lookahead slots, and the index read.
-        config.httpMaximumConnectionsPerHost = 10
+        // Three scrub slots, the express slot, and the lookahead or index read.
+        // More parallel reads only split a slow link while a title plays.
+        config.httpMaximumConnectionsPerHost = 5
         config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         config.urlCache = nil
         config.timeoutIntervalForRequest = 4
@@ -239,16 +239,6 @@ private actor RangeFetcher {
     func shutdown() {
         closed = true
         session.invalidateAndCancel()
-    }
-
-    /// Opens idle keep-alive connections with parallel one-byte reads, so a
-    /// jump that detaches the busy fetches does not pay a TCP+TLS setup.
-    func warm(connections: Int) async {
-        await withTaskGroup(of: Void.self) { group in
-            for _ in 0..<connections {
-                group.addTask { _ = try? await self.read(start: 0, length: 1) }
-            }
-        }
     }
 
     func read(start: UInt64, length: UInt64) async throws -> Data {
@@ -1314,16 +1304,18 @@ private final class HardwareKeyframeDecoder: @unchecked Sendable {
 /// slot reserved exclusively for the newest hovered target so stopping at any
 /// position starts fetching immediately with zero queue wait.
 ///
-/// After a jump, normal fetches for the old area are detached: they no longer
-/// hold a slot, so the new area starts at once, but they still finish into the
-/// cache on their keep-alive connections. Only an excess of them is cancelled.
+/// When the pointer rests on a keyframe without a picture, every other fetch is
+/// cancelled, so the target gets the whole link. While a high-bitrate title
+/// plays on a slow connection, parallel fetches would split what is left and
+/// each would take several times longer. During a scrub, fetches for passed
+/// keyframes keep running and their frames show along the way.
 actor KeyframePreviewer {
     private let fetcher: RangeFetcher
     private let maxWidth: Int
     private let maxConcurrentFetches = 3
-    private let maxDetachedFetches = 4
-    /// Keyframes a target may move and still use the same scrub's fetches.
-    private let jumpKeyframes = 3
+    /// Time without a new target before the pointer counts as resting. The
+    /// seek bar sends a target every 24 ms while the pointer moves.
+    private let restInterval: Duration = .milliseconds(80)
     private let idleReleaseInterval: Duration = .seconds(45)
 
     private var index: KeyframeIndex?
@@ -1346,12 +1338,8 @@ actor KeyframePreviewer {
     private var recent: [Int: StillResult] = [:]
     private var recentOrder: [Int] = []
     private var normal: [UInt64: (keyframeIndex: Int, task: Task<Void, Never>)] = [:]
-    private var detached: [UInt64: (keyframeIndex: Int, task: Task<Void, Never>)] = [:]
-    private var detachedOrder: [UInt64] = []
     private var activeFetches: Int { normal.count }
-    private var sparesWarmed: ContinuousClock.Instant?
-    /// Idle connections beyond the scrub slots, refreshed while previews are used.
-    private let spareConnections = 2
+    private var restTask: Task<Void, Never>?
     private var idleTask: Task<Void, Never>?
     private var warmCursor = 0
 
@@ -1384,11 +1372,10 @@ actor KeyframePreviewer {
         express = nil
         prefetch?.task.cancel()
         prefetch = nil
+        restTask?.cancel()
+        restTask = nil
         for entry in normal.values { entry.task.cancel() }
-        for entry in detached.values { entry.task.cancel() }
         normal.removeAll()
-        detached.removeAll()
-        detachedOrder.removeAll()
         wanted = nil
         inFlight.removeAll()
         await fetcher.shutdown()
@@ -1405,7 +1392,6 @@ actor KeyframePreviewer {
         let ok = await ensureOpen()
         guard ok, !shutDown, let index, let decoder else { return false }
         scheduleIdleRelease()
-        warmSpares()
         if decodeWarmFrame, wanted == nil, activeFetches == 0, express == nil, !index.entries.isEmpty {
             let idx = warmCursor % index.entries.count
             warmCursor = (idx + max(1, index.entries.count / 7)) % index.entries.count
@@ -1442,7 +1428,6 @@ actor KeyframePreviewer {
         guard !shutDown, !unavailable else { return false }
         wantedSeconds = seconds
         guard await ensureOpen(), !shutDown, let index else { return false }
-        warmSpares()
         let idx = index.index(at: seconds)
         recordDirection(idx)
         if let hit = recent[idx] {
@@ -1457,16 +1442,44 @@ actor KeyframePreviewer {
         wanted = (id, idx)
         scheduleIdleRelease()
         pump()
+        scheduleRest(request: id)
         return true
     }
 
-    private func warmSpares() {
-        let now = ContinuousClock.now
-        if let sparesWarmed, now - sparesWarmed < .seconds(40) { return }
-        sparesWarmed = now
-        let fetcher = self.fetcher
-        let count = maxConcurrentFetches + spareConnections
-        Task { await fetcher.warm(connections: count) }
+    private func scheduleRest(request: Int) {
+        restTask?.cancel()
+        restTask = Task { [restInterval] in
+            try? await Task.sleep(for: restInterval)
+            guard !Task.isCancelled else { return }
+            self.rest(request: request)
+        }
+    }
+
+    /// The pointer rests on a target without a picture: cancel every other
+    /// fetch, so the target's fetch gets the whole link.
+    private func rest(request: Int) {
+        guard !shutDown, let current = wanted, current.request == request else { return }
+        let target = current.keyframeIndex
+        for (tid, entry) in normal where entry.keyframeIndex != target {
+            normal.removeValue(forKey: tid)
+            cancelFetch(tid, keyframeIndex: entry.keyframeIndex, task: entry.task)
+        }
+        if let old = express, old.keyframeIndex != target {
+            express = nil
+            cancelFetch(old.id, keyframeIndex: old.keyframeIndex, task: old.task)
+        }
+        if let old = prefetch, old.keyframeIndex != target {
+            prefetch = nil
+            cancelFetch(old.id, keyframeIndex: old.keyframeIndex, task: old.task)
+        }
+        pump()
+    }
+
+    private func cancelFetch(_ tid: UInt64, keyframeIndex: Int, task: Task<Void, Never>) {
+        task.cancel()
+        if inFlight[keyframeIndex] == tid {
+            inFlight.removeValue(forKey: keyframeIndex)
+        }
     }
 
     private func recordDirection(_ idx: Int) {
@@ -1522,31 +1535,6 @@ actor KeyframePreviewer {
         return id
     }
 
-    /// Frees the slots of normal fetches far from the target. They finish into
-    /// the cache; only the oldest beyond the detached limit are cancelled.
-    private func detachFarFetches(from targetIdx: Int) {
-        for (tid, entry) in normal.sorted(by: { $0.key < $1.key })
-        where abs(entry.keyframeIndex - targetIdx) > jumpKeyframes {
-            normal.removeValue(forKey: tid)
-            detach(tid, entry)
-        }
-    }
-
-    /// Cancelling an HTTP/1.1 fetch closes its keep-alive connection, and the
-    /// next target then pays a new TCP+TLS setup. Let it finish instead.
-    private func detach(_ tid: UInt64, _ entry: (keyframeIndex: Int, task: Task<Void, Never>)) {
-        detached[tid] = entry
-        detachedOrder.append(tid)
-        while detachedOrder.count > maxDetachedFetches {
-            let oldest = detachedOrder.removeFirst()
-            guard let entry = detached.removeValue(forKey: oldest) else { continue }
-            entry.task.cancel()
-            if inFlight[entry.keyframeIndex] == oldest {
-                inFlight.removeValue(forKey: entry.keyframeIndex)
-            }
-        }
-    }
-
     private func pump() {
         guard !shutDown, let index, let decoder else { return }
         guard let current = wanted else { return }
@@ -1557,7 +1545,6 @@ actor KeyframePreviewer {
         let reqSeconds = wantedSeconds
         let tid = allocTaskID()
 
-        if activeFetches >= maxConcurrentFetches { detachFarFetches(from: targetIdx) }
         if activeFetches < maxConcurrentFetches {
             inFlight[targetIdx] = tid
             // Actor isolation runs the task body after this method returns.
@@ -1575,10 +1562,10 @@ actor KeyframePreviewer {
         // All 3 normal slots are busy with earlier keyframes along the scrub path.
         // Take over the dedicated 4th express slot for the newest hovered target
         // so stopping on any position starts fetching immediately with zero wait.
-        // The previous express fetch finishes into the cache, keeping its socket.
+        // The previous express fetch is cancelled, so it stops using the link.
         if let old = express {
             express = nil
-            detach(old.id, (old.keyframeIndex, old.task))
+            cancelFetch(old.id, keyframeIndex: old.keyframeIndex, task: old.task)
         }
         inFlight[targetIdx] = tid
         let task = Task {
@@ -1623,8 +1610,7 @@ actor KeyframePreviewer {
         slot: FetchSlot,
         still: StillResult?
     ) {
-        var wasCancelled: Bool
-        var superseded = false
+        let wasCancelled: Bool
         switch slot {
         case .normal:
             wasCancelled = normal.removeValue(forKey: taskID) == nil
@@ -1634,11 +1620,6 @@ actor KeyframePreviewer {
         case .prefetch:
             wasCancelled = prefetch?.id != taskID
             if prefetch?.id == taskID { prefetch = nil }
-        }
-        if detached.removeValue(forKey: taskID) != nil {
-            detachedOrder.removeAll { $0 == taskID }
-            wasCancelled = false
-            superseded = true
         }
         if inFlight[keyframeIndex] == taskID {
             inFlight.removeValue(forKey: keyframeIndex)
@@ -1653,16 +1634,15 @@ actor KeyframePreviewer {
                 wanted = nil
                 onResult(still, matchedID, false)
             } else {
-                // Show a fetch the pointer has passed, superseded or not. During
-                // a scrub, these are the only frames that finish before the
-                // pointer stops. The seek bar keeps the frame on screen when
+                // Show a fetch the pointer has passed. During a scrub, these are
+                // the only frames that finish before the pointer stops. The seek bar keeps the frame on screen when
                 // this one is farther from the pointer.
                 onResult(still, nil, slot == .prefetch)
             }
             if wanted == nil, let index {
                 maybePrefetchAdjacent(from: keyframeIndex, index: index)
             }
-        } else if !wasCancelled, !superseded, slot != .prefetch, let current = wanted, current.request == requestID {
+        } else if !wasCancelled, slot != .prefetch, let current = wanted, current.request == requestID {
             wanted = nil
             onMiss(requestID, requestSeconds)
         }
@@ -1730,7 +1710,7 @@ actor KeyframePreviewer {
     }
 
     private func releaseIdleDecoder() async {
-        guard !shutDown, activeFetches == 0, detached.isEmpty, express == nil, prefetch == nil, wanted == nil, let decoder else { return }
+        guard !shutDown, activeFetches == 0, express == nil, prefetch == nil, wanted == nil, let decoder else { return }
         await decoder.releaseDecoder()
     }
 }
