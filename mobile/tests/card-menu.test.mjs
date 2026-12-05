@@ -113,7 +113,7 @@ test('iOS uses the native Expo Router context menu; Android uses the shared blur
   assert.match(menu, /const liftSpring = \{ mass: 1, stiffness: 420, damping: 29\.5 \};/);
   assert.match(menu, /reduceMotion \? withTiming\(1, \{ duration: 140, easing: Easing\.linear \}\) : withSpring\(1, liftSpring\)/);
   // Tapping the lifted card does what a tap on the card does.
-  assert.match(menu, /onPress=\{\(\) => \{ if \(close\(\)\) primary\?\.run\(\); \}\}/);
+  assert.match(menu, /onPress=\{\(\) => close\(primary\?\.run\)\}/);
 });
 
 test('iOS cards keep their footprint while giving the native lift mask a clear inset', () => {
@@ -250,10 +250,18 @@ test('the Android close runs the return and final handoff on the UI thread', asy
   const menu = readFileSync(new URL('../components/media/card-menu.tsx', import.meta.url), 'utf8');
   assert.match(menu, /cancelAnimation\(progress\);\s+if \(cardScale\) cardScale.set\(1\);/);
   assert.match(menu, /dismissal.set\(withTiming\(1, \{ duration: reduceMotion \? 110 : 190, easing: closeEase \}, finished =>/);
-  assert.match(menu, /handoff.set\(withTiming\(1, \{ duration: 40, easing: Easing.linear \}, done => \{\s+if \(done\) scheduleOnRN\(onClosed\);/);
+  assert.match(menu, /handoff.set\(withTiming\(1, \{ duration: 40, easing: Easing.linear \}, done => \{\s+if \(done\) scheduleOnRN\(finishClose\);/);
   // The plate's rim is outside the copy's layout and cannot shift its pixels.
   assert.match(menu, /previewCopy: \{ position: 'absolute', left: CARD_LIFT_PADDING, top: CARD_LIFT_PADDING \}/);
   assert.match(menu, /plateChrome: \{ \.\.\.StyleSheet.absoluteFill,[^\n]+borderWidth: StyleSheet.hairlineWidth/);
+});
+
+test('the lifted menu defers navigation, playback and removal until the card is back', async () => {
+  const { readFileSync } = await import('node:fs');
+  const menu = readFileSync(new URL('../components/media/card-menu.tsx', import.meta.url), 'utf8');
+  assert.match(menu, /pendingAction.current = action;/);
+  assert.match(menu, /onPress=\{\(\) => close\(action.run\)\}/);
+  assert.match(menu, /const finishClose = useCallback\(\(\) => \{[\s\S]*?onClosed\(\);[\s\S]*?action\?\.\(\);/);
 });
 
 test('a card menu Play opens the title with its stream list', async () => {
