@@ -8,7 +8,7 @@ import type { MediaItem, MediaType } from '@/lib/home-catalog';
 import { titleSummaryKey, useTitleLogoState, useTitleQuery } from '@/lib/title-cache';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigation } from 'expo-router';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
@@ -60,9 +60,10 @@ export function MediaDetailRoute(props: MediaDetailParams) {
   const navigation = useNavigation<{
     addListener(name: 'transitionEnd', listener: (event: { data: { closing: boolean } }) => void): () => void;
   }>();
+  const zoomRelease = useRef<(() => void) | undefined>(undefined);
   useLayoutEffect(() => {
     if (Platform.OS !== 'ios') return;
-    const release = captureMediaZoomLayerRelease();
+    const release = zoomRelease.current ??= captureMediaZoomLayerRelease();
     return navigation.addListener('transitionEnd', event => { if (event.data.closing) release(); });
   }, [navigation]);
   const [ready, setReady] = useState(Platform.OS === 'web');
