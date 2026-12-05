@@ -19,9 +19,8 @@ import { Screen, ScreenContainer } from 'react-native-screens';
 import { PlayerChromeButton } from './player-chrome-button';
 import { PlayerBackContext } from './player-back-context';
 import { PlayerOverlay } from './player-overlay';
-import type { CatalogPlayerProps, PlayerController, PlayerThumbnail } from './player-types';
-
-const THUMBNAIL_SIZE = { maxWidth: 320, maxHeight: 180 };
+import { extractExpoThumbnail } from './expo-thumbnail';
+import type { CatalogPlayerProps, PlayerController } from './player-types';
 
 function expoTrackId(track: { id?: string; language: string; label: string; name?: string }, index: number) {
   return track.id || `${track.language}:${track.name || track.label}:${index}`;
@@ -184,14 +183,7 @@ function ExpoCatalogSession({
     player.playbackRate = rate;
   }, [player]);
 
-  const extractThumbnail = useCallback(async (time: number): Promise<PlayerThumbnail> => {
-    try {
-      const result = await player.generateThumbnailsAsync([time], THUMBNAIL_SIZE);
-      return result[0] ?? null;
-    } catch {
-      return null;
-    }
-  }, [player]);
+  const extractThumbnail = useCallback((time: number) => extractExpoThumbnail(player, time), [player]);
 
   const video = useMemo(() => (
     <VideoView
