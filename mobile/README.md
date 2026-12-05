@@ -27,6 +27,14 @@ native modules needed for the app. On a device with the client installed,
 `npm run dev:client` serves current JavaScript through Metro and enables Fast
 Refresh. Rebuild the client when its native fingerprint changes.
 
+The development client is a separate app variant, as described in
+[Expo app variants](https://docs.expo.dev/build-reference/variants/). The npm
+`dev`, `android`, `ios` and `dev:client` scripts set `APP_VARIANT=development`.
+The client is then called Navigator Dev, with the ID `app.navigator.mobile.dev`
+and the `navigator-mobile-dev` scheme. It installs beside the release app,
+which keeps `app.navigator.mobile`. Both apps keep separate sign-in and
+settings. CI tests and release builds leave `APP_VARIANT` unset.
+
 [Expo mobile visual previews](../.github/workflows/mobile-development.yml)
 runs automatically for mobile changes on development branches. Its first run
 builds Android and iPhone development clients. It stores the native APK and

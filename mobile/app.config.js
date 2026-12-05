@@ -1,3 +1,5 @@
+const { applyAppVariant } = require('./plugins/with-app-variant');
+
 module.exports = ({ config }) => {
   const watchedDirectories = ['native/predictive-back', 'native/artwork'];
   config.plugins = [...(config.plugins ?? []), './plugins/with-android-predictive-back'];
@@ -16,5 +18,7 @@ module.exports = ({ config }) => {
     config.plugins = [...(config.plugins ?? []), './plugins/with-adaptive-fixtures'];
   }
 
-  return config;
+  // APP_VARIANT=development gives the dev client its own ID, label and scheme.
+  // Unset (CI tests and release builds) keeps the production identity.
+  return applyAppVariant(config);
 };
