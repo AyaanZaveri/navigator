@@ -214,6 +214,29 @@ export function createStreamClient(session: StreamSessionStore, fetcher: StreamF
     });
   }
 
+  /** Clear only the resume position. Keep watched history and library
+   * membership. A stale card must not clear a different episode started elsewhere. */
+  async function clearResumePosition(item: { id: string; type: 'movie' | 'series'; target: StreamTarget }) {
+    if (item.target.id !== item.id) return false;
+    const videoId = item.target.type === 'series' ? streamTargetId(item.target) : undefined;
+    let cleared = false;
+    await mutateSession(async () => {
+      const authKey = await session.read();
+      if (!authKey) return;
+      const { response, body } = await stremioRequest('datastoreGet', { authKey, collection: 'libraryItem', ids: [item.id], all: false });
+      if (!response.ok || body.error || !Array.isArray(body.result)) throw new Error('Could not read Continue Watching.');
+      const existing = body.result.map(record).find(row => (row._id ?? row.id) === item.id && row.type === item.type);
+      const state = record(existing?.state);
+      if (!existing || !Object.keys(state).length) return;
+      if (videoId && state.video_id && state.video_id !== videoId) return;
+      const saved = await stremioRequest('datastorePut', { authKey, collection: 'libraryItem',
+        changes: [{ ...existing, _mtime: new Date().toISOString(), state: { ...state, timeOffset: 0 } }] });
+      if (!saved.response.ok || saved.body.error) throw new Error('Could not update Continue Watching.');
+      cleared = true;
+    });
+    return cleared;
+  }
+
   async function loadContinueWatching(signal?: AbortSignal) {
     await writes;
     const authKey = await session.read();
@@ -405,5 +428,5 @@ export function createStreamClient(session: StreamSessionStore, fetcher: StreamF
     }
   }
 
-  return { startLink, finishLink, signIn, signOut, hasSession, loadStreamSnapshot, loadHomeCatalogs, loadAddonTitle, loadContinueWatching, saveResumePosition };
+  return { startLink, finishLink, signIn, signOut, hasSession, loadStreamSnapshot, loadHomeCatalogs, loadAddonTitle, loadContinueWatching, saveResumePosition, clearResumePosition };
 }
