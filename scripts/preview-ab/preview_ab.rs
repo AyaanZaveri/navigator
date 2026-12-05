@@ -244,7 +244,7 @@ fn ab_navigator_latency() {
     let mut watch = Watch::default();
     watch.drain(&inbox, Instant::now() + Duration::from_secs(WATCH_SECONDS));
     let grid_frames = watch.frames.len();
-    row("watched-grid", json!({"frames": grid_frames, "stalls": watch.stalls, "seconds": WATCH_SECONDS}));
+    row("watched-grid", json!({"frames": grid_frames, "stalls": watch.stalls, "seconds": WATCH_SECONDS, "aheadAtEnd": watch.ahead}));
     let (mut useful_all, mut exact_all, mut instant_count) = (Vec::new(), Vec::new(), 0);
     for target in HUNT {
         request += 1;
@@ -289,6 +289,8 @@ struct Watch {
     frames: Vec<(Instant, f64)>,
     stalls: usize,
     buffering: bool,
+    /// Seconds buffered ahead of the playhead in the last state.
+    ahead: f64,
 }
 impl Watch {
     fn note(&mut self, value: &Value) -> Option<(u64, bool)> {
@@ -300,6 +302,7 @@ impl Watch {
             let now = value["state"]["buffering"].as_bool().unwrap_or(false);
             if now && !self.buffering { self.stalls += 1; }
             self.buffering = now;
+            if let (Some(end), Some(at)) = (value["state"]["buffered"].as_f64(), value["state"]["position"].as_f64()) { self.ahead = end - at; }
         }
         (value["type"] == "thumbnail").then(|| value["request"].as_u64().map(|id| (id, value["src"].is_string()))).flatten()
     }

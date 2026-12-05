@@ -262,7 +262,8 @@ struct PreviewABTests {
             return count
         }
         let gridFrames = (watchStart..<events.messages.count).compactMap(frameAt).count
-        try row("watched-grid", ["frames": gridFrames, "stalls": stalls(), "seconds": watchSeconds])
+        let ahead = (events.state["buffered"] as? Double ?? 0) - (events.state["position"] as? Double ?? 0)
+        try row("watched-grid", ["frames": gridFrames, "stalls": stalls(), "seconds": watchSeconds, "aheadAtEnd": ahead])
         var usefulAll: [Double] = []
         var exactAll: [Double] = []
         var instantCount = 0
