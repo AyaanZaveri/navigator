@@ -9,7 +9,6 @@ import { DetailChip } from './detail-chip';
 import { Synopsis } from './synopsis';
 import { useCardMenuOpen } from '@/components/media/card-menu';
 import { RelatedTitleSections } from './related-title-sections';
-import { useCardMenuOpen } from '@/components/media/card-menu';
 import { NetworkCredits } from './network-credits';
 import { TitleMetadataBadges } from './title-metadata-badges';
 import type { StreamSelector as StreamSelectorComponent } from './stream-selector';
@@ -177,7 +176,6 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   const theme = THEME[colorScheme ?? 'light'];
   const light = colorScheme !== 'dark';
   const menuHost = useAnchoredMenuHost();
-  const cardMenuOpen = useCardMenuOpen();
   const cardMenuOpen = useCardMenuOpen();
   const { blurTarget } = menuHost;
   const [chosenSeason, setChosenSeason] = useState<number | undefined>(episode?.season);
