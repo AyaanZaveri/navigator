@@ -1497,25 +1497,28 @@ actor KeyframePreviewer {
 
     /// The pointer moved to another keyframe: cancel fetches less than half
     /// done, so the target does not share the link with them. A fetch more
-    /// than half done finishes soon and shows its frame on the way.
+    /// than half done finishes soon and shows its frame on the way. Fetches
+    /// within a few keyframes of the target keep going: a person scrubbing
+    /// slowly through one scene looks at each of those frames.
     private func supersede(target: Int) {
         let now = ProcessInfo.processInfo.systemUptime
         let sorted = fetchSeconds.sorted()
         let typical = sorted.isEmpty ? 0.6 : sorted[sorted.count / 2]
+        func far(_ keyframeIndex: Int) -> Bool { abs(keyframeIndex - target) > 3 }
         func unfinished(_ tid: UInt64) -> Bool { now - (started[tid] ?? now) < typical / 2 }
-        for (tid, entry) in normal where entry.keyframeIndex != target && unfinished(tid) {
+        for (tid, entry) in normal where far(entry.keyframeIndex) && unfinished(tid) {
             normal.removeValue(forKey: tid)
             cancelFetch(tid, keyframeIndex: entry.keyframeIndex, task: entry.task)
         }
-        if let old = express, old.keyframeIndex != target, unfinished(old.id) {
+        if let old = express, far(old.keyframeIndex), unfinished(old.id) {
             express = nil
             cancelFetch(old.id, keyframeIndex: old.keyframeIndex, task: old.task)
         }
-        if let old = prefetch, old.keyframeIndex != target, unfinished(old.id) {
+        if let old = prefetch, far(old.keyframeIndex), unfinished(old.id) {
             prefetch = nil
             cancelFetch(old.id, keyframeIndex: old.keyframeIndex, task: old.task)
         }
-        if let old = grid, old.keyframeIndex != target, unfinished(old.id) {
+        if let old = grid, far(old.keyframeIndex), unfinished(old.id) {
             grid = nil
             cancelFetch(old.id, keyframeIndex: old.keyframeIndex, task: old.task)
             // Try it again after the hover.
