@@ -1,6 +1,32 @@
 import React
 import UIKit
 
+// React Native publishes window dimensions from RCTDeviceInfo, which observes the
+// frame of the key window it finds at startup. Under the scene lifecycle that
+// lookup runs while the scene is still unattached, so no window is observed and
+// rotation reaches it only through UIDeviceOrientationDidChangeNotification,
+// which fires before UIKit resizes the window. JS then keeps the old width and
+// height and every layout based on useWindowDimensions is cropped. This window
+// reports each settled size change through the trait notification that
+// RCTDeviceInfo already uses to re-read and dispatch the window dimensions.
+final class NavigatorWindow: UIWindow {
+  private var reportedSize = CGSize.zero
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let size = bounds.size
+    guard size != reportedSize, size.width > 0, size.height > 0 else { return }
+    let initial = reportedSize == .zero
+    reportedSize = size
+    if initial { return }
+    NotificationCenter.default.post(
+      name: Notification.Name(RCTUserInterfaceStyleDidChangeNotification),
+      object: self,
+      userInfo: [RCTUserInterfaceStyleDidChangeNotificationTraitCollectionKey: traitCollection]
+    )
+  }
+}
+
 // The iOS 27 SDK requires scenes. Expo SDK 56 still generates an app-delegate window.
 @objc(NavigatorSceneDelegate)
 final class NavigatorSceneDelegate: UIResponder, UIWindowSceneDelegate {
@@ -14,7 +40,7 @@ final class NavigatorSceneDelegate: UIResponder, UIWindowSceneDelegate {
     guard let windowScene = scene as? UIWindowScene,
           let appDelegate, let factory = appDelegate.reactNativeFactory else { return }
 
-    let window = UIWindow(windowScene: windowScene)
+    let window = NavigatorWindow(windowScene: windowScene)
     self.window = window
     appDelegate.window = window
 
