@@ -1,7 +1,8 @@
+import { BlurTargetView, BlurView } from 'expo-blur';
 import { TabList, TabSlot, TabTrigger, Tabs, type TabTriggerSlotProps } from 'expo-router/ui';
 import { House, Search, Settings, type LucideIcon } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { useEffect, useState, type Ref } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -28,7 +29,9 @@ function useKeyboardVisible() {
 
 /** Android tab navigator with a floating, pill-shaped bar over the content.
  * The Material bottom navigation view cannot float, so the bar is drawn here
- * with Expo Router's headless tabs. */
+ * with Expo Router's headless tabs. The bar frosts the page behind it. Its
+ * BlurView must sit outside its own blur target, so the target wraps only the
+ * tab screens. */
 export function FloatingTabs() {
   const { colorScheme } = useColorScheme();
   const dark = colorScheme === 'dark';
@@ -36,15 +39,23 @@ export function FloatingTabs() {
   const { bottom } = useSafeAreaInsets();
   // The bar would ride up on the keyboard. Search needs that room for results.
   const keyboardVisible = useKeyboardVisible();
+  const blurTarget = useRef<View>(null);
+  // Below Android 12 the blur falls back to a plain tint, so firm it up there.
+  const canBlur = Number(Platform.Version) >= 31;
+  const plate = dark ? `rgba(0, 0, 0, ${canBlur ? 0.45 : 0.88})` : `rgba(255, 255, 255, ${canBlur ? 0.6 : 0.92})`;
   return (
     <Tabs style={{ flex: 1, backgroundColor: theme.background }}>
-      <TabSlot />
+      <BlurTargetView ref={blurTarget} style={styles.screens}>
+        <TabSlot />
+      </BlurTargetView>
       <TabList role="tablist" style={[styles.bar, {
         bottom: floatingTabBarOffset(bottom),
-        backgroundColor: theme.card,
-        borderColor: dark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.06)',
+        borderColor: dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.08)',
         display: keyboardVisible ? 'none' : 'flex',
       }]}>
+        <BlurView pointerEvents="none" blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus"
+          tint={dark ? 'systemThinMaterialDark' : 'systemThinMaterial'} intensity={80} style={StyleSheet.absoluteFill} />
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: plate }]} />
         <TabTrigger name="index" href="/" testID="tab-home" asChild>
           <FloatingTabButton icon={House} label="Home" dark={dark} />
         </TabTrigger>
@@ -91,16 +102,21 @@ function FloatingTabButton({ icon: Icon, label, dark, isFocused = false, style: 
 const itemHeight = FLOATING_TAB_BAR.height - FLOATING_TAB_BAR.padding * 2;
 
 const styles = StyleSheet.create({
+  screens: {
+    flex: 1,
+  },
   bar: {
     position: 'absolute',
     alignSelf: 'center',
     height: FLOATING_TAB_BAR.height,
     padding: FLOATING_TAB_BAR.padding,
+    gap: FLOATING_TAB_BAR.gap,
     borderRadius: FLOATING_TAB_BAR.height / 2,
     borderWidth: StyleSheet.hairlineWidth,
+    // Clips the blur to the pill. No elevation: its shadow would show
+    // through the translucent surface.
+    overflow: 'hidden',
     justifyContent: 'center',
-    elevation: 8,
-    shadowColor: '#000',
   },
   item: {
     width: FLOATING_TAB_BAR.itemWidth,
