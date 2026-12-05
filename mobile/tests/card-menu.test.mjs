@@ -27,6 +27,14 @@ test('menu rows keep a 48-point minimum, grow with text size and separate the de
 
 const plated = anchor => ({ x: anchor.x - CARD_LIFT_PADDING, y: anchor.y - CARD_LIFT_PADDING, width: anchor.width + 2 * CARD_LIFT_PADDING, height: anchor.height + 2 * CARD_LIFT_PADDING });
 
+test('the destructive divider spans the menu interior while action rows stay inset', async () => {
+  const { readFileSync } = await import('node:fs');
+  const menu = readFileSync(new URL('../components/media/card-menu.tsx', import.meta.url), 'utf8');
+  assert.match(menu, /contentContainerStyle=\{\{ paddingVertical: CARD_MENU_PADDING \}\}/);
+  assert.match(menu, /row: \{ marginHorizontal: CARD_MENU_PADDING,/);
+  assert.match(menu, /separator: \{ height: CARD_MENU_SEPARATOR, justifyContent: 'center' \}/);
+});
+
 test('the card lifts in place and the menu opens below, then above, then moves the card up to fit', () => {
   const menu = { menuWidth: 256, menuHeight: 200 };
   const card = { x: 24, y: 100, width: 140, height: 240 };

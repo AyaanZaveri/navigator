@@ -323,7 +323,7 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
     </AnimatedPressable>
     <Animated.View accessibilityViewIsModal={shown} accessibilityLabel={`Actions for ${request.label}`} onAccessibilityEscape={close}
       style={[styles.menu, { left: layout.menuLeft, top: layout.menuTop, width: layout.menuWidth, maxHeight: layout.maxHeight, backgroundColor: plate, borderColor: hairline }, menuStyle]}>
-      <ScrollView bounces={false} style={{ maxHeight: layout.maxHeight }} contentContainerStyle={{ padding: CARD_MENU_PADDING }}
+      <ScrollView bounces={false} style={{ maxHeight: layout.maxHeight }} contentContainerStyle={{ paddingVertical: CARD_MENU_PADDING }}
         showsVerticalScrollIndicator={metrics.height > layout.maxHeight}>
         {request.actions.map((action, index) => {
           const color = action.destructive ? theme.destructive : theme.foreground;
@@ -352,11 +352,11 @@ const styles = StyleSheet.create({
   previewCopy: { position: 'absolute', left: CARD_LIFT_PADDING, top: CARD_LIFT_PADDING },
   plateChrome: { ...StyleSheet.absoluteFill, borderRadius: CARD_LIFT_RADIUS, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, boxShadow: '0 10px 30px rgba(0, 0, 0, 0.32)' },
   menu: { position: 'absolute', borderRadius: CARD_LIFT_RADIUS, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, boxShadow: '0 12px 32px rgba(0, 0, 0, 0.30)', direction: I18nManager.isRTL ? 'rtl' : 'ltr' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 8, borderRadius: ROW_RADIUS, overflow: 'hidden' },
+  row: { marginHorizontal: CARD_MENU_PADDING, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 8, borderRadius: ROW_RADIUS, overflow: 'hidden' },
   rowText: { flex: 1, gap: 2 },
   label: { fontSize: 15, lineHeight: 20 },
   subtitle: { fontSize: 13, lineHeight: 18 },
-  separator: { height: CARD_MENU_SEPARATOR, justifyContent: 'center', paddingHorizontal: 12 },
+  separator: { height: CARD_MENU_SEPARATOR, justifyContent: 'center' },
   rule: { height: StyleSheet.hairlineWidth },
   previewPanel: { padding: CARD_PREVIEW_PADDING, maxWidth: '100%', maxHeight: '100%' },
   previewArtwork: { alignSelf: 'stretch', flexShrink: 1, minHeight: 0, borderRadius: 10, borderCurve: 'continuous', overflow: 'hidden', marginBottom: 10 },
