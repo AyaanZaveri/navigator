@@ -24,9 +24,12 @@ interface MediaCardProps {
   titleLines?: 1 | 2;
   showType?: boolean;
   revealArtwork?: ArtworkReveal;
+  /** Collection cards use title-bearing landscape art when available. */
+  landscape?: boolean;
+  cardBackdrop?: string;
 }
 
-export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLines = 1, showType = false, revealArtwork = true }: MediaCardProps) {
+export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLines = 1, showType = false, revealArtwork = true, landscape = false, cardBackdrop }: MediaCardProps) {
   const year = item.year?.toString() ?? item.releaseInfo;
   const type = item.type === 'series' ? 'TV Series' : 'Movie';
   const subtitle = [year, showType ? type : undefined].filter(Boolean).join(' · ');
@@ -55,9 +58,10 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
     onOpen(item);
     router.push(action.id === 'play' ? { ...href, params: { ...href.params, play: '1' } } : href);
   } })), [item, href, onOpen, router]);
-  const poster = (preview: boolean) => <View collapsable={false} className="bg-muted" style={styles.poster}>
-    <ArtworkImage key={id} uri={item.poster} alternates={[canonicalPoster, recoveredPoster ?? undefined]} fallback={item.background} recyclingKey={id} pixelWidth={PixelRatio.getPixelSizeForLayoutSize(width)}
-      reveal={preview ? false : revealArtwork} onSourceError={preview ? undefined : source => { if (source === canonicalPoster) setFailedCanonical(id); }} />
+  const artworkStyle = landscape ? styles.landscape : styles.poster;
+  const poster = (preview: boolean) => <View collapsable={false} className="bg-muted" style={artworkStyle}>
+    {landscape ? <ArtworkImage key={id} uri={cardBackdrop} alternates={[item.background]} fallback={item.poster ?? canonicalPoster} recyclingKey={id} pixelWidth={PixelRatio.getPixelSizeForLayoutSize(width)} landscape reveal={preview ? false : revealArtwork} /> : <ArtworkImage key={id} uri={item.poster} alternates={[canonicalPoster, recoveredPoster ?? undefined]} fallback={item.background} recyclingKey={id} pixelWidth={PixelRatio.getPixelSizeForLayoutSize(width)}
+      reveal={preview ? false : revealArtwork} onSourceError={preview ? undefined : source => { if (source === canonicalPoster) setFailedCanonical(id); }} />}
   </View>;
   const caption = <View className="gap-0.5 pt-2">
     <Text className="text-sm font-nav-medium" numberOfLines={titleLines}>{item.name}</Text>
@@ -69,7 +73,7 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
 
   return (
     <CardLink href={href} actions={actions} onPreviewCommit={() => { zoomLayer.activate(); onOpen(item); }}
-      preview={{ artworkWidth: width, artworkHeight: width * 1.5, artwork: poster(true), title: item.name, detail: [year, type].filter(Boolean).join(' · ') }}>
+      preview={{ artworkWidth: width, artworkHeight: landscape ? width * 9 / 16 : width * 1.5, artwork: poster(true), title: item.name, detail: [year, type].filter(Boolean).join(' · ') }}>
       <Pressable testID={`media-card-${id}`} role="button" accessibilityLabel={label} accessibilityHint="Open title details" style={{ ...cardMenuTriggerStyle(width, Platform.OS), zIndex: zoomLayer.raised ? 1 : undefined }}
         pressRetentionOffset={16}
         {...menuPress}
@@ -86,4 +90,4 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
   );
 });
 
-const styles = StyleSheet.create({ poster: { aspectRatio: 2 / 3, borderRadius: 10, overflow: 'hidden' } });
+const styles = StyleSheet.create({ poster: { aspectRatio: 2 / 3, borderRadius: 10, overflow: 'hidden' }, landscape: { aspectRatio: 16 / 9, borderRadius: 10, overflow: 'hidden' } });

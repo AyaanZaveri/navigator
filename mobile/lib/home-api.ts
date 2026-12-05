@@ -1,6 +1,6 @@
 import { parseCatalog, parseMedia, selectCinemetaFeatured, validMediaId, type HomeSection, type MediaItem, type MediaType } from './home-catalog';
 import { mergeTitleDetails } from './detail-presentation';
-import { loadTMDBTitle, searchTMDBTitles } from './metadata-api';
+import { loadTMDBRecommendations, loadTMDBTitle, searchTMDBTitles } from './metadata-api';
 
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const CATALOGS = 'https://cinemeta-catalogs.strem.io/top';
@@ -67,6 +67,18 @@ export async function loadTitle(type: MediaType, id: string, signal?: AbortSigna
   if (!item) throw new Error('Title metadata is unavailable.');
   const cast = [...new Set([...(item.cast ?? []), ...(cinemetaItem?.cast ?? [])])];
   return cast.length ? { ...item, cast } : item;
+}
+
+/** Use the selected discovery provider, with the same public top-catalog
+ * fallback as web when recommendations are unavailable. */
+export async function loadRelatedTitles(item: Pick<MediaItem, 'id' | 'type' | 'tmdbId'>, signal?: AbortSignal, tmdbToken?: string, limit = 12): Promise<MediaItem[]> {
+  if (tmdbToken) {
+    const recommendations = await loadTMDBRecommendations(item, tmdbToken, signal, limit).catch(() => []);
+    if (signal?.aborted) throw new Error('Catalog request cancelled');
+    if (recommendations.length) return recommendations;
+  }
+  const items = await catalog(item.type, undefined, signal, Infinity);
+  return items.filter(candidate => candidate.id !== item.id).slice(0, limit);
 }
 
 export async function searchTitleType(type: MediaType, query: string, signal?: AbortSignal, tmdbToken?: string, onResults?: (items: MediaItem[]) => void): Promise<MediaItem[]> {

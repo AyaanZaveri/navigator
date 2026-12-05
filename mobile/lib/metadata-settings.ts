@@ -10,12 +10,13 @@ type MetadataPreferences = {
 type MetadataSettings = MetadataPreferences & {
   status: 'loading' | 'ready' | 'unavailable';
   titleRevision: number;
+  tmdbRevision: number;
   ratingsRevision: number;
 };
 
 const STORAGE_KEY = 'navigator.metadata.settings';
 const listeners = new Set<() => void>();
-let settings: MetadataSettings = { status: 'loading', provider: 'cinemeta', preferAddonMetadata: false, titleRevision: 0, ratingsRevision: 0 };
+let settings: MetadataSettings = { status: 'loading', provider: 'cinemeta', preferAddonMetadata: false, titleRevision: 0, tmdbRevision: 0, ratingsRevision: 0 };
 let pendingRead: Promise<void> | undefined;
 let saving = false;
 
@@ -24,12 +25,14 @@ function publish(next: MetadataSettings) {
   for (const listener of listeners) listener();
 }
 
-function publishPreferences(preferences: MetadataPreferences, persisted?: { titleRevision?: number; ratingsRevision?: number }) {
+function publishPreferences(preferences: MetadataPreferences, persisted?: { titleRevision?: number; tmdbRevision?: number; ratingsRevision?: number }) {
   const { provider, tmdbToken, mdbListKey, preferAddonMetadata } = preferences;
   publish({
     ...preferences,
     status: 'ready',
     titleRevision: persisted?.titleRevision ?? settings.titleRevision + Number(provider !== settings.provider || preferAddonMetadata !== settings.preferAddonMetadata || (provider === 'tmdb' && tmdbToken !== settings.tmdbToken)),
+    // Collections can use TMDB even while Cinemeta supplies the title metadata.
+    tmdbRevision: persisted?.tmdbRevision ?? settings.tmdbRevision + Number(tmdbToken !== settings.tmdbToken),
     ratingsRevision: persisted?.ratingsRevision ?? settings.ratingsRevision + Number(mdbListKey !== settings.mdbListKey),
   });
 }
@@ -69,6 +72,7 @@ export function readMetadataSettings() {
       const saved: Partial<MetadataSettings> | null = raw ? JSON.parse(raw) : null;
       publishPreferences(metadataPreferencesFromStored(saved), {
         titleRevision: Number.isSafeInteger(saved?.titleRevision) && saved!.titleRevision! >= 0 ? saved!.titleRevision : undefined,
+        tmdbRevision: Number.isSafeInteger(saved?.tmdbRevision) && saved!.tmdbRevision! >= 0 ? saved!.tmdbRevision : undefined,
         ratingsRevision: Number.isSafeInteger(saved?.ratingsRevision) && saved!.ratingsRevision! >= 0 ? saved!.ratingsRevision : undefined,
       });
     } catch {
@@ -87,6 +91,7 @@ export async function saveMetadataSettings(changes: Partial<MetadataPreferences>
     const store = await secureStore();
     await store.setItemAsync(STORAGE_KEY, JSON.stringify({ provider, tmdbToken, mdbListKey, preferAddonMetadata,
       titleRevision: settings.titleRevision + Number(provider !== settings.provider || preferAddonMetadata !== settings.preferAddonMetadata || (provider === 'tmdb' && tmdbToken !== settings.tmdbToken)),
+      tmdbRevision: settings.tmdbRevision + Number(tmdbToken !== settings.tmdbToken),
       ratingsRevision: settings.ratingsRevision + Number(mdbListKey !== settings.mdbListKey),
     }), {
       keychainAccessible: store.WHEN_UNLOCKED_THIS_DEVICE_ONLY,

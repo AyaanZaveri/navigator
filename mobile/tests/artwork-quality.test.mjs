@@ -120,5 +120,5 @@ test('all display surfaces and prefetch paths select artwork through the shared 
   assert.match(read('components/details/episode-card.tsx'), /artworkCandidates\(\[episode\.thumbnail, fallback\], 'episode'\)/);
   assert.match(read('lib/episode-card.ts'), /displayArtworkUrl\(episode\.thumbnail, 'episode'\)/);
   assert.match(read('lib/title-cache.ts'), /artworkCandidates\(\[item\.background, item\.poster\], 'full'\)/);
-  assert.match(read('components/media/artwork-image.tsx'), /artworkCandidates\(\[uri, \.\.\.\(alternates \?\? \[\]\)\], 'poster', pixelWidth\)/);
+  assert.match(read('components/media/artwork-image.tsx'), /artworkCandidates\(\[uri, \.\.\.\(alternates \?\? \[\]\)\], landscape \? 'episode' : 'poster', pixelWidth\)/);
 });
