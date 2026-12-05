@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CARD_LIFT_PADDING, CARD_LIFT_BOTTOM_PADDING, cardMenuPose, cardMenuAlphas, CARD_MENU_PREVIEW_INSET, CARD_MENU_SEPARATOR, cardPreviewSize, hostInsets, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, posterCardMenu, resumeCardMenu } from '../lib/card-menu.ts';
+import { CARD_LIFT_PADDING, CARD_LIFT_POSTER_BOTTOM_PADDING, cardMenuPose, cardMenuAlphas, CARD_MENU_PREVIEW_INSET, CARD_MENU_SEPARATOR, cardPreviewSize, hostInsets, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, posterCardMenu, resumeCardMenu } from '../lib/card-menu.ts';
 
 const frame = { width: 400, height: 800 };
 const insets = { top: 40, bottom: 20, left: 0, right: 0 };
@@ -25,7 +25,7 @@ test('menu rows keep a 48-point minimum, grow with text size and separate the de
   assert.ok(cardMenuMetrics(actions, 2).height > regular.height);
 });
 
-const plated = anchor => ({ x: anchor.x - CARD_LIFT_PADDING, y: anchor.y - CARD_LIFT_PADDING, width: anchor.width + 2 * CARD_LIFT_PADDING, height: anchor.height + CARD_LIFT_PADDING + CARD_LIFT_BOTTOM_PADDING });
+const plated = anchor => ({ x: anchor.x - CARD_LIFT_PADDING, y: anchor.y - CARD_LIFT_PADDING, width: anchor.width + 2 * CARD_LIFT_PADDING, height: anchor.height + 2 * CARD_LIFT_PADDING });
 
 test('the card lifts in place and the menu opens below, then above, then moves the card up to fit', () => {
   const menu = { menuWidth: 256, menuHeight: 200 };
@@ -35,7 +35,7 @@ test('the card lifts in place and the menu opens below, then above, then moves t
   assert.deepEqual(below.plate, plated(card));
   assert.deepEqual(below.from, { x: 0, y: 0 });
   assert.equal(below.opensBelow, true);
-  assert.equal(below.menuTop, 100 + 240 + CARD_LIFT_BOTTOM_PADDING + 10);
+  assert.equal(below.menuTop, 100 + 240 + CARD_LIFT_PADDING + 10);
   const above = cardMenuLayout({ frame, insets, anchor: { x: 16, y: 500, width: 140, height: 240 }, ...menu });
   assert.equal(above.opensBelow, false);
   assert.equal(above.menuTop, 500 - CARD_LIFT_PADDING - 10 - 200);
@@ -180,17 +180,30 @@ test('the iOS preview panel fits the bounds UIKit gives it', async () => {
   assert.match(menu, /previewArtwork: \{ alignSelf: 'stretch', flexShrink: 1, minHeight: 0,/);
 });
 
-test('the asymmetric plate leaves extra breathing room below the card', () => {
-  assert.equal(CARD_LIFT_BOTTOM_PADDING, CARD_LIFT_PADDING + 6);
+test('only poster cards get extra breathing room below their captions', async () => {
+  assert.equal(CARD_LIFT_POSTER_BOTTOM_PADDING, CARD_LIFT_PADDING + 4);
+  const anchor = { x: 24, y: 100, width: 140, height: 240 };
+  const options = { frame, insets, anchor, menuWidth: 256, menuHeight: 200 };
+  const resume = cardMenuLayout(options);
+  const poster = cardMenuLayout({ ...options, bottomPadding: CARD_LIFT_POSTER_BOTTOM_PADDING });
+  assert.equal(resume.plate.height, anchor.height + 24);
+  assert.equal(poster.plate.height, anchor.height + 28);
+  assert.equal(poster.plate.y, resume.plate.y);
+  assert.equal(poster.menuTop - resume.menuTop, 4);
+  const { readFileSync } = await import('node:fs');
+  const source = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  assert.match(source('components/media/media-card.tsx'), /bottomPadding: CARD_LIFT_POSTER_BOTTOM_PADDING/);
+  assert.doesNotMatch(source('components/home/continue-watching.tsx'), /bottomPadding:/);
+  assert.match(source('components/media/card-menu.tsx'), /bottomPadding: request.bottomPadding/);
 });
 
 test('the lifted artwork aligns at the held size and at full size on return', () => {
-  for (const anchor of [
+  for (const bottomPadding of [CARD_LIFT_PADDING, CARD_LIFT_POSTER_BOTTOM_PADDING]) for (const anchor of [
     { x: 24, y: 100, width: 140, height: 240 },
     { x: 0, y: 650, width: 400, height: 225 },
     { x: 0, y: 400, width: 140, height: 400 },
   ]) {
-    const layout = cardMenuLayout({ frame, insets, anchor, menuWidth: 256, menuHeight: 200 });
+    const layout = cardMenuLayout({ frame, insets, anchor, menuWidth: 256, menuHeight: 200, bottomPadding });
     const held = 0.93;
     const center = pose => ({
       x: layout.plate.x + layout.plate.width / 2 + pose.x,
