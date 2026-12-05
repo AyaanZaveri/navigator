@@ -1,3 +1,5 @@
+import { formatTimeLeft } from './time-left';
+
 /** Press-and-hold actions for title cards. iOS shows them in the native
  * context menu; Android lifts the card over the blurred page. The first
  * action is what a tap on the card does. */
@@ -22,7 +24,7 @@ export function posterCardMenu(title: Title): CardMenuAction[] {
 }
 
 export function resumeCardMenu(title: Title & { caption?: string; duration: number; position: number }): CardMenuAction[] {
-  const remaining = title.duration > 0 ? `${Math.max(0, Math.ceil((title.duration - title.position) / 60))} min left` : undefined;
+  const remaining = title.duration > 0 ? formatTimeLeft(title.duration - title.position).label : undefined;
   const subtitle = [title.caption, remaining].filter(Boolean).join(' · ') || undefined;
   return [
     { id: 'resume', label: 'Resume', subtitle },
