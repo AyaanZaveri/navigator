@@ -53,7 +53,7 @@ for row in rows:
         put("continuous: settle (ms)", row["settleMs"])
         put("continuous: pictures while moving", row["picturesDuringMotion"])
     elif scenario == "watched-grid":
-        put("watched: grid frames after 90 s", row["frames"])
+        put("watched: grid frames after 90 s (70 s paused)", row["frames"])
     elif scenario == "watched-hover":
         put("watched: useful picture (ms)", row["usefulMs"])
         put("watched: exact frame (ms)", row["exactMs"] if row.get("image") else 6000)
@@ -76,7 +76,7 @@ for row in stats:
 ORDER = ["first-hover (ms)", "cached-intra-gop (ms)", "later-hover (ms)", "jump: first new picture (ms)",
          "jump: final settle (ms)", "continuous: settle (ms)", "continuous: pictures while moving",
          "after-seek (ms)", "after-idle (ms)", "after-idle-uncached (ms)", "fast scrub: settle (ms)",
-         "fast scrub: passed frames shown", "watched: grid frames after 90 s", "watched: instant share (%)",
+         "fast scrub: passed frames shown", "watched: grid frames after 90 s (70 s paused)", "watched: instant share (%)",
          "watched: useful picture (ms)", "watched: exact frame (ms)", "watched: playback stalls",
          "slow local scrub: keyframes shown while moving", "slow local scrub: settle (ms)",
          "origin connections", "origin requests", "origin MB served"]
