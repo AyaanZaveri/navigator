@@ -1686,17 +1686,17 @@ actor KeyframePreviewer {
         return StillResult(position: range.lowerBound, range: range, jpeg: jpeg)
     }
 
+    /// Sizes the first read of a Matroska keyframe whose size the index does
+    /// not give. A short read costs one more request for the rest of the
+    /// block. A long read costs bytes on every keyframe, and on a slow link
+    /// those bytes take longer than the extra request. Most keyframes of a
+    /// title are close in size, so the read covers about three in four.
     private func recordFrameSize(_ size: UInt64) {
         if observedSizes.count >= 32 { observedSizes.removeFirst() }
         observedSizes.append(size)
-        if observedSizes.count < 4 {
-            let adapted = max(128 * 1024, min(2 * 1024 * 1024, size * 7 / 5))
-            guessBytes = observedSizes.count == 1 ? adapted : max(guessBytes, adapted)
-            return
-        }
         let sorted = observedSizes.sorted()
-        let p75 = sorted[sorted.count * 3 / 4]
-        guessBytes = max(128 * 1024, min(2 * 1024 * 1024, p75 * 7 / 5))
+        let p75 = sorted[min(sorted.count - 1, sorted.count * 3 / 4)]
+        guessBytes = max(128 * 1024, min(2 * 1024 * 1024, p75 + p75 / 16))
     }
 
     private func scheduleIdleRelease() {

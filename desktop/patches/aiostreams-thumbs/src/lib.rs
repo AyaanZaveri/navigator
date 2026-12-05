@@ -182,7 +182,10 @@ impl Source {
         }
         let mut sorted: Vec<u64> = self.sizes.iter().copied().collect();
         sorted.sort_unstable();
-        self.guess = sorted[sorted.len() * 3 / 4] * 7 / 5;
+        // Navigator patch: a slow link spends longer on 40% extra bytes per
+        // keyframe than on one more request for the few larger keyframes.
+        let p75 = sorted[sorted.len() * 3 / 4];
+        self.guess = p75 + p75 / 16;
     }
 
     /// Requests made and bytes read so far.
