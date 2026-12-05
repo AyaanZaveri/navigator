@@ -15,7 +15,7 @@ import { heroEdgeContentTranslation, heroEdgeZoomScale } from '@/lib/hero-presen
 import { titleLogoBounds, useTitleLogoState } from '@/lib/title-cache';
 import { filterStreams, getAvailableStreamFilterGroups, getStreamPlayback, retainAvailableStreamFilters, streamFilterLabels, type StreamChoice, type StreamPlayback, type StreamSnapshot } from '@/lib/stream-selection';
 import { THEME } from '@/lib/theme';
-import { groupStreamResults, STREAM_GLASS_PRESS_INSET, streamGlassRailFits, streamGlassRailInset, streamAddonTabs, streamEmptyState, streamMovieWordmarkLayout, streamResultEntries, streamResultKeys, streamScreenLayout, type StreamEntry, type StreamIdentity } from '@/lib/stream-screen';
+import { groupStreamResults, STREAM_GLASS_PRESS_INSET, streamGlassRailFits, streamAddonTabs, streamEmptyState, streamMovieWordmarkLayout, streamResultEntries, streamResultKeys, streamScreenLayout, type StreamEntry, type StreamIdentity } from '@/lib/stream-screen';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused } from 'expo-router';
@@ -23,7 +23,7 @@ import { StatusBar } from 'expo-status-bar';
 import { RefreshCw, SearchX, SlidersHorizontal } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { forwardRef, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BackHandler, Platform, ScrollView, SectionList, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewProps } from 'react-native';
+import { BackHandler, I18nManager, Platform, ScrollView, SectionList, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewProps } from 'react-native';
 import { Gesture, GestureDetector, type ComposedGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
@@ -44,10 +44,12 @@ const glassPressInset = STREAM_GLASS_PRESS_INSET;
 const glassRailVerticalInset = STREAM_GLASS_PRESS_INSET;
 
 /** Compact glass grows beyond its resting frame. Preserve the actual
- * horizontal scroll edge when content overflows, but not when all pills fit. */
-function StreamProviderRail({ body, geometry, children }: { body: { paddingLeft: number; paddingRight: number }; geometry: StreamDismissGeometry; children: ReactNode }) {
+ * horizontal scroll edge when content overflows, but not when all pills fit.
+ * At rest the pills line up with the stream column. Overflow scrolls to the
+ * window edge on the trailing side, as Apple's horizontal shelves do. The
+ * leading edge stays at the column in the iPad split layout. */
+function StreamProviderRail({ leadingBleed, trailingBleed, geometry, children }: { leadingBleed: number; trailingBleed: number; geometry: StreamDismissGeometry; children: ReactNode }) {
   const ios = Platform.OS === 'ios';
-  const pressInset = streamGlassRailInset(body.paddingLeft, body.paddingRight);
   const [viewportWidth, setViewportWidth] = useState(0);
   const [contentWidth, setContentWidth] = useState(0);
   const fits = ios && streamGlassRailFits(viewportWidth, contentWidth);
@@ -62,8 +64,8 @@ function StreamProviderRail({ body, geometry, children }: { body: { paddingLeft:
   const rail = <ScrollView horizontal showsHorizontalScrollIndicator={false}
     onLayout={ios ? event => setViewportWidth(event.nativeEvent.layout.width) : undefined}
     onContentSizeChange={ios ? content => setContentWidth(content) : undefined}
-    style={[styles.pillScroll, ios && { marginStart: -pressInset, marginEnd: -pressInset, marginVertical: -glassRailVerticalInset }, fits && styles.unclippedRail]}
-    contentContainerStyle={[styles.pillRail, ios && { paddingStart: Math.max(0, pressInset - 4), paddingEnd: pressInset, paddingVertical: glassRailVerticalInset }]}>
+    style={[{ marginStart: -leadingBleed, marginEnd: -trailingBleed }, ios && { marginVertical: -glassRailVerticalInset }, fits && styles.unclippedRail]}
+    contentContainerStyle={[styles.pillRail, { paddingStart: Math.max(0, leadingBleed - 4), paddingEnd: trailingBleed }, ios && { paddingVertical: glassRailVerticalInset }]}>
     {children}
   </ScrollView>;
   return <Animated.View ref={geometry.providerRail} collapsable={false}>
@@ -166,7 +168,15 @@ export function StreamResultsScreen({ dismissGeometry, identity, episodeLabel, s
   const renderScrollComponent = useCallback((props: ScrollViewProps) => (
     <ElasticStreamScroll {...props} gesture={scrollGesture} />
   ), [scrollGesture]);
-  const body = useMemo(() => tabletColumns ? { paddingLeft: glassPressInset, paddingRight: glassPressInset } : { paddingLeft, paddingRight }, [!!tabletColumns, paddingLeft, paddingRight]);
+  // The iPad results pane runs to the window's trailing edge, so the addon
+  // rail and list scrolling are not cut off in the margin beside the cards.
+  const rtl = I18nManager.isRTL;
+  const trailingMargin = tabletColumns ? (rtl ? left : right) + tabletColumns.inset : 0;
+  const body = useMemo(() => tabletColumns
+    ? { paddingLeft: rtl ? trailingMargin : glassPressInset, paddingRight: rtl ? glassPressInset : trailingMargin }
+    : { paddingLeft, paddingRight }, [!!tabletColumns, rtl, trailingMargin, paddingLeft, paddingRight]);
+  const railLeading = tabletColumns ? glassPressInset : rtl ? body.paddingRight : body.paddingLeft;
+  const railTrailing = tabletColumns ? trailingMargin : rtl ? body.paddingLeft : body.paddingRight;
   const renderStream = useCallback(({ item }: { item: StreamChoice }) => <StreamResultRow stream={item} body={body} onSelect={onSelect} />, [body, onSelect]);
   const availableAddons = useMemo(() => streamAddonTabs(snapshot), [snapshot.addons, snapshot.streams]);
   const availableFilterGroups = useMemo(() => getAvailableStreamFilterGroups(snapshot.streams, addon), [snapshot.streams, addon]);
@@ -271,7 +281,7 @@ export function StreamResultsScreen({ dismissGeometry, identity, episodeLabel, s
           {!!identity.description && <Synopsis description={identity.description} />}
         </View>}
         <View style={[body, { gap: 8, paddingBottom: 4 }]}>
-          <StreamProviderRail body={body} geometry={dismissGeometry}>
+          <StreamProviderRail leadingBleed={railLeading} trailingBleed={railTrailing} geometry={dismissGeometry}>
             {/* Account for icon touch insets: 8 points within groups, 12 between actions and providers. */}
             <View style={[styles.toolbarActions, { gap: filters.length ? 4 : 0, marginEnd: filters.length ? 4 : 0 }]}>
               <GlassButton testID="stream-refresh" size="icon-compact" androidVariant="secondary" className="rounded-full active:bg-secondary"
@@ -336,8 +346,8 @@ export function StreamResultsScreen({ dismissGeometry, identity, episodeLabel, s
         {!!identity.description && synopsisLines > 0 && <Text className="text-[15px] leading-[23px] text-center" numberOfLines={synopsisLines} accessibilityLabel={identity.description}>{identity.description}</Text>}
       </View>}
       <View testID={tabletColumns ? 'stream-tablet-results' : undefined} style={tabletColumns ? [styles.resultsPane, {
-        width: tabletColumns.rightWidth + glassPressInset * 2,
-        marginHorizontal: -glassPressInset,
+        width: tabletColumns.rightWidth + glassPressInset + trailingMargin,
+        marginStart: -glassPressInset, marginEnd: -trailingMargin,
         paddingTop: Math.max(0, top + 8 - glassRailVerticalInset),
       }] : styles.fill}>
     {filterPane ? <ScrollView style={{ flex: 1 }} contentContainerStyle={[body, { flexGrow: 1, paddingTop: tabletColumns ? 8 + glassRailVerticalInset : toolbarHeight + 12, paddingBottom: bottom + 24, gap: 20 }]} keyboardShouldPersistTaps="handled">
@@ -397,8 +407,6 @@ const styles = StyleSheet.create({
   toolbarTitle: { flex: 1, minWidth: 0 },
   largeTitle: { gap: 4 },
   centerTitle: { alignItems: 'center' },
-  // Include the leading half of Refresh's larger touch target in the gutter.
-  pillScroll: { marginStart: -4 },
   pillRail: { gap: 8, alignItems: 'center' },
   unclippedRail: { overflow: 'visible' },
   toolbarActions: { flexDirection: 'row', alignItems: 'center' },
