@@ -15,6 +15,7 @@ import { cardMenuTriggerStyle, resumeCardMenu, titleShareUrl } from '@/lib/card-
 import { stremioStreams } from '@/lib/stream-session';
 import { useQueryClient } from '@tanstack/react-query';
 import { Play } from 'lucide-react-native';
+import { Image } from 'expo-image';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -79,7 +80,9 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
     <View pointerEvents="none" style={styles.outline} />
   </View>;
   return (
-    <CardLink href={resumeHref} actions={actions}>
+    <CardLink href={resumeHref} actions={actions} onPreviewCommit={() => { zoomLayer.activate(); onOpen(item); }}
+      preview={{ artworkWidth: width, artworkHeight: backdropHeight, title: item.name, detail: resumeCardMenu(item)[0].subtitle,
+        artwork: <View style={[StyleSheet.absoluteFill, { backgroundColor: THEME.dark.card }]}>{current && <Image source={current} contentFit="cover" style={StyleSheet.absoluteFill} />}</View> }}>
       <Pressable accessibilityRole="button" accessibilityLabel={label}
         onPressIn={motion.onPressIn} onPressOut={motion.onPressOut} onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }} style={{ ...cardMenuTriggerStyle(width, Platform.OS), zIndex: zoomLayer.raised ? 1 : undefined }}
         // Android shows the shared blurred card menu. iOS uses the native context menu.

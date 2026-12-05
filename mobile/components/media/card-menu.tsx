@@ -1,7 +1,7 @@
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { useAndroidBackPreviewBlocked } from '@/lib/android-predictive-back';
-import { CARD_MENU_PADDING, CARD_MENU_SYMBOLS, cardMenuLayout, cardMenuMetrics, type CardMenuAction, type CardMenuActionId, type CardMenuRect } from '@/lib/card-menu';
+import { CARD_MENU_PADDING, CARD_MENU_SYMBOLS, CARD_PREVIEW_DETAIL, CARD_PREVIEW_PADDING, CARD_PREVIEW_TITLE, cardMenuLayout, cardMenuMetrics, cardPreviewSize, type CardMenuAction, type CardMenuActionId, type CardMenuRect } from '@/lib/card-menu';
 import { triggerHaptic } from '@/lib/haptics';
 import { androidButtonRipple } from '@/lib/interaction-policy';
 import { THEME } from '@/lib/theme';
@@ -27,17 +27,41 @@ export function shareTitle(name: string, url: string) {
   void Share.share(Platform.OS === 'ios' ? { url, title: name } : { message: url, title: name }, { dialogTitle: name }).catch(() => {});
 }
 
+export type CardPreview = { artworkWidth: number; artworkHeight: number; artwork: ReactNode; title: string; detail?: string };
+
 /** On iOS, attach the native UIKit context menu to the card. UIKit lifts the
- * real card view, positions the menu and owns the haptic and dismissal. */
-export function CardLink({ href, actions, children }: { href: Href; actions: readonly BoundCardMenuAction[]; children: ReactElement }) {
+ * real card into a rich preview panel, lays the menu out beside or below it,
+ * and owns the haptic and dismissal. Tapping the panel opens the title after
+ * the menu closes; `onPreviewCommit` prepares the same state as a tap. */
+export function CardLink({ href, actions, preview, onPreviewCommit, children }: {
+  href: Href; actions: readonly BoundCardMenuAction[]; preview?: CardPreview; onPreviewCommit?: () => void; children: ReactElement;
+}) {
+  const { fontScale } = useWindowDimensions();
   if (Platform.OS !== 'ios' || !actions.length) return <Link href={href} push asChild>{children}</Link>;
-  return <Link href={href} push asChild>
+  // Added by scripts/patch-expo-router-custom-preview.cjs.
+  const commit = { unstable_onPreviewCommit: onPreviewCommit } as object;
+  const size = preview && cardPreviewSize(preview.artworkWidth, preview.artworkHeight, fontScale);
+  // Expo Router finds Link.Trigger, Link.Preview and Link.Menu by element type,
+  // so they must be direct children of Link.
+  return <Link href={href} push asChild {...commit}>
     <Link.Trigger>{children}</Link.Trigger>
+    {preview && size && <Link.Preview style={size}><CardPreviewPanel preview={preview} size={size} /></Link.Preview>}
     <Link.Menu>
       {actions.map(action => <Link.MenuAction key={action.id} icon={CARD_MENU_SYMBOLS[action.id]} destructive={action.destructive}
         subtitle={action.subtitle} onPress={action.run}>{action.label}</Link.MenuAction>)}
     </Link.Menu>
   </Link>;
+}
+
+function CardPreviewPanel({ preview, size }: { preview: CardPreview; size: { width: number; height: number } }) {
+  const { colorScheme } = useColorScheme();
+  const appearance = colorScheme ?? 'light';
+  const theme = THEME[appearance];
+  return <View style={[size, styles.previewPanel, { backgroundColor: appearance === 'dark' ? theme.secondary : theme.card }]}>
+    <View style={[styles.previewArtwork, { width: Math.round(preview.artworkWidth), height: Math.round(preview.artworkHeight) }]}>{preview.artwork}</View>
+    <Text numberOfLines={1} className="font-nav-semibold" style={[CARD_PREVIEW_TITLE, styles.previewTitle]}>{preview.title}</Text>
+    {!!preview.detail && <Text numberOfLines={1} style={[CARD_PREVIEW_DETAIL, { color: theme.mutedForeground }]}>{preview.detail}</Text>}
+  </View>;
 }
 
 type CardMenuRequest = {
@@ -179,4 +203,7 @@ const styles = StyleSheet.create({
   label: { fontSize: 15, lineHeight: 20 },
   subtitle: { fontSize: 13, lineHeight: 18 },
   outline: { ...StyleSheet.absoluteFill, borderRadius: MENU_RADIUS, borderWidth: StyleSheet.hairlineWidth },
+  previewPanel: { padding: CARD_PREVIEW_PADDING },
+  previewArtwork: { borderRadius: 10, borderCurve: 'continuous', overflow: 'hidden', marginBottom: 10 },
+  previewTitle: { marginBottom: 2 },
 });
