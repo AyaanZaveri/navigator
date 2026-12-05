@@ -1,5 +1,6 @@
 /** Press-and-hold actions for title cards. iOS shows them in the native
- * context menu; Android shows them in the shared blurred card menu. */
+ * context menu; Android lifts the card over the blurred page. The first
+ * action is what a tap on the card does. */
 export type CardMenuActionId = 'resume' | 'details' | 'share' | 'remove';
 export type CardMenuAction = { id: CardMenuActionId; label: string; subtitle?: string; destructive?: boolean };
 
@@ -64,39 +65,69 @@ export type CardMenuRect = { x: number; y: number; width: number; height: number
 type Insets = { top: number; bottom: number; left: number; right: number };
 
 export const CARD_MENU_PADDING = 6;
+/** A thin rule before the destructive action, as in an iOS menu group. */
+export const CARD_MENU_SEPARATOR = 17;
+/** The frosted plate a held card lifts onto, and the radius both plates use. */
+export const CARD_LIFT_PADDING = 8;
+export const CARD_LIFT_RADIUS = 20;
+
+export const separatedBefore = (actions: readonly CardMenuAction[], index: number) => index > 0 && !!actions[index].destructive;
 
 /** Android menu size. Rows keep a 48-point minimum and grow with system text size. */
 export function cardMenuMetrics(actions: readonly CardMenuAction[], fontScale: number) {
   const scale = Math.max(1, fontScale);
   const rowHeight = (action: CardMenuAction) => Math.max(48, Math.ceil((action.subtitle ? 38 : 20) * scale) + 16);
+  const separators = actions.filter((_, index) => separatedBefore(actions, index)).length;
   return {
-    width: Math.round(Math.min(320, 248 * Math.min(scale, 1.3))),
-    height: CARD_MENU_PADDING * 2 + actions.reduce((sum, action) => sum + rowHeight(action), 0),
+    width: Math.round(Math.min(320, 256 * Math.min(scale, 1.25))),
+    height: CARD_MENU_PADDING * 2 + separators * CARD_MENU_SEPARATOR + actions.reduce((sum, action) => sum + rowHeight(action), 0),
     rowHeight,
   };
 }
 
-/** Keep the lifted card inside the visible area, then place the menu below it,
- * above it, or (when neither fits) move the card up so the menu fits below. */
-export function cardMenuLayout({ frame, insets, anchor, menuWidth, menuHeight, rtl = false, gap = 12, margin = 12 }: {
+const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
+
+/** Where a held card and its menu rest. The card lifts onto a plate centered
+ * on where it was held, scaled down only when the plate is wider than the
+ * screen. The menu goes below by preference and above when the card is low;
+ * only when neither fits does the card move up to make room. The menu hangs
+ * off the card's nearer screen edge. `from` is how far the plate travels back
+ * to sit exactly over the held card. */
+export function cardMenuLayout({ frame, insets, anchor, menuWidth, menuHeight, plate = CARD_LIFT_PADDING, gap = 10, margin = 12, edge = 8 }: {
   frame: { width: number; height: number }; insets: Insets; anchor: CardMenuRect;
-  menuWidth: number; menuHeight: number; rtl?: boolean; gap?: number; margin?: number;
+  menuWidth: number; menuHeight: number; plate?: number; gap?: number; margin?: number; edge?: number;
 }) {
-  const minTop = insets.top + margin;
-  const maxBottom = frame.height - insets.bottom - margin;
+  const top = insets.top + edge;
+  const bottom = frame.height - insets.bottom - edge;
   const minLeft = insets.left + margin;
   const maxRight = frame.width - insets.right - margin;
+  const plateWidth = anchor.width + plate * 2;
+  const plateHeight = anchor.height + plate * 2;
+  const scale = Math.min(1, Math.max(0, maxRight - minLeft) / plateWidth);
+  const visualWidth = plateWidth * scale;
+  const visualHeight = plateHeight * scale;
   const width = Math.max(0, Math.min(menuWidth, maxRight - minLeft));
-  let previewY = Math.max(minTop, Math.min(anchor.y, maxBottom - anchor.height));
+  const maxHeight = Math.max(0, bottom - top - visualHeight - gap);
+  const height = Math.min(menuHeight, maxHeight);
+  const centerX = anchor.x + anchor.width / 2;
+  const centerY = anchor.y + anchor.height / 2;
+  const left = clamp(centerX - visualWidth / 2, minLeft, maxRight - visualWidth);
+  let visualTop = clamp(centerY - visualHeight / 2, top, bottom - visualHeight);
   let opensBelow = true;
-  if (maxBottom - (previewY + anchor.height + gap) < menuHeight) {
-    if (previewY - gap - minTop >= menuHeight) opensBelow = false;
-    else previewY = Math.max(minTop, Math.min(previewY, maxBottom - menuHeight - gap - anchor.height));
+  if (visualTop + visualHeight + gap + height > bottom) {
+    if (visualTop - gap - height >= top) opensBelow = false;
+    else visualTop = Math.max(top, bottom - height - gap - visualHeight);
   }
-  const menuTop = opensBelow ? previewY + anchor.height + gap : previewY - gap - menuHeight;
-  const preferredLeft = rtl ? anchor.x + anchor.width - width : anchor.x;
-  const menuLeft = Math.min(Math.max(preferredLeft, minLeft), Math.max(minLeft, maxRight - width));
-  return { previewY, menuTop, menuLeft, menuWidth: width, maxHeight: Math.max(0, maxBottom - menuTop), opensBelow };
+  const alignEnd = left + visualWidth / 2 > frame.width / 2;
+  const menuLeft = clamp(alignEnd ? left + visualWidth - width : left, minLeft, maxRight - width);
+  const menuTop = opensBelow ? visualTop + visualHeight + gap : visualTop - gap - height;
+  const restX = left + visualWidth / 2;
+  const restY = visualTop + visualHeight / 2;
+  return {
+    plate: { x: restX - plateWidth / 2, y: restY - plateHeight / 2, width: plateWidth, height: plateHeight },
+    scale, from: { x: centerX - restX, y: centerY - restY },
+    menuLeft, menuTop, menuWidth: width, maxHeight, opensBelow, alignEnd,
+  };
 }
 
 /** Safe-area insets that actually overlap the host. A tab screen already ends
