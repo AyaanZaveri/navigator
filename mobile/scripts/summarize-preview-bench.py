@@ -48,11 +48,13 @@ def metrics(rows):
     hunt = pick(rows, 'watched-hover')
     origin = {row.get('phase'): row for row in pick(rows, 'origin')}
     opened = {row.get('phase'): row for row in pick(rows, 'open')}
+    paths = {row.get('phase'): row.get('path') for row in pick(rows, 'path')}
     failures = one('summary', 'failures') or []
     return [
         ('Player opened (main, fast, watched)', ' / '.join(
             ('yes' if opened.get(phase, {}).get('ok') else 'no') + (' (failed)' if opened.get(phase, {}).get('failed') else '')
             for phase in ('main', 'fast', 'watched'))),
+        ('Preview path (main, fast, watched)', ' / '.join(paths.get(phase) or 'old' for phase in ('main', 'fast', 'watched'))),
         ('First hover', ms(one('first-hover', 'ms'))),
         ('Same keyframe again', ms(one('cached-intra-gop', 'ms'))),
         ('Later hovers, median', ms(median([row.get('ms') for row in later]))),
