@@ -17,6 +17,7 @@ import { usePlaybackActions } from "@/contexts/MediaPlayerContext";
 import { buildEpisodePath, parseSeriesRouteId } from "@/lib/series-route";
 import styles from "./media-card.module.css";
 import { WatchedIndicator } from "@/components/watched-indicator";
+import { formatTimeLeft } from "@/lib/format-runtime";
 import { MediaCardMenu, type CardPlayback } from "@/components/media-card-menu";
 import { useContinueWatchingWarmup } from "@/components/continue-watching-warmup";
 import { usePlaybackWarmup } from "@/components/use-playback-warmup";
@@ -163,7 +164,7 @@ export function MediaCard({
   const position = item.resumePositionTicks;
   const remaining = continueWatching && typeof duration === "number" && Number.isFinite(duration) && duration > 0
     && typeof position === "number" && Number.isFinite(position) && position >= 0
-    ? Math.max(0, Math.ceil((duration - position) / 60)) : undefined;
+    ? formatTimeLeft(duration - position) : undefined;
   const resumeProgress = remaining !== undefined ? position! / duration! * 100 : item.progressPercent;
   const progressPercent = continueWatching && typeof resumeProgress === "number" && Number.isFinite(resumeProgress)
     ? Math.min(100, Math.max(0, resumeProgress)) : null;
@@ -332,14 +333,14 @@ export function MediaCard({
               </span>
               {progressPercent !== null && (
                 <div role="progressbar" aria-label={`${item.name} playback progress`} aria-valuemin={0} aria-valuemax={100}
-                  aria-valuenow={progressPercent} aria-valuetext={remaining !== undefined ? `${remaining} minutes left` : item.progressLabel || undefined}
+                  aria-valuenow={progressPercent} aria-valuetext={remaining !== undefined ? remaining.spoken : item.progressLabel || undefined}
                   className={styles.resumeTrack}>
                   <div className={styles.resumeFill} style={{ width: `${progressPercent}%` }} />
                 </div>
               )}
               {!!resumeCaption && <span className={styles.resumeCaption}>{resumeCaption}</span>}
             </div>
-            {remaining !== undefined && <span className={styles.resumeRemaining}>{remaining} min left</span>}
+            {remaining !== undefined && <span className={styles.resumeRemaining}>{remaining.label}</span>}
           </div>
         </>}
       </div>
