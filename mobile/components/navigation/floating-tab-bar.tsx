@@ -8,7 +8,7 @@ import { I18nManager, Keyboard, Platform, Pressable, StyleSheet, Text, View } fr
 import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FLOATING_TAB_BAR, floatingTabBarClearance, floatingTabBarOffset } from '@/lib/floating-tab-bar';
-import { androidButtonRipple } from '@/lib/interaction-policy';
+import { triggerHaptic } from '@/lib/haptics';
 import { THEME } from '@/lib/theme';
 
 /** Bottom space a tab screen reserves so its last row can scroll clear of the
@@ -47,8 +47,9 @@ export function FloatingTabs() {
   // One indicator glides between tabs, like the Search type filter.
   // -1 hides it until the focused tab places it without animation.
   const position = useSharedValue(-1);
-  const placed = useRef(false);
-  const tab = { position, placed, dark };
+  // The tab the indicator is gliding to, or null before it is placed.
+  const target = useRef<number | null>(null);
+  const tab = { position, target, dark };
   return (
     <Tabs style={{ flex: 1, backgroundColor: theme.background }}>
       <BlurTargetView ref={blurTarget} style={styles.screens}>
@@ -106,22 +107,38 @@ type FloatingTabButtonProps = Omit<TabTriggerSlotProps, 'children'> & {
   label: string;
   index: number;
   position: SharedValue<number>;
-  placed: RefObject<boolean>;
+  target: RefObject<number | null>;
   dark: boolean;
   ref?: Ref<View>;
 };
 
-function FloatingTabButton({ icon: Icon, label, index, position, placed, dark, isFocused = false, style: _style, href: _href, ...props }: FloatingTabButtonProps) {
+function FloatingTabButton({ icon: Icon, label, index, position, target, dark, isFocused = false, style: _style, href: _href, onPress, onLongPress, ...props }: FloatingTabButtonProps) {
   const theme = THEME[dark ? 'dark' : 'light'];
-  useEffect(() => {
-    if (!isFocused) return;
-    if (placed.current) position.set(withSpring(index, GLIDE));
-    else { position.set(index); placed.current = true; }
-  }, [index, isFocused, placed, position]);
+  const glide = () => {
+    if (target.current === index) return;
+    if (target.current === null) position.set(index);
+    else position.set(withSpring(index, GLIDE));
+    target.current = index;
+  };
+  // Start the glide and haptic on the press, before the tab switch. Mounting
+  // a heavy tab costs frames, and a spring started after that commit skips
+  // its first half.
+  const select = () => {
+    if (isFocused) return;
+    triggerHaptic('selection');
+    glide();
+  };
+  // Also follow focus changes that do not come from the bar, such as Browse
+  // titles in Search, and place the indicator on first render.
+  useEffect(() => { if (isFocused) glide(); });
   const color = isFocused ? theme.foreground : theme.mutedForeground;
   return (
+    // No ripple: it filled the item like a second indicator. The glide is the
+    // selection feedback, with the Search filter's pressed opacity.
     <Pressable {...props} role="tab" aria-selected={isFocused} accessibilityLabel={label}
-      android_ripple={androidButtonRipple(Platform.OS, dark)} style={styles.item}>
+      onPress={event => { select(); onPress?.(event); }}
+      onLongPress={event => { select(); onLongPress?.(event); }}
+      style={({ pressed }) => [styles.item, pressed && !isFocused && styles.pressed]}>
       <Icon size={20} color={color} strokeWidth={2} />
       <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.label, { color }]}>{label}</Text>
     </Pressable>
@@ -155,6 +172,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
+  },
+  pressed: {
+    opacity: 0.7,
   },
   indicator: {
     position: 'absolute',
