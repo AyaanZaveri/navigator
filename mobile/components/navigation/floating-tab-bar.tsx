@@ -1,8 +1,9 @@
+import { useCardMenuPrepared } from '@/components/media/card-menu';
 import { BlurTargetView, BlurView } from 'expo-blur';
 import { TabList, TabSlot, TabTrigger, Tabs, type TabTriggerSlotProps } from 'expo-router/ui';
 import { House, Search, Settings, type LucideIcon } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { useEffect, useRef, useState, type Ref } from 'react';
+import { useEffect, useRef, useState, type Ref, type RefObject } from 'react';
 import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -53,8 +54,7 @@ export function FloatingTabs() {
         borderColor: dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.08)',
         display: keyboardVisible ? 'none' : 'flex',
       }]}>
-        <BlurView pointerEvents="none" blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus"
-          tint={dark ? 'systemThinMaterialDark' : 'systemThinMaterial'} intensity={80} style={StyleSheet.absoluteFill} />
+        <FloatingTabBlur blurTarget={blurTarget} dark={dark} canBlur={canBlur} />
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: plate }]} />
         <TabTrigger name="index" href="/" testID="tab-home" asChild>
           <FloatingTabButton icon={House} label="Home" dark={dark} />
@@ -68,6 +68,17 @@ export function FloatingTabs() {
       </TabList>
     </Tabs>
   );
+}
+
+/** Subscribe only the blur layer, not the navigator or its screens. */
+function FloatingTabBlur({ blurTarget, dark, canBlur }: { blurTarget: RefObject<View | null>; dark: boolean; canBlur: boolean }) {
+  const menuPrepared = useCardMenuPrepared();
+  // The card menu blurs the entire navigator, including this pill. A nested
+  // Dimezis blur makes the outer blur's RenderThread sync miss frame deadlines.
+  // Use its tint during preparation and until the outer blur is unmounted.
+  const liveBlur = canBlur && !menuPrepared;
+  return <BlurView pointerEvents="none" blurTarget={blurTarget} blurMethod={liveBlur ? 'dimezisBlurViewSdk31Plus' : 'none'}
+    tint={dark ? 'systemThinMaterialDark' : 'systemThinMaterial'} intensity={80} style={StyleSheet.absoluteFill} />;
 }
 
 type FloatingTabButtonProps = Omit<TabTriggerSlotProps, 'children'> & {

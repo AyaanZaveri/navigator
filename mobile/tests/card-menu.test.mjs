@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CARD_LIFT_PADDING, CARD_LIFT_POSTER_BOTTOM_PADDING, cardMenuPose, cardMenuAlphas, CARD_MENU_PREVIEW_INSET, CARD_MENU_SEPARATOR, CARD_PREVIEW_PADDING, cardPreviewFit, cardPreviewSize, hostInsets, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, posterCardMenu, resumeCardMenu } from '../lib/card-menu.ts';
+import { CARD_LIFT_PADDING, CARD_LIFT_POSTER_BOTTOM_PADDING, cardMenuPose, cardMenuSurfacePose, cardMenuAlphas, CARD_MENU_PREVIEW_INSET, CARD_MENU_GAP, CARD_MENU_SEPARATOR, CARD_PREVIEW_PADDING, cardPreviewFit, cardPreviewSize, hostInsets, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, posterCardMenu, resumeCardMenu } from '../lib/card-menu.ts';
 
 const frame = { width: 400, height: 800 };
 const insets = { top: 40, bottom: 20, left: 0, right: 0 };
@@ -44,15 +44,37 @@ test('the card lifts in place and the menu opens below, then above, then moves t
   assert.deepEqual(below.plate, plated(card));
   assert.deepEqual(below.from, { x: 0, y: 0 });
   assert.equal(below.opensBelow, true);
-  assert.equal(below.menuTop, 100 + 240 + CARD_LIFT_PADDING + 10);
+  assert.equal(below.menuTop, 100 + 240 + CARD_LIFT_PADDING + CARD_MENU_GAP);
   const above = cardMenuLayout({ frame, insets, anchor: { x: 16, y: 500, width: 140, height: 240 }, ...menu });
   assert.equal(above.opensBelow, false);
-  assert.equal(above.menuTop, 500 - CARD_LIFT_PADDING - 10 - 200);
+  assert.equal(above.menuTop, 500 - CARD_LIFT_PADDING - CARD_MENU_GAP - 200);
   const tall = cardMenuLayout({ frame, insets, anchor: { x: 16, y: 260, width: 140, height: 400 }, ...menu });
   assert.equal(tall.opensBelow, true);
   assert.ok(tall.plate.y < 260 - CARD_LIFT_PADDING && tall.plate.y >= insets.top + 8);
   assert.ok(tall.from.y > 0);
   assert.ok(tall.menuTop + 200 <= frame.height - insets.bottom - 8);
+});
+
+test('a measured multiline menu keeps a 16-point gap above and below the card throughout the lift', () => {
+  assert.equal(CARD_MENU_GAP, 16);
+  for (const anchor of [
+    { x: 24, y: 100, width: 264, height: 149 },
+    { x: 24, y: 570, width: 264, height: 149 },
+    { x: 0, y: 540, width: 400, height: 225 },
+  ]) {
+    // Actual height includes wrapped destructive text, subtitle and borders.
+    const menuHeight = 223;
+    const layout = cardMenuLayout({ frame, insets, anchor, menuWidth: 256, menuHeight });
+    assert.equal(layout.menuHeight, menuHeight);
+    for (const progress of [0, 0.25, 0.6, 1, 1.04]) for (const dismissal of [0, 0.25, 0.75, 1]) {
+      const pose = cardMenuPose(layout, 0.96, progress, dismissal);
+      const menu = cardMenuSurfacePose(layout, pose, progress, dismissal);
+      const centerY = layout.plate.y + layout.plate.height / 2 + pose.y;
+      const edge = centerY + (layout.opensBelow ? 1 : -1) * layout.plate.height * pose.scale / 2;
+      const near = layout.menuTop + menu.y + (layout.opensBelow ? 0 : layout.menuHeight);
+      assert.ok(Math.abs((layout.opensBelow ? near - edge : edge - near) - CARD_MENU_GAP) < 1e-8);
+    }
+  }
 });
 
 test('the menu hangs off the nearer edge and stays inside the side margins', () => {
@@ -71,6 +93,13 @@ test('a plate wider than the screen scales down to clear the edges', () => {
   const wide = cardMenuLayout({ frame, insets, anchor: { x: 0, y: 100, width: 400, height: 225 }, menuWidth: 256, menuHeight: 120 });
   assert.equal(wide.scale, (400 - 24) / (400 + 2 * CARD_LIFT_PADDING));
   assert.equal(wide.plate.x + wide.plate.width / 2, 200);
+});
+
+test('short landscape windows retain room for a scrollable menu', () => {
+  const layout = cardMenuLayout({ frame: { width: 800, height: 300 }, insets, anchor: { x: 24, y: 60, width: 220, height: 330 }, menuWidth: 256, menuHeight: 220 });
+  assert.ok(layout.scale < 1);
+  assert.ok(layout.menuHeight >= 48 + 2 * 6);
+  assert.ok(layout.menuTop + layout.menuHeight <= 300 - insets.bottom - 8);
 });
 
 test('iOS uses the native Expo Router context menu; Android uses the shared blurred menu', async () => {
@@ -132,7 +161,7 @@ test('the Android menu grows from the corner nearest the card without a string t
   // React Native's string parser reads "70.5px" as two values and then rejects "bottom".
   assert.doesNotMatch(menu, /transformOrigin: `/);
   assert.match(menu, /const originX = \(layout\.alignEnd \? layout\.menuWidth : 0\) - layout\.menuWidth \/ 2;/);
-  assert.match(menu, /\{ translateX: originX \}, \{ translateY: originY \}, \{ scale: 0\.55 \+ 0\.45 \* p \}, \{ translateX: -originX \}, \{ translateY: -originY \}/);
+  assert.match(menu, /\{ translateX: originX \}, \{ translateY: originY \}, \{ scale: menuPose.scale \}, \{ translateX: -originX \}, \{ translateY: -originY \}/);
   for (const card of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
     assert.match(readFileSync(new URL(`../${card}`, import.meta.url), 'utf8'), /style=\{\{ \.\.\.cardMenuTriggerStyle\(width, Platform\.OS\), zIndex:/);
   }
@@ -166,7 +195,7 @@ test('a card under the bottom edge moves into view before the menu is placed', (
   const layout = cardMenuLayout({ frame, insets, anchor: { x: 16, y: 650, width: 140, height: 240 }, menuWidth: 256, menuHeight: 200 });
   assert.equal(layout.plate.y + layout.plate.height, 800 - 20 - 8);
   assert.equal(layout.opensBelow, false);
-  assert.equal(layout.menuTop, layout.plate.y - 10 - 200);
+  assert.equal(layout.menuTop, layout.plate.y - CARD_MENU_GAP - 200);
   assert.ok(layout.from.y > 0);
 });
 
@@ -177,12 +206,13 @@ test('only the safe-area insets that overlap the host count', () => {
   assert.deepEqual(hostInsets({ top: 40, bottom: 24, left: 0, right: 0 }, window, { x: 0, y: 0, width: 400, height: 900 }).bottom, 24);
 });
 
-test('the Android copy is ready during the hold and the lift never waits for a render', async () => {
+test('the Android menu measures its final bounds and commits scroll locking before the lift', async () => {
   const { readFileSync } = await import('node:fs');
   const source = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
   const menu = source('components/media/card-menu.tsx');
   assert.match(menu, /export const CARD_MENU_HOLD = 350;\nconst CARD_MENU_PREPARE = 120;/);
   assert.match(menu, /timer\.current = setTimeout\(prepare, CARD_MENU_PREPARE\);/);
+  assert.match(menu, /if \(prepared.current && !opened.current\) host\?\.cancel\(prepared.current\)/);
   // Measured at prepare time from an untransformed wrapper, so the press scale is not in it.
   for (const card of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
     assert.match(source(card), /<View ref=\{card\} collapsable=\{false\} onLayout=\{previewLayout.onLayout\}><Animated.View style=\{zoomEnabled \? undefined : motion.style\}>/);
@@ -190,7 +220,13 @@ test('the Android copy is ready during the hold and the lift never waits for a r
   // The lift starts on the UI thread from the card's live scale.
   assert.match(menu, /scheduleOnUI\(\(\) => \{\s+'worklet';\s+start\.set\(reduceMotion \|\| !cardScale \? 1 : Math\.min\(1, Math\.max\(0\.5, cardScale\.get\(\)\)\)\);/);
   assert.match(menu, /cardMenuPose\(layout, start.get\(\), progress.get\(\), dismissal.get\(\)\)/);
-  assert.match(menu, /startTransition\(\(\) => setMenuOpen\(true\)\);/);
+  assert.match(menu, /setMenuOpen\(true\);/);
+  assert.match(menu, /if \(measuredMenuHeight === undefined\) return;\s+onReady/);
+  assert.match(menu, /menuHeight: measuredMenuHeight \?\? metrics.height/);
+  assert.match(menu, /setMeasuredMenuHeight\(previous => previous === height \? previous : height\)/);
+  assert.match(menu, /if \(!menuOpen\) return;[\s\S]*?requestAnimationFrame\([\s\S]*?requestAnimationFrame\([\s\S]*?handle.current.show\(\)/);
+  assert.match(menu, /const PREPARE_ALPHA = 1 \/ 255;/);
+  assert.match(menu, /needsOffscreenAlphaCompositing renderToHardwareTextureAndroid/);
   // The copy is not clipped: a rounded clip cut into the caption.
   assert.doesNotMatch(menu, /picture: \{/);
   // A hidden copy does not take touches, Back or accessibility focus.
@@ -198,6 +234,19 @@ test('the Android copy is ready during the hold and the lift never waits for a r
   assert.match(menu, /useAndroidBackPreviewBlocked\(shown\);/);
   // One steady curve while held.
   assert.match(source('lib/use-card-press-motion.ts'), /withTiming\(hold\.scale, \{ duration: hold\.duration, easing: Easing\.out\(Easing\.quad\) \}\)/);
+});
+
+test('the floating tab bar pauses its blur for the entire outer blur lifetime', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const menu = source('components/media/card-menu.tsx');
+  const tabs = source('components/navigation/floating-tab-bar.tsx');
+  assert.match(menu, /<CardMenuPreparedContext.Provider value=\{menu !== null\}>[\s\S]*?\{menu && <AndroidCardMenu/);
+  assert.match(tabs, /function FloatingTabBlur[\s\S]*?const menuPrepared = useCardMenuPrepared\(\)/);
+  assert.match(tabs, /const liveBlur = canBlur && !menuPrepared;/);
+  assert.match(tabs, /blurMethod=\{liveBlur \? 'dimezisBlurViewSdk31Plus' : 'none'\}/);
+  // Keep the same plate tint on Android 12+ while the outer blur is prepared.
+  assert.match(tabs, /const plate = dark \?/);
 });
 
 test('iOS previews reuse the real card content and measure the native viewport', async () => {

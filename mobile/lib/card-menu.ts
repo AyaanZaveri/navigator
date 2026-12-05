@@ -73,6 +73,7 @@ export type CardMenuRect = { x: number; y: number; width: number; height: number
 type Insets = { top: number; bottom: number; left: number; right: number };
 
 export const CARD_MENU_PADDING = 6;
+export const CARD_MENU_GAP = 16;
 /** A thin rule before the destructive action, as in an iOS menu group. */
 export const CARD_MENU_SEPARATOR = 17;
 /** The frosted plate a held card lifts onto, and the radius both plates use. */
@@ -103,7 +104,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
  * only when neither fits does the card move up to make room. The menu hangs
  * off the card's nearer screen edge. `from` is how far the plate travels back
  * to sit exactly over the held card. */
-export function cardMenuLayout({ frame, insets, anchor, menuWidth, menuHeight, plate = CARD_LIFT_PADDING, bottomPadding = plate, gap = 10, margin = 12, edge = 8 }: {
+export function cardMenuLayout({ frame, insets, anchor, menuWidth, menuHeight, plate = CARD_LIFT_PADDING, bottomPadding = plate, gap = CARD_MENU_GAP, margin = 12, edge = 8 }: {
   frame: { width: number; height: number }; insets: Insets; anchor: CardMenuRect;
   menuWidth: number; menuHeight: number; plate?: number; bottomPadding?: number; gap?: number; margin?: number; edge?: number;
 }) {
@@ -115,7 +116,11 @@ export function cardMenuLayout({ frame, insets, anchor, menuWidth, menuHeight, p
   const plateHeight = anchor.height + plate + bottomPadding;
   // The artwork center is above the plate center when the bottom inset is larger.
   const previewOffsetY = (plate - bottomPadding) / 2;
-  const scale = Math.min(1, Math.max(0, maxRight - minLeft) / plateWidth);
+  // On a short landscape viewport, retain space for at least one menu row
+  // rather than making the measured menu zero-height and never opening it.
+  const availableHeight = Math.max(0, bottom - top - gap);
+  const rowSpace = Math.min(48 + CARD_MENU_PADDING * 2, menuHeight, availableHeight / 2);
+  const scale = Math.min(1, Math.max(0, maxRight - minLeft) / plateWidth, (availableHeight - rowSpace) / plateHeight);
   const visualWidth = plateWidth * scale;
   const visualHeight = plateHeight * scale;
   const width = Math.max(0, Math.min(menuWidth, maxRight - minLeft));
@@ -138,7 +143,7 @@ export function cardMenuLayout({ frame, insets, anchor, menuWidth, menuHeight, p
   return {
     plate: { x: restX - plateWidth / 2, y: restY - plateHeight / 2, width: plateWidth, height: plateHeight },
     scale, previewOffsetY, from: { x: centerX - restX, y: centerY - restY },
-    menuLeft, menuTop, menuWidth: width, maxHeight, opensBelow, alignEnd,
+    menuLeft, menuTop, menuWidth: width, menuHeight: height, maxHeight, opensBelow, alignEnd,
   };
 }
 
@@ -154,6 +159,19 @@ export function cardMenuPose(layout: Pick<ReturnType<typeof cardMenuLayout>, 'fr
     x: x + (from.x - x) * dismissal,
     y: y + (from.y - y) * dismissal,
     scale: openingScale + (1 - openingScale) * dismissal,
+  };
+}
+
+/** Pin the nearest menu edge to the transformed card rather than its
+ * unscaled frame. The same clearance survives spring overshoot, wide cards
+ * that scale to fit, and interrupted returns. */
+export function cardMenuSurfacePose(layout: Pick<ReturnType<typeof cardMenuLayout>, 'plate' | 'scale' | 'opensBelow'>, pose: ReturnType<typeof cardMenuPose>, progress: number, dismissal: number) {
+  'worklet';
+  const p = Math.min(1, Math.max(0, progress * (1 - dismissal)));
+  return {
+    x: pose.x,
+    y: pose.y + (layout.opensBelow ? 1 : -1) * (pose.scale - layout.scale) * layout.plate.height / 2,
+    scale: 0.55 + 0.45 * p,
   };
 }
 
