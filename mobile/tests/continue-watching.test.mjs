@@ -156,7 +156,7 @@ test('resume artwork keeps the previous image until branded replacement displays
   assert.match(source, /const current = presented\?\.source && !failed.includes\(presented.source\) \? presented.source : requested/);
   assert.match(source, /const layers = current \? \(pending \? \[current, pending\] : \[current\]\) : \[\]/);
   assert.match(source, /key=\{uri\}/);
-  assert.match(source, /onBaseDisplayed=\{\(\) => \{ if \(uri === requested\) setPresented\(previous => previous\?\.source === uri \? previous : preferred\); \}\}/);
+  assert.match(source, /onBaseDisplayed=\{preview \? undefined : \(\) => \{ if \(uri === requested\) setPresented\(previous => previous\?\.source === uri \? previous : preferred\); \}\}/);
   assert.match(source, /!current && <Text[^>]+fallbackTitle/);
   assert.doesNotMatch(source, /useTitleLogo|TitleWordmark|displayedSource/);
 

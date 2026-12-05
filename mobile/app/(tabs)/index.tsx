@@ -4,6 +4,7 @@ import { HomeHero } from '@/components/home/home-hero';
 import { useHeroEdgeZoom } from '@/components/home/use-hero-edge-zoom';
 import { MediaZoomSection } from '@/components/media/media-zoom-layer';
 import { MediaSection } from '@/components/media/media-section';
+import { CardMenuHost } from '@/components/media/card-menu';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { rememberTitleSummary, useTitlePrefetch } from '@/lib/title-cache';
@@ -171,7 +172,8 @@ export default function HomeScreen() {
   return (
     <>
     <FocusedHomeStatusBar style={statusStyle} />
-    {Platform.OS === 'android' ? <GestureDetector gesture={scrollGesture}>{androidScroll}</GestureDetector> : scroll}
+    {/* Android blurs Home behind a card's press-and-hold menu. iOS uses native context menus. */}
+    <CardMenuHost>{Platform.OS === 'android' ? <GestureDetector gesture={scrollGesture}>{androidScroll}</GestureDetector> : scroll}</CardMenuHost>
     </>
   );
 }

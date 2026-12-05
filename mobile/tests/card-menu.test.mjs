@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { cardMenuLayout, cardMenuMetrics, posterCardMenu, resumeCardMenu, titleShareUrl } from '../lib/card-menu.ts';
+
+const frame = { width: 400, height: 800 };
+const insets = { top: 40, bottom: 20, left: 0, right: 0 };
+
+test('poster and resume menus use Navigator nouns and share only IMDb titles', () => {
+  assert.deepEqual(posterCardMenu({ id: 'tt0111161', type: 'movie' }).map(action => action.label), ['Go to Movie', 'Share']);
+  assert.deepEqual(posterCardMenu({ id: 'kitsu:1', type: 'series' }).map(action => action.label), ['Go to Series']);
+  assert.equal(titleShareUrl('tt0111161'), 'https://www.imdb.com/title/tt0111161/');
+  assert.equal(titleShareUrl('tt1/../x'), undefined);
+  const resume = resumeCardMenu({ id: 'tt1', type: 'series', caption: 'S2 • E3', duration: 1800, position: 300 });
+  assert.deepEqual(resume.map(action => action.id), ['resume', 'details', 'share', 'remove']);
+  assert.equal(resume[0].subtitle, 'S2 • E3 · 25 min left');
+  assert.equal(resume.at(-1).destructive, true);
+  assert.equal(resumeCardMenu({ id: 'tt1', type: 'movie', duration: 0, position: 5 })[0].subtitle, undefined);
+});
+
+test('menu rows keep a 48-point minimum and grow with text size', () => {
+  const actions = resumeCardMenu({ id: 'tt1', type: 'movie', duration: 600, position: 60 });
+  const regular = cardMenuMetrics(actions, 1);
+  assert.equal(regular.rowHeight(actions[1]), 48);
+  assert.ok(regular.rowHeight(actions[0]) > 48);
+  assert.ok(cardMenuMetrics(actions, 2).height > regular.height);
+});
+
+test('the menu opens below, then above, then moves the card up to fit', () => {
+  const menu = { menuWidth: 248, menuHeight: 200 };
+  const below = cardMenuLayout({ frame, insets, anchor: { x: 16, y: 100, width: 140, height: 240 }, ...menu });
+  assert.equal(below.opensBelow, true);
+  assert.equal(below.previewY, 100);
+  assert.equal(below.menuTop, 352);
+  const above = cardMenuLayout({ frame, insets, anchor: { x: 16, y: 500, width: 140, height: 240 }, ...menu });
+  assert.equal(above.opensBelow, false);
+  assert.equal(above.menuTop, 288);
+  const tall = cardMenuLayout({ frame, insets, anchor: { x: 16, y: 260, width: 140, height: 400 }, ...menu });
+  assert.equal(tall.opensBelow, true);
+  assert.ok(tall.previewY < 260 && tall.previewY >= insets.top + 12);
+  assert.ok(tall.menuTop + 200 <= frame.height - insets.bottom - 12);
+});
+
+test('the menu stays inside the side margins and follows the reading direction', () => {
+  const menu = { menuWidth: 248, menuHeight: 120 };
+  const edge = cardMenuLayout({ frame, insets, anchor: { x: 300, y: 100, width: 140, height: 200 }, ...menu });
+  assert.equal(edge.menuLeft, 400 - 12 - 248);
+  const rtl = cardMenuLayout({ frame, insets, anchor: { x: 200, y: 100, width: 140, height: 200 }, rtl: true, ...menu });
+  assert.equal(rtl.menuLeft, 200 + 140 - 248);
+  const narrow = cardMenuLayout({ frame: { width: 200, height: 800 }, insets, anchor: { x: 20, y: 100, width: 100, height: 150 }, ...menu });
+  assert.equal(narrow.menuWidth, 176);
+});
+
+test('iOS uses the native Expo Router context menu; Android uses the shared blurred menu', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const menu = source('components/media/card-menu.tsx');
+  assert.match(menu, /if \(Platform\.OS !== 'ios' \|\| !actions\.length\) return <Link href=\{href\} push asChild>\{children\}<\/Link>/);
+  assert.match(menu, /<Link\.Trigger>\{children\}<\/Link\.Trigger>\s*<Link\.Menu>/);
+  assert.match(menu, /<Link\.MenuAction key=\{action\.id\} icon=\{CARD_MENU_SYMBOLS\[action\.id\]\} destructive=\{action\.destructive\}/);
+  assert.match(menu, /if \(Platform\.OS !== 'android'\) return children;/);
+  // Same public-API blur materials as the Android anchored menu.
+  assert.match(menu, /blurMethod="dimezisBlurViewSdk31Plus" tint=\{appearance\} intensity=\{45\}/);
+  assert.match(menu, /dark \? '#171717cc' : '#ffffffcc'/);
+  assert.match(menu, /const MENU_RADIUS = 20;\nconst ROW_RADIUS = 14;/);
+  assert.match(menu, /useAndroidBackPreviewBlocked\(true\)/);
+  assert.match(menu, /BackHandler\.addEventListener\('hardwareBackPress'/);
+  assert.match(menu, /accessibilityViewIsModal/);
+  for (const card of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
+    assert.match(source(card), /delayLongPress=\{400\} onLongPress=\{cardMenu \? \(\) => cardMenu\(/);
+  }
+  assert.match(source('app/(tabs)/index.tsx'), /<CardMenuHost>\{Platform\.OS === 'android'/);
+  assert.match(source('app/(tabs)/search.tsx'), /<CardMenuHost>\s*<View testID="search-page"/);
+});

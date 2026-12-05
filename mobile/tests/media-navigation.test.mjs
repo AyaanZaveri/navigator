@@ -14,11 +14,13 @@ test('media cards use the native zoom source on iOS 18+ and omit it under Reduce
   assert.match(zoom, /source: \{ overflow: 'visible' \}/);
   for (const card of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
     const sourceCard = source(card);
-    assert.match(sourceCard, /<Link[^>]*push asChild>/);
-    assert.match(sourceCard, /<MediaZoomSource enabled=\{zoomEnabled\} radius=\{styles\.(?:card|poster)\.borderRadius\}>\s*<View collapsable=\{false\}/);
+    assert.match(sourceCard, /<CardLink href=\{\w+\} actions=\{actions\}>/);
+    assert.match(sourceCard, /<MediaZoomSource enabled=\{zoomEnabled\} radius=\{styles\.(?:card|poster)\.borderRadius\}>\s*\{(?:poster|face)\([^)]*false\)\}/);
+    assert.match(sourceCard, /const (?:poster|face) = \([^)]*\) => <View collapsable=\{false\}/);
     assert.match(sourceCard, /useCardPressMotion\([^\n]+, !zoomEnabled\)/);
-    assert.match(sourceCard, /<Animated.View style=\{zoomEnabled \? undefined : motion.style\}>/);
-    assert.doesNotMatch(sourceCard, /router\.push\(/);
+    assert.match(sourceCard, /<Animated.View ref=\{card\} collapsable=\{false\} style=\{zoomEnabled \? undefined : motion.style\}>/);
+    // A tap commits the native zoom Link. Only an explicit menu action pushes a route.
+    assert.doesNotMatch(sourceCard.match(/onPress=\{[^\n]*/)[0], /router\.push\(/);
   }
 });
 
@@ -27,7 +29,8 @@ test('artwork masks stay inside stable zoom hosts and full-width Home rails allo
   const mediaCard = source('components/media/media-card.tsx');
   const rail = source('components/media/horizontal-rail.tsx');
   const motion = source('lib/use-card-press-motion.ts');
-  assert.match(resumeCard, /<MediaZoomSource enabled=\{zoomEnabled\} radius=\{styles.card.borderRadius\}>\s*<View collapsable=\{false\} style=\{StyleSheet\.flatten\(\[styles\.card, \{ minHeight: backdropHeight \}\]\)\}/);
+  assert.match(resumeCard, /<MediaZoomSource enabled=\{zoomEnabled\} radius=\{styles.card.borderRadius\}>\s*\{face\(layers, false\)\}/);
+  assert.match(resumeCard, /const face = \([^)]*\) => <View collapsable=\{false\} style=\{StyleSheet\.flatten\(\[styles\.card, \{ minHeight: backdropHeight \}\]\)\}/);
   assert.match(resumeCard, /card: \{ borderRadius: 12, overflow: 'hidden'/);
   assert.match(mediaCard, /poster: \{ aspectRatio: 2 \/ 3, borderRadius: 10, overflow: 'hidden'/);
   assert.match(rail, /Platform.OS === 'ios' && \(kind === 'resume' \|\| kind === 'catalog'\) && styles.zoomRail/);

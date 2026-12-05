@@ -5,8 +5,10 @@ import type { ArtworkReveal } from '@/components/media/revealing-image';
 import { Text } from '@/components/ui/text';
 import { triggerHaptic } from '@/lib/haptics';
 import { cinemetaPoster, mediaKey, type MediaItem } from '@/lib/home-catalog';
-import { memo, useState } from 'react';
-import { Link } from 'expo-router';
+import { memo, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'expo-router';
+import { CardLink, shareTitle, useCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
+import { posterCardMenu, titleShareUrl } from '@/lib/card-menu';
 import { useQuery } from '@tanstack/react-query';
 import { loadTMDBPoster } from '@/lib/metadata-api';
 import { useMetadataSettings } from '@/lib/metadata-settings';
@@ -44,27 +46,42 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
     retry: false,
   }).data;
 
+  const href = useMemo(() => ({ pathname: item.type === 'movie' ? '/movie/[id]' as const : '/series/[id]' as const, params: { id: item.id } }), [item.type, item.id]);
+  const router = useRouter();
+  const cardMenu = useCardMenu();
+  const card = useRef<View>(null);
+  const label = `${item.name}${subtitle ? `, ${subtitle}` : ''}`;
+  const actions = useMemo<BoundCardMenuAction[]>(() => posterCardMenu(item).map(action => ({ ...action, run: () => {
+    if (action.id === 'details') { onOpen(item); router.push(href); }
+    const url = titleShareUrl(item.id);
+    if (action.id === 'share' && url) shareTitle(item.name, url);
+  } })), [item, href, onOpen, router]);
+  const poster = (preview: boolean) => <View collapsable={false} className="bg-muted" style={styles.poster}>
+    <ArtworkImage key={id} uri={item.poster} alternates={[canonicalPoster, recoveredPoster ?? undefined]} fallback={item.background} recyclingKey={id} pixelWidth={PixelRatio.getPixelSizeForLayoutSize(width)}
+      reveal={preview ? false : revealArtwork} onSourceError={preview ? undefined : source => { if (source === canonicalPoster) setFailedCanonical(id); }} />
+  </View>;
+  const caption = <View className="gap-0.5 pt-2">
+    <Text className="text-sm font-nav-medium" numberOfLines={titleLines}>{item.name}</Text>
+    {subtitle ? <Text className="text-xs text-muted-foreground" numberOfLines={1}>{subtitle}</Text> : null}
+  </View>;
+
   return (
-    <Link href={{ pathname: item.type === 'movie' ? '/movie/[id]' : '/series/[id]', params: { id: item.id } }} push asChild>
-      <Pressable testID={`media-card-${id}`} role="button" accessibilityLabel={`${item.name}${subtitle ? `, ${subtitle}` : ''}`} accessibilityHint="Open title details" style={{ width, zIndex: zoomLayer.raised ? 1 : undefined }}
+    <CardLink href={href} actions={actions}>
+      <Pressable testID={`media-card-${id}`} role="button" accessibilityLabel={label} accessibilityHint="Open title details" style={{ width, zIndex: zoomLayer.raised ? 1 : undefined }}
         pressRetentionOffset={16}
         onPressIn={motion.onPressIn}
         onPressOut={motion.onPressOut}
-        onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }}>
-        <Animated.View style={zoomEnabled ? undefined : motion.style}>
+        onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }}
+        // Android shows the shared blurred card menu. iOS uses the native context menu.
+        delayLongPress={400} onLongPress={cardMenu ? () => cardMenu({ anchor: card, actions, label, preview: <View style={{ width }}>{poster(true)}{caption}</View> }) : undefined}>
+        <Animated.View ref={card} collapsable={false} style={zoomEnabled ? undefined : motion.style}>
           <MediaZoomSource enabled={zoomEnabled} radius={styles.poster.borderRadius}>
-            <View collapsable={false} className="bg-muted" style={styles.poster}>
-              <ArtworkImage key={id} uri={item.poster} alternates={[canonicalPoster, recoveredPoster ?? undefined]} fallback={item.background} recyclingKey={id} pixelWidth={PixelRatio.getPixelSizeForLayoutSize(width)}
-                reveal={revealArtwork} onSourceError={source => { if (source === canonicalPoster) setFailedCanonical(id); }} />
-            </View>
+            {poster(false)}
           </MediaZoomSource>
-          <View className="gap-0.5 pt-2">
-            <Text className="text-sm font-nav-medium" numberOfLines={titleLines}>{item.name}</Text>
-            {subtitle ? <Text className="text-xs text-muted-foreground" numberOfLines={1}>{subtitle}</Text> : null}
-          </View>
+          {caption}
         </Animated.View>
       </Pressable>
-    </Link>
+    </CardLink>
   );
 });
 
