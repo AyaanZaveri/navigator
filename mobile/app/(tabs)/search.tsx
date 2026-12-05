@@ -42,6 +42,8 @@ export default function SearchScreen() {
   const [value, setValue] = useState('');
   const [term, setTerm] = useState('');
   const [filter, setFilter] = useState<SearchFilter>('all');
+  // Android: the finger that opened a card menu must not scroll the results under it.
+  const [cardMenuOpen, setCardMenuOpen] = useState(false);
   const list = useRef<FlatList<MediaItem>>(null);
   const router = useRouter();
   const client = useQueryClient();
@@ -111,7 +113,7 @@ export default function SearchScreen() {
   const browse = () => { Keyboard.dismiss(); router.navigate('/(tabs)'); };
 
   return (
-    <CardMenuHost>
+    <CardMenuHost onOpenChange={setCardMenuOpen}>
     <View testID="search-page" className="flex-1 bg-background" style={{ paddingTop: top, paddingLeft: left, paddingRight: right }}>
       <FocusedSearchPrefetch items={visibleItems} />
       <View className="flex-1" onLayout={({ nativeEvent }) => setMeasuredWidth(nativeEvent.layout.width)}>
@@ -127,7 +129,7 @@ export default function SearchScreen() {
           </View>
         </View>
         <FlatList ref={list} key={columns} testID="search-results" data={visibleItems}
-          keyExtractor={mediaKey} CellRendererComponent={Platform.OS === 'ios' ? MediaZoomCell : undefined} numColumns={columns} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+          keyExtractor={mediaKey} scrollEnabled={!cardMenuOpen} CellRendererComponent={Platform.OS === 'ios' ? MediaZoomCell : undefined} numColumns={columns} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
           contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           contentContainerStyle={{ paddingHorizontal: gutter, paddingBottom: 24 }}
           columnWrapperStyle={columns > 1 ? { gap: columnGap } : undefined}
