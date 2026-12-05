@@ -7,6 +7,9 @@ import { BackControl } from './back-control';
 import { EpisodeRail, episodeCode } from './episode-rail';
 import { DetailChip } from './detail-chip';
 import { Synopsis } from './synopsis';
+import { useCardMenuOpen } from '@/components/media/card-menu';
+import { RelatedTitleSections } from './related-title-sections';
+import { useCardMenuOpen } from '@/components/media/card-menu';
 import { NetworkCredits } from './network-credits';
 import { TitleMetadataBadges } from './title-metadata-badges';
 import type { StreamSelector as StreamSelectorComponent } from './stream-selector';
@@ -174,6 +177,8 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   const theme = THEME[colorScheme ?? 'light'];
   const light = colorScheme !== 'dark';
   const menuHost = useAnchoredMenuHost();
+  const cardMenuOpen = useCardMenuOpen();
+  const cardMenuOpen = useCardMenuOpen();
   const { blurTarget } = menuHost;
   const [chosenSeason, setChosenSeason] = useState<number | undefined>(episode?.season);
   const [selectedEpisode, setSelectedEpisode] = useState<EpisodeCoordinates | undefined>(episode);
@@ -297,7 +302,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   // Match the Home backdrop stretch. On iOS the scale follows only the native
   // negative scroll offset, so it stays at rest whenever UIKit's zoom
   // dismissal owns a pull instead of the scroll view.
-  const edgeActive = focused && !!heroArt && !streamScreenVisible && !playback && !menuHost.isOpen;
+  const edgeActive = focused && !!heroArt && !streamScreenVisible && !playback && !menuHost.isOpen && !cardMenuOpen;
   const { scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, edgeActive, artworkHeight);
   const measuredArtworkHeight = useSharedValue(artworkHeight);
   const onArtworkLayout = useCallback((event: LayoutChangeEvent) => measuredArtworkHeight.set(event.nativeEvent.layout.height), [measuredArtworkHeight]);
@@ -314,7 +319,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   const castReadAhead = useRailArtworkReadAhead(credits ?? [], castArtwork);
   const detailScroll = (
       <Animated.ScrollView testID="title-detail-scroll" contentContainerStyle={{ paddingBottom: bottom + 24 }} style={{ flex: 1, backgroundColor: theme.background }}
-        showsVerticalScrollIndicator={false} onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
+        showsVerticalScrollIndicator={false} scrollEnabled={!cardMenuOpen} onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
         contentInsetAdjustmentBehavior="never" overScrollMode={heroArt ? 'never' : 'auto'} alwaysBounceVertical={!!heroArt && !nativeZoomEnabled}>
         <Animated.View testID="title-detail-scroll-content" collapsable={false} style={contentMotion}>
         {item ? <>
@@ -350,12 +355,13 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
                 overlayHost={menuHost} bleed={railBleed} />}
               {secondaryReady && !!credits?.length && <View className="gap-3">
                 <Text role="heading" className="text-xl font-nav-semibold">Cast</Text>
-                <FlatList horizontal showsHorizontalScrollIndicator={false} data={credits} keyExtractor={person => person.id}
+                <FlatList horizontal scrollEnabled={!cardMenuOpen} showsHorizontalScrollIndicator={false} data={credits} keyExtractor={person => person.id}
                   style={{ height: castLayout.height, marginLeft: -railBleed.left, marginRight: -railBleed.right }} {...castReadAhead} {...railRenderPolicy('cast', credits.length, width, castLayout.itemExtent, Platform.OS)}
                   contentContainerStyle={{ gap: castLayout.itemGap, alignItems: 'flex-start', paddingLeft: railBleed.left, paddingRight: railBleed.right }}
                   getItemLayout={(_, index) => ({ length: castLayout.itemExtent, offset: railBleed.left + castLayout.itemExtent * index, index })}
                   renderItem={renderCast} />
               </View>}
+              {secondaryReady && <RelatedTitleSections item={item} enabled={focused} bleed={railBleed} />}
               {secondaryReady && item.type === 'series' && <NetworkCredits networks={item.networks} bleed={railBleed} />}
               {query.isError && cached && <Text variant="muted">Showing cached title information.</Text>}
             </View>
