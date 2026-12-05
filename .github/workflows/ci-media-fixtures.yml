@@ -1,0 +1,40 @@
+name: CI media fixtures
+
+# Encodes the seek preview test titles once and saves them in the Actions
+# cache. A cache saved on the default branch can be read from every branch,
+# so preview latency workflows on other branches restore it instead of
+# encoding for about 40 minutes. Change FIXTURE_KEY with the script.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - scripts/generate-preview-fixtures.sh
+      - .github/workflows/ci-media-fixtures.yml
+
+permissions:
+  contents: read
+
+env:
+  FIXTURE_KEY: mobile-preview-fixtures-v1
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: fixture
+          key: ${{ env.FIXTURE_KEY }}
+          enableCrossOsArchive: true
+      - name: Encode the seek preview titles
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          bash scripts/generate-preview-fixtures.sh fixture
+      - run: ls -l fixture
