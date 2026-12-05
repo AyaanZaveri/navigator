@@ -66,7 +66,8 @@ ORDER = ["first-hover (ms)", "cached-intra-gop (ms)", "later-hover (ms)", "jump:
          "jump: final settle (ms)", "continuous: settle (ms)", "continuous: pictures while moving",
          "after-seek (ms)", "after-idle (ms)", "after-idle-uncached (ms)", "fast scrub: settle (ms)",
          "fast scrub: passed frames shown", "origin connections", "origin requests", "origin MB served"]
-COLUMNS = ["AetherEngine v0.7.7", "AetherEngine v0.8.1", "libmpv v0.7.7", "libmpv v0.8.1",
+COLUMNS = ["AetherEngine v0.7.7", "AetherEngine v0.8.1", "AetherEngine fixed",
+           "libmpv v0.7.7", "libmpv v0.8.1", "libmpv fixed",
            "AIOStreams direct v0.7.7", "AIOStreams direct v0.8.1"]
 
 
@@ -78,7 +79,7 @@ def fmt(values):
     return f"{statistics.median(values):.0f} (max {max(values):.0f})"
 
 
-print("# Seek preview A/B: 0.7.7 vs 0.8.1 vs AIOStreams direct\n")
+print("# Seek preview A/B: 0.7.7, 0.8.1, the fix, and AIOStreams direct\n")
 print("Medians across hovers and repeats; the largest value is in parentheses. "
       "6000 ms means no picture within the 6 s limit. Lower is better, except for frame counts.\n")
 for profile in sorted(table):
