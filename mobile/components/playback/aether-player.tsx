@@ -10,6 +10,7 @@ import { PlayerSubtitleText } from './player-subtitle-text';
 export type AetherTrack = { id: number; name: string; language?: string; codec: string };
 export type AetherStatus = {
   currentTime: number;
+  bufferedPosition: number;
   duration: number;
   firstFrame: boolean;
   isPlaying: boolean;
@@ -48,7 +49,7 @@ function KeepDisplayAwake() {
 }
 const EMPTY_HEADERS: Record<string, string> = {};
 const initialStatus: AetherStatus = {
-  currentTime: 0, duration: 0, firstFrame: false, isPlaying: false, ended: false, failed: false,
+  currentTime: 0, bufferedPosition: 0, duration: 0, firstFrame: false, isPlaying: false, ended: false, failed: false,
   subtitleCount: 0, audioTracks: [], subtitleTracks: [], activeAudioTrackId: -1, activeSubtitleTrackId: -1,
   subtitleText: '', isBuffering: false, canSeek: false, errorKind: '',
 };

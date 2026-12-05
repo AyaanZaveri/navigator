@@ -184,6 +184,8 @@ function ExpoCatalogSession({
   }, [player]);
 
   const extractThumbnail = useCallback((time: number) => extractExpoThumbnail(player, time), [player]);
+  // Seek previews read keyframes from the origin, apart from playback.
+  const previewSource = useMemo(() => (source.uri ? { uri: source.uri, headers: source.headers } : null), [source.headers, source.uri]);
 
   const video = useMemo(() => (
     <VideoView
@@ -233,6 +235,7 @@ function ExpoCatalogSession({
     setPlaybackRate: handleSetPlaybackRate,
     setVideoFit,
     extractThumbnail,
+    previewSource,
   }), [
     activeAudioTrackId,
     activeSubtitleTrackId,
@@ -243,6 +246,7 @@ function ExpoCatalogSession({
     duration,
     ended,
     extractThumbnail,
+    previewSource,
     firstFrame,
     handleSetPlaybackRate,
     isPlaying,

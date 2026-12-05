@@ -110,6 +110,8 @@ export function PreviewBenchScreen({ media, report, label }: { media: string; re
   const counter = useRef(0);
   const pending = useRef<((session: BenchSession | null) => void) | null>(null);
   const session = useRef<BenchSession | null>(null);
+  const start = useRef(0);
+  const mediaRef = useRef(media);
   const engine = aether ? 'aether' : Platform.OS === 'android' ? 'media3' : 'avplayer';
 
   const onReady = useRef((handle: PlayerHandle | null) => {
@@ -123,6 +125,9 @@ export function PreviewBenchScreen({ media, report, label }: { media: string; re
     const displays: BenchSession['displays'] = [];
     const previews = createScrubPreview<Thumbnail>({
       duration: handle.duration,
+      // The seek bar's path: the native keyframe reader, else the player's extractor.
+      source: { uri: mediaRef.current },
+      playhead: start.current,
       extract: handle.extract,
       onDisplay: (preview, exact, target) => {
         displays.push({ at: Date.now(), time: preview?.time ?? null, exact, target });
@@ -151,8 +156,9 @@ export function PreviewBenchScreen({ media, report, label }: { media: string; re
       }
     };
     const host: BenchHost = {
-      open: (name) => new Promise(resolve => {
+      open: (name, at) => new Promise(resolve => {
         pending.current = resolve;
+        start.current = at;
         counter.current += 1;
         setPhase({ key: counter.current, name });
       }),

@@ -88,6 +88,7 @@ private final class NavigatorAetherView: ExpoView {
 
   private struct Status: Equatable {
     var currentTime = 0.0
+    var bufferedPosition = 0.0
     var duration = 0.0
     var firstFrame = false
     var playing = false
@@ -293,8 +294,11 @@ private final class NavigatorAetherView: ExpoView {
     let errorKind = engine.errorInfo.map { String(describing: $0.kind) } ?? status.errorKind
     let currentTime = engine.currentTime.isFinite ? engine.currentTime : 0
     let duration = engine.duration.isFinite && engine.duration > 0 ? engine.duration : status.duration
+    // Half-second steps, so a filling buffer does not publish every tick while paused.
+    let buffered = engine.bufferedPosition.isFinite ? (max(0, engine.bufferedPosition) * 2).rounded(.down) / 2 : 0
     let latest = Status(
       currentTime: currentTime,
+      bufferedPosition: buffered,
       duration: duration,
       firstFrame: status.firstFrame || engine.hasFirstFrameReadyForDisplay,
       playing: engine.state == .playing || (engine.state == .seeking && wantsPlayback),
@@ -413,6 +417,7 @@ private final class NavigatorAetherView: ExpoView {
   private func publishStatus() {
     onStatus([
       "currentTime": status.currentTime,
+      "bufferedPosition": status.bufferedPosition,
       "duration": status.duration,
       "firstFrame": status.firstFrame,
       "isPlaying": status.playing,

@@ -760,6 +760,8 @@ export function PlayerOverlay({
                     visible={controlsVisible}
                     chapters={controller.chapters}
                     extractThumbnail={controller.capabilities.thumbnails ? controller.extractThumbnail : undefined}
+                    previewSource={controller.capabilities.thumbnails ? controller.previewSource : undefined}
+                    stalled={controller.isBuffering}
                     onSeek={seekTimeline}
                     onScrubStateChange={handleScrubStateChange}
                   />
@@ -776,6 +778,8 @@ export function PlayerOverlay({
                   visible={controlsVisible}
                   chapters={controller.chapters}
                   extractThumbnail={controller.capabilities.thumbnails ? controller.extractThumbnail : undefined}
+                    previewSource={controller.capabilities.thumbnails ? controller.previewSource : undefined}
+                    stalled={controller.isBuffering}
                   onSeek={seekTimeline}
                   onScrubStateChange={handleScrubStateChange}
                 />
