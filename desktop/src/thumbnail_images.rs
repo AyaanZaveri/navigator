@@ -12,7 +12,7 @@ use std::{
 };
 
 const CAPACITY: usize = 512;
-const MAX_BYTES: usize = 16 << 20;
+const MAX_BYTES: usize = 32 << 20;
 
 struct Connection(Arc<AtomicUsize>);
 impl Drop for Connection {

@@ -386,6 +386,13 @@ impl Player {
                     Some(Event::Property { name, value, .. }) if name == "demuxer-cache-state" => {
                         state["bufferedRanges"] = value.get("seekable-ranges").filter(|ranges| ranges.is_array()).cloned().unwrap_or(json!([]));
                         dirty = true;
+                        // The preview grid fetches only while playback has room:
+                        // enough buffered, and the reader idle with a full cache.
+                        if let Some(previews) = previews.as_ref().filter(|p| p.session() == session) {
+                            let ahead = value["cache-duration"].as_f64().unwrap_or(0.0);
+                            let stalled = value["underrun"].as_bool().unwrap_or(false) || state["buffering"].as_bool().unwrap_or(false);
+                            previews.playback(state["position"].as_f64().unwrap_or(0.0), ahead, value["idle"].as_bool().unwrap_or(false), stalled);
+                        }
                     }
                     Some(Event::Property { name, value, .. }) if name == "sub-text" => {
                         // An unavailable property also clears the previous cue.

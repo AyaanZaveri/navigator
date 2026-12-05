@@ -4,7 +4,7 @@ use aiostreams_thumbs::{Session, Settings, Thumbnail};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     sync::{Arc, Condvar, Mutex, Weak},
     time::{Duration, Instant},
 };
@@ -13,10 +13,27 @@ use std::{
 /// control hides. A warm hint after this interval reopens them if they idled out.
 const KEEP_DECODERS: Duration = Duration::from_secs(45);
 const WARM_AFTER: Duration = Duration::from_secs(35);
-/// Time without a new target before the pointer counts as resting. During a
-/// scrub, targets arrive every 24 ms and in-flight reads must finish, so the
-/// seek bar keeps showing frames along the way.
-const REST: Duration = Duration::from_millis(80);
+/// After the pointer leaves the seek bar, the background grid waits this long,
+/// because people often come back to the bar at once.
+const HOVER_GRACE: Duration = Duration::from_millis(1500);
+/// Background frames per title: about 320 MB, or 0.4% of a 90 GB 4K remux.
+const GRID_LIMIT: usize = 320;
+/// Playback must have this much buffered before the grid fetches a frame,
+/// and much more while the playback reader still downloads.
+const GRID_AHEAD: f64 = 10.0;
+const GRID_AHEAD_BUSY: f64 = 30.0;
+/// The background grid, as (radius around the playhead, spacing), in the order
+/// to fetch. People most often look a little behind or ahead of the playhead,
+/// so it is dense there first. Then it spreads across the title, coarse first,
+/// so every part of the title soon has a frame nearby.
+const GRID_TIERS: &[(Option<u64>, u64)] = &[
+    (Some(120_000), 10_000),
+    (None, 300_000),
+    (Some(600_000), 30_000),
+    (None, 120_000),
+    (None, 60_000),
+    (None, 30_000),
+];
 
 type Emit = Arc<dyn Fn(Value) + Send + Sync>;
 #[derive(Clone, Copy)]
@@ -30,18 +47,20 @@ struct State {
     expected: Option<u64>,
     closed: bool,
     unavailable: bool,
-    /// Keyframe time of a warm-up render, published as a cached frame only.
-    warm: Option<u64>,
-    warm_cursor: usize,
-    /// Speculative adjacent keyframe times cached silently in ImageServer.
-    prefetched: Vec<u64>,
     last_index: Option<usize>,
     direction: isize,
     last_use: Instant,
-    /// Keyframe time of the last frame sent to the seek bar.
-    shown: Option<u64>,
-    /// The newest request and when it came, until the rest check runs.
-    armed: Option<(u64, Instant)>,
+    /// The last time the pointer asked for a frame or left the bar.
+    hovered: Instant,
+    playhead_ms: u64,
+    /// Playback has enough buffered for the grid to fetch.
+    room: bool,
+    /// One grid frame may fetch without room: at open and on a warm hint, so
+    /// the first hover finds an open connection, decoder and image server.
+    boost: bool,
+    /// Keyframes the grid fetched or is fetching, and the one in flight.
+    tried: HashSet<usize>,
+    filling: Option<usize>,
 }
 struct Shared {
     state: Mutex<State>,
@@ -49,7 +68,8 @@ struct Shared {
     emit: Emit,
     images: Option<crate::thumbnail_images::ImageServer>,
     cancel: Option<crate::media_cache::PreviewCancel>,
-    /// Wakes the rest check when a target arrives or the source closes.
+    /// Wakes the grid when a frame arrives, the pointer leaves, playback has
+    /// room, or the source closes.
     moved: Condvar,
 }
 
@@ -72,6 +92,7 @@ impl Previews {
             )
             .ok()
         });
+        let now = Instant::now();
         let shared = Arc::new(Shared {
             session,
             emit,
@@ -84,22 +105,21 @@ impl Previews {
                 expected: None,
                 closed: false,
                 unavailable: false,
-                warm: None,
-                warm_cursor: 0,
-                prefetched: Vec::new(),
                 last_index: None,
                 direction: 0,
-                last_use: Instant::now(),
-                shown: None,
-                armed: None,
+                last_use: now,
+                hovered: now - HOVER_GRACE,
+                playhead_ms: 0,
+                room: false,
+                boost: true,
+                tried: HashSet::new(),
+                filling: None,
             }),
         });
-        if shared.cancel.is_some() {
-            let resting = shared.clone();
-            let _ = std::thread::Builder::new()
-                .name("preview-rest".into())
-                .spawn(move || supersede_after_rest(&resting));
-        }
+        let grid = shared.clone();
+        let _ = std::thread::Builder::new()
+            .name("preview-grid".into())
+            .spawn(move || fill_grid(&grid));
         let opened = shared.clone();
         let _ = std::thread::Builder::new()
             .name("preview-index".into())
@@ -108,8 +128,8 @@ impl Previews {
                     headers: headers.into_iter().collect(),
                     timeout: Duration::from_secs(4),
                     connect_timeout: Duration::from_secs(3),
-                    max_bytes: Some(256 << 20),
-                    max_requests: Some(2048),
+                    max_bytes: Some(512 << 20),
+                    max_requests: Some(4096),
                     ..Options::default()
                 };
                 let workers = std::thread::available_parallelism()
@@ -117,18 +137,18 @@ impl Previews {
                 let settings = Settings {
                     width: 448,
                     quality: 72,
-                    // The image server owns the 512-entry, 16 MiB cache. Keep
-                    // a few working JPEGs in the decoder so late fetches cannot
+                    // The image server owns the frame cache. Keep a few
+                    // working JPEGs in the decoder so late fetches cannot
                     // evict its current frame and trigger a duplicate download.
                     cache: if opened.images.is_some() { 4 } else { 96 },
                     workers,
                     keep_decoders: KEEP_DECODERS,
-                    // Give the latest target a slot when two older range reads stall.
+                    // Give the latest target a slot when older range reads stall.
                     fetches: crate::media_cache::PREVIEW_READ_SLOTS,
                     ..Settings::default()
                 };
                 let weak = Arc::downgrade(&opened);
-                let result = Session::open(&url, options, settings, move |thumbnail| {
+                let result = Session::open(&url, options, settings, move |thumbnail, _| {
                     publish(&weak, thumbnail)
                 });
                 let mut state = opened.state.lock().unwrap();
@@ -136,19 +156,12 @@ impl Previews {
                     return;
                 }
                 match result {
-                    Ok(decoder) => {
-                        state.warm_cursor = decoder.keyframes().entries.len() / 2;
-                        state.decoder = Some(decoder);
-                    }
+                    Ok(decoder) => state.decoder = Some(decoder),
                     Err(_) => state.unavailable = true,
                 }
                 let result = answer(&mut state, &opened);
-                // Render one keyframe now: the first hover then finds an open
-                // connection, decoder, colour table and image server.
-                if state.wanted.is_none() {
-                    warm(&mut state);
-                }
                 drop(state);
+                opened.moved.notify_all();
                 if let Some((request, image)) = result {
                     send(&opened, Some(request), image);
                 }
@@ -163,84 +176,118 @@ impl Previews {
     pub fn warm(&self) {
         let mut state = self.shared.state.lock().unwrap();
         if state.wanted.is_none() && state.last_use.elapsed() >= WARM_AFTER {
-            warm(&mut state);
+            state.boost = true;
+            self.shared.moved.notify_all();
+        }
+    }
+    /// The playhead, the seconds buffered ahead of it, whether the playback
+    /// reader is idle because its cache is full, and whether playback stalled.
+    pub fn playback(&self, position: f64, ahead: f64, idle: bool, stalled: bool) {
+        let room = !stalled && ahead >= GRID_AHEAD && (idle || ahead >= GRID_AHEAD_BUSY);
+        let mut state = self.shared.state.lock().unwrap();
+        if position.is_finite() && position >= 0.0 {
+            state.playhead_ms = (position * 1000.0) as u64;
+        }
+        if std::mem::replace(&mut state.room, room) != room && room {
+            self.shared.moved.notify_all();
         }
     }
     pub fn want(&self, request: u64, position: Option<f64>) {
         let mut state = self.shared.state.lock().unwrap();
-        state.last_use = Instant::now();
+        let now = Instant::now();
+        state.last_use = now;
+        state.hovered = now;
         state.wanted = position.map(|seconds| Request {
             id: request,
             position: (seconds * 1000.0) as u64,
         });
         state.expected = None;
-        // Restart the rest check. Reads for passed targets keep running, so
-        // a scrub shows the frames they return.
-        if self.shared.cancel.is_some() {
-            state.armed = Some((request, Instant::now()));
-            self.shared.moved.notify_all();
+        if state.wanted.is_some() {
+            // The pointer has the link now. A grid frame not started yet waits,
+            // and one in flight is tried again later if a new target supersedes it.
+            if let Some(index) = state.filling.take() {
+                state.tried.remove(&index);
+            }
+            if let Some(decoder) = &state.decoder {
+                decoder.fill(None);
+            }
         }
         let result = answer(&mut state, &self.shared);
         drop(state);
+        self.shared.moved.notify_all();
         if let Some((request, image)) = result {
             send(&self.shared, Some(request), image);
         }
     }
 }
-/// When the pointer rests on a keyframe whose picture is not on screen yet,
-/// supersede every other preview read. The target's own read keeps going and
-/// gets the whole link, which matters while a high-bitrate title plays on a
-/// slow connection. If no worker has the target yet, a freed worker takes it
-/// at once. During a scrub, targets arrive every 24 ms, so reads for passed
-/// targets keep running and the seek bar shows the frames they return.
-fn supersede_after_rest(shared: &Shared) {
+/// Fetches the background grid, one keyframe at a time, while nobody hovers
+/// and playback has room. A frame fetched before the hover is the only kind
+/// that can appear at once: on a slow link, a 4K keyframe takes about half a
+/// second to arrive.
+fn fill_grid(shared: &Shared) {
     let mut state = shared.state.lock().unwrap();
     loop {
         if state.closed {
             return;
         }
-        let Some((request, at)) = state.armed else {
-            state = shared.moved.wait(state).unwrap();
-            continue;
-        };
-        let left = REST.saturating_sub(at.elapsed());
-        if !left.is_zero() {
-            state = shared.moved.wait_timeout(state, left).unwrap().0;
-            continue;
-        }
-        state.armed = None;
-        let keep = state.wanted.filter(|wanted| wanted.id == request)
-            .zip(state.decoder.as_ref())
-            .and_then(|(wanted, decoder)| {
-                let keys = decoder.keyframes();
-                let target = keys.entries.get(keys.at(wanted.position))?;
-                if state.shown == Some(target.time_ms) {
-                    return None;
+        let next = grid_next(&mut state, shared);
+        let wait = match next {
+            Some(time) => {
+                state.boost = false;
+                state.last_use = Instant::now();
+                if let Some(decoder) = &state.decoder {
+                    decoder.fill(Some(time));
                 }
-                // Matroska keyframes in one cluster share its offset and its reads.
-                let end = keys.entries.iter().map(|key| key.offset).filter(|&offset| offset > target.offset)
-                    .min().unwrap_or(u64::MAX);
-                Some(target.offset..end)
-            });
-        if let (Some(keep), Some(cancel)) = (keep, &shared.cancel) {
-            cancel.cancel_except(keep);
-        }
+                Duration::from_millis(250)
+            }
+            None => Duration::from_millis(500),
+        };
+        state = shared.moved.wait_timeout(state, wait).unwrap().0;
     }
 }
-/// Renders a keyframe the session has not cached, spread across the title.
-fn warm(state: &mut State) {
-    let Some(decoder) = state.decoder.as_ref() else { return };
-    let count = decoder.keyframes().entries.len();
-    for _ in 0..3.min(count) {
-        let index = state.warm_cursor % count;
-        state.warm_cursor = index + count / 7 + 1;
-        let time = decoder.keyframes().entries[index].time_ms;
-        if decoder.want(time, None).is_none() {
-            state.warm = Some(time);
-            state.last_use = Instant::now();
-            return;
+/// The next grid keyframe to fetch, if the grid may fetch now.
+fn grid_next(state: &mut State, shared: &Shared) -> Option<u64> {
+    let decoder = state.decoder.as_ref()?;
+    if decoder.filling() {
+        return None;
+    }
+    // The last grid frame finished or failed.
+    state.filling = None;
+    let resting = state.wanted.is_none() && state.hovered.elapsed() >= HOVER_GRACE;
+    if !resting || !(state.room || state.boost) || state.tried.len() >= GRID_LIMIT {
+        return None;
+    }
+    let keys = decoder.keyframes();
+    let cached = |time: u64| shared.images.as_ref().is_some_and(|images| images.cached(time).is_some());
+    let index = grid_order(keys.duration_ms, state.playhead_ms, |ms| keys.at(ms))
+        .into_iter()
+        .find(|index| !state.tried.contains(index) && keys.entries.get(*index).is_some_and(|key| !cached(key.time_ms)))?;
+    state.tried.insert(index);
+    state.filling = Some(index);
+    Some(keys.entries[index].time_ms)
+}
+/// Keyframe indices of the background grid, in the order to fetch them.
+fn grid_order(duration_ms: u64, playhead_ms: u64, at: impl Fn(u64) -> usize) -> Vec<usize> {
+    let last = duration_ms.saturating_sub(1);
+    let playhead = playhead_ms.min(last);
+    let mut seen = HashSet::new();
+    let mut order = Vec::new();
+    for &(radius, step) in GRID_TIERS {
+        let (low, high) = match radius {
+            Some(radius) => (playhead.saturating_sub(radius), playhead.saturating_add(radius).min(last)),
+            None => (0, last),
+        };
+        let mut times: Vec<u64> = (low.div_ceil(step)..=high / step).map(|k| k * step).collect();
+        // Nearest first; ahead of the playhead before behind it at equal distance.
+        times.sort_by_key(|&time| (time.abs_diff(playhead), time < playhead));
+        for time in times {
+            let index = at(time);
+            if seen.insert(index) {
+                order.push(index);
+            }
         }
     }
+    order
 }
 type Picture = (u64, String);
 fn picture(shared: &Shared, image: &Thumbnail) -> Picture {
@@ -255,37 +302,22 @@ fn picture(shared: &Shared, image: &Thumbnail) -> Picture {
         .unwrap_or_else(|| format!("data:image/jpeg;base64,{}", STANDARD.encode(&image.jpeg)));
     (image.time_ms, src)
 }
-/// Speculatively fetches one adjacent keyframe in the scrub direction into
-/// ImageServer while the decoder is otherwise idle, without emitting events.
-fn prefetch_adjacent(state: &mut State, shared: &Shared, current_index: usize) {
+/// Fetches the next keyframe in the scrub direction once the link is idle.
+fn prefetch_adjacent(state: &State, shared: &Shared, current_index: usize) {
     if state.direction == 0 {
         return;
     }
     let Some(decoder) = state.decoder.as_ref() else {
         return;
     };
-    let Some(next_index) = current_index.checked_add_signed(state.direction) else {
+    let Some(entry) = current_index
+        .checked_add_signed(state.direction)
+        .and_then(|next| decoder.keyframes().entries.get(next))
+    else {
         return;
     };
-    let Some(entry) = decoder.keyframes().entries.get(next_index) else {
-        return;
-    };
-    let time = entry.time_ms;
-    if state.prefetched.contains(&time)
-        || shared
-            .images
-            .as_ref()
-            .is_some_and(|images| images.cached(time).is_some())
-    {
-        return;
-    }
-    if let Some(image) = decoder.want(time, None) {
-        let _ = picture(shared, &image);
-    } else {
-        if state.prefetched.len() >= 4 {
-            state.prefetched.remove(0);
-        }
-        state.prefetched.push(time);
+    if !shared.images.as_ref().is_some_and(|images| images.cached(entry.time_ms).is_some()) {
+        decoder.fill(Some(entry.time_ms));
     }
 }
 fn answer(state: &mut State, shared: &Shared) -> Option<(Request, Option<Picture>)> {
@@ -296,6 +328,7 @@ fn answer(state: &mut State, shared: &Shared) -> Option<(Request, Option<Picture
     let decoder = state.decoder.as_ref()?;
     let index = decoder.keyframes().at(wanted.position);
     let time = decoder.keyframes().entries.get(index)?.time_ms;
+    let moved = state.last_index != Some(index);
     if let Some(prev) = state.last_index
         && prev != index
     {
@@ -317,6 +350,12 @@ fn answer(state: &mut State, shared: &Shared) -> Option<(Request, Option<Picture
         prefetch_adjacent(state, shared, index);
         return Some((wanted, Some((time, src))));
     }
+    // The newest target takes the link from reads less than half done.
+    // Reads more than half done finish soon, and their frames show on the way.
+    if moved && let Some(cancel) = &shared.cancel {
+        cancel.supersede();
+    }
+    let decoder = state.decoder.as_ref()?;
     decoder.want(wanted.position, None).map(|image| {
         let pic = picture(shared, &image);
         prefetch_adjacent(state, shared, index);
@@ -327,47 +366,32 @@ fn publish(weak: &Weak<Shared>, image: Arc<Thumbnail>) {
     let Some(shared) = weak.upgrade() else {
         return;
     };
-    let (wanted, current, warmed, prefetched, next_prefetch) = {
+    // Keep every frame: a grid frame, a passed target and a neighbour all
+    // answer a later hover at once.
+    let pic = picture(&shared, &image);
+    let wanted = {
         let mut state = shared.state.lock().unwrap();
         if state.closed {
             return;
         }
         state.last_use = Instant::now();
-        let warmed = state.warm.take_if(|time| *time == image.time_ms).is_some();
-        let prefetched = state
-            .prefetched
-            .iter()
-            .position(|time| *time == image.time_ms)
-            .map(|idx| state.prefetched.remove(idx))
-            .is_some();
         let current = state.expected == Some(image.time_ms);
-        let next_prefetch = (current && state.wanted.is_some())
-            .then(|| state.decoder.as_ref().map(|d| d.keyframes().at(image.time_ms)))
-            .flatten();
-        (state.wanted, current, warmed, prefetched, next_prefetch)
-    };
-    // Retain useful completed work even when the pointer has moved on.
-    let pic = picture(&shared, &image);
-    if let Some(idx) = next_prefetch {
-        let mut state = shared.state.lock().unwrap();
-        if !state.closed && state.expected == Some(image.time_ms) && state.wanted.is_some() {
-            prefetch_adjacent(&mut state, &shared, idx);
+        let wanted = state.wanted.filter(|_| current);
+        if wanted.is_some()
+            && let Some(index) = state.decoder.as_ref().map(|decoder| decoder.keyframes().at(image.time_ms))
+        {
+            prefetch_adjacent(&state, &shared, index);
         }
-    }
-    if prefetched && !current {
-        return;
-    }
-    if let Some(wanted) = wanted {
-        send(&shared, current.then_some(wanted), Some(pic));
-    } else if warmed {
-        // The frontend fetches and caches it, which warms its image path too.
-        send(&shared, None, Some(pic));
-    }
+        wanted
+    };
+    shared.moved.notify_all();
+    // The frontend caches every frame. During a hover, it shows a frame that
+    // is closer to the pointer than the one on screen.
+    send(&shared, wanted, Some(pic));
 }
 fn send(shared: &Shared, request: Option<Request>, image: Option<Picture>) {
     let range = image.as_ref().and_then(|(time, _)| {
-        let mut state = shared.state.lock().unwrap();
-        state.shown = Some(*time);
+        let state = shared.state.lock().unwrap();
         let keys = state.decoder.as_ref()?.keyframes();
         let index = keys.at(*time);
         let start = keys.entries.get(index)?.time_ms;
@@ -405,6 +429,29 @@ impl Drop for Previews {
 mod tests {
     use super::*;
     use std::{path::PathBuf, sync::mpsc, time::Instant};
+
+    #[test]
+    fn grid_fills_near_the_playhead_first_then_the_whole_title() {
+        // A two-hour title with a keyframe every 5 seconds.
+        let duration = 7_200_000;
+        let at = |ms: u64| (ms.min(duration - 1) / 5_000) as usize;
+        let order = grid_order(duration, 1_800_000, at);
+        let seconds: Vec<u64> = order.iter().map(|&index| index as u64 * 5).collect();
+        assert_eq!(&seconds[..5], [1800, 1810, 1790, 1820, 1780], "Nearest first, ahead before behind");
+        assert!(seconds[..25].iter().all(|second| second.abs_diff(1800) <= 120), "Two minutes either side come first");
+        assert!(seconds[25..48].iter().all(|second| second % 300 == 0), "Then the whole title every five minutes");
+        assert_eq!(seconds[25..48].len(), 23);
+        let unique: HashSet<_> = order.iter().collect();
+        assert_eq!(unique.len(), order.len(), "Each keyframe once");
+        assert!(order.len() <= GRID_LIMIT, "The grid fits its limit: {}", order.len());
+        assert!(seconds.iter().all(|second| *second < 7_200));
+        // Every point of the title has a grid frame within 15 seconds.
+        let mut sorted = seconds.clone();
+        sorted.sort_unstable();
+        assert!(sorted.windows(2).all(|pair| pair[1] - pair[0] <= 30));
+        // At the start of a title, the grid still begins at the playhead.
+        assert_eq!(grid_order(duration, 0, at)[..3], [0, 2, 4]);
+    }
 
     #[test]
     #[ignore = "generated synthetic MKV fixture and pinned libmpv required"]

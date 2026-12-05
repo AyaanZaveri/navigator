@@ -6,7 +6,7 @@ use std::{
     net::{Shutdown, SocketAddr, TcpListener, TcpStream},
     sync::{
         Arc, Condvar, Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     thread::JoinHandle,
     time::{Duration, Instant},
@@ -235,18 +235,28 @@ struct PreviewReads {
 struct PreviewEntry {
     id: u64,
     epoch: u64,
-    /// The first byte the worker asked for.
-    start: u64,
+    /// Bytes the worker asked for, when its range has an end.
+    len: Option<u64>,
+    /// Bytes written to the worker so far.
+    sent: Arc<AtomicU64>,
     socket: Option<TcpStream>,
+}
+impl PreviewEntry {
+    /// A read less than half done costs the newest target more bandwidth than
+    /// it saves. A read more than half done finishes soon and gives a frame.
+    fn unfinished(&self) -> bool {
+        self.len.is_some_and(|len| self.sent.load(Ordering::Relaxed).saturating_mul(2) < len)
+    }
 }
 /// One admitted preview read. Dropping it releases its entry.
 struct PreviewRead<'a> {
     source: &'a Shared,
     id: u64,
     epoch: u64,
+    sent: Arc<AtomicU64>,
 }
 impl<'a> PreviewRead<'a> {
-    fn admit(source: &'a Shared, socket: &TcpStream, start: u64) -> Option<Self> {
+    fn admit(source: &'a Shared, socket: &TcpStream, len: Option<u64>) -> Option<Self> {
         let until = Instant::now() + PREVIEW_ADMIT_WAIT;
         let mut reads = source.previews.lock().unwrap();
         loop {
@@ -266,11 +276,15 @@ impl<'a> PreviewRead<'a> {
         let epoch = reads.epoch;
         reads.next_id += 1;
         let id = reads.next_id;
-        reads.live.push(PreviewEntry { id, epoch, start, socket: socket.try_clone().ok() });
-        Some(Self { source, id, epoch })
+        let sent = Arc::new(AtomicU64::new(0));
+        reads.live.push(PreviewEntry { id, epoch, len, sent: sent.clone(), socket: socket.try_clone().ok() });
+        Some(Self { source, id, epoch, sent })
     }
     fn stale(&self) -> bool {
         self.source.previews.lock().unwrap().epoch != self.epoch
+    }
+    fn wrote(&self, bytes: usize) {
+        self.sent.fetch_add(bytes as u64, Ordering::Relaxed);
     }
 }
 impl Drop for PreviewRead<'_> {
@@ -280,21 +294,21 @@ impl Drop for PreviewRead<'_> {
     }
 }
 impl Shared {
-    /// Supersedes the preview reads in flight, except reads that start in
-    /// `keep`. Their workers get an error now and can take the newest target.
-    /// Each superseded read also stops its upstream download, so it no longer
+    /// Supersedes the preview reads in flight that are less than half done.
+    /// Their workers get an error now and can take the newest target. Each
+    /// superseded read also stops its upstream download, so it no longer
     /// takes bandwidth from the target on a slow link.
-    fn cancel_previews(&self, keep: Option<std::ops::Range<u64>>) {
+    fn supersede_previews(&self) {
         let sockets: Vec<TcpStream> = {
             let mut reads = self.previews.lock().unwrap();
             reads.epoch += 1;
             let epoch = reads.epoch;
             reads.live.iter_mut().filter_map(|entry| {
-                if keep.as_ref().is_some_and(|keep| keep.contains(&entry.start)) {
+                if entry.unfinished() {
+                    entry.socket.take()
+                } else {
                     entry.epoch = epoch;
                     None
-                } else {
-                    entry.socket.take()
                 }
             }).collect()
         };
@@ -632,7 +646,8 @@ impl MediaSource {
             extension(&self.shared.original)
         )
     }
-    /// Lets the preview decoder supersede its reads after a far jump.
+    /// Lets the preview decoder supersede its reads when the pointer moves to
+    /// another keyframe.
     pub fn preview_cancel(&self) -> PreviewCancel {
         PreviewCancel(Arc::downgrade(&self.shared))
     }
@@ -682,16 +697,11 @@ fn extension(url: &str) -> String {
 #[derive(Clone)]
 pub struct PreviewCancel(std::sync::Weak<Shared>);
 impl PreviewCancel {
-    pub fn cancel(&self) {
+    /// Supersedes the preview reads less than half done, so the newest
+    /// target does not share the link with them.
+    pub fn supersede(&self) {
         if let Some(shared) = self.0.upgrade() {
-            shared.cancel_previews(None);
-        }
-    }
-    /// Supersedes every preview read except reads that start in `keep`: the
-    /// keyframe the pointer rests on keeps its download.
-    pub fn cancel_except(&self, keep: std::ops::Range<u64>) {
-        if let Some(shared) = self.0.upgrade() {
-            shared.cancel_previews(Some(keep));
+            shared.supersede_previews();
         }
     }
 }
@@ -1002,6 +1012,9 @@ fn relay(
             // A worker that left, usually because the pointer rested on another
             // keyframe, ends this upstream read so the target gets the bandwidth.
             socket.write_all(&bytes[..write_len])?;
+            if let Some(read) = preview {
+                read.wrote(write_len);
+            }
         }
     }
     // ureq only returns a keep-alive connection to its pool when read() observes
@@ -1040,11 +1053,11 @@ fn serve(
         return reject(&mut socket, 400);
     };
     let preview_read = if preview {
-        let start = match range {
-            Range::From(start, _) => start,
-            Range::All | Range::Suffix(_) => 0,
+        let len = match range {
+            Range::From(start, Some(end)) => Some(end - start + 1),
+            Range::From(_, None) | Range::All | Range::Suffix(_) => None,
         };
-        let Some(read) = PreviewRead::admit(source, socket, start) else {
+        let Some(read) = PreviewRead::admit(source, socket, len) else {
             return reject(&mut socket, 503);
         };
         Some(read)
@@ -1106,6 +1119,9 @@ fn serve(
                 let n = (bytes.len() - offset)
                     .min((end - at).saturating_add(1).min(usize::MAX as u64) as usize);
                 socket.write_all(&bytes[offset..offset + n])?;
+                if let Some(read) = preview_read {
+                    read.wrote(n);
+                }
                 at += n as u64;
             } else {
                 let next = {
@@ -1466,7 +1482,7 @@ pub(crate) mod tests {
         let busy = source.shared.previews.lock().unwrap().live.len();
         assert_eq!(busy, PREVIEW_READ_SLOTS, "Every preview slot holds a read");
         let cancelled = Instant::now();
-        source.preview_cancel().cancel();
+        source.preview_cancel().supersede();
         for worker in stale {
             let (complete, elapsed) = worker.join().unwrap();
             assert!(!complete, "A superseded read must not answer its worker");
@@ -1485,25 +1501,29 @@ pub(crate) mod tests {
         }
     }
     #[test]
-    fn resting_on_a_keyframe_keeps_only_its_read() {
+    fn a_new_target_supersedes_only_reads_less_than_half_done() {
         let origin = Origin::new_typed(data(), "video/x-matroska");
         let source = MediaSource::start(&origin.url.replace("/video.mp4", "/video.mkv"), &Headers::new(), "mkv", CAPACITY).unwrap();
         let url = source.preview_url();
         assert_eq!(get(&url, Some("bytes=0-99")).0, 206, "The first read learns the entity");
+        // The relay holds the first 13000 bytes of one keyframe already.
+        assert_eq!(get(&url, Some("bytes=100000-112999")).1.len(), 13_000);
         origin.mode.store(7, Ordering::SeqCst);
-        let readers: Vec<_> = (1..=3_u64).map(|slot| {
+        // Each origin answer now takes 500 ms. One read is 65% done from the
+        // relay's bytes, and the other has nothing yet.
+        let readers: Vec<_> = [(100_000_u64, 119_999_u64), (150_000, 169_999)].into_iter().map(|(start, end)| {
             let url = url.clone();
             std::thread::spawn(move || {
                 let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(5))).build().into();
-                agent.get(&url).header("Range", format!("bytes={}-{}", slot * 50_000, slot * 50_000 + 9_999)).call()
-                    .and_then(|mut response| response.body_mut().read_to_vec()).is_ok_and(|bytes| bytes.len() == 10_000)
+                agent.get(&url).header("Range", format!("bytes={start}-{end}")).call()
+                    .and_then(|mut response| response.body_mut().read_to_vec()).is_ok_and(|bytes| bytes.len() == 20_000)
             })
         }).collect();
         std::thread::sleep(Duration::from_millis(150));
-        // The pointer rests on the keyframe at 100000.
-        source.preview_cancel().cancel_except(100_000..150_000);
+        // The pointer moves to another keyframe.
+        source.preview_cancel().supersede();
         let answered: Vec<bool> = readers.into_iter().map(|reader| reader.join().unwrap()).collect();
-        assert_eq!(answered, [false, true, false], "Only the resting target's read answers its worker");
+        assert_eq!(answered, [true, false], "Only the read more than half done answers its worker");
     }
     #[test]
     fn preview_reads_wait_for_a_slot() {
