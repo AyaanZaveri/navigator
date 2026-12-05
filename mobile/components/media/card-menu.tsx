@@ -1,7 +1,7 @@
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { useAndroidBackPreviewBlocked } from '@/lib/android-predictive-back';
-import { CARD_LIFT_PADDING, CARD_LIFT_RADIUS, CARD_MENU_PADDING, CARD_MENU_SEPARATOR, CARD_MENU_SYMBOLS, cardMenuAlphas, cardMenuLayout, cardMenuMetrics, cardMenuPose, cardPreviewFit, cardPreviewSize, hostInsets, separatedBefore, type CardMenuAction, type CardMenuActionId, type CardMenuRect } from '@/lib/card-menu';
+import { CARD_LIFT_PADDING, CARD_LIFT_RADIUS, CARD_MENU_PADDING, CARD_MENU_SEPARATOR, CARD_MENU_SYMBOLS, cardMenuAlphas, cardMenuLayout, cardMenuMetrics, cardMenuPose, cardMenuSurfacePose, cardPreviewFit, cardPreviewSize, hostInsets, separatedBefore, type CardMenuAction, type CardMenuActionId, type CardMenuRect } from '@/lib/card-menu';
 import { triggerHaptic } from '@/lib/haptics';
 import { androidButtonRipple } from '@/lib/interaction-policy';
 import { THEME } from '@/lib/theme';
@@ -9,7 +9,7 @@ import { BlurTargetView, BlurView } from 'expo-blur';
 import { Link, type Href } from 'expo-router';
 import { CircleMinus, Info, Play, type LucideIcon } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { Fragment, createContext, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { BackHandler, I18nManager, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, { cancelAnimation, Easing, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,6 +19,9 @@ const closeEase = Easing.bezier(0.4, 0, 0.2, 1);
 // Damping ratio 0.72 at stiffness 420: damping = 2 * 0.72 * sqrt(420).
 const liftSpring = { mass: 1, stiffness: 420, damping: 29.5 };
 const ROW_RADIUS = 14;
+// An exact zero alpha can cause Android to skip drawing the hardware layer.
+// One alpha step warms it during the hold without a perceptible preview.
+const PREPARE_ALPHA = 1 / 255;
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 const ICONS: Record<CardMenuActionId, LucideIcon> = { resume: Play, play: Play, details: Info, remove: CircleMinus };
 
@@ -78,8 +81,8 @@ function CardPreviewPanel({ preview, size }: { preview: CardPreview; size: { wid
 
 /** Android: how long a hold takes to open the menu, and when the lifted copy
  * is measured and mounted. The copy, its menu and the blur are ready, hidden,
- * before the hold completes, so opening only starts an animation on the UI
- * thread and never waits for a React render. */
+ * before the hold completes. Commit the scroll lock before starting the
+ * animation, so the page's layout work does not compete with the lift. */
 export const CARD_MENU_HOLD = 350;
 const CARD_MENU_PREPARE = 120;
 
@@ -101,6 +104,13 @@ type CardMenuRequest = CardMenuContent & {
 type CardMenuController = { prepare: (request: CardMenuRequest) => number; open: (id: number) => void; cancel: (id: number) => void };
 const CardMenuContext = createContext<CardMenuController | null>(null);
 const CardMenuOpenContext = createContext(false);
+const CardMenuPreparedContext = createContext(false);
+
+/** The full-page blur must never sample another live blur. Pause the
+ * floating tab bar as soon as this menu's backdrop mounts, even while hidden. */
+export function useCardMenuPrepared() {
+  return useContext(CardMenuPreparedContext);
+}
 
 /** Android only: true when a card menu host is present. */
 export function useHasCardMenu() {
@@ -122,7 +132,12 @@ export function useCardMenuPress({ anchor, scale, content, onPressIn, onPressOut
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const prepared = useRef(0);
   const opened = useRef(false);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => () => {
+    clearTimeout(timer.current);
+    // Virtualization can unmount a held card during a cancelled scroll.
+    // Release the prepared backdrop and restore the tab bar in that case.
+    if (prepared.current && !opened.current) host?.cancel(prepared.current);
+  }, [host]);
   if (!host) return { onPressIn, onPressOut };
   const prepare = () => { if (!prepared.current) prepared.current = host.prepare({ anchor, scale, ...content() }); };
   return {
@@ -173,17 +188,36 @@ function AndroidCardMenuHost({ children }: { children: ReactNode }) {
   const safeArea = useSafeAreaInsets();
   const windowInfo = useRef({ safeArea, width, height });
   windowInfo.current = { safeArea, width, height };
-  // A rotated or resized window invalidates the measured card.
-  useEffect(() => { setMenu(null); setMenuOpen(false); }, [width, height]);
+  // A rotated or resized window invalidates the measured card and pending measurements.
+  useEffect(() => {
+    sequence.current++;
+    pendingOpen.current = 0;
+    shownId.current = 0;
+    setMenu(null);
+    setMenuOpen(false);
+  }, [width, height]);
   const show = useCallback((id: number) => {
     if (handle.current?.id !== id || shownId.current === id) return;
     shownId.current = id;
     pendingOpen.current = 0;
-    handle.current.show();
-    triggerHaptic('impact');
-    // Locking the rails re-renders the page. Never let that delay the lift.
-    startTransition(() => setMenuOpen(true));
+    // The hold is committed. Lock the page before the first animated frame,
+    // not in parallel with the spring (which can drop frames on large rails).
+    setMenuOpen(true);
   }, []);
+  useLayoutEffect(() => {
+    if (!menuOpen) return;
+    const id = shownId.current;
+    let frame = requestAnimationFrame(() => {
+      // Let the native scrollEnabled and accessibility updates reach the
+      // rendered layer before starting the UI-thread animation.
+      frame = requestAnimationFrame(() => {
+        if (shownId.current !== id || handle.current?.id !== id) return;
+        handle.current.show();
+        triggerHaptic('impact');
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [menuOpen]);
   const controller = useMemo<CardMenuController>(() => ({
     prepare: request => {
       const id = ++sequence.current;
@@ -216,15 +250,18 @@ function AndroidCardMenuHost({ children }: { children: ReactNode }) {
   const closed = useCallback(() => { shownId.current = 0; setMenu(null); setMenuOpen(false); }, []);
   return <CardMenuContext.Provider value={controller}>
     <CardMenuOpenContext.Provider value={menuOpen}>
-      <View ref={root} collapsable={false} style={styles.host}>
-        <BlurTargetView ref={blurTarget} style={styles.host} importantForAccessibility={menuOpen ? 'no-hide-descendants' : 'auto'}>{children}</BlurTargetView>
-        {menu && <AndroidCardMenu key={menu.id} id={menu.id} request={menu.request} placement={menu.placement} blurTarget={blurTarget} onReady={ready} onClosed={closed} />}
-      </View>
+      <CardMenuPreparedContext.Provider value={menu !== null}>
+        <View ref={root} collapsable={false} style={styles.host}>
+          <BlurTargetView ref={blurTarget} style={styles.host} importantForAccessibility={menuOpen ? 'no-hide-descendants' : 'auto'}>{children}</BlurTargetView>
+          {menu && <AndroidCardMenu key={menu.id} id={menu.id} request={menu.request} placement={menu.placement} blurTarget={blurTarget} onReady={ready} onClosed={closed} />}
+        </View>
+      </CardMenuPreparedContext.Provider>
     </CardMenuOpenContext.Provider>
   </CardMenuContext.Provider>;
 }
 
-/** Mounted fully laid out but invisible while the card is still held. `show`
+/** Laid out at near-zero alpha during the hold, with warm card and menu
+ * hardware layers. `show`
  * starts the lift on the UI thread from the card's live press scale, so the
  * copy begins exactly where and as large as the held card is. */
 function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed }: {
@@ -242,12 +279,12 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
   const dismissal = useSharedValue(0);
   const handoff = useSharedValue(0);
   const [shown, setShown] = useState(false);
+  const [measuredMenuHeight, setMeasuredMenuHeight] = useState<number>();
   const closing = useRef(false);
   const pendingAction = useRef<(() => void) | undefined>(undefined);
   const metrics = cardMenuMetrics(request.actions, fontScale);
-  const layout = cardMenuLayout({ frame: placement.frame, insets: placement.insets, anchor: placement.anchor, menuWidth: metrics.width, menuHeight: metrics.height, bottomPadding: request.bottomPadding });
-  const { from, scale } = layout;
-  const menuHeight = Math.min(metrics.height, layout.maxHeight);
+  const layout = cardMenuLayout({ frame: placement.frame, insets: placement.insets, anchor: placement.anchor, menuWidth: metrics.width, menuHeight: measuredMenuHeight ?? metrics.height, bottomPadding: request.bottomPadding });
+  const { scale, menuHeight } = layout;
   // Grow out of the corner nearest the card: scale about that corner.
   const originX = (layout.alignEnd ? layout.menuWidth : 0) - layout.menuWidth / 2;
   const originY = (layout.opensBelow ? 0 : menuHeight) - menuHeight / 2;
@@ -269,9 +306,12 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
     setShown(true);
   }, [cardScale, progress, reduceMotion, start]);
   useLayoutEffect(() => {
+    // The actual menu can grow when subtitles or destructive labels wrap.
+    // Do not start a lift using the estimated height.
+    if (measuredMenuHeight === undefined) return;
     onReady({ id, show });
     return () => onReady(null);
-  }, [id, onReady, show]);
+  }, [id, onReady, show, measuredMenuHeight]);
   useAndroidBackPreviewBlocked(shown);
   const finishClose = useCallback(() => {
     const action = pendingAction.current;
@@ -312,9 +352,13 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
   }, [shown, close]);
   // Keep material and artwork opacity independent. A whole-plate fade
   // exposes the blurred source before the sharp copy finishes returning.
-  const backdropStyle = useAnimatedStyle(() => ({ opacity: cardMenuAlphas(progress.get(), dismissal.get(), handoff.get(), reduceMotion).backdrop }));
+  const backdropStyle = useAnimatedStyle(() => ({
+    opacity: progress.get() === 0 && dismissal.get() === 0 ? PREPARE_ALPHA : cardMenuAlphas(progress.get(), dismissal.get(), handoff.get(), reduceMotion).backdrop,
+  }));
   const chromeStyle = useAnimatedStyle(() => ({ opacity: cardMenuAlphas(progress.get(), dismissal.get(), handoff.get(), reduceMotion).chrome }));
-  const previewStyle = useAnimatedStyle(() => ({ opacity: cardMenuAlphas(progress.get(), dismissal.get(), handoff.get(), reduceMotion).preview }));
+  const previewStyle = useAnimatedStyle(() => ({
+    opacity: progress.get() === 0 && dismissal.get() === 0 ? PREPARE_ALPHA : cardMenuAlphas(progress.get(), dismissal.get(), handoff.get(), reduceMotion).preview,
+  }));
   const plateStyle = useAnimatedStyle(() => {
     if (reduceMotion) return { transform: [{ scale }] };
     const pose = cardMenuPose(layout, start.get(), progress.get(), dismissal.get());
@@ -322,30 +366,36 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
   });
   const menuStyle = useAnimatedStyle(() => {
     const p = progress.get() * (1 - dismissal.get());
-    const opacity = Math.min(1, Math.max(0, (p - 0.1) / 0.9));
+    const opacity = progress.get() === 0 && dismissal.get() === 0 ? PREPARE_ALPHA : Math.min(1, Math.max(0, (p - 0.1) / 0.9));
     if (reduceMotion) return { opacity };
-    // Grows out of the corner nearest the card and travels with it.
-    return { opacity, transform: [{ translateX: from.x * (1 - p) }, { translateY: from.y * (1 - p) },
-      { translateX: originX }, { translateY: originY }, { scale: 0.55 + 0.45 * p }, { translateX: -originX }, { translateY: -originY }] };
+    // Pin the menu to the card's live edge, not just its translation.
+    const pose = cardMenuPose(layout, start.get(), progress.get(), dismissal.get());
+    const menuPose = cardMenuSurfacePose(layout, pose, progress.get(), dismissal.get());
+    return { opacity, transform: [{ translateX: menuPose.x }, { translateY: menuPose.y },
+      { translateX: originX }, { translateY: originY }, { scale: menuPose.scale }, { translateX: -originX }, { translateY: -originY }] };
   });
   return <View style={styles.overlay} pointerEvents={shown ? 'auto' : 'none'} importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}>
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, backdropStyle]}>
       {canBlur && <BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" tint={dark ? 'systemUltraThinMaterialDark' : 'systemUltraThinMaterial'} intensity={100} style={StyleSheet.absoluteFill} />}
       <View style={[StyleSheet.absoluteFill, { backgroundColor: scrim }]} />
     </Animated.View>
-    {shown && <Pressable accessibilityRole="button" accessibilityLabel="Dismiss actions" onPress={() => close()} style={StyleSheet.absoluteFill} />}
+    <Pressable accessibilityRole="button" accessibilityLabel="Dismiss actions" onPress={() => close()} style={StyleSheet.absoluteFill} />
     <AnimatedPressable accessibilityRole="button" accessibilityLabel={primary ? `${primary.label}, ${request.label}` : request.label}
       disabled={!primary || !shown} onPress={() => close(primary?.run)}
       style={[styles.plate, { left: layout.plate.x, top: layout.plate.y, width: layout.plate.width, height: layout.plate.height }, plateStyle]}>
       <Animated.View pointerEvents="none" style={[styles.plateChrome, { backgroundColor: plate, borderColor: hairline }, chromeStyle]} />
       {/* Keep the border outside artwork layout, and do not clip the caption. */}
-      <Animated.View pointerEvents="none" importantForAccessibility="no-hide-descendants" needsOffscreenAlphaCompositing
+      <Animated.View pointerEvents="none" importantForAccessibility="no-hide-descendants" needsOffscreenAlphaCompositing renderToHardwareTextureAndroid
         style={[styles.previewCopy, { width: placement.anchor.width, height: placement.anchor.height }, previewStyle]}>{request.preview}</Animated.View>
     </AnimatedPressable>
     <Animated.View accessibilityViewIsModal={shown} accessibilityLabel={`Actions for ${request.label}`} onAccessibilityEscape={() => close()}
+      renderToHardwareTextureAndroid
+      onLayout={({ nativeEvent: { layout: { height } } }) => {
+        if (height > 0) setMeasuredMenuHeight(previous => previous === height ? previous : height);
+      }}
       style={[styles.menu, { left: layout.menuLeft, top: layout.menuTop, width: layout.menuWidth, maxHeight: layout.maxHeight, backgroundColor: plate, borderColor: hairline }, menuStyle]}>
-      <ScrollView bounces={false} style={{ maxHeight: layout.maxHeight }} contentContainerStyle={{ paddingVertical: CARD_MENU_PADDING }}
-        showsVerticalScrollIndicator={metrics.height > layout.maxHeight}>
+      <ScrollView bounces={false} style={{ maxHeight: Math.max(0, layout.maxHeight - StyleSheet.hairlineWidth * 2) }} contentContainerStyle={{ paddingVertical: CARD_MENU_PADDING }}
+        showsVerticalScrollIndicator>
         {request.actions.map((action, index) => {
           const color = action.destructive ? theme.destructive : theme.foreground;
           return <Fragment key={action.id}>
