@@ -233,6 +233,60 @@ struct PreviewABTests {
         try row("fast-scrub", ["settleMs": fastSettle, "image": fastImage, "passedKeyframesShown": passed.count])
         check("fast-scrub", (fastSettle, fastImage), under: 1500)
         if passed.count < 6 { failures.append("fast-scrub: only \(passed.count) passed keyframes shown") }
+        // Watch, then hunt. A person watches for a while without touching the
+        // seek bar, then looks for a scene: near the playhead first, then
+        // farther away. A reload gives fresh caches, so only frames fetched
+        // while watching are cached. "Useful" is the first picture within 20
+        // seconds of the pointer, which the seek bar shows at once.
+        let watchLoads = events.messages.count
+        try send("load", ["url": url.absoluteString, "startPosition": 60.0])
+        try await events.waitFor({
+            events.messages[watchLoads...].contains { ["ready", "error"].contains($0["type"] as? String ?? "") }
+        }, seconds: 60)
+        let watchStart = events.messages.count
+        let watchSeconds = 90
+        try await Task.sleep(for: .seconds(watchSeconds))
+        func frameAt(_ index: Int) -> Double? {
+            let message = events.messages[index]
+            guard ["thumbnail", "thumbnail-frame"].contains(message["type"] as? String ?? ""), message["src"] is String else { return nil }
+            return message["position"] as? Double
+        }
+        func stalls() -> Int {
+            var count = 0
+            var was = false
+            for message in events.messages[watchStart...] where message["type"] as? String == "state" {
+                let now = (message["state"] as? [String: Any])?["buffering"] as? Bool ?? false
+                if now && !was { count += 1 }
+                was = now
+            }
+            return count
+        }
+        let gridFrames = (watchStart..<events.messages.count).compactMap(frameAt).count
+        try row("watched-grid", ["frames": gridFrames, "stalls": stalls(), "seconds": watchSeconds])
+        var usefulAll: [Double] = []
+        var exactAll: [Double] = []
+        var instantCount = 0
+        for target in [140.0, 170, 110, 200, 60, 260, 20, 230, 90, 300, 155, 40] {
+            let before = events.messages.count
+            func near(_ index: Int) -> Bool { frameAt(index).map { abs($0 - target) <= 20 } ?? false }
+            let instant = (watchStart..<before).contains(where: near)
+            request += 1
+            let id = request
+            let asked = ProcessInfo.processInfo.systemUptime
+            try send("thumbnail", ["request": id, "position": target])
+            try await events.waitFor({ reply(id) != nil }, seconds: 6)
+            let exact = ((events.thumbnailArrivals[id] ?? ProcessInfo.processInfo.systemUptime) - asked) * 1000
+            let image = (reply(id)?["src"] as? String) != nil
+            let useful = instant ? 0 : (before..<events.messages.count).first(where: near).map { (events.arrivals[$0] - asked) * 1000 } ?? 6000
+            if instant { instantCount += 1 }
+            usefulAll.append(useful)
+            exactAll.append(image ? exact : 6000)
+            try row("watched-hover", ["target": target, "instant": instant, "usefulMs": useful, "exactMs": image ? exact : 6000, "image": image])
+            // The person looks at the picture before moving on.
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        try row("watched-summary", ["instantShare": Double(instantCount) / 12, "usefulMedianMs": usefulAll.sorted()[6],
+                                    "exactMedianMs": exactAll.sorted()[6], "gridFrames": gridFrames, "stalls": stalls()])
         let median = later.sorted()[later.count / 2]
         try row("summary", ["firstMs": first.ms, "laterMedianMs": median,
                             "jumpFirstMedianMs": jumpFirsts.sorted()[jumpFirsts.count / 2],
