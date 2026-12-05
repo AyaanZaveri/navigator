@@ -1,27 +1,23 @@
 /** Press-and-hold actions for title cards. iOS shows them in the native
  * context menu; Android lifts the card over the blurred page. The first
  * action is what a tap on the card does. */
-export type CardMenuActionId = 'resume' | 'details' | 'share' | 'remove';
+export type CardMenuActionId = 'resume' | 'play' | 'details' | 'remove';
 export type CardMenuAction = { id: CardMenuActionId; label: string; subtitle?: string; destructive?: boolean };
 
 /** SF Symbols for the native iOS menu. Android maps the same ids to Lucide icons. */
 export const CARD_MENU_SYMBOLS = {
-  resume: 'play.fill', details: 'info.circle', share: 'square.and.arrow.up', remove: 'minus.circle',
+  resume: 'play.fill', play: 'play.fill', details: 'info.circle', remove: 'minus.circle',
 } as const satisfies Record<CardMenuActionId, string>;
 
 type Title = { id: string; type: 'movie' | 'series' };
 
-/** Share a public IMDb page only for a real IMDb id. Add-on ids have no public page. */
-export function titleShareUrl(id: string) {
-  return /^tt\d{1,10}$/.test(id) ? `https://www.imdb.com/title/${id}/` : undefined;
-}
-
 const detailsLabel = (title: Title) => title.type === 'movie' ? 'Go to Movie' : 'Go to Series';
 
+/** Play opens the title and its stream list, as the title's own Play button does. */
 export function posterCardMenu(title: Title): CardMenuAction[] {
   return [
     { id: 'details', label: detailsLabel(title) },
-    ...(titleShareUrl(title.id) ? [{ id: 'share' as const, label: 'Share' }] : []),
+    { id: 'play', label: 'Play' },
   ];
 }
 
@@ -31,7 +27,6 @@ export function resumeCardMenu(title: Title & { caption?: string; duration: numb
   return [
     { id: 'resume', label: 'Resume', subtitle },
     { id: 'details', label: detailsLabel(title) },
-    ...(titleShareUrl(title.id) ? [{ id: 'share' as const, label: 'Share' }] : []),
     { id: 'remove', label: 'Remove from Continue Watching', destructive: true },
   ];
 }
@@ -68,8 +63,9 @@ export const CARD_MENU_PADDING = 6;
 /** A thin rule before the destructive action, as in an iOS menu group. */
 export const CARD_MENU_SEPARATOR = 17;
 /** The frosted plate a held card lifts onto, and the radius both plates use. */
-export const CARD_LIFT_PADDING = 8;
-export const CARD_LIFT_RADIUS = 20;
+export const CARD_LIFT_PADDING = 12;
+/** Concentric with the 10-point artwork corners at the plate padding. */
+export const CARD_LIFT_RADIUS = 22;
 
 export const separatedBefore = (actions: readonly CardMenuAction[], index: number) => index > 0 && !!actions[index].destructive;
 

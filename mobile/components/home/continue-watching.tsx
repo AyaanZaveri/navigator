@@ -10,8 +10,8 @@ import { triggerHaptic } from '@/lib/haptics';
 import { THEME } from '@/lib/theme';
 import { useCardPressMotion } from '@/lib/use-card-press-motion';
 import { useRouter, type Href } from 'expo-router';
-import { CARD_MENU_HOLD, CardLink, shareTitle, useCardMenuPress, useHasCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
-import { cardMenuTriggerStyle, resumeCardMenu, titleShareUrl } from '@/lib/card-menu';
+import { CARD_MENU_HOLD, CardLink, useCardMenuPress, useHasCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
+import { cardMenuTriggerStyle, resumeCardMenu } from '@/lib/card-menu';
 import { stremioStreams } from '@/lib/stream-session';
 import { useQueryClient } from '@tanstack/react-query';
 import { Play } from 'lucide-react-native';
@@ -56,8 +56,6 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
   const label = `Resume ${item.name}${item.caption ? ', ' + item.caption : ''}${item.duration ? ', ' + remaining + ' minutes left' : ''}`;
   const actions: BoundCardMenuAction[] = resumeCardMenu(item).map(action => ({ ...action, run: () => {
     if (action.id === 'resume' || action.id === 'details') { onOpen(item); router.push(action.id === 'resume' ? resumeHref : detailsHref); }
-    const url = titleShareUrl(item.id);
-    if (action.id === 'share' && url) shareTitle(item.name, url);
     if (action.id === 'remove') onRemove(item);
   } }));
   const face = (shown: string[], preview: boolean) => <View collapsable={false} style={StyleSheet.flatten([styles.card, { minHeight: backdropHeight }])}>
