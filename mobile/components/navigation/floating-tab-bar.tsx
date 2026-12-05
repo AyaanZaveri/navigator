@@ -114,6 +114,7 @@ type FloatingTabButtonProps = Omit<TabTriggerSlotProps, 'children'> & {
 
 function FloatingTabButton({ icon: Icon, label, index, position, target, dark, isFocused = false, style: _style, href: _href, onPress, onLongPress, ...props }: FloatingTabButtonProps) {
   const theme = THEME[dark ? 'dark' : 'light'];
+  const [pressed, setPressed] = useState(false);
   const glide = () => {
     if (target.current === index) return;
     if (target.current === null) position.set(index);
@@ -138,7 +139,9 @@ function FloatingTabButton({ icon: Icon, label, index, position, target, dark, i
     <Pressable {...props} role="tab" aria-selected={isFocused} accessibilityLabel={label}
       onPress={event => { select(); onPress?.(event); }}
       onLongPress={event => { select(); onLongPress?.(event); }}
-      style={({ pressed }) => [styles.item, pressed && !isFocused && styles.pressed]}>
+      // NativeWind's Pressable drops function styles, so track the press here.
+      onPressIn={() => setPressed(true)} onPressOut={() => setPressed(false)}
+      style={[styles.item, pressed && !isFocused && styles.pressed]}>
       <Icon size={20} color={color} strokeWidth={2} />
       <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.label, { color }]}>{label}</Text>
     </Pressable>
