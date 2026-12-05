@@ -26,6 +26,7 @@ const context = { exports: {}, Element: TestElement, Node: TestNode, window: { m
     if (name === '@/components/metadata-preload') return { useMetadataIntent: () => ({ start() {}, cancel() {} }) };
     if (name === '@/components/raster-artwork-glass') return { RasterArtworkGlass: 'glass-raster' };
     if (name === '@/components/artwork-image') return { ArtworkImage: 'img' };
+    if (name === '@/lib/format-runtime') { const runtime = { exports: {} }; vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/format-runtime.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, runtime); return runtime.exports; }
     if (name === '@/lib/preload-tools') return { preloadPlayer() {} };
     if (name === '@/lib/media/playback-details') return require('./test-support/playback-context.cjs').details;
     if (name === '@/components/continue-watching-warmup') return { useContinueWatchingWarmup: () => resumeWarmup };
@@ -74,7 +75,7 @@ assert.equal(thumbnail.props.height, 180);
 assert.ok(thumbnail.props.srcSet.includes('width=1280 1280w'));
 assert.equal(render().props['data-continue-watching'], undefined, 'Regular posters retain normal hover styling');
 const resumeSeries = render(true, { item: { type: 'series', seasonNumber: 2, episodeNumber: 3, resumePositionTicks: 360, resumeDurationSeconds: 1500 } });
-assert.ok(find(resumeSeries, node => Array.isArray(node.props?.children) && node.props.children.join('') === '19 min left'), 'Duration uses the exact library position instead of a rounded percentage');
+assert.ok(find(resumeSeries, node => node.props?.children === '19m left'), 'Duration uses the exact library position instead of a rounded percentage');
 assert.ok(find(resumeSeries, node => node.props?.children === 'S2 • E3'), 'Native series caption');
 assert.equal(find(resumeSeries, node => node.props?.role === 'progressbar').props['aria-valuenow'], 24);
 const resumeOverlay = find(resumeSeries, node => node.props?.className?.split(' ').includes('playOverlay'));

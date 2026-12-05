@@ -13,4 +13,9 @@ for (const [input, expected] of [
     [undefined, undefined], [null, undefined], ['', undefined], [NaN, undefined],
     [-5, undefined], ['Unknown', 'Unknown'],
 ]) assert.equal(context.exports.formatRuntime(input), expected, String(input));
+for (const [seconds, label, spoken] of [
+    [6120, '1h 42m left', '1 hour 42 minutes left'], [1140, '19m left', '19 minutes left'],
+    [3600, '1h left', '1 hour left'], [3601, '1h 1m left', '1 hour 1 minute left'],
+    [59, '1m left', '1 minute left'], [0, '0m left', '0 minutes left'], [-30, '0m left', '0 minutes left'],
+]) assert.deepEqual({ ...context.exports.formatTimeLeft(seconds) }, { label, spoken }, String(seconds));
 console.log('PASS: numeric minutes and provider runtime strings consistently use spaced hour/minute labels.');
