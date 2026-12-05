@@ -1,3 +1,5 @@
+import { useCardMenuOpen } from '@/components/media/card-menu';
+import { useCardMenuOpen } from '@/components/media/card-menu';
 import { railRenderPolicy } from '@/lib/list-render-policy';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
@@ -28,10 +30,11 @@ function NetworkTile({ network }: { network: MediaNetwork }) {
 /** These are credited TV networks, not streaming availability or studios. */
 export function NetworkCredits({ networks, bleed }: { networks?: MediaNetwork[]; bleed: { left: number; right: number } }) {
   const { width } = useWindowDimensions();
+  const cardMenuOpen = useCardMenuOpen();
   if (!networks?.length) return null;
   return <View className="gap-3" testID="title-networks">
     <Text role="heading" className="text-xl font-nav-semibold">Networks</Text>
-    <FlatList horizontal showsHorizontalScrollIndicator={false} data={networks} keyExtractor={network => network.id}
+    <FlatList horizontal scrollEnabled={!cardMenuOpen} showsHorizontalScrollIndicator={false} data={networks} keyExtractor={network => network.id}
       {...railRenderPolicy('network', networks.length, width, 128)} style={{ marginLeft: -bleed.left, marginRight: -bleed.right }} contentContainerStyle={[styles.rail, { paddingLeft: bleed.left, paddingRight: bleed.right }]}
       getItemLayout={(_, index) => ({ length: 112, offset: bleed.left + 128 * index, index })}
       renderItem={({ item: network }) => <NetworkTile network={network} />} />

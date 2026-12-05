@@ -1,3 +1,5 @@
+import { CardMenuHost } from '@/components/media/card-menu';
+import { CardMenuHost } from '@/components/media/card-menu';
 import { captureMediaZoomLayerRelease } from '@/components/media/media-zoom-layer';
 import { heroLogoFallback } from '@/lib/artwork-quality';
 import { mergeTitleDetails } from '@/lib/detail-presentation';
@@ -83,6 +85,10 @@ export function MediaDetailRoute(props: MediaDetailParams) {
   // Expo adjusts the target rectangle to the actual source aspect ratio.
   // Align to the persistent viewport, not a hero that can scroll offscreen.
   return <Link.AppleZoomTarget><View collapsable={false} testID="title-detail-arrival" onLayout={onLayout} className="flex-1 bg-background">
-    <Detail {...props} item={item} query={query} cached={cached} secondaryReady={secondaryReady} logoState={logoState} artworkReady={ready} nativeGestureReady={nativeGestureReady} />
+    <CardMenuHost>
+      <CardMenuHost>
+      <Detail {...props} item={item} query={query} cached={cached} secondaryReady={secondaryReady} logoState={logoState} artworkReady={ready} nativeGestureReady={nativeGestureReady} />
+    </CardMenuHost>
+    </CardMenuHost>
   </View></Link.AppleZoomTarget>;
 }

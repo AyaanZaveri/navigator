@@ -92,12 +92,23 @@ test('closing streams or playback preserves the title scroll position and select
   assert.match(stream, /<StreamPageTransition animateEntrance=\{animateEntrance\} closing=\{screenClosing\} onDismissed=\{dismissed\}/);
 });
 
-test('only network credits appear below cast and omit unavailable metadata', () => {
+test('title detail routes own a card menu host and lock scrolling during the lift', () => {
+  const route = readFileSync(new URL('../components/details/media-detail-route.tsx', import.meta.url), 'utf8');
+  const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
+  assert.match(route, /<CardMenuHost>\s*<Detail /);
+  assert.match(detail, /const cardMenuOpen = useCardMenuOpen\(\);/);
+  assert.match(detail, /scrollEnabled=\{!cardMenuOpen\} onScroll=\{scrollHandler\}/);
+  assert.match(detail, /const edgeActive = [^;]+!cardMenuOpen;/);
+  assert.match(detail, /<FlatList horizontal scrollEnabled=\{!cardMenuOpen\}/);
+});
+
+test('related titles and collection appear below cast, with network credits when available', () => {
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   const networks = readFileSync(new URL('../components/details/network-credits.tsx', import.meta.url), 'utf8');
   const cast = detail.indexOf('>Cast</Text>');
   const section = detail.indexOf('<NetworkCredits networks={item.networks}');
-  assert.ok(cast >= 0 && cast < section);
+  const related = detail.indexOf('<RelatedTitleSections item={item} enabled={focused} bleed={railBleed}');
+  assert.ok(cast >= 0 && cast < related && related < section);
   assert.doesNotMatch(detail, /productionCompanies|CompanyCredits/);
   assert.match(networks, /if \(!networks\?\.length\) return null/);
   assert.match(networks, /<SvgXml/);
