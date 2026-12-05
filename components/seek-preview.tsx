@@ -12,6 +12,8 @@ type Frame = { time: number | null; src: string | null; video: boolean; unavaila
 const empty: Frame = { time: null, src: null, video: false, unavailable: false };
 type SurfaceTarget = { key: string; time: number };
 const SURFACE_TOLERANCE_SECONDS = 2;
+/** How far a cached frame may be from the pointer and still answer a hover at once. */
+const nearbyWithin = (duration: number) => Math.min(90, Math.max(20, duration * 0.01));
 
 /** Kept mounted across hover exits so decoder buffers and recent frames stay warm. */
 export function SeekPreview({ media, source: originalSource, time, duration, active, deferWhileMoving = false }: Props) {
@@ -171,6 +173,12 @@ function PreviewSource({ media, source, time, displayTime, duration, active: fal
             Promise.resolve(cached).then((src) => { if (generation === ticket.current) setFrame({ time: bucket, src, video: false, unavailable: false }); });
             return;
         }
+        // An uncached keyframe takes about half a second on a slow link. Show
+        // the nearest frame fetched earlier now, marked as updating, so a
+        // sweep across the bar always shows where it is.
+        const near = nativeFrames ? native?.nearestPreview(bucket, nearbyWithin(duration)) : undefined;
+        if (near) setFrame((previous) => previous.src && previous.time !== null && Math.abs(previous.time - bucket) <= Math.abs(near.position - bucket)
+            ? previous : { time: near.position, src: near.src, video: false, unavailable: false });
         scheduler.current.want(bucket, (at) => {
             const generation = ++ticket.current;
             native?.preview(at).then((src) => {
@@ -185,7 +193,7 @@ function PreviewSource({ media, source, time, displayTime, duration, active: fal
                 }
             });
         });
-    }, [active, bucket, source, native, browserMode, rangeMode, videoAttached, invalidate, nativeFrames]);
+    }, [active, bucket, source, native, browserMode, rangeMode, videoAttached, invalidate, nativeFrames, duration]);
 
     const displayBucket = previewBucket(displayTime, duration);
     // A decoded cache hit is available in this render, even while the surface
