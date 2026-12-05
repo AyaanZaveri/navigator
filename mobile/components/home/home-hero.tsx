@@ -279,7 +279,6 @@ export const HomeHero = memo(function HomeHero({ focused, items, onOpen, onPrepa
         </View>
         <View style={{ marginTop: layout.actionGap }}>
           <GlassButton testID="hero-primary" size="default" androidVariant="default" glassAppearance={light ? 'dark' : 'light'} glassTintColor={light ? '#0a0a0a' : '#ffffff'} haptic="impact"
-            onPressIn={zoomLayer.prepare} onPressOut={zoomLayer.releasePress}
             onPress={onPress} accessibilityLabel={`View ${entry.name}`} className="rounded-full min-h-12 min-w-[128px] px-6">
             <Text className="text-[17px] font-nav-semibold" style={{ color: theme.background }}>View</Text><Icon as={ArrowRight} color={theme.background} size={20} strokeWidth={2.25} />
           </GlassButton>

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { StyleSheet, View, type ViewProps } from 'react-native';
 import type { CellRendererProps } from '@react-native/virtualized-lists';
 
@@ -20,24 +20,18 @@ function select(layer?: ZoomLayer) {
 const inactive = () => false;
 
 /** Keep the exact activated source in front of its siblings during UIKit's
- * push and interactive pop. Elevate its real native ancestors, not its art. */
+ * push and interactive pop. Elevate its real native ancestors, not its art.
+ * Raise only on a committed press. Fabric sorts native children by zIndex,
+ * so a raise on press-in (and its release when a scroll cancels the press)
+ * removes and re-inserts the rail's native ancestors, which stops a fling. */
 export function useMediaZoomLayer(enabled: boolean) {
   const sections = useContext(SectionContext);
   const cell = useContext(CellContext);
   const card = useId();
   const raised = useSyncExternalStore(subscribe, () => enabled && active?.card === card, inactive);
-  const committed = useRef(false);
-  const raise = useCallback(() => { if (enabled) select({ sections, cell, card }); }, [enabled, sections, cell, card]);
-  const prepare = useCallback(() => { committed.current = false; raise(); }, [raise]);
-  const activate = useCallback(() => { committed.current = true; raise(); }, [raise]);
-  const releasePress = useCallback(() => {
-    if (!enabled) return;
-    // PressOut precedes Press on a successful tap. Only lower a cancelled
-    // press after Press has had a chance to commit the native link.
-    requestAnimationFrame(() => { if (!committed.current && active?.card === card) select(); });
-  }, [enabled, card]);
+  const activate = useCallback(() => { if (enabled) select({ sections, cell, card }); }, [enabled, sections, cell, card]);
   useEffect(() => () => { if (active?.card === card) select(); }, [card]);
-  return { prepare, activate, releasePress, raised };
+  return { activate, raised };
 }
 
 /** Release only the source belonging to this native route after its pop. */

@@ -48,8 +48,8 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
     <Link href={{ pathname: item.type === 'movie' ? '/movie/[id]' : '/series/[id]', params: { id: item.id } }} push asChild>
       <Pressable testID={`media-card-${id}`} role="button" accessibilityLabel={`${item.name}${subtitle ? `, ${subtitle}` : ''}`} accessibilityHint="Open title details" style={{ width, zIndex: zoomLayer.raised ? 1 : undefined }}
         pressRetentionOffset={16}
-        onPressIn={() => { zoomLayer.prepare(); motion.onPressIn(); }}
-        onPressOut={() => { motion.onPressOut(); zoomLayer.releasePress(); }}
+        onPressIn={motion.onPressIn}
+        onPressOut={motion.onPressOut}
         onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }}>
         <Animated.View style={zoomEnabled ? undefined : motion.style}>
           <MediaZoomSource enabled={zoomEnabled} radius={styles.poster.borderRadius}>
