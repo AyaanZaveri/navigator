@@ -25,6 +25,7 @@ import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useComposedEventHandler, useReducedMotion } from 'react-native-reanimated';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTabBarClearance } from '@/components/navigation/floating-tab-bar';
 import { useColorScheme } from 'nativewind';
 import { THEME } from '@/lib/theme';
 import { HomeLoadingHero, HomeLoadingRail } from '@/components/home/home-loading';
@@ -40,6 +41,7 @@ function FocusedHomeStatusBar({ style }: { style: 'light' | 'dark' }) {
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
+  const tabBarClearance = useTabBarClearance();
   const { width, height } = useWindowDimensions();
   const roomy = width - insets.left - insets.right >= 720;
   const topTabBar = Platform.OS === 'ios' && Platform.isPad && roomy;
@@ -138,7 +140,8 @@ export default function HomeScreen() {
       removeClippedSubviews={false} scrollEnabled={!cardMenuOpen}
       onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
       contentInsetAdjustmentBehavior="automatic" overScrollMode={hasHero ? 'never' : 'auto'}
-      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}>
+      // Rails scroll beneath the floating tab bar and end clear of it.
+      contentContainerStyle={{ paddingBottom: tabBarClearance }}>
       <Animated.View testID="home-scroll-content" style={contentMotion}>{hero}{resumeRail}</Animated.View>
       {sections.map((item: HomeSection, index: number) => (
         // Apply elastic movement only to individual sections, not one huge
