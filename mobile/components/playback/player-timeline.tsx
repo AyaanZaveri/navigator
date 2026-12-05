@@ -1,6 +1,7 @@
 import { triggerHaptic } from '@/lib/haptics';
 import { formatPlaybackTime, seekTarget, type PlaybackChapter } from '@/lib/playback-fixtures';
-import { createPlaybackPreviewPipeline, previewScrubStep, selectNearbyScrubPreview, type PlaybackPreview } from '@/lib/playback-preview';
+import type { PlaybackPreview } from '@/lib/playback-preview';
+import { createScrubPreview, type ScrubPreview } from '@/lib/scrub-preview';
 import { PLAYER_SEEK_STEP_SECONDS, scrubPreviewSize, seekByDelta } from '@/lib/player-presentation';
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,8 +16,6 @@ const HIT_AREA_HEIGHT = 44;
 const REST_TRACK_HEIGHT = 7;
 const ACTIVE_TRACK_HEIGHT = 11;
 const PREVIEW_BOTTOM = 88;
-const SCRUB_COALESCE_MS = 60;
-const WARM_DELAY_MS = 800;
 
 type NonNullThumbnail = Exclude<PlayerThumbnail, null>;
 type PreviewState = {
@@ -27,26 +26,9 @@ type PreviewState = {
 
 const EMPTY_PREVIEW: PreviewState = { preview: null, width: 16, height: 9 };
 
-function updatePreview(
-  state: PreviewState,
-  candidate: PlaybackPreview<NonNullThumbnail> | null,
-  target: number,
-  maxDistance: number,
-): PreviewState {
-  const preview = selectNearbyScrubPreview(state.preview, candidate, target, maxDistance);
-  if (preview === state.preview) return state;
-  return {
-    preview,
-    width: preview?.frame.width ?? state.width,
-    height: preview?.frame.height ?? state.height,
-  };
-}
-
-function thumbnailBytes(frame: NonNullThumbnail): number {
-  if (frame.width > 0 && frame.height > 0) {
-    return frame.width * frame.height * 4;
-  }
-  return 320 * 180 * 4;
+function showPreview(state: PreviewState, preview: PlaybackPreview<NonNullThumbnail> | null): PreviewState {
+  if (!preview) return state.preview ? { ...state, preview: null } : state;
+  return { preview, width: preview.frame.width, height: preview.frame.height };
 }
 
 export function PlayerTimeline({
@@ -89,18 +71,13 @@ export function PlayerTimeline({
   const tooltipWidthSV = useSharedValue(0);
 
   const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scrubCoalesceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastDispatchAtRef = useRef(0);
-  const queuedScrubTimeRef = useRef<number | null>(null);
-  const latestScrubTimeRef = useRef<number | null>(null);
-  const pipelineRef = useRef<ReturnType<typeof createPlaybackPreviewPipeline<NonNullThumbnail>> | null>(null);
-  const scrubbingRef = useRef(false);
+  const previewsRef = useRef<ScrubPreview | null>(null);
+  const onScrubStateChangeRef = useRef(onScrubStateChange);
+  onScrubStateChangeRef.current = onScrubStateChange;
   const hapticFiredOnHold = useRef(false);
 
   const validDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
   const pipelineDuration = validDuration > 0 ? Math.max(1, Math.floor(validDuration)) : 0;
-  const scrubStep = previewScrubStep(pipelineDuration);
-  const nearbyDistance = Math.max(10, scrubStep * 3);
   const effectiveTime = pendingTime ?? currentTime;
   const playbackFraction = validDuration > 0 ? Math.max(0, Math.min(1, effectiveTime / validDuration)) : 0;
   const bufferedFraction = validDuration > 0 && Number.isFinite(bufferedPosition) && bufferedPosition > 0
@@ -109,46 +86,20 @@ export function PlayerTimeline({
 
   useEffect(() => {
     setPreviewState(EMPTY_PREVIEW);
-    if (!extractThumbnail || pipelineDuration <= 0) {
-      pipelineRef.current?.dispose();
-      pipelineRef.current = null;
-      return;
-    }
-    const owner = createPlaybackPreviewPipeline<NonNullThumbnail>({
+    if (pipelineDuration <= 0) return;
+    const owner = createScrubPreview<NonNullThumbnail>({
       duration: pipelineDuration,
-      scrubStep,
-      maxEntries: 64,
-      maxBytes: 16 * 1024 * 1024,
-      bytes: thumbnailBytes,
       extract: extractThumbnail,
-      onScrubFrame: preview => {
-        const target = latestScrubTimeRef.current;
-        if (!scrubbingRef.current || target === null) return;
-        setPreviewState(state => updatePreview(state, preview, target, nearbyDistance));
-      },
+      onDisplay: preview => setPreviewState(state => showPreview(state, preview)),
+      onTarget: time => onScrubStateChangeRef.current(true, time),
+      onWarm: preview => setPreviewState(state => ({ ...state, width: preview.frame.width, height: preview.frame.height })),
     });
-    pipelineRef.current = owner;
-    // Playback-first index warm-up: after playback settles, warm one keyframe
-    // so the native retriever opens its container index before the first scrub.
-    const warmTimer = setTimeout(() => {
-      if (pipelineRef.current === owner && !scrubbingRef.current) {
-        void owner.warm(0).then(preview => {
-          if (preview && pipelineRef.current === owner && !scrubbingRef.current) {
-            setPreviewState(state => ({
-              ...state,
-              width: preview.frame.width,
-              height: preview.frame.height,
-            }));
-          }
-        });
-      }
-    }, WARM_DELAY_MS);
+    previewsRef.current = owner;
     return () => {
-      clearTimeout(warmTimer);
       owner.dispose();
-      if (pipelineRef.current === owner) pipelineRef.current = null;
+      if (previewsRef.current === owner) previewsRef.current = null;
     };
-  }, [extractThumbnail, pipelineDuration, scrubStep, nearbyDistance]);
+  }, [extractThumbnail, pipelineDuration]);
 
   useEffect(() => {
     if (pendingTime === null) return;
@@ -164,7 +115,6 @@ export function PlayerTimeline({
   useEffect(() => {
     return () => {
       if (pendingTimer.current) clearTimeout(pendingTimer.current);
-      if (scrubCoalesceTimer.current) clearTimeout(scrubCoalesceTimer.current);
     };
   }, []);
 
@@ -192,68 +142,22 @@ export function PlayerTimeline({
     onSeek(target);
   }, [onSeek, validDuration]);
 
-  const dispatchScrubTarget = useCallback((time: number) => {
-    if (!scrubbingRef.current) return;
-    lastDispatchAtRef.current = Date.now();
-    onScrubStateChange(true, time);
-    const owner = pipelineRef.current;
-    if (!owner) return;
-    const cached = owner.getCached(time) ?? owner.getNearestCached(time, nearbyDistance);
-    setPreviewState(state => updatePreview(state, cached, time, nearbyDistance));
-    // Even a cache hit supersedes any previous in-flight scrub request.
-    // The pipeline callback filters late frames against the latest target.
-    void owner.requestScrub(time);
-  }, [onScrubStateChange, nearbyDistance]);
-
-  const requestThumbnail = useCallback((time: number) => {
-    // Coalesce time-label and image updates together, including cache hits.
-    // The leading request is immediate; later samples keep the latest target.
-    latestScrubTimeRef.current = time;
-    queuedScrubTimeRef.current = time;
-    const delay = Math.max(0, SCRUB_COALESCE_MS - (Date.now() - lastDispatchAtRef.current));
-    if (delay === 0) {
-      if (scrubCoalesceTimer.current) {
-        clearTimeout(scrubCoalesceTimer.current);
-        scrubCoalesceTimer.current = null;
-      }
-      const next = queuedScrubTimeRef.current;
-      queuedScrubTimeRef.current = null;
-      if (next !== null) dispatchScrubTarget(next);
-    } else if (!scrubCoalesceTimer.current) {
-      scrubCoalesceTimer.current = setTimeout(() => {
-        scrubCoalesceTimer.current = null;
-        const next = queuedScrubTimeRef.current;
-        queuedScrubTimeRef.current = null;
-        if (next !== null) dispatchScrubTarget(next);
-      }, delay);
-    }
-  }, [dispatchScrubTarget]);
-
   const handleHoldBegin = useCallback((fraction: number) => {
     const target = seekTarget(validDuration, fraction) ?? 0;
-    scrubbingRef.current = true;
     hapticFiredOnHold.current = true;
-    lastDispatchAtRef.current = 0;
     triggerHaptic('selection');
     setScrubbing(true);
     onScrubStateChange(true, target);
-    requestThumbnail(target);
-  }, [onScrubStateChange, requestThumbnail, validDuration]);
+    previewsRef.current?.move(target);
+  }, [onScrubStateChange, validDuration]);
 
   const handleScrubSecondChange = useCallback((fraction: number) => {
     const target = seekTarget(validDuration, fraction) ?? 0;
-    requestThumbnail(target);
-  }, [requestThumbnail, validDuration]);
+    previewsRef.current?.move(target);
+  }, [validDuration]);
 
   const handleHoldEnd = useCallback((fraction: number, commit: boolean) => {
-    scrubbingRef.current = false;
-    latestScrubTimeRef.current = null;
-    queuedScrubTimeRef.current = null;
-    if (scrubCoalesceTimer.current) {
-      clearTimeout(scrubCoalesceTimer.current);
-      scrubCoalesceTimer.current = null;
-    }
-    pipelineRef.current?.cancelScrub();
+    previewsRef.current?.release();
     const alreadyHapticked = hapticFiredOnHold.current;
     hapticFiredOnHold.current = false;
     setScrubbing(false);

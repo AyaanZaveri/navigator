@@ -252,5 +252,8 @@ export function createPlaybackPreviewPipeline<T>(options: Options<T>) {
       return closed || target === null ? null : touch(target);
     },
     getNearestCached,
+    size() {
+      return cache.size;
+    },
   };
 }
