@@ -44,6 +44,14 @@ export function LayoutContent({ children, email, userId, profile }: LayoutConten
         scrollResetKey = `/series/${encodeURIComponent(seriesId)}`;
     }
     const viewportRef = useRef<HTMLDivElement>(null);
+    const lastTabAt = useRef(Number.NEGATIVE_INFINITY);
+    useEffect(() => {
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === "Tab") lastTabAt.current = performance.now();
+        };
+        document.addEventListener("keydown", onKeyDown, true);
+        return () => document.removeEventListener("keydown", onKeyDown, true);
+    }, []);
     useLayoutEffect(() => {
         // Next's document scrolling does not reset this persistent scrollport.
         // Reset before paint so a new title opens on its hero, not the previous
@@ -103,7 +111,14 @@ export function LayoutContent({ children, email, userId, profile }: LayoutConten
             <div data-app-layout className="relative flex h-dvh flex-col overflow-hidden">
                 <ScrollAreaRoot type="scroll" scrollHideDelay={900} asChild>
                     <div data-desktop-app-content data-playback-hidden={isPlayerVisible ? "" : undefined} inert={isPlayerVisible} className="relative grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)]">
-                        <a href="#page-content" className={styles.skipLink} onClick={event => {
+                        <a href="#page-content" className={styles.skipLink} onFocus={event => {
+                            // Sign-in redirects and app relaunches can focus the
+                            // first element without a key press. Reveal the link
+                            // only when the user reached it with Tab.
+                            if (performance.now() - lastTabAt.current < 1000) event.currentTarget.dataset.tabbed = "";
+                        }} onBlur={event => {
+                            delete event.currentTarget.dataset.tabbed;
+                        }} onClick={event => {
                             event.preventDefault();
                             viewportRef.current?.focus({ preventScroll: true });
                         }}>Skip to content</a>

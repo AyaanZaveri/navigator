@@ -28,7 +28,8 @@ assert.match(layoutSource, /data-page-scroll=""[^\n]*overscroll-contain/, 'The c
 const shellRules = rules('components/layout-content.module.css');
 const clip = selector => shellRules.find(rule => rule.selector === selector)?.nodes.find(node => node.prop === 'clip-path')?.value;
 assert.equal(clip('.skipLink'), 'inset(50%)', 'The unfocused skip link cannot be pulled into view by viewport movement');
-assert.equal(clip('.skipLink:focus-visible'), 'none', 'Keyboard focus still reveals the skip link');
+assert.equal(clip('.skipLink:focus-visible'), undefined, 'Focus without a Tab press (sign-in, app relaunch) keeps the skip link hidden');
+assert.equal(clip('.skipLink[data-tabbed]:focus-visible'), 'none', 'Tab focus still reveals the skip link');
 function pagePolicy(attributes) {
   const policy = {};
   for (const rule of nativeRules) {
