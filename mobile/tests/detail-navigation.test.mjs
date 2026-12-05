@@ -122,7 +122,8 @@ test('title details reuse Home edge movement with a fixed scroll-linked toolbar'
   assert.match(header, /const surfaceProgress = useDerivedValue/);
   assert.match(header, /const titleProgress = useDerivedValue/);
   assert.match(detail, /alwaysBounceVertical=\{!!heroArt && !nativeZoomEnabled\}/);
-  assert.match(detail, /const edgeActive = !nativeZoomEnabled && focused/);
+  // Zoom screens keep the Home artwork stretch driven by the native offset.
+  assert.match(detail, /const edgeActive = focused && !!heroArt/);
   assert.match(detail, /android \? <GestureDetector gesture=\{scrollGesture\}>\{detailScroll\}<\/GestureDetector> : detailScroll/);
 });
 

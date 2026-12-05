@@ -283,9 +283,10 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
     initialTitleBounds: { top: Math.max(0, artHeight - 130 - detailIdentityGap(roomy)), height: 130 } });
   const android = Platform.OS === 'android';
   const reducedMotion = useReducedMotion();
-  // The native zoom transition owns the pull-down dismissal on iOS.
-  // Do not add a second artwork scale while UIKit is moving the title page.
-  const edgeActive = !nativeZoomEnabled && focused && !!heroArt && !streamScreenVisible && !playback && !menuHost.isOpen;
+  // Match the Home backdrop stretch. On iOS the scale follows only the native
+  // negative scroll offset, so it stays at rest whenever UIKit's zoom
+  // dismissal owns a pull instead of the scroll view.
+  const edgeActive = focused && !!heroArt && !streamScreenVisible && !playback && !menuHost.isOpen;
   const { scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, edgeActive, artworkHeight);
   const measuredArtworkHeight = useSharedValue(artworkHeight);
   const onArtworkLayout = useCallback((event: LayoutChangeEvent) => measuredArtworkHeight.set(event.nativeEvent.layout.height), [measuredArtworkHeight]);
