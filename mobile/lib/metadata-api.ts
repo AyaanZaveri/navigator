@@ -125,11 +125,12 @@ function tmdbLogo(details: JsonRecord) {
   return undefined;
 }
 
-/** Only English backdrops are eligible for title-in-artwork cards. Keep
- * the ordinary backdrop unchanged for hero and detail views. */
-function tmdbBrandedBackdrop(details: JsonRecord) {
+/** TMDB marks textless backdrops with a null language. Resume cards draw
+ * the title logo over this art, as on the web. Keep the ordinary backdrop
+ * unchanged for hero and detail views. */
+function tmdbTextlessBackdrop(details: JsonRecord) {
   return rows(record(details.images)?.backdrops)
-    .filter(backdrop => backdrop.iso_639_1 === 'en' && image(backdrop.file_path, 'w1280'))
+    .filter(backdrop => backdrop.iso_639_1 === null && image(backdrop.file_path, 'w1280'))
     .map(backdrop => image(backdrop.file_path, 'w1280'))[0];
 }
 
@@ -181,7 +182,7 @@ function tmdbTitle(details: JsonRecord, type: MediaType, id: string): MediaItem 
     id, type, name, tmdbId: positiveInteger(details.id) ? details.id : undefined,
     poster: image(details.poster_path, 'w500'),
     background: image(details.backdrop_path, 'w1280'),
-    brandedBackdrop: tmdbBrandedBackdrop(details),
+    textlessBackdrop: tmdbTextlessBackdrop(details),
     logo: tmdbLogo(details),
     description: nonBlank(details.overview),
     released,

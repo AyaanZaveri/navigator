@@ -58,7 +58,7 @@ export function titleArtworkSummary(item: MediaItem): MediaItem | undefined {
   return {
     id, type, name, tmdbId, year, genres, contentRating, description, releaseInfo, released,
     background: artworkUrl(item.background), poster: artworkUrl(item.poster),
-    logo: artworkUrl(item.logo), brandedBackdrop: artworkUrl(item.brandedBackdrop),
+    logo: artworkUrl(item.logo), textlessBackdrop: artworkUrl(item.textlessBackdrop),
   };
 }
 

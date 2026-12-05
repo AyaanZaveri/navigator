@@ -84,38 +84,38 @@ test('removing a card clears only its resume position and ignores a different ep
   assert.equal(saved.length, 1);
 });
 
-test('Continue Watching prefers English branded artwork and falls back to ordinary backdrops without separate logos', () => {
+test('Continue Watching prefers textless artwork and falls back to ordinary backdrops', () => {
   const item = parseResumeItems([series])[0];
-  const detail = { ...item, brandedBackdrop: 'https://image.tmdb.org/t/p/w1280/branded.jpg',
+  const detail = { ...item, textlessBackdrop: 'https://image.tmdb.org/t/p/w1280/textless.jpg',
     background: 'https://image.tmdb.org/t/p/w1280/plain.jpg', logo: 'https://image.tmdb.org/t/p/original/logo.png' };
-  assert.deepEqual(resumeArtwork(item, detail), { source: detail.brandedBackdrop, branded: true });
-  assert.deepEqual(resumeArtwork(item, detail, [detail.brandedBackdrop]), { source: detail.background, branded: false });
+  assert.deepEqual(resumeArtwork(item, detail), { source: detail.textlessBackdrop, textless: true });
+  assert.deepEqual(resumeArtwork(item, detail, [detail.textlessBackdrop]), { source: detail.background, textless: false });
   assert.equal(resumeArtwork(item).source, item.background);
-  const cached = { ...item, brandedBackdrop: detail.brandedBackdrop };
-  assert.equal(resumeArtwork(cached).source, detail.brandedBackdrop);
-  assert.equal(resumeArtwork(cached, { ...detail, brandedBackdrop: 'https://image.tmdb.org/t/p/w1280/new.jpg' }).source, detail.brandedBackdrop);
+  const cached = { ...item, textlessBackdrop: detail.textlessBackdrop };
+  assert.equal(resumeArtwork(cached).source, detail.textlessBackdrop);
+  assert.equal(resumeArtwork(cached, { ...detail, textlessBackdrop: 'https://image.tmdb.org/t/p/w1280/new.jpg' }).source, detail.textlessBackdrop);
 
 });
 
-test('resume artwork upgrades only to a branded backdrop and never downgrades a displayed branded one', () => {
-  const ordinary = { source: 'ordinary', branded: false };
-  const other = { source: 'other ordinary', branded: false };
-  const branded = { source: 'branded', branded: true };
-  const newBranded = { source: 'other branded', branded: true };
+test('resume artwork upgrades only to a textless backdrop and never downgrades a displayed textless one', () => {
+  const ordinary = { source: 'ordinary', textless: false };
+  const other = { source: 'other ordinary', textless: false };
+  const textless = { source: 'textless', textless: true };
+  const newTextless = { source: 'other textless', textless: true };
   assert.equal(preferredResumeArtwork(ordinary, undefined, []), ordinary);
   assert.equal(preferredResumeArtwork(other, ordinary, []), ordinary);
-  assert.equal(preferredResumeArtwork(branded, ordinary, []), branded);
-  assert.equal(preferredResumeArtwork(ordinary, branded, []), branded);
-  assert.equal(preferredResumeArtwork(newBranded, branded, []), branded);
-  assert.equal(preferredResumeArtwork(ordinary, branded, [branded.source]), ordinary);
+  assert.equal(preferredResumeArtwork(textless, ordinary, []), textless);
+  assert.equal(preferredResumeArtwork(ordinary, textless, []), textless);
+  assert.equal(preferredResumeArtwork(newTextless, textless, []), textless);
+  assert.equal(preferredResumeArtwork(ordinary, textless, [textless.source]), ordinary);
 });
 
 test('resume artwork uses the same candidate set for retry and rendering', () => {
   const item = parseResumeItems([series])[0];
-  const detail = { ...item, brandedBackdrop: 'https://image.tmdb.org/t/p/w1280/branded.jpg',
+  const detail = { ...item, textlessBackdrop: 'https://image.tmdb.org/t/p/w1280/textless.jpg',
     background: 'https://image.tmdb.org/t/p/w1280/plain.jpg' };
   const candidates = resumeArtworkCandidates(item, detail);
-  assert.equal(candidates[0], detail.brandedBackdrop);
+  assert.equal(candidates[0], detail.textlessBackdrop);
   assert.ok(candidates.includes(item.background));
   assert.equal(new Set(candidates).size, candidates.length);
   assert.equal(resumeArtwork(item, detail, candidates).source, undefined);
@@ -150,15 +150,24 @@ test('fresh Continue Watching data survives focus changes and refreshes when pro
 });
 
 
-test('resume artwork keeps the previous image until branded replacement displays', () => {
+test('resume artwork keeps the previous image until textless replacement displays', () => {
   const source = readFileSync(new URL('../components/home/continue-watching.tsx', import.meta.url), 'utf8');
   assert.match(source, /const \[presented, setPresented\] = useState<ResumeArtwork>\(\)/);
   assert.match(source, /const current = presented\?\.source && !failed.includes\(presented.source\) \? presented.source : requested/);
   assert.match(source, /const layers = current \? \(pending \? \[current, pending\] : \[current\]\) : \[\]/);
   assert.match(source, /key=\{uri\}/);
   assert.match(source, /onBaseDisplayed=\{preview \? undefined : \(\) => \{ if \(uri === requested\) setPresented\(previous => previous\?\.source === uri \? previous : preferred\); \}\}/);
-  assert.match(source, /!current && <Text[^>]+fallbackTitle/);
-  assert.doesNotMatch(source, /useTitleLogo|TitleWordmark|displayedSource/);
+  assert.doesNotMatch(source, /displayedSource/);
+});
+
+test('resume card draws the title logo over the backdrop like the web card', () => {
+  const source = readFileSync(new URL('../components/home/continue-watching.tsx', import.meta.url), 'utf8');
+  assert.match(source, /useTitleLogoState\(detail\?\.logo \?\? item\.logo, heroLogoFallback\(item\.id\)\)/);
+  assert.match(source, /const wordmarkSlot = \{ width: Math\.round\(width \* 0\.78\), height: Math\.round\(width \* 0\.2025\) \}/);
+  assert.match(source, /logo \? <View style=\{WORDMARK_SHADOW\}><TitleWordmark logo=\{logo\}/);
+  // Show the plain title only when no logo exists, or before any artwork loads.
+  assert.match(source, /\(logoUnavailable \|\| !current\) && <Text[^>]+fallbackTitle/);
+  assert.match(source, /titleOverlay: \{ \.\.\.StyleSheet\.absoluteFill, justifyContent: 'center', alignItems: 'center'/);
 
 });
 
@@ -166,7 +175,7 @@ test('resume card fits the full 16:9 backdrop including metadata and permits tex
   const source = readFileSync(new URL('../components/home/continue-watching.tsx', import.meta.url), 'utf8');
   assert.match(source, /const backdropHeight = Math.round\(width \* 9 \/ 16\)/);
   assert.match(source, /style=\{StyleSheet\.flatten\(\[styles.card, \{ minHeight: backdropHeight \}\]\)\}/);
-  assert.match(source, /titleArea: \{ flexGrow: 1,/);
+  assert.match(source, /titleArea: \{ flexGrow: 1 \}/);
   assert.match(source, /metadata: \{[^\n]*flexWrap: 'wrap'/);
 });
 

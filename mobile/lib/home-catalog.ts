@@ -31,7 +31,7 @@ export interface MediaItem {
   addonMetadata?: boolean;
   poster?: string;
   background?: string;
-  brandedBackdrop?: string;
+  textlessBackdrop?: string;
   logo?: string;
   description?: string;
   year?: number;
