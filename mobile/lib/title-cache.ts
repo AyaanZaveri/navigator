@@ -13,6 +13,7 @@ import { createPrefetchScheduler, rememberTitleSummary, selectPrefetchTitles, ti
 import { warmArtworkSource } from './artwork-prefetch';
 import { titleArtworkKey, titleArtworkSummary } from './home-startup-cache-core';
 import { rememberDisplayedArtwork } from './artwork-reveal';
+import { measureWordmarkBounds } from './wordmark-alpha';
 
 export { rememberTitleSummary, titleQueryOptions, titleSummaryKey } from './title-cache-core';
 
@@ -119,6 +120,7 @@ export interface TitleLogo {
   uri?: string;
   /** Embedded alpha information for optical layout. No second image request. */
   thumbhash?: string;
+  /** Measured alpha bounds when available, otherwise the ThumbHash estimate. */
   bounds?: WordmarkBounds;
 }
 
@@ -127,11 +129,35 @@ export function titleLogoBounds(logo?: TitleLogo): WordmarkBounds {
   return logo?.bounds ?? estimateWordmarkBounds(logo?.thumbhash);
 }
 
-function logoQueryOptions(uri: string | undefined) {
+// ThumbHash keeps only low-frequency alpha, so a thin subtitle under a large
+// mark (Dune: Part Three) reads as empty margin and the mark moves onto the
+// badges. Measure a small copy of the real pixels instead, once per URI.
+const measuredBounds = new Map<string, Promise<WordmarkBounds | undefined>>();
+function measuredLogoBounds(uri: string) {
+  let measurement = measuredBounds.get(uri);
+  if (!measurement) {
+    measurement = measureWordmarkBounds(uri);
+    measuredBounds.set(uri, measurement);
+    // Retry a failed request on a later load, not in this session's loop.
+    void measurement.then(bounds => { if (!bounds) measuredBounds.delete(uri); });
+    if (measuredBounds.size > 64) measuredBounds.delete(measuredBounds.keys().next().value!);
+  }
+  return measurement;
+}
+
+/** Wait briefly for the measurement. A cached logo must not wait on the
+ * network; a late result updates the live query once it arrives. */
+function settleWithin<T>(promise: Promise<T>, ms: number) {
+  return Promise.race([promise, new Promise<undefined>(resolve => setTimeout(resolve, ms))]);
+}
+
+function logoQueryOptions(uri: string | undefined, client?: QueryClient) {
+  const queryKey = [...LOGO_KEY, uri] as const;
   return queryOptions({
-    queryKey: [...LOGO_KEY, uri] as const,
+    queryKey,
     queryFn: async (): Promise<TitleLogo | null> => {
       if (!uri) return null;
+      const measurement = measuredLogoBounds(uri);
       // The native image loader preserves the aspect ratio and uses its disk
       // cache. ImageRef is immediately renderable by Expo Image on navigation.
       // Warm the ordinary URI cache on iOS for correct layout when resized.
@@ -140,7 +166,13 @@ function logoQueryOptions(uri: string | undefined) {
       const image = await Image.loadAsync(uri, { maxWidth: 1000, maxHeight: 500 });
       if (!image || !image.width || !image.height) throw new Error('Title logo unavailable');
       const thumbhash = await Image.generateThumbhashAsync(image).catch(() => undefined);
-      return { image, uri, cachedAtLoad, thumbhash, bounds: estimateWordmarkBounds(thumbhash) };
+      const measured = await settleWithin(measurement, cachedAtLoad ? 120 : 600);
+      if (!measured) {
+        void measurement.then(bounds => {
+          if (bounds) client?.setQueryData<TitleLogo | null>(queryKey, logo => logo && logo.image === image ? { ...logo, bounds } : logo);
+        });
+      }
+      return { image, uri, cachedAtLoad, thumbhash, bounds: measured ?? estimateWordmarkBounds(thumbhash) };
     },
     staleTime: query => query.state.data === null ? 30_000 : Infinity,
     gcTime: 2 * MINUTE,
@@ -167,10 +199,10 @@ export function useTitleLogoState(uri: string | undefined, fallbackUri?: string)
   const client = useQueryClient();
   const validUri = artworkUrl(uri);
   const alternate = artworkUrl(fallbackUri);
-  const query = useQuery({ ...logoQueryOptions(validUri), enabled: !!validUri });
+  const query = useQuery({ ...logoQueryOptions(validUri, client), enabled: !!validUri });
   const primaryExhausted = !validUri || query.isError || query.data === null;
   const hasAlternate = !!alternate && alternate !== validUri;
-  const fallback = useQuery({ ...logoQueryOptions(alternate), enabled: hasAlternate && primaryExhausted });
+  const fallback = useQuery({ ...logoQueryOptions(alternate, client), enabled: hasAlternate && primaryExhausted });
   const logo = query.data ?? fallback.data;
   useEffect(() => { if (logo) pruneInactiveLogos(client); }, [client, logo]);
   // An absent decoded image is not evidence that a logo is unavailable.
@@ -187,7 +219,7 @@ async function warmLogo(client: QueryClient, uri: string | undefined, fallbackUr
   for (const candidate of candidates) {
     if (!candidate) continue;
     try {
-      if (await client.fetchQuery(logoQueryOptions(candidate))) break;
+      if (await client.fetchQuery(logoQueryOptions(candidate, client))) break;
     } catch { /* Try the alternate public source. */ }
   }
   pruneInactiveLogos(client);

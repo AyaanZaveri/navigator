@@ -9,9 +9,10 @@ const turn = () => new Promise(resolve => setImmediate(resolve));
 
 test('title wordmarks retain original artwork and share their decoded cache across themes', () => {
   const cache = readFileSync(new URL('../lib/title-cache.ts', import.meta.url), 'utf8');
-  assert.match(cache, /queryKey: \[\.\.\.LOGO_KEY, uri\] as const/);
+  assert.match(cache, /const queryKey = \[\.\.\.LOGO_KEY, uri\] as const/);
   assert.doesNotMatch(cache, /tintColor/);
-  assert.match(cache, /return \{ image, uri, cachedAtLoad, thumbhash, bounds: estimateWordmarkBounds\(thumbhash\) \}/);
+  assert.match(cache, /return \{ image, uri, cachedAtLoad, thumbhash, bounds: measured \?\? estimateWordmarkBounds\(thumbhash\) \}/);
+  assert.match(cache, /const measured = await settleWithin\(measurement, cachedAtLoad \? 120 : 600\)/);
   for (const path of ['../components/home/home-hero.tsx', '../components/details/media-detail-screen.tsx']) {
     const screen = readFileSync(new URL(path, import.meta.url), 'utf8');
     const wordmark = screen.match(/logo (?:\?|&&) <TitleWordmark[^\n]+/);
