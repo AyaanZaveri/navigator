@@ -278,6 +278,7 @@ final class PlaybackBridge {
             url: source.url,
             headers: source.headers,
             maxWidth: 448,
+            playhead: lastClock,
             onResult: { [weak self] still, matchedRequest, cacheOnly in
                 Task { @MainActor [weak self] in
                     guard let self, self.generation == token else { return }

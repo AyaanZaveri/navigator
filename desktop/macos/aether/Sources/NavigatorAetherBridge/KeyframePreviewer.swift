@@ -1377,11 +1377,14 @@ actor KeyframePreviewer {
         url: URL,
         headers: [String: String],
         maxWidth: Int = 448,
+        playhead: Double = 0,
         onResult: @escaping @Sendable (StillResult, Int?, Bool) -> Void,
         onMiss: @escaping @Sendable (Int, Double) -> Void
     ) {
         self.fetcher = RangeFetcher(url: url, headers: headers)
         self.maxWidth = maxWidth
+        // The grid starts at the playhead, before the first state tick.
+        self.playheadMs = playhead.isFinite && playhead > 0 ? UInt64(playhead * 1000) : 0
         self.onResult = onResult
         self.onMiss = onMiss
     }
