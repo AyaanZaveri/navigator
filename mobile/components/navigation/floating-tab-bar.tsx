@@ -136,7 +136,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
+    gap: 3,
   },
   indicator: {
     borderRadius: itemHeight / 2,
