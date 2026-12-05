@@ -114,7 +114,12 @@ impl Session {
                         Ok(packet) => s.fetched.push((asked, index, packet)),
                         Err(e) => {
                             s.busy.remove(&index);
-                            s.failed.insert(index);
+                            // A read stopped for an older request, or for a fill, may be
+                            // wanted again since. Fetch it again rather than give up on it.
+                            let again = s.wanted.is_some_and(|(i, newer)| i == index && newer > asked);
+                            if !again {
+                                s.failed.insert(index);
+                            }
                             if s.filling == Some(index) {
                                 s.filling = None;
                             }
