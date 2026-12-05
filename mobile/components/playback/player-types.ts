@@ -1,4 +1,5 @@
 import type { PlaybackChapter } from '@/lib/playback-fixtures';
+import type { PreviewSourceUrl } from '@/lib/scrub-preview';
 import type { PlayerMetadata, PlayerTrack, PlayerVideoFit } from '@/lib/player-presentation';
 import type { SharedRefType } from 'expo';
 import type { ReactNode } from 'react';
@@ -43,6 +44,8 @@ export type PlayerController = {
   setPlaybackRate?: (rate: number) => void;
   setVideoFit?: (mode: PlayerVideoFit) => void;
   extractThumbnail?: (time: number) => Promise<PlayerThumbnail>;
+  /** An HTTP(S) title the native preview module can read keyframes from. */
+  previewSource?: PreviewSourceUrl | null;
 };
 
 export type CatalogPlayerProps = {

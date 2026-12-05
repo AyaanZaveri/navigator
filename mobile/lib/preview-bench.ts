@@ -85,7 +85,9 @@ export async function runPreviewBench(host: BenchHost) {
     return session;
   }
 
-  async function close(phase: string) {
+  async function close(phase: string, session: BenchSession) {
+    // Which path answered: the native keyframe reader or the player's extractor.
+    await host.report({ scenario: 'path', phase, path: session.previews.path() });
     if (ticker) clearInterval(ticker);
     ticker = null;
     const origin = await host.originStats(false);
@@ -180,7 +182,7 @@ export async function runPreviewBench(host: BenchHost) {
     await host.report({ scenario: 'after-idle', ...afterIdle });
     const afterIdleUncached = await hover(main, 45, 'after-idle-uncached');
     await host.report({ scenario: 'after-idle-uncached', ...afterIdleUncached });
-    await close('main');
+    await close('main', main);
   }
 
   // Fast sweep across the title in a fresh session, so every picture is a new read.
@@ -204,7 +206,7 @@ export async function runPreviewBench(host: BenchHost) {
     fast.previews.release();
     await host.report({ scenario: 'fast-scrub', settleMs, image: !!answer, passedKeyframesShown: passed.size });
     if (!answer || settleMs > 1500) failures.push(`fast-scrub: image=${!!answer} ms=${Math.round(settleMs)}`);
-    await close('fast');
+    await close('fast', fast);
   }
 
   // Watch, pause, then hunt for a scene: near the playhead first, then farther away.
@@ -216,7 +218,7 @@ export async function runPreviewBench(host: BenchHost) {
     await host.sleep(20000);
     watched.pause();
     await host.sleep((WATCH_SECONDS - 20) * 1000);
-    const gridFrames = watched.previews.frames();
+    const gridFrames = await watched.previews.frames();
     await host.report({ scenario: 'watched-grid', frames: gridFrames, stalls, seconds: WATCH_SECONDS, aheadAtEnd: watched.status().ahead, failed: watched.status().failed });
     const useful: number[] = [];
     const exact: number[] = [];
@@ -261,7 +263,7 @@ export async function runPreviewBench(host: BenchHost) {
       scenario: 'local-scrub', keyframesShownWhileMoving: shown.size,
       settleMs: answer ? Math.max(0, answer.at - stopped) : BENCH_LIMIT_MS, image: !!answer,
     });
-    await close('watched');
+    await close('watched', watched);
   }
 
   await host.report({

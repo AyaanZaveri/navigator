@@ -47,7 +47,7 @@ test('targets inside one coalescing interval reach the previews once', async () 
   previews.dispose();
 });
 
-test('without an extractor the scrub still reports targets', () => {
+test('without an extractor the scrub still reports targets', async () => {
   const targets = [];
   const displays = [];
   const previews = createScrubPreview({
@@ -58,6 +58,150 @@ test('without an extractor the scrub still reports targets', () => {
   previews.move(42);
   assert.deepEqual(targets, [42]);
   assert.equal(displays.length, 0);
-  assert.equal(previews.frames(), 0);
+  assert.equal(await previews.frames(), 0);
   previews.dispose();
+});
+
+function fakeNative({ stills = [], misses = false } = {}) {
+  const calls = { frame: [], nearest: [], release: 0, playback: [], closed: 0 };
+  const cache = [...stills];
+  const find = (time, within) => {
+    let best = null;
+    let bestDistance = Infinity;
+    for (const still of cache) {
+      const distance = time >= still.start && time < still.end ? 0 : Math.min(Math.abs(still.start - time), Math.abs(still.end - time));
+      if (distance <= within && distance < bestDistance) { best = still; bestDistance = distance; }
+    }
+    return best;
+  };
+  return {
+    calls,
+    add(still) { cache.push(still); },
+    source: {
+      async frame(time) {
+        calls.frame.push(time);
+        if (misses) return null;
+        const start = Math.floor(time / 5) * 5;
+        const still = { image: frame, start, end: start + 5 };
+        cache.push(still);
+        return still;
+      },
+      async nearest(time, within) { calls.nearest.push(time); return find(time, within); },
+      release() { calls.release += 1; },
+      playback(...values) { calls.playback.push(values); },
+      async count() { return cache.length; },
+      close() { calls.closed += 1; },
+    },
+  };
+}
+
+test('the native reader answers with the keyframe that holds the target', async () => {
+  const native = fakeNative();
+  const displays = [];
+  const previews = createScrubPreview({
+    duration: 330,
+    source: { uri: 'https://origin.example/title.mkv' },
+    openNative: async () => native.source,
+    onDisplay: (preview, exact, target) => displays.push({ time: preview?.time ?? null, exact, target }),
+  });
+  await flush();
+  assert.equal(previews.path(), 'native');
+  previews.move(202);
+  await flush();
+  assert.deepEqual(native.calls.frame, [202]);
+  assert.deepEqual(displays.at(-1), { time: 200, exact: true, target: 202 });
+  previews.release();
+  assert.equal(native.calls.release, 1);
+  // Another touch inside the same keyframe answers from the cache.
+  previews.move(204);
+  await flush();
+  assert.deepEqual(displays.at(-1), { time: 200, exact: true, target: 204 });
+  previews.playback(30, 12, false);
+  assert.deepEqual(native.calls.playback, [[30, 12, false]]);
+  assert.equal(await previews.frames(), 2);
+  previews.dispose();
+  assert.equal(native.calls.closed, 1);
+});
+
+test('a nearby still shows at once while the exact keyframe loads', async () => {
+  const native = fakeNative({ stills: [{ image: frame, start: 180, end: 185 }, { image: frame, start: 100, end: 105 }] });
+  let finish;
+  native.source.frame = time => new Promise(resolve => { finish = () => resolve({ image: frame, start: Math.floor(time / 5) * 5, end: Math.floor(time / 5) * 5 + 5 }); });
+  const displays = [];
+  const previews = createScrubPreview({
+    duration: 330,
+    source: { uri: 'https://origin.example/title.mkv' },
+    openNative: async () => native.source,
+    onDisplay: (preview, exact) => displays.push({ time: preview?.time ?? null, exact }),
+  });
+  await flush();
+  previews.move(197);
+  await flush();
+  // 185 is 12 seconds away, inside the 20-second limit; 100 is not.
+  assert.deepEqual(displays, [{ time: 180, exact: false }]);
+  finish();
+  await flush();
+  assert.deepEqual(displays.at(-1), { time: 195, exact: true });
+  previews.dispose();
+});
+
+test('a scrub before the native reader opens waits for it', async () => {
+  const native = fakeNative();
+  let opened;
+  const displays = [];
+  const previews = createScrubPreview({
+    duration: 330,
+    source: { uri: 'https://origin.example/title.mkv' },
+    openNative: () => new Promise(resolve => { opened = () => resolve(native.source); }),
+    onDisplay: (preview, exact) => displays.push({ time: preview?.time ?? null, exact }),
+  });
+  previews.move(61);
+  await flush();
+  assert.equal(previews.path(), 'opening');
+  assert.deepEqual(native.calls.frame, []);
+  opened();
+  await flush();
+  await flush();
+  assert.deepEqual(native.calls.frame, [61]);
+  assert.deepEqual(displays.at(-1), { time: 60, exact: true });
+  previews.dispose();
+});
+
+test('the player extractor answers when the native reader cannot', async () => {
+  const asked = [];
+  const extract = async time => { asked.push(time); return frame; };
+  const unavailable = createScrubPreview({
+    duration: 330,
+    source: { uri: 'https://origin.example/title.mkv' },
+    openNative: async () => null,
+    extract,
+    onDisplay: () => {},
+  });
+  await flush();
+  assert.equal(unavailable.path(), 'fallback');
+  unavailable.move(40);
+  await flush();
+  assert.deepEqual(asked, [40]);
+  unavailable.dispose();
+
+  // A device that opens the title but cannot decode it falls back too.
+  const native = fakeNative({ misses: true });
+  const failing = createScrubPreview({
+    duration: 330,
+    source: { uri: 'https://origin.example/title.mkv' },
+    openNative: async () => native.source,
+    extract,
+    onDisplay: () => {},
+  });
+  await flush();
+  for (const time of [10, 20]) {
+    failing.release();
+    failing.move(time);
+    await flush();
+    await flush();
+  }
+  assert.equal(failing.path(), 'fallback');
+  assert.equal(native.calls.closed, 1);
+  assert.deepEqual(asked.slice(1), [20]);
+  failing.dispose();
 });

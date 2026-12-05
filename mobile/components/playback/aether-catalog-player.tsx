@@ -28,6 +28,9 @@ export function AetherCatalogPlayer({
     renderSubtitle: false,
   });
 
+  // Seek previews read keyframes from the origin, apart from playback.
+  const previewSource = useMemo(() => ({ uri: source, headers }), [headers, source]);
+
   const audioTracks = useMemo(
     () => status.audioTracks.map((track, index) => ({
       id: String(track.id),
@@ -63,7 +66,7 @@ export function AetherCatalogPlayer({
     video,
     currentTime: status.currentTime,
     duration: status.duration,
-    bufferedPosition: 0,
+    bufferedPosition: status.bufferedPosition,
     firstFrame: status.firstFrame,
     isPlaying: status.isPlaying,
     ended: status.ended,
@@ -90,6 +93,7 @@ export function AetherCatalogPlayer({
     selectAudio: handleSelectAudio,
     selectSubtitle: handleSelectSubtitle,
     extractThumbnail: extract,
+    previewSource,
   }), [
     audioTracks,
     chapters,
@@ -98,9 +102,11 @@ export function AetherCatalogPlayer({
     handleSelectSubtitle,
     pause,
     play,
+    previewSource,
     seek,
     status.activeAudioTrackId,
     status.activeSubtitleTrackId,
+    status.bufferedPosition,
     status.canSeek,
     status.currentTime,
     status.duration,

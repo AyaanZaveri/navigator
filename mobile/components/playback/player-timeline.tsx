@@ -1,7 +1,7 @@
 import { triggerHaptic } from '@/lib/haptics';
 import { formatPlaybackTime, seekTarget, type PlaybackChapter } from '@/lib/playback-fixtures';
 import type { PlaybackPreview } from '@/lib/playback-preview';
-import { createScrubPreview, type ScrubPreview } from '@/lib/scrub-preview';
+import { createScrubPreview, type PreviewSourceUrl, type ScrubPreview } from '@/lib/scrub-preview';
 import { PLAYER_SEEK_STEP_SECONDS, scrubPreviewSize, seekByDelta } from '@/lib/player-presentation';
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -27,6 +27,7 @@ type PreviewState = {
 const EMPTY_PREVIEW: PreviewState = { preview: null, width: 16, height: 9 };
 
 function showPreview(state: PreviewState, preview: PlaybackPreview<NonNullThumbnail> | null): PreviewState {
+  if (preview === state.preview) return state;
   if (!preview) return state.preview ? { ...state, preview: null } : state;
   return { preview, width: preview.frame.width, height: preview.frame.height };
 }
@@ -39,6 +40,8 @@ export function PlayerTimeline({
   visible,
   chapters,
   extractThumbnail,
+  previewSource,
+  stalled = false,
   onSeek,
   onScrubStateChange,
 }: {
@@ -49,6 +52,8 @@ export function PlayerTimeline({
   visible: boolean;
   chapters: readonly PlaybackChapter[];
   extractThumbnail?: (time: number) => Promise<PlayerThumbnail>;
+  previewSource?: PreviewSourceUrl | null;
+  stalled?: boolean;
   onSeek: (time: number) => void;
   onScrubStateChange: (scrubbing: boolean, previewTime: number | null) => void;
 }) {
@@ -84,11 +89,18 @@ export function PlayerTimeline({
     ? Math.max(0, Math.min(1, bufferedPosition / validDuration))
     : 0;
 
+  const previewUri = previewSource?.uri;
+  const previewHeaders = previewSource?.headers ? JSON.stringify(previewSource.headers) : '';
+  const currentTimeRef = useRef(currentTime);
+  currentTimeRef.current = currentTime;
+
   useEffect(() => {
     setPreviewState(EMPTY_PREVIEW);
     if (pipelineDuration <= 0) return;
     const owner = createScrubPreview<NonNullThumbnail>({
       duration: pipelineDuration,
+      source: previewUri ? { uri: previewUri, headers: previewHeaders ? JSON.parse(previewHeaders) as Record<string, string> : undefined } : null,
+      playhead: currentTimeRef.current,
       extract: extractThumbnail,
       onDisplay: preview => setPreviewState(state => showPreview(state, preview)),
       onTarget: time => onScrubStateChangeRef.current(true, time),
@@ -99,7 +111,12 @@ export function PlayerTimeline({
       owner.dispose();
       if (previewsRef.current === owner) previewsRef.current = null;
     };
-  }, [extractThumbnail, pipelineDuration]);
+  }, [extractThumbnail, pipelineDuration, previewHeaders, previewUri]);
+
+  // The background preview grid fetches only while playback has room.
+  useEffect(() => {
+    previewsRef.current?.playback(currentTime, bufferedPosition - currentTime, stalled);
+  }, [bufferedPosition, currentTime, stalled]);
 
   useEffect(() => {
     if (pendingTime === null) return;
