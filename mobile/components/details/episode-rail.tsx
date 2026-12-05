@@ -17,20 +17,21 @@ export { episodeCode } from '@/components/details/episode-card';
 const CARD_GAP = 12;
 function EpisodeSeparator() { return <View style={{ width: CARD_GAP }} />; }
 
-export function EpisodeRail({ item, season, onSeason, episodes, onPressEpisode, focusEpisode, loading, overlayHost, artworkActive = true }: {
+export function EpisodeRail({ item, season, onSeason, episodes, onPressEpisode, focusEpisode, loading, overlayHost, artworkActive = true, bleed }: {
   item: MediaItem; season: number; onSeason: (season: number) => void; episodes: MediaEpisode[];
   onPressEpisode: (episode: MediaEpisode) => void; loading?: boolean; artworkActive?: boolean;
   overlayHost: AnchoredMenuOverlayHost;
   focusEpisode?: EpisodeCoordinates;
+  /** Distance from the body column to each window edge. The rail scrolls
+   * through it so cards pass the edge instead of clipping at the column. */
+  bleed: { left: number; right: number };
 }) {
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const availableWidth = width - insets.left - insets.right;
-  const roomy = availableWidth >= 720;
   const cardLayout = useMemo(() => episodeCardLayout(availableWidth, fontScale), [availableWidth, fontScale]);
-  const railGutter = roomy ? 6 : 16;
   const cardStride = cardLayout.width + CARD_GAP;
   const list = useRef<FlatList<MediaEpisode>>(null);
   const focusIndex = episodeFocusIndex(episodes, focusEpisode);
@@ -46,10 +47,10 @@ export function EpisodeRail({ item, season, onSeason, episodes, onPressEpisode, 
     <View testID="episode-carousel">
       <SeasonMenu seasons={item.seasons ?? []} season={season} onSeason={onSeason} overlayHost={overlayHost} />
       {loading ? <ActivityIndicator color={theme.foreground} /> : episodes.length ? <FlatList key={season} ref={list} initialScrollIndex={focusIndex > 0 ? focusIndex : undefined} horizontal data={episodes} keyExtractor={value => value.id} showsHorizontalScrollIndicator={false}
-        {...railRenderPolicy('episode', episodes.length, availableWidth, cardStride, Platform.OS)}
+        {...railRenderPolicy('episode', episodes.length, width, cardStride, Platform.OS)}
         ItemSeparatorComponent={EpisodeSeparator}
-        getItemLayout={(_, index) => ({ length: cardLayout.width, offset: railGutter + cardStride * index, index })}
-        contentContainerStyle={{ paddingHorizontal: railGutter, paddingBottom: 6 }} style={{ marginHorizontal: -railGutter }}
+        getItemLayout={(_, index) => ({ length: cardLayout.width, offset: bleed.left + cardStride * index, index })}
+        contentContainerStyle={{ paddingLeft: bleed.left, paddingRight: bleed.right, paddingBottom: 6 }} style={{ marginLeft: -bleed.left, marginRight: -bleed.right }}
         renderItem={renderItem} /> : <Text variant="muted">Episode details are not available for this season.</Text>}
     </View>
   );

@@ -158,6 +158,9 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
   const leadingCompact = isPad && roomy;
   const gutter = roomy ? 32 : 16;
   const bodyWidth = Math.max(1, availableWidth - 2 * gutter);
+  // Rails start at the body column but scroll through the gutter and safe
+  // area to the window edge, as the Home rails do.
+  const railBleed = useMemo(() => ({ left: left + gutter, right: right + gutter }), [left, right, gutter]);
   const castLayout = useMemo(() => castRailLayout(fontScale, roomy), [fontScale, roomy]);
   const renderCast = useCallback(({ item: person }: { item: MediaCastMember }) => <CastCreditCard person={person} layout={castLayout} />, [castLayout]);
   const artHeight = detailArtworkHeight(width, height, roomy);
@@ -330,16 +333,16 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
                   {!!(item.genres?.length || item.director?.length || item.writer?.length) && <TitleCredits item={item} fontScale={fontScale} width={roomy ? Math.min(bodyWidth, 680) : bodyWidth} />}
               </View>
               {secondaryReady && !!item.seasons?.length && <EpisodeRail item={item} season={season} onSeason={changeSeason} episodes={episodes} focusEpisode={railFocus} onPressEpisode={openEpisodeStreams} loading={query.isFetching && !episodes.length} artworkActive={glassActive}
-                overlayHost={menuHost} />}
+                overlayHost={menuHost} bleed={railBleed} />}
               {secondaryReady && !!credits?.length && <View className="gap-3">
                 <Text role="heading" className="text-xl font-nav-semibold">Cast</Text>
                 <FlatList horizontal showsHorizontalScrollIndicator={false} data={credits} keyExtractor={person => person.id}
-                  style={{ height: castLayout.height }} {...castReadAhead} {...railRenderPolicy('cast', credits.length, bodyWidth, castLayout.itemExtent, Platform.OS)}
-                  contentContainerStyle={{ gap: castLayout.itemGap, alignItems: 'flex-start' }}
-                  getItemLayout={(_, index) => ({ length: castLayout.itemExtent, offset: castLayout.itemExtent * index, index })}
+                  style={{ height: castLayout.height, marginLeft: -railBleed.left, marginRight: -railBleed.right }} {...castReadAhead} {...railRenderPolicy('cast', credits.length, width, castLayout.itemExtent, Platform.OS)}
+                  contentContainerStyle={{ gap: castLayout.itemGap, alignItems: 'flex-start', paddingLeft: railBleed.left, paddingRight: railBleed.right }}
+                  getItemLayout={(_, index) => ({ length: castLayout.itemExtent, offset: railBleed.left + castLayout.itemExtent * index, index })}
                   renderItem={renderCast} />
               </View>}
-              {secondaryReady && item.type === 'series' && <NetworkCredits networks={item.networks} />}
+              {secondaryReady && item.type === 'series' && <NetworkCredits networks={item.networks} bleed={railBleed} />}
               {query.isError && cached && <Text variant="muted">Showing cached title information.</Text>}
             </View>
           </Animated.View>}
