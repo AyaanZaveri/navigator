@@ -19,6 +19,8 @@ env:
   NO_PROXY: 'localhost,127.0.0.1'
   MAESTRO_CLI_NO_ANALYTICS: 'true'
   NAVIGATOR_ADAPTIVE_FIXTURES: '0'
+  # Development clients use their own ID, so they install beside the release app.
+  APP_VARIANT: development
 jobs:
   android:
     if: ${{ inputs.platform != 'ios' }}
@@ -55,7 +57,7 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$tools/apksigner" verify --verbose "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/navigator-apk-badging.txt"
-          grep -Fq "package: name='app.navigator.mobile'" "$RUNNER_TEMP/navigator-apk-badging.txt"
+          grep -Fq "package: name='app.navigator.mobile.dev'" "$RUNNER_TEMP/navigator-apk-badging.txt"
           grep -Fxq 'application-debuggable' "$RUNNER_TEMP/navigator-apk-badging.txt"
           "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml | grep 'enableOnBackInvokedCallback' | grep -F '0xffffffff'
           python3 - "$apk" <<'PY'
@@ -129,7 +131,7 @@ jobs:
         run: |
           app="$RUNNER_TEMP/navigator-ios-dev/Build/Products/Debug-iphoneos/Navigator.app"
           info="$app/Info.plist"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$info")" = app.navigator.mobile
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$info")" = app.navigator.mobile.dev
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$info")" = iPhoneOS
           binary=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$info")
           test "$(lipo -archs "$app/$binary")" = arm64
