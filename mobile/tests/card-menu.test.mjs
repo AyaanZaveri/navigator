@@ -102,7 +102,7 @@ test('iOS uses the native Expo Router context menu; Android uses the shared blur
   // The card and its menu share one frosted plate over the blurred page.
   assert.equal(menu.match(/<BlurView /g).length, 1);
   assert.match(menu, /backgroundColor: plate, borderColor: hairline \}, plateStyle\]/);
-  assert.match(menu, /backgroundColor: plate, borderColor: hairline,/);
+  assert.match(menu, /maxHeight: layout\.maxHeight, backgroundColor: plate, borderColor: hairline \}, menuStyle\]/);
   // A springy lift, with a plain fade for Reduce Motion.
   assert.match(menu, /const liftSpring = \{ mass: 1, stiffness: 420, damping: 29\.5 \};/);
   assert.match(menu, /reduceMotion \? withTiming\(1, \{ duration: 140, easing: Easing\.linear \}\) : withSpring\(1, liftSpring\)/);
@@ -119,12 +119,13 @@ test('iOS cards keep their footprint while giving the native lift mask a clear i
   assert.ok(CARD_MENU_PREVIEW_INSET * 2 <= 12);
 });
 
-test('the Android menu passes a numeric transform origin', async () => {
+test('the Android menu grows from the corner nearest the card without a string transform origin', async () => {
   const { readFileSync } = await import('node:fs');
   const menu = readFileSync(new URL('../components/media/card-menu.tsx', import.meta.url), 'utf8');
   // React Native's string parser reads "70.5px" as two values and then rejects "bottom".
-  assert.match(menu, /transformOrigin: \[layout\.alignEnd \? '100%' : 0, layout\.opensBelow \? 0 : '100%', 0\]/);
   assert.doesNotMatch(menu, /transformOrigin: `/);
+  assert.match(menu, /const originX = \(layout\.alignEnd \? layout\.menuWidth : 0\) - layout\.menuWidth \/ 2;/);
+  assert.match(menu, /\{ translateX: originX \}, \{ translateY: originY \}, \{ scale: 0\.55 \+ 0\.45 \* p \}, \{ translateX: -originX \}, \{ translateY: -originY \}/);
   for (const card of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
     assert.match(readFileSync(new URL(`../${card}`, import.meta.url), 'utf8'), /style=\{\{ \.\.\.cardMenuTriggerStyle\(width, Platform\.OS\), zIndex:/);
   }
@@ -151,17 +152,27 @@ test('only the safe-area insets that overlap the host count', () => {
   assert.deepEqual(hostInsets({ top: 40, bottom: 24, left: 0, right: 0 }, window, { x: 0, y: 0, width: 400, height: 900 }).bottom, 24);
 });
 
-test('the Android copy mounts during the hold and starts at the held card size', async () => {
+test('the Android copy is ready during the hold and the lift never waits for a render', async () => {
   const { readFileSync } = await import('node:fs');
-  const menu = readFileSync(new URL('../components/media/card-menu.tsx', import.meta.url), 'utf8');
-  assert.match(menu, /export const CARD_MENU_HOLD = 350;\nconst CARD_MENU_PREPARE = 150;/);
+  const source = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const menu = source('components/media/card-menu.tsx');
+  assert.match(menu, /export const CARD_MENU_HOLD = 350;\nconst CARD_MENU_PREPARE = 120;/);
   assert.match(menu, /timer\.current = setTimeout\(prepare, CARD_MENU_PREPARE\);/);
-  // Measuring includes the press scale; recover the natural size around the same center.
-  assert.match(menu, /const naturalWidth = cardWidth \/ startScale;/);
-  assert.match(menu, /\{ scale: start \+ \(scale - start\) \* p \}/);
+  // Measured at prepare time from an untransformed wrapper, so the press scale is not in it.
+  for (const card of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
+    assert.match(source(card), /<View ref=\{card\} collapsable=\{false\}><Animated.View style=\{zoomEnabled \? undefined : motion.style\}>/);
+  }
+  // The lift starts on the UI thread from the card's live scale.
+  assert.match(menu, /scheduleOnUI\(\(\) => \{\s+'worklet';\s+start\.set\(reduceMotion \|\| !cardScale \? 1 : Math\.min\(1, Math\.max\(0\.5, cardScale\.get\(\)\)\)\);/);
+  assert.match(menu, /\{ scale: s0 \+ \(scale - s0\) \* p \}/);
+  assert.match(menu, /startTransition\(\(\) => setMenuOpen\(true\)\);/);
+  // The copy is not clipped: a rounded clip cut into the caption.
+  assert.doesNotMatch(menu, /picture: \{/);
   // A hidden copy does not take touches, Back or accessibility focus.
   assert.match(menu, /pointerEvents=\{shown \? 'auto' : 'none'\} importantForAccessibility=\{shown \? 'auto' : 'no-hide-descendants'\}/);
   assert.match(menu, /useAndroidBackPreviewBlocked\(shown\);/);
+  // One steady curve while held.
+  assert.match(source('lib/use-card-press-motion.ts'), /withTiming\(hold\.scale, \{ duration: hold\.duration, easing: Easing\.out\(Easing\.quad\) \}\)/);
 });
 
 test('the iOS preview panel fits the bounds UIKit gives it', async () => {

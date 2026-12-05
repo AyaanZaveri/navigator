@@ -88,11 +88,12 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
         artwork: <View style={[StyleSheet.absoluteFill, { backgroundColor: THEME.dark.card }]}>{current && <Image source={current} contentFit="cover" style={StyleSheet.absoluteFill} />}</View> }}>
       <Pressable accessibilityRole="button" accessibilityLabel={label}
         {...menuPress} onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }} style={{ ...cardMenuTriggerStyle(width, Platform.OS), zIndex: zoomLayer.raised ? 1 : undefined }}>
-        <Animated.View ref={card} collapsable={false} style={zoomEnabled ? undefined : motion.style}>
+        {/* Measured untransformed by the Android card menu; the press scale sits inside. */}
+        <View ref={card} collapsable={false}><Animated.View style={zoomEnabled ? undefined : motion.style}>
           <MediaZoomSource enabled={zoomEnabled} radius={styles.card.borderRadius}>
             {face(layers, false)}
           </MediaZoomSource>
-        </Animated.View>
+        </Animated.View></View>
       </Pressable>
     </CardLink>
   );

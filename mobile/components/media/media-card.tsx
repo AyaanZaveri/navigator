@@ -75,12 +75,13 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
         pressRetentionOffset={16}
         {...menuPress}
         onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }}>
-        <Animated.View ref={card} collapsable={false} style={zoomEnabled ? undefined : motion.style}>
+        {/* Measured untransformed by the Android card menu; the press scale sits inside. */}
+        <View ref={card} collapsable={false}><Animated.View style={zoomEnabled ? undefined : motion.style}>
           <MediaZoomSource enabled={zoomEnabled} radius={styles.poster.borderRadius}>
             {poster(false)}
           </MediaZoomSource>
           {caption}
-        </Animated.View>
+        </Animated.View></View>
       </Pressable>
     </CardLink>
   );
