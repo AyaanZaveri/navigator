@@ -362,6 +362,91 @@ export async function searchTMDBTitles(type: MediaType, query: string, token: st
   return items;
 }
 
+type RelatedTitle = Pick<MediaItem, 'type' | 'id' | 'tmdbId'>;
+export type MovieCollection = { name: string; parts: { item: MediaItem; backdrop?: string }[] };
+
+async function tmdbIdForRelatedTitle(title: RelatedTitle, token: string, signal?: AbortSignal) {
+  if (positiveInteger(title.tmdbId)) return title.tmdbId;
+  if (!validMediaId(title.id)) return undefined;
+  const data = await requestJson('TMDB', `${TMDB}/find/${title.id}?external_source=imdb_id&language=en-US`, { parent: signal, token });
+  const result = rows(title.type === 'movie' ? data?.movie_results : data?.tv_results)
+    .find(candidate => positiveInteger(candidate.id));
+  return positiveInteger(result?.id) ? result.id : undefined;
+}
+
+function relatedCandidates(value: unknown, current: number) {
+  const seen = new Set<number>();
+  return rows(value).filter(candidate => {
+    if (candidate.adult === true || !positiveInteger(candidate.id) || candidate.id === current || seen.has(candidate.id)) return false;
+    seen.add(candidate.id);
+    return true;
+  });
+}
+
+/** TMDB returns numeric IDs in discovery responses. As on Home, only
+ * resolved IMDb identities can open native detail or playback routes. */
+export async function loadTMDBRecommendations(title: RelatedTitle, token: string, signal?: AbortSignal, limit = 12): Promise<MediaItem[]> {
+  const tmdbId = await tmdbIdForRelatedTitle(title, token, signal);
+  if (!tmdbId) return [];
+  const data = await requestJson('TMDB', `${TMDB}/${title.type === 'movie' ? 'movie' : 'tv'}/${tmdbId}/recommendations?language=en-US`, { parent: signal, token });
+  if (!Array.isArray(data?.results)) throw new Error('TMDB returned invalid recommendations.');
+  const candidates = relatedCandidates(data.results, tmdbId);
+  const seen = new Set<string>([title.id]);
+  const items: MediaItem[] = [];
+  // Work in ranked batches so unavailable identities do not displace
+  // later valid recommendations or start an unbounded request fan-out.
+  for (let cursor = 0; cursor < candidates.length && items.length < limit; cursor += 4) {
+    const settled = await Promise.allSettled(candidates.slice(cursor, cursor + 4).map(candidate => resolveTMDBCatalogItem(candidate, title.type, token, signal)));
+    if (signal?.aborted) throw new Error('TMDB request was cancelled.');
+    for (const result of settled) {
+      const item = result.status === 'fulfilled' ? result.value : undefined;
+      if (item && !seen.has(item.id)) { seen.add(item.id); items.push(item); }
+    }
+  }
+  return items.slice(0, limit);
+}
+
+function rankedEnglishBackdrop(value: unknown) {
+  const score = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  return image(rows(value)
+    .filter(row => row.iso_639_1 === 'en' && image(row.file_path, 'w780'))
+    .sort((a, b) => score(b.vote_average) - score(a.vote_average)
+      || score(b.vote_count) - score(a.vote_count) || score(b.width) - score(a.width))[0]?.file_path, 'w780');
+}
+
+/** Match the web collection rail: exclude the current movie, sort by release
+ * date, and prefer ranked English backdrops over ordinary landscape art. */
+export async function loadTMDBMovieCollection(title: RelatedTitle, token: string, signal?: AbortSignal): Promise<MovieCollection | null> {
+  if (title.type !== 'movie') return null;
+  const tmdbId = await tmdbIdForRelatedTitle(title, token, signal);
+  if (!tmdbId) return null;
+  const movie = await requestJson('TMDB', `${TMDB}/movie/${tmdbId}?language=en-US`, { parent: signal, token });
+  const collectionId = record(movie?.belongs_to_collection)?.id;
+  if (movie?.id !== tmdbId || !positiveInteger(collectionId)) return null;
+  const collection = await requestJson('TMDB', `${TMDB}/collection/${collectionId}?language=en-US`, { parent: signal, token });
+  const name = nonBlank(collection?.name);
+  if (!name || collection?.id !== collectionId || !Array.isArray(collection.parts)) return null;
+  const candidates = relatedCandidates(collection.parts, tmdbId)
+    .sort((a, b) => (nonBlank(a.release_date) ?? '9999').localeCompare(nonBlank(b.release_date) ?? '9999'));
+  const seen = new Set<string>([title.id]);
+  const parts: MovieCollection['parts'] = [];
+  for (let cursor = 0; cursor < candidates.length; cursor += 4) {
+    const settled = await Promise.allSettled(candidates.slice(cursor, cursor + 4).map(async candidate => {
+      const item = await resolveTMDBCatalogItem(candidate, 'movie', token, signal);
+      if (!item || item.id === title.id) return undefined;
+      // An unavailable art list should not hide the movie itself.
+      const artwork = await requestJson('TMDB', `${TMDB}/movie/${candidate.id}/images?include_image_language=en,null`, { parent: signal, token }).catch(() => undefined);
+      return { item, backdrop: rankedEnglishBackdrop(artwork?.backdrops) };
+    }));
+    if (signal?.aborted) throw new Error('TMDB request was cancelled.');
+    for (const result of settled) {
+      const part = result.status === 'fulfilled' ? result.value : undefined;
+      if (part && !seen.has(part.item.id)) { seen.add(part.item.id); parts.push(part); }
+    }
+  }
+  return parts.length ? { name, parts } : null;
+}
+
 /** Resolve add-on catalog metadata with one public TMDB lookup. Preserve the
  * IMDb route ID and avoid requesting full credits and artwork for every card. */
 export async function loadTMDBCatalogTitle(type: MediaType, id: string, token: string, signal?: AbortSignal): Promise<MediaItem | undefined> {
