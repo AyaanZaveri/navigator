@@ -4,7 +4,7 @@ export const FLOATING_TAB_BAR = {
   height: 64,
   padding: 6,
   itemWidth: 88,
-  /** Keeps a neighbor's press ripple off the selected indicator. */
+  /** Space between tabs. */
   gap: 4,
   /** Space between the bar and the system navigation inset. */
   margin: 8,
