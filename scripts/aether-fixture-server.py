@@ -3,15 +3,20 @@
 Optional environment variables simulate a remote origin:
 FIXTURE_CONNECT_MS (first request on a connection), FIXTURE_LATENCY_MS
 (every request) and FIXTURE_BYTES_PER_SECOND (per connection).
-FIXTURE_VALIDATOR=0 omits ETag and Last-Modified, as some debrid CDNs do.
+FIXTURE_TOTAL_BYTES_PER_SECOND caps all connections together, as a home
+downlink does. FIXTURE_VALIDATOR=0 omits ETag and Last-Modified, as some
+debrid CDNs do. GET /__stats returns connections, requests and bytes served;
+/__stats?reset=1 also sets them to zero.
 A query string is ignored, so a test can give each run its own URL.
 """
 import email.utils
 import http.server
+import json
 import os
 import pathlib
 import re
 import sys
+import threading
 import time
 
 root = pathlib.Path(sys.argv[1])
@@ -19,7 +24,12 @@ port = int(sys.argv[2])
 CONNECT = int(os.environ.get("FIXTURE_CONNECT_MS", "0")) / 1000
 LATENCY = int(os.environ.get("FIXTURE_LATENCY_MS", "0")) / 1000
 RATE = int(os.environ.get("FIXTURE_BYTES_PER_SECOND", "0"))
+TOTAL = int(os.environ.get("FIXTURE_TOTAL_BYTES_PER_SECOND", "0"))
 VALIDATOR = os.environ.get("FIXTURE_VALIDATOR", "1") != "0"
+LOCK = threading.Lock()
+STATS = {"connections": 0, "requests": 0, "bytes": 0}
+# When the shared downlink is free again, in time.monotonic() seconds.
+SHARED = [0.0]
 NAME = re.compile(r"/[A-Za-z0-9-]+\.mkv")
 
 
@@ -30,8 +40,40 @@ class FixtureHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def setup(self):
+        super().setup()
+        with LOCK:
+            STATS["connections"] += 1
+
+    def stats(self):
+        with LOCK:
+            body = json.dumps(STATS).encode()
+            if "reset=1" in self.path:
+                for key in STATS:
+                    STATS[key] = 0
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def pace(self, size):
+        """Sleeps for the per-connection rate and the shared downlink."""
+        wait = size / RATE if RATE else 0
+        if TOTAL:
+            now = time.monotonic()
+            with LOCK:
+                start = max(now, SHARED[0])
+                SHARED[0] = start + size / TOTAL
+            wait = max(wait, start + size / TOTAL - now)
+        if wait > 0:
+            time.sleep(wait)
+
     def serve(self, send_body):
         name = self.path.split("?", 1)[0]
+        if name == "/__stats":
+            self.stats()
+            return
         path = root / name.removeprefix("/")
         if not NAME.fullmatch(name) or not path.is_file():
             self.send_error(404)
@@ -40,6 +82,8 @@ class FixtureHandler(http.server.BaseHTTPRequestHandler):
             self.connected = True
             time.sleep(CONNECT)
         time.sleep(LATENCY)
+        with LOCK:
+            STATS["requests"] += 1
         stat = path.stat()
         size = stat.st_size
         start, end = 0, size - 1
@@ -77,8 +121,10 @@ class FixtureHandler(http.server.BaseHTTPRequestHandler):
                         self.close_connection = True
                         break
                     remaining -= len(chunk)
-                    if RATE:
-                        time.sleep(len(chunk) / RATE)
+                    with LOCK:
+                        STATS["bytes"] += len(chunk)
+                    if RATE or TOTAL:
+                        self.pace(len(chunk))
 
     def do_HEAD(self):
         self.serve(False)
