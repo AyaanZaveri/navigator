@@ -200,7 +200,7 @@ test('movie, series and episode routes mount a single detail tree and defer artw
   assert.doesNotMatch(detail, /GlassMaterialProvider|detailGlassReady/);
 });
 
-test('title routes preserve UIKit zoom arbitration and enable the native interior recognizer only after arrival', () => {
+test('title routes preserve UIKit zoom arbitration and enable the content swipe only after arrival', () => {
   const layout = readFileSync(new URL('../app/_layout.tsx', import.meta.url), 'utf8');
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   const route = readFileSync(new URL('../components/details/media-detail-route.tsx', import.meta.url), 'utf8');
@@ -209,30 +209,27 @@ test('title routes preserve UIKit zoom arbitration and enable the native interio
     assert.ok(layout.includes('<Stack.Screen name="' + name + '" options={titleGestureOptions} />'), name);
   }
   assert.match(detail, /gestureEnabled: !streamScreenVisible && !playback && !menuHost.isOpen/);
-  assert.match(detail, /titleNativeGestureOptions\(Platform.Version, width, nativeGestureReady\)/);
+  assert.match(detail, /titleNativeGestureOptions\(Platform.Version, nativeGestureReady\)/);
   assert.match(route, /const nativeGestureReady = useSecondaryDetailReady\(1200, Platform.OS === 'ios'/);
   assert.match(route, /nativeGestureReady=\{nativeGestureReady\}/);
   assert.doesNotMatch(detail, /usePreventZoomTransitionDismissal|TitleBackdropGrabZones/);
 });
 
-test('iOS 26 title routes opt into the patched interior pan without enabling the ordinary content-pop recognizer', async () => {
+test('iOS 26 title routes enable the system content swipe for the zoom only after arrival', async () => {
   const { titleNativeGestureOptions } = await import('../lib/title-navigation-gesture.ts');
   for (const version of ['18.7', '25.0', '26.0', '27.1']) {
-    assert.deepEqual(titleNativeGestureOptions(version, 1024, false), {
+    assert.deepEqual(titleNativeGestureOptions(version, false), {
       fullScreenGestureEnabled: false, gestureResponseDistance: undefined,
     });
   }
-  assert.deepEqual(titleNativeGestureOptions('18.7', 1024, true), {
-    fullScreenGestureEnabled: false, gestureResponseDistance: undefined,
-  });
-  for (const version of ['26.0', '27.1']) {
-    for (const width of [390, 720, 1024, 1366]) {
-      const options = titleNativeGestureOptions(version, width, true);
-      assert.equal(options.fullScreenGestureEnabled, false);
-      assert.deepEqual(options.gestureResponseDistance, { end: Math.round(width * .38) });
-      assert.ok(options.gestureResponseDistance.end > 100);
-      assert.equal(options.animation, undefined, 'do not replace UIKit zoom with a custom slide');
-    }
+  for (const version of ['18.7', '25.4']) {
+    assert.equal(titleNativeGestureOptions(version, true).fullScreenGestureEnabled, false, 'RNScreens slides on older iOS');
+  }
+  for (const version of ['26.0', 26, '27.1']) {
+    const options = titleNativeGestureOptions(version, true);
+    assert.deepEqual(options, { fullScreenGestureEnabled: true, gestureResponseDistance: undefined });
+    assert.ok('gestureResponseDistance' in options, 'clear an earlier interior-pan bound');
+    assert.equal(options.animation, undefined, 'do not replace UIKit zoom with a custom slide');
   }
 });
 

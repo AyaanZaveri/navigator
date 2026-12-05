@@ -190,9 +190,9 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
     // default scroll/zoom arbitration, which caused edge-only behavior.
     navigation.setOptions({
       gestureEnabled: !streamScreenVisible && !playback && !menuHost.isOpen,
-      ...(nativeZoomEnabled ? titleNativeGestureOptions(Platform.Version, width, nativeGestureReady) : {}),
+      ...(nativeZoomEnabled ? titleNativeGestureOptions(Platform.Version, nativeGestureReady) : {}),
     });
-  }, [navigation, playback, streamScreenVisible, menuHost.isOpen, nativeZoomEnabled, width, nativeGestureReady]);
+  }, [navigation, playback, streamScreenVisible, menuHost.isOpen, nativeZoomEnabled, nativeGestureReady]);
   const focused = useIsFocused();
   // Prepare the optional stream UI only after the native title transition.
   // The Play and episode actions can still open it before this idle warm-up.
