@@ -340,7 +340,10 @@ impl Player {
                                 if named == session {
                                     // Direct fallback sources have no relay reads to supersede.
                                     let cancel = media_source.as_ref().filter(|source| source.preview_url() == url).map(|source| source.preview_cancel());
-                                    previews = Some(crate::thumbnails::Previews::new(named, url, headers, emit.clone(), cancel));
+                                    let opened = crate::thumbnails::Previews::new(named, url, headers, emit.clone(), cancel);
+                                    // The grid starts at the playhead, before mpv reports its cache.
+                                    opened.playback(state["position"].as_f64().unwrap_or(0.0), 0.0, false, true);
+                                    previews = Some(opened);
                                 }
                             }
                             if let (Some(previews), Some((request, position))) = (&previews, pending_preview.take()) {
