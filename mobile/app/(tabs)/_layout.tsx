@@ -3,12 +3,15 @@ import { useColorScheme } from 'nativewind';
 import { useAppearancePreference } from '@/lib/appearance';
 import { Platform } from 'react-native';
 import { THEME } from '@/lib/theme';
+import { CardMenuHost } from '@/components/media/card-menu';
 
 export default function TabLayout() {
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
   const appearance = useAppearancePreference();
+  // Android card menus blur the whole screen, tab bar included, so the host wraps the tabs.
   return (
+    <CardMenuHost>
     <NativeTabs tintColor={theme.foreground} sidebarAdaptable={false}
       unstable_nativeProps={{ colorScheme: appearance === 'system' ? 'inherit' : appearance }} {...(Platform.OS === 'android' ? {
       backgroundColor: theme.background, indicatorColor: theme.muted,
@@ -28,5 +31,6 @@ export default function TabLayout() {
         <NativeTabs.Trigger.Label>Settings</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
     </NativeTabs>
+    </CardMenuHost>
   );
 }

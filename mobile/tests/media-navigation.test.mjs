@@ -17,7 +17,7 @@ test('media cards use the native zoom source on iOS 18+ and omit it under Reduce
     assert.match(sourceCard, /<CardLink href=\{\w+\} actions=\{actions\} onPreviewCommit=\{\(\) => \{ zoomLayer\.activate\(\); onOpen\(item\); \}\}/);
     assert.match(sourceCard, /<MediaZoomSource enabled=\{zoomEnabled\} radius=\{styles\.(?:card|poster)\.borderRadius\}>\s*\{(?:poster|face)\([^)]*false\)\}/);
     assert.match(sourceCard, /const (?:poster|face) = \([^)]*\) => <View collapsable=\{false\}/);
-    assert.match(sourceCard, /useCardPressMotion\([^\n]+, !zoomEnabled\)/);
+    assert.match(sourceCard, /useCardPressMotion\([^\n]+, !zoomEnabled, hasMenu \? \{ scale: 0\.9\d+, duration: CARD_MENU_HOLD \} : undefined\)/);
     assert.match(sourceCard, /<Animated.View ref=\{card\} collapsable=\{false\} style=\{zoomEnabled \? undefined : motion.style\}>/);
     // A tap commits the native zoom Link. Only an explicit menu action pushes a route.
     assert.doesNotMatch(sourceCard.match(/onPress=\{[^\n]*/)[0], /router\.push\(/);
@@ -87,7 +87,8 @@ test('the active zoom card, real list cell and every Home ancestor outrank the h
   for (const file of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
     const card = source(file);
     // A press-in raise reorders native ancestors on iOS and stops a rail fling.
-    assert.match(card, /onPressIn=\{motion.onPressIn\}/);
+    assert.match(card, /useCardMenuPress\(\{ anchor: card, scale: motion\.scale, onPressIn: motion\.onPressIn, onPressOut: motion\.onPressOut,/);
+    assert.match(card, /\{\.\.\.menuPress\}/);
     assert.doesNotMatch(card, /zoomLayer\.(?:prepare|releasePress)/);
     assert.match(card, /onPress=\{\(\) => \{ zoomLayer.activate\(\);/);
     assert.match(card, /zIndex: zoomLayer.raised \? 1 : undefined/);

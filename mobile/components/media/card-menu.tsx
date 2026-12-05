@@ -9,9 +9,9 @@ import { BlurTargetView, BlurView } from 'expo-blur';
 import { Link, type Href } from 'expo-router';
 import { CircleMinus, Info, Play, Share2, type LucideIcon } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { Fragment, createContext, useCallback, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { BackHandler, I18nManager, Platform, Pressable, ScrollView, Share, StyleSheet, View, useWindowDimensions } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
@@ -70,20 +70,31 @@ function CardPreviewPanel({ preview, size }: { preview: CardPreview; size: { wid
   </View>;
 }
 
-type CardMenuRequest = {
-  /** The visible card. Measure it, not the touch point. */
-  anchor: RefObject<View | null>;
+/** Android: how long a hold takes to open the menu, and when the lifted copy
+ * starts to mount. Mounting it early lets its artwork and native blur finish
+ * before it appears, so it does not blink in. */
+export const CARD_MENU_HOLD = 350;
+const CARD_MENU_PREPARE = 150;
+
+type CardMenuContent = {
   actions: readonly BoundCardMenuAction[];
   /** A static copy of the card, lifted onto a plate above the blurred page. */
   preview: ReactNode;
   label: string;
 };
-const CardMenuContext = createContext<((request: CardMenuRequest) => void) | null>(null);
+type CardMenuRequest = CardMenuContent & {
+  /** The visible card. Measure it, not the touch point. */
+  anchor: RefObject<View | null>;
+  /** The card's press scale. Measuring includes it, so divide it out. */
+  scale?: SharedValue<number>;
+};
+type CardMenuController = { prepare: (request: CardMenuRequest) => number; open: (id: number) => void; cancel: (id: number) => void };
+const CardMenuContext = createContext<CardMenuController | null>(null);
 const CardMenuOpenContext = createContext(false);
 
-/** Android only: open the screen's card menu, or null when no host is present. */
-export function useCardMenu() {
-  return useContext(CardMenuContext);
+/** Android only: true when a card menu host is present. */
+export function useHasCardMenu() {
+  return !!useContext(CardMenuContext);
 }
 
 /** Android only: true while a card menu is open. Rails stop scrolling, because
@@ -92,51 +103,106 @@ export function useCardMenuOpen() {
   return useContext(CardMenuOpenContext);
 }
 
-/** Wrap a screen that shows title cards. The Android menu blurs the page, so
- * the page must render inside this host's blur target. A screen whose
- * own scroll view is outside the host can lock it with `onOpenChange`. */
-export function CardMenuHost({ children, onOpenChange }: { children: ReactNode; onOpenChange?: (open: boolean) => void }) {
+/** Press handlers for a card with a menu. Without a host (iOS, or a screen
+ * without cards menus) they pass the press motion through unchanged. */
+export function useCardMenuPress({ anchor, scale, content, onPressIn, onPressOut }: {
+  anchor: RefObject<View | null>; scale?: SharedValue<number>; content: () => CardMenuContent; onPressIn?: () => void; onPressOut?: () => void;
+}) {
+  const host = useContext(CardMenuContext);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const prepared = useRef(0);
+  const opened = useRef(false);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  if (!host) return { onPressIn, onPressOut };
+  const prepare = () => { if (!prepared.current) prepared.current = host.prepare({ anchor, scale, ...content() }); };
+  return {
+    onPressIn: () => {
+      onPressIn?.();
+      opened.current = false;
+      clearTimeout(timer.current);
+      timer.current = setTimeout(prepare, CARD_MENU_PREPARE);
+    },
+    onPressOut: () => {
+      onPressOut?.();
+      clearTimeout(timer.current);
+      if (prepared.current && !opened.current) host.cancel(prepared.current);
+      prepared.current = 0;
+    },
+    delayLongPress: CARD_MENU_HOLD,
+    onLongPress: () => {
+      clearTimeout(timer.current);
+      prepare();
+      opened.current = true;
+      host.open(prepared.current);
+    },
+  };
+}
+
+/** Wrap the screens that show title cards. The Android menu blurs everything
+ * under it, so the host wraps the tab navigator: the tab bar blurs with the page. */
+export function CardMenuHost({ children }: { children: ReactNode }) {
   if (Platform.OS !== 'android') return children;
-  return <AndroidCardMenuHost onOpenChange={onOpenChange}>{children}</AndroidCardMenuHost>;
+  return <AndroidCardMenuHost>{children}</AndroidCardMenuHost>;
 }
 
 type Insets = { top: number; bottom: number; left: number; right: number };
-type OpenMenu = { request: CardMenuRequest; anchor: CardMenuRect; frame: { width: number; height: number }; insets: Insets; sequence: number };
+type Placement = { anchor: CardMenuRect; startScale: number; frame: { width: number; height: number }; insets: Insets };
+type MenuState = { id: number; request: CardMenuRequest; placement?: Placement };
 
-function AndroidCardMenuHost({ children, onOpenChange }: { children: ReactNode; onOpenChange?: (open: boolean) => void }) {
+function AndroidCardMenuHost({ children }: { children: ReactNode }) {
   const root = useRef<View>(null);
   const blurTarget = useRef<View>(null);
   const sequence = useRef(0);
-  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const current = useRef<MenuState | null>(null);
+  current.current = menu;
   const { width, height } = useWindowDimensions();
   const safeArea = useSafeAreaInsets();
   // A rotated or resized window invalidates the measured card.
   useEffect(() => setMenu(null), [width, height]);
-  const menuOpen = !!menu;
-  useEffect(() => { onOpenChange?.(menuOpen); }, [onOpenChange, menuOpen]);
-  const open = useCallback((request: CardMenuRequest) => {
-    request.anchor.current?.measure((_x, _y, cardWidth, cardHeight, pageX, pageY) => {
-      root.current?.measure((_rootX, _rootY, rootWidth, rootHeight, rootPageX, rootPageY) => {
-        if (cardWidth <= 0 || cardHeight <= 0 || rootWidth <= 0 || rootHeight <= 0) return;
-        triggerHaptic('impact');
-        setMenu({ request, sequence: ++sequence.current, frame: { width: rootWidth, height: rootHeight },
-          insets: hostInsets(safeArea, { width, height }, { x: rootPageX, y: rootPageY, width: rootWidth, height: rootHeight }),
-          anchor: { x: pageX - rootPageX, y: pageY - rootPageY, width: cardWidth, height: cardHeight } });
+  const menuOpen = !!menu?.placement;
+  const controller = useMemo<CardMenuController>(() => ({
+    prepare: request => {
+      const id = ++sequence.current;
+      setMenu({ id, request });
+      return id;
+    },
+    cancel: id => setMenu(state => state?.id === id && !state.placement ? null : state),
+    open: id => {
+      const state = current.current;
+      if (state?.id !== id) return;
+      const { anchor, scale } = state.request;
+      anchor.current?.measure((_x, _y, cardWidth, cardHeight, pageX, pageY) => {
+        root.current?.measure((_rootX, _rootY, rootWidth, rootHeight, rootPageX, rootPageY) => {
+          if (cardWidth <= 0 || cardHeight <= 0 || rootWidth <= 0 || rootHeight <= 0) { setMenu(null); return; }
+          // The card shrinks about its center while held; recover its real size.
+          const startScale = Math.min(1, Math.max(0.5, scale?.get() ?? 1));
+          const naturalWidth = cardWidth / startScale;
+          const naturalHeight = cardHeight / startScale;
+          const placement: Placement = { startScale, frame: { width: rootWidth, height: rootHeight },
+            insets: hostInsets(safeArea, { width, height }, { x: rootPageX, y: rootPageY, width: rootWidth, height: rootHeight }),
+            anchor: { x: pageX - rootPageX - (naturalWidth - cardWidth) / 2, y: pageY - rootPageY - (naturalHeight - cardHeight) / 2, width: naturalWidth, height: naturalHeight } };
+          triggerHaptic('impact');
+          setMenu(state => state?.id === id ? { ...state, placement } : state);
+        });
       });
-    });
-  }, [safeArea, width, height]);
+    },
+  }), [safeArea, width, height]);
   const closed = useCallback(() => setMenu(null), []);
-  return <CardMenuContext.Provider value={open}>
+  return <CardMenuContext.Provider value={controller}>
     <CardMenuOpenContext.Provider value={menuOpen}>
       <View ref={root} collapsable={false} style={styles.host}>
-        <BlurTargetView ref={blurTarget} style={styles.host} importantForAccessibility={menu ? 'no-hide-descendants' : 'auto'}>{children}</BlurTargetView>
-        {menu && <AndroidCardMenu key={menu.sequence} {...menu} blurTarget={blurTarget} onClosed={closed} />}
+        <BlurTargetView ref={blurTarget} style={styles.host} importantForAccessibility={menuOpen ? 'no-hide-descendants' : 'auto'}>{children}</BlurTargetView>
+        {menu && <AndroidCardMenu key={menu.id} request={menu.request} placement={menu.placement} blurTarget={blurTarget} onClosed={closed} />}
       </View>
     </CardMenuOpenContext.Provider>
   </CardMenuContext.Provider>;
 }
 
-function AndroidCardMenu({ request, anchor, frame, insets, blurTarget, onClosed }: OpenMenu & { blurTarget: RefObject<View | null>; onClosed: () => void }) {
+/** Mounted, invisible, while the card is still held, then placed and shown
+ * when the hold completes. Keep the element tree the same in both phases, so
+ * the lifted copy is not mounted a second time. */
+function AndroidCardMenu({ request, placement, blurTarget, onClosed }: { request: CardMenuRequest; placement?: Placement; blurTarget: RefObject<View | null>; onClosed: () => void }) {
   const { colorScheme } = useColorScheme();
   const appearance = colorScheme ?? 'light';
   const theme = THEME[appearance];
@@ -147,8 +213,12 @@ function AndroidCardMenu({ request, anchor, frame, insets, blurTarget, onClosed 
   const progress = useSharedValue(0);
   const closing = useRef(false);
   const metrics = cardMenuMetrics(request.actions, fontScale);
-  const layout = cardMenuLayout({ frame, insets, anchor, menuWidth: metrics.width, menuHeight: metrics.height });
-  const { from, scale } = layout;
+  const layout = placement && cardMenuLayout({ frame: placement.frame, insets: placement.insets, anchor: placement.anchor, menuWidth: metrics.width, menuHeight: metrics.height });
+  const shown = !!layout;
+  const from = layout?.from ?? { x: 0, y: 0 };
+  const scale = layout?.scale ?? 1;
+  // The copy starts at the held card's anticipation scale and springs up from it.
+  const start = placement?.startScale ?? 1;
   const primary = request.actions[0];
   // Plain white or black at half strength, so the blurred page shows through
   // as frost. Without a blur behind, firm the plate up to stay legible.
@@ -156,11 +226,12 @@ function AndroidCardMenu({ request, anchor, frame, insets, blurTarget, onClosed 
   const hairline = dark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.06)';
   // The scrim does less when the blur pushes the page back, more when it is alone.
   const scrim = canBlur ? (dark ? 'rgba(0, 0, 0, 0.30)' : 'rgba(0, 0, 0, 0.10)') : (dark ? 'rgba(0, 0, 0, 0.62)' : 'rgba(0, 0, 0, 0.36)');
-  useAndroidBackPreviewBlocked(true);
+  useAndroidBackPreviewBlocked(shown);
   useEffect(() => {
+    if (!shown) return;
     // Under-damped on purpose: the small overshoot is the card coming off the page.
     progress.set(reduceMotion ? withTiming(1, { duration: 140, easing: Easing.linear }) : withSpring(1, liftSpring));
-  }, [reduceMotion, progress]);
+  }, [shown, reduceMotion, progress]);
   const close = useCallback(() => {
     if (closing.current) return false;
     closing.current = true;
@@ -168,16 +239,17 @@ function AndroidCardMenu({ request, anchor, frame, insets, blurTarget, onClosed 
     return true;
   }, [onClosed, reduceMotion, progress]);
   useEffect(() => {
+    if (!shown) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { close(); return true; });
     return () => subscription.remove();
-  }, [close]);
+  }, [shown, close]);
   // Fade the blurred page in with one opacity rather than animating the blur radius.
   const backdropStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, progress.get())) }));
   const plateStyle = useAnimatedStyle(() => {
     const p = progress.get();
     if (reduceMotion) return { opacity: Math.min(1, Math.max(0, p)), transform: [{ scale }] };
     // Quick, because it starts over the very card it copies: only the plate arrives.
-    return { opacity: Math.min(1, Math.max(0, p * 3)), transform: [{ translateX: from.x * (1 - p) }, { translateY: from.y * (1 - p) }, { scale: 1 + (scale - 1) * p }] };
+    return { opacity: Math.min(1, Math.max(0, p * 3)), transform: [{ translateX: from.x * (1 - p) }, { translateY: from.y * (1 - p) }, { scale: start + (scale - start) * p }] };
   });
   const menuStyle = useAnimatedStyle(() => {
     const p = progress.get();
@@ -186,18 +258,18 @@ function AndroidCardMenu({ request, anchor, frame, insets, blurTarget, onClosed 
     // Grows out of the corner nearest the card and travels with it.
     return { opacity, transform: [{ translateX: from.x * (1 - p) }, { translateY: from.y * (1 - p) }, { scale: 0.55 + 0.45 * p }] };
   });
-  return <View style={styles.overlay}>
+  return <View style={styles.overlay} pointerEvents={shown ? 'auto' : 'none'} importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}>
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, backdropStyle]}>
-      {canBlur && <BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" tint={dark ? 'systemUltraThinMaterialDark' : 'systemUltraThinMaterial'} intensity={100} style={StyleSheet.absoluteFill} />}
+      {shown && canBlur && <BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" tint={dark ? 'systemUltraThinMaterialDark' : 'systemUltraThinMaterial'} intensity={100} style={StyleSheet.absoluteFill} />}
       <View style={[StyleSheet.absoluteFill, { backgroundColor: scrim }]} />
     </Animated.View>
-    <Pressable accessibilityRole="button" accessibilityLabel="Dismiss actions" onPress={close} style={StyleSheet.absoluteFill} />
+    {shown && <Pressable accessibilityRole="button" accessibilityLabel="Dismiss actions" onPress={close} style={StyleSheet.absoluteFill} />}
     <AnimatedPressable accessibilityRole="button" accessibilityLabel={primary ? `${primary.label}, ${request.label}` : request.label}
       disabled={!primary} onPress={() => { if (close()) primary?.run(); }}
-      style={[styles.plate, { left: layout.plate.x, top: layout.plate.y, width: layout.plate.width, height: layout.plate.height, backgroundColor: plate, borderColor: hairline }, plateStyle]}>
-      <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={[styles.picture, { width: anchor.width, height: anchor.height }]}>{request.preview}</View>
+      style={[styles.plate, layout ? { left: layout.plate.x, top: layout.plate.y, width: layout.plate.width, height: layout.plate.height } : styles.preparing, { backgroundColor: plate, borderColor: hairline }, plateStyle]}>
+      <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={[styles.picture, placement && { width: placement.anchor.width, height: placement.anchor.height }]}>{request.preview}</View>
     </AnimatedPressable>
-    <Animated.View accessibilityViewIsModal accessibilityLabel={`Actions for ${request.label}`} onAccessibilityEscape={close}
+    {layout && <Animated.View accessibilityViewIsModal accessibilityLabel={`Actions for ${request.label}`} onAccessibilityEscape={close}
       style={[styles.menu, { left: layout.menuLeft, top: layout.menuTop, width: layout.menuWidth, maxHeight: layout.maxHeight, backgroundColor: plate, borderColor: hairline,
         // The string form rejects fractional pixels, so pass numbers.
         transformOrigin: [layout.alignEnd ? '100%' : 0, layout.opensBelow ? 0 : '100%', 0] }, menuStyle]}>
@@ -219,13 +291,15 @@ function AndroidCardMenu({ request, anchor, frame, insets, blurTarget, onClosed 
           </Fragment>;
         })}
       </ScrollView>
-    </Animated.View>
+    </Animated.View>}
   </View>;
 }
 
 const styles = StyleSheet.create({
   host: { flex: 1 },
   overlay: { ...StyleSheet.absoluteFill, zIndex: 30, direction: 'ltr' },
+  // While the card is still held: mounted at the corner, fully transparent.
+  preparing: { left: 0, top: 0 },
   plate: { position: 'absolute', padding: CARD_LIFT_PADDING, borderRadius: CARD_LIFT_RADIUS, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, boxShadow: '0 10px 30px rgba(0, 0, 0, 0.32)' },
   // Corners parallel to the plate's.
   picture: { borderRadius: CARD_LIFT_RADIUS - CARD_LIFT_PADDING, borderCurve: 'continuous', overflow: 'hidden' },

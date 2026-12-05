@@ -79,16 +79,22 @@ test('iOS uses the native Expo Router context menu; Android uses the shared blur
   // One heavy public-API blur of the page; the plates are translucent over it.
   assert.match(menu, /blurMethod="dimezisBlurViewSdk31Plus" tint=\{dark \? 'systemUltraThinMaterialDark' : 'systemUltraThinMaterial'\} intensity=\{100\}/);
   assert.match(menu, /const ROW_RADIUS = 14;/);
-  assert.match(menu, /useAndroidBackPreviewBlocked\(true\)/);
+  assert.match(menu, /useAndroidBackPreviewBlocked\(shown\)/);
   assert.match(menu, /BackHandler\.addEventListener\('hardwareBackPress'/);
   assert.match(menu, /accessibilityViewIsModal/);
   for (const card of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
-    assert.match(source(card), /delayLongPress=\{400\} onLongPress=\{cardMenu \? \(\) => cardMenu\(/);
+    // The held card keeps shrinking until the menu opens, as on iOS.
+    assert.match(source(card), /useCardPressMotion\([^\n]+hasMenu \? \{ scale: 0\.9\d+, duration: CARD_MENU_HOLD \}/);
+    assert.match(source(card), /\{\.\.\.menuPress\}/);
   }
   const home = source('app/(tabs)/index.tsx');
   const search = source('app/(tabs)/search.tsx');
-  assert.match(home, /<CardMenuHost onOpenChange=\{setCardMenuOpen\}>\{Platform\.OS === 'android'/);
-  assert.match(search, /<CardMenuHost onOpenChange=\{setCardMenuOpen\}>\s*<View testID="search-page"/);
+  // One host around the tab navigator, so the tab bar blurs with the page.
+  assert.match(source('app/(tabs)/_layout.tsx'), /<CardMenuHost>\s*<NativeTabs/);
+  for (const screen of [home, search]) {
+    assert.match(screen, /const cardMenuOpen = useCardMenuOpen\(\);/);
+    assert.doesNotMatch(screen, /<CardMenuHost/);
+  }
   // The finger that opened the menu must not scroll the page or a rail under it.
   assert.match(home, /removeClippedSubviews=\{false\} scrollEnabled=\{!cardMenuOpen\}/);
   assert.match(search, /scrollEnabled=\{!cardMenuOpen\}/);
@@ -143,4 +149,24 @@ test('only the safe-area insets that overlap the host count', () => {
   // A tab screen ending 80 points above the window bottom: the 24-point system inset is already outside it.
   assert.deepEqual(hostInsets({ top: 40, bottom: 24, left: 0, right: 0 }, window, { x: 0, y: 0, width: 400, height: 820 }), { top: 40, bottom: 0, left: 0, right: 0 });
   assert.deepEqual(hostInsets({ top: 40, bottom: 24, left: 0, right: 0 }, window, { x: 0, y: 0, width: 400, height: 900 }).bottom, 24);
+});
+
+test('the Android copy mounts during the hold and starts at the held card size', async () => {
+  const { readFileSync } = await import('node:fs');
+  const menu = readFileSync(new URL('../components/media/card-menu.tsx', import.meta.url), 'utf8');
+  assert.match(menu, /export const CARD_MENU_HOLD = 350;\nconst CARD_MENU_PREPARE = 150;/);
+  assert.match(menu, /timer\.current = setTimeout\(prepare, CARD_MENU_PREPARE\);/);
+  // Measuring includes the press scale; recover the natural size around the same center.
+  assert.match(menu, /const naturalWidth = cardWidth \/ startScale;/);
+  assert.match(menu, /\{ scale: start \+ \(scale - start\) \* p \}/);
+  // A hidden copy does not take touches, Back or accessibility focus.
+  assert.match(menu, /pointerEvents=\{shown \? 'auto' : 'none'\} importantForAccessibility=\{shown \? 'auto' : 'no-hide-descendants'\}/);
+  assert.match(menu, /useAndroidBackPreviewBlocked\(shown\);/);
+});
+
+test('the iOS preview panel fits the bounds UIKit gives it', async () => {
+  const { readFileSync } = await import('node:fs');
+  const menu = readFileSync(new URL('../components/media/card-menu.tsx', import.meta.url), 'utf8');
+  assert.match(menu, /previewPanel: \{ padding: CARD_PREVIEW_PADDING, maxWidth: '100%', maxHeight: '100%' \}/);
+  assert.match(menu, /previewArtwork: \{ alignSelf: 'stretch', flexShrink: 1, minHeight: 0,/);
 });

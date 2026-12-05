@@ -4,7 +4,7 @@ import { HomeHero } from '@/components/home/home-hero';
 import { useHeroEdgeZoom } from '@/components/home/use-hero-edge-zoom';
 import { MediaZoomSection } from '@/components/media/media-zoom-layer';
 import { MediaSection } from '@/components/media/media-section';
-import { CardMenuHost } from '@/components/media/card-menu';
+import { useCardMenuOpen } from '@/components/media/card-menu';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { rememberTitleSummary, useTitlePrefetch } from '@/lib/title-cache';
@@ -104,7 +104,7 @@ export default function HomeScreen() {
   }, [canWarmDetail, focused]);
   const [artworkUri, setArtworkUri] = useState<string>();
   // Android: the finger that opened a card menu must not scroll the page under it.
-  const [cardMenuOpen, setCardMenuOpen] = useState(false);
+  const cardMenuOpen = useCardMenuOpen();
   const heroGeometry = heroLayout(width, height, insets.left, insets.right);
   const artworkHeight = heroGeometry.height - 4;
   const { style: statusStyle, onScroll, scrollY } = useArtworkStatusBar(hasHero ? artworkUri : undefined, colorScheme !== 'dark', focused, insets.top, artworkHeight, true);
@@ -174,8 +174,7 @@ export default function HomeScreen() {
   return (
     <>
     <FocusedHomeStatusBar style={statusStyle} />
-    {/* Android blurs Home behind a card's press-and-hold menu. iOS uses native context menus. */}
-    <CardMenuHost onOpenChange={setCardMenuOpen}>{Platform.OS === 'android' ? <GestureDetector gesture={scrollGesture}>{androidScroll}</GestureDetector> : scroll}</CardMenuHost>
+    {Platform.OS === 'android' ? <GestureDetector gesture={scrollGesture}>{androidScroll}</GestureDetector> : scroll}
     </>
   );
 }
