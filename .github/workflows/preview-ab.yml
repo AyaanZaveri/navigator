@@ -48,6 +48,8 @@ jobs:
           - { name: aether-v0.8.1, ref: release-v0.8.1, release: v0.8.1, engine: aether, os: xcode-27 }
           - { name: libmpv-v0.7.7, ref: release-v0.7.7, release: v0.7.7, engine: libmpv, os: macos-15 }
           - { name: libmpv-v0.8.1, ref: release-v0.8.1, release: v0.8.1, engine: libmpv, os: macos-15 }
+          - { name: aether-fixed, ref: preview-fix, release: fixed, engine: aether, os: xcode-27 }
+          - { name: libmpv-fixed, ref: preview-fix, release: fixed, engine: libmpv, os: macos-15 }
     name: measure ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -92,9 +94,11 @@ jobs:
           # connection, 300 Mbit/s shared by every connection.
           FIXTURE_CONNECT_MS=250 FIXTURE_LATENCY_MS=200 FIXTURE_BYTES_PER_SECOND=12500000 FIXTURE_TOTAL_BYTES_PER_SECOND=37500000 \
             python3 harness/scripts/aether-fixture-server.py "$PWD/fixture" 18770 > "$RUNNER_TEMP/origin-debrid.log" 2>&1 &
-          # CDN-like: faster setup, 240 Mbit/s per connection, 500 Mbit/s shared.
-          FIXTURE_CONNECT_MS=120 FIXTURE_LATENCY_MS=50 FIXTURE_BYTES_PER_SECOND=30000000 FIXTURE_TOTAL_BYTES_PER_SECOND=62500000 \
-            python3 harness/scripts/aether-fixture-server.py "$PWD/fixture" 18771 > "$RUNNER_TEMP/origin-cdn.log" 2>&1 &
+          # Slow link, from a user's trace of a 4K remux on TorBox: about
+          # 130 ms to first byte, 40 Mbit/s per connection, and 64 Mbit/s in
+          # total. The 40 Mbit/s title leaves about 3 MB/s for previews.
+          FIXTURE_CONNECT_MS=150 FIXTURE_LATENCY_MS=120 FIXTURE_BYTES_PER_SECOND=5000000 FIXTURE_TOTAL_BYTES_PER_SECOND=8000000 \
+            python3 harness/scripts/aether-fixture-server.py "$PWD/fixture" 18771 > "$RUNNER_TEMP/origin-slow.log" 2>&1 &
           curl --fail --retry 8 --retry-connrefused --head http://127.0.0.1:18770/hevc-2160p.mkv
           curl --fail --retry 8 --retry-connrefused --head http://127.0.0.1:18771/hevc-2160p.mkv
       # swift test enables @testable imports in a release build; swift build does not.
@@ -114,6 +118,14 @@ jobs:
         run: |
           node scripts/fetch-desktop-libs.mjs
           cargo test --release --manifest-path desktop/Cargo.toml --locked --no-run
+      - name: Run the preview unit tests (fixed code)
+        if: matrix.release == 'fixed'
+        run: |
+          if [ "${{ matrix.engine }}" = aether ]; then
+            swift test -c release --package-path desktop/macos/aether
+          else
+            cargo test --release --manifest-path desktop/Cargo.toml --locked -- protocol thumbnails media_cache thumbnail_images
+          fi
       - name: Measure
         env:
           ENGINE: ${{ matrix.engine }}
@@ -136,13 +148,16 @@ jobs:
           }
           for round in 1 2; do
             if [ "$ENGINE" = aether ]; then
+              run aether 4k-slow-link 18771 aether
               run aether 4k-debrid 18770 aether
-              run aether 4k-cdn 18771 aether
             else
+              run navigator 4k-slow-link 18771 libmpv-macos
               run navigator 4k-debrid 18770 libmpv-macos
-              run direct 4k-debrid 18770 aiostreams-direct-macos
-              run navigator 4k-cdn 18771 libmpv-macos
-              run direct 4k-cdn 18771 aiostreams-direct-macos
+              # The upstream crate is unpatched in 0.7.7: AIOStreams as it ships.
+              if [ "$RELEASE" = v0.7.7 ]; then
+                run direct 4k-slow-link 18771 aiostreams-direct-macos
+                run direct 4k-debrid 18770 aiostreams-direct-macos
+              fi
             fi
           done
       - name: Summarize this job
