@@ -13,10 +13,6 @@ use std::{
 /// control hides. A warm hint after this interval reopens them if they idled out.
 const KEEP_DECODERS: Duration = Duration::from_secs(45);
 const WARM_AFTER: Duration = Duration::from_secs(35);
-/// Keyframes a resting target may be from the frame on screen and still count
-/// as the same scrub. A larger distance is a jump, and reads for the old area
-/// are superseded.
-const JUMP_KEYFRAMES: usize = 3;
 /// Time without a new target before the pointer counts as resting. During a
 /// scrub, targets arrive every 24 ms and in-flight reads must finish, so the
 /// seek bar keeps showing frames along the way.
@@ -191,11 +187,12 @@ impl Previews {
         }
     }
 }
-/// After a jump, every fetch worker may still wait on a keyframe in the old
-/// area. When the pointer rests on a target that waits for a worker, far from
-/// the frame on screen, supersede those reads so a worker takes it at once.
-/// Superseding on every target would cancel each read a scrub starts, and the
-/// seek bar would show nothing until the pointer stopped.
+/// When the pointer rests on a keyframe whose picture is not on screen yet,
+/// supersede every other preview read. The target's own read keeps going and
+/// gets the whole link, which matters while a high-bitrate title plays on a
+/// slow connection. If no worker has the target yet, a freed worker takes it
+/// at once. During a scrub, targets arrive every 24 ms, so reads for passed
+/// targets keep running and the seek bar shows the frames they return.
 fn supersede_after_rest(shared: &Shared) {
     let mut state = shared.state.lock().unwrap();
     loop {
@@ -212,16 +209,21 @@ fn supersede_after_rest(shared: &Shared) {
             continue;
         }
         state.armed = None;
-        let jumped = state.wanted.filter(|wanted| wanted.id == request)
+        let keep = state.wanted.filter(|wanted| wanted.id == request)
             .zip(state.decoder.as_ref())
-            .is_some_and(|(wanted, decoder)| {
+            .and_then(|(wanted, decoder)| {
                 let keys = decoder.keyframes();
-                let index = keys.at(wanted.position);
-                decoder.waiting()
-                    && state.shown.is_none_or(|shown| index.abs_diff(keys.at(shown)) > JUMP_KEYFRAMES)
+                let target = keys.entries.get(keys.at(wanted.position))?;
+                if state.shown == Some(target.time_ms) {
+                    return None;
+                }
+                // Matroska keyframes in one cluster share its offset and its reads.
+                let end = keys.entries.iter().map(|key| key.offset).filter(|&offset| offset > target.offset)
+                    .min().unwrap_or(u64::MAX);
+                Some(target.offset..end)
             });
-        if jumped && let Some(cancel) = &shared.cancel {
-            cancel.cancel();
+        if let (Some(keep), Some(cancel)) = (keep, &shared.cancel) {
+            cancel.cancel_except(keep);
         }
     }
 }
