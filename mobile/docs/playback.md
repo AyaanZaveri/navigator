@@ -44,6 +44,16 @@ Primary sources at the pinned revision:
 
 One pipeline per source keeps the visible playback clock unchanged. The Android install-time patch samples the decoded thumbnail before passing its native image reference to Expo Image. If the platform retriever returns only black or transparent samples, it releases that retriever and switches to Media3 FrameExtractor for the source. This handles successful extraction calls that return unusable pixels without retrying the same decoder for every scrub. Expo Video 56.1.4 uses MediaMetadataRetriever on Android and AVAssetImageGenerator on iOS. AetherEngine uses a frame extractor for bundled files and the active playback cache for remote previews. All three paths send native image references directly to Expo Image. The lab limits images to 320 × 180, serializes extraction, shares duplicate requests and uses a 24-entry cache with an 8 MiB decoded-size budget. Scrub requests use one-second buckets and have priority over the eight available chapter slots. Source replacement disposes pending requests and ignores late results.
 
+### Seek bar previews for streams
+
+For an HTTP(S) title, the seek bar uses the NavigatorPreview native module (`native/preview`, contract in `lib/native-preview.ts`). It reads keyframes from the origin with HTTP range requests, apart from the player's connection and buffer, as the desktop app does. It reads the Matroska cues or MP4 sample tables, fetches each keyframe alone, and decodes it with VideoToolbox on iOS or MediaCodec on Android. The iOS module uses a copy of the desktop `KeyframePreviewer.swift`, and a unit test keeps the copy equal to the desktop file. The Android module is a Kotlin port of the same rules:
+
+- While the finger moves, the nearest cached keyframe within 20 to 90 seconds (1% of the title) shows at once. The exact keyframe replaces it when it arrives.
+- When the finger moves to another keyframe, reads less than half done and more than three keyframes away stop, so the newest target gets the link.
+- While nobody scrubs and playback has at least 10 seconds buffered, a background grid fetches one keyframe at a time: dense near the playhead, then across the title. It stops at 320 frames.
+
+Local files, and titles the module cannot read or decode (for example, a device without a 10-bit HEVC decoder), use the player's extractor described above. The `Mobile preview latency` workflow measures both platforms against a throttled 4K origin with the desktop A/B scenarios (`lib/preview-bench.ts`).
+
 Expo Video uses the known fixture timestamps for the chapter test. AetherEngine reads the embedded chapter names and timestamps. The lab displays the elapsed time between the first preview request and image display, then repeats that measurement for a cache hit. The measurement includes UI work and provides a sample for the current runner.
 
 - [Expo native thumbnails](https://docs.expo.dev/versions/v56.0.0/sdk/video/#generatethumbnailsasynctimes-options)
