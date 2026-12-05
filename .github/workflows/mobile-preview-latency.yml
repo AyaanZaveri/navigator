@@ -1,0 +1,198 @@
+name: Mobile preview latency
+
+# Runs the desktop seek preview A/B scenarios on the iOS app (AetherEngine, on
+# a simulator) and the Android app (Media3, on an emulator). The app's own
+# seek bar preview code reads a 4K HEVC remux-like title from a throttled
+# origin: debrid-like, and a slow link from a user's TorBox trace. A 1080p
+# 8-bit title shows whether a failure comes from the emulator's decoders.
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platforms to measure
+        type: choice
+        options: [both, ios, android]
+        default: both
+  push:
+    branches: [mobile-preview-latency, 'mobile-preview-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-preview-latency-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+  MAESTRO_CLI_NO_ANALYTICS: 'true'
+  COCOAPODS_DISABLE_STATS: 'true'
+  # Enables the benchmark route and plain HTTP to 127.0.0.1.
+  NAVIGATOR_ADAPTIVE_FIXTURES: '1'
+  FIXTURE_KEY: mobile-preview-fixtures-v1
+
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: fixture
+          key: ${{ env.FIXTURE_KEY }}
+          enableCrossOsArchive: true
+      - name: Generate 4K HEVC 10-bit and 1080p HEVC 8-bit titles with 5-second keyframes
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          mkdir -p fixture
+          # Film-grain noise keeps keyframes large, as in a UHD remux.
+          ffmpeg -v error -y -f lavfi -i 'testsrc2=size=3840x2160:rate=24:duration=330' -f lavfi -i 'sine=frequency=440:duration=330' \
+            -vf 'noise=alls=8:allf=t,format=yuv420p10le' -c:v libx265 -preset ultrafast -b:v 40M -maxrate 60M -bufsize 80M \
+            -x265-params 'log-level=error:keyint=120:min-keyint=120:scenecut=0' -c:a aac fixture/hevc-2160p.mkv
+          ffmpeg -v error -y -f lavfi -i 'testsrc2=size=1920x1080:rate=24:duration=330' -f lavfi -i 'sine=frequency=440:duration=330' \
+            -vf 'noise=alls=8:allf=t,format=yuv420p' -c:v libx265 -preset ultrafast -b:v 8M \
+            -x265-params 'log-level=error:keyint=120:min-keyint=120:scenecut=0' -c:a aac fixture/hevc-1080p.mkv
+      - run: ls -l fixture
+
+  android:
+    if: ${{ github.event_name == 'push' || inputs.platform != 'ios' }}
+    needs: fixture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    defaults:
+      run:
+        working-directory: mobile
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - name: Install Maestro
+        run: bash scripts/install-maestro.sh
+      - name: Configure Android SDK
+        run: bash scripts/configure-android-sdk.sh
+      - name: Build standalone Android app
+        run: |
+          mkdir -p test-results
+          npx expo prebuild --platform android --no-install
+          cd android
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m" --no-daemon | tee ../test-results/android-build.log
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fixture
+          key: ${{ env.FIXTURE_KEY }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Start API 35 emulator and install app
+        run: bash scripts/prepare-android-device.sh
+      - name: Start the origins and the row collector
+        run: bash scripts/start-preview-bench-origins.sh "$GITHUB_WORKSPACE/fixture" "$RUNNER_TEMP"
+      - name: Measure seek previews
+        run: |
+          adb reverse tcp:18770 tcp:18770
+          adb reverse tcp:18771 tcp:18771
+          adb reverse tcp:18790 tcp:18790
+          bash scripts/measure-preview-bench.sh android "$RUNNER_TEMP/preview-bench.jsonl" test-results/preview-bench
+      - name: Summarize
+        if: always()
+        run: |
+          cp "$RUNNER_TEMP/preview-bench.jsonl" test-results/ 2>/dev/null || true
+          python3 scripts/summarize-preview-bench.py "$RUNNER_TEMP/preview-bench.jsonl" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Collect Android diagnostics
+        if: always()
+        continue-on-error: true
+        run: |
+          mkdir -p test-results
+          timeout 15 adb logcat -d -t 5000 > test-results/logcat.txt || true
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: mobile-preview-latency-android
+          path: mobile/test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+  ios:
+    if: ${{ github.event_name == 'push' || inputs.platform != 'android' }}
+    needs: fixture
+    runs-on: xcode-27
+    timeout-minutes: 150
+    env:
+      NAVIGATOR_IOS_AETHER: '1'
+    defaults:
+      run:
+        working-directory: mobile
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - name: Install Maestro
+        run: bash scripts/install-maestro.sh
+      - name: Generate native iOS app
+        run: |
+          mkdir -p test-results
+          npx expo prebuild --platform ios --no-install
+          cd ios
+          pod install | tee ../test-results/pods.log
+      - name: Build unsigned standalone iPhone app
+        run: |
+          workspace=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
+          test -n "$workspace"
+          xcodebuild -workspace "$workspace" -scheme Navigator -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/navigator-preview-ios" \
+            ONLY_ACTIVE_ARCH=YES ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO > test-results/ios-build.log 2>&1 \
+            || { tail -100 test-results/ios-build.log; exit 1; }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fixture
+          key: ${{ env.FIXTURE_KEY }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Boot an iPhone simulator and install the app
+        run: |
+          app=$(find "$RUNNER_TEMP/navigator-preview-ios/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)
+          test -n "$app"
+          xcrun simctl list devices available -j > test-results/available-devices.json
+          device=$(python3 scripts/select_ios_simulator.py iPhone < test-results/available-devices.json)
+          python3 scripts/select_ios_simulator.py iPhone --json < test-results/available-devices.json | tee test-results/device.json
+          xcrun simctl boot "$device" || true
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$app"
+          echo "IOS_DEVICE=$device" >> "$GITHUB_ENV"
+      - name: Start the origins and the row collector
+        run: bash scripts/start-preview-bench-origins.sh "$GITHUB_WORKSPACE/fixture" "$RUNNER_TEMP"
+      - name: Measure seek previews
+        run: bash scripts/measure-preview-bench.sh ios "$RUNNER_TEMP/preview-bench.jsonl" test-results/preview-bench "$IOS_DEVICE"
+      - name: Summarize
+        if: always()
+        run: |
+          cp "$RUNNER_TEMP/preview-bench.jsonl" test-results/ 2>/dev/null || true
+          python3 scripts/summarize-preview-bench.py "$RUNNER_TEMP/preview-bench.jsonl" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Collect simulator diagnostics
+        if: always()
+        continue-on-error: true
+        run: |
+          [ -n "${IOS_DEVICE:-}" ] && xcrun simctl spawn "$IOS_DEVICE" log show --last 60m --predicate 'process == "Navigator"' > test-results/simulator.log || true
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: mobile-preview-latency-ios
+          path: mobile/test-results/
+          if-no-files-found: warn
+          retention-days: 7
