@@ -93,7 +93,7 @@ function FloatingTabButton({ icon: Icon, label, dark, isFocused = false, style: 
     <Pressable {...props} role="tab" aria-selected={isFocused} accessibilityLabel={label}
       android_ripple={androidButtonRipple(Platform.OS, dark)} style={styles.item}>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.indicator, { backgroundColor: theme.secondary }, indicator]} />
-      <Icon size={20} color={color} strokeWidth={isFocused ? 2.25 : 2} />
+      <Icon size={20} color={color} strokeWidth={2} />
       <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.label, { color }]}>{label}</Text>
     </Pressable>
   );
