@@ -97,9 +97,10 @@ jobs:
             python3 harness/scripts/aether-fixture-server.py "$PWD/fixture" 18771 > "$RUNNER_TEMP/origin-cdn.log" 2>&1 &
           curl --fail --retry 8 --retry-connrefused --head http://127.0.0.1:18770/hevc-2160p.mkv
           curl --fail --retry 8 --retry-connrefused --head http://127.0.0.1:18771/hevc-2160p.mkv
+      # swift test enables @testable imports in a release build; swift build does not.
       - name: Build AetherEngine tests
         if: matrix.engine == 'aether'
-        run: swift build -c release --build-tests --package-path desktop/macos/aether
+        run: swift test -c release --package-path desktop/macos/aether --filter previewAB
       - uses: dtolnay/rust-toolchain@3da603d4464771f1a8c3dd4acb41f03bc8107551 # 1.92.0
         if: matrix.engine == 'libmpv'
         with:
@@ -127,7 +128,7 @@ jobs:
             export NAVIGATOR_PREVIEW_PROFILE="$RELEASE/$profile"
             export NAVIGATOR_PREVIEW_LATENCY_FIXTURE="http://127.0.0.1:$port/hevc-2160p.mkv"
             case $harness in
-              aether) swift test -c release --skip-build --package-path desktop/macos/aether --filter previewAB 2>&1 | tee "$log" ;;
+              aether) swift test -c release --package-path desktop/macos/aether --filter previewAB 2>&1 | tee "$log" ;;
               navigator) cargo test --release --manifest-path desktop/Cargo.toml --locked ab_navigator_latency -- --ignored --nocapture 2>&1 | tee "$log" ;;
               direct) cargo test --release --manifest-path desktop/Cargo.toml --locked ab_aiostreams_direct_latency -- --ignored --nocapture 2>&1 | tee "$log" ;;
             esac
