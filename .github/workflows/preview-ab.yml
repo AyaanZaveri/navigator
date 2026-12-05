@@ -1,0 +1,176 @@
+name: Preview A/B
+
+# Runs the same seek preview scenarios on the 0.7.7 and 0.8.1 release code,
+# on AetherEngine and libmpv (macOS), and on the upstream AIOStreams thumbnail
+# Session reading the origin directly. The origin is a 4K HEVC remux-like file
+# behind a debrid-like server with a shared downlink cap.
+on:
+  workflow_dispatch:
+  push:
+    branches: [preview-ab, 'preview-ab-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-ab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: fixture
+          key: preview-ab-4k-hevc-v1
+      - name: Generate a 4K HEVC 10-bit title with 5-second keyframes
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          mkdir -p fixture
+          # Film-grain noise keeps keyframes large, as in a UHD remux.
+          ffmpeg -v error -y -f lavfi -i 'testsrc2=size=3840x2160:rate=24:duration=330' -f lavfi -i 'sine=frequency=440:duration=330' \
+            -vf 'noise=alls=8:allf=t,format=yuv420p10le' -c:v libx265 -preset ultrafast -b:v 40M -maxrate 60M -bufsize 80M \
+            -x265-params 'log-level=error:keyint=120:min-keyint=120:scenecut=0' -c:a aac fixture/hevc-2160p.mkv
+      - run: ls -l fixture
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: preview-ab-fixture
+          path: fixture/hevc-2160p.mkv
+          compression-level: 0
+          retention-days: 3
+
+  measure:
+    needs: fixture
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: aether-v0.7.7, ref: release-v0.7.7, release: v0.7.7, engine: aether, os: xcode-27 }
+          - { name: aether-v0.8.1, ref: release-v0.8.1, release: v0.8.1, engine: aether, os: xcode-27 }
+          - { name: libmpv-v0.7.7, ref: release-v0.7.7, release: v0.7.7, engine: libmpv, os: macos-15 }
+          - { name: libmpv-v0.8.1, ref: release-v0.8.1, release: v0.8.1, engine: libmpv, os: macos-15 }
+    name: measure ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      NAVIGATOR_PREVIEW_STRICT: "0"
+      NAVIGATOR_PREVIEW_TRACE: "1"
+      # Production sends the warm hint when the pointer returns.
+      NAVIGATOR_PREVIEW_WARM: "1"
+      # 0.8.1 keeps spare preview connections only outside unit tests. The
+      # A/B checkout lets this variable turn them on, as in the app.
+      NAVIGATOR_TEST_SPARES: "1"
+    steps:
+      - name: Check out the release code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - name: Check out the A/B harness
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: harness
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: preview-ab-fixture
+          path: ${{ runner.temp }}/fixture
+      - name: Add the harness to the release code
+        run: |
+          cp harness/scripts/preview-ab/preview_ab.rs desktop/src/preview_ab.rs
+          printf '\n#[cfg(test)]\nmod preview_ab;\n' >> desktop/src/main.rs
+          cp harness/scripts/preview-ab/PreviewABTests.swift desktop/macos/aether/Tests/NavigatorAetherBridgeTests/
+          sed -i '' 's/spares.store(!cfg!(test), /spares.store(!cfg!(test) || std::env::var_os("NAVIGATOR_TEST_SPARES").is_some(), /' desktop/src/media_cache.rs
+          git diff --stat
+          grep -n 'NAVIGATOR_TEST_SPARES' desktop/src/media_cache.rs || echo "No spare connections in this release"
+      - name: Start the origins
+        run: |
+          ls -l "$RUNNER_TEMP/fixture"
+          # Debrid-like: slow connection setup and first byte, 100 Mbit/s per
+          # connection, 300 Mbit/s shared by every connection.
+          FIXTURE_CONNECT_MS=250 FIXTURE_LATENCY_MS=200 FIXTURE_BYTES_PER_SECOND=12500000 FIXTURE_TOTAL_BYTES_PER_SECOND=37500000 \
+            python3 harness/scripts/aether-fixture-server.py "$RUNNER_TEMP/fixture" 18770 > "$RUNNER_TEMP/origin-debrid.log" 2>&1 &
+          # CDN-like: faster setup, 240 Mbit/s per connection, 500 Mbit/s shared.
+          FIXTURE_CONNECT_MS=120 FIXTURE_LATENCY_MS=50 FIXTURE_BYTES_PER_SECOND=30000000 FIXTURE_TOTAL_BYTES_PER_SECOND=62500000 \
+            python3 harness/scripts/aether-fixture-server.py "$RUNNER_TEMP/fixture" 18771 > "$RUNNER_TEMP/origin-cdn.log" 2>&1 &
+          curl --fail --retry 8 --retry-connrefused --head http://127.0.0.1:18770/hevc-2160p.mkv
+          curl --fail --retry 8 --retry-connrefused --head http://127.0.0.1:18771/hevc-2160p.mkv
+      - name: Build AetherEngine tests
+        if: matrix.engine == 'aether'
+        run: swift build -c release --build-tests --package-path desktop/macos/aether
+      - uses: dtolnay/rust-toolchain@3da603d4464771f1a8c3dd4acb41f03bc8107551 # 1.92.0
+        if: matrix.engine == 'libmpv'
+        with:
+          toolchain: 1.92.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: matrix.engine == 'libmpv'
+        with:
+          node-version: 26.7.0
+      - name: Build libmpv tests
+        if: matrix.engine == 'libmpv'
+        run: |
+          node scripts/fetch-desktop-libs.mjs
+          cargo test --release --manifest-path desktop/Cargo.toml --locked --no-run
+      - name: Measure
+        env:
+          ENGINE: ${{ matrix.engine }}
+          RELEASE: ${{ matrix.release }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          export NAVIGATOR_TEST_LIBMPV="$PWD/desktop/vendor/macos-aarch64/libmpv.2.dylib"
+          run() { # harness profile port label
+            local harness=$1 profile=$2 port=$3 label=$4
+            local log="$RUNNER_TEMP/logs/$label-$harness-$profile-$RANDOM.log"
+            curl -s "http://127.0.0.1:$port/__stats?reset=1" >/dev/null
+            export NAVIGATOR_PREVIEW_PROFILE="$RELEASE/$profile"
+            export NAVIGATOR_PREVIEW_LATENCY_FIXTURE="http://127.0.0.1:$port/hevc-2160p.mkv"
+            case $harness in
+              aether) swift test -c release --skip-build --package-path desktop/macos/aether --filter previewAB 2>&1 | tee "$log" ;;
+              navigator) cargo test --release --manifest-path desktop/Cargo.toml --locked ab_navigator_latency -- --ignored --nocapture 2>&1 | tee "$log" ;;
+              direct) cargo test --release --manifest-path desktop/Cargo.toml --locked ab_aiostreams_direct_latency -- --ignored --nocapture 2>&1 | tee "$log" ;;
+            esac
+            echo "ORIGIN_STATS $(curl -s "http://127.0.0.1:$port/__stats" | python3 -c "import json,sys; v=json.load(sys.stdin); v['engine']='$label/$RELEASE/$profile'; print(json.dumps(v))")" | tee -a "$log"
+          }
+          for round in 1 2; do
+            if [ "$ENGINE" = aether ]; then
+              run aether 4k-debrid 18770 aether
+              run aether 4k-cdn 18771 aether
+            else
+              run navigator 4k-debrid 18770 libmpv-macos
+              run direct 4k-debrid 18770 aiostreams-direct-macos
+              run navigator 4k-cdn 18771 libmpv-macos
+              run direct 4k-cdn 18771 aiostreams-direct-macos
+            fi
+          done
+      - name: Summarize this job
+        if: always()
+        run: python3 harness/scripts/preview-ab/summarize.py "$RUNNER_TEMP/logs" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: preview-ab-logs-${{ matrix.name }}
+          path: ${{ runner.temp }}/logs
+          retention-days: 14
+
+  compare:
+    needs: measure
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: preview-ab-logs-*
+          path: logs
+      - run: python3 scripts/preview-ab/summarize.py logs | tee comparison.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: preview-ab-comparison
+          path: comparison.md
