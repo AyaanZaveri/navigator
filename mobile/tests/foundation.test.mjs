@@ -24,6 +24,8 @@ test('Android draws a floating tab bar with the loaded label font and Lucide ico
   assert.match(root, /'SunghyunSans-Medium': require\(/);
   assert.match(bar, /import \{ House, Search, Settings, type LucideIcon \} from 'lucide-react-native';/);
   for (const name of ['home', 'search', 'settings']) assert.match(bar, new RegExp(`testID="tab-${name}"`));
+  // NativeWind's Pressable drops function styles, which collapsed every tab to its label.
+  assert.doesNotMatch(bar, /style=\{\(\{ pressed \}\)/);
   // Every tab screen ends its content clear of the floating bar.
   for (const screen of ['index', 'search', 'settings']) {
     assert.match(readFileSync(new URL(`../app/(tabs)/${screen}.tsx`, import.meta.url), 'utf8'), /useTabBarClearance\(\)/);
