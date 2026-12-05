@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CARD_LIFT_PADDING, CARD_LIFT_POSTER_BOTTOM_PADDING, cardMenuPose, cardMenuAlphas, CARD_MENU_PREVIEW_INSET, CARD_MENU_SEPARATOR, cardPreviewSize, hostInsets, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, posterCardMenu, resumeCardMenu } from '../lib/card-menu.ts';
+import { CARD_LIFT_PADDING, CARD_LIFT_POSTER_BOTTOM_PADDING, cardMenuPose, cardMenuAlphas, CARD_MENU_PREVIEW_INSET, CARD_MENU_SEPARATOR, CARD_PREVIEW_PADDING, cardPreviewFit, cardPreviewSize, hostInsets, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, posterCardMenu, resumeCardMenu } from '../lib/card-menu.ts';
 
 const frame = { width: 400, height: 800 };
 const insets = { top: 40, bottom: 20, left: 0, right: 0 };
@@ -137,10 +137,28 @@ test('the Android menu grows from the corner nearest the card without a string t
   }
 });
 
-test('the iOS rich preview fits the card artwork and grows with text size', () => {
-  assert.deepEqual(cardPreviewSize(144, 216, 1), { width: 172, height: 14 * 2 + 216 + 10 + 20 + 2 + 18 });
-  assert.ok(cardPreviewSize(144, 216, 1.5).height > cardPreviewSize(144, 216, 1).height);
-  assert.equal(cardPreviewSize(300.4, 168.9, 1).width, 328);
+test('the iOS preview uses the measured card size, including wrapped captions and resume metadata', () => {
+  assert.deepEqual(cardPreviewSize({ width: 144, height: 256 }), { width: 172, height: 284 });
+  assert.deepEqual(cardPreviewSize({ width: 360, height: 203 }), { width: 388, height: 231 });
+  assert.equal(cardPreviewSize({ width: 300.4, height: 168.9 }).width, 329);
+  assert.ok(cardPreviewSize({ width: 144, height: 300 }).height > cardPreviewSize({ width: 144, height: 256 }).height);
+});
+
+test('the native preview fits the entire card in UIKit bounds without distorting it', () => {
+  for (const card of [{ width: 144, height: 256 }, { width: 360, height: 203 }, { width: 144, height: 320 }, { width: 264, height: 220 }]) {
+    const preferred = cardPreviewSize(card);
+    assert.deepEqual(cardPreviewFit(card, preferred).scale, 1);
+    for (const bounds of [preferred, { width: 343, height: 203 }, { width: 170, height: 200 }, { width: 100, height: 500 }]) {
+      const fit = cardPreviewFit(card, bounds);
+      const left = fit.left + card.width * (1 - fit.scale) / 2;
+      const top = fit.top + card.height * (1 - fit.scale) / 2;
+      assert.ok(fit.scale > 0 && fit.scale <= 1);
+      assert.ok(left >= CARD_PREVIEW_PADDING - 1e-8);
+      assert.ok(top >= CARD_PREVIEW_PADDING - 1e-8);
+      assert.ok(left + card.width * fit.scale <= bounds.width - CARD_PREVIEW_PADDING + 1e-8);
+      assert.ok(top + card.height * fit.scale <= bounds.height - CARD_PREVIEW_PADDING + 1e-8);
+    }
+  }
 });
 
 test('a card under the bottom edge moves into view before the menu is placed', () => {
@@ -166,7 +184,7 @@ test('the Android copy is ready during the hold and the lift never waits for a r
   assert.match(menu, /timer\.current = setTimeout\(prepare, CARD_MENU_PREPARE\);/);
   // Measured at prepare time from an untransformed wrapper, so the press scale is not in it.
   for (const card of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
-    assert.match(source(card), /<View ref=\{card\} collapsable=\{false\}><Animated.View style=\{zoomEnabled \? undefined : motion.style\}>/);
+    assert.match(source(card), /<View ref=\{card\} collapsable=\{false\} onLayout=\{previewLayout.onLayout\}><Animated.View style=\{zoomEnabled \? undefined : motion.style\}>/);
   }
   // The lift starts on the UI thread from the card's live scale.
   assert.match(menu, /scheduleOnUI\(\(\) => \{\s+'worklet';\s+start\.set\(reduceMotion \|\| !cardScale \? 1 : Math\.min\(1, Math\.max\(0\.5, cardScale\.get\(\)\)\)\);/);
@@ -181,11 +199,23 @@ test('the Android copy is ready during the hold and the lift never waits for a r
   assert.match(source('lib/use-card-press-motion.ts'), /withTiming\(hold\.scale, \{ duration: hold\.duration, easing: Easing\.out\(Easing\.quad\) \}\)/);
 });
 
-test('the iOS preview panel fits the bounds UIKit gives it', async () => {
+test('iOS previews reuse the real card content and measure the native viewport', async () => {
   const { readFileSync } = await import('node:fs');
-  const menu = readFileSync(new URL('../components/media/card-menu.tsx', import.meta.url), 'utf8');
-  assert.match(menu, /previewPanel: \{ padding: CARD_PREVIEW_PADDING, maxWidth: '100%', maxHeight: '100%' \}/);
-  assert.match(menu, /previewArtwork: \{ alignSelf: 'stretch', flexShrink: 1, minHeight: 0,/);
+  const source = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const menu = source('components/media/card-menu.tsx');
+  assert.match(menu, /const fit = cardPreviewFit\(preview, bounds\)/);
+  assert.match(menu, /style=\{\[StyleSheet.absoluteFill,[\s\S]*?onLayout=\{/);
+  assert.match(menu, /transform: \[\{ scale: fit.scale \}\]/);
+  assert.match(menu, /\{preview.content\}/);
+  for (const [file, content] of [
+    ['components/media/media-card.tsx', /\{poster\(true\)\}\{caption\}/],
+    ['components/home/continue-watching.tsx', /\{face\(current \? \[current\] : \[\], true\)\}/],
+  ]) {
+    const card = source(file);
+    assert.match(card, content);
+    assert.match(card, /preview=\{previewLayout.size && \{ ...previewLayout.size, content: previewContent \}\}/);
+    assert.match(card, /onLayout=\{previewLayout.onLayout\}/);
+  }
 });
 
 test('only poster cards get extra breathing room below their captions', async () => {

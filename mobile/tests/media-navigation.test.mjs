@@ -18,7 +18,7 @@ test('media cards use the native zoom source on iOS 18+ and omit it under Reduce
     assert.match(sourceCard, /<MediaZoomSource enabled=\{zoomEnabled\} radius=\{styles\.(?:card|poster)\.borderRadius\}>\s*\{(?:poster|face)\([^)]*false\)\}/);
     assert.match(sourceCard, /const (?:poster|face) = \([^)]*\) => <View collapsable=\{false\}/);
     assert.match(sourceCard, /useCardPressMotion\([^\n]+, !zoomEnabled, hasMenu \? \{ scale: 0\.9\d+, duration: CARD_MENU_HOLD \} : undefined\)/);
-    assert.match(sourceCard, /<View ref=\{card\} collapsable=\{false\}><Animated.View style=\{zoomEnabled \? undefined : motion.style\}>/);
+    assert.match(sourceCard, /<View ref=\{card\} collapsable=\{false\} onLayout=\{previewLayout.onLayout\}><Animated.View style=\{zoomEnabled \? undefined : motion.style\}>/);
     // A tap commits the native zoom Link. Only an explicit menu action pushes a route.
     assert.doesNotMatch(sourceCard.match(/onPress=\{[^\n]*/)[0], /router\.push\(/);
   }

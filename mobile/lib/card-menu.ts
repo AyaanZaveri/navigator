@@ -42,17 +42,28 @@ export function cardMenuTriggerStyle(width: number, platform: string) {
   return { width: width + CARD_MENU_PREVIEW_INSET * 2, padding: CARD_MENU_PREVIEW_INSET, margin: -CARD_MENU_PREVIEW_INSET };
 }
 
-/** iOS rich preview: a rounded panel with the artwork at card size and a
- * one-line title and detail below it. UIKit sizes the preview from these
- * values, so text heights follow the system text size exactly. */
+/** Keep the complete measured card inside the rounded native preview.
+ * The preferred size includes a clear margin around all four edges. */
 export const CARD_PREVIEW_PADDING = 14;
-export const CARD_PREVIEW_TITLE = { fontSize: 15, lineHeight: 20 } as const;
-export const CARD_PREVIEW_DETAIL = { fontSize: 13, lineHeight: 18 } as const;
-export function cardPreviewSize(artworkWidth: number, artworkHeight: number, fontScale: number) {
-  const text = Math.ceil(CARD_PREVIEW_TITLE.lineHeight * fontScale) + 2 + Math.ceil(CARD_PREVIEW_DETAIL.lineHeight * fontScale);
+type CardSize = { width: number; height: number };
+
+export function cardPreviewSize(card: CardSize): CardSize {
   return {
-    width: Math.round(artworkWidth) + CARD_PREVIEW_PADDING * 2,
-    height: CARD_PREVIEW_PADDING * 2 + Math.round(artworkHeight) + 10 + text,
+    width: Math.ceil(card.width + CARD_PREVIEW_PADDING * 2),
+    height: Math.ceil(card.height + CARD_PREVIEW_PADDING * 2),
+  };
+}
+
+/** UIKit can constrain either dimension independently. Scale the complete
+ * original card uniformly, including its inset, rather than reflowing its
+ * artwork, captions or progress row into a shorter panel. */
+export function cardPreviewFit(card: CardSize, bounds: CardSize) {
+  const inset = CARD_PREVIEW_PADDING * 2;
+  const scale = Math.max(0, Math.min(1, (bounds.width - inset) / card.width, (bounds.height - inset) / card.height));
+  return {
+    scale,
+    left: (bounds.width - card.width) / 2,
+    top: (bounds.height - card.height) / 2,
   };
 }
 

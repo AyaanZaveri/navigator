@@ -1,7 +1,7 @@
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { useAndroidBackPreviewBlocked } from '@/lib/android-predictive-back';
-import { CARD_LIFT_PADDING, CARD_LIFT_RADIUS, CARD_MENU_PADDING, CARD_MENU_SEPARATOR, CARD_MENU_SYMBOLS, CARD_PREVIEW_DETAIL, CARD_PREVIEW_PADDING, CARD_PREVIEW_TITLE, cardMenuAlphas, cardMenuLayout, cardMenuMetrics, cardMenuPose, cardPreviewSize, hostInsets, separatedBefore, type CardMenuAction, type CardMenuActionId, type CardMenuRect } from '@/lib/card-menu';
+import { CARD_LIFT_PADDING, CARD_LIFT_RADIUS, CARD_MENU_PADDING, CARD_MENU_SEPARATOR, CARD_MENU_SYMBOLS, cardMenuAlphas, cardMenuLayout, cardMenuMetrics, cardMenuPose, cardPreviewFit, cardPreviewSize, hostInsets, separatedBefore, type CardMenuAction, type CardMenuActionId, type CardMenuRect } from '@/lib/card-menu';
 import { triggerHaptic } from '@/lib/haptics';
 import { androidButtonRipple } from '@/lib/interaction-policy';
 import { THEME } from '@/lib/theme';
@@ -10,7 +10,7 @@ import { Link, type Href } from 'expo-router';
 import { CircleMinus, Info, Play, type LucideIcon } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { Fragment, createContext, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
-import { BackHandler, I18nManager, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { BackHandler, I18nManager, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, { cancelAnimation, Easing, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
@@ -24,20 +24,27 @@ const ICONS: Record<CardMenuActionId, LucideIcon> = { resume: Play, play: Play, 
 
 export type BoundCardMenuAction = CardMenuAction & { run: () => void };
 
-export type CardPreview = { artworkWidth: number; artworkHeight: number; artwork: ReactNode; title: string; detail?: string };
+export type CardPreview = { width: number; height: number; content: ReactNode };
 
-/** On iOS, attach the native UIKit context menu to the card. UIKit lifts the
- * real card into a rich preview panel, lays the menu out beside or below it,
- * and owns the haptic and dismissal. Tapping the panel opens the title after
- * the menu closes; `onPreviewCommit` prepares the same state as a tap. */
+/** Measure the real, untransformed card, including any wrapped metadata or
+ * larger accessibility text. Only iOS needs a native preview size. */
+export function useCardPreviewLayout() {
+  const [size, setSize] = useState<{ width: number; height: number }>();
+  const onLayout = useCallback(({ nativeEvent: { layout: { width, height } } }: LayoutChangeEvent) => {
+    if (width > 0 && height > 0) setSize(previous => previous?.width === width && previous.height === height ? previous : { width, height });
+  }, []);
+  return { size, onLayout: Platform.OS === 'ios' ? onLayout : undefined };
+}
+
+/** On iOS, attach the native UIKit context menu to the card. UIKit owns the
+ * placement, haptic and dismissal. Tapping the preview opens the title. */
 export function CardLink({ href, actions, preview, onPreviewCommit, children }: {
   href: Href; actions: readonly BoundCardMenuAction[]; preview?: CardPreview; onPreviewCommit?: () => void; children: ReactElement;
 }) {
-  const { fontScale } = useWindowDimensions();
   if (Platform.OS !== 'ios' || !actions.length) return <Link href={href} push asChild>{children}</Link>;
   // Added by scripts/patch-expo-router-custom-preview.cjs.
   const commit = { unstable_onPreviewCommit: onPreviewCommit } as object;
-  const size = preview && cardPreviewSize(preview.artworkWidth, preview.artworkHeight, fontScale);
+  const size = preview && cardPreviewSize(preview);
   // Expo Router finds Link.Trigger, Link.Preview and Link.Menu by element type,
   // so they must be direct children of Link.
   return <Link href={href} push asChild {...commit}>
@@ -50,18 +57,22 @@ export function CardLink({ href, actions, preview, onPreviewCommit, children }: 
   </Link>;
 }
 
-/** UIKit may give the preview less room than its preferred size (an iPad
- * card near the screen edge), and Expo Router then resizes the content to
- * those bounds. Cap the panel at its container and let the artwork shrink,
- * so the panel keeps its padding instead of being cut off. */
+/** Expo Router updates the preview's native layout bounds after UIKit
+ * presents it. Fit the whole card in those bounds without changing its
+ * internal layout or allowing the native mask to crop its bottom edge. */
 function CardPreviewPanel({ preview, size }: { preview: CardPreview; size: { width: number; height: number } }) {
   const { colorScheme } = useColorScheme();
   const appearance = colorScheme ?? 'light';
   const theme = THEME[appearance];
-  return <View style={[size, styles.previewPanel, { backgroundColor: appearance === 'dark' ? theme.secondary : theme.card }]}>
-    <View style={[styles.previewArtwork, { height: Math.round(preview.artworkHeight) }]}>{preview.artwork}</View>
-    <Text numberOfLines={1} className="font-nav-semibold" style={[CARD_PREVIEW_TITLE, styles.previewTitle]}>{preview.title}</Text>
-    {!!preview.detail && <Text numberOfLines={1} style={[CARD_PREVIEW_DETAIL, { color: theme.mutedForeground }]}>{preview.detail}</Text>}
+  const [bounds, setBounds] = useState(size);
+  const fit = cardPreviewFit(preview, bounds);
+  return <View style={[StyleSheet.absoluteFill, { backgroundColor: appearance === 'dark' ? theme.secondary : theme.card }]}
+    onLayout={({ nativeEvent: { layout: { width, height } } }) => {
+      if (width > 0 && height > 0) setBounds(previous => previous.width === width && previous.height === height ? previous : { width, height });
+    }}>
+    <View style={[styles.nativePreviewCard, { width: preview.width, height: preview.height, left: fit.left, top: fit.top, transform: [{ scale: fit.scale }] }]}>
+      {preview.content}
+    </View>
   </View>;
 }
 
@@ -368,7 +379,5 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 13, lineHeight: 18 },
   separator: { height: CARD_MENU_SEPARATOR, justifyContent: 'center' },
   rule: { height: StyleSheet.hairlineWidth },
-  previewPanel: { padding: CARD_PREVIEW_PADDING, maxWidth: '100%', maxHeight: '100%' },
-  previewArtwork: { alignSelf: 'stretch', flexShrink: 1, minHeight: 0, borderRadius: 10, borderCurve: 'continuous', overflow: 'hidden', marginBottom: 10 },
-  previewTitle: { marginBottom: 2 },
+  nativePreviewCard: { position: 'absolute' },
 });
