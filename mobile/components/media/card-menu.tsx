@@ -55,12 +55,16 @@ export function CardLink({ href, actions, preview, onPreviewCommit, children }: 
   </Link>;
 }
 
+/** UIKit may give the preview less room than its preferred size (an iPad
+ * card near the screen edge), and Expo Router then resizes the content to
+ * those bounds. Cap the panel at its container and let the artwork shrink,
+ * so the panel keeps its padding instead of being cut off. */
 function CardPreviewPanel({ preview, size }: { preview: CardPreview; size: { width: number; height: number } }) {
   const { colorScheme } = useColorScheme();
   const appearance = colorScheme ?? 'light';
   const theme = THEME[appearance];
   return <View style={[size, styles.previewPanel, { backgroundColor: appearance === 'dark' ? theme.secondary : theme.card }]}>
-    <View style={[styles.previewArtwork, { width: Math.round(preview.artworkWidth), height: Math.round(preview.artworkHeight) }]}>{preview.artwork}</View>
+    <View style={[styles.previewArtwork, { height: Math.round(preview.artworkHeight) }]}>{preview.artwork}</View>
     <Text numberOfLines={1} className="font-nav-semibold" style={[CARD_PREVIEW_TITLE, styles.previewTitle]}>{preview.title}</Text>
     {!!preview.detail && <Text numberOfLines={1} style={[CARD_PREVIEW_DETAIL, { color: theme.mutedForeground }]}>{preview.detail}</Text>}
   </View>;
@@ -232,7 +236,7 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 13, lineHeight: 18 },
   separator: { height: CARD_MENU_SEPARATOR, justifyContent: 'center', paddingHorizontal: 12 },
   rule: { height: StyleSheet.hairlineWidth },
-  previewPanel: { padding: CARD_PREVIEW_PADDING },
-  previewArtwork: { borderRadius: 10, borderCurve: 'continuous', overflow: 'hidden', marginBottom: 10 },
+  previewPanel: { padding: CARD_PREVIEW_PADDING, maxWidth: '100%', maxHeight: '100%' },
+  previewArtwork: { alignSelf: 'stretch', flexShrink: 1, minHeight: 0, borderRadius: 10, borderCurve: 'continuous', overflow: 'hidden', marginBottom: 10 },
   previewTitle: { marginBottom: 2 },
 });
