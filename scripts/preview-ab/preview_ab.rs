@@ -270,6 +270,23 @@ fn ab_navigator_latency() {
     row("watched-summary", json!({"instantShare": instant_count as f64 / HUNT.len() as f64,
         "usefulMedianMs": useful_all[useful_all.len() / 2], "exactMedianMs": exact_all[exact_all.len() / 2],
         "gridFrames": grid_frames, "stalls": watch.stalls}));
+    // Slow local scrub: a person looks for one shot in a scene, moving one
+    // keyframe every 300 ms through 50 seconds. Each frame on the way counts.
+    let scene = 270.0..320.0;
+    let mut shown_keys = std::collections::HashSet::<i64>::new();
+    let mut last_request = request;
+    for step in 0..10 {
+        request += 1;
+        last_request = request;
+        player.send(Command::Thumbnail { session: watched(), request, position: Some(272.0 + step as f64 * 5.0) });
+        let from = watch.frames.len();
+        watch.drain(&inbox, Instant::now() + Duration::from_millis(300));
+        shown_keys.extend(watch.frames[from..].iter().filter(|(_, at)| scene.contains(at)).map(|(_, at)| (*at * 1000.0) as i64));
+    }
+    let stopped = Instant::now();
+    let local = watch.until_reply(&inbox, last_request, stopped + Duration::from_secs(6));
+    let local_settle = local.map_or(6000.0, |(at, _)| (at - stopped).as_secs_f64() * 1000.0);
+    row("local-scrub", json!({"keyframesShownWhileMoving": shown_keys.len(), "settleMs": local_settle, "image": local.is_some_and(|(_, image)| image)}));
     later.sort_by(f64::total_cmp);
     row("summary", json!({"firstMs": first.0, "laterMedianMs": later[later.len() / 2],
         "jumpFirstMedianMs": jump_firsts[1], "jumpSettleMedianMs": jump_settles[1], "failures": failures}));
