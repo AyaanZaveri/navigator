@@ -1,0 +1,77 @@
+/** Press-and-hold actions for title cards. iOS shows them in the native
+ * context menu; Android shows them in the shared blurred card menu. */
+export type CardMenuActionId = 'resume' | 'details' | 'share' | 'remove';
+export type CardMenuAction = { id: CardMenuActionId; label: string; subtitle?: string; destructive?: boolean };
+
+/** SF Symbols for the native iOS menu. Android maps the same ids to Lucide icons. */
+export const CARD_MENU_SYMBOLS = {
+  resume: 'play.fill', details: 'info.circle', share: 'square.and.arrow.up', remove: 'minus.circle',
+} as const satisfies Record<CardMenuActionId, string>;
+
+type Title = { id: string; type: 'movie' | 'series' };
+
+/** Share a public IMDb page only for a real IMDb id. Add-on ids have no public page. */
+export function titleShareUrl(id: string) {
+  return /^tt\d{1,10}$/.test(id) ? `https://www.imdb.com/title/${id}/` : undefined;
+}
+
+const detailsLabel = (title: Title) => title.type === 'movie' ? 'Go to Movie' : 'Go to Series';
+
+export function posterCardMenu(title: Title): CardMenuAction[] {
+  return [
+    { id: 'details', label: detailsLabel(title) },
+    ...(titleShareUrl(title.id) ? [{ id: 'share' as const, label: 'Share' }] : []),
+  ];
+}
+
+export function resumeCardMenu(title: Title & { caption?: string; duration: number; position: number }): CardMenuAction[] {
+  const remaining = title.duration > 0 ? `${Math.max(0, Math.ceil((title.duration - title.position) / 60))} min left` : undefined;
+  const subtitle = [title.caption, remaining].filter(Boolean).join(' · ') || undefined;
+  return [
+    { id: 'resume', label: 'Resume', subtitle },
+    { id: 'details', label: detailsLabel(title) },
+    ...(titleShareUrl(title.id) ? [{ id: 'share' as const, label: 'Share' }] : []),
+    { id: 'remove', label: 'Remove from Continue Watching', destructive: true },
+  ];
+}
+
+export type CardMenuRect = { x: number; y: number; width: number; height: number };
+type Insets = { top: number; bottom: number; left: number; right: number };
+
+export const CARD_MENU_PADDING = 6;
+
+/** Android menu size. Rows keep a 48-point minimum and grow with system text size. */
+export function cardMenuMetrics(actions: readonly CardMenuAction[], fontScale: number) {
+  const scale = Math.max(1, fontScale);
+  const rowHeight = (action: CardMenuAction) => Math.max(48, Math.ceil((action.subtitle ? 38 : 20) * scale) + 16);
+  return {
+    width: Math.round(Math.min(320, 248 * Math.min(scale, 1.3))),
+    height: CARD_MENU_PADDING * 2 + actions.reduce((sum, action) => sum + rowHeight(action), 0),
+    rowHeight,
+  };
+}
+
+/** Keep the lifted card at its place when the menu fits above or below it.
+ * Otherwise move the card up so the menu fits below. */
+export function cardMenuLayout({ frame, insets, anchor, menuWidth, menuHeight, rtl = false, gap = 12, margin = 12 }: {
+  frame: { width: number; height: number }; insets: Insets; anchor: CardMenuRect;
+  menuWidth: number; menuHeight: number; rtl?: boolean; gap?: number; margin?: number;
+}) {
+  const minTop = insets.top + margin;
+  const maxBottom = frame.height - insets.bottom - margin;
+  const minLeft = insets.left + margin;
+  const maxRight = frame.width - insets.right - margin;
+  const width = Math.max(0, Math.min(menuWidth, maxRight - minLeft));
+  const below = maxBottom - (anchor.y + anchor.height + gap);
+  const above = anchor.y - gap - minTop;
+  let previewY = anchor.y;
+  let opensBelow = true;
+  if (below < menuHeight) {
+    if (above >= menuHeight) opensBelow = false;
+    else previewY = Math.max(minTop, Math.min(anchor.y, maxBottom - menuHeight - gap - anchor.height));
+  }
+  const menuTop = opensBelow ? previewY + anchor.height + gap : anchor.y - gap - menuHeight;
+  const preferredLeft = rtl ? anchor.x + anchor.width - width : anchor.x;
+  const menuLeft = Math.min(Math.max(preferredLeft, minLeft), Math.max(minLeft, maxRight - width));
+  return { previewY, menuTop, menuLeft, menuWidth: width, maxHeight: Math.max(0, maxBottom - menuTop), opensBelow };
+}

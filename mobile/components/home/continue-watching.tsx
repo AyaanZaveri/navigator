@@ -4,21 +4,25 @@ import { Text } from '@/components/ui/text';
 import { useMediaZoomLayer } from '@/components/media/media-zoom-layer';
 import { MediaZoomSource, useMediaZoomEnabled } from '@/components/media/media-zoom-source';
 import { useTitleQuery } from '@/lib/title-cache';
-import { preferredResumeArtwork, resumeArtwork, resumeArtworkCandidates, resumeCardLayout, type ResumeArtwork, type ResumeItem } from '@/lib/continue-watching';
+import { continueWatchingKey, preferredResumeArtwork, resumeArtwork, resumeArtworkCandidates, resumeCardLayout, type ResumeArtwork, type ResumeItem } from '@/lib/continue-watching';
 import { useExhaustedArtworkRetry } from '@/lib/use-exhausted-artwork-retry';
 import { triggerHaptic } from '@/lib/haptics';
 import { THEME } from '@/lib/theme';
 import { useCardPressMotion } from '@/lib/use-card-press-motion';
-import { Link, type Href } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
+import { CardLink, shareTitle, useCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
+import { resumeCardMenu, titleShareUrl } from '@/lib/card-menu';
+import { stremioStreams } from '@/lib/stream-session';
+import { useQueryClient } from '@tanstack/react-query';
 import { Play } from 'lucide-react-native';
-import { memo, useCallback, useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
+import { Alert, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const RESUME_INDICATOR_COLOR = '#dedede';
 
-const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: ResumeItem; width: number; onOpen: (item: ResumeItem) => void }) {
+const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: { item: ResumeItem; width: number; onOpen: (item: ResumeItem) => void; onRemove: (item: ResumeItem) => void }) {
   const zoomEnabled = useMediaZoomEnabled();
   const zoomLayer = useMediaZoomLayer(zoomEnabled);
   const motion = useCardPressMotion(item.id, 0.985, !zoomEnabled);
@@ -42,35 +46,51 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
   const resumeHref: Href = item.target.type === 'series'
     ? { pathname: '/series/[id]', params: { id: item.id, season: String(item.target.season), episode: String(item.target.episode), resume: String(item.position) } }
     : { pathname: '/movie/[id]', params: { id: item.id, resume: String(item.position) } };
+  const detailsHref: Href = item.target.type === 'series'
+    ? { pathname: '/series/[id]', params: { id: item.id, season: String(item.target.season), episode: String(item.target.episode) } }
+    : { pathname: '/movie/[id]', params: { id: item.id } };
+  const router = useRouter();
+  const cardMenu = useCardMenu();
+  const card = useRef<View>(null);
+  const label = `Resume ${item.name}${item.caption ? ', ' + item.caption : ''}${item.duration ? ', ' + remaining + ' minutes left' : ''}`;
+  const actions: BoundCardMenuAction[] = resumeCardMenu(item).map(action => ({ ...action, run: () => {
+    if (action.id === 'resume' || action.id === 'details') { onOpen(item); router.push(action.id === 'resume' ? resumeHref : detailsHref); }
+    const url = titleShareUrl(item.id);
+    if (action.id === 'share' && url) shareTitle(item.name, url);
+    if (action.id === 'remove') onRemove(item);
+  } }));
+  const face = (shown: string[], preview: boolean) => <View collapsable={false} style={StyleSheet.flatten([styles.card, { minHeight: backdropHeight }])}>
+    {shown.map(uri => <View key={uri} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: uri === current ? 1 : 0 }]}>
+      <ProgressiveArtwork uri={uri} quality="episode" episodeBlurPlacement="lower" backgroundColor={THEME.dark.card} retainOnBlur revealImmediately
+        onBaseDisplayed={preview ? undefined : () => { if (uri === requested) setPresented(previous => previous?.source === uri ? previous : preferred); }}
+        onError={preview ? undefined : () => setFailed(previous => previous.includes(uri) ? previous : [...previous, uri])} />
+    </View>)}
+    <View pointerEvents="none" style={[styles.titleArea, { minHeight: Math.round(backdropHeight * 0.55) }]}>
+      {!current && <Text className="font-nav-semibold" style={styles.fallbackTitle} numberOfLines={2}>{item.name}</Text>}
+    </View>
+    <View style={styles.metadata}>
+      <View style={styles.resumeStatus}>
+        <Play size={12} color={RESUME_INDICATOR_COLOR} fill={RESUME_INDICATOR_COLOR} accessibilityElementsHidden importantForAccessibility="no" />
+        {item.duration > 0 && <View style={styles.track}><View style={[styles.fill, { width: `${progress * 100}%` }]} /></View>}
+        {!!item.caption && <Text style={styles.subtitle}>{item.caption}</Text>}
+      </View>
+      {item.duration > 0 && <Text style={[styles.subtitle, styles.remaining]}>{remaining} min left</Text>}
+    </View>
+    <View pointerEvents="none" style={styles.outline} />
+  </View>;
   return (
-    <Link href={resumeHref} push asChild>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Resume ${item.name}${item.caption ? ', ' + item.caption : ''}${item.duration ? ', ' + remaining + ' minutes left' : ''}`}
-        onPressIn={motion.onPressIn} onPressOut={motion.onPressOut} onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }} style={{ width, zIndex: zoomLayer.raised ? 1 : undefined }}>
-        <Animated.View style={zoomEnabled ? undefined : motion.style}>
+    <CardLink href={resumeHref} actions={actions}>
+      <Pressable accessibilityRole="button" accessibilityLabel={label}
+        onPressIn={motion.onPressIn} onPressOut={motion.onPressOut} onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }} style={{ width, zIndex: zoomLayer.raised ? 1 : undefined }}
+        // Android shows the shared blurred card menu. iOS uses the native context menu.
+        delayLongPress={400} onLongPress={cardMenu ? () => cardMenu({ anchor: card, actions, label: item.name, preview: <View style={{ width }}>{face(current ? [current] : [], true)}</View> }) : undefined}>
+        <Animated.View ref={card} collapsable={false} style={zoomEnabled ? undefined : motion.style}>
           <MediaZoomSource enabled={zoomEnabled} radius={styles.card.borderRadius}>
-            <View collapsable={false} style={StyleSheet.flatten([styles.card, { minHeight: backdropHeight }])}>
-              {layers.map(uri => <View key={uri} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: uri === current ? 1 : 0 }]}>
-                <ProgressiveArtwork uri={uri} quality="episode" episodeBlurPlacement="lower" backgroundColor={THEME.dark.card} retainOnBlur revealImmediately
-                  onBaseDisplayed={() => { if (uri === requested) setPresented(previous => previous?.source === uri ? previous : preferred); }}
-                  onError={() => setFailed(previous => previous.includes(uri) ? previous : [...previous, uri])} />
-              </View>)}
-              <View pointerEvents="none" style={[styles.titleArea, { minHeight: Math.round(backdropHeight * 0.55) }]}>
-                {!current && <Text className="font-nav-semibold" style={styles.fallbackTitle} numberOfLines={2}>{item.name}</Text>}
-              </View>
-              <View style={styles.metadata}>
-                <View style={styles.resumeStatus}>
-                  <Play size={12} color={RESUME_INDICATOR_COLOR} fill={RESUME_INDICATOR_COLOR} accessibilityElementsHidden importantForAccessibility="no" />
-                  {item.duration > 0 && <View style={styles.track}><View style={[styles.fill, { width: `${progress * 100}%` }]} /></View>}
-                  {!!item.caption && <Text style={styles.subtitle}>{item.caption}</Text>}
-                </View>
-                {item.duration > 0 && <Text style={[styles.subtitle, styles.remaining]}>{remaining} min left</Text>}
-              </View>
-              <View pointerEvents="none" style={styles.outline} />
-            </View>
+            {face(layers, false)}
           </MediaZoomSource>
         </Animated.View>
       </Pressable>
-    </Link>
+    </CardLink>
   );
 });
 
@@ -81,7 +101,24 @@ export const ContinueWatching = memo(function ContinueWatching({ items, onOpen }
   const isPad = Platform.OS === 'ios' && Platform.isPad;
   const { width: cardWidth, gutter, gap } = resumeCardLayout(available, fontScale, isPad);
   const padding = { paddingLeft: gutter + left, paddingRight: gutter + right };
-  const renderItem = useCallback(({ item }: { item: ResumeItem }) => <ResumeCard item={item} width={cardWidth} onOpen={onOpen} />, [cardWidth, onOpen]);
+  const queryClient = useQueryClient();
+  // Hide the card at once, then restore it if Stremio does not accept the change.
+  const remove = useCallback(async (item: ResumeItem) => {
+    const same = (row: ResumeItem) => row.id === item.id && row.type === item.type;
+    await queryClient.cancelQueries({ queryKey: continueWatchingKey });
+    const previous = queryClient.getQueryData<ResumeItem[]>(continueWatchingKey);
+    queryClient.setQueryData<ResumeItem[]>(continueWatchingKey, rows => rows?.filter(row => !same(row)));
+    try {
+      await stremioStreams.clearResumePosition(item);
+    } catch {
+      queryClient.setQueryData(continueWatchingKey, previous);
+      Alert.alert('Could not remove from Continue Watching', 'Check your connection and try again.');
+    } finally {
+      void queryClient.invalidateQueries({ queryKey: continueWatchingKey });
+    }
+  }, [queryClient]);
+  const onRemove = useCallback((item: ResumeItem) => { void remove(item); }, [remove]);
+  const renderItem = useCallback(({ item }: { item: ResumeItem }) => <ResumeCard item={item} width={cardWidth} onOpen={onOpen} onRemove={onRemove} />, [cardWidth, onOpen, onRemove]);
   if (!items.length) return null;
   return <View className="gap-3" testID="continue-watching">
     <Text role="heading" className={available >= 720 ? 'text-2xl font-nav-semibold tracking-tight' : 'text-xl font-nav-semibold tracking-tight'} style={padding}>Continue Watching</Text>
