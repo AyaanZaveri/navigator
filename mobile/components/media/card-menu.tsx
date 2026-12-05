@@ -7,10 +7,10 @@ import { androidButtonRipple } from '@/lib/interaction-policy';
 import { THEME } from '@/lib/theme';
 import { BlurTargetView, BlurView } from 'expo-blur';
 import { Link, type Href } from 'expo-router';
-import { CircleMinus, Info, Play, Share2, type LucideIcon } from 'lucide-react-native';
+import { CircleMinus, Info, Play, type LucideIcon } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { Fragment, createContext, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
-import { BackHandler, I18nManager, Platform, Pressable, ScrollView, Share, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { BackHandler, I18nManager, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { Easing, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
@@ -20,14 +20,9 @@ const closeEase = Easing.bezier(0.4, 0, 0.2, 1);
 const liftSpring = { mass: 1, stiffness: 420, damping: 29.5 };
 const ROW_RADIUS = 14;
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-const ICONS: Record<CardMenuActionId, LucideIcon> = { resume: Play, details: Info, share: Share2, remove: CircleMinus };
+const ICONS: Record<CardMenuActionId, LucideIcon> = { resume: Play, play: Play, details: Info, remove: CircleMinus };
 
 export type BoundCardMenuAction = CardMenuAction & { run: () => void };
-
-/** Open the system share sheet. A dismissed sheet is not an error. */
-export function shareTitle(name: string, url: string) {
-  void Share.share(Platform.OS === 'ios' ? { url, title: name } : { message: url, title: name }, { dialogTitle: name }).catch(() => {});
-}
 
 export type CardPreview = { artworkWidth: number; artworkHeight: number; artwork: ReactNode; title: string; detail?: string };
 
@@ -265,9 +260,12 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
   const close = useCallback(() => {
     if (closing.current) return false;
     closing.current = true;
+    // The finger has lifted and the card is back at full size. Land the copy
+    // on that size, or it ends smaller than the card and blinks as it fades.
+    start.set(1);
     progress.set(withTiming(0, { duration: reduceMotion ? 110 : 230, easing: closeEase }, finished => { if (finished) scheduleOnRN(onClosed); }));
     return true;
-  }, [onClosed, reduceMotion, progress]);
+  }, [onClosed, reduceMotion, progress, start]);
   useEffect(() => {
     if (!shown) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { close(); return true; });

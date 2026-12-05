@@ -140,7 +140,7 @@ const CastCreditCard = memo(function CastCreditCard({ person, layout }: { person
   </View>;
 });
 
-export function MediaDetailScreen({ type, id, episode, resumePosition, item, query, cached, secondaryReady, logoState, artworkReady, nativeGestureReady }: MediaDetailParams & {
+export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay, item, query, cached, secondaryReady, logoState, artworkReady, nativeGestureReady }: MediaDetailParams & {
   item?: MediaItem;
   cached?: MediaItem;
   query: ReturnType<typeof useTitleQuery>;
@@ -249,6 +249,14 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, item, que
     // same episode as the last request. Never present a stale ref after setState.
     setStreamRequest(previous => ({ target, sequence: (previous?.sequence ?? 0) + 1 }));
   }, []);
+  // A card menu's Play: open the stream list for the same target as the Play
+  // button, once the title's episodes are known.
+  const autoPlayed = useRef(false);
+  useEffect(() => {
+    if (!autoPlay || autoPlayed.current || !streamTarget) return;
+    autoPlayed.current = true;
+    openStreams(streamTarget);
+  }, [autoPlay, streamTarget, openStreams]);
   const openEpisodeStreams = useCallback((entry: MediaEpisode) => {
     const target = detailStreamTarget('series', id, undefined, entry);
     if (target) {

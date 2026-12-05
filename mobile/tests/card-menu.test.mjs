@@ -1,17 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CARD_LIFT_PADDING, CARD_MENU_PREVIEW_INSET, CARD_MENU_SEPARATOR, cardPreviewSize, hostInsets, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, posterCardMenu, resumeCardMenu, titleShareUrl } from '../lib/card-menu.ts';
+import { CARD_LIFT_PADDING, CARD_MENU_PREVIEW_INSET, CARD_MENU_SEPARATOR, cardPreviewSize, hostInsets, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, posterCardMenu, resumeCardMenu } from '../lib/card-menu.ts';
 
 const frame = { width: 400, height: 800 };
 const insets = { top: 40, bottom: 20, left: 0, right: 0 };
 
-test('poster and resume menus use Navigator nouns and share only IMDb titles', () => {
-  assert.deepEqual(posterCardMenu({ id: 'tt0111161', type: 'movie' }).map(action => action.label), ['Go to Movie', 'Share']);
-  assert.deepEqual(posterCardMenu({ id: 'kitsu:1', type: 'series' }).map(action => action.label), ['Go to Series']);
-  assert.equal(titleShareUrl('tt0111161'), 'https://www.imdb.com/title/tt0111161/');
-  assert.equal(titleShareUrl('tt1/../x'), undefined);
+test('poster and resume menus use Navigator nouns and offer Play instead of Share', () => {
+  assert.deepEqual(posterCardMenu({ id: 'tt0111161', type: 'movie' }).map(action => action.label), ['Go to Movie', 'Play']);
+  assert.deepEqual(posterCardMenu({ id: 'kitsu:1', type: 'series' }).map(action => action.label), ['Go to Series', 'Play']);
   const resume = resumeCardMenu({ id: 'tt1', type: 'series', caption: 'S2 • E3', duration: 1800, position: 300 });
-  assert.deepEqual(resume.map(action => action.id), ['resume', 'details', 'share', 'remove']);
+  assert.deepEqual(resume.map(action => action.id), ['resume', 'details', 'remove']);
   assert.equal(resume[0].subtitle, 'S2 • E3 · 25 min left');
   assert.equal(resume.at(-1).destructive, true);
   assert.equal(resumeCardMenu({ id: 'tt1', type: 'movie', duration: 0, position: 5 })[0].subtitle, undefined);
@@ -27,7 +25,7 @@ test('menu rows keep a 48-point minimum, grow with text size and separate the de
   assert.ok(cardMenuMetrics(actions, 2).height > regular.height);
 });
 
-const plated = anchor => ({ x: anchor.x - CARD_LIFT_PADDING, y: anchor.y - CARD_LIFT_PADDING, width: anchor.width + 16, height: anchor.height + 16 });
+const plated = anchor => ({ x: anchor.x - CARD_LIFT_PADDING, y: anchor.y - CARD_LIFT_PADDING, width: anchor.width + 2 * CARD_LIFT_PADDING, height: anchor.height + 2 * CARD_LIFT_PADDING });
 
 test('the card lifts in place and the menu opens below, then above, then moves the card up to fit', () => {
   const menu = { menuWidth: 256, menuHeight: 200 };
@@ -37,13 +35,13 @@ test('the card lifts in place and the menu opens below, then above, then moves t
   assert.deepEqual(below.plate, plated(card));
   assert.deepEqual(below.from, { x: 0, y: 0 });
   assert.equal(below.opensBelow, true);
-  assert.equal(below.menuTop, 92 + 256 + 10);
+  assert.equal(below.menuTop, 100 - CARD_LIFT_PADDING + 240 + 2 * CARD_LIFT_PADDING + 10);
   const above = cardMenuLayout({ frame, insets, anchor: { x: 16, y: 500, width: 140, height: 240 }, ...menu });
   assert.equal(above.opensBelow, false);
-  assert.equal(above.menuTop, 492 - 10 - 200);
+  assert.equal(above.menuTop, 500 - CARD_LIFT_PADDING - 10 - 200);
   const tall = cardMenuLayout({ frame, insets, anchor: { x: 16, y: 260, width: 140, height: 400 }, ...menu });
   assert.equal(tall.opensBelow, true);
-  assert.ok(tall.plate.y < 252 && tall.plate.y >= insets.top + 8);
+  assert.ok(tall.plate.y < 260 - CARD_LIFT_PADDING && tall.plate.y >= insets.top + 8);
   assert.ok(tall.from.y > 0);
   assert.ok(tall.menuTop + 200 <= frame.height - insets.bottom - 8);
 });
@@ -55,14 +53,14 @@ test('the menu hangs off the nearer edge and stays inside the side margins', () 
   assert.equal(left.menuLeft, 12);
   const right = cardMenuLayout({ frame, insets, anchor: { x: 236, y: 100, width: 140, height: 200 }, ...menu });
   assert.equal(right.alignEnd, true);
-  assert.equal(right.menuLeft, 236 + 140 + 8 - 256);
+  assert.equal(right.menuLeft, 236 + 140 + CARD_LIFT_PADDING - 256);
   const narrow = cardMenuLayout({ frame: { width: 200, height: 800 }, insets, anchor: { x: 20, y: 100, width: 100, height: 150 }, ...menu });
   assert.equal(narrow.menuWidth, 176);
 });
 
 test('a plate wider than the screen scales down to clear the edges', () => {
   const wide = cardMenuLayout({ frame, insets, anchor: { x: 0, y: 100, width: 400, height: 225 }, menuWidth: 256, menuHeight: 120 });
-  assert.equal(wide.scale, (400 - 24) / 416);
+  assert.equal(wide.scale, (400 - 24) / (400 + 2 * CARD_LIFT_PADDING));
   assert.equal(wide.plate.x + wide.plate.width / 2, 200);
 });
 
@@ -180,4 +178,21 @@ test('the iOS preview panel fits the bounds UIKit gives it', async () => {
   const menu = readFileSync(new URL('../components/media/card-menu.tsx', import.meta.url), 'utf8');
   assert.match(menu, /previewPanel: \{ padding: CARD_PREVIEW_PADDING, maxWidth: '100%', maxHeight: '100%' \}/);
   assert.match(menu, /previewArtwork: \{ alignSelf: 'stretch', flexShrink: 1, minHeight: 0,/);
+});
+
+test('the Android copy lands back on the full-size card when the menu closes', async () => {
+  const { readFileSync } = await import('node:fs');
+  const menu = readFileSync(new URL('../components/media/card-menu.tsx', import.meta.url), 'utf8');
+  assert.match(menu, /closing\.current = true;[\s\S]{0,200}start\.set\(1\);\s+progress\.set\(withTiming\(0,/);
+});
+
+test('a card menu Play opens the title with its stream list', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  assert.match(source('components/media/media-card.tsx'), /router\.push\(action\.id === 'play' \? \{ \.\.\.href, params: \{ \.\.\.href\.params, play: '1' \} \} : href\);/);
+  assert.match(source('app/movie/[id].tsx'), /autoPlay=\{play === '1'\}/);
+  assert.match(source('app/series/[id]/index.tsx'), /autoPlay=\{play === '1'\}/);
+  // The same target as the title's Play button, once, after episodes are known.
+  assert.match(source('components/details/media-detail-screen.tsx'), /if \(!autoPlay \|\| autoPlayed\.current \|\| !streamTarget\) return;\s+autoPlayed\.current = true;\s+openStreams\(streamTarget\);/);
+  for (const card of ["components/media/media-card.tsx", "components/home/continue-watching.tsx"]) assert.doesNotMatch(source(card), /shareTitle|titleShareUrl/);
 });

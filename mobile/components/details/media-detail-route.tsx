@@ -15,6 +15,8 @@ export type MediaDetailParams = {
   type: MediaType;
   id: string;
   resumePosition?: number;
+  /** Open the stream list once the title knows what to play (a card menu's Play). */
+  autoPlay?: boolean;
   episode?: { season: number; number: number };
 };
 

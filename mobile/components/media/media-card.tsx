@@ -7,8 +7,8 @@ import { triggerHaptic } from '@/lib/haptics';
 import { cinemetaPoster, mediaKey, type MediaItem } from '@/lib/home-catalog';
 import { memo, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { CARD_MENU_HOLD, CardLink, shareTitle, useCardMenuPress, useHasCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
-import { cardMenuTriggerStyle, posterCardMenu, titleShareUrl } from '@/lib/card-menu';
+import { CARD_MENU_HOLD, CardLink, useCardMenuPress, useHasCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
+import { cardMenuTriggerStyle, posterCardMenu } from '@/lib/card-menu';
 import { useQuery } from '@tanstack/react-query';
 import { loadTMDBPoster } from '@/lib/metadata-api';
 import { useMetadataSettings } from '@/lib/metadata-settings';
@@ -52,9 +52,8 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
   const card = useRef<View>(null);
   const label = `${item.name}${subtitle ? `, ${subtitle}` : ''}`;
   const actions = useMemo<BoundCardMenuAction[]>(() => posterCardMenu(item).map(action => ({ ...action, run: () => {
-    if (action.id === 'details') { onOpen(item); router.push(href); }
-    const url = titleShareUrl(item.id);
-    if (action.id === 'share' && url) shareTitle(item.name, url);
+    onOpen(item);
+    router.push(action.id === 'play' ? { ...href, params: { ...href.params, play: '1' } } : href);
   } })), [item, href, onOpen, router]);
   const poster = (preview: boolean) => <View collapsable={false} className="bg-muted" style={styles.poster}>
     <ArtworkImage key={id} uri={item.poster} alternates={[canonicalPoster, recoveredPoster ?? undefined]} fallback={item.background} recyclingKey={id} pixelWidth={PixelRatio.getPixelSizeForLayoutSize(width)}
