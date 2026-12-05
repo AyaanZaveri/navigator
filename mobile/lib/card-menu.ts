@@ -76,8 +76,8 @@ export function cardMenuMetrics(actions: readonly CardMenuAction[], fontScale: n
   };
 }
 
-/** Keep the lifted card at its place when the menu fits above or below it.
- * Otherwise move the card up so the menu fits below. */
+/** Keep the lifted card inside the visible area, then place the menu below it,
+ * above it, or (when neither fits) move the card up so the menu fits below. */
 export function cardMenuLayout({ frame, insets, anchor, menuWidth, menuHeight, rtl = false, gap = 12, margin = 12 }: {
   frame: { width: number; height: number }; insets: Insets; anchor: CardMenuRect;
   menuWidth: number; menuHeight: number; rtl?: boolean; gap?: number; margin?: number;
@@ -87,16 +87,25 @@ export function cardMenuLayout({ frame, insets, anchor, menuWidth, menuHeight, r
   const minLeft = insets.left + margin;
   const maxRight = frame.width - insets.right - margin;
   const width = Math.max(0, Math.min(menuWidth, maxRight - minLeft));
-  const below = maxBottom - (anchor.y + anchor.height + gap);
-  const above = anchor.y - gap - minTop;
-  let previewY = anchor.y;
+  let previewY = Math.max(minTop, Math.min(anchor.y, maxBottom - anchor.height));
   let opensBelow = true;
-  if (below < menuHeight) {
-    if (above >= menuHeight) opensBelow = false;
-    else previewY = Math.max(minTop, Math.min(anchor.y, maxBottom - menuHeight - gap - anchor.height));
+  if (maxBottom - (previewY + anchor.height + gap) < menuHeight) {
+    if (previewY - gap - minTop >= menuHeight) opensBelow = false;
+    else previewY = Math.max(minTop, Math.min(previewY, maxBottom - menuHeight - gap - anchor.height));
   }
-  const menuTop = opensBelow ? previewY + anchor.height + gap : anchor.y - gap - menuHeight;
+  const menuTop = opensBelow ? previewY + anchor.height + gap : previewY - gap - menuHeight;
   const preferredLeft = rtl ? anchor.x + anchor.width - width : anchor.x;
   const menuLeft = Math.min(Math.max(preferredLeft, minLeft), Math.max(minLeft, maxRight - width));
   return { previewY, menuTop, menuLeft, menuWidth: width, maxHeight: Math.max(0, maxBottom - menuTop), opensBelow };
+}
+
+/** Safe-area insets that actually overlap the host. A tab screen already ends
+ * above the tab bar, so the window's bottom inset may not apply to it. */
+export function hostInsets(insets: Insets, window: { width: number; height: number }, host: CardMenuRect): Insets {
+  return {
+    top: Math.max(0, insets.top - host.y),
+    bottom: Math.max(0, insets.bottom - (window.height - host.y - host.height)),
+    left: Math.max(0, insets.left - host.x),
+    right: Math.max(0, insets.right - (window.width - host.x - host.width)),
+  };
 }

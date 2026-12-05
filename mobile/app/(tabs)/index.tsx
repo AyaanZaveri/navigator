@@ -103,6 +103,8 @@ export default function HomeScreen() {
     return () => cancelIdleCallback(handle);
   }, [canWarmDetail, focused]);
   const [artworkUri, setArtworkUri] = useState<string>();
+  // Android: the finger that opened a card menu must not scroll the page under it.
+  const [cardMenuOpen, setCardMenuOpen] = useState(false);
   const heroGeometry = heroLayout(width, height, insets.left, insets.right);
   const artworkHeight = heroGeometry.height - 4;
   const { style: statusStyle, onScroll, scrollY } = useArtworkStatusBar(hasHero ? artworkUri : undefined, colorScheme !== 'dark', focused, insets.top, artworkHeight, true);
@@ -133,7 +135,7 @@ export default function HomeScreen() {
   // Horizontal MediaSection lists still virtualize their own poster cells.
   const androidScroll = (
     <Animated.ScrollView testID="home-scroll" style={{ flex: 1, backgroundColor: theme.background }}
-      removeClippedSubviews={false}
+      removeClippedSubviews={false} scrollEnabled={!cardMenuOpen}
       onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
       contentInsetAdjustmentBehavior="automatic" overScrollMode={hasHero ? 'never' : 'auto'}
       contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}>
@@ -173,7 +175,7 @@ export default function HomeScreen() {
     <>
     <FocusedHomeStatusBar style={statusStyle} />
     {/* Android blurs Home behind a card's press-and-hold menu. iOS uses native context menus. */}
-    <CardMenuHost>{Platform.OS === 'android' ? <GestureDetector gesture={scrollGesture}>{androidScroll}</GestureDetector> : scroll}</CardMenuHost>
+    <CardMenuHost onOpenChange={setCardMenuOpen}>{Platform.OS === 'android' ? <GestureDetector gesture={scrollGesture}>{androidScroll}</GestureDetector> : scroll}</CardMenuHost>
     </>
   );
 }

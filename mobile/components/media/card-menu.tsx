@@ -1,7 +1,7 @@
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { useAndroidBackPreviewBlocked } from '@/lib/android-predictive-back';
-import { CARD_MENU_PADDING, CARD_MENU_SYMBOLS, CARD_PREVIEW_DETAIL, CARD_PREVIEW_PADDING, CARD_PREVIEW_TITLE, cardMenuLayout, cardMenuMetrics, cardPreviewSize, type CardMenuAction, type CardMenuActionId, type CardMenuRect } from '@/lib/card-menu';
+import { CARD_MENU_PADDING, CARD_MENU_SYMBOLS, CARD_PREVIEW_DETAIL, CARD_PREVIEW_PADDING, CARD_PREVIEW_TITLE, cardMenuLayout, cardMenuMetrics, cardPreviewSize, hostInsets, type CardMenuAction, type CardMenuActionId, type CardMenuRect } from '@/lib/card-menu';
 import { triggerHaptic } from '@/lib/haptics';
 import { androidButtonRipple } from '@/lib/interaction-policy';
 import { THEME } from '@/lib/theme';
@@ -68,60 +68,74 @@ type CardMenuRequest = {
   /** The visible card. Measure it, not the touch point. */
   anchor: RefObject<View | null>;
   actions: readonly BoundCardMenuAction[];
-  /** A static copy of the card, drawn sharp above the blurred page. */
+  /** A static copy of the card, drawn above the dimmed page. */
   preview: ReactNode;
   label: string;
 };
 const CardMenuContext = createContext<((request: CardMenuRequest) => void) | null>(null);
+const CardMenuOpenContext = createContext(false);
 
 /** Android only: open the screen's card menu, or null when no host is present. */
 export function useCardMenu() {
   return useContext(CardMenuContext);
 }
 
-/** Wrap a screen that shows title cards. Android blurs the screen behind the
- * menu, so the page must render inside this host's blur target. */
-export function CardMenuHost({ children }: { children: ReactNode }) {
-  if (Platform.OS !== 'android') return children;
-  return <AndroidCardMenuHost>{children}</AndroidCardMenuHost>;
+/** Android only: true while a card menu is open. Rails stop scrolling, because
+ * the finger that opened the menu is still down and would scroll the page. */
+export function useCardMenuOpen() {
+  return useContext(CardMenuOpenContext);
 }
 
-type OpenMenu = { request: CardMenuRequest; anchor: CardMenuRect; frame: { width: number; height: number }; sequence: number };
+/** Wrap a screen that shows title cards. The Android menu surface blurs the
+ * page, so the page must render inside this host's blur target. A screen whose
+ * own scroll view is outside the host can lock it with `onOpenChange`. */
+export function CardMenuHost({ children, onOpenChange }: { children: ReactNode; onOpenChange?: (open: boolean) => void }) {
+  if (Platform.OS !== 'android') return children;
+  return <AndroidCardMenuHost onOpenChange={onOpenChange}>{children}</AndroidCardMenuHost>;
+}
 
-function AndroidCardMenuHost({ children }: { children: ReactNode }) {
+type Insets = { top: number; bottom: number; left: number; right: number };
+type OpenMenu = { request: CardMenuRequest; anchor: CardMenuRect; frame: { width: number; height: number }; insets: Insets; sequence: number };
+
+function AndroidCardMenuHost({ children, onOpenChange }: { children: ReactNode; onOpenChange?: (open: boolean) => void }) {
   const root = useRef<View>(null);
   const blurTarget = useRef<View>(null);
   const sequence = useRef(0);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const { width, height } = useWindowDimensions();
+  const safeArea = useSafeAreaInsets();
   // A rotated or resized window invalidates the measured card.
   useEffect(() => setMenu(null), [width, height]);
+  const menuOpen = !!menu;
+  useEffect(() => { onOpenChange?.(menuOpen); }, [onOpenChange, menuOpen]);
   const open = useCallback((request: CardMenuRequest) => {
     request.anchor.current?.measure((_x, _y, cardWidth, cardHeight, pageX, pageY) => {
       root.current?.measure((_rootX, _rootY, rootWidth, rootHeight, rootPageX, rootPageY) => {
         if (cardWidth <= 0 || cardHeight <= 0 || rootWidth <= 0 || rootHeight <= 0) return;
         triggerHaptic('impact');
         setMenu({ request, sequence: ++sequence.current, frame: { width: rootWidth, height: rootHeight },
+          insets: hostInsets(safeArea, { width, height }, { x: rootPageX, y: rootPageY, width: rootWidth, height: rootHeight }),
           anchor: { x: pageX - rootPageX, y: pageY - rootPageY, width: cardWidth, height: cardHeight } });
       });
     });
-  }, []);
+  }, [safeArea, width, height]);
   const closed = useCallback(() => setMenu(null), []);
   return <CardMenuContext.Provider value={open}>
-    <View ref={root} collapsable={false} style={styles.host}>
-      <BlurTargetView ref={blurTarget} style={styles.host} importantForAccessibility={menu ? 'no-hide-descendants' : 'auto'}>{children}</BlurTargetView>
-      {menu && <AndroidCardMenu key={menu.sequence} {...menu} blurTarget={blurTarget} onClosed={closed} />}
-    </View>
+    <CardMenuOpenContext.Provider value={menuOpen}>
+      <View ref={root} collapsable={false} style={styles.host}>
+        <BlurTargetView ref={blurTarget} style={styles.host} importantForAccessibility={menu ? 'no-hide-descendants' : 'auto'}>{children}</BlurTargetView>
+        {menu && <AndroidCardMenu key={menu.sequence} {...menu} blurTarget={blurTarget} onClosed={closed} />}
+      </View>
+    </CardMenuOpenContext.Provider>
   </CardMenuContext.Provider>;
 }
 
-function AndroidCardMenu({ request, anchor, frame, blurTarget, onClosed }: OpenMenu & { blurTarget: RefObject<View | null>; onClosed: () => void }) {
+function AndroidCardMenu({ request, anchor, frame, insets, blurTarget, onClosed }: OpenMenu & { blurTarget: RefObject<View | null>; onClosed: () => void }) {
   const { colorScheme } = useColorScheme();
   const appearance = colorScheme ?? 'light';
   const theme = THEME[appearance];
   const dark = appearance === 'dark';
   const { fontScale } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const canBlur = Number(Platform.Version) >= 31;
   const reveal = useSharedValue(0);
@@ -155,10 +169,8 @@ function AndroidCardMenu({ request, anchor, frame, blurTarget, onClosed }: OpenM
   });
   const originX = Math.min(Math.max(anchor.x + anchor.width / 2 - layout.menuLeft, 0), layout.menuWidth);
   return <View style={styles.overlay}>
-    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, backdropStyle]}>
-      {canBlur && <BlurView blurTarget={blurTarget} blurMethod="dimezisBlurViewSdk31Plus" tint={appearance} intensity={30} style={StyleSheet.absoluteFill} />}
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: canBlur ? (dark ? '#00000059' : '#00000029') : '#00000080' }]} />
-    </Animated.View>
+    {/* Dim the page like iOS rather than blur it. The menu surface keeps its frosted material. */}
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: dark ? '#0000008c' : '#00000059' }, backdropStyle]} />
     <Pressable accessibilityRole="button" accessibilityLabel="Dismiss actions" onPress={close} style={StyleSheet.absoluteFill} />
     <Animated.View pointerEvents="none" importantForAccessibility="no-hide-descendants"
       style={[styles.preview, { left: anchor.x, top: anchor.y, width: anchor.width, height: anchor.height }, previewStyle]}>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CARD_MENU_PREVIEW_INSET, cardPreviewSize, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, posterCardMenu, resumeCardMenu, titleShareUrl } from '../lib/card-menu.ts';
+import { CARD_MENU_PREVIEW_INSET, cardPreviewSize, hostInsets, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, posterCardMenu, resumeCardMenu, titleShareUrl } from '../lib/card-menu.ts';
 
 const frame = { width: 400, height: 800 };
 const insets = { top: 40, bottom: 20, left: 0, right: 0 };
@@ -70,8 +70,17 @@ test('iOS uses the native Expo Router context menu; Android uses the shared blur
   for (const card of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
     assert.match(source(card), /delayLongPress=\{400\} onLongPress=\{cardMenu \? \(\) => cardMenu\(/);
   }
-  assert.match(source('app/(tabs)/index.tsx'), /<CardMenuHost>\{Platform\.OS === 'android'/);
-  assert.match(source('app/(tabs)/search.tsx'), /<CardMenuHost>\s*<View testID="search-page"/);
+  const home = source('app/(tabs)/index.tsx');
+  const search = source('app/(tabs)/search.tsx');
+  assert.match(home, /<CardMenuHost onOpenChange=\{setCardMenuOpen\}>\{Platform\.OS === 'android'/);
+  assert.match(search, /<CardMenuHost onOpenChange=\{setCardMenuOpen\}>\s*<View testID="search-page"/);
+  // The finger that opened the menu must not scroll the page or a rail under it.
+  assert.match(home, /removeClippedSubviews=\{false\} scrollEnabled=\{!cardMenuOpen\}/);
+  assert.match(search, /scrollEnabled=\{!cardMenuOpen\}/);
+  assert.match(source('components/media/horizontal-rail.tsx'), /scrollEnabled=\{!menuOpen\}/);
+  // Dim the page like iOS; only the menu surface is frosted.
+  assert.match(menu, /backgroundColor: dark \? '#0000008c' : '#00000059'/);
+  assert.equal(menu.match(/<BlurView /g).length, 1);
 });
 
 test('iOS cards keep their footprint while giving the native lift mask a clear inset', () => {
@@ -98,4 +107,19 @@ test('the iOS rich preview fits the card artwork and grows with text size', () =
   assert.deepEqual(cardPreviewSize(144, 216, 1), { width: 172, height: 14 * 2 + 216 + 10 + 20 + 2 + 18 });
   assert.ok(cardPreviewSize(144, 216, 1.5).height > cardPreviewSize(144, 216, 1).height);
   assert.equal(cardPreviewSize(300.4, 168.9, 1).width, 328);
+});
+
+test('a card under the bottom edge moves into view before the menu is placed', () => {
+  const menu = { menuWidth: 248, menuHeight: 200 };
+  const layout = cardMenuLayout({ frame, insets, anchor: { x: 16, y: 650, width: 140, height: 240 }, ...menu });
+  assert.equal(layout.previewY, 800 - 20 - 12 - 240);
+  assert.equal(layout.opensBelow, false);
+  assert.equal(layout.menuTop, layout.previewY - 12 - 200);
+});
+
+test('only the safe-area insets that overlap the host count', () => {
+  const window = { width: 400, height: 900 };
+  // A tab screen ending 80 points above the window bottom: the 24-point system inset is already outside it.
+  assert.deepEqual(hostInsets({ top: 40, bottom: 24, left: 0, right: 0 }, window, { x: 0, y: 0, width: 400, height: 820 }), { top: 40, bottom: 0, left: 0, right: 0 });
+  assert.deepEqual(hostInsets({ top: 40, bottom: 24, left: 0, right: 0 }, window, { x: 0, y: 0, width: 400, height: 900 }).bottom, 24);
 });
