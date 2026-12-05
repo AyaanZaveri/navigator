@@ -288,6 +288,20 @@ struct PreviewABTests {
         }
         try row("watched-summary", ["instantShare": Double(instantCount) / 12, "usefulMedianMs": usefulAll.sorted()[6],
                                     "exactMedianMs": exactAll.sorted()[6], "gridFrames": gridFrames, "stalls": stalls()])
+        // Slow local scrub: a person looks for one shot in a scene, moving one
+        // keyframe every 300 ms through 50 seconds. Each frame on the way counts.
+        let localStart = events.messages.count
+        for step in 0..<10 {
+            request += 1
+            try send("thumbnail", ["request": request, "position": 272 + Double(step) * 5])
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        let localLast = request
+        let localStopped = ProcessInfo.processInfo.systemUptime
+        let localKeys = Set((localStart..<events.messages.count).compactMap(frameAt).filter { (270.0..<320).contains($0) })
+        try await events.waitFor({ reply(localLast) != nil }, seconds: 6)
+        let localSettle = max(0, ((events.thumbnailArrivals[localLast] ?? ProcessInfo.processInfo.systemUptime) - localStopped) * 1000)
+        try row("local-scrub", ["keyframesShownWhileMoving": localKeys.count, "settleMs": localSettle, "image": (reply(localLast)?["src"] as? String) != nil])
         let median = later.sorted()[later.count / 2]
         try row("summary", ["firstMs": first.ms, "laterMedianMs": median,
                             "jumpFirstMedianMs": jumpFirsts.sorted()[jumpFirsts.count / 2],

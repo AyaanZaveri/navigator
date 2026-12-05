@@ -60,6 +60,9 @@ for row in rows:
         put("watched: instant share (%)", 100.0 if row.get("instant") else 0.0)
     elif scenario == "watched-summary":
         put("watched: playback stalls", row["stalls"])
+    elif scenario == "local-scrub":
+        put("slow local scrub: keyframes shown while moving", row["keyframesShownWhileMoving"])
+        put("slow local scrub: settle (ms)", row["settleMs"])
     elif scenario == "fast-scrub":
         put("fast scrub: settle (ms)", row["settleMs"])
         put("fast scrub: passed frames shown", row["passedKeyframesShown"])
@@ -75,6 +78,7 @@ ORDER = ["first-hover (ms)", "cached-intra-gop (ms)", "later-hover (ms)", "jump:
          "after-seek (ms)", "after-idle (ms)", "after-idle-uncached (ms)", "fast scrub: settle (ms)",
          "fast scrub: passed frames shown", "watched: grid frames after 90 s", "watched: instant share (%)",
          "watched: useful picture (ms)", "watched: exact frame (ms)", "watched: playback stalls",
+         "slow local scrub: keyframes shown while moving", "slow local scrub: settle (ms)",
          "origin connections", "origin requests", "origin MB served"]
 COLUMNS = ["AetherEngine v0.7.7", "AetherEngine v0.8.1", "AetherEngine fixed",
            "libmpv v0.7.7", "libmpv v0.8.1", "libmpv fixed",
