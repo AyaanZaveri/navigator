@@ -13,7 +13,7 @@ export function canonicalAddonPreview(item: MediaItem, canonical?: MediaItem): M
     poster: providerArtworkUrl(canonical?.poster) ?? cinemetaPoster(item.id),
     background: providerArtworkUrl(canonical?.background) ?? `https://images.metahub.space/background/medium/${item.id}/img`,
     logo: providerArtworkUrl(canonical?.logo) ?? `https://images.metahub.space/logo/medium/${item.id}/img`,
-    brandedBackdrop: providerArtworkUrl(canonical?.brandedBackdrop),
+    textlessBackdrop: providerArtworkUrl(canonical?.textlessBackdrop),
   };
 }
 

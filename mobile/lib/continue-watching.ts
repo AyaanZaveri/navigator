@@ -54,32 +54,32 @@ export const continueWatchingKey = ['home-continue-watching'] as const;
 export const CONTINUE_WATCHING_STALE_MS = 60_000;
 
 function resumeArtworkSources(item: ResumeItem, detail?: MediaItem) {
-  const branded = artworkCandidates([item.brandedBackdrop, detail?.brandedBackdrop], 'episode');
+  const textless = artworkCandidates([item.textlessBackdrop, detail?.textlessBackdrop], 'episode');
   const ordinary = artworkCandidates([detail?.background, item.background, detail?.poster, item.poster], 'episode');
-  return { branded, candidates: [...new Set([...branded, ...ordinary])] };
+  return { textless, candidates: [...new Set([...textless, ...ordinary])] };
 }
 
 export function resumeArtworkCandidates(item: ResumeItem, detail?: MediaItem) {
   return resumeArtworkSources(item, detail).candidates;
 }
 
-/** Prefer title-bearing show/movie art. A failed English backdrop falls
- * back to the normal backdrop, never a separate wordmark or episode still. */
-export type ResumeArtwork = { source?: string; branded: boolean };
+/** Match the web card: prefer a textless backdrop and draw the title logo
+ * over it. A failed textless backdrop falls back to the normal backdrop. */
+export type ResumeArtwork = { source?: string; textless: boolean };
 
 export function resumeArtwork(item: ResumeItem, detail?: MediaItem, failed: readonly string[] = []): ResumeArtwork {
-  const { branded, candidates } = resumeArtworkSources(item, detail);
+  const { textless, candidates } = resumeArtworkSources(item, detail);
   const source = candidates.find(uri => !failed.includes(uri));
   return {
     source,
-    branded: !!source && branded.includes(source),
+    textless: !!source && textless.includes(source),
   };
 }
 
 /** Once a card has displayed a backdrop, metadata refreshes should not
- * replace it with another ordinary image or downgrade branded artwork.
- * Upgrade an ordinary backdrop only when a title-bearing candidate exists. */
+ * replace it with another ordinary image or downgrade textless artwork.
+ * Upgrade an ordinary backdrop only when a textless candidate exists. */
 export function preferredResumeArtwork(requested: ResumeArtwork, presented: ResumeArtwork | undefined, failed: readonly string[]): ResumeArtwork {
   if (!presented?.source || failed.includes(presented.source)) return requested;
-  return presented.branded || !requested.branded ? presented : requested;
+  return presented.textless || !requested.textless ? presented : requested;
 }
