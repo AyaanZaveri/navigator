@@ -129,7 +129,7 @@ test('episode cards reuse the solid stream card press spring without changing ra
   assert.match(card, /onPressIn=\{motion.onPressIn\} onPressOut=\{motion.onPressOut\}/);
   assert.match(card, /<Animated.View style=\{\[styles.card, motion.style\]\} onLayout=/);
   assert.match(card, /style=\{\{ width: layout.width \}\}/);
-  assert.match(motion, /reducedMotion \? 1 : pressedScale/);
+  assert.match(motion, /if \(reducedMotion\) scale\.set\(1\);\s+else if \(!hold\) scale\.set\(withSpring\(pressedScale, PRESS_SPRING\)\);/);
 });
 
 test('episode cards have a subtle noninteractive inset outline that does not affect layout', () => {

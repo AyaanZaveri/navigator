@@ -10,7 +10,7 @@ import { triggerHaptic } from '@/lib/haptics';
 import { THEME } from '@/lib/theme';
 import { useCardPressMotion } from '@/lib/use-card-press-motion';
 import { useRouter, type Href } from 'expo-router';
-import { CardLink, shareTitle, useCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
+import { CARD_MENU_HOLD, CardLink, shareTitle, useCardMenuPress, useHasCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
 import { cardMenuTriggerStyle, resumeCardMenu, titleShareUrl } from '@/lib/card-menu';
 import { stremioStreams } from '@/lib/stream-session';
 import { useQueryClient } from '@tanstack/react-query';
@@ -26,7 +26,8 @@ const RESUME_INDICATOR_COLOR = '#dedede';
 const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: { item: ResumeItem; width: number; onOpen: (item: ResumeItem) => void; onRemove: (item: ResumeItem) => void }) {
   const zoomEnabled = useMediaZoomEnabled();
   const zoomLayer = useMediaZoomLayer(zoomEnabled);
-  const motion = useCardPressMotion(item.id, 0.985, !zoomEnabled);
+  const hasMenu = useHasCardMenu();
+  const motion = useCardPressMotion(item.id, 0.985, !zoomEnabled, hasMenu ? { scale: 0.96, duration: CARD_MENU_HOLD } : undefined);
   const [failed, setFailed] = useState<string[]>([]);
   const backdropHeight = Math.round(width * 9 / 16);
   const { data: detail } = useTitleQuery(item.type, item.id);
@@ -51,7 +52,6 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
     ? { pathname: '/series/[id]', params: { id: item.id, season: String(item.target.season), episode: String(item.target.episode) } }
     : { pathname: '/movie/[id]', params: { id: item.id } };
   const router = useRouter();
-  const cardMenu = useCardMenu();
   const card = useRef<View>(null);
   const label = `Resume ${item.name}${item.caption ? ', ' + item.caption : ''}${item.duration ? ', ' + remaining + ' minutes left' : ''}`;
   const actions: BoundCardMenuAction[] = resumeCardMenu(item).map(action => ({ ...action, run: () => {
@@ -79,14 +79,15 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
     </View>
     <View pointerEvents="none" style={styles.outline} />
   </View>;
+  // Android lifts a copy of the card into the shared card menu. iOS uses the native context menu.
+  const menuPress = useCardMenuPress({ anchor: card, scale: motion.scale, onPressIn: motion.onPressIn, onPressOut: motion.onPressOut,
+    content: () => ({ actions, label: item.name, preview: <View style={{ width }}>{face(current ? [current] : [], true)}</View> }) });
   return (
     <CardLink href={resumeHref} actions={actions} onPreviewCommit={() => { zoomLayer.activate(); onOpen(item); }}
       preview={{ artworkWidth: width, artworkHeight: backdropHeight, title: item.name, detail: resumeCardMenu(item)[0].subtitle,
         artwork: <View style={[StyleSheet.absoluteFill, { backgroundColor: THEME.dark.card }]}>{current && <Image source={current} contentFit="cover" style={StyleSheet.absoluteFill} />}</View> }}>
       <Pressable accessibilityRole="button" accessibilityLabel={label}
-        onPressIn={motion.onPressIn} onPressOut={motion.onPressOut} onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }} style={{ ...cardMenuTriggerStyle(width, Platform.OS), zIndex: zoomLayer.raised ? 1 : undefined }}
-        // Android shows the shared blurred card menu. iOS uses the native context menu.
-        delayLongPress={400} onLongPress={cardMenu ? () => cardMenu({ anchor: card, actions, label: item.name, preview: <View style={{ width }}>{face(current ? [current] : [], true)}</View> }) : undefined}>
+        {...menuPress} onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }} style={{ ...cardMenuTriggerStyle(width, Platform.OS), zIndex: zoomLayer.raised ? 1 : undefined }}>
         <Animated.View ref={card} collapsable={false} style={zoomEnabled ? undefined : motion.style}>
           <MediaZoomSource enabled={zoomEnabled} radius={styles.card.borderRadius}>
             {face(layers, false)}

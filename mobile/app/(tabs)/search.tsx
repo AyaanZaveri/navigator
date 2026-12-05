@@ -1,7 +1,7 @@
 import { resultRenderPolicy } from '@/lib/list-render-policy';
 import { MediaZoomCell } from '@/components/media/media-zoom-layer';
 import { MediaCard } from '@/components/media/media-card';
-import { CardMenuHost } from '@/components/media/card-menu';
+import { useCardMenuOpen } from '@/components/media/card-menu';
 import { SearchField } from '@/components/search/search-field';
 import { SearchFilters } from '@/components/search/search-filters';
 import { Button } from '@/components/ui/button';
@@ -43,7 +43,7 @@ export default function SearchScreen() {
   const [term, setTerm] = useState('');
   const [filter, setFilter] = useState<SearchFilter>('all');
   // Android: the finger that opened a card menu must not scroll the results under it.
-  const [cardMenuOpen, setCardMenuOpen] = useState(false);
+  const cardMenuOpen = useCardMenuOpen();
   const list = useRef<FlatList<MediaItem>>(null);
   const router = useRouter();
   const client = useQueryClient();
@@ -113,7 +113,6 @@ export default function SearchScreen() {
   const browse = () => { Keyboard.dismiss(); router.navigate('/(tabs)'); };
 
   return (
-    <CardMenuHost onOpenChange={setCardMenuOpen}>
     <View testID="search-page" className="flex-1 bg-background" style={{ paddingTop: top, paddingLeft: left, paddingRight: right }}>
       <FocusedSearchPrefetch items={visibleItems} />
       <View className="flex-1" onLayout={({ nativeEvent }) => setMeasuredWidth(nativeEvent.layout.width)}>
@@ -179,7 +178,6 @@ export default function SearchScreen() {
           </View>} />
       </View>
     </View>
-    </CardMenuHost>
   );
 }
 

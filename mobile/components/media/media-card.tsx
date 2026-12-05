@@ -7,7 +7,7 @@ import { triggerHaptic } from '@/lib/haptics';
 import { cinemetaPoster, mediaKey, type MediaItem } from '@/lib/home-catalog';
 import { memo, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { CardLink, shareTitle, useCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
+import { CARD_MENU_HOLD, CardLink, shareTitle, useCardMenuPress, useHasCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
 import { cardMenuTriggerStyle, posterCardMenu, titleShareUrl } from '@/lib/card-menu';
 import { useQuery } from '@tanstack/react-query';
 import { loadTMDBPoster } from '@/lib/metadata-api';
@@ -33,7 +33,8 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
   const id = mediaKey(item);
   const zoomEnabled = useMediaZoomEnabled();
   const zoomLayer = useMediaZoomLayer(zoomEnabled);
-  const motion = useCardPressMotion(id, 0.97, !zoomEnabled);
+  const hasMenu = useHasCardMenu();
+  const motion = useCardPressMotion(id, 0.97, !zoomEnabled, hasMenu ? { scale: 0.93, duration: CARD_MENU_HOLD } : undefined);
   const canonicalPoster = cinemetaPoster(item.id);
   const [failedCanonical, setFailedCanonical] = useState<string>();
   const metadata = useMetadataSettings();
@@ -48,7 +49,6 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
 
   const href = useMemo(() => ({ pathname: item.type === 'movie' ? '/movie/[id]' as const : '/series/[id]' as const, params: { id: item.id } }), [item.type, item.id]);
   const router = useRouter();
-  const cardMenu = useCardMenu();
   const card = useRef<View>(null);
   const label = `${item.name}${subtitle ? `, ${subtitle}` : ''}`;
   const actions = useMemo<BoundCardMenuAction[]>(() => posterCardMenu(item).map(action => ({ ...action, run: () => {
@@ -64,17 +64,17 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
     <Text className="text-sm font-nav-medium" numberOfLines={titleLines}>{item.name}</Text>
     {subtitle ? <Text className="text-xs text-muted-foreground" numberOfLines={1}>{subtitle}</Text> : null}
   </View>;
+  // Android lifts a copy of the card into the shared card menu. iOS uses the native context menu.
+  const menuPress = useCardMenuPress({ anchor: card, scale: motion.scale, onPressIn: motion.onPressIn, onPressOut: motion.onPressOut,
+    content: () => ({ actions, label, preview: <View style={{ width }}>{poster(true)}{caption}</View> }) });
 
   return (
     <CardLink href={href} actions={actions} onPreviewCommit={() => { zoomLayer.activate(); onOpen(item); }}
       preview={{ artworkWidth: width, artworkHeight: width * 1.5, artwork: poster(true), title: item.name, detail: [year, type].filter(Boolean).join(' · ') }}>
       <Pressable testID={`media-card-${id}`} role="button" accessibilityLabel={label} accessibilityHint="Open title details" style={{ ...cardMenuTriggerStyle(width, Platform.OS), zIndex: zoomLayer.raised ? 1 : undefined }}
         pressRetentionOffset={16}
-        onPressIn={motion.onPressIn}
-        onPressOut={motion.onPressOut}
-        onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }}
-        // Android shows the shared blurred card menu. iOS uses the native context menu.
-        delayLongPress={400} onLongPress={cardMenu ? () => cardMenu({ anchor: card, actions, label, preview: <View style={{ width }}>{poster(true)}{caption}</View> }) : undefined}>
+        {...menuPress}
+        onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }}>
         <Animated.View ref={card} collapsable={false} style={zoomEnabled ? undefined : motion.style}>
           <MediaZoomSource enabled={zoomEnabled} radius={styles.poster.borderRadius}>
             {poster(false)}
