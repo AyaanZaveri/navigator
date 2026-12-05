@@ -1,0 +1,12 @@
+appId: app.navigator.mobile
+---
+- tapOn:
+    text: Open
+    optional: true
+- tapOn:
+    text: Wait
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: preview-bench
+    timeout: 45000
