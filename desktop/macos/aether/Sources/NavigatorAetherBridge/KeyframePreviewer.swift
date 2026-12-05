@@ -1451,11 +1451,6 @@ actor KeyframePreviewer {
     func noteHover() {
         hovering = true
         lastHover = ProcessInfo.processInfo.systemUptime
-        if let old = grid {
-            grid = nil
-            cancelFetch(old.id, keyframeIndex: old.keyframeIndex, task: old.task)
-            gridTried.remove(old.keyframeIndex)
-        }
     }
 
     /// Updates directional lookahead when the main-actor StillCache answered a
@@ -1516,6 +1511,12 @@ actor KeyframePreviewer {
         if let old = prefetch, old.keyframeIndex != target, unfinished(old.id) {
             prefetch = nil
             cancelFetch(old.id, keyframeIndex: old.keyframeIndex, task: old.task)
+        }
+        if let old = grid, old.keyframeIndex != target, unfinished(old.id) {
+            grid = nil
+            cancelFetch(old.id, keyframeIndex: old.keyframeIndex, task: old.task)
+            // Try it again after the hover.
+            gridTried.remove(old.keyframeIndex)
         }
     }
 
