@@ -13,6 +13,8 @@ use std::{
 /// control hides. A warm hint after this interval reopens them if they idled out.
 const KEEP_DECODERS: Duration = Duration::from_secs(45);
 const WARM_AFTER: Duration = Duration::from_secs(35);
+/// Keyframes on each side of the target whose reads a new target keeps.
+const NEAR_KEYFRAMES: usize = 3;
 /// After the pointer leaves the seek bar, the background grid waits this long,
 /// because people often come back to the bar at once.
 const HOVER_GRACE: Duration = Duration::from_millis(1500);
@@ -362,9 +364,16 @@ fn answer(state: &mut State, shared: &Shared) -> Option<(Request, Option<Picture
         return Some((wanted, Some((time, src))));
     }
     // The newest target takes the link from reads less than half done.
-    // Reads more than half done finish soon, and their frames show on the way.
+    // Reads more than half done finish soon, and their frames show on the
+    // way. Reads within a few keyframes of the target keep going: a person
+    // scrubbing slowly through one scene looks at each of those frames.
     if moved && let Some(cancel) = &shared.cancel {
-        cancel.supersede();
+        let keys = &decoder.keyframes().entries;
+        let low = keys[index.saturating_sub(NEAR_KEYFRAMES)].offset;
+        let last = keys[(index + NEAR_KEYFRAMES).min(keys.len() - 1)].offset;
+        // Matroska keyframes in one cluster share its offset.
+        let high = keys.iter().map(|key| key.offset).filter(|&offset| offset > last).min().unwrap_or(u64::MAX);
+        cancel.supersede(low..high);
     }
     let decoder = state.decoder.as_ref()?;
     decoder.want(wanted.position, None).map(|image| {

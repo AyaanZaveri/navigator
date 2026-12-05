@@ -235,6 +235,8 @@ struct PreviewReads {
 struct PreviewEntry {
     id: u64,
     epoch: u64,
+    /// The first byte the worker asked for.
+    start: u64,
     /// Bytes the worker asked for, when its range has an end.
     len: Option<u64>,
     /// Bytes written to the worker so far.
@@ -256,7 +258,7 @@ struct PreviewRead<'a> {
     sent: Arc<AtomicU64>,
 }
 impl<'a> PreviewRead<'a> {
-    fn admit(source: &'a Shared, socket: &TcpStream, len: Option<u64>) -> Option<Self> {
+    fn admit(source: &'a Shared, socket: &TcpStream, start: u64, len: Option<u64>) -> Option<Self> {
         let until = Instant::now() + PREVIEW_ADMIT_WAIT;
         let mut reads = source.previews.lock().unwrap();
         loop {
@@ -277,7 +279,7 @@ impl<'a> PreviewRead<'a> {
         reads.next_id += 1;
         let id = reads.next_id;
         let sent = Arc::new(AtomicU64::new(0));
-        reads.live.push(PreviewEntry { id, epoch, len, sent: sent.clone(), socket: socket.try_clone().ok() });
+        reads.live.push(PreviewEntry { id, epoch, start, len, sent: sent.clone(), socket: socket.try_clone().ok() });
         Some(Self { source, id, epoch, sent })
     }
     fn stale(&self) -> bool {
@@ -294,17 +296,18 @@ impl Drop for PreviewRead<'_> {
     }
 }
 impl Shared {
-    /// Supersedes the preview reads in flight that are less than half done.
-    /// Their workers get an error now and can take the newest target. Each
-    /// superseded read also stops its upstream download, so it no longer
-    /// takes bandwidth from the target on a slow link.
-    fn supersede_previews(&self) {
+    /// Supersedes the preview reads in flight that are less than half done
+    /// and start outside `near`. Their workers get an error now and can take
+    /// the newest target. Each superseded read also stops its upstream
+    /// download, so it no longer takes bandwidth from the target on a slow
+    /// link.
+    fn supersede_previews(&self, near: std::ops::Range<u64>) {
         let sockets: Vec<TcpStream> = {
             let mut reads = self.previews.lock().unwrap();
             reads.epoch += 1;
             let epoch = reads.epoch;
             reads.live.iter_mut().filter_map(|entry| {
-                if entry.unfinished() {
+                if entry.unfinished() && !near.contains(&entry.start) {
                     entry.socket.take()
                 } else {
                     entry.epoch = epoch;
@@ -697,11 +700,13 @@ fn extension(url: &str) -> String {
 #[derive(Clone)]
 pub struct PreviewCancel(std::sync::Weak<Shared>);
 impl PreviewCancel {
-    /// Supersedes the preview reads less than half done, so the newest
-    /// target does not share the link with them.
-    pub fn supersede(&self) {
+    /// Supersedes the preview reads less than half done that start outside
+    /// `near`, so the newest target does not share the link with them.
+    /// Reads near the target are the frames a person scrubbing slowly
+    /// through one scene looks at, so they keep going.
+    pub fn supersede(&self, near: std::ops::Range<u64>) {
         if let Some(shared) = self.0.upgrade() {
-            shared.supersede_previews();
+            shared.supersede_previews(near);
         }
     }
 }
@@ -1053,11 +1058,12 @@ fn serve(
         return reject(&mut socket, 400);
     };
     let preview_read = if preview {
-        let len = match range {
-            Range::From(start, Some(end)) => Some(end - start + 1),
-            Range::From(_, None) | Range::All | Range::Suffix(_) => None,
+        let (start, len) = match range {
+            Range::From(start, Some(end)) => (start, Some(end - start + 1)),
+            Range::From(start, None) => (start, None),
+            Range::All | Range::Suffix(_) => (0, None),
         };
-        let Some(read) = PreviewRead::admit(source, socket, len) else {
+        let Some(read) = PreviewRead::admit(source, socket, start, len) else {
             return reject(&mut socket, 503);
         };
         Some(read)
@@ -1482,7 +1488,7 @@ pub(crate) mod tests {
         let busy = source.shared.previews.lock().unwrap().live.len();
         assert_eq!(busy, PREVIEW_READ_SLOTS, "Every preview slot holds a read");
         let cancelled = Instant::now();
-        source.preview_cancel().supersede();
+        source.preview_cancel().supersede(0..0);
         for worker in stale {
             let (complete, elapsed) = worker.join().unwrap();
             assert!(!complete, "A superseded read must not answer its worker");
@@ -1521,9 +1527,31 @@ pub(crate) mod tests {
         }).collect();
         std::thread::sleep(Duration::from_millis(150));
         // The pointer moves to another keyframe.
-        source.preview_cancel().supersede();
+        source.preview_cancel().supersede(0..0);
         let answered: Vec<bool> = readers.into_iter().map(|reader| reader.join().unwrap()).collect();
         assert_eq!(answered, [true, false], "Only the read more than half done answers its worker");
+    }
+    #[test]
+    fn a_slow_scrub_keeps_reads_near_the_target() {
+        let origin = Origin::new_typed(data(), "video/x-matroska");
+        let source = MediaSource::start(&origin.url.replace("/video.mp4", "/video.mkv"), &Headers::new(), "mkv", CAPACITY).unwrap();
+        let url = source.preview_url();
+        assert_eq!(get(&url, Some("bytes=0-99")).0, 206, "The first read learns the entity");
+        origin.mode.store(7, Ordering::SeqCst);
+        // Neither read has a byte yet. One is a keyframe next to the new
+        // target, and the other is far away.
+        let readers: Vec<_> = [100_000_u64, 250_000].into_iter().map(|start| {
+            let url = url.clone();
+            std::thread::spawn(move || {
+                let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(5))).build().into();
+                agent.get(&url).header("Range", format!("bytes={start}-{}", start + 9_999)).call()
+                    .and_then(|mut response| response.body_mut().read_to_vec()).is_ok_and(|bytes| bytes.len() == 10_000)
+            })
+        }).collect();
+        std::thread::sleep(Duration::from_millis(150));
+        source.preview_cancel().supersede(80_000..160_000);
+        let answered: Vec<bool> = readers.into_iter().map(|reader| reader.join().unwrap()).collect();
+        assert_eq!(answered, [true, false], "The read near the target answers its worker");
     }
     #[test]
     fn preview_reads_wait_for_a_slot() {
