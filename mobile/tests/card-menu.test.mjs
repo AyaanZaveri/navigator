@@ -96,7 +96,7 @@ test('iOS uses the native Expo Router context menu; Android uses the shared blur
   const home = source('app/(tabs)/index.tsx');
   const search = source('app/(tabs)/search.tsx');
   // One host around the tab navigator, so the tab bar blurs with the page.
-  assert.match(source('app/(tabs)/_layout.tsx'), /<CardMenuHost>\s*<NativeTabs/);
+  assert.match(source('app/(tabs)/_layout.tsx'), /<CardMenuHost>{Platform\.OS === 'android' \? <FloatingTabs \/> : <IosTabs \/>}<\/CardMenuHost>/);
   for (const screen of [home, search]) {
     assert.match(screen, /const cardMenuOpen = useCardMenuOpen\(\);/);
     assert.doesNotMatch(screen, /<CardMenuHost/);

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { androidButtonRipple, hapticAction, pressScale } from '../lib/interaction-policy.ts';
+import { floatingTabBarClearance, floatingTabBarOffset } from '../lib/floating-tab-bar.ts';
 
 const css = readFileSync(new URL('../global.css', import.meta.url), 'utf8');
 const theme = readFileSync(new URL('../lib/theme.ts', import.meta.url), 'utf8');
@@ -14,23 +15,26 @@ test('mobile Tomatometer artwork matches the web SVG assets', () => {
   }
 });
 
-test('native tabs use the loaded Android label font and density-aware Lucide icons', () => {
+test('Android draws a floating tab bar with the loaded label font and Lucide icons', () => {
   const tabs = readFileSync(new URL('../app/(tabs)/_layout.tsx', import.meta.url), 'utf8');
+  const bar = readFileSync(new URL('../components/navigation/floating-tab-bar.tsx', import.meta.url), 'utf8');
   const root = readFileSync(new URL('../app/_layout.tsx', import.meta.url), 'utf8');
-  assert.match(tabs, /Platform\.OS === 'android' \? \{[\s\S]*?labelStyle: \{ fontFamily: 'SunghyunSans-Medium' \}/);
+  assert.match(tabs, /Platform\.OS === 'android' \? <FloatingTabs \/> : <IosTabs \/>/);
+  assert.match(bar, /fontFamily: 'SunghyunSans-Medium'/);
   assert.match(root, /'SunghyunSans-Medium': require\(/);
-  assert.doesNotMatch(tabs, /\bmd=/);
-  for (const name of ['home', 'search', 'settings']) {
-    assert.ok(tabs.includes(`src={require('@/assets/images/tab-icons/${name}.png')}`));
-    for (const scale of [1, 2, 3, 4]) {
-      const suffix = scale === 1 ? '' : `@${scale}x`;
-      const png = readFileSync(new URL(`../assets/images/tab-icons/${name}${suffix}.png`, import.meta.url));
-      assert.equal(png.toString('ascii', 12, 16), 'IHDR');
-      assert.equal(png.readUInt32BE(16), 24 * scale);
-      assert.equal(png.readUInt32BE(20), 24 * scale);
-      assert.equal(png[25], 6); // RGBA, for native icon tinting.
-    }
+  assert.match(bar, /import \{ House, Search, Settings, type LucideIcon \} from 'lucide-react-native';/);
+  for (const name of ['home', 'search', 'settings']) assert.match(bar, new RegExp(`testID="tab-${name}"`));
+  // Every tab screen ends its content clear of the floating bar.
+  for (const screen of ['index', 'search', 'settings']) {
+    assert.match(readFileSync(new URL(`../app/(tabs)/${screen}.tsx`, import.meta.url), 'utf8'), /useTabBarClearance\(\)/);
   }
+});
+
+test('the floating tab bar clears the system navigation inset', () => {
+  assert.equal(floatingTabBarOffset(0), 16);
+  assert.equal(floatingTabBarOffset(24), 32);
+  assert.equal(floatingTabBarOffset(48), 56);
+  assert.equal(floatingTabBarClearance(24), 32 + 64 + 16);
 });
 
 test('Android action buttons stay at full size while selection controls retain press motion', () => {

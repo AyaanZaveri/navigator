@@ -22,6 +22,7 @@ import { useColorScheme } from 'nativewind';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Keyboard, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTabBarClearance } from '@/components/navigation/floating-tab-bar';
 
 const EMPTY: MediaItem[] = [];
 const RowSeparator = () => <View style={styles.rowGap} />;
@@ -35,6 +36,7 @@ function FocusedSearchPrefetch({ items }: { items: MediaItem[] }) {
 
 export default function SearchScreen() {
   const { top, left, right } = useSafeAreaInsets();
+  const tabBarClearance = useTabBarClearance();
   const { width, fontScale } = useWindowDimensions();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
@@ -130,7 +132,7 @@ export default function SearchScreen() {
         <FlatList ref={list} key={columns} testID="search-results" data={visibleItems}
           keyExtractor={mediaKey} scrollEnabled={!cardMenuOpen} CellRendererComponent={Platform.OS === 'ios' ? MediaZoomCell : undefined} numColumns={columns} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
           contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
-          contentContainerStyle={{ paddingHorizontal: gutter, paddingBottom: 24 }}
+          contentContainerStyle={{ paddingHorizontal: gutter, paddingBottom: Math.max(24, tabBarClearance) }}
           columnWrapperStyle={columns > 1 ? { gap: columnGap } : undefined}
           ItemSeparatorComponent={RowSeparator} renderItem={renderItem} {...resultRenderPolicy(columns * 3)}
           ListHeaderComponent={phase === 'idle' ? <Text testID="search-discovery-heading" role="heading" className="text-xl font-nav-semibold tracking-tight pb-3">

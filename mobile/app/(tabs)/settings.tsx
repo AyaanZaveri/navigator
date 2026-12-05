@@ -13,11 +13,13 @@ import { setAppearancePreference, useAppearancePreference } from '@/lib/appearan
 import { Platform, ScrollView, Switch as NativeSwitch, View } from 'react-native';
 import { THEME } from '@/lib/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTabBarClearance } from '@/components/navigation/floating-tab-bar';
 
 const TMDB_LOGO = 'https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg';
 
 export default function SettingsScreen() {
   const { top } = useSafeAreaInsets();
+  const tabBarClearance = useTabBarClearance();
   const hapticsEnabled = useHapticsPreference();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
@@ -28,7 +30,7 @@ export default function SettingsScreen() {
   const appearance = useAppearancePreference();
   const router = useRouter();
   return (
-    <ScrollView testID="settings-page" className="flex-1 bg-background" contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: Platform.OS === "ios" ? 12 : top + 12, paddingHorizontal: 16, paddingBottom: 24, width: "100%", maxWidth: 680, alignSelf: "center" }}>
+    <ScrollView testID="settings-page" className="flex-1 bg-background" contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: Platform.OS === "ios" ? 12 : top + 12, paddingHorizontal: 16, paddingBottom: Math.max(24, tabBarClearance), width: "100%", maxWidth: 680, alignSelf: "center" }}>
       <Text role="heading" className="text-3xl font-nav-semibold tracking-tight">Settings</Text>
       <View className="gap-3 pt-6">
         <Text role="heading" className="text-lg font-nav-medium">Appearance</Text>
