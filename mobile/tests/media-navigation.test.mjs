@@ -14,7 +14,7 @@ test('media cards use the native zoom source on iOS 18+ and omit it under Reduce
   assert.match(zoom, /source: \{ overflow: 'visible' \}/);
   for (const card of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
     const sourceCard = source(card);
-    assert.match(sourceCard, /<CardLink href=\{\w+\} actions=\{actions\}>/);
+    assert.match(sourceCard, /<CardLink href=\{\w+\} actions=\{actions\} onPreviewCommit=\{\(\) => \{ zoomLayer\.activate\(\); onOpen\(item\); \}\}/);
     assert.match(sourceCard, /<MediaZoomSource enabled=\{zoomEnabled\} radius=\{styles\.(?:card|poster)\.borderRadius\}>\s*\{(?:poster|face)\([^)]*false\)\}/);
     assert.match(sourceCard, /const (?:poster|face) = \([^)]*\) => <View collapsable=\{false\}/);
     assert.match(sourceCard, /useCardPressMotion\([^\n]+, !zoomEnabled\)/);

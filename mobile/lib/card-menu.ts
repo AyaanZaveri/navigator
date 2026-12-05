@@ -46,6 +46,20 @@ export function cardMenuTriggerStyle(width: number, platform: string) {
   return { width: width + CARD_MENU_PREVIEW_INSET * 2, padding: CARD_MENU_PREVIEW_INSET, margin: -CARD_MENU_PREVIEW_INSET };
 }
 
+/** iOS rich preview: a rounded panel with the artwork at card size and a
+ * one-line title and detail below it. UIKit sizes the preview from these
+ * values, so text heights follow the system text size exactly. */
+export const CARD_PREVIEW_PADDING = 14;
+export const CARD_PREVIEW_TITLE = { fontSize: 15, lineHeight: 20 } as const;
+export const CARD_PREVIEW_DETAIL = { fontSize: 13, lineHeight: 18 } as const;
+export function cardPreviewSize(artworkWidth: number, artworkHeight: number, fontScale: number) {
+  const text = Math.ceil(CARD_PREVIEW_TITLE.lineHeight * fontScale) + 2 + Math.ceil(CARD_PREVIEW_DETAIL.lineHeight * fontScale);
+  return {
+    width: Math.round(artworkWidth) + CARD_PREVIEW_PADDING * 2,
+    height: CARD_PREVIEW_PADDING * 2 + Math.round(artworkHeight) + 10 + text,
+  };
+}
+
 export type CardMenuRect = { x: number; y: number; width: number; height: number };
 type Insets = { top: number; bottom: number; left: number; right: number };
 

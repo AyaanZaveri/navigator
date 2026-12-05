@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CARD_MENU_PREVIEW_INSET, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, posterCardMenu, resumeCardMenu, titleShareUrl } from '../lib/card-menu.ts';
+import { CARD_MENU_PREVIEW_INSET, cardPreviewSize, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, posterCardMenu, resumeCardMenu, titleShareUrl } from '../lib/card-menu.ts';
 
 const frame = { width: 400, height: 800 };
 const insets = { top: 40, bottom: 20, left: 0, right: 0 };
@@ -55,7 +55,9 @@ test('iOS uses the native Expo Router context menu; Android uses the shared blur
   const source = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
   const menu = source('components/media/card-menu.tsx');
   assert.match(menu, /if \(Platform\.OS !== 'ios' \|\| !actions\.length\) return <Link href=\{href\} push asChild>\{children\}<\/Link>/);
-  assert.match(menu, /<Link\.Trigger>\{children\}<\/Link\.Trigger>\s*<Link\.Menu>/);
+  // Trigger, Preview and Menu must be direct Link children: Expo Router matches them by element type.
+  assert.match(menu, /<Link\.Trigger>\{children\}<\/Link\.Trigger>\s*\{preview && size && <Link\.Preview style=\{size\}><CardPreviewPanel preview=\{preview\} size=\{size\} \/><\/Link\.Preview>\}\s*<Link\.Menu>/);
+  assert.match(menu, /const commit = \{ unstable_onPreviewCommit: onPreviewCommit \} as object;/);
   assert.match(menu, /<Link\.MenuAction key=\{action\.id\} icon=\{CARD_MENU_SYMBOLS\[action\.id\]\} destructive=\{action\.destructive\}/);
   assert.match(menu, /if \(Platform\.OS !== 'android'\) return children;/);
   // Same public-API blur materials as the Android anchored menu.
@@ -90,4 +92,10 @@ test('the Android menu passes a numeric transform origin', async () => {
   for (const card of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
     assert.match(readFileSync(new URL(`../${card}`, import.meta.url), 'utf8'), /style=\{\{ \.\.\.cardMenuTriggerStyle\(width, Platform\.OS\), zIndex:/);
   }
+});
+
+test('the iOS rich preview fits the card artwork and grows with text size', () => {
+  assert.deepEqual(cardPreviewSize(144, 216, 1), { width: 172, height: 14 * 2 + 216 + 10 + 20 + 2 + 18 });
+  assert.ok(cardPreviewSize(144, 216, 1.5).height > cardPreviewSize(144, 216, 1).height);
+  assert.equal(cardPreviewSize(300.4, 168.9, 1).width, 328);
 });
