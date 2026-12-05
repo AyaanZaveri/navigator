@@ -49,7 +49,7 @@ struct StillCache {
     private var byKey: [Int64: Int] = [:]
     private var totalBytes = 0
 
-    init(maxEntries: Int = 512, maxBytes: Int = 16 * 1024 * 1024) {
+    init(maxEntries: Int = 512, maxBytes: Int = 32 * 1024 * 1024) {
         self.maxEntries = maxEntries
         self.maxBytes = maxBytes
     }
@@ -1304,19 +1304,34 @@ private final class HardwareKeyframeDecoder: @unchecked Sendable {
 /// slot reserved exclusively for the newest hovered target so stopping at any
 /// position starts fetching immediately with zero queue wait.
 ///
-/// When the pointer rests on a keyframe without a picture, every other fetch is
-/// cancelled, so the target gets the whole link. While a high-bitrate title
-/// plays on a slow connection, parallel fetches would split what is left and
-/// each would take several times longer. During a scrub, fetches for passed
-/// keyframes keep running and their frames show along the way.
+/// When the pointer moves to another keyframe without a picture, fetches less
+/// than half done are cancelled, so the target gets the link. While a
+/// high-bitrate title plays on a slow connection, parallel fetches would split
+/// what is left and each would take several times longer. Fetches more than
+/// half done finish, and their frames show along the way.
+///
+/// A 4K keyframe is about 1 MB, so on such a link a frame nobody fetched
+/// before takes about half a second at best. Only frames fetched before the
+/// hover can appear at once. While nobody hovers and playback has room, a
+/// background grid fetches one keyframe at a time: dense near the playhead,
+/// then across the title, coarse first.
 actor KeyframePreviewer {
     private let fetcher: RangeFetcher
     private let maxWidth: Int
     private let maxConcurrentFetches = 3
-    /// Time without a new target before the pointer counts as resting. The
-    /// seek bar sends a target every 24 ms while the pointer moves.
-    private let restInterval: Duration = .milliseconds(80)
     private let idleReleaseInterval: Duration = .seconds(45)
+    /// After the pointer leaves the seek bar, the grid waits this long,
+    /// because people often come back to the bar at once.
+    private let hoverGrace = 1.5
+    /// Background frames per title: about 320 MB of a 4K remux.
+    private let gridLimit = 320
+    /// The grid as (radius around the playhead, spacing) in milliseconds, in
+    /// the order to fetch. People most often look a little behind or ahead of
+    /// the playhead, so it is dense there first.
+    static let gridTiers: [(radius: UInt64?, step: UInt64)] = [
+        (120_000, 10_000), (nil, 300_000), (600_000, 30_000),
+        (nil, 120_000), (nil, 60_000), (nil, 30_000),
+    ]
 
     private var index: KeyframeIndex?
     private var decoder: HardwareKeyframeDecoder?
@@ -1339,9 +1354,17 @@ actor KeyframePreviewer {
     private var recentOrder: [Int] = []
     private var normal: [UInt64: (keyframeIndex: Int, task: Task<Void, Never>)] = [:]
     private var activeFetches: Int { normal.count }
-    private var restTask: Task<Void, Never>?
     private var idleTask: Task<Void, Never>?
-    private var warmCursor = 0
+    /// When each fetch started, and how long recent fetches took.
+    private var started: [UInt64: Double] = [:]
+    private var fetchSeconds: [Double] = []
+    private var grid: (id: UInt64, keyframeIndex: Int, task: Task<Void, Never>)?
+    private var gridTried: Set<Int> = []
+    private var playheadMs: UInt64 = 0
+    /// Playback has enough buffered for the grid to fetch.
+    private var room = false
+    private var hovering = false
+    private var lastHover: Double = 0
 
     /// `(still, matchedRequestID, cacheOnly)`. When `cacheOnly` is true, the
     /// caller caches the still without emitting an unsolicited preview frame.
@@ -1372,8 +1395,8 @@ actor KeyframePreviewer {
         express = nil
         prefetch?.task.cancel()
         prefetch = nil
-        restTask?.cancel()
-        restTask = nil
+        grid?.task.cancel()
+        grid = nil
         for entry in normal.values { entry.task.cancel() }
         normal.removeAll()
         wanted = nil
@@ -1392,9 +1415,11 @@ actor KeyframePreviewer {
         let ok = await ensureOpen()
         guard ok, !shutDown, let index, let decoder else { return false }
         scheduleIdleRelease()
-        if decodeWarmFrame, wanted == nil, activeFetches == 0, express == nil, !index.entries.isEmpty {
-            let idx = warmCursor % index.entries.count
-            warmCursor = (idx + max(1, index.entries.count / 7)) % index.entries.count
+        if decodeWarmFrame, wanted == nil, activeFetches == 0, express == nil, grid == nil,
+           let idx = nextGridIndex(index: index) {
+            // The first grid frame, so the first hover finds an open
+            // connection and decoder even before playback has room.
+            gridTried.insert(idx)
             if let still = await fetchAndDecode(keyframeIndex: idx, index: index, decoder: decoder) {
                 if !shutDown {
                     rememberRecent(idx, still)
@@ -1408,6 +1433,29 @@ actor KeyframePreviewer {
 
     func cancelWanted() {
         wanted = nil
+        hovering = false
+        lastHover = ProcessInfo.processInfo.systemUptime
+    }
+
+    /// The playhead, the seconds buffered ahead of it, and whether playback
+    /// stalled. The grid fetches only while playback has room.
+    func playback(position: Double, ahead: Double, stalled: Bool) {
+        if position.isFinite, position >= 0 { playheadMs = UInt64(position * 1000) }
+        // AetherEngine's reader keeps downloading until its cache is full, so
+        // ask for more buffered than libmpv's idle reader needs.
+        room = !stalled && ahead.isFinite && ahead >= 20
+        gridPump()
+    }
+
+    /// The pointer is on the seek bar. The grid waits until it leaves.
+    func noteHover() {
+        hovering = true
+        lastHover = ProcessInfo.processInfo.systemUptime
+        if let old = grid {
+            grid = nil
+            cancelFetch(old.id, keyframeIndex: old.keyframeIndex, task: old.task)
+            gridTried.remove(old.keyframeIndex)
+        }
     }
 
     /// Updates directional lookahead when the main-actor StillCache answered a
@@ -1415,6 +1463,7 @@ actor KeyframePreviewer {
     /// uncached keyframe ahead of the pointer.
     func noteCachedHit(at seconds: Double) {
         wanted = nil
+        noteHover()
         guard !shutDown, let index else { return }
         let idx = index.index(at: seconds)
         recordDirection(idx)
@@ -1428,7 +1477,9 @@ actor KeyframePreviewer {
         guard !shutDown, !unavailable else { return false }
         wantedSeconds = seconds
         guard await ensureOpen(), !shutDown, let index else { return false }
+        noteHover()
         let idx = index.index(at: seconds)
+        let moved = lastRequestedIndex != idx
         recordDirection(idx)
         if let hit = recent[idx] {
             wanted = nil
@@ -1441,45 +1492,91 @@ actor KeyframePreviewer {
         // cancelling its HTTP/1.1 task, which would tear down the keep-alive socket.
         wanted = (id, idx)
         scheduleIdleRelease()
+        if moved { supersede(target: idx) }
         pump()
-        scheduleRest(request: id)
         return true
     }
 
-    private func scheduleRest(request: Int) {
-        restTask?.cancel()
-        restTask = Task { [restInterval] in
-            try? await Task.sleep(for: restInterval)
-            guard !Task.isCancelled else { return }
-            self.rest(request: request)
-        }
-    }
-
-    /// The pointer rests on a target without a picture: cancel every other
-    /// fetch, so the target's fetch gets the whole link.
-    private func rest(request: Int) {
-        guard !shutDown, let current = wanted, current.request == request else { return }
-        let target = current.keyframeIndex
-        for (tid, entry) in normal where entry.keyframeIndex != target {
+    /// The pointer moved to another keyframe: cancel fetches less than half
+    /// done, so the target does not share the link with them. A fetch more
+    /// than half done finishes soon and shows its frame on the way.
+    private func supersede(target: Int) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let sorted = fetchSeconds.sorted()
+        let typical = sorted.isEmpty ? 0.6 : sorted[sorted.count / 2]
+        func unfinished(_ tid: UInt64) -> Bool { now - (started[tid] ?? now) < typical / 2 }
+        for (tid, entry) in normal where entry.keyframeIndex != target && unfinished(tid) {
             normal.removeValue(forKey: tid)
             cancelFetch(tid, keyframeIndex: entry.keyframeIndex, task: entry.task)
         }
-        if let old = express, old.keyframeIndex != target {
+        if let old = express, old.keyframeIndex != target, unfinished(old.id) {
             express = nil
             cancelFetch(old.id, keyframeIndex: old.keyframeIndex, task: old.task)
         }
-        if let old = prefetch, old.keyframeIndex != target {
+        if let old = prefetch, old.keyframeIndex != target, unfinished(old.id) {
             prefetch = nil
             cancelFetch(old.id, keyframeIndex: old.keyframeIndex, task: old.task)
         }
-        pump()
     }
 
     private func cancelFetch(_ tid: UInt64, keyframeIndex: Int, task: Task<Void, Never>) {
         task.cancel()
+        started.removeValue(forKey: tid)
         if inFlight[keyframeIndex] == tid {
             inFlight.removeValue(forKey: keyframeIndex)
         }
+    }
+
+    /// Keyframe indices of the background grid, in the order to fetch them.
+    static func gridOrder(durationMs: UInt64, playheadMs: UInt64, at: (UInt64) -> Int) -> [Int] {
+        let last = durationMs > 0 ? durationMs - 1 : 0
+        let playhead = min(playheadMs, last)
+        var seen: Set<Int> = []
+        var order: [Int] = []
+        for tier in gridTiers {
+            let low = tier.radius.map { playhead > $0 ? playhead - $0 : 0 } ?? 0
+            let high = tier.radius.map { min(playhead + $0, last) } ?? last
+            let first = (low + tier.step - 1) / tier.step
+            guard first <= high / tier.step else { continue }
+            let times = (first...(high / tier.step)).map { $0 * tier.step }.sorted {
+                let (a, b) = (abs(Int64($0) - Int64(playhead)), abs(Int64($1) - Int64(playhead)))
+                // Nearest first; ahead of the playhead before behind it.
+                return a != b ? a < b : $0 > $1
+            }
+            for time in times {
+                let idx = at(time)
+                if seen.insert(idx).inserted { order.append(idx) }
+            }
+        }
+        return order
+    }
+
+    private func nextGridIndex(index: KeyframeIndex) -> Int? {
+        guard gridTried.count < gridLimit, !index.entries.isEmpty else { return nil }
+        return Self.gridOrder(durationMs: index.durationMs, playheadMs: playheadMs) {
+            index.index(at: Double($0) / 1000)
+        }.first { gridTried.contains($0) == false && recent[$0] == nil && inFlight[$0] == nil }
+    }
+
+    /// Starts the next grid fetch when nobody hovers, playback has room, and
+    /// no other fetch shares the link.
+    private func gridPump() {
+        guard !shutDown, room, !hovering, grid == nil, wanted == nil, activeFetches == 0,
+              express == nil, prefetch == nil,
+              ProcessInfo.processInfo.systemUptime - lastHover >= hoverGrace,
+              let index, let decoder, let idx = nextGridIndex(index: index) else { return }
+        gridTried.insert(idx)
+        let tid = allocTaskID()
+        inFlight[idx] = tid
+        started[tid] = ProcessInfo.processInfo.systemUptime
+        let task = Task {
+            let still = await self.fetchAndDecode(keyframeIndex: idx, index: index, decoder: decoder)
+            self.finishFetch(
+                taskID: tid, keyframeIndex: idx, requestID: -1,
+                requestSeconds: 0, slot: .grid, still: still
+            )
+        }
+        grid = (tid, idx, task)
     }
 
     private func recordDirection(_ idx: Int) {
@@ -1520,7 +1617,6 @@ actor KeyframePreviewer {
         guard !shutDown else { return false }
         self.index = index
         self.decoder = decoder
-        self.warmCursor = index.entries.count / 2
         return true
     }
 
@@ -1545,6 +1641,7 @@ actor KeyframePreviewer {
         let reqSeconds = wantedSeconds
         let tid = allocTaskID()
 
+        started[tid] = ProcessInfo.processInfo.systemUptime
         if activeFetches < maxConcurrentFetches {
             inFlight[targetIdx] = tid
             // Actor isolation runs the task body after this method returns.
@@ -1582,16 +1679,18 @@ actor KeyframePreviewer {
         case normal
         case express
         case prefetch
+        case grid
     }
 
     private func maybePrefetchAdjacent(from keyframeIndex: Int, index: KeyframeIndex) {
         guard !shutDown, wanted == nil, activeFetches == 0, express == nil, prefetch == nil,
-              scrubDirection != 0, let decoder else { return }
+              grid == nil, scrubDirection != 0, let decoder else { return }
         let nextIdx = keyframeIndex + scrubDirection
         guard nextIdx >= 0, nextIdx < index.entries.count,
               recent[nextIdx] == nil, inFlight[nextIdx] == nil else { return }
         let tid = allocTaskID()
         inFlight[nextIdx] = tid
+        started[tid] = ProcessInfo.processInfo.systemUptime
         let task = Task {
             let still = await self.fetchAndDecode(keyframeIndex: nextIdx, index: index, decoder: decoder)
             self.finishFetch(
@@ -1620,7 +1719,11 @@ actor KeyframePreviewer {
         case .prefetch:
             wasCancelled = prefetch?.id != taskID
             if prefetch?.id == taskID { prefetch = nil }
+        case .grid:
+            wasCancelled = grid?.id != taskID
+            if grid?.id == taskID { grid = nil }
         }
+        started.removeValue(forKey: taskID)
         if inFlight[keyframeIndex] == taskID {
             inFlight.removeValue(forKey: keyframeIndex)
         }
@@ -1639,14 +1742,15 @@ actor KeyframePreviewer {
                 // this one is farther from the pointer.
                 onResult(still, nil, slot == .prefetch)
             }
-            if wanted == nil, let index {
+            if wanted == nil, hovering, let index {
                 maybePrefetchAdjacent(from: keyframeIndex, index: index)
             }
-        } else if !wasCancelled, slot != .prefetch, let current = wanted, current.request == requestID {
+        } else if !wasCancelled, slot != .prefetch, slot != .grid, let current = wanted, current.request == requestID {
             wanted = nil
             onMiss(requestID, requestSeconds)
         }
         pump()
+        gridPump()
     }
 
     private func rememberRecent(_ keyframeIndex: Int, _ still: StillResult) {
@@ -1673,6 +1777,8 @@ actor KeyframePreviewer {
         ) else { return nil }
         let t1 = ProcessInfo.processInfo.systemUptime
         recordFrameSize(UInt64(frameData.count))
+        if fetchSeconds.count >= 16 { fetchSeconds.removeFirst() }
+        fetchSeconds.append(t1 - t0)
         guard !shutDown else { return nil }
         guard let jpeg = await decoder.decodeJPEG(frameData: frameData) else { return nil }
         let t2 = ProcessInfo.processInfo.systemUptime
@@ -1710,7 +1816,7 @@ actor KeyframePreviewer {
     }
 
     private func releaseIdleDecoder() async {
-        guard !shutDown, activeFetches == 0, express == nil, prefetch == nil, wanted == nil, let decoder else { return }
+        guard !shutDown, activeFetches == 0, express == nil, prefetch == nil, grid == nil, wanted == nil, let decoder else { return }
         await decoder.releaseDecoder()
     }
 }
