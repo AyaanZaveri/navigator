@@ -20,7 +20,7 @@ final class NavigatorWindow: UIWindow {
     reportedSize = size
     if initial { return }
     NotificationCenter.default.post(
-      name: Notification.Name(RCTUserInterfaceStyleDidChangeNotification),
+      name: .RCTUserInterfaceStyleDidChange,
       object: self,
       userInfo: [RCTUserInterfaceStyleDidChangeNotificationTraitCollectionKey: traitCollection]
     )
