@@ -6,13 +6,16 @@ const LEFT = 2;
 const RIGHT = 4;
 const IDENTITY = 8;
 
-export function streamDismissZone(x: number, y: number, width: number, height: number, topInset: number, identityRight: number, scrollY: number) {
+/** `onScrollingRail` is true when the touch starts on a horizontal rail whose
+ * content overflows. Sideways pans there scroll the rail, so the left and right
+ * edge zones do not apply. A downward pull from the top can still dismiss. */
+export function streamDismissZone(x: number, y: number, width: number, height: number, topInset: number, identityRight: number, scrollY: number, onScrollingRail = false) {
   'worklet';
   const edge = Math.min(88, Math.max(48, width * .075));
   const top = topInset + Math.min(152, height * .22);
   let zone = 0;
-  if (x <= edge) zone |= LEFT;
-  if (x >= width - edge) zone |= RIGHT;
+  if (!onScrollingRail && x <= edge) zone |= LEFT;
+  if (!onScrollingRail && x >= width - edge) zone |= RIGHT;
   if (y <= top && scrollY <= 1) zone |= TOP;
   if (identityRight > 0 && x <= identityRight) zone |= IDENTITY;
   return zone;

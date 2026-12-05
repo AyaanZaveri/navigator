@@ -50,6 +50,18 @@ test('a retained full-screen selector animates before it dismisses and does not 
   assert.match(detail, /pointerEvents=\{streamScreenVisible \|\| playback \? 'none' : 'auto'\}/);
 });
 
+test('sideways pans on an overflowing provider rail scroll it instead of dismissing', () => {
+  const portraitPad = (x, y, onRail) => streamDismissZone(x, y, 744, 1133, 24, 330, 0, onRail);
+  // A leftward swipe from the clipped pill at the right edge.
+  assert.equal(streamDismissIntent(portraitPad(720, 47, false), -25, 2), 'activate');
+  assert.equal(streamDismissIntent(portraitPad(720, 47, true), -25, 2), 'fail');
+  const phone = (x, y, onRail) => streamDismissZone(x, y, 390, 844, 54, 0, 400, onRail);
+  assert.equal(streamDismissIntent(phone(20, 300, false), 25, 2), 'activate');
+  assert.equal(streamDismissIntent(phone(20, 300, true), 25, 2), 'fail');
+  // A downward pull from the top still dismisses.
+  assert.equal(streamDismissIntent(portraitPad(720, 47, true), 2, 25), 'activate');
+});
+
 test('wide iPad and phone drag zones allow interior edge starts but preserve list scrolls', () => {
   const ipad = (x, y, scroll = 0) => streamDismissZone(x, y, 1366, 1024, 24, 490, scroll);
   const phone = (x, y, scroll = 0) => streamDismissZone(x, y, 390, 844, 54, 0, scroll);
