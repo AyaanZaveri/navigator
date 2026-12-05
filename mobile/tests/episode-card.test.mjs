@@ -120,16 +120,36 @@ test('episode facts distinguish sourced IMDb ratings from other episode scores a
 });
 
 
-test('episode cards reuse the solid stream card press spring without changing rail geometry', () => {
+test('episode cards retain their rail geometry and add the shared held-scale lift', () => {
   const card = readFileSync(new URL('../components/details/episode-card.tsx', import.meta.url), 'utf8');
   const stream = readFileSync(new URL('../components/details/stream-card.tsx', import.meta.url), 'utf8');
   const motion = readFileSync(new URL('../lib/use-card-press-motion.ts', import.meta.url), 'utf8');
-  assert.match(card, /useCardPressMotion\(episode.id, 0.985\)/);
+  assert.match(card, /useCardPressMotion\(episode.id, 0.985, true, hasMenu \? \{ scale: 0.96, duration: CARD_MENU_HOLD \} : undefined\)/);
   assert.match(stream, /useCardPressMotion\(stream, 0.985,/);
-  assert.match(card, /onPressIn=\{motion.onPressIn\} onPressOut=\{motion.onPressOut\}/);
+  assert.match(card, /anchor: card, scale: motion.scale, onPressIn: motion.onPressIn, onPressOut: motion.onPressOut,/);
+  assert.match(card, /\{\.\.\.menuPress\}/);
   assert.match(card, /<Animated.View style=\{\[styles.card, motion.style\]\} onLayout=/);
   assert.match(card, /style=\{\{ width: layout.width \}\}/);
   assert.match(motion, /if \(reducedMotion\) scale\.set\(1\);\s+else if \(!hold\) scale\.set\(withSpring\(pressedScale, PRESS_SPRING\)\);/);
+});
+
+test('episode long press lifts the exact card and plays its episode without navigating to a duplicate title', () => {
+  const card = readFileSync(new URL('../components/details/episode-card.tsx', import.meta.url), 'utf8');
+  const rail = readFileSync(new URL('../components/details/episode-rail.tsx', import.meta.url), 'utf8');
+  const nativeMenu = readFileSync(new URL('../components/details/episode-context-menu.tsx', import.meta.url), 'utf8');
+  assert.match(card, /id: 'play', label: 'Play', subtitle: episodeCode\(episode\), run: \(\) => onPress\(episode\)/);
+  assert.match(card, /<View ref=\{card\} collapsable=\{false\}>\s*<Animated.View/);
+  assert.match(card, /preview: <View style=\{\[styles.card, \{ width: layout.width \}\]\}>\{face\(true\)\}/);
+  assert.match(card, /revealImmediately=\{preview\} retainOnBlur=\{preview\}/);
+  assert.match(card, /\{face\(false\)\}/);
+  assert.doesNotMatch(card, /bottomPadding:/);
+  assert.match(card, /<EpisodeContextMenu onPlay=\{action.run\}>/);
+  assert.match(nativeMenu, /Platform.OS === 'ios' && requireOptionalNativeModule\('ExpoUI'\)/);
+  assert.match(nativeMenu, /<ContextMenu.Trigger><RNHostView matchContents>\{children\}<\/RNHostView><\/ContextMenu.Trigger>/);
+  assert.match(nativeMenu, /<Button label="Play" systemImage="play.fill" onPress=\{onPlay\}/);
+  assert.doesNotMatch(nativeMenu, /<Link|router\.push/);
+  assert.match(rail, /const cardMenuOpen = useCardMenuOpen\(\)/);
+  assert.match(rail, /scrollEnabled=\{!cardMenuOpen\}/);
 });
 
 test('episode cards have a subtle noninteractive inset outline that does not affect layout', () => {

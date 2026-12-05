@@ -1,5 +1,6 @@
 import { railRenderPolicy } from '@/lib/list-render-policy';
 import { EpisodeCard } from '@/components/details/episode-card';
+import { useCardMenuOpen } from '@/components/media/card-menu';
 import { SeasonMenu } from '@/components/details/season-menu';
 import type { AnchoredMenuOverlayHost } from '@/components/ui/anchored-menu';
 import { episodeCardLayout, episodeFocusIndex } from '@/lib/episode-card';
@@ -27,6 +28,7 @@ export function EpisodeRail({ item, season, onSeason, episodes, onPressEpisode, 
   bleed: { left: number; right: number };
 }) {
   const { colorScheme } = useColorScheme();
+  const cardMenuOpen = useCardMenuOpen();
   const theme = THEME[colorScheme ?? 'light'];
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -46,7 +48,7 @@ export function EpisodeRail({ item, season, onSeason, episodes, onPressEpisode, 
   return (
     <View testID="episode-carousel">
       <SeasonMenu seasons={item.seasons ?? []} season={season} onSeason={onSeason} overlayHost={overlayHost} />
-      {loading ? <ActivityIndicator color={theme.foreground} /> : episodes.length ? <FlatList key={season} ref={list} initialScrollIndex={focusIndex > 0 ? focusIndex : undefined} horizontal data={episodes} keyExtractor={value => value.id} showsHorizontalScrollIndicator={false}
+      {loading ? <ActivityIndicator color={theme.foreground} /> : episodes.length ? <FlatList key={season} ref={list} initialScrollIndex={focusIndex > 0 ? focusIndex : undefined} horizontal scrollEnabled={!cardMenuOpen} data={episodes} keyExtractor={value => value.id} showsHorizontalScrollIndicator={false}
         {...railRenderPolicy('episode', episodes.length, width, cardStride, Platform.OS)}
         ItemSeparatorComponent={EpisodeSeparator}
         getItemLayout={(_, index) => ({ length: cardLayout.width, offset: bleed.left + cardStride * index, index })}
