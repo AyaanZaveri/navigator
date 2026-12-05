@@ -1,12 +1,12 @@
 import { ArtworkScrim, ProgressiveArtwork } from '@/components/effects/progressive-artwork';
-import { GlassSurface } from '@/components/effects/glass-surface';
+import { GlassSurface, useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
 import { useMediaZoomEnabled } from '@/components/media/media-zoom-source';
 import { useMediaZoomLayer } from '@/components/media/media-zoom-layer';
 import { GlassButton } from '@/components/ui/glass-button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { HERO_DOT_STEP, HERO_RAIL_PADDING, useHeroCarousel } from './use-hero-carousel';
-import { artworkOpacity, copyOpacity } from '@/lib/hero-carousel';
+import { artworkOpacity, copyOpacity, railProgress } from '@/lib/hero-carousel';
 import { heroEdgeZoomScale, heroLayout, heroMetadataParts } from '@/lib/hero-presentation';
 import { mergeTitleDetails } from '@/lib/detail-presentation';
 import { mediaKey, type MediaItem } from '@/lib/home-catalog';
@@ -23,7 +23,7 @@ import { ArrowRight } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { I18nManager, PixelRatio, Platform, Pressable, StyleSheet, Text as NativeText, View, useWindowDimensions, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
-import { GestureDetector } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { interpolateColor, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -200,6 +200,17 @@ export const HomeHero = memo(function HomeHero({ focused, items, onOpen, onPrepa
   const light = colorScheme !== 'dark';
   const { selection, artworkWeights, fullArtworkWeights, copyWeights, previewVisibility, previewHandoff, previewMounted, onRailPreviewReady, dotWeights, copyOffsets, nearby, warmRail, extraArtwork, choose, pan, railPan, railScale, onArtworkReady } = useHeroCarousel(items.length, width, focused, scrollY);
   const railMotion = useAnimatedStyle(() => ({ transform: [{ scale: railScale.get() }] }));
+  // Native interactive glass owns the press scale and stretch, so it must
+  // receive the touches. The dot buttons let them through and a tap gesture
+  // on the rail chooses the dot under the finger instead.
+  const glassRail = useLiquidGlassSurfaceAvailable();
+  const railTap = useMemo(() => Gesture.Tap()
+    .enabled(focused && items.length > 1)
+    .runOnJS(true)
+    .onEnd((event, success) => {
+      if (success) choose(Math.round(railProgress(event.x, HERO_RAIL_PADDING, HERO_DOT_STEP, items.length, I18nManager.isRTL)));
+    }), [choose, focused, items.length]);
+  const railGesture = useMemo(() => glassRail ? Gesture.Race(railPan, railTap) : railPan, [glassRail, railPan, railTap]);
   const fullArtworkVisibility = useDerivedValue(() => previewVisibility.get() >= 1 && !previewHandoff.get() ? 0 : 1);
   const fullArtworkStyle = useAnimatedStyle(() => ({ opacity: fullArtworkVisibility.get() }));
   const previewStyle = useAnimatedStyle(() => ({ opacity: previewVisibility.get() }));
@@ -283,16 +294,24 @@ export const HomeHero = memo(function HomeHero({ focused, items, onOpen, onPrepa
             <Text className="text-[17px] font-nav-semibold" style={{ color: theme.background }}>View</Text><Icon as={ArrowRight} color={theme.background} size={20} strokeWidth={2.25} />
           </GlassButton>
         </View>
-        {items.length > 1 && <GestureDetector gesture={railPan}>
+        {items.length > 1 && <GestureDetector gesture={railGesture}>
           <View collapsable={false} style={[styles.carouselControls, { marginTop: layout.controlsGap }]} accessibilityLabel="Featured titles">
-            {/* Scale only the visual rail, not the touch or scrub coordinates. */}
-            <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.railVisuals, railMotion]}>
-              {Platform.OS === 'ios'
-                ? <GlassSurface pointerEvents="none" style={[styles.carouselPill, { padding: 0 }]} fallbackStyle={{ borderWidth: 0, backgroundColor: theme.secondary }} />
-                : <View pointerEvents="none" style={[styles.carouselPill, { backgroundColor: light ? '#0000000d' : '#ffffff0d' }]} />}
-              {items.map((entry, index) => <SlideDot key={mediaKey(entry)} index={index} light={light} weights={dotWeights} />)}
-            </Animated.View>
-            {items.map((entry, index) => <Pressable key={mediaKey(entry)} accessibilityLabel={`Featured title ${index + 1}: ${entry.name}`} accessibilityState={{ selected: index === selection }} role="button" testID={`hero-slide-${index}`} onPress={() => choose(index)} style={styles.dotButton} />)}
+            {glassRail
+              // The dots are children of the effect view so UIKit scales and
+              // stretches them with the glass. The rail gestures sit on the
+              // parent, so their touch and scrub coordinates stay unscaled.
+              ? <GlassSurface isInteractive accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.carouselPill, styles.glassRail]}>
+                {items.map((entry, index) => <SlideDot key={mediaKey(entry)} index={index} light={light} weights={dotWeights} />)}
+              </GlassSurface>
+              // Scale only the visual rail, not the touch or scrub coordinates.
+              : <Animated.View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.railVisuals, railMotion]}>
+                {Platform.OS === 'ios'
+                  ? <GlassSurface pointerEvents="none" style={[styles.carouselPill, { padding: 0 }]} fallbackStyle={{ borderWidth: 0, backgroundColor: theme.secondary }} />
+                  : <View pointerEvents="none" style={[styles.carouselPill, { backgroundColor: light ? '#0000000d' : '#ffffff0d' }]} />}
+                {items.map((entry, index) => <SlideDot key={mediaKey(entry)} index={index} light={light} weights={dotWeights} />)}
+              </Animated.View>}
+            {items.map((entry, index) => <Pressable key={mediaKey(entry)} accessibilityLabel={`Featured title ${index + 1}: ${entry.name}`} accessibilityState={{ selected: index === selection }} role="button" testID={`hero-slide-${index}`} onPress={() => choose(index)}
+              pointerEvents={glassRail ? 'none' : 'auto'} accessibilityActions={glassRail ? [{ name: 'activate' }] : undefined} onAccessibilityAction={glassRail ? () => choose(index) : undefined} style={styles.dotButton} />)}
           </View>
         </GestureDetector>}
       </View>
@@ -315,5 +334,6 @@ const styles = StyleSheet.create({
   carouselControls: { minHeight: 44, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', paddingHorizontal: HERO_RAIL_PADDING },
   railVisuals: { ...StyleSheet.absoluteFill, flexDirection: 'row', alignItems: 'center', paddingHorizontal: HERO_RAIL_PADDING },
   carouselPill: { position: 'absolute', start: 0, end: 0, top: 6, bottom: 6, borderRadius: 999 },
+  glassRail: { padding: 0, paddingHorizontal: HERO_RAIL_PADDING, flexDirection: 'row', alignItems: 'center' },
   dotButton: { width: HERO_DOT_STEP, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
 });

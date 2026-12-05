@@ -106,9 +106,9 @@ test('the hero swipe recognizer is a sibling of the View button and rail', () =>
   const [pan] = descendants(hero, node => gesture(node, 'pan'));
   assert.ok(pan && hero.children.includes(pan), 'Pan must be attached to a separate sibling surface');
   assert.equal(descendants(pan, node => hasTestID(node, 'hero-swipe-surface')).length, 1);
-  assert.equal(descendants(pan, node => hasTestID(node, 'hero-primary') || gesture(node, 'railPan')).length, 0);
+  assert.equal(descendants(pan, node => hasTestID(node, 'hero-primary') || gesture(node, 'railGesture')).length, 0);
   assert.equal(descendants(hero, node => hasTestID(node, 'hero-primary')).length, 1);
-  assert.equal(descendants(hero, node => gesture(node, 'railPan')).length, 1);
+  assert.equal(descendants(hero, node => gesture(node, 'railGesture')).length, 1);
 });
 
 test('Home uses the whole native scroll to detect its top-edge zoom without refreshing', () => {
@@ -559,4 +559,20 @@ test('the selected hero displays sharp artwork immediately without relaxing the 
   assert.match(artwork, /!baseReady.current \|\| !overlayReady.current/, 'native ready remains tied to the whole composite');
   assert.match(hero, /onReady=\{onRailPreviewReady\} onError=\{onPreviewError\}/);
   assert.match(hero, /attempts >= 2/);
+});
+
+test('the iOS Liquid Glass rail uses the native interactive press and stretch', () => {
+  const hero = readFileSync(new URL('../components/home/home-hero.tsx', import.meta.url), 'utf8');
+  const glass = hero.slice(hero.indexOf('{glassRail'), hero.indexOf('</GlassSurface>'));
+  // Dots live inside the interactive effect view so UIKit moves them with it.
+  assert.match(glass, /<GlassSurface isInteractive accessible=\{false\}/);
+  assert.match(glass, /<SlideDot /);
+  assert.doesNotMatch(glass, /railMotion/);
+  // The custom scale remains only for Android and the iOS fallback material.
+  assert.match(hero, /: <Animated\.View pointerEvents="none"[^>]*style=\{\[styles\.railVisuals, railMotion\]\}/);
+  // Dot buttons let touches reach the glass; a rail tap chooses the dot instead.
+  assert.match(hero, /pointerEvents=\{glassRail \? 'none' : 'auto'\}/);
+  assert.match(hero, /onAccessibilityAction=\{glassRail \? \(\) => choose\(index\) : undefined\}/);
+  assert.match(hero, /choose\(Math\.round\(railProgress\(event\.x, HERO_RAIL_PADDING, HERO_DOT_STEP, items\.length, I18nManager\.isRTL\)\)\)/);
+  assert.match(hero, /glassRail \? Gesture\.Race\(railPan, railTap\) : railPan/);
 });

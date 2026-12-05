@@ -203,6 +203,10 @@ export function useHeroCarousel(count: number, width: number, focused: boolean, 
     }));
   });
 
+  // A rail recognizer can be disabled or replaced while a finger is down,
+  // and then never finalizes. Never leave the rail enlarged off screen.
+  useEffect(() => { if (!focused) railPressMask.set(0); }, [focused, railPressMask]);
+
   const warmRemainingArtwork = useCallback(() => setWarmRail(true), []);
   const warmPreviewArtwork = useCallback(() => setPreviewMounted(true), []);
   useEffect(() => { if (!focused) setPreviewMounted(false); }, [focused]);
