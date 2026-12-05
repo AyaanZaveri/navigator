@@ -35,6 +35,17 @@ export function resumeCardMenu(title: Title & { caption?: string; duration: numb
   ];
 }
 
+/** UIKit lifts the card with a rounded mask at the card's bounds, which cuts
+ * off content at the corners (a caption, or edge-to-edge artwork). Add a clear
+ * inset on iOS and cancel it with a negative margin, so the rail layout and
+ * gaps do not change. The smallest card gap is 12 points, so touch areas do
+ * not overlap. */
+export const CARD_MENU_PREVIEW_INSET = 6;
+export function cardMenuTriggerStyle(width: number, platform: string) {
+  if (platform !== 'ios') return { width };
+  return { width: width + CARD_MENU_PREVIEW_INSET * 2, padding: CARD_MENU_PREVIEW_INSET, margin: -CARD_MENU_PREVIEW_INSET };
+}
+
 export type CardMenuRect = { x: number; y: number; width: number; height: number };
 type Insets = { top: number; bottom: number; left: number; right: number };
 
