@@ -16,9 +16,6 @@ Changes from upstream:
   because it cannot mark it as recovered. A thumbnail decodes one keyframe on
   its own, so it got no frame and the seek bar showed "Preview unavailable".
   The picture is intra-coded, so it is complete.
-- `src/session.rs`: add `Session::waiting`. It tells whether the wanted
-  keyframe still waits for a fetch worker. Navigator supersedes stale preview
-  reads only when the pointer rests on a target that is waiting.
 - `Cargo.toml`: workspace fields are written out, and the `thumbs-bench`
   binary and its `bench` feature are removed.
 

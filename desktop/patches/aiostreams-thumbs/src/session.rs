@@ -185,15 +185,6 @@ impl Session {
         &self.keyframes
     }
 
-    /// Navigator patch: whether the wanted keyframe still waits for a fetch worker, because it
-    /// is not made, fetched, being fetched or failed.
-    pub fn waiting(&self) -> bool {
-        let s = self.shared.state.lock().unwrap();
-        s.wanted.is_some_and(|(i, _)| {
-            !s.cache.contains_key(&i) && !s.busy.contains(&i) && !s.failed.contains(&i)
-        })
-    }
-
     /// The thumbnail for `ms` if it was made before and isn't `showing`, the keyframe time of the
     /// one on screen; otherwise it is made and passed to `ready`.
     pub fn want(&self, ms: u64, showing: Option<u64>) -> Option<Arc<Thumbnail>> {
