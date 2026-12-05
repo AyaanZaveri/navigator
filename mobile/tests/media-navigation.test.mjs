@@ -70,7 +70,9 @@ test('the active zoom card, real list cell and every Home ancestor outrank the h
   const zoomZ = Number(layer.match(/raised: \{ zIndex: (\d+) \}/)?.[1]);
   assert.ok(zoomZ > heroZ);
   assert.match(layer, /active\?\.cell === id/);
-  assert.match(layer, /if \(!committed.current && active\?\.card === card\) select\(\)/);
+  // Raise only on a committed press so scroll gestures never reorder native views.
+  assert.match(layer, /const activate = useCallback\(\(\) => \{ if \(enabled\) select\(\{ sections, cell, card \}\); \}/);
+  assert.doesNotMatch(layer, /prepare|releasePress/);
   assert.match(layer, /active\?\.sections.includes\(id\)/);
   assert.match(layer, /\.\.\.ancestors, id/);
   assert.match(layer, /style=\{\[style, raised && styles.raised\]\}/);
@@ -81,7 +83,10 @@ test('the active zoom card, real list cell and every Home ancestor outrank the h
   assert.match(search, /CellRendererComponent=\{Platform.OS === 'ios' \? MediaZoomCell/);
   for (const file of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
     const card = source(file);
-    assert.match(card, /onPressIn=\{\(\) => \{ zoomLayer.prepare\(\); motion.onPressIn\(\); \}\}/);
+    // A press-in raise reorders native ancestors on iOS and stops a rail fling.
+    assert.match(card, /onPressIn=\{motion.onPressIn\}/);
+    assert.doesNotMatch(card, /zoomLayer\.(?:prepare|releasePress)/);
+    assert.match(card, /onPress=\{\(\) => \{ zoomLayer.activate\(\);/);
     assert.match(card, /zIndex: zoomLayer.raised \? 1 : undefined/);
   }
 });

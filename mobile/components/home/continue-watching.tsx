@@ -45,7 +45,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen }: { item: Res
   return (
     <Link href={resumeHref} push asChild>
       <Pressable accessibilityRole="button" accessibilityLabel={`Resume ${item.name}${item.caption ? ', ' + item.caption : ''}${item.duration ? ', ' + remaining + ' minutes left' : ''}`}
-        onPressIn={() => { zoomLayer.prepare(); motion.onPressIn(); }} onPressOut={() => { motion.onPressOut(); zoomLayer.releasePress(); }} onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }} style={{ width, zIndex: zoomLayer.raised ? 1 : undefined }}>
+        onPressIn={motion.onPressIn} onPressOut={motion.onPressOut} onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }} style={{ width, zIndex: zoomLayer.raised ? 1 : undefined }}>
         <Animated.View style={zoomEnabled ? undefined : motion.style}>
           <MediaZoomSource enabled={zoomEnabled} radius={styles.card.borderRadius}>
             <View collapsable={false} style={StyleSheet.flatten([styles.card, { minHeight: backdropHeight }])}>
