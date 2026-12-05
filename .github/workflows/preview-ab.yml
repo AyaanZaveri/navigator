@@ -26,6 +26,7 @@ jobs:
         with:
           path: fixture
           key: preview-ab-4k-hevc-v1
+          enableCrossOsArchive: true
       - name: Generate a 4K HEVC 10-bit title with 5-second keyframes
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
@@ -36,12 +37,6 @@ jobs:
             -vf 'noise=alls=8:allf=t,format=yuv420p10le' -c:v libx265 -preset ultrafast -b:v 40M -maxrate 60M -bufsize 80M \
             -x265-params 'log-level=error:keyint=120:min-keyint=120:scenecut=0' -c:a aac fixture/hevc-2160p.mkv
       - run: ls -l fixture
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: preview-ab-fixture
-          path: fixture/hevc-2160p.mkv
-          compression-level: 0
-          retention-days: 3
 
   measure:
     needs: fixture
@@ -75,10 +70,13 @@ jobs:
         with:
           path: harness
           persist-credentials: false
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+      # The fixture job saved the fixture to the cache when it finished.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: preview-ab-fixture
-          path: ${{ runner.temp }}/fixture
+          path: fixture
+          key: preview-ab-4k-hevc-v1
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - name: Add the harness to the release code
         run: |
           cp harness/scripts/preview-ab/preview_ab.rs desktop/src/preview_ab.rs
@@ -89,14 +87,14 @@ jobs:
           grep -n 'NAVIGATOR_TEST_SPARES' desktop/src/media_cache.rs || echo "No spare connections in this release"
       - name: Start the origins
         run: |
-          ls -l "$RUNNER_TEMP/fixture"
+          ls -l "$PWD/fixture"
           # Debrid-like: slow connection setup and first byte, 100 Mbit/s per
           # connection, 300 Mbit/s shared by every connection.
           FIXTURE_CONNECT_MS=250 FIXTURE_LATENCY_MS=200 FIXTURE_BYTES_PER_SECOND=12500000 FIXTURE_TOTAL_BYTES_PER_SECOND=37500000 \
-            python3 harness/scripts/aether-fixture-server.py "$RUNNER_TEMP/fixture" 18770 > "$RUNNER_TEMP/origin-debrid.log" 2>&1 &
+            python3 harness/scripts/aether-fixture-server.py "$PWD/fixture" 18770 > "$RUNNER_TEMP/origin-debrid.log" 2>&1 &
           # CDN-like: faster setup, 240 Mbit/s per connection, 500 Mbit/s shared.
           FIXTURE_CONNECT_MS=120 FIXTURE_LATENCY_MS=50 FIXTURE_BYTES_PER_SECOND=30000000 FIXTURE_TOTAL_BYTES_PER_SECOND=62500000 \
-            python3 harness/scripts/aether-fixture-server.py "$RUNNER_TEMP/fixture" 18771 > "$RUNNER_TEMP/origin-cdn.log" 2>&1 &
+            python3 harness/scripts/aether-fixture-server.py "$PWD/fixture" 18771 > "$RUNNER_TEMP/origin-cdn.log" 2>&1 &
           curl --fail --retry 8 --retry-connrefused --head http://127.0.0.1:18770/hevc-2160p.mkv
           curl --fail --retry 8 --retry-connrefused --head http://127.0.0.1:18771/hevc-2160p.mkv
       - name: Build AetherEngine tests
@@ -156,21 +154,3 @@ jobs:
           path: ${{ runner.temp }}/logs
           retention-days: 14
 
-  compare:
-    needs: measure
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
-        with:
-          pattern: preview-ab-logs-*
-          path: logs
-      - run: python3 scripts/preview-ab/summarize.py logs | tee comparison.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: preview-ab-comparison
-          path: comparison.md
