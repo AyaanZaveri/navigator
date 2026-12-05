@@ -11,7 +11,7 @@ import { THEME } from '@/lib/theme';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { ActivityIndicator, FlatList, Platform, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 export { episodeCode } from '@/components/details/episode-card';
 
@@ -52,8 +52,12 @@ export function EpisodeRail({ item, season, onSeason, episodes, onPressEpisode, 
         {...railRenderPolicy('episode', episodes.length, width, cardStride, Platform.OS)}
         ItemSeparatorComponent={EpisodeSeparator}
         getItemLayout={(_, index) => ({ length: cardLayout.width, offset: bleed.left + cardStride * index, index })}
-        contentContainerStyle={{ paddingLeft: bleed.left, paddingRight: bleed.right, paddingBottom: 6 }} style={{ marginLeft: -bleed.left, marginRight: -bleed.right }}
+        contentContainerStyle={{ paddingLeft: bleed.left, paddingRight: bleed.right, paddingBottom: 6 }} style={[{ marginLeft: -bleed.left, marginRight: -bleed.right }, Platform.OS === 'ios' && styles.previewRail]}
         renderItem={renderItem} /> : <Text variant="muted">Episode details are not available for this season.</Text>}
     </View>
   );
 }
+
+// Let UIKit lift the native card past this short horizontal viewport. The
+// enclosing vertical scroll view still clips at the actual screen edges.
+const styles = StyleSheet.create({ previewRail: { overflow: 'visible' } });

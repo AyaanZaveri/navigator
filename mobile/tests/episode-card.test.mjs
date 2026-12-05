@@ -145,11 +145,21 @@ test('episode long press lifts the exact card and plays its episode without navi
   assert.doesNotMatch(card, /bottomPadding:/);
   assert.match(card, /<EpisodeContextMenu onPlay=\{action.run\}>/);
   assert.match(nativeMenu, /Platform.OS === 'ios' && requireOptionalNativeModule\('ExpoUI'\)/);
-  assert.match(nativeMenu, /<ContextMenu.Trigger><RNHostView matchContents>\{children\}<\/RNHostView><\/ContextMenu.Trigger>/);
+  assert.match(nativeMenu, /<ContextMenu.Trigger><RNHostView matchContents><View style=\{styles.trigger\}>\{children\}<\/View><\/RNHostView><\/ContextMenu.Trigger>/);
   assert.match(nativeMenu, /<Button label="Play" systemImage="play.fill" onPress=\{onPlay\}/);
   assert.doesNotMatch(nativeMenu, /<Link|router\.push/);
   assert.match(rail, /const cardMenuOpen = useCardMenuOpen\(\)/);
   assert.match(rail, /scrollEnabled=\{!cardMenuOpen\}/);
+});
+
+test('iOS episode lift has clear space around the native snapshot without changing rail spacing', () => {
+  const nativeMenu = readFileSync(new URL('../components/details/episode-context-menu.tsx', import.meta.url), 'utf8');
+  const rail = readFileSync(new URL('../components/details/episode-rail.tsx', import.meta.url), 'utf8');
+  assert.match(nativeMenu, /host: \{ margin: -CARD_MENU_PREVIEW_INSET, overflow: 'visible' \}/);
+  assert.match(nativeMenu, /trigger: \{ padding: CARD_MENU_PREVIEW_INSET \}/);
+  assert.match(nativeMenu, /<Host matchContents[^>]+style=\{styles.host\}/);
+  assert.match(rail, /Platform.OS === 'ios' && styles.previewRail/);
+  assert.match(rail, /previewRail: \{ overflow: 'visible' \}/);
 });
 
 test('episode cards have a subtle noninteractive inset outline that does not affect layout', () => {
