@@ -10,12 +10,11 @@ import { triggerHaptic } from '@/lib/haptics';
 import { THEME } from '@/lib/theme';
 import { useCardPressMotion } from '@/lib/use-card-press-motion';
 import { useRouter, type Href } from 'expo-router';
-import { CARD_MENU_HOLD, CardLink, useCardMenuPress, useHasCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
+import { CARD_MENU_HOLD, CardLink, useCardPreviewLayout, useCardMenuPress, useHasCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
 import { cardMenuTriggerStyle, resumeCardMenu } from '@/lib/card-menu';
 import { stremioStreams } from '@/lib/stream-session';
 import { useQueryClient } from '@tanstack/react-query';
 import { Play } from 'lucide-react-native';
-import { Image } from 'expo-image';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -53,6 +52,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
     : { pathname: '/movie/[id]', params: { id: item.id } };
   const router = useRouter();
   const card = useRef<View>(null);
+  const previewLayout = useCardPreviewLayout();
   const label = `Resume ${item.name}${item.caption ? ', ' + item.caption : ''}${item.duration ? ', ' + remaining + ' minutes left' : ''}`;
   const actions: BoundCardMenuAction[] = resumeCardMenu(item).map(action => ({ ...action, run: () => {
     if (action.id === 'resume' || action.id === 'details') { onOpen(item); router.push(action.id === 'resume' ? resumeHref : detailsHref); }
@@ -77,17 +77,17 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
     </View>
     <View pointerEvents="none" style={styles.outline} />
   </View>;
+  const previewContent = <View style={{ width }}>{face(current ? [current] : [], true)}</View>;
   // Android lifts a copy of the card into the shared card menu. iOS uses the native context menu.
   const menuPress = useCardMenuPress({ anchor: card, scale: motion.scale, onPressIn: motion.onPressIn, onPressOut: motion.onPressOut,
-    content: () => ({ actions, label: item.name, preview: <View style={{ width }}>{face(current ? [current] : [], true)}</View> }) });
+    content: () => ({ actions, label: item.name, preview: previewContent }) });
   return (
     <CardLink href={resumeHref} actions={actions} onPreviewCommit={() => { zoomLayer.activate(); onOpen(item); }}
-      preview={{ artworkWidth: width, artworkHeight: backdropHeight, title: item.name, detail: resumeCardMenu(item)[0].subtitle,
-        artwork: <View style={[StyleSheet.absoluteFill, { backgroundColor: THEME.dark.card }]}>{current && <Image source={current} contentFit="cover" style={StyleSheet.absoluteFill} />}</View> }}>
+      preview={previewLayout.size && { ...previewLayout.size, content: previewContent }}>
       <Pressable accessibilityRole="button" accessibilityLabel={label}
         {...menuPress} onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }} style={{ ...cardMenuTriggerStyle(width, Platform.OS), zIndex: zoomLayer.raised ? 1 : undefined }}>
-        {/* Measured untransformed by the Android card menu; the press scale sits inside. */}
-        <View ref={card} collapsable={false}><Animated.View style={zoomEnabled ? undefined : motion.style}>
+        {/* Measure the full card before the press scale is applied. */}
+        <View ref={card} collapsable={false} onLayout={previewLayout.onLayout}><Animated.View style={zoomEnabled ? undefined : motion.style}>
           <MediaZoomSource enabled={zoomEnabled} radius={styles.card.borderRadius}>
             {face(layers, false)}
           </MediaZoomSource>
