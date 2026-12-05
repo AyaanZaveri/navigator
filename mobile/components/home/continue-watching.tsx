@@ -42,6 +42,10 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
   // As on the web, draw the title logo over a textless backdrop. The slot is
   // 78% of the card width and 36% of the 16:9 image height.
   const { logo, unavailable: logoUnavailable } = useTitleLogoState(detail?.logo ?? item.logo, heroLogoFallback(item.id));
+  // Like the hero, fade a mark that arrives after its slot, even on a disk
+  // cache hit. Keep an already-decoded initial mark immediate on remount.
+  const initialLogoUri = useRef(logo?.uri).current;
+  const lateLogo = !initialLogoUri || logo?.uri !== initialLogoUri;
   const wordmarkSlot = { width: Math.round(width * 0.78), height: Math.round(width * 0.2025) };
   const candidate = resumeArtwork(item, detail, failed);
   // A metadata refresh can replace an ordinary backdrop with textless
@@ -80,7 +84,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
     <View pointerEvents="none" style={[styles.titleArea, { minHeight: Math.round(backdropHeight * 0.55) }]} />
     {/* Center against the entire card, not the space above the progress row. */}
     <View pointerEvents="none" style={styles.titleOverlay}>
-      {logo ? <View style={WORDMARK_SHADOW}><TitleWordmark logo={logo} uri={logo.uri} light={false} slot={wordmarkSlot} reveal={preview ? false : 'new'} /></View>
+      {logo ? <View style={WORDMARK_SHADOW}><TitleWordmark logo={logo} key={logo.uri} uri={logo.uri} light={false} slot={wordmarkSlot} reveal={preview ? false : 'new'} revealArrival={!preview && lateLogo} /></View>
         : (logoUnavailable || !current) && <Text className="font-nav-semibold" style={styles.fallbackTitle} numberOfLines={2}>{item.name}</Text>}
     </View>
     <View style={styles.metadata}>

@@ -171,6 +171,13 @@ test('resume card draws the title logo over the backdrop like the web card', () 
 
 });
 
+test('resume wordmarks use the shared late-arrival fade without replaying previews', () => {
+  const source = readFileSync(new URL('../components/home/continue-watching.tsx', import.meta.url), 'utf8');
+  assert.match(source, /const initialLogoUri = useRef\(logo\?\.uri\).current;/);
+  assert.match(source, /const lateLogo = !initialLogoUri \|\| logo\?\.uri !== initialLogoUri;/);
+  assert.match(source, /<TitleWordmark logo=\{logo\} key=\{logo.uri\}[^>]*reveal=\{preview \? false : 'new'\} revealArrival=\{!preview && lateLogo\}/);
+});
+
 test('resume card fits the full 16:9 backdrop including metadata and permits text growth', () => {
   const source = readFileSync(new URL('../components/home/continue-watching.tsx', import.meta.url), 'utf8');
   assert.match(source, /const backdropHeight = Math.round\(width \* 9 \/ 16\)/);
