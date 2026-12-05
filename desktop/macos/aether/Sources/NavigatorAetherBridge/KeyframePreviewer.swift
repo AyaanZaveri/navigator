@@ -11,13 +11,14 @@ struct StillResult: Sendable {
     let position: Double
     let range: Range<Double>?
     let jpeg: Data
-    let dataURL: String
+
+    /// Built when sent, so a cached still holds only its JPEG bytes.
+    var dataURL: String { "data:image/jpeg;base64," + jpeg.base64EncodedString() }
 
     init(position: Double, range: Range<Double>?, jpeg: Data) {
         self.position = position
         self.range = range
         self.jpeg = jpeg
-        self.dataURL = "data:image/jpeg;base64," + jpeg.base64EncodedString()
     }
 }
 
@@ -96,6 +97,31 @@ struct StillCache {
             rebuildIndex()
         }
     }
+
+    /// The still closest to `seconds` within `within` seconds, without
+    /// changing the eviction order. An interval that holds `seconds` is at
+    /// distance zero.
+    func nearest(to seconds: Double, within: Double) -> StillResult? {
+        guard seconds.isFinite, within.isFinite else { return nil }
+        var best: StillResult?
+        var bestDistance = Double.infinity
+        for entry in entries {
+            let still = entry.still
+            let distance: Double
+            if let range = still.range {
+                distance = range.contains(seconds) ? 0 : min(abs(range.lowerBound - seconds), abs(range.upperBound - seconds))
+            } else {
+                distance = abs(still.position - seconds)
+            }
+            if distance <= within, distance < bestDistance {
+                best = still
+                bestDistance = distance
+            }
+        }
+        return best
+    }
+
+    var count: Int { entries.count }
 
     mutating func clear() {
         entries.removeAll(keepingCapacity: false)
@@ -1320,7 +1346,8 @@ actor KeyframePreviewer {
     private let fetcher: RangeFetcher
     private let maxWidth: Int
     private let maxConcurrentFetches = 3
-    private let idleReleaseInterval: Duration = .seconds(45)
+    /// 45 seconds. Task.sleep(nanoseconds:) also runs on iOS before 16.
+    private let idleReleaseNanoseconds: UInt64 = 45_000_000_000
     /// After the pointer leaves the seek bar, the grid waits this long,
     /// because people often come back to the bar at once.
     private let hoverGrace = 1.5
@@ -1820,9 +1847,9 @@ actor KeyframePreviewer {
 
     private func scheduleIdleRelease() {
         idleTask?.cancel()
-        idleTask = Task { [idleReleaseInterval] in
+        idleTask = Task { [idleReleaseNanoseconds] in
             do {
-                try await Task.sleep(for: idleReleaseInterval)
+                try await Task.sleep(nanoseconds: idleReleaseNanoseconds)
                 await self.releaseIdleDecoder()
             } catch {}
         }
