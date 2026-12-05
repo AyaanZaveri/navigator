@@ -64,7 +64,7 @@ export const CARD_MENU_PADDING = 6;
 export const CARD_MENU_SEPARATOR = 17;
 /** The frosted plate a held card lifts onto, and the radius both plates use. */
 export const CARD_LIFT_PADDING = 12;
-export const CARD_LIFT_BOTTOM_PADDING = 18;
+export const CARD_LIFT_POSTER_BOTTOM_PADDING = 16;
 /** Concentric with the 10-point artwork corners at the plate padding. */
 export const CARD_LIFT_RADIUS = 22;
 
@@ -90,7 +90,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
  * only when neither fits does the card move up to make room. The menu hangs
  * off the card's nearer screen edge. `from` is how far the plate travels back
  * to sit exactly over the held card. */
-export function cardMenuLayout({ frame, insets, anchor, menuWidth, menuHeight, plate = CARD_LIFT_PADDING, bottomPadding = CARD_LIFT_BOTTOM_PADDING, gap = 10, margin = 12, edge = 8 }: {
+export function cardMenuLayout({ frame, insets, anchor, menuWidth, menuHeight, plate = CARD_LIFT_PADDING, bottomPadding = plate, gap = 10, margin = 12, edge = 8 }: {
   frame: { width: number; height: number }; insets: Insets; anchor: CardMenuRect;
   menuWidth: number; menuHeight: number; plate?: number; bottomPadding?: number; gap?: number; margin?: number; edge?: number;
 }) {

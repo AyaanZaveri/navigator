@@ -8,7 +8,7 @@ import { cinemetaPoster, mediaKey, type MediaItem } from '@/lib/home-catalog';
 import { memo, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { CARD_MENU_HOLD, CardLink, useCardMenuPress, useHasCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
-import { cardMenuTriggerStyle, posterCardMenu } from '@/lib/card-menu';
+import { CARD_LIFT_POSTER_BOTTOM_PADDING, cardMenuTriggerStyle, posterCardMenu } from '@/lib/card-menu';
 import { useQuery } from '@tanstack/react-query';
 import { loadTMDBPoster } from '@/lib/metadata-api';
 import { useMetadataSettings } from '@/lib/metadata-settings';
@@ -65,7 +65,7 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
   </View>;
   // Android lifts a copy of the card into the shared card menu. iOS uses the native context menu.
   const menuPress = useCardMenuPress({ anchor: card, scale: motion.scale, onPressIn: motion.onPressIn, onPressOut: motion.onPressOut,
-    content: () => ({ actions, label, preview: <View style={{ width }}>{poster(true)}{caption}</View> }) });
+    content: () => ({ actions, label, bottomPadding: CARD_LIFT_POSTER_BOTTOM_PADDING, preview: <View style={{ width }}>{poster(true)}{caption}</View> }) });
 
   return (
     <CardLink href={href} actions={actions} onPreviewCommit={() => { zoomLayer.activate(); onOpen(item); }}

@@ -76,6 +76,8 @@ type CardMenuContent = {
   actions: readonly BoundCardMenuAction[];
   /** A static copy of the card, lifted onto a plate above the blurred page. */
   preview: ReactNode;
+  /** Extra space below a poster caption. Other cards use even padding. */
+  bottomPadding?: number;
   label: string;
 };
 type CardMenuRequest = CardMenuContent & {
@@ -231,7 +233,7 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
   const [shown, setShown] = useState(false);
   const closing = useRef(false);
   const metrics = cardMenuMetrics(request.actions, fontScale);
-  const layout = cardMenuLayout({ frame: placement.frame, insets: placement.insets, anchor: placement.anchor, menuWidth: metrics.width, menuHeight: metrics.height });
+  const layout = cardMenuLayout({ frame: placement.frame, insets: placement.insets, anchor: placement.anchor, menuWidth: metrics.width, menuHeight: metrics.height, bottomPadding: request.bottomPadding });
   const { from, scale } = layout;
   const menuHeight = Math.min(metrics.height, layout.maxHeight);
   // Grow out of the corner nearest the card: scale about that corner.
