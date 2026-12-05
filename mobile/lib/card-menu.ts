@@ -180,11 +180,14 @@ export function cardMenuSurfacePose(layout: Pick<ReturnType<typeof cardMenuLayou
 export function cardMenuAlphas(progress: number, dismissal: number, handoff: number, reducedMotion: boolean) {
   'worklet';
   const open = Math.min(1, Math.max(0, progress));
-  const backdrop = open * (1 - dismissal);
+  // The return springs past 1 as the copy settles into the card. Hold the
+  // material at zero through that overshoot.
+  const closed = Math.min(1, Math.max(0, dismissal));
+  const backdrop = open * (1 - closed);
   const preview = reducedMotion ? backdrop : Math.min(1, open * 3);
   return {
     backdrop,
-    chrome: preview * (reducedMotion ? 1 : 1 - dismissal),
+    chrome: preview * (reducedMotion ? 1 : 1 - closed),
     preview: preview * (1 - handoff),
   };
 }

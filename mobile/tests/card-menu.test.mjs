@@ -323,13 +323,15 @@ test('the preview stays opaque while returning, then fades only after the chrome
   assert.deepEqual(cardMenuAlphas(1, 1, 0.5, false), { preview: 0.5, chrome: 0, backdrop: 0 });
   assert.deepEqual(cardMenuAlphas(1, 1, 1, false), { preview: 0, chrome: 0, backdrop: 0 });
   assert.equal(cardMenuAlphas(1, 0.5, 0, true).preview, 0.5);
+  // The closing spring overshoots. The material stays gone, not negative.
+  assert.deepEqual(cardMenuAlphas(1, 1.04, 0, false), { preview: 1, chrome: 0, backdrop: 0 });
 });
 
 test('the Android close runs the return and final handoff on the UI thread', async () => {
   const { readFileSync } = await import('node:fs');
   const menu = readFileSync(new URL('../components/media/card-menu.tsx', import.meta.url), 'utf8');
   assert.match(menu, /cancelAnimation\(progress\);\s+if \(cardScale\) cardScale.set\(1\);/);
-  assert.match(menu, /dismissal.set\(withTiming\(1, \{ duration: reduceMotion \? 110 : 190, easing: closeEase \}, finished =>/);
+  assert.match(menu, /dismissal.set\(reduceMotion \? withTiming\(1, \{ duration: 110, easing: closeEase \}, settle\) : withSpring\(1, liftSpring, settle\)\);/);
   assert.match(menu, /handoff.set\(withTiming\(1, \{ duration: 40, easing: Easing.linear \}, done => \{\s+if \(done\) scheduleOnRN\(finishClose\);/);
   // The plate's rim is outside the copy's layout and cannot shift its pixels.
   assert.match(menu, /previewCopy: \{ position: 'absolute', left: CARD_LIFT_PADDING, top: CARD_LIFT_PADDING \}/);

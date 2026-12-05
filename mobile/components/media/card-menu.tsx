@@ -331,7 +331,9 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
       // the copy if the user dismisses before the entrance has settled.
       cancelAnimation(progress);
       if (cardScale) cardScale.set(1);
-      dismissal.set(withTiming(1, { duration: reduceMotion ? 110 : 190, easing: closeEase }, finished => {
+      // Return on the same spring as the lift, so the card bounces back into
+      // its slot the way it came off the page.
+      const settle = (finished?: boolean) => {
         if (!finished) return;
         if (reduceMotion) scheduleOnRN(finishClose);
         else {
@@ -341,7 +343,8 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
             if (done) scheduleOnRN(finishClose);
           }));
         }
-      }));
+      };
+      dismissal.set(reduceMotion ? withTiming(1, { duration: 110, easing: closeEase }, settle) : withSpring(1, liftSpring, settle));
     });
     return true;
   }, [finishClose, reduceMotion, progress, cardScale, dismissal, handoff]);
