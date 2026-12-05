@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardMenuLayout, cardMenuMetrics, posterCardMenu, resumeCardMenu, titleShareUrl } from '../lib/card-menu.ts';
+import { CARD_MENU_PREVIEW_INSET, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, posterCardMenu, resumeCardMenu, titleShareUrl } from '../lib/card-menu.ts';
 
 const frame = { width: 400, height: 800 };
 const insets = { top: 40, bottom: 20, left: 0, right: 0 };
@@ -70,4 +70,24 @@ test('iOS uses the native Expo Router context menu; Android uses the shared blur
   }
   assert.match(source('app/(tabs)/index.tsx'), /<CardMenuHost>\{Platform\.OS === 'android'/);
   assert.match(source('app/(tabs)/search.tsx'), /<CardMenuHost>\s*<View testID="search-page"/);
+});
+
+test('iOS cards keep their footprint while giving the native lift mask a clear inset', () => {
+  assert.deepEqual(cardMenuTriggerStyle(144, 'android'), { width: 144 });
+  const ios = cardMenuTriggerStyle(144, 'ios');
+  assert.equal(ios.width + 2 * ios.margin, 144);
+  assert.equal(ios.padding, CARD_MENU_PREVIEW_INSET);
+  // Two neighbors together may only reach across the smallest 12-point gap.
+  assert.ok(CARD_MENU_PREVIEW_INSET * 2 <= 12);
+});
+
+test('the Android menu passes a numeric transform origin', async () => {
+  const { readFileSync } = await import('node:fs');
+  const menu = readFileSync(new URL('../components/media/card-menu.tsx', import.meta.url), 'utf8');
+  // React Native's string parser reads "70.5px" as two values and then rejects "bottom".
+  assert.match(menu, /transformOrigin: \[originX, layout\.opensBelow \? 0 : '100%', 0\]/);
+  assert.doesNotMatch(menu, /transformOrigin: `\$\{originX\}px/);
+  for (const card of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
+    assert.match(readFileSync(new URL(`../${card}`, import.meta.url), 'utf8'), /style=\{\{ \.\.\.cardMenuTriggerStyle\(width, Platform\.OS\), zIndex:/);
+  }
 });

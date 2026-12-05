@@ -11,7 +11,7 @@ import { THEME } from '@/lib/theme';
 import { useCardPressMotion } from '@/lib/use-card-press-motion';
 import { useRouter, type Href } from 'expo-router';
 import { CardLink, shareTitle, useCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
-import { resumeCardMenu, titleShareUrl } from '@/lib/card-menu';
+import { cardMenuTriggerStyle, resumeCardMenu, titleShareUrl } from '@/lib/card-menu';
 import { stremioStreams } from '@/lib/stream-session';
 import { useQueryClient } from '@tanstack/react-query';
 import { Play } from 'lucide-react-native';
@@ -81,7 +81,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
   return (
     <CardLink href={resumeHref} actions={actions}>
       <Pressable accessibilityRole="button" accessibilityLabel={label}
-        onPressIn={motion.onPressIn} onPressOut={motion.onPressOut} onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }} style={{ width, zIndex: zoomLayer.raised ? 1 : undefined }}
+        onPressIn={motion.onPressIn} onPressOut={motion.onPressOut} onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }} style={{ ...cardMenuTriggerStyle(width, Platform.OS), zIndex: zoomLayer.raised ? 1 : undefined }}
         // Android shows the shared blurred card menu. iOS uses the native context menu.
         delayLongPress={400} onLongPress={cardMenu ? () => cardMenu({ anchor: card, actions, label: item.name, preview: <View style={{ width }}>{face(current ? [current] : [], true)}</View> }) : undefined}>
         <Animated.View ref={card} collapsable={false} style={zoomEnabled ? undefined : motion.style}>

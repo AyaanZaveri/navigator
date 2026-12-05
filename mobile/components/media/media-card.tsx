@@ -8,11 +8,11 @@ import { cinemetaPoster, mediaKey, type MediaItem } from '@/lib/home-catalog';
 import { memo, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { CardLink, shareTitle, useCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
-import { posterCardMenu, titleShareUrl } from '@/lib/card-menu';
+import { cardMenuTriggerStyle, posterCardMenu, titleShareUrl } from '@/lib/card-menu';
 import { useQuery } from '@tanstack/react-query';
 import { loadTMDBPoster } from '@/lib/metadata-api';
 import { useMetadataSettings } from '@/lib/metadata-settings';
-import { PixelRatio, Pressable, StyleSheet, View } from 'react-native';
+import { PixelRatio, Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useCardPressMotion } from '@/lib/use-card-press-motion';
 
@@ -67,7 +67,7 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
 
   return (
     <CardLink href={href} actions={actions}>
-      <Pressable testID={`media-card-${id}`} role="button" accessibilityLabel={label} accessibilityHint="Open title details" style={{ width, zIndex: zoomLayer.raised ? 1 : undefined }}
+      <Pressable testID={`media-card-${id}`} role="button" accessibilityLabel={label} accessibilityHint="Open title details" style={{ ...cardMenuTriggerStyle(width, Platform.OS), zIndex: zoomLayer.raised ? 1 : undefined }}
         pressRetentionOffset={16}
         onPressIn={motion.onPressIn}
         onPressOut={motion.onPressOut}
