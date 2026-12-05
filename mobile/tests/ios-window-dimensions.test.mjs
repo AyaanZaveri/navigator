@@ -13,7 +13,7 @@ test('the scene window reports each settled resize to React Native', () => {
   // frame observer never attaches and rotation leaves JS with stale dimensions.
   assert.match(sceneDelegate, /let window = NavigatorWindow\(windowScene: windowScene\)/);
   assert.match(sceneDelegate, /class NavigatorWindow: UIWindow[\s\S]*override func layoutSubviews\(\)/);
-  assert.match(sceneDelegate, /name: Notification\.Name\(RCTUserInterfaceStyleDidChangeNotification\)/);
+  assert.match(sceneDelegate, /name: \.RCTUserInterfaceStyleDidChange,/);
 });
 
 test('RCTDeviceInfo still re-reads window dimensions on the trait notification', () => {
