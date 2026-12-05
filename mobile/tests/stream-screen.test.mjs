@@ -336,13 +336,17 @@ test('native glass can expand beyond its resting bounds without unclipping the s
   assert.match(glass, /nativeSurface: \{ overflow: 'visible' \}/);
   assert.match(card, /styles.card, \(!nativeGlass \|\| notice\) && styles.clippedCard/);
   assert.match(card, /clippedCard: \{ overflow: 'hidden' \}/);
-  assert.match(screen, /width: tabletColumns.rightWidth \+ glassPressInset \* 2/);
-  assert.match(screen, /marginHorizontal: -glassPressInset/);
-  assert.match(screen, /tabletColumns \? \{ paddingLeft: glassPressInset, paddingRight: glassPressInset \}/);
-  assert.match(screen, /marginStart: -pressInset, marginEnd: -pressInset, marginVertical: -glassRailVerticalInset/);
+  // The iPad results pane keeps the glass press inset on its leading side and
+  // runs to the window's trailing edge, so overflow is not cut in the margin.
+  assert.match(screen, /width: tabletColumns.rightWidth \+ glassPressInset \+ trailingMargin/);
+  assert.match(screen, /marginStart: -glassPressInset, marginEnd: -trailingMargin/);
+  assert.match(screen, /trailingMargin = tabletColumns \? \(rtl \? left : right\) \+ tabletColumns.inset : 0/);
+  assert.match(screen, /railLeading = tabletColumns \? glassPressInset :/);
+  assert.match(screen, /railTrailing = tabletColumns \? trailingMargin :/);
+  assert.match(screen, /\{ marginStart: -leadingBleed, marginEnd: -trailingBleed \}, ios && \{ marginVertical: -glassRailVerticalInset \}/);
   assert.match(screen, /fits && styles.unclippedRail/);
   assert.match(screen, /unclippedRail: \{ overflow: 'visible' \}/);
-  assert.match(screen, /paddingStart: Math.max\(0, pressInset - 4\), paddingEnd: pressInset, paddingVertical: glassRailVerticalInset/);
+  assert.match(screen, /\{ paddingStart: Math.max\(0, leadingBleed - 4\), paddingEnd: trailingBleed \}, ios && \{ paddingVertical: glassRailVerticalInset \}/);
   assert.match(screen, /streamGlassRailFits\(viewportWidth, contentWidth\)/);
   assert.match(actions, /overflow: nativeGlass && extent.get\(\) >= 1 \? 'visible' : 'hidden'/);
 });
