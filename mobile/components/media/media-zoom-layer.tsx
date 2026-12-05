@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { StyleSheet, View, type ViewProps } from 'react-native';
 import type { CellRendererProps } from '@react-native/virtualized-lists';
+import { createZoomOwnership, type ZoomLayer } from '@/lib/media-zoom-ownership';
 
-type ZoomLayer = { sections: readonly string[]; cell?: string; card: string };
 let active: ZoomLayer | undefined;
 const listeners = new Set<() => void>();
 const SectionContext = createContext<readonly string[]>([]);
@@ -12,11 +12,11 @@ function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
-function select(layer?: ZoomLayer) {
-  if (active?.card === layer?.card) return;
+const ownership = createZoomOwnership(layer => {
   active = layer;
   listeners.forEach(listener => listener());
-}
+});
+const select = ownership.activate;
 const inactive = () => false;
 
 /** Keep the exact activated source in front of its siblings during UIKit's
@@ -30,14 +30,13 @@ export function useMediaZoomLayer(enabled: boolean) {
   const card = useId();
   const raised = useSyncExternalStore(subscribe, () => enabled && active?.card === card, inactive);
   const activate = useCallback(() => { if (enabled) select({ sections, cell, card }); }, [enabled, sections, cell, card]);
-  useEffect(() => () => { if (active?.card === card) select(); }, [card]);
+  useEffect(() => () => ownership.releaseCard(card), [card]);
   return { activate, raised };
 }
 
 /** Release only the source belonging to this native route after its pop. */
 export function captureMediaZoomLayerRelease() {
-  const owner = active;
-  return () => { if (owner && active === owner) select(); };
+  return ownership.capture();
 }
 
 /** FlatList inserts a native cell between a tile and its siblings, so a
