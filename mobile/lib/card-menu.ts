@@ -64,6 +64,7 @@ export const CARD_MENU_PADDING = 6;
 export const CARD_MENU_SEPARATOR = 17;
 /** The frosted plate a held card lifts onto, and the radius both plates use. */
 export const CARD_LIFT_PADDING = 12;
+export const CARD_LIFT_BOTTOM_PADDING = 18;
 /** Concentric with the 10-point artwork corners at the plate padding. */
 export const CARD_LIFT_RADIUS = 22;
 
@@ -89,16 +90,18 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
  * only when neither fits does the card move up to make room. The menu hangs
  * off the card's nearer screen edge. `from` is how far the plate travels back
  * to sit exactly over the held card. */
-export function cardMenuLayout({ frame, insets, anchor, menuWidth, menuHeight, plate = CARD_LIFT_PADDING, gap = 10, margin = 12, edge = 8 }: {
+export function cardMenuLayout({ frame, insets, anchor, menuWidth, menuHeight, plate = CARD_LIFT_PADDING, bottomPadding = CARD_LIFT_BOTTOM_PADDING, gap = 10, margin = 12, edge = 8 }: {
   frame: { width: number; height: number }; insets: Insets; anchor: CardMenuRect;
-  menuWidth: number; menuHeight: number; plate?: number; gap?: number; margin?: number; edge?: number;
+  menuWidth: number; menuHeight: number; plate?: number; bottomPadding?: number; gap?: number; margin?: number; edge?: number;
 }) {
   const top = insets.top + edge;
   const bottom = frame.height - insets.bottom - edge;
   const minLeft = insets.left + margin;
   const maxRight = frame.width - insets.right - margin;
   const plateWidth = anchor.width + plate * 2;
-  const plateHeight = anchor.height + plate * 2;
+  const plateHeight = anchor.height + plate + bottomPadding;
+  // The artwork center is above the plate center when the bottom inset is larger.
+  const previewOffsetY = (plate - bottomPadding) / 2;
   const scale = Math.min(1, Math.max(0, maxRight - minLeft) / plateWidth);
   const visualWidth = plateWidth * scale;
   const visualHeight = plateHeight * scale;
@@ -106,7 +109,7 @@ export function cardMenuLayout({ frame, insets, anchor, menuWidth, menuHeight, p
   const maxHeight = Math.max(0, bottom - top - visualHeight - gap);
   const height = Math.min(menuHeight, maxHeight);
   const centerX = anchor.x + anchor.width / 2;
-  const centerY = anchor.y + anchor.height / 2;
+  const centerY = anchor.y + anchor.height / 2 - previewOffsetY;
   const left = clamp(centerX - visualWidth / 2, minLeft, maxRight - visualWidth);
   let visualTop = clamp(centerY - visualHeight / 2, top, bottom - visualHeight);
   let opensBelow = true;
@@ -121,8 +124,37 @@ export function cardMenuLayout({ frame, insets, anchor, menuWidth, menuHeight, p
   const restY = visualTop + visualHeight / 2;
   return {
     plate: { x: restX - plateWidth / 2, y: restY - plateHeight / 2, width: plateWidth, height: plateHeight },
-    scale, from: { x: centerX - restX, y: centerY - restY },
+    scale, previewOffsetY, from: { x: centerX - restX, y: centerY - restY },
     menuLeft, menuTop, menuWidth: width, maxHeight, opensBelow, alignEnd,
+  };
+}
+
+/** Return from the live lift pose without changing the entrance's starting scale.
+ * Scaling around the plate center needs an offset to align the artwork itself. */
+export function cardMenuPose(layout: Pick<ReturnType<typeof cardMenuLayout>, 'from' | 'scale' | 'previewOffsetY'>, start: number, progress: number, dismissal: number) {
+  'worklet';
+  const { from, scale, previewOffsetY } = layout;
+  const openingScale = start + (scale - start) * progress;
+  const x = from.x * (1 - progress);
+  const y = (from.y + (1 - start) * previewOffsetY) * (1 - progress);
+  return {
+    x: x + (from.x - x) * dismissal,
+    y: y + (from.y - y) * dismissal,
+    scale: openingScale + (1 - openingScale) * dismissal,
+  };
+}
+
+/** Fade the material separately from the copy. Keep the artwork visible until
+ * the return is complete and the real card behind it is sharp and aligned. */
+export function cardMenuAlphas(progress: number, dismissal: number, handoff: number, reducedMotion: boolean) {
+  'worklet';
+  const open = Math.min(1, Math.max(0, progress));
+  const backdrop = open * (1 - dismissal);
+  const preview = reducedMotion ? backdrop : Math.min(1, open * 3);
+  return {
+    backdrop,
+    chrome: preview * (reducedMotion ? 1 : 1 - dismissal),
+    preview: preview * (1 - handoff),
   };
 }
 
