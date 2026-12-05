@@ -62,6 +62,28 @@ test('progress writes preserve library membership and existing history, and clea
   assert.equal(saved[1].state.timeOffset, 0);
 });
 
+test('removing a card clears only its resume position and ignores a different episode', async () => {
+  const saved = [];
+  let stored = { ...series, removed: false, temp: false, state: { ...series.state, timesWatched: 2 } };
+  const client = createStreamClient({ read: async () => 'test', write: async () => {}, clear: async () => {} }, async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (url.endsWith('datastoreGet')) return { ok: true, status: 200, json: async () => ({ result: [stored] }) };
+    saved.push(body.changes[0]);
+    return { ok: true, status: 200, json: async () => ({ result: true }) };
+  });
+  const item = parseResumeItems([series])[0];
+  assert.equal(await client.clearResumePosition(item), true);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].state.timeOffset, 0);
+  assert.equal(saved[0].state.timesWatched, 2);
+  assert.equal(saved[0].state.video_id, series.state.video_id);
+  assert.equal(saved[0].removed, false);
+  assert.deepEqual(parseResumeItems([saved[0]]), []);
+  stored = { ...stored, state: { ...stored.state, video_id: 'tt456:9:9' } };
+  assert.equal(await client.clearResumePosition(item), false);
+  assert.equal(saved.length, 1);
+});
+
 test('Continue Watching prefers English branded artwork and falls back to ordinary backdrops without separate logos', () => {
   const item = parseResumeItems([series])[0];
   const detail = { ...item, brandedBackdrop: 'https://image.tmdb.org/t/p/w1280/branded.jpg',
