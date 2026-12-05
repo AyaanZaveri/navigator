@@ -346,6 +346,9 @@ final class PlaybackBridge {
 
     private func handleThumbnail(request: Int, at seconds: Double) {
         let started = ProcessInfo.processInfo.systemUptime
+        if let previewer = keyframePreviewer {
+            Task { await previewer.noteHover() }
+        }
         if let cached = stillCache.get(at: seconds) {
             stillWanted = nil
             if let previewer = keyframePreviewer {
@@ -571,6 +574,11 @@ final class PlaybackBridge {
             if let bytes = encoded(state), bytes != lastState {
                 lastState = bytes
                 emit("state", ["state": state])
+            }
+            // The preview grid fetches only while playback has room.
+            if let previewer = keyframePreviewer {
+                let (position, ahead) = (lastClock, engine.bufferedPosition - engine.currentTime)
+                Task { await previewer.playback(position: position, ahead: ahead, stalled: buffering) }
             }
         }
         if allowReady, !ready, engine.hasFirstFrameReadyForDisplay, !engine.isBuffering, engine.playbackPhase != .loading {

@@ -17,6 +17,22 @@ struct BridgeTests {
         #expect(parent.subviews.isEmpty)
     }
 
+    @Test func previewGridStartsNearThePlayhead() {
+        // A two-hour title with a keyframe every 5 seconds.
+        let duration: UInt64 = 7_200_000
+        let at = { (ms: UInt64) in Int(min(ms, duration - 1) / 5_000) }
+        let order = KeyframePreviewer.gridOrder(durationMs: duration, playheadMs: 1_800_000, at: at)
+        let seconds = order.map { $0 * 5 }
+        #expect(Array(seconds.prefix(5)) == [1800, 1810, 1790, 1820, 1780])
+        #expect(seconds.prefix(25).allSatisfy { abs($0 - 1800) <= 120 })
+        #expect(seconds[25..<48].allSatisfy { $0 % 300 == 0 })
+        #expect(Set(order).count == order.count)
+        #expect(order.count <= 320)
+        let sorted = seconds.sorted()
+        #expect(zip(sorted, sorted.dropFirst()).allSatisfy { $1 - $0 <= 30 })
+        #expect(Array(KeyframePreviewer.gridOrder(durationMs: duration, playheadMs: 0, at: at).prefix(3)) == [0, 2, 4])
+    }
+
     @Test func stillCacheIntervalsAndBounds() {
         var cache = StillCache(maxEntries: 2, maxBytes: 10)
         let a = StillResult(position: 10.0, range: 10.0..<20.0, jpeg: Data([1, 2, 3, 4]))
