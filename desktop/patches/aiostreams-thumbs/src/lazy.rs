@@ -105,7 +105,7 @@ impl Thumbnails {
             .spawn(move || {
                 let ready = {
                     let inner = Arc::downgrade(&inner);
-                    move |t, shown| {
+                    move |t: Arc<Thumbnail>, shown: bool| {
                         if !shown {
                             return;
                         }
