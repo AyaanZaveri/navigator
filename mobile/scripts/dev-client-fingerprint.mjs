@@ -51,7 +51,7 @@ const producerPaths = [
   'scripts/dev-client-fingerprint.mjs',
   'scripts/inline-native-fingerprint.mjs',
   `scripts/dev-client-${platform}.sh`,
-  ...(platform === 'android' ? ['scripts/configure-android-sdk.sh', 'scripts/patch-expo-video-android.cjs'] : ['scripts/patch-expo-glass-effect-ios.cjs', 'scripts/patch-rnscreens-title-gesture-ios.cjs', 'native/title-gesture/ios-interior-pan.inc', 'scripts/patch-expo-router-zoom-accessibility-ios.cjs', 'native/zoom-accessibility/display-contents-view.swift.inc']),
+  ...(platform === 'android' ? ['scripts/configure-android-sdk.sh', 'scripts/patch-expo-video-android.cjs'] : ['scripts/patch-expo-glass-effect-ios.cjs', 'scripts/patch-rnscreens-title-gesture-ios.cjs', 'native/title-gesture/ios-interior-pan.inc', 'scripts/patch-expo-router-zoom-accessibility-ios.cjs', 'native/zoom-accessibility/display-contents-view.swift.inc', 'scripts/patch-expo-router-link-trigger-ios.cjs']),
   'fingerprint.config.js',
   '.fingerprintignore',
 ];

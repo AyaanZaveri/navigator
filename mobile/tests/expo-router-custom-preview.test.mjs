@@ -32,6 +32,6 @@ test('custom card previews do not preload a title and open it after the menu clo
 
 test('install applies the custom preview patch after the other Expo Router patches', () => {
   const pkg = require('../package.json');
-  assert.match(pkg.scripts.postinstall, /patch-expo-router-zoom-accessibility-ios\.cjs && node scripts\/patch-expo-router-custom-preview\.cjs$/);
+  assert.match(pkg.scripts.postinstall, /patch-expo-router-zoom-accessibility-ios\.cjs && node scripts\/patch-expo-router-custom-preview\.cjs && /);
   assert.equal(pkg.dependencies['expo-router'], patch.version);
 });
