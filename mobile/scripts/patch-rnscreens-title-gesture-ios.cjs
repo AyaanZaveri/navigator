@@ -116,6 +116,6 @@ function patch(root) {
   if (hash(patched) !== patchedHash) throw new Error('RNSScreenStack.mm patched hash mismatch');
   writeFileSync(file, patched);
 }
-const patchedHash = 'ce1f9b98202b51357ebaaad2cc6e193baa97e9164b7e3c02020f252d57c62eff';
+const patchedHash = 'c3f35dac60cde26ebd7349f2676c5a8a5aeeb5ec5ce77f428dcc04e29fc818a0';
 if (require.main === module) patch(dirname(require.resolve('react-native-screens/package.json')));
 module.exports = { patch, patchSource, sourceEdits, originalHash, patchedHash, version, hash };
