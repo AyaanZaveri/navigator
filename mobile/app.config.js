@@ -2,7 +2,8 @@ const { applyAppVariant } = require('./plugins/with-app-variant');
 
 module.exports = ({ config }) => {
   // native/preview holds the seek bar preview module for both platforms.
-  const watchedDirectories = ['native/predictive-back', 'native/artwork', 'native/preview'];
+  // native/season-menu holds the iOS season menu that opens below its label.
+  const watchedDirectories = ['native/predictive-back', 'native/artwork', 'native/preview', 'native/season-menu'];
   config.plugins = [...(config.plugins ?? []), './plugins/with-android-predictive-back'];
   // Aether is the normal iOS playback engine. CI may explicitly opt out for AVPlayer comparisons.
   const aetherEnabled = process.env.NAVIGATOR_IOS_AETHER !== '0';
