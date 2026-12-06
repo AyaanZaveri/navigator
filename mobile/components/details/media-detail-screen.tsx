@@ -194,9 +194,9 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
     // UIKit can still handle its edge gesture on the detail page.
     navigation.setOptions({
       gestureEnabled: !streamScreenVisible && !playback && !menuHost.isOpen && !cardMenuOpen,
-      ...(nativeZoomEnabled ? titleNativeGestureOptions(Platform.Version, nativeGestureReady, width) : {}),
+      ...(nativeZoomEnabled ? titleNativeGestureOptions(Platform.Version, nativeGestureReady) : {}),
     });
-  }, [navigation, playback, streamScreenVisible, menuHost.isOpen, cardMenuOpen, nativeZoomEnabled, nativeGestureReady, width]);
+  }, [navigation, playback, streamScreenVisible, menuHost.isOpen, cardMenuOpen, nativeZoomEnabled, nativeGestureReady]);
   const focused = useIsFocused();
   // Prepare the optional stream UI only after the native title transition.
   // The Play and episode actions can still open it before this idle warm-up.
