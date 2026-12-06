@@ -2,6 +2,7 @@ import { useAetherPlayer } from '@/components/playback/aether-player';
 import { extractExpoThumbnail } from '@/components/playback/expo-thumbnail';
 import type { PlayerThumbnail } from '@/components/playback/player-types';
 import { runPreviewBench, type BenchHost, type BenchRow, type BenchSession, type BenchStatus } from '@/lib/preview-bench';
+import { NATIVE_PREVIEW_MODULE } from '@/lib/native-preview';
 import { createScrubPreview } from '@/lib/scrub-preview';
 import { requireOptionalNativeModule, useEvent, useEventListener } from 'expo';
 import { Image } from 'expo-image';
@@ -26,7 +27,7 @@ const FIRST_FRAME_LIMIT_MS = 20000;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const aether = Platform.OS === 'ios' && requireOptionalNativeModule('NavigatorAether') !== null;
 // Whether this build registered the native keyframe reader at all.
-const previewModule = requireOptionalNativeModule('NavigatorPreview') !== null;
+const previewModule = requireOptionalNativeModule(NATIVE_PREVIEW_MODULE) !== null;
 
 /** Calls `onReady` once: when the title has a duration and a first frame, or gives up. */
 function useReadyOnce(duration: number, firstFrame: boolean, failed: boolean, handle: () => PlayerHandle, onReady: PlayerProps['onReady']) {

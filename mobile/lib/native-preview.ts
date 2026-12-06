@@ -1,4 +1,5 @@
 import { requireOptionalNativeModule, type SharedRefType } from 'expo';
+import { Platform } from 'react-native';
 
 /**
  * One decoded keyframe from the NavigatorPreview native module. It shows the
@@ -39,7 +40,13 @@ type NavigatorPreviewModule = {
   close(id: number): Promise<void>;
 };
 
-const native = requireOptionalNativeModule<NavigatorPreviewModule>('NavigatorPreview');
+/**
+ * Expo registers an Android inline module under its Kotlin class name, not
+ * its `Name()`, as with NavigatorArtworkModule.
+ */
+export const NATIVE_PREVIEW_MODULE = Platform.OS === 'android' ? 'NavigatorPreviewModule' : 'NavigatorPreview';
+
+const native = requireOptionalNativeModule<NavigatorPreviewModule>(NATIVE_PREVIEW_MODULE);
 
 export type PreviewStill<T> = { image: T; start: number; end: number };
 
