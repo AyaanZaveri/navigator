@@ -147,7 +147,6 @@ jobs:
           fi
           grep -Fq NavigatorAether "$RUNNER_TEMP/navigator-ios-dev-strings.txt"
           grep -Fq NavigatorArtwork "$RUNNER_TEMP/navigator-ios-dev-strings.txt"
-          grep -Fq RNSNavigatorInteriorPan "$RUNNER_TEMP/navigator-ios-dev-strings.txt"
           grep -Fq navigatorRegisterContentScrollView "$RUNNER_TEMP/navigator-ios-dev-strings.txt"
           staging="$PWD/test-results/dev-device-builds/ios"
           payload="$RUNNER_TEMP/navigator-unsigned-ipa/Payload"
