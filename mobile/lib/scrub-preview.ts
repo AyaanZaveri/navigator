@@ -14,6 +14,13 @@ const WARM_DELAY_MS = 800;
 const NEAREST_POLL_MS = 150;
 /** Two failed reads with no picture at all mean this device cannot decode the title. */
 const NATIVE_MISSES = 2;
+/**
+ * While the finger keeps moving, one native read runs at a time and finishes
+ * before the next starts. A newer target would make the reader cancel it,
+ * so a steady drag would show nothing until the finger stopped. A finger
+ * that rests this long away from the running read gets its own read at once.
+ */
+export const SCRUB_REST_MS = 120;
 
 export type ScrubImage = { width: number; height: number };
 export type PreviewSourceUrl = { uri: string; headers?: Record<string, string> };
@@ -83,6 +90,10 @@ export function createScrubPreview<T extends ScrubImage>(options: Options<T>) {
   let queued: number | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let poll: ReturnType<typeof setTimeout> | null = null;
+  let rest: ReturnType<typeof setTimeout> | null = null;
+  /** The native read in progress. Only the newest read may start the next. */
+  let reading: { id: number; time: number } | null = null;
+  let readCount = 0;
   let warmTimer: ReturnType<typeof setTimeout> | null = null;
   let lastDispatch = 0;
   let active = false;
@@ -98,16 +109,21 @@ export function createScrubPreview<T extends ScrubImage>(options: Options<T>) {
     options.onDisplay(next, next !== null && next.time === key(target), target);
   }
 
-  /** Keeps the closest still to the finger. The same keyframe never replaces itself. */
-  function consider(candidate: PreviewStill<T> | null) {
+  /**
+   * Keeps the closest still to the finger. The same keyframe never replaces
+   * itself. A read the finger has moved past (`passed`) still shows, because
+   * during a drag it is the newest picture there is. A picture far from the
+   * finger stays only while a read for a newer position runs.
+   */
+  function consider(candidate: PreviewStill<T> | null, passed = false) {
     if (!active || closed || target === null) return;
     const time = target;
     const currentDistance = still ? stillDistance(still, time) : Infinity;
     const candidateDistance = candidate ? stillDistance(candidate, time) : Infinity;
     let next = still;
-    if (candidate && candidateDistance <= within && candidateDistance < currentDistance) {
+    if (candidate && (passed || candidateDistance <= within) && candidateDistance < currentDistance) {
       next = { ...candidate, preview: { time: candidate.start, frame: candidate.image } };
-    } else if (currentDistance > within) {
+    } else if (currentDistance > within && !reading) {
       next = null;
     }
     const exact = next !== null && stillDistance(next, time) === 0;
@@ -165,6 +181,8 @@ export function createScrubPreview<T extends ScrubImage>(options: Options<T>) {
     native = null;
     mode = 'fallback';
     stopPoll();
+    stopRest();
+    reading = null;
     if (still) {
       still = null;
       exactFor = null;
@@ -174,22 +192,49 @@ export function createScrubPreview<T extends ScrubImage>(options: Options<T>) {
     if (active && target !== null) dispatch(target);
   }
 
-  function dispatchNative(source: NativePreviewSource<T>, time: number) {
-    void source.nearest(time, within).then(consider);
+  function stopRest() {
+    if (rest) clearTimeout(rest);
+    rest = null;
+  }
+
+  function readNative(source: NativePreviewSource<T>, time: number) {
+    stopRest();
+    const id = ++readCount;
+    reading = { id, time };
     void source.frame(time).then(found => {
+      // A newer read or the finger leaving replaced this one.
+      if (reading?.id !== id || native !== source || closed) return;
+      reading = null;
       if (found) {
         nativeMisses = 0;
-        consider(found);
-        return;
+        consider(found, true);
+      } else if (active && target === time) {
+        nativeMisses += 1;
+        if (nativeMisses >= NATIVE_MISSES) {
+          void source.count().then(count => {
+            if (count === 0 && native === source && !closed) fallBack();
+          });
+          return;
+        }
       }
-      // Null also means a newer target or the finger leaving replaced this read.
-      if (!active || closed || target !== time || native !== source) return;
-      nativeMisses += 1;
-      if (nativeMisses < NATIVE_MISSES) return;
-      void source.count().then(count => {
-        if (count === 0 && native === source && !closed) fallBack();
-      });
+      // The finger moved on while this read ran: read its newest position.
+      if (active && target !== null && target !== time && native === source) readNative(source, target);
     });
+  }
+
+  function dispatchNative(source: NativePreviewSource<T>, time: number) {
+    void source.nearest(time, within).then(found => consider(found));
+    if (!reading) readNative(source, time);
+    else if (reading.time !== time) {
+      // Let the running read finish while the finger moves. If the finger
+      // rests away from it, the resting position gets its own read.
+      stopRest();
+      rest = setTimeout(() => {
+        rest = null;
+        if (!active || closed || native !== source || target === null || !reading || reading.time === target) return;
+        readNative(source, target);
+      }, SCRUB_REST_MS);
+    }
     schedulePoll();
   }
 
@@ -275,6 +320,8 @@ export function createScrubPreview<T extends ScrubImage>(options: Options<T>) {
         timer = null;
       }
       stopPoll();
+      stopRest();
+      reading = null;
       pipeline.cancelScrub();
       native?.release();
       const visible = shown !== null || still !== null;
@@ -302,6 +349,8 @@ export function createScrubPreview<T extends ScrubImage>(options: Options<T>) {
       if (timer) clearTimeout(timer);
       timer = null;
       stopPoll();
+      stopRest();
+      reading = null;
       pipeline.dispose();
       native?.close();
       native = null;

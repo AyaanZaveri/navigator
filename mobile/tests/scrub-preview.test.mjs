@@ -205,3 +205,69 @@ test('the player extractor answers when the native reader cannot', async () => {
   assert.deepEqual(asked.slice(1), [20]);
   failing.dispose();
 });
+
+function slowNative() {
+  const native = fakeNative();
+  const pending = [];
+  native.source.frame = time => {
+    native.calls.frame.push(time);
+    return new Promise(resolve => pending.push(() => {
+      const start = Math.floor(time / 5) * 5;
+      resolve({ image: frame, start, end: start + 5 });
+    }));
+  };
+  return { ...native, finish: () => pending.shift()() };
+}
+
+test('a moving finger shows each finished read and keeps one read running', async () => {
+  const native = slowNative();
+  let clock = 1000;
+  const displays = [];
+  const previews = createScrubPreview({
+    duration: 3000,
+    source: { uri: 'https://origin.example/title.mkv' },
+    openNative: async () => native.source,
+    onDisplay: (preview, exact, target) => displays.push({ time: preview?.time ?? null, exact, target }),
+    now: () => clock,
+  });
+  await flush();
+  previews.move(100);
+  for (const time of [400, 700, 1000]) {
+    clock += 70;
+    previews.move(time);
+  }
+  await flush();
+  // Newer targets do not cancel the running read.
+  assert.deepEqual(native.calls.frame, [100]);
+  native.finish();
+  await flush();
+  // The finished picture shows although the finger is 900 seconds past it,
+  // and the finger's newest position is read next.
+  assert.deepEqual(displays.at(-1), { time: 100, exact: false, target: 1000 });
+  assert.deepEqual(native.calls.frame, [100, 1000]);
+  native.finish();
+  await flush();
+  assert.deepEqual(displays.at(-1), { time: 1000, exact: true, target: 1000 });
+  previews.dispose();
+});
+
+test('a finger that rests away from the running read gets its own read', async () => {
+  const native = slowNative();
+  let clock = 1000;
+  const previews = createScrubPreview({
+    duration: 3000,
+    source: { uri: 'https://origin.example/title.mkv' },
+    openNative: async () => native.source,
+    onDisplay: () => {},
+    now: () => clock,
+  });
+  await flush();
+  previews.move(100);
+  clock += 70;
+  previews.move(900);
+  await flush();
+  assert.deepEqual(native.calls.frame, [100]);
+  await new Promise(resolve => setTimeout(resolve, 160));
+  assert.deepEqual(native.calls.frame, [100, 900]);
+  previews.dispose();
+});
