@@ -150,6 +150,16 @@ export function formatReleaseDate(value?: string, year?: number): string | undef
   return year?.toString();
 }
 
+/** Title pages show the release year, like Apple TV. A title that has not
+ * been released yet keeps its full date, which tells people when to watch. */
+export function formatTitleRelease(value?: string, year?: number, now = Date.now()): string | undefined {
+  if (value && /^\d{4}-\d{2}-\d{2}/.test(value)) {
+    const date = new Date(value.slice(0, 10) + 'T00:00:00Z');
+    if (!Number.isNaN(date.valueOf())) return date.valueOf() > now ? formatReleaseDate(value) : String(date.getUTCFullYear());
+  }
+  return year?.toString();
+}
+
 /** Accept provider-supplied names and public logos only, preserving order. */
 export function parseNetworks(values: unknown): MediaNetwork[] | undefined {
   if (!Array.isArray(values)) return undefined;
