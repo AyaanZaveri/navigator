@@ -114,7 +114,7 @@ jobs:
         run: |
           mkdir -p test-results
           timeout 15 adb logcat -d -t 5000 > test-results/logcat.txt || true
-          timeout 15 adb logcat -d -s NavigatorPreview:V > test-results/preview-module.log || true
+          timeout 15 adb logcat -d -s NavigatorPreview:V ReactNativeJS:V > test-results/preview-module.log || true
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:

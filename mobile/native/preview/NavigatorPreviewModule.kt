@@ -145,6 +145,7 @@ class NavigatorPreviewModule : Module() {
 
   private suspend fun openSession(url: String, headers: Map<String, String>, playhead: Double): Int? {
     if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) return null
+    Log.i(TAG, "Preview open requested at ${playhead.toInt()} s")
     val session = PreviewSession(url, headers, if (playhead.isFinite() && playhead > 0) playhead else 0.0)
     val opened = try {
       session.open()
