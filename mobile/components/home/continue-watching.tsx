@@ -14,7 +14,7 @@ import { THEME } from '@/lib/theme';
 import { useCardPressMotion } from '@/lib/use-card-press-motion';
 import { useRouter, type Href } from 'expo-router';
 import { CARD_MENU_HOLD, CardLink, useCardPreviewLayout, useCardMenuPress, useHasCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
-import { cardMenuTriggerStyle, resumeCardMenu } from '@/lib/card-menu';
+import { cardMenuTriggerStyle, cardTriggerZIndex, resumeCardMenu } from '@/lib/card-menu';
 import { stremioStreams } from '@/lib/stream-session';
 import { useQueryClient } from '@tanstack/react-query';
 import { Play } from 'lucide-react-native';
@@ -105,7 +105,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
     <CardLink href={resumeHref} actions={actions} onPreviewCommit={() => { zoomLayer.activate(); onOpen(item); }}
       preview={previewLayout.size && { ...previewLayout.size, content: previewContent }}>
       <Pressable accessibilityRole="button" accessibilityLabel={label}
-        {...menuPress} onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }} style={{ ...cardMenuTriggerStyle(width, Platform.OS), zIndex: zoomLayer.raised ? 1 : undefined }}>
+        {...menuPress} onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }} style={{ ...cardMenuTriggerStyle(width, Platform.OS), zIndex: cardTriggerZIndex(zoomLayer.raised, Platform.OS, actions.length) }}>
         {/* Measure the full card before the press scale is applied. */}
         <View ref={card} collapsable={false} onLayout={previewLayout.onLayout}><Animated.View style={zoomEnabled ? undefined : motion.style}>
           <MediaZoomSource enabled={zoomEnabled} radius={styles.card.borderRadius}>
