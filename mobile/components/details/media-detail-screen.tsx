@@ -190,15 +190,13 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   const [playback, setPlayback] = useState<Extract<StreamPlayback, { kind: 'native' }> & { title: string; metadata: PlayerMetadata; resumePosition?: number; target?: StreamTarget }>();
   useLayoutEffect(() => {
     if (Platform.OS !== 'ios') return;
-    // Expo's ZoomTransitionEnabler automatically blocks its UIKit recognizer
-    // when gestureEnabled is false. Leave custom dismissal bounds unset:
-    // that hook disables the native stack recognizer and overrides UIKit's
-    // default scroll/zoom arbitration, which caused edge-only behavior.
+    // Let overlays own Back. Keep Expo's zoom dismissal callback unset so
+    // UIKit can still handle its edge gesture on the detail page.
     navigation.setOptions({
-      gestureEnabled: !streamScreenVisible && !playback && !menuHost.isOpen,
-      ...(nativeZoomEnabled ? titleNativeGestureOptions(Platform.Version, nativeGestureReady) : {}),
+      gestureEnabled: !streamScreenVisible && !playback && !menuHost.isOpen && !cardMenuOpen,
+      ...(nativeZoomEnabled ? titleNativeGestureOptions(Platform.Version, nativeGestureReady, width) : {}),
     });
-  }, [navigation, playback, streamScreenVisible, menuHost.isOpen, nativeZoomEnabled, nativeGestureReady]);
+  }, [navigation, playback, streamScreenVisible, menuHost.isOpen, cardMenuOpen, nativeZoomEnabled, nativeGestureReady, width]);
   const focused = useIsFocused();
   // Prepare the optional stream UI only after the native title transition.
   // The Play and episode actions can still open it before this idle warm-up.

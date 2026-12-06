@@ -39,6 +39,7 @@ test('the native interior drag drives a retained navigation transition and resto
   assert.match(source, /screen.gestureEnabled/);
   assert.match(source, /screen.isFullScreenSwipeEffectivelyEnabled/);
   assert.match(source, /leading < 24 \|\| leading > /);
+  assert.match(source, /start\.y > self\.bounds\.size\.height \* 0\.42/);
   assert.match(source, /scrollViewHasHorizontalPart:scroll/);
   assert.match(source, /downFromArtwork = atTop/);
   const begin = source.indexOf('case UIGestureRecognizerStateBegan:');
@@ -48,7 +49,9 @@ test('the native interior drag drives a retained navigation transition and resto
   assert.match(source.slice(begin, changed), /preferredTransition = nil;[\s\S]*?\[self startScreenTransition\]/);
   assert.match(source.slice(changed, end), /navigatorTrackInteriorPan:pan size:size/);
   assert.match(source, /navigatorBoundedDrag:[\s\S]*?navigatorApplyDrag:[\s\S]*?updateScreenTransition:/);
-  assert.match(source.slice(end), /initWithDuration:0.38/);
+  assert.match(source, /\(start\.x - size\.width \/ 2\) \* \(1 - scale\)/);
+  assert.match(source, /\(start\.y - size\.height \/ 2\) \* \(1 - scale\)/);
+  assert.match(source.slice(end), /initWithDampingRatio:1 initialVelocity:CGVectorMake\(speed, speed\)/);
   assert.match(source.slice(end), /pan.state == UIGestureRecognizerStateEnded\) \{\s*\[self navigatorTrackInteriorPan:pan size:size\]/);
   assert.match(source.slice(end), /position == UIViewAnimatingPositionEnd/);
   assert.match(source.slice(end), /finishScreenTransition:!didCommit/);

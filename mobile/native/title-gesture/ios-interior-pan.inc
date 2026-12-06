@@ -37,8 +37,10 @@
   CGPoint start = [touch locationInView:self];
   BOOL rtl = _controller.view.semanticContentAttribute == UISemanticContentAttributeForceRightToLeft;
   CGFloat leading = rtl ? self.bounds.size.width - start.x : start.x;
-  if (leading < 24 || leading > [screen.gestureResponseDistance[@"end"] floatValue]) {
-    return NO; // Reserve the true leading edge for the system zoom.
+  // Reserve the true leading edge for UIKit and the lower page for scrolling.
+  if (leading < 24 || leading > [screen.gestureResponseDistance[@"end"] floatValue] ||
+      start.y > self.bounds.size.height * 0.42) {
+    return NO;
   }
 
   pan.navigatorStartPoint = start;
@@ -72,8 +74,7 @@
   BOOL horizontal = inward > 0 && fabs(delta.x) >= fabs(delta.y) * 0.9;
   UIScrollView *scroll = pan.navigatorScrollView;
   BOOL atTop = scroll == nil || scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1;
-  BOOL downFromArtwork = atTop && pan.navigatorStartPoint.y <= self.bounds.size.height * 0.34 &&
-      delta.y > 0 && delta.y >= fabs(delta.x) * 0.75;
+  BOOL downFromArtwork = atTop && delta.y > 0 && delta.y >= fabs(delta.x) * 0.75;
   if (horizontal || downFromArtwork) {
     [self cancelTouchesInParent];
     return YES;
@@ -138,7 +139,14 @@
   _navigatorDragOffset = [self navigatorBoundedDrag:[pan translationInView:self] size:size];
   CGFloat distance = hypot(_navigatorDragOffset.x, _navigatorDragOffset.y);
   CGFloat depth = MIN(1, distance / (shortest * 0.65));
-  [self navigatorApplyDrag:_navigatorDragOffset scale:1 - 0.23 * depth radius:26 * depth];
+  CGFloat scale = 1 - 0.23 * depth;
+  // Scaling about the screen center would pull the grabbed point away
+  // from the finger. Offset the transform by the scale around that point.
+  CGPoint start = pan.navigatorStartPoint;
+  CGPoint offset = CGPointMake(
+      _navigatorDragOffset.x + (start.x - size.width / 2) * (1 - scale),
+      _navigatorDragOffset.y + (start.y - size.height / 2) * (1 - scale));
+  [self navigatorApplyDrag:offset scale:scale radius:26 * depth];
   [self updateScreenTransition:MIN(0.95, distance / shortest)];
 }
 
@@ -214,19 +222,19 @@
       }
 
       __weak RNSScreenStackView *weakSelf = self;
-      // Match the stream selector's restrained, continuous release. Keep
-      // the outgoing screen offscreen until RNS reports didShow, so UIKit
-      // cannot flash it back during the native pop bookkeeping.
+      // Carry some of the drag velocity into the release without overshoot.
+      // Leave the outgoing view offscreen until UIKit finishes the pop.
+      CGFloat remaining = MAX(1, hypot(target.x - held.x, target.y - held.y));
+      CGFloat speed = commit ? MIN(4, MAX(0, projected) / remaining) : 0;
+      UISpringTimingParameters *timing = [[UISpringTimingParameters alloc]
+          initWithDampingRatio:1 initialVelocity:CGVectorMake(speed, speed)];
       void (^animations)(void) = ^{
         RNSScreenStackView *strongSelf = weakSelf;
         [strongSelf navigatorApplyDrag:target scale:commit ? 0.68 : 1 radius:commit ? 28 : 0];
       };
-      UIViewPropertyAnimator *animator = commit
-          ? [[UIViewPropertyAnimator alloc] initWithDuration:0.38
-              controlPoint1:CGPointMake(0.25, 0.1)
-              controlPoint2:CGPointMake(0.3, 1)
-                 animations:animations]
-          : [[UIViewPropertyAnimator alloc] initWithDuration:0.32 dampingRatio:0.9 animations:animations];
+      UIViewPropertyAnimator *animator = [[UIViewPropertyAnimator alloc]
+          initWithDuration:commit ? 0.32 : 0.28 timingParameters:timing];
+      [animator addAnimations:animations];
       _navigatorReleaseAnimator = animator;
       __weak UIViewPropertyAnimator *weakAnimator = animator;
       [animator addCompletion:^(UIViewAnimatingPosition position) {
