@@ -155,7 +155,9 @@ test('responsive layout adapts compact portrait phones, landscape phones, and ta
   assert.equal(phonePortrait.tablet, false);
   assert.equal(phonePortrait.inlineSideTimes, false);
   assert.equal(phonePortrait.gutter, 16);
-  assert.equal(phonePortrait.stackTitleAndTools, true);
+  assert.equal(phonePortrait.stackTitleAndTools, false, 'the title stays beside the utility circles, just above the bar');
+  assert.equal(playerLayoutMetrics(320, 568, { top: 20, bottom: 0, left: 0, right: 0 }, 1).stackTitleAndTools, true);
+  assert.equal(playerLayoutMetrics(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, 1.5).stackTitleAndTools, true);
 
   const phoneLandscape = playerLayoutMetrics(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, 1);
   assert.equal(phoneLandscape.landscape, true);

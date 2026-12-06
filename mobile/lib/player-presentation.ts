@@ -239,7 +239,11 @@ export function playerLayoutMetrics(
   // Apple TV places elapsed/remaining on the sides of the bar when width permits;
   // narrow portrait phones follow Infuse and place them in the corners under the bar.
   const inlineSideTimes = contentWidth >= 520 && fontScale <= 1.3;
-  const stackTitleAndTools = !landscape && (contentWidth < 440 || fontScale > 1.3);
+  // Keep the title beside the utility circles on ordinary portrait phones so
+  // it sits just above the bar. Stacking them leaves an empty-looking row
+  // between the title and the timeline. Stack only when the row cannot hold
+  // a readable title: very narrow windows or large accessibility text.
+  const stackTitleAndTools = !landscape && (contentWidth < 340 || fontScale > 1.3);
   const titleFontSize = tablet ? 26 : 22;
   const titleLineHeight = tablet ? 32 : 28;
   const titleMaxLines = landscape && !tablet ? 1 : 2;
