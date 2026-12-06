@@ -18,6 +18,8 @@ import {
   scrubPreviewSize,
   seekByDelta,
   shouldAutoHideControls,
+  timelineChapterMarks,
+  timelineChapterSegment,
 } from '../lib/player-presentation.ts';
 
 test('video framing cycles through Fit, Fill, and Stretch', () => {
@@ -393,4 +395,25 @@ test('scrubbing translates a fixed fill and coalesces React clock and thumbnail 
   assert.match(overlay, /scrubClock.publish\(active \? time : null\);\s*if \(scrubActive.current === active\) return;/);
   assert.match(overlay, /useSyncExternalStore\(clock.subscribe, clock.getSnapshot, clock.getSnapshot\)/);
   assert.match(overlay, /onSeek=\{seekTimeline\}/);
+});
+
+test('scrubbing ticks once for each chapter notch the finger crosses', () => {
+  const chapters = [{ time: 0, title: 'Intro' }, { time: 300, title: 'Middle' }, { time: 120, title: 'Early' }, { time: 999, title: 'Credits' }];
+  // The chapter at 0 and the one in the last 1.5% draw no notch and give no tick.
+  const marks = timelineChapterMarks(chapters, 1000);
+  assert.deepEqual(marks, [0.12, 0.3]);
+  assert.deepEqual(timelineChapterMarks([{ time: 0, title: 'Only' }], 1000), []);
+  assert.deepEqual(timelineChapterMarks(chapters, 0), []);
+  assert.equal(timelineChapterSegment(0, marks), 0);
+  assert.equal(timelineChapterSegment(0.119, marks), 0);
+  assert.equal(timelineChapterSegment(0.12, marks), 1);
+  assert.equal(timelineChapterSegment(0.5, marks), 2);
+});
+
+test('the timeline uses the carousel rail haptics: a firm press and light chapter ticks', () => {
+  const timeline = readFileSync(new URL('../components/playback/player-timeline.tsx', import.meta.url), 'utf8');
+  assert.match(timeline, /triggerHaptic\('rail-press'\)/);
+  assert.match(timeline, /segment !== chapterSegmentSV\.get\(\)\) \{\s*chapterSegmentSV\.set\(segment\);\s*scheduleOnRN\(triggerHaptic, 'rail-dot'\)/);
+  // The press haptic replaces the touch-down selection tick.
+  assert.doesNotMatch(timeline, /hapticFiredOnHold\.current = true;\s*triggerHaptic\('selection'\)/);
 });
