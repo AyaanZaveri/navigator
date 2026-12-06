@@ -91,7 +91,8 @@ test('the active zoom card, real list cell and every Home ancestor outrank the h
     assert.match(card, /\{\.\.\.menuPress\}/);
     assert.doesNotMatch(card, /zoomLayer\.(?:prepare|releasePress)/);
     assert.match(card, /onPress=\{\(\) => \{ zoomLayer.activate\(\);/);
-    assert.match(card, /zIndex: zoomLayer.raised \? 1 : undefined/);
+    // iOS menu cards rely on the cell raise; see cardTriggerZIndex.
+    assert.match(card, /zIndex: cardTriggerZIndex\(zoomLayer\.raised, Platform\.OS, actions\.length\)/);
   }
 });
 
