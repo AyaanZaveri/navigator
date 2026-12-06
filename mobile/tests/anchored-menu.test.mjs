@@ -234,6 +234,13 @@ test('season selection uses the iOS native action menu and preserves the Android
   assert.match(season, /<HStack alignment="center" spacing=\{4\}/);
   assert.match(season, /<NativeImage systemName="chevron.up.chevron.down"/);
   assert.doesNotMatch(season, /RNHostView|systemImage=.*checkmark/);
+  // The matchContents host is 0x0 until SwiftUI measures. Reserve the row and
+  // hide the label until then so it never draws offset or moves the rail.
+  assert.match(season, /const SEASON_LABEL_HEIGHT = 48;/);
+  assert.match(season, /host: \{ alignSelf: 'flex-start', maxWidth: '100%', minHeight: SEASON_LABEL_HEIGHT \}/);
+  assert.match(season, /onLayoutContent=\{\(\{ nativeEvent \}\) => \{ if \(nativeEvent\.width > 0 && nativeEvent\.height > 0\) setMeasured\(true\); \}\}/);
+  assert.match(season, /style=\{\[styles\.host, !measured && styles\.unmeasured\]\}/);
+  assert.match(season, /frame\(\{ minHeight: SEASON_LABEL_HEIGHT \}\)/);
   assert.match(season, /onPress=\{\(\) => choose\(row.number\)\}/);
   assert.doesNotMatch(season, /<Popover|<Picker/);
   assert.match(season, /if \(value !== season\) onSeason\(value\)/);
