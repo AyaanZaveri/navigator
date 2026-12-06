@@ -63,7 +63,8 @@ export async function openNativePreview(url: string, headers: Record<string, str
   let id: number | null;
   try {
     id = await native.open(url, headers ?? {}, Number.isFinite(playhead) && playhead > 0 ? playhead : 0);
-  } catch {
+  } catch (error) {
+    console.warn(`NavigatorPreview open failed: ${error instanceof Error ? error.message : String(error)}`);
     return null;
   }
   if (id === null || id === undefined) return null;
