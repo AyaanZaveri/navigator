@@ -264,6 +264,7 @@ private class PreviewSession(url: String, headers: Map<String, String>, playhead
       decoder = made
       scheduleIdleRelease()
     }
+    Log.i(TAG, "Preview open: ${made.mime} ${parsed.track.pixelWidth}x${parsed.track.pixelHeight}, ${parsed.entries.size} keyframes, ${parsed.durationMs} ms")
     return true
   }
 
@@ -434,6 +435,7 @@ private class PreviewSession(url: String, headers: Map<String, String>, playhead
       val decoded = try {
         fetchAndDecode(keyframe, fetch.token)
       } catch (error: Throwable) {
+        if (!fetch.token.cancelled) Log.w(TAG, "Keyframe $keyframe read failed: ${error.javaClass.simpleName}: ${error.message}")
         null
       }
       finishFetch(fetch, decoded)
@@ -557,7 +559,10 @@ private class PreviewSession(url: String, headers: Map<String, String>, playhead
       fetchSeconds.add(fetched - started)
       if (closed) return null
     }
-    val bitmap = withContext(decodeDispatcher) { codec.decode(data) } ?: return null
+    val bitmap = withContext(decodeDispatcher) { codec.decode(data) } ?: run {
+      Log.w(TAG, "Keyframe $keyframe gave no picture from ${data.size} bytes")
+      return null
+    }
     val jpeg = ByteArrayOutputStream(64 * 1024).use { out ->
       if (!bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) return null
       out.toByteArray()
@@ -1479,7 +1484,10 @@ private class KeyframeDecoder(private val track: TrackInfo, maxWidth: Int) {
     if (codec != null) return true
     val query = MediaFormat.createVideoFormat(mime, track.pixelWidth, track.pixelHeight)
     profile?.let { query.setInteger(MediaFormat.KEY_PROFILE, it) }
-    val name = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(query) }.getOrNull() ?: return false
+    val name = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(query) }.getOrNull() ?: run {
+      Log.w(TAG, "No decoder lists $mime ${track.pixelWidth}x${track.pixelHeight} profile $profile")
+      return false
+    }
     val format = MediaFormat.createVideoFormat(mime, track.pixelWidth, track.pixelHeight)
     format.setByteBuffer("csd-0", ByteBuffer.wrap(csd0))
     csd1?.let { format.setByteBuffer("csd-1", ByteBuffer.wrap(it)) }
@@ -1488,6 +1496,7 @@ private class KeyframeDecoder(private val track: TrackInfo, maxWidth: Int) {
     val made = try {
       MediaCodec.createByCodecName(name)
     } catch (error: Exception) {
+      Log.w(TAG, "Decoder $name could not be created: ${error.message}")
       return false
     }
     try {
@@ -1569,8 +1578,13 @@ private class KeyframeDecoder(private val track: TrackInfo, maxWidth: Int) {
         open.releaseOutputBuffer(outIndex, false)
       }
       if (bitmap != null) return bitmap
-      if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) return null
+      if (info.size > 0) Log.w(TAG, "Decoder output could not be converted (format ${outputFormat ?: open.outputFormat})")
+      if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+        Log.w(TAG, "Decoder ended without a picture (format ${outputFormat ?: open.outputFormat})")
+        return null
+      }
     }
+    Log.w(TAG, "Decoder gave no picture in 4 s")
     return null
   }
 

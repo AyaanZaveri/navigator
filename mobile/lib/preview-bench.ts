@@ -87,7 +87,7 @@ export async function runPreviewBench(host: BenchHost) {
 
   async function close(phase: string, session: BenchSession) {
     // Which path answered: the native keyframe reader or the player's extractor.
-    await host.report({ scenario: 'path', phase, path: session.previews.path() });
+    await host.report({ scenario: 'path', phase, path: session.previews.path(), reason: session.previews.fallbackReason() });
     if (ticker) clearInterval(ticker);
     ticker = null;
     const origin = await host.originStats(false);

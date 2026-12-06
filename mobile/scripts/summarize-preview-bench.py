@@ -48,7 +48,7 @@ def metrics(rows):
     hunt = pick(rows, 'watched-hover')
     origin = {row.get('phase'): row for row in pick(rows, 'origin')}
     opened = {row.get('phase'): row for row in pick(rows, 'open')}
-    paths = {row.get('phase'): row.get('path') for row in pick(rows, 'path')}
+    paths = {row.get('phase'): row.get('path') + (f" ({row['reason']})" if row.get('reason') else '') for row in pick(rows, 'path')}
     failures = one('summary', 'failures') or []
     return [
         ('Player opened (main, fast, watched)', ' / '.join(

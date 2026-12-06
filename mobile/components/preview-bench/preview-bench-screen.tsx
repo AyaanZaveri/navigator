@@ -25,6 +25,8 @@ const OPEN_LIMIT_MS = 60000;
 const FIRST_FRAME_LIMIT_MS = 20000;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const aether = Platform.OS === 'ios' && requireOptionalNativeModule('NavigatorAether') !== null;
+// Whether this build registered the native keyframe reader at all.
+const previewModule = requireOptionalNativeModule('NavigatorPreview') !== null;
 
 /** Calls `onReady` once: when the title has a duration and a first frame, or gives up. */
 function useReadyOnce(duration: number, firstFrame: boolean, failed: boolean, handle: () => PlayerHandle, onReady: PlayerProps['onReady']) {
@@ -146,7 +148,7 @@ export function PreviewBenchScreen({ media, report, label }: { media: string; re
     const origin = /^[a-z]+:\/\/[^/]+/i.exec(media)?.[0] ?? media;
     const file = media.split('?')[0].split('/').pop();
     const post = async (row: BenchRow) => {
-      const body = JSON.stringify({ platform: Platform.OS, engine, label, file, at: Date.now(), ...row });
+      const body = JSON.stringify({ platform: Platform.OS, engine, label, file, previewModule, at: Date.now(), ...row });
       console.log(`PREVIEW_BENCH ${body}`);
       setState(row.scenario);
       try {
