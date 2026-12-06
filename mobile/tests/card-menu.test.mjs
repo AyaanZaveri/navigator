@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CARD_LIFT_PADDING, CARD_LIFT_POSTER_BOTTOM_PADDING, cardMenuPose, cardMenuSurfacePose, cardMenuAlphas, CARD_MENU_PREVIEW_INSET, CARD_MENU_GAP, CARD_MENU_SEPARATOR, CARD_PREVIEW_PADDING, cardPreviewFit, cardPreviewSize, hostInsets, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, posterCardMenu, resumeCardMenu } from '../lib/card-menu.ts';
+import { CARD_LIFT_PADDING, CARD_LIFT_POSTER_BOTTOM_PADDING, cardMenuPose, cardMenuSurfacePose, cardMenuAlphas, CARD_MENU_PREVIEW_INSET, CARD_MENU_GAP, CARD_MENU_SEPARATOR, CARD_PREVIEW_PADDING, cardPreviewFit, cardPreviewSize, hostInsets, cardMenuLayout, cardMenuMetrics, cardMenuTriggerStyle, cardTriggerZIndex, posterCardMenu, resumeCardMenu } from '../lib/card-menu.ts';
 
 const frame = { width: 400, height: 800 };
 const insets = { top: 40, bottom: 20, left: 0, right: 0 };
@@ -355,4 +355,19 @@ test('a card menu Play opens the title with its stream list', async () => {
   // The same target as the title's Play button, once, after episodes are known.
   assert.match(source('components/details/media-detail-screen.tsx'), /if \(!autoPlay \|\| autoPlayed\.current \|\| !streamTarget\) return;\s+autoPlayed\.current = true;\s+openStreams\(streamTarget\);/);
   for (const card of ["components/media/media-card.tsx", "components/home/continue-watching.tsx"]) assert.doesNotMatch(source(card), /shareTitle|titleShareUrl/);
+});
+
+test('iOS context menu cards never reorder their trigger inside the native link', async () => {
+  // Expo Router's NativeLinkPreviewView holds only the trigger as a subview.
+  // Reordering it by zIndex later unmounts at a missing index and aborts.
+  assert.equal(cardTriggerZIndex(true, 'ios', 2), undefined);
+  assert.equal(cardTriggerZIndex(true, 'ios', 0), 1);
+  assert.equal(cardTriggerZIndex(true, 'android', 2), 1);
+  assert.equal(cardTriggerZIndex(false, 'android', 2), undefined);
+  const { readFileSync } = await import('node:fs');
+  for (const card of ['components/media/media-card.tsx', 'components/home/continue-watching.tsx']) {
+    const source = readFileSync(new URL(`../${card}`, import.meta.url), 'utf8');
+    assert.match(source, /zIndex: cardTriggerZIndex\(zoomLayer\.raised, Platform\.OS, actions\.length\)/);
+    assert.doesNotMatch(source, /zIndex: zoomLayer\.raised \?/);
+  }
 });

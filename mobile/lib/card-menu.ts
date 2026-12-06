@@ -44,6 +44,16 @@ export function cardMenuTriggerStyle(width: number, platform: string) {
   return { width: width + CARD_MENU_PREVIEW_INSET * 2, padding: CARD_MENU_PREVIEW_INSET, margin: -CARD_MENU_PREVIEW_INSET };
 }
 
+/** Raise a committed card above its siblings, except inside the iOS context
+ * menu link. Expo Router keeps the trigger as that link's only real subview,
+ * while Fabric also counts the preview and menu actions as its children. A
+ * zIndex change reorders the trigger past them, and the later removal asks
+ * for a subview index that does not exist, which aborts the app. The list
+ * cell and section wrappers already raise iOS menu cards. */
+export function cardTriggerZIndex(raised: boolean, platform: string, actionCount: number) {
+  return raised && !(platform === 'ios' && actionCount > 0) ? 1 : undefined;
+}
+
 /** Keep the complete measured card inside the rounded native preview.
  * The preferred size includes a clear margin around all four edges. */
 export const CARD_PREVIEW_PADDING = 14;
