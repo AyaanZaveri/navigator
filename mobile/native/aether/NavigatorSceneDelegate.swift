@@ -19,8 +19,11 @@ final class NavigatorWindow: UIWindow {
     let initial = reportedSize == .zero
     reportedSize = size
     if initial { return }
+    // The value of RCTUserInterfaceStyleDidChangeNotification. The Xcode 27
+    // SDK imports that constant as Notification.Name and older SDKs import it
+    // as String, so the raw value compiles with both.
     NotificationCenter.default.post(
-      name: Notification.Name(RCTUserInterfaceStyleDidChangeNotification),
+      name: Notification.Name("RCTUserInterfaceStyleDidChangeNotification"),
       object: self,
       userInfo: [RCTUserInterfaceStyleDidChangeNotificationTraitCollectionKey: traitCollection]
     )
