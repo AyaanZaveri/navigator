@@ -102,9 +102,9 @@ test('featured title View links share the native interactive zoom with catalog a
   assert.match(hero, /const zoomEnabled = useMediaZoomEnabled\(\)/);
   assert.match(hero, /function HeroZoomTrigger[\s\S]*?return <Link\.AppleZoom>\{children\(onPress\)\}<\/Link\.AppleZoom>/);
   assert.match(hero, /const renderHero = \(onPress[^\n]*\) => \(\s*<View collapsable=\{false\} testID="home-hero"/);
-  assert.match(hero, /if \(!zoomEnabled\) return renderHero\(\(\) => onOpen\(entry\)\)/);
+  assert.match(hero, /if \(!zoomEnabled\) return renderHero\(\(\) => \{ offerTitleArtworkHandoff\(mediaKey\(entry\), activeArtwork\); onOpen\(entry\); \}\)/);
   assert.match(hero, /return <Link href=\{\{ pathname: entry.type === 'movie' \? '\/movie\/\[id\]' : '\/series\/\[id\]', params: \{ id: entry.id \} \}\} push asChild/);
-  assert.match(hero, /onPress=\{\(\) => \{ zoomLayer.activate\(\); onPrepare\(entry\); \}\}/);
+  assert.match(hero, /onPress=\{\(\) => \{ offerTitleArtworkHandoff\(mediaKey\(entry\), activeArtwork\); zoomLayer.activate\(\); onPrepare\(entry\); \}\}/);
   assert.match(hero, /<HeroZoomTrigger>\{renderHero\}<\/HeroZoomTrigger>/);
   assert.match(hero, /<GlassButton testID="hero-primary"[\s\S]*?onPress=\{onPress\}/);
   assert.match(home, /<HomeHero[^>]*onPrepare=\{prepareTitle\}/);

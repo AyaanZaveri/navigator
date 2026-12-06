@@ -1,4 +1,5 @@
 import { ArtworkScrim, ProgressiveArtwork } from '@/components/effects/progressive-artwork';
+import { offerTitleArtworkHandoff } from '@/lib/title-artwork-handoff';
 import { GlassSurface, useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
 import { useMediaZoomEnabled } from '@/components/media/media-zoom-source';
 import { useMediaZoomLayer } from '@/components/media/media-zoom-layer';
@@ -317,9 +318,9 @@ export const HomeHero = memo(function HomeHero({ focused, items, onOpen, onPrepa
       </View>
     </View>
   );
-  if (!zoomEnabled) return renderHero(() => onOpen(entry));
+  if (!zoomEnabled) return renderHero(() => { offerTitleArtworkHandoff(mediaKey(entry), activeArtwork); onOpen(entry); });
   return <Link href={{ pathname: entry.type === 'movie' ? '/movie/[id]' : '/series/[id]', params: { id: entry.id } }} push asChild
-    onPress={() => { zoomLayer.activate(); onPrepare(entry); }}>
+    onPress={() => { offerTitleArtworkHandoff(mediaKey(entry), activeArtwork); zoomLayer.activate(); onPrepare(entry); }}>
     <HeroZoomTrigger>{renderHero}</HeroZoomTrigger>
   </Link>;
 });
