@@ -106,6 +106,7 @@ test('the native reader answers with the keyframe that holds the target', async 
   });
   await flush();
   assert.equal(previews.path(), 'native');
+  assert.equal(previews.fallbackReason(), null);
   previews.move(202);
   await flush();
   assert.deepEqual(native.calls.frame, [202]);
@@ -179,6 +180,7 @@ test('the player extractor answers when the native reader cannot', async () => {
   });
   await flush();
   assert.equal(unavailable.path(), 'fallback');
+  assert.equal(unavailable.fallbackReason(), 'unavailable');
   unavailable.move(40);
   await flush();
   assert.deepEqual(asked, [40]);
@@ -201,6 +203,7 @@ test('the player extractor answers when the native reader cannot', async () => {
     await flush();
   }
   assert.equal(failing.path(), 'fallback');
+  assert.equal(failing.fallbackReason(), 'no-picture');
   assert.equal(native.calls.closed, 1);
   assert.deepEqual(asked.slice(1), [20]);
   failing.dispose();

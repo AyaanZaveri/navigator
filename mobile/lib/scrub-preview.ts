@@ -74,6 +74,8 @@ export function createScrubPreview<T extends ScrubImage>(options: Options<T>) {
   const playhead = Number.isFinite(options.playhead) ? Math.max(0, options.playhead ?? 0) : 0;
   let mode: 'opening' | 'native' | 'fallback' = options.source ? 'opening' : 'fallback';
   let native: NativePreviewSource<T> | null = null;
+  /** Why the extractor answers: no source, the module could not open the title, or it gave no picture. */
+  let fallbackReason: 'no-source' | 'unavailable' | 'no-picture' | null = options.source ? null : 'no-source';
   let nativeMisses = 0;
   // The fallback shows a PlaybackPreview; the native path also knows its interval.
   let shown: PlaybackPreview<T> | null = null;
@@ -161,6 +163,7 @@ export function createScrubPreview<T extends ScrubImage>(options: Options<T>) {
   }
 
   function fallBack() {
+    fallbackReason = 'no-picture';
     native?.close();
     native = null;
     mode = 'fallback';
@@ -231,6 +234,7 @@ export function createScrubPreview<T extends ScrubImage>(options: Options<T>) {
       }
       if (!opened) {
         mode = 'fallback';
+        fallbackReason = 'unavailable';
         warmFallback();
       } else {
         native = opened;
@@ -294,6 +298,10 @@ export function createScrubPreview<T extends ScrubImage>(options: Options<T>) {
     /** Which path answers: the native keyframe reader or the player's extractor. */
     path() {
       return mode;
+    },
+    /** Why the player's extractor answers, or null while the native reader does. */
+    fallbackReason() {
+      return fallbackReason;
     },
     dispose() {
       closed = true;
