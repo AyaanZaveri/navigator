@@ -1,6 +1,6 @@
 import { Text } from '@/components/ui/text';
 import { THEME } from '@/lib/theme';
-import { formatReleaseDate, normalizeRating, ratingLabel, type MediaEpisode, type MediaItem } from '@/lib/home-catalog';
+import { formatReleaseDate, formatTitleRelease, normalizeRating, ratingLabel, type MediaEpisode, type MediaItem } from '@/lib/home-catalog';
 import { useColorScheme } from 'nativewind';
 import { Icon } from '@/components/ui/icon';
 import { Star } from 'lucide-react-native';
@@ -21,7 +21,7 @@ export function TitleMetadataBadges({ item, episode, isEpisode = !!episode, rott
   const { colorScheme } = useColorScheme();
   const starColor = THEME[colorScheme ?? 'light'].secondaryForeground;
   const seasonCount = item.seasons?.filter(row => row.number > 0).length ?? 0;
-  const releaseDate = isEpisode ? formatReleaseDate(episode?.released) : formatReleaseDate(item.released ?? item.releaseInfo, item.year);
+  const releaseDate = isEpisode ? formatReleaseDate(episode?.released) : formatTitleRelease(item.released ?? item.releaseInfo, item.year);
   const runtime = isEpisode ? episode?.runtime : item.runtime;
   const otherEpisodeRating = isEpisode && episode && !ratingLabel(episode) ? normalizeRating(episode.rating) : undefined;
   return (

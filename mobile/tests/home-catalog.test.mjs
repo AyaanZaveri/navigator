@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { artworkUrl, parseCatalog, parseEpisodes, formatReleaseDate, selectFeatured, ratingLabel, resizeBackdrop } from '../lib/home-catalog.ts';
+import { artworkUrl, parseCatalog, parseEpisodes, formatReleaseDate, formatTitleRelease, selectFeatured, ratingLabel, resizeBackdrop } from '../lib/home-catalog.ts';
 import { loadHome, loadTitle, searchTitles } from '../lib/home-api.ts';
 
 const poster = 'https://images.metahub.space/poster/small/tt123/img';
@@ -182,4 +182,12 @@ test('network credits keep real names, omit duplicates and reject untrusted logo
   ]);
   assert.equal(show.productionCompanies, undefined);
   assert.equal(parseCatalog([item('tt2')])[0].productionCompanies, undefined);
+});
+
+test('title pages show the release year and keep the full date only before release', () => {
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  assert.equal(formatTitleRelease('2005-03-26T00:00:00.000Z', undefined, now), '2005');
+  assert.equal(formatTitleRelease('2026-12-24', undefined, now), 'Dec 24, 2026');
+  assert.equal(formatTitleRelease('2005–', 2005, now), '2005');
+  assert.equal(formatTitleRelease(undefined, undefined, now), undefined);
 });
