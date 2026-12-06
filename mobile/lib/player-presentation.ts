@@ -129,6 +129,29 @@ export function activeChapterIndex(chapters: readonly PlaybackChapter[], current
   return active;
 }
 
+/**
+ * Timeline fractions of the chapter notches. Chapters at the very ends get
+ * no notch, so they give no scrub tick either.
+ */
+export function timelineChapterMarks(chapters: readonly PlaybackChapter[], duration: number): number[] {
+  if (!(duration > 0) || chapters.length <= 1) return [];
+  return chapters
+    .map(chapter => chapter.time / duration)
+    .filter(ratio => ratio > 0.015 && ratio < 0.985)
+    .sort((a, b) => a - b);
+}
+
+/** How many chapter notches lie at or before the finger. A change is a crossing. */
+export function timelineChapterSegment(fraction: number, marks: readonly number[]): number {
+  'worklet';
+  let segment = 0;
+  for (const mark of marks) {
+    if (fraction < mark) break;
+    segment += 1;
+  }
+  return segment;
+}
+
 export function shouldAutoHideControls(state: PlayerAutoHideInput): boolean {
   return (
     state.firstFrame &&

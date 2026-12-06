@@ -2,7 +2,7 @@ import { triggerHaptic } from '@/lib/haptics';
 import { formatPlaybackTime, seekTarget, type PlaybackChapter } from '@/lib/playback-fixtures';
 import type { PlaybackPreview } from '@/lib/playback-preview';
 import { createScrubPreview, type PreviewSourceUrl, type ScrubPreview } from '@/lib/scrub-preview';
-import { PLAYER_SEEK_STEP_SECONDS, scrubPreviewSize, seekByDelta } from '@/lib/player-presentation';
+import { PLAYER_SEEK_STEP_SECONDS, scrubPreviewSize, seekByDelta, timelineChapterMarks, timelineChapterSegment } from '@/lib/player-presentation';
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
@@ -74,6 +74,8 @@ export function PlayerTimeline({
   const lastReportedSecondSV = useSharedValue(-1);
   const trackHeightSV = useSharedValue(REST_TRACK_HEIGHT);
   const tooltipWidthSV = useSharedValue(0);
+  const chapterMarksSV = useSharedValue<number[]>([]);
+  const chapterSegmentSV = useSharedValue(0);
 
   const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewsRef = useRef<ScrubPreview | null>(null);
@@ -162,7 +164,9 @@ export function PlayerTimeline({
   const handleHoldBegin = useCallback((fraction: number) => {
     const target = seekTarget(validDuration, fraction) ?? 0;
     hapticFiredOnHold.current = true;
-    triggerHaptic('selection');
+    // The same firmer press as holding the home carousel rail. Chapter
+    // crossings use the rail's lighter dot ticks.
+    triggerHaptic('rail-press');
     setScrubbing(true);
     onScrubStateChange(true, target);
     previewsRef.current?.move(target);
@@ -202,6 +206,7 @@ export function PlayerTimeline({
       isHoldingSV.set(1);
       scrubFractionSV.set(fraction);
       lastReportedSecondSV.set(Math.floor(fraction * validDuration));
+      chapterSegmentSV.set(timelineChapterSegment(fraction, chapterMarksSV.get()));
       trackHeightSV.set(
         reduceMotion
           ? ACTIVE_TRACK_HEIGHT
@@ -214,6 +219,11 @@ export function PlayerTimeline({
       if (width <= 0) return;
       const fraction = Math.max(0, Math.min(1, event.x / width));
       scrubFractionSV.set(fraction);
+      const segment = timelineChapterSegment(fraction, chapterMarksSV.get());
+      if (segment !== chapterSegmentSV.get()) {
+        chapterSegmentSV.set(segment);
+        scheduleOnRN(triggerHaptic, 'rail-dot');
+      }
       const second = Math.floor(fraction * validDuration);
       if (second !== lastReportedSecondSV.get()) {
         lastReportedSecondSV.set(second);
@@ -242,7 +252,7 @@ export function PlayerTimeline({
           : withTiming(REST_TRACK_HEIGHT, { duration: 150, easing: SCRUB_EASE, reduceMotion: ReduceMotion.System }),
       );
       scheduleOnRN(handleHoldEnd, scrubFractionSV.get(), success);
-    }), [handleHoldBegin, handleHoldEnd, handleScrubSecondChange, interactive, isHoldingSV, lastReportedSecondSV, reduceMotion, scrubFractionSV, trackHeightSV, trackWidthSV, validDuration]);
+    }), [chapterMarksSV, chapterSegmentSV, handleHoldBegin, handleHoldEnd, handleScrubSecondChange, interactive, isHoldingSV, lastReportedSecondSV, reduceMotion, scrubFractionSV, trackHeightSV, trackWidthSV, validDuration]);
 
   const tapGesture = useMemo(() => Gesture.Tap()
     .enabled(interactive)
@@ -297,12 +307,10 @@ export function PlayerTimeline({
     return { transform: [{ translateX: clampedLeft }] };
   });
 
-  const chapterNotches = useMemo(() => {
-    if (!validDuration || chapters.length <= 1) return [];
-    return chapters
-      .map(chapter => chapter.time / validDuration)
-      .filter(ratio => ratio > 0.015 && ratio < 0.985);
-  }, [chapters, validDuration]);
+  const chapterNotches = useMemo(() => timelineChapterMarks(chapters, validDuration), [chapters, validDuration]);
+  useEffect(() => {
+    chapterMarksSV.set(chapterNotches);
+  }, [chapterMarksSV, chapterNotches]);
 
   const onPreviewDisplayed = useCallback(() => {
     setPreviewDisplayed(true);
