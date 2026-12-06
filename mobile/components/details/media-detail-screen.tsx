@@ -26,6 +26,8 @@ import { Text } from '@/components/ui/text';
 import { validMediaId, type MediaCastMember, type MediaEpisode, type MediaItem } from '@/lib/home-catalog';
 import { artworkCandidates } from '@/lib/artwork-quality';
 import { useExhaustedArtworkRetry } from '@/lib/use-exhausted-artwork-retry';
+import { Image } from 'expo-image';
+import { TITLE_ARTWORK_HANDOFF_RETAIN, titleArtworkHandoff } from '@/lib/title-artwork-handoff';
 import { creditLabelWidth, detailArtworkHeight, detailArtworkLayers, detailArtworkOverlap, detailCompactWordmarkLayout, detailIdentityGap, detailWordmarkSize } from '@/lib/detail-presentation';
 import { episodeForSeason, mergeEpisodeFacts } from '@/lib/episode-card';
 import { castRailLayout, castRoleLineLimit, mergeCastCredits } from '@/lib/cast-credits';
@@ -282,6 +284,15 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   const artPriorityExpired = expiredArtworkIdentity === artworkIdentity;
   const heroArt = displayedArt ?? art;
   const artworkLayers = detailArtworkLayers(displayedArt, art);
+  // The hero's decoded image stays under the full backdrop through the zoom
+  // and the full image's reveal, then releases.
+  const [handoffArt] = useState(() => titleArtworkHandoff(`${type}:${id}`));
+  const [handoffReleased, setHandoffReleased] = useState(false);
+  useEffect(() => {
+    if (!handoffArt || !displayedArt || handoffReleased) return;
+    const timer = setTimeout(() => setHandoffReleased(true), TITLE_ARTWORK_HANDOFF_RETAIN);
+    return () => clearTimeout(timer);
+  }, [handoffArt, displayedArt, handoffReleased]);
   useEffect(() => {
     if (!secondaryReady || !art || displayedArt || artPriorityExpired) return;
     const timer = setTimeout(() => setExpiredArtworkIdentity(artworkIdentity), 1500);
@@ -321,6 +332,8 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
         {item ? <>
           <View className="relative justify-end" style={{ minHeight: heroArt ? artHeight : top + 112, paddingTop: top + 48, paddingBottom: detailIdentityGap(roomy) }}>
             {heroArt && <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[{ position: 'absolute', top: 0, start: 0, end: 0, bottom: 4 - artworkOverlap, overflow: 'hidden', transformOrigin: 'center bottom' }, artworkMotion]}>
+              {handoffArt && !handoffReleased && <Image source={handoffArt} style={StyleSheet.absoluteFill} contentFit="cover"
+                contentPosition={{ top: '38%', left: '50%' }} cachePolicy="memory-disk" transition={0} priority="high" />}
               {artworkReady && artworkLayers.map(uri => <ProgressiveArtwork key={uri} uri={uri} backgroundColor={theme.background} light={light} contentPosition={{ top: '38%', left: '50%' }}
                 transparentWhileLoading revealArrival={!displayedArt}
                 revealImmediately={!!displayedArt && uri !== displayedArt}
