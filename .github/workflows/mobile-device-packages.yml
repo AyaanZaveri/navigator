@@ -117,16 +117,20 @@ jobs:
           npx --no-install expo prebuild --clean --platform ios --no-install
           cd ios
           pod install
-      - name: Build an unsigned device archive
+      - name: Build the unsigned Release app for devices
+        # An unsigned IPA needs only the Release app, not an archive. With
+        # Xcode 27.1, `archive` fails after every task succeeds, because the
+        # nested ExpoModulesJSI xcframework build prints a spurious `error:`
+        # line. `build` tolerates it, as in the development client workflow.
         run: |
           workspace=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
           test -n "$workspace"
           xcodebuild -workspace "$workspace" -scheme Navigator -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Navigator.xcarchive" \
-            archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=''
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/navigator-ios-release" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build
       - name: Package and verify the iPhone IPA
         run: |
-          app="$RUNNER_TEMP/Navigator.xcarchive/Products/Applications/Navigator.app"
+          app="$RUNNER_TEMP/navigator-ios-release/Build/Products/Release-iphoneos/Navigator.app"
           info="$app/Info.plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$info")" = app.navigator.mobile
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$info")" = iPhoneOS
