@@ -60,9 +60,24 @@ const emptyEndTime = () => "";
 export function PlayerEndTime({ duration, mediaRef }: { duration: number; mediaRef: RefObject<HTMLVideoElement | null> }) {
     const subscribe = useCallback((notify: () => void) => {
         const node = mediaRef.current;
-        const events = ["timeupdate", "seeked", "loadedmetadata"];
+        const events = ["timeupdate", "seeked", "loadedmetadata", "pause"];
         events.forEach(event => node?.addEventListener(event, notify));
-        return () => events.forEach(event => node?.removeEventListener(event, notify));
+        // The end time moves with the wall clock while paused, when the media
+        // sends no time updates. Re-read at each minute boundary.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const tick = () => {
+            notify();
+            timer = setTimeout(tick, 60_000 - Date.now() % 60_000 + 50);
+        };
+        timer = setTimeout(tick, 60_000 - Date.now() % 60_000 + 50);
+        // Background tabs throttle timers. Catch up when the player is visible again.
+        const visible = () => { if (document.visibilityState === "visible") notify(); };
+        document.addEventListener("visibilitychange", visible);
+        return () => {
+            events.forEach(event => node?.removeEventListener(event, notify));
+            clearTimeout(timer);
+            document.removeEventListener("visibilitychange", visible);
+        };
     }, [mediaRef]);
     const snapshot = useCallback(() => {
         const time = mediaRef.current?.currentTime;

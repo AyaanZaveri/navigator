@@ -77,6 +77,42 @@ assert.ok(listeners.has('seeking') && listeners.has('seeked') && listeners.has('
 disconnectSkip();assert.equal(listeners.size, 0);
 node.readyState = 1; node.currentTime = 0;
 assert.equal(readSkipTime(), null, 'Metadata alone does not activate Skip');
+// While paused the media sends no time updates, but the end time still
+// moves with the wall clock. It must refresh at each minute boundary.
+{
+    let now = Date.UTC(2026, 0, 1, 15, 0, 30);
+    class FakeDate extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }
+    const timers = new Map(), docListeners = new Map();
+    let timerId = 0, endStore;
+    const endNode = { currentTime: 600, paused: true, addEventListener: (event, fn) => listeners.set(event, fn), removeEventListener: event => listeners.delete(event) };
+    const endHost = hooks();
+    const { PlayerEndTime } = load('components/player-clock-islands.tsx', {
+        react: { ...endHost.react, useSyncExternalStore(subscribe, snapshot) { endStore = { subscribe, snapshot }; return snapshot(); } },
+        'react/jsx-runtime': endHost.jsx, '@/components/subtitle-text': { SubtitleText: 'subtitle' }, '@/components/player-skip-segments': { PlayerSkipSegments: 'skip' },
+    }, {
+        Date: FakeDate,
+        setTimeout: (fn, ms) => { const id = ++timerId; timers.set(id, { fn, at: now + ms }); return id; },
+        clearTimeout: id => timers.delete(id),
+        document: { visibilityState: 'visible', addEventListener: (event, fn) => docListeners.set(event, fn), removeEventListener: event => docListeners.delete(event) },
+    });
+    endHost.render(PlayerEndTime, { duration: 3600, mediaRef: { current: endNode } });
+    const before = endStore.snapshot();
+    let refreshed = 0;
+    const stop = endStore.subscribe(() => refreshed++);
+    assert.equal(timers.size, 1, 'A paused player schedules a wall-clock refresh');
+    const [[, next]] = timers;
+    assert.ok(next.at > now && next.at - now <= 60_050, 'The refresh is aligned to the next minute');
+    now = next.at; timers.clear(); next.fn();
+    assert.equal(refreshed, 1);
+    assert.notEqual(endStore.snapshot(), before, 'Paused end time advances with the clock without timeupdate');
+    assert.equal(timers.size, 1, 'The refresh keeps running every minute');
+    now += 5 * 60_000; docListeners.get('visibilitychange')();
+    assert.equal(refreshed, 2, 'Returning to a throttled tab refreshes immediately');
+    stop();
+    assert.equal(timers.size, 0, 'Unsubscribing stops the clock');
+    assert.equal(docListeners.size, 0);
+    assert.equal(listeners.size, 0);
+}
 console.log('PASS: 500 clock events without root updates, stable caption subscriptions, preprocessed long files, timing, gaps, backward seeks and overlap semantics');
 
 async function checkReplacementClock(platform) {
