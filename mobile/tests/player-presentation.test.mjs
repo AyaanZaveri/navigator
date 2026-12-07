@@ -331,6 +331,11 @@ test('player uses iOS Liquid Glass and inexpensive Android chrome, landscape lau
   assert.match(overlay, /visible=\{!controller.firstFrame && !controller.failed\}/);
   assert.match(overlay, /duration: visible \? 180 : 240/);
   assert.doesNotMatch(overlay, /Loading stream…|loadingCopy|loadingStatusRow/);
+  // Match the web loader: a breathing wordmark with an indeterminate bar below it.
+  assert.match(overlay, /reducedMotion \? styles.loadingLogoReduced : styles.loadingLogo/);
+  assert.match(overlay, /reducedMotion \? styles.loadingBarReduced : styles.loadingBar/);
+  assert.match(overlay, /animationDuration: 2880/);
+  assert.match(overlay, /'50%': \{ opacity: 0.95, transform: \[\{ scale: 1.015 \}\] \}/);
 });
 
 

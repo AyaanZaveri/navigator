@@ -850,6 +850,7 @@ function PlayerLoadingArtwork({ metadata, visible }: { metadata: PlayerMetadata;
   const artwork = artworkCandidates([metadata.artwork, metadata.fallbackArtwork], 'full')
     .find(uri => !failedArtwork.includes(uri));
   const logo = useTitleLogo(mounted ? metadata.logo : undefined);
+  const reducedMotion = useReducedMotion();
   const shortSide = Math.min(width, height);
   if (!mounted) return null;
   return (
@@ -873,12 +874,19 @@ function PlayerLoadingArtwork({ metadata, visible }: { metadata: PlayerMetadata;
         onError={() => setFailedArtwork(previous => previous.includes(artwork) ? previous : [...previous, artwork])}
       />}
       <View style={styles.loadingScrim} />
-      {logo ? <TitleWordmark
-        logo={logo}
-        uri={metadata.logo}
-        light={false}
-        slot={{ width: Math.min(shortSide * 0.72, 380), height: Math.min(shortSide * 0.24, 112) }}
-      /> : !metadata.logo && <Text numberOfLines={2} style={styles.loadingFallback}>{metadata.title}</Text>}
+      <View style={styles.loadingStack}>
+        <Animated.View style={reducedMotion ? styles.loadingLogoReduced : styles.loadingLogo}>
+          {logo ? <TitleWordmark
+            logo={logo}
+            uri={metadata.logo}
+            light={false}
+            slot={{ width: Math.min(shortSide * 0.72, 380), height: Math.min(shortSide * 0.24, 112) }}
+          /> : !metadata.logo && <Text numberOfLines={2} style={styles.loadingFallback}>{metadata.title}</Text>}
+        </Animated.View>
+        <View style={[styles.loadingTrack, { width: Math.min(shortSide * 0.36, 180) }]}>
+          <Animated.View style={reducedMotion ? styles.loadingBarReduced : styles.loadingBar} />
+        </View>
+      </View>
     </Animated.View>
   );
 }
@@ -938,6 +946,61 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   loadingArtwork: { opacity: 0.72 },
+  loadingStack: { alignItems: 'center', gap: 24 },
+  // Match the web loading loop: a slow breathe that is independent of stream progress.
+  loadingLogo: {
+    animationName: {
+      '0%': { opacity: 0.72, transform: [{ scale: 0.985 }] },
+      '50%': { opacity: 0.95, transform: [{ scale: 1.015 }] },
+      '100%': { opacity: 0.72, transform: [{ scale: 0.985 }] },
+    },
+    animationDuration: 2880,
+    animationTimingFunction: 'ease-in-out',
+    animationIterationCount: 'infinite',
+  },
+  loadingLogoReduced: {
+    animationName: {
+      '0%': { opacity: 0.8 },
+      '50%': { opacity: 0.95 },
+      '100%': { opacity: 0.8 },
+    },
+    animationDuration: 4800,
+    animationTimingFunction: 'ease-in-out',
+    animationIterationCount: 'infinite',
+  },
+  loadingTrack: {
+    height: 3,
+    borderRadius: 1.5,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+  },
+  // An indeterminate segment. Percent translations use the segment's own width.
+  loadingBar: {
+    width: '40%',
+    height: '100%',
+    borderRadius: 1.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.85)',
+    animationName: {
+      '0%': { transform: [{ translateX: '-100%' }] },
+      '100%': { transform: [{ translateX: '250%' }] },
+    },
+    animationDuration: 1400,
+    animationTimingFunction: 'ease-in-out',
+    animationIterationCount: 'infinite',
+  },
+  loadingBarReduced: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: 'rgba(255, 255, 255, 0.6)',
+    animationName: {
+      '0%': { opacity: 0.35 },
+      '50%': { opacity: 0.85 },
+      '100%': { opacity: 0.35 },
+    },
+    animationDuration: 2400,
+    animationTimingFunction: 'ease-in-out',
+    animationIterationCount: 'infinite',
+  },
   loadingScrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.28)' },
   loadingFallback: {
     color: '#ffffff',
