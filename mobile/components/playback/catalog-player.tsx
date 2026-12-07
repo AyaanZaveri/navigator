@@ -14,7 +14,7 @@ import { X } from 'lucide-react-native';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, BackHandler, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { usePlayerSafeArea } from './use-player-safe-area';
 import { Screen, ScreenContainer } from 'react-native-screens';
 import { PlayerChromeButton } from './player-chrome-button';
 import { PlayerBackContext } from './player-back-context';
@@ -267,8 +267,9 @@ function ExpoCatalogSession({
 }
 
 function UnavailablePlayerMessage({ message, onClose }: { message: string; onClose: () => void }) {
-  const insets = useSafeAreaInsets();
-  const { width, height, fontScale } = useWindowDimensions();
+  // Present the frame and insets only as a matching pair. See PlayerOverlay.
+  const { frame: { width, height }, insets } = usePlayerSafeArea();
+  const { fontScale } = useWindowDimensions();
   const layout = playerLayoutMetrics(width, height, insets, fontScale);
   return (
     <View testID="catalog-player" style={styles.unavailable}>

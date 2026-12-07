@@ -13,6 +13,8 @@ import {
   nextVideoFitMode,
   PLAYER_TIME_GAP,
   playerLayoutMetrics,
+  PLAYER_SAFE_AREA_SETTLE_MS,
+  playerSafeAreaUpdate,
   playerTimeColumnWidth,
   scrubTooltipOffset,
   scrubPreviewSize,
@@ -421,4 +423,21 @@ test('the timeline uses the carousel rail haptics: a firm press and light chapte
   assert.match(timeline, /segment !== chapterSegmentSV\.get\(\)\) \{\s*chapterSegmentSV\.set\(segment\);\s*scheduleOnRN\(triggerHaptic, 'rail-dot'\)/);
   // The press haptic replaces the touch-down selection tick.
   assert.doesNotMatch(timeline, /hapticFiredOnHold\.current = true;\s*triggerHaptic\('selection'\)/);
+});
+
+test('the player presents a rotated frame only with its own insets', () => {
+  const portrait = { frame: { width: 402, height: 874 }, insets: { top: 62, right: 0, bottom: 34, left: 0 } };
+  const landscape = { frame: { width: 874, height: 402 }, insets: { top: 0, right: 62, bottom: 20, left: 62 } };
+  assert.equal(playerSafeAreaUpdate(portrait, { ...portrait }), 'keep');
+  // iOS reports the turned frame one event before its insets.
+  assert.equal(playerSafeAreaUpdate(portrait, { frame: landscape.frame, insets: portrait.insets }), 'wait');
+  assert.equal(playerSafeAreaUpdate(landscape, { frame: portrait.frame, insets: landscape.insets }), 'wait');
+  assert.equal(playerSafeAreaUpdate(portrait, landscape), 'apply');
+  assert.equal(playerSafeAreaUpdate(landscape, portrait), 'apply');
+  // A resize without a turn, such as iPad multitasking, applies at once.
+  assert.equal(playerSafeAreaUpdate(landscape, { frame: { width: 700, height: 402 }, insets: landscape.insets }), 'apply');
+  // Insets that change alone, such as a hidden home indicator, apply at once.
+  assert.equal(playerSafeAreaUpdate(portrait, { frame: portrait.frame, insets: { ...portrait.insets, bottom: 0 } }), 'apply');
+  // Displays with equal insets in both orientations still turn after a short wait.
+  assert.ok(PLAYER_SAFE_AREA_SETTLE_MS > 0 && PLAYER_SAFE_AREA_SETTLE_MS <= 300);
 });

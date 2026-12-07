@@ -56,7 +56,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { usePlayerSafeArea } from './use-player-safe-area';
 import { scheduleOnRN } from 'react-native-worklets';
 import { PlayerChromeButton, PlayerGlassGroup, PlayerStatusPill } from './player-chrome-button';
 import { PlayerDrawer } from './player-drawer';
@@ -110,8 +110,10 @@ export function PlayerOverlay({
   onClose: () => void;
   onRetry: () => void;
 }) {
-  const { width, height, fontScale } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
+  // During a rotation the window size reaches JS before the new insets. A
+  // layout that mixes them shifts the chrome twice. See usePlayerSafeArea.
+  const { frame: { width, height }, insets } = usePlayerSafeArea();
   const reduceMotion = useReducedMotion();
   const menuHost = useAnchoredMenuHost();
   const playerBackHandler = useContext(PlayerBackContext);
