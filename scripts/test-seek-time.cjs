@@ -12,7 +12,14 @@ const code = ts.transpileModule(component.getText(source) + '\nexport { MediaPla
 }).outputText;
 const state = { seekPreviewTime: null };
 const media = { mediaCurrentTime: 10, mediaSeekable: [0, 120] };
-const context = { exports: {}, require, React: { useMemo: fn => fn() },
+// One persistent useState slot is enough: the clock has a single state value.
+const slot = { has: false, value: undefined };
+const storage = new Map();
+const context = { exports: {}, require, React: { useMemo: fn => fn(), useState(initial) {
+    if (!slot.has) { slot.has = true; slot.value = typeof initial === 'function' ? initial() : initial; }
+    return [slot.value, next => { slot.value = typeof next === 'function' ? next(slot.value) : next; }];
+  } },
+  localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
   useMediaPlayerContext: () => ({ dir: 'ltr' }),
   useMediaSelector: selector => selector(media), useStoreSelector: selector => selector(state),
   timeUtils: { formatTime: seconds => String(seconds) }, cn: (...parts) => parts.filter(Boolean).join(' '),
@@ -34,4 +41,19 @@ state.seekPreviewTime = null;
 assert.equal(clock('progress'), '10/120', 'Cancelling restores actual playback time');
 media.mediaCurrentTime = 60;
 assert.equal(clock('progress'), '60/120', 'Normal playback resumes using its live clock');
+const toggle = () => context.exports.MediaPlayerTime({ variant: 'progress' }).props.children[0];
+assert.equal(toggle().type, 'button', 'The elapsed time is a native button');
+assert.equal(toggle().props['aria-pressed'], false);
+toggle().props.onClick();
+assert.equal(clock('progress'), '-60/120', 'Clicking shows the time remaining with a leading minus, like YouTube');
+assert.equal(toggle().props['aria-pressed'], true);
+assert.equal(storage.get('navigator-player-time-remaining'), '1', 'The choice carries over to later videos');
+state.seekPreviewTime = 100;
+assert.equal(clock('progress'), '-20/120', 'Remaining time follows the seek target');
+state.seekPreviewTime = null;
+toggle().props.onClick();
+assert.equal(clock('progress'), '60/120', 'Clicking again restores elapsed time');
+assert.equal(storage.get('navigator-player-time-remaining'), '0');
+slot.has = false; storage.set('navigator-player-time-remaining', '1');
+assert.equal(clock('progress'), '-60/120', 'A new player starts in the saved mode');
 console.log('PASS: shared seek clock follows fine/fast targets and reversals, preserves duration, and restores on cancellation');

@@ -2874,6 +2874,18 @@ function MediaPlayerTime(props: MediaPlayerTimeProps) {
 
   const previewTime = useStoreSelector((state) => state.seekPreviewTime);
   const displayTime = previewTime ?? mediaCurrentTime;
+  // Clicking the elapsed time shows the time remaining instead, like YouTube.
+  // The choice carries over to later videos.
+  const [showRemaining, setShowRemaining] = React.useState(() => {
+    try { return globalThis.localStorage?.getItem("navigator-player-time-remaining") === "1"; }
+    catch { return false; }
+  });
+  const toggleRemaining = () => setShowRemaining(current => {
+    const next = !current;
+    try { globalThis.localStorage?.setItem("navigator-player-time-remaining", next ? "1" : "0"); }
+    catch { /* The toggle still works for this session. */ }
+    return next;
+  });
 
   const times = React.useMemo(() => {
     const hasDuration = Number.isFinite(duration) && duration > 0;
@@ -2893,6 +2905,7 @@ function MediaPlayerTime(props: MediaPlayerTimeProps) {
 
     return {
       current: timeUtils.formatTime(displayTime, hasDuration ? duration : undefined),
+      remaining: hasDuration ? `-${timeUtils.formatTime(Math.max(0, duration - displayTime), duration)}` : "--:--",
       duration: formattedDuration,
     };
   }, [variant, displayTime, duration]);
@@ -2924,7 +2937,12 @@ function MediaPlayerTime(props: MediaPlayerTimeProps) {
         className
       )}
     >
-      <span className="tabular-nums">{times.current}</span>
+      <button type="button" data-slot="media-player-time-toggle" aria-pressed={showRemaining}
+        aria-label={showRemaining ? `Time remaining ${times.remaining}` : `Elapsed time ${times.current}`}
+        onClick={toggleRemaining}
+        className="cursor-pointer rounded-sm tabular-nums outline-none focus-visible:ring-[3px] focus-visible:ring-ring/22">
+        {showRemaining ? times.remaining : times.current}
+      </button>
       <span role="separator" aria-hidden="true" tabIndex={-1}>
         /
       </span>
