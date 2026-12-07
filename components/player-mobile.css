@@ -198,7 +198,8 @@ html[data-native-platform="windows"][data-native-playing] [data-slot="media-play
 @media (height < 30rem) {
   [data-player-up-next][data-player-hdr-glass] { top: 50%; bottom: auto; translate: 0 -50%; }
 }
-[data-player-toolbar] button { color: var(--foreground); }
+/* The clock toggle is text, not a control button. It keeps the clock styling. */
+[data-player-toolbar] button:not([data-slot="media-player-time-toggle"]) { color: var(--foreground); }
 /* Android already exposes system volume through its native side control. */
 html[data-native-engine="exoplayer"] [data-slot="media-player-volume-container"] { display: none; }
 [data-slot="media-player-time"], [data-player-end-time] { font-variant-numeric: tabular-nums; }
@@ -234,7 +235,7 @@ html[data-native-engine="exoplayer"] [data-slot="media-player-volume-container"]
   [data-player-toolbar] > div { min-width: 0; gap: .25rem; }
   [data-player-toolbar] > div:first-child { flex-wrap: wrap; }
   [data-player-toolbar] > div:last-child { max-width: 100%; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; }
-  [data-player-toolbar] button { min-width: 2.75rem; min-height: 2.75rem; }
+  [data-player-toolbar] button:not([data-slot="media-player-time-toggle"]) { min-width: 2.75rem; min-height: 2.75rem; }
   [data-player-toolbar] button > svg { width: 1.25rem; height: 1.25rem; }
   [data-slot="media-player-time"] { max-width: 100%; flex-wrap: wrap; font-size: .875rem; font-weight: 400; line-height: 1.4; white-space: nowrap; }
 }
