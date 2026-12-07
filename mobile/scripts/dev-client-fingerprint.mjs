@@ -51,6 +51,8 @@ const producerPaths = [
   'scripts/dev-client-fingerprint.mjs',
   'scripts/inline-native-fingerprint.mjs',
   `scripts/dev-client-${platform}.sh`,
+  // Reanimated's shared C++ settled props registry is patched on both platforms.
+  'scripts/patch-reanimated-settled-props.cjs',
   ...(platform === 'android' ? ['scripts/configure-android-sdk.sh', 'scripts/patch-expo-video-android.cjs'] : ['scripts/patch-expo-glass-effect-ios.cjs', 'scripts/patch-rnscreens-title-gesture-ios.cjs', 'native/title-gesture/ios-zoom-scroll-view.inc', 'scripts/patch-expo-router-zoom-accessibility-ios.cjs', 'native/zoom-accessibility/display-contents-view.swift.inc', 'scripts/patch-expo-router-link-trigger-ios.cjs']),
   'fingerprint.config.js',
   '.fingerprintignore',
