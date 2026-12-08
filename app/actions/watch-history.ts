@@ -4,6 +4,7 @@ import { readLibrary, writeLibrary } from "@/lib/server/sync/store";
 import type { LibraryItemRecord } from "@/lib/server/sync/types";
 import { fetchEpisodes } from "./tv-shows";
 import { orderedEpisodeIds, setVideoWatched, watchedVideoIds } from "@/lib/stremio-watched";
+import { episodeCoordinates, followingEpisode } from "@/lib/playback-completion";
 import { watchHistoryKey, type WatchHistoryItem, type WatchHistoryRequest, type WatchStatusInput } from "@/lib/watch-history";
 
 /** One datastore call serves a batch of cards. Metadata is only needed for
@@ -107,6 +108,15 @@ export async function setWatchedStatus(input: WatchStatusInput): Promise<WatchHi
                 state.flaggedWatched = input.watched ? 1 : 0;
                 state.timeOffset = 0;
                 if (!input.watched) state.timeWatched = 0;
+                // Like finishing it in the player, Continue Watching moves to the next episode.
+                const current = input.watched ? episodeCoordinates(input.videoId) : null;
+                const next = current ? followingEpisode([...episodes, ...specials], current) : null;
+                if (next) {
+                    state.video_id = `${input.id}:${next.season}:${next.episode}`;
+                    state.timeOffset = 1;
+                    state.timeWatched = 0;
+                    state.flaggedWatched = 0;
+                }
             }
         } else {
             state.flaggedWatched = input.watched ? 1 : 0;

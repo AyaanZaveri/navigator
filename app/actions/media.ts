@@ -29,7 +29,7 @@ import { getInstalledAddons } from "./auth";
 import { completeMediaDescription } from "@/lib/media-description";
 import { mergePlaybackDetails } from "@/lib/media/playback-details";
 import { markVideoWatched, orderedEpisodeIds, watchedVideoIds } from "@/lib/stremio-watched";
-import { FINISHED_RATIO, playbackFinished } from "@/lib/playback-completion";
+import { episodeCoordinates, FINISHED_RATIO, followingEpisode, playbackFinished } from "@/lib/playback-completion";
 import { fetchEpisodes } from "./tv-shows";
 import { resolveTMDBPlaybackId } from "@/lib/tmdb-discovery";
 import { parseSeriesRouteId } from "@/lib/series-route";
@@ -681,21 +681,6 @@ function firstString(...values: unknown[]): string | undefined {
     | undefined;
 }
 
-function episodeCoordinates(videoId: string | undefined): { season: number; episode: number } | null {
-  const match = videoId?.match(/:(\d+):(\d+)$/);
-  return match ? { season: Number(match[1]), episode: Number(match[2]) } : null;
-}
-
-/** The next released regular episode. Specials never come next, as in getFollowingEpisodeForSeries. */
-function followingEpisode(episodes: { season: number; episode: number; released?: string }[], current: { season: number; episode: number }) {
-  const now = Date.now();
-  return episodes
-    .filter(item => item.season > 0 && item.episode > 0
-      && (item.season > current.season || item.season === current.season && item.episode > current.episode)
-      && (!item.released || !(Date.parse(item.released) > now)))
-    .sort((a, b) => a.season - b.season || a.episode - b.episode)[0] ?? null;
-}
-
 async function upsertPlaybackState(
   kind: PlaybackReportKind,
   input: PlaybackReportInput
@@ -806,6 +791,8 @@ async function upsertPlaybackState(
     if (input.mediaType === "series" && input.videoId && (previousWatchedVideo
       || (baseState.flaggedWatched > 0 && (!wasFlaggedWatched || !baseState.watched)))) {
       const ids = orderedEpisodeIds(await loadSeriesEpisodes());
+      // Carry episodes another service marked, such as the Nuvio app, into Stremio's encoding.
+      for (const id of baseState.watchedVideoIds ?? []) if (ids.includes(id)) baseState.watched = markVideoWatched(baseState.watched, ids, id, baseState.watchedEpisodes);
       if (previousWatchedVideo) baseState.watched = markVideoWatched(baseState.watched, ids, previousWatchedVideo, baseState.watchedEpisodes);
       if (baseState.flaggedWatched > 0) baseState.watched = markVideoWatched(baseState.watched, ids, input.videoId, baseState.watchedEpisodes);
       // Row-based backends read explicit episode IDs, not the bitfield.

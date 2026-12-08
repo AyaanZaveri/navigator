@@ -152,6 +152,13 @@ async function run() {
     assert.equal(writes.at(-1).state.flaggedWatched, 0, 'Stopping before 90% does not mark watched');
     assert.equal(writes.at(-1).state.timeOffset, 800000);
 
+    // The fixture's episode IDs belong to 'show', so the carried mark is a 'show' episode.
+    library.push({ _id: 'carry', type: 'series', _mtime: '2026-01-01', state: { video_id: 'show:1:1', watchedVideoIds: ['show:1:2'] } });
+    // Stremio drops the ID list on write, and a real merged read restores it from Nuvio, so stop directly.
+    await stop({ libraryItemId: 'carry', videoId: 'show:1:1', mediaType: 'series', mediaName: 'Carry', currentTimeSeconds: 950, durationSeconds: 1000, sessionId: 'carry', watchedTimeSeconds: 300 });
+    const carried = [...bits.watchedVideoIds(writes.filter(item => item._id === 'carry').at(-1).state.watched, bits.orderedEpisodeIds(episodes))];
+    assert.ok(carried.includes('show:1:2'), 'Episodes another service marked reach Stremio history');
+
     const finale = { libraryItemId: 'next-show', videoId: 'next-show:1:1', mediaType: 'series', mediaName: 'Next', durationSeconds: 1000, sessionId: 'next-session' };
     await start({ ...finale, currentTimeSeconds: 0, watchedTimeSeconds: 0 });
     await stop({ ...finale, currentTimeSeconds: 950, watchedTimeSeconds: 300 });
@@ -215,6 +222,16 @@ async function run() {
     assert.equal(writes.at(-1).state.timeWatched, 0, 'Unwatched episode does not immediately auto-complete from previous watched time');
     const updatedHistory = await history.fetchWatchedItems([{ id: 'show', type: 'series' }]);
     assert.deepEqual([...updatedHistory['series:show'].watchedEpisodeIds], ['show:1:1']);
+    const current = library.find(item => item._id === 'show');
+    current.state.video_id = 'show:1:1'; current.state.timeOffset = 500000;
+    await history.setWatchedStatus({ ...inputToggle, watched: true });
+    assert.equal(writes.at(-1).state.video_id, 'show:1:2', 'Marking the current episode watched moves Continue Watching to the next one');
+    assert.equal(writes.at(-1).state.timeOffset, 1);
+    await history.setWatchedStatus({ ...inputToggle, videoId: 'show:1:2', watched: true });
+    assert.equal(writes.at(-1).state.video_id, 'show:1:2', 'The last episode has nothing to advance to');
+    assert.equal(writes.at(-1).state.timeOffset, 0);
+    await history.setWatchedStatus({ ...inputToggle, videoId: 'show:1:2', watched: false });
+    await history.setWatchedStatus({ ...inputToggle, watched: false });
     const beforeInvalid = writes.length;
     assert.equal(await history.setWatchedStatus({ ...inputToggle, videoId: 'show:999:999' }), null);
     assert.equal(writes.length, beforeInvalid);
