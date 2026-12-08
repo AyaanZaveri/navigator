@@ -14,7 +14,14 @@ function mount(store) {
     '@/components/arc/floating-surface.module.css': { surface: 'surface' },
   });
   const props = { store, onRetry: () => calls.push('retry'), onEnableProxy: () => calls.push('proxy'), onClose: () => calls.push('close') };
-  return { calls, render: () => host.render(SilentAudioToast, props) };
+  // ActionToast and its buttons have no hooks, so expanding them inline is safe.
+  return { calls, render: () => expand(host.render(SilentAudioToast, props)) };
+}
+function expand(node) {
+  if (Array.isArray(node)) return node.map(expand);
+  if (!node || typeof node !== 'object') return node;
+  if (typeof node.type === 'function') return expand(node.type(node.props));
+  return { ...node, props: { ...node.props, children: expand(node.props?.children) } };
 }
 function find(node, predicate) {
   if (Array.isArray(node)) return node.flatMap(child => find(child, predicate));
@@ -22,17 +29,22 @@ function find(node, predicate) {
   return [...(predicate(node) ? [node] : []), ...find(node.props?.children, predicate)];
 }
 const text = node => Array.isArray(node) ? node.map(text).join('') : node && typeof node === 'object' ? text(node.props?.children) : node == null || node === false ? '' : String(node);
-const buttons = tree => find(tree, node => node.type === 'Button' && node.props['aria-label'] !== 'Close');
+const actions = tree => find(tree, node => node.type === 'Button' && node.props['aria-label'] !== 'Close');
+const close = tree => find(tree, node => node.props?.['aria-label'] === 'Close')[0];
+const description = tree => text(find(tree, node => node.type === 'p')[1]);
 
 {
   // The extension is the main action, and the proxy is a quiet fallback.
   const toast = mount(chrome);
   let tree = toast.render();
   assert.equal(find(tree, node => node.props?.role === 'status').length, 1);
-  const [extension, proxy] = buttons(tree);
-  assert.equal(extension.props.variant, undefined, 'The extension uses the primary button');
+  assert.equal(description(tree), 'Add the free Allow CORS extension to play it');
+  assert.doesNotMatch(description(tree), /\.$/, 'A one-sentence toast has no terminal period');
+  const [extension, proxy] = actions(tree);
+  assert.equal(extension.props.variant, 'default', 'The extension uses the primary button');
   assert.equal(proxy.props.variant, 'ghost');
   assert.equal(text(proxy), 'Use proxy instead');
+  assert.match(extension.props.className, /\bh-8\b/, 'Toast buttons are compact');
   const link = find(extension, node => node.type === 'a')[0];
   assert.equal(link.props.href, chrome.url);
   assert.equal(link.props.target, '_blank');
@@ -42,22 +54,40 @@ const buttons = tree => find(tree, node => node.type === 'Button' && node.props[
   // Once the store opens, the main action resumes playback.
   link.props.onClick();
   tree = toast.render();
-  assert.match(text(tree), /from your toolbar, then try again/);
-  const [retry] = buttons(tree);
+  assert.equal(description(tree), 'Turn on Allow CORS from your toolbar, then try again');
+  const [retry, fallback] = actions(tree);
   assert.equal(text(retry), 'Try again');
   retry.props.onClick();
-  buttons(tree)[1].props.onClick();
-  find(tree, node => node.props?.['aria-label'] === 'Close')[0].props.onClick();
+  fallback.props.onClick();
+  close(tree).props.onClick();
   assert.deepEqual(toast.calls, ['retry', 'proxy', 'close']);
 }
 {
   // Browsers without the extension get the proxy as the only action.
   const toast = mount(undefined);
   const tree = toast.render();
-  const actions = buttons(tree);
-  assert.equal(actions.length, 1);
-  assert.equal(text(actions[0]), 'Enable proxy');
-  assert.equal(actions[0].props.variant, 'default');
+  const [only, ...rest] = actions(tree);
+  assert.equal(rest.length, 0);
+  assert.equal(text(only), 'Enable proxy');
+  assert.equal(only.props.variant, 'default');
   assert.equal(find(tree, node => node.type === 'a').length, 0);
 }
-console.log('PASS: silent audio toast puts the extension first, then retries or falls back to the proxy');
+{
+  // The TMDB prompt uses the same toast.
+  const host = hooks();
+  const { TmdbSetupToast } = load('components/tmdb-setup-toast.tsx', {
+    react: host.react, 'react/jsx-runtime': host.jsx,
+    'lucide-react': { X: 'X' }, 'next/image': { __esModule: true, default: 'Image' },
+    '@/components/ui/button': { Button: 'Button' },
+    '@/components/arc/floating-surface.module.css': { surface: 'surface' },
+  });
+  let configured = 0;
+  const tree = expand(host.render(TmdbSetupToast, { actionLabel: 'Configure TMDB', onAction: () => configured++, onClose() {} }));
+  const [configure, ...rest] = actions(tree);
+  assert.equal(rest.length, 0);
+  assert.equal(text(configure), 'Configure TMDB');
+  assert.match(configure.props.className, /\bh-8\b/);
+  configure.props.onClick();
+  assert.equal(configured, 1);
+}
+console.log('PASS: action toasts put the main action first, and the no-audio toast retries or falls back to the proxy');
