@@ -39,10 +39,8 @@ function useIsMobile() {
 
 type SignInProvider = "stremio" | "nuvio";
 
-const SIGN_IN_DESCRIPTIONS: Record<SignInProvider, string> = {
-    stremio: "Sign in through Stremio or enter your email and password",
-    nuvio: "Enter the email and password for your Nuvio account",
-};
+// Both services can stay signed in at once. Navigator merges what they hold.
+const SIGN_IN_DESCRIPTION = "Use Stremio, Nuvio or both. Navigator combines their libraries and keeps your progress in sync.";
 
 export function AccountProvider({ authenticated, children }: { authenticated: boolean; children: ReactNode }) {
     const router = useRouter();
@@ -76,7 +74,7 @@ export function AccountProvider({ authenticated, children }: { authenticated: bo
                         <DrawerContent className={`${styles.surface} [--drawer-inset:0.5rem] after:hidden`} finalFocus={returnFocus}>
                             <DrawerHeader className="p-6 pb-0">
                                 <DrawerTitle>Sign in</DrawerTitle>
-                                <DrawerDescription>{SIGN_IN_DESCRIPTIONS[provider]}</DrawerDescription>
+                                <DrawerDescription>{SIGN_IN_DESCRIPTION}</DrawerDescription>
                             </DrawerHeader>
                             <div className="min-h-0 overflow-y-auto overscroll-contain p-6 pb-4">
                                 {choice}
@@ -88,7 +86,7 @@ export function AccountProvider({ authenticated, children }: { authenticated: bo
                         <DialogContent className={`${styles.surface} max-h-[calc(100dvh-2rem)] overflow-y-auto gap-6 p-6 sm:max-w-[440px]`} finalFocus={returnFocus}>
                             <DialogHeader className="pr-8">
                                 <DialogTitle>Sign in</DialogTitle>
-                                <DialogDescription>{SIGN_IN_DESCRIPTIONS[provider]}</DialogDescription>
+                                <DialogDescription>{SIGN_IN_DESCRIPTION}</DialogDescription>
                             </DialogHeader>
                             {choice}
                         </DialogContent>

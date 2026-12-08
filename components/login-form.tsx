@@ -150,7 +150,7 @@ export function LoginForm({ onSuccess }: { onSuccess: () => void }) {
                 </Button>
             </form>
             <p className="text-center text-sm text-muted-foreground">
-                {"Don't have an account?"}{" "}
+                {"Don’t have an account?"}{" "}
                 <a draggable={false} href="https://web.stremio.com/#/intro" target="_blank" rel="noreferrer" className="font-medium text-foreground underline-offset-4 hover:underline">Sign up</a>
             </p>
         </div>
