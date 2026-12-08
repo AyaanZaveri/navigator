@@ -133,7 +133,7 @@ export function LoginForm({ onSuccess }: { onSuccess: () => void }) {
                 <div className="flex flex-col gap-2">
                     <Label htmlFor={`${id}-email`}>Email</Label>
                     <Input id={`${id}-email`} className="h-10" type="email" autoComplete="username" required maxLength={320}
-                        value={email} disabled={busy} placeholder="you@example.com"
+                        value={email} disabled={busy}
                         aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined}
                         onChange={event => { setEmail(event.target.value); setError(""); }} />
                 </div>
