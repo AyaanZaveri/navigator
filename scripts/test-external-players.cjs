@@ -17,7 +17,7 @@ assert.equal(browserPlatform(nav('Mozilla/5.0 (Linux; Android 15)', 'Linux armv8
 assert.equal(browserPlatform({ ...nav('', ''), userAgentData: { platform: 'Windows' } }), 'windows');
 assert.equal(browserPlatform(nav('Mozilla/5.0 (X11; Linux x86_64)', 'Linux x86_64')), 'other');
 
-assert.deepEqual(ids(availableExternalPlayers(undefined, 'macos')), ['iina', 'infuse']);
+assert.deepEqual(ids(availableExternalPlayers(undefined, 'macos')), ['iina', 'infuse', 'mpv']);
 assert.deepEqual(ids(availableExternalPlayers(undefined, 'other')), []);
 assert.deepEqual(ids(availableExternalPlayers({ capabilities: { externalPlayers: ['vlc', 'unknown', 'mpc-hc'] } }, 'macos')), ['vlc', 'mpc-hc'],
     'The desktop app list wins, and unknown players are ignored');
@@ -38,5 +38,6 @@ assert.equal(externalPlayerLink('infuse', parsed, 'macos'), `infuse://x-callback
 assert.equal(externalPlayerLink('vlc', parsed, 'ios'), `vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(parsed)}`);
 assert.equal(externalPlayerLink('vlc', parsed, 'android'),
     'intent://cdn.example/Movie%20(2024).mkv?api_key=a&b=c#Intent;scheme=https;action=android.intent.action.VIEW;type=video/*;package=org.videolan.vlc;end');
-assert.equal(externalPlayerLink('mpv', parsed, 'macos'), null, 'Browsers cannot start desktop mpv');
+assert.equal(externalPlayerLink('mpv', parsed, 'macos'), `mpv://${parsed}`, 'mpv.app strips the mpv:// prefix and plays the rest');
+assert.equal(externalPlayerLink('mpv', parsed, 'windows'), null, 'Windows mpv registers no link');
 console.log('external player tests passed');

@@ -91,15 +91,30 @@ fn infuse_link(url: &str) -> String { format!("infuse://x-callback-url/play?url=
 
 #[cfg(target_os = "macos")]
 fn launcher(player: ExternalPlayer) -> Option<Launch> {
-    fn app(names: &[&str]) -> bool {
+    fn app_roots() -> impl Iterator<Item = PathBuf> {
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        let roots = [Some(PathBuf::from("/Applications")), Some(PathBuf::from("/Applications/Setapp")), home.map(|home| home.join("Applications"))];
-        roots.into_iter().flatten().any(|root| names.iter().any(|name| root.join(name).is_dir()))
+        [Some(PathBuf::from("/Applications")), Some(PathBuf::from("/Applications/Setapp")), home.map(|home| home.join("Applications"))]
+            .into_iter()
+            .flatten()
+    }
+    fn app(names: &[&str]) -> bool {
+        app_roots().any(|root| names.iter().any(|name| root.join(name).is_dir()))
+    }
+    /// mpv.app's own binary, then a Homebrew or MacPorts install. Apps opened
+    /// from Finder get a minimal PATH, so the usual install folders are checked too.
+    fn mpv() -> Option<PathBuf> {
+        app_roots()
+            .map(|root| root.join("mpv.app/Contents/MacOS/mpv"))
+            .chain(["/opt/homebrew/bin/mpv", "/usr/local/bin/mpv", "/opt/local/bin/mpv"].map(PathBuf::from))
+            .find(|path| path.is_file())
+            .or_else(|| on_path("mpv"))
     }
     match player {
         ExternalPlayer::Vlc if app(&["VLC.app"]) => Some(Launch::Bundle("org.videolan.vlc")),
         ExternalPlayer::Iina if app(&["IINA.app"]) => Some(Launch::Scheme(iina_link)),
         ExternalPlayer::Infuse if app(&["Infuse.app", "Infuse 8.app", "Infuse 7.app"]) => Some(Launch::Scheme(infuse_link)),
+        // Starting the binary works with every mpv version. The mpv:// link needs 0.40 or later.
+        ExternalPlayer::Mpv => mpv().map(|path| Launch::Executable(path, &["--force-window=immediate", "--"])),
         _ => None,
     }
 }
@@ -133,7 +148,6 @@ fn launcher(player: ExternalPlayer) -> Option<Launch> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
 fn on_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|dir| dir.join(name))

@@ -63,7 +63,7 @@ export function contextMenuFixture(id: StateId): { submenu: boolean; players?: r
     switch (id) {
     case "context-menu": return { submenu: false };
     case "open-in-browser": return { submenu: true };
-    case "open-in-macos": return { submenu: true, players: ["iina", "vlc", "infuse"] };
+    case "open-in-macos": return { submenu: true, players: ["iina", "vlc", "infuse", "mpv"] };
     case "open-in-windows": return { submenu: true, players: ["vlc", "mpc-hc", "mpv"] };
     case "open-in-generic": return { submenu: true, players: ["mpc-hc"] };
     default: return null;

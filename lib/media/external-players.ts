@@ -22,7 +22,7 @@ export type BrowserPlatform = "macos" | "windows" | "ios" | "android" | "other";
 
 /** Players a browser can reach through a URL scheme the player registers. */
 const browserPlayers: Record<BrowserPlatform, ExternalPlayerId[]> = {
-    macos: ["iina", "infuse"],
+    macos: ["iina", "infuse", "mpv"],
     // Windows players register no URL scheme that a browser can open.
     windows: [],
     ios: ["vlc", "infuse"],
@@ -70,7 +70,10 @@ export function externalPlayerLink(id: ExternalPlayerId, streamUrl: string, plat
     case "vlc":
         if (platform === "android") return androidIntent(streamUrl, "org.videolan.vlc");
         return `vlc-x-callback://x-callback-url/stream?url=${encoded}`;
-    case "mpv": return platform === "android" ? androidIntent(streamUrl, "is.xyz.mpv") : null;
+    case "mpv":
+        if (platform === "android") return androidIntent(streamUrl, "is.xyz.mpv");
+        // mpv.app 0.40 and later registers mpv:// and plays the address after the prefix.
+        return platform === "macos" ? `mpv://${streamUrl}` : null;
     default: return null;
     }
 }
