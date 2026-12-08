@@ -5,6 +5,7 @@ import { signInToNuvio } from "@/app/actions/accounts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/account-ui/input";
 import { Label } from "@/components/account-ui/label";
+import { PasswordInput } from "@/components/account-ui/password-input";
 import { ActivityTextShimmer } from "@/components/motion-primitives/activity-text-shimmer";
 import { toast } from "sonner";
 
@@ -52,7 +53,7 @@ export function NuvioLoginForm({ onSuccess }: { onSuccess: () => void }) {
                 </div>
                 <div className="flex flex-col gap-2">
                     <Label htmlFor={`${id}-password`}>Password</Label>
-                    <Input id={`${id}-password`} className="h-10" type="password" autoComplete="current-password" required maxLength={4096}
+                    <PasswordInput id={`${id}-password`} className="h-10" autoComplete="current-password" required maxLength={4096}
                         value={password} disabled={submitting} placeholder="••••••••"
                         aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined}
                         onChange={event => { setPassword(event.target.value); setError(""); }} />
