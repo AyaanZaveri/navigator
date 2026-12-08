@@ -63,7 +63,7 @@ export function AppUpdateDialog({ status, view, open, triggerRef, onClose, reque
 
     return <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
         <DialogContent overlayClassName={surface.addonBackdrop}
-            className={`${surface.surface} grid-rows-[auto_minmax(0,1fr)_auto] max-h-[calc(100dvh-2rem)] gap-7 p-6 sm:max-w-[560px]`}
+            className={`${surface.surface} grid-rows-[auto_minmax(0,1fr)_auto] max-h-[min(44rem,calc(100dvh-2rem))] gap-7 p-6 sm:max-w-[560px]`}
             finalFocus={triggerRef}>
             <DialogHeader className="pr-8">
                 <DialogTitle>{since ? `What’s new since Navigator ${since}` : version ? `What’s new in Navigator ${version}` : "Navigator update"}</DialogTitle>
