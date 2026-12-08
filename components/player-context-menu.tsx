@@ -1,16 +1,30 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { GlassesIcon, Maximize2Icon, Minimize2Icon, PauseIcon, PictureInPicture2Icon, PictureInPictureIcon, PlayIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CirclePlayIcon, CopyIcon, ExternalLinkIcon, GlassesIcon, Maximize2Icon, Minimize2Icon, PauseIcon, PictureInPicture2Icon, PictureInPictureIcon, PlayIcon } from "lucide-react";
 import { MediaActionTypes, useMediaDispatch, useMediaSelector } from "media-chrome/react/media-store";
+import { toast } from "sonner";
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuGroup,
     DropdownMenuItem,
     DropdownMenuLabel,
+    DropdownMenuPortal,
+    DropdownMenuSeparator,
+    DropdownMenuSub,
+    DropdownMenuSubContent,
+    DropdownMenuSubTrigger,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { desktopBridge } from "@/lib/desktop/bridge";
+import {
+    availableExternalPlayers,
+    browserPlatform,
+    externalPlayerLink,
+    shareableStreamUrl,
+    type ExternalPlayer,
+} from "@/lib/media/external-players";
 import { useSetMediaPlayerMenuOpen } from "@/components/ui/media-player";
 import { useActionMenuHighlight } from "@/components/use-action-menu-highlight";
 import glass from "@/components/arc/floating-surface.module.css";
@@ -23,10 +37,12 @@ type ContextMenuPosition = { x: number; y: number; id: number };
 
 /** Replaces the browser/WebView context menu over the player with Navigator's
  * own. Touch long-presses stay with the player's hold-to-speed gesture. */
-export function PlayerContextMenu({ stats, pip = false }: {
+export function PlayerContextMenu({ stats, pip = false, streamUrl }: {
     stats: { open: boolean; onOpenChange(_open: boolean): void };
     /** Offer Picture in picture only where the control bar does. */
     pip?: boolean;
+    /** The source address to copy or hand to another player. */
+    streamUrl?: string | null;
 }) {
     const anchorRef = useRef<HTMLSpanElement>(null);
     const nextId = useRef(0);
@@ -39,6 +55,38 @@ export function PlayerContextMenu({ stats, pip = false }: {
     const inPip = useMediaSelector(state => state.mediaIsPip ?? false);
     const pipUnavailable = useMediaSelector(state => Boolean(state.mediaPipUnavailable));
     const { groupProps, highlightElement, resetHighlight } = useActionMenuHighlight();
+    const playerMenu = useActionMenuHighlight();
+    const open = position !== null;
+    // The menu opens only on the client, so it can read the browser while open.
+    const environment = useMemo(() => {
+        if (!open) return null;
+        const platform = browserPlatform(navigator);
+        return { platform, players: availableExternalPlayers(desktopBridge(), platform), shareUrl: shareableStreamUrl(streamUrl, location.href) };
+    }, [open, streamUrl]);
+    const shareUrl = environment?.shareUrl ?? null;
+
+    const copyStreamUrl = async () => {
+        if (!shareUrl) return;
+        try {
+            await navigator.clipboard.writeText(shareUrl);
+            toast.success("Stream link copied");
+        } catch {
+            toast.error("Could not copy stream link");
+        }
+    };
+    const openExternal = (player: ExternalPlayer) => {
+        if (!shareUrl || !environment) return;
+        const bridge = desktopBridge();
+        if (bridge) {
+            bridge.send({ type: "open-external", player: player.id, url: shareUrl });
+        } else {
+            const link = externalPlayerLink(player.id, shareUrl, environment.platform);
+            if (!link) return;
+            window.location.assign(link);
+        }
+        // Two players would play the same audio at once.
+        dispatch({ type: MediaActionTypes.MEDIA_PAUSE_REQUEST });
+    };
 
     const togglePip = () => {
         const video = root?.querySelector("video");
@@ -47,7 +95,6 @@ export function PlayerContextMenu({ stats, pip = false }: {
         void (inPip ? document.exitPictureInPicture() : video.requestPictureInPicture()).catch(() => { /* The browser refused. The toolbar button reports the same case. */ });
     };
 
-    const open = position !== null;
     useEffect(() => {
         setMenuOpen(open);
         return () => { if (open) setMenuOpen(false); };
@@ -119,8 +166,42 @@ export function PlayerContextMenu({ stats, pip = false }: {
                         <GlassesIcon aria-hidden="true" />
                         {stats.open ? "Hide stats for nerds" : "Stats for nerds"}
                     </DropdownMenuItem>
+                    {shareUrl && <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem data-card-menu-item="" className="focus:bg-transparent" onSelect={() => void copyStreamUrl()}>
+                            <CopyIcon aria-hidden="true" />
+                            Copy stream link
+                        </DropdownMenuItem>
+                        {environment && environment.players.length > 0 && <DropdownMenuSub onOpenChange={next => { if (!next) playerMenu.resetHighlight(); }}>
+                            <DropdownMenuSubTrigger data-card-menu-item=""
+                                className="gap-2 focus:bg-transparent data-[state=open]:bg-transparent [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground">
+                                <ExternalLinkIcon aria-hidden="true" />
+                                Open in external player
+                            </DropdownMenuSubTrigger>
+                            <DropdownMenuPortal container={root}>
+                                <DropdownMenuSubContent data-player-native-glass="" sideOffset={6} collisionPadding={12} aria-label="Open in external player"
+                                    className={`min-w-44 ${glass.surface} ${playerSettingsStyles.settingsMenu}`}>
+                                    <DropdownMenuGroup {...playerMenu.groupProps}>
+                                        {playerMenu.highlightElement}
+                                        {environment.players.map(player => (
+                                            <DropdownMenuItem key={player.id} data-card-menu-item="" className="focus:bg-transparent" onSelect={() => openExternal(player)}>
+                                                <ExternalPlayerLogo player={player} />
+                                                {player.name}
+                                            </DropdownMenuItem>
+                                        ))}
+                                    </DropdownMenuGroup>
+                                </DropdownMenuSubContent>
+                            </DropdownMenuPortal>
+                        </DropdownMenuSub>}
+                    </>}
                 </DropdownMenuGroup>
             </DropdownMenuContent>
         </DropdownMenu>
     );
+}
+
+function ExternalPlayerLogo({ player }: { player: ExternalPlayer }) {
+    if (!player.logo) return <CirclePlayIcon aria-hidden="true" />;
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={player.logo} alt="" width={16} height={16} draggable={false} decoding="async" className="size-4 shrink-0 object-contain" />;
 }

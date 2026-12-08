@@ -1248,7 +1248,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
           </div>
         )}
 
-        {streamUrl && <PlayerContextMenu stats={playbackStatsControl} pip={!nativePlayback} />}
+        {streamUrl && <PlayerContextMenu stats={playbackStatsControl} pip={!nativePlayback} streamUrl={streamUrl} />}
 
         {streamUrl && (
           <PlayerPlaybackStats key={`stats:${streamUrl}:${playerAttempt}`} open={showPlaybackStats} obscured={timingOpen || audioTimingOpen}

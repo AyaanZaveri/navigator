@@ -188,6 +188,9 @@ fn make_view(
                 return;
             }
             match protocol::parse(request.body()) {
+                Ok(protocol::Command::OpenExternal { player, url }) => {
+                    crate::external_player::open(player, &url);
+                }
                 Ok(protocol::Command::ClientStage { stage }) => {
                     let _ = ipc.send_event(UserEvent::ClientStage(stage));
                 }

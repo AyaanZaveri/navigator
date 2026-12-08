@@ -86,8 +86,8 @@ export function StreamActionsMenu({ label, url, downloadUrl, filename, children,
               <Download aria-hidden="true" />Download
             </ContextMenuItem>
           )}
-          <ContextMenuItem data-card-menu-item="" className="focus:bg-transparent" onSelect={() => void copy()} textValue="Copy stream">
-            <Copy aria-hidden="true" />Copy stream
+          <ContextMenuItem data-card-menu-item="" className="focus:bg-transparent" onSelect={() => void copy()} textValue="Copy stream link">
+            <Copy aria-hidden="true" />Copy stream link
           </ContextMenuItem>
         </ContextMenuGroup>
       </ContextMenuContent>
@@ -97,7 +97,7 @@ export function StreamActionsMenu({ label, url, downloadUrl, filename, children,
         <DrawerHeader><DrawerTitle>Stream actions</DrawerTitle><DrawerDescription>Choose an action</DrawerDescription></DrawerHeader>
         <div className="flex min-h-0 flex-col overflow-y-auto overscroll-contain p-3 pb-2">
           {downloadUrl && <Button type="button" variant="ghost" className="min-h-12 w-full justify-start" onClick={download}><Download data-icon="inline-start" aria-hidden="true" />Download</Button>}
-          <Button type="button" variant="ghost" className="min-h-12 w-full justify-start" onClick={() => void copy()}><Copy data-icon="inline-start" aria-hidden="true" />Copy stream</Button>
+          <Button type="button" variant="ghost" className="min-h-12 w-full justify-start" onClick={() => void copy()}><Copy data-icon="inline-start" aria-hidden="true" />Copy stream link</Button>
         </div>
       </DrawerContent>
     </Drawer>

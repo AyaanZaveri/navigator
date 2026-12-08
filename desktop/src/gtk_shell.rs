@@ -67,6 +67,9 @@ pub fn run(app: App) -> Result<(), String> {
             }
             let text = value.to_str();
             match protocol::parse(&text) {
+                Ok(protocol::Command::OpenExternal { player, url }) => {
+                    crate::external_player::open(player, &url);
+                }
                 Ok(protocol::Command::Fullscreen { value }) => {
                     if value {
                         window.fullscreen();

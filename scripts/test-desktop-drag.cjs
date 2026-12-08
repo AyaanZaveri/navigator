@@ -26,7 +26,7 @@ for (const platform of ['windows', 'macos']) {
     addEventListener: (type, callback) => handlers.set(type, callback),
     dispatchEvent: event => events.push(event.type),
   };
-  vm.runInNewContext(source.replace('__PROTOCOL__', '1').replace('__ORIGIN__', JSON.stringify('http://localhost:3000')).replace('__PLATFORM__', JSON.stringify(platform)),
+  vm.runInNewContext(source.replace('__PROTOCOL__', '1').replace('__ORIGIN__', JSON.stringify('http://localhost:3000')).replace('__PLATFORM__', JSON.stringify(platform)).replace('__EXTERNAL_PLAYERS__', '[]'),
     { window, document, location: { origin: 'http://localhost:3000' }, console, Event });
   window.__navigatorDesktopReceive({ type: 'open-settings' });
   assert.equal(attributes.get('data-desktop-settings-pending'), '');

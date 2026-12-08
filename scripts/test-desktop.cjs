@@ -239,10 +239,12 @@ function testBridge() {
     const document = { documentElement: { dataset: {}, style: { setProperty() {} } }, addEventListener(type, callback) { events.set(type, callback); } };
     const window = { ipc: { postMessage: (value) => sent.push(JSON.parse(value)) }, addEventListener(type, callback, options) { if (type === "pagehide") listener = callback; if (type === "keydown") { keydown = callback; assert.equal(options.capture, true); } } };
     window.top = window;
-    const script = fs.readFileSync("desktop/src/bridge.js", "utf8").replace("__PROTOCOL__", "1").replace("__ORIGIN__", JSON.stringify("http://localhost:3000")).replace("__PLATFORM__", JSON.stringify("macos"));
+    const script = fs.readFileSync("desktop/src/bridge.js", "utf8").replace("__PROTOCOL__", "1").replace("__ORIGIN__", JSON.stringify("http://localhost:3000")).replace("__PLATFORM__", JSON.stringify("macos")).replace("__EXTERNAL_PLAYERS__", JSON.stringify(["vlc"]));
     vm.runInNewContext(script, { window, document, location: { origin: "http://localhost:3000" }, console });
     assert.equal(window.navigatorDesktop.protocol, 1);
     assert.equal(window.navigatorDesktop.capabilities.nativePreviews, true, 'The real desktop bridge must enable continuous native thumbnail delivery');
+    assert.deepEqual([...window.navigatorDesktop.capabilities.externalPlayers], ["vlc"], "The bridge reports the players the shell found");
+    assert.ok(Object.isFrozen(window.navigatorDesktop.capabilities.externalPlayers));
     assert.ok(Object.isFrozen(window.navigatorDesktop));
     assert.equal(document.documentElement.dataset.nativePlatform, "macos");
     assert.equal(document.documentElement.dataset.desktopFullscreen, "false");

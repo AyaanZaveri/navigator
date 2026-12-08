@@ -7,7 +7,7 @@ const window = { ipc: { postMessage(text) { sent.push(JSON.parse(text)); } }, ch
     addEventListener(name, fn) { events.set(name, fn); }, releaseBuffer(buffer) { released.push(buffer); }
 } }, addEventListener(name, fn) { lifecycle.set(name, [...(lifecycle.get(name)||[]),fn]); } };
 window.top = window;
-const code = fs.readFileSync('desktop/src/bridge.js','utf8').replaceAll('__ORIGIN__',JSON.stringify('https://navigator.test')).replaceAll('__PLATFORM__',JSON.stringify('windows')).replaceAll('__PROTOCOL__','1');
+const code = fs.readFileSync('desktop/src/bridge.js','utf8').replaceAll('__ORIGIN__',JSON.stringify('https://navigator.test')).replaceAll('__PLATFORM__',JSON.stringify('windows')).replaceAll('__PROTOCOL__','1').replaceAll('__EXTERNAL_PLAYERS__','[]');
 vm.runInNewContext(code, { window, document, location: { origin: 'https://navigator.test' }, console: { error() {} },
     Uint8ClampedArray, ImageData: class { constructor(data,width,height) { this.data=data;this.width=width;this.height=height; } } });
 const bridge=window.navigatorDesktop;

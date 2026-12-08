@@ -105,6 +105,11 @@ pub enum Command {
     /// The player controls appeared, so a seek-bar hover may follow. Engines
     /// reopen a preview decoder that idled out. It never reports a picture.
     PreviewWarm { session: String },
+    /// Hands the stream to an installed player. The shell launches it directly.
+    OpenExternal {
+        player: crate::external_player::ExternalPlayer,
+        url: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -222,6 +227,9 @@ pub fn parse(text: &str) -> Result<Command, String> {
                 return Err("Invalid request headers".into());
             }
         }
+        Command::OpenExternal { url, .. } => {
+            media_url(url)?;
+        }
         Command::NativeEngine { audio_language: Some(language), .. }
             if language.len() > 64 || !language.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') => {
             return Err("Invalid audio language".into());
@@ -287,6 +295,16 @@ pub fn origin(value: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn open_external_accepts_known_players_and_web_streams_only() {
+        use crate::external_player::ExternalPlayer;
+        assert!(matches!(parse(r#"{"type":"open-external","player":"vlc","url":"https://cdn.example/a.mkv"}"#), Ok(Command::OpenExternal { player: ExternalPlayer::Vlc, .. })));
+        assert!(matches!(parse(r#"{"type":"open-external","player":"mpc-hc","url":"http://cdn.example/a.mkv"}"#), Ok(Command::OpenExternal { player: ExternalPlayer::MpcHc, .. })));
+        assert!(parse(r#"{"type":"open-external","player":"calc","url":"https://cdn.example/a.mkv"}"#).is_err());
+        assert!(parse(r#"{"type":"open-external","player":"vlc","url":"file:///etc/passwd"}"#).is_err());
+        assert!(parse(r#"{"type":"open-external","player":"vlc","url":"--extraintf=lua"}"#).is_err());
+    }
+
     #[test]
     fn audio_delay_boundary() {
         for seconds in ["-30", "-0.1", "0", "0.1", "30"] {

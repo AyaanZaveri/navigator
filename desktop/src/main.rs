@@ -16,6 +16,7 @@ mod platform;
 mod desktop_media;
 mod player;
 mod protocol;
+mod external_player;
 mod render;
 mod server;
 #[cfg(any(windows, target_os = "macos", test))]
@@ -180,7 +181,8 @@ impl App {
         let bridge = include_str!("bridge.js")
             .replace("__PROTOCOL__", &protocol::PROTOCOL.to_string())
             .replace("__ORIGIN__", &json!(origin).to_string())
-            .replace("__PLATFORM__", &json!(platform).to_string());
+            .replace("__PLATFORM__", &json!(platform).to_string())
+            .replace("__EXTERNAL_PLAYERS__", &json!(external_player::installed()).to_string());
         let bundled = if cfg!(target_os = "macos") {
             "libmpv.2.dylib"
         } else if cfg!(windows) {

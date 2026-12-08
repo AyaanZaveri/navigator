@@ -28,13 +28,17 @@ export function useActionMenuHighlight() {
             if (event.pointerType !== "mouse" || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
             pointerHighlight.current = true;
             // Keep the previous row as the spring's starting point across the divider and its margins.
+            // A portaled submenu is a React child but not a DOM child. It has its own highlight.
+            if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
             if (event.target === event.currentTarget ||
                 (event.target instanceof Element && event.target.closest('[data-slot="context-menu-separator"]'))) return;
             updateHighlight(event.target, true);
         },
         onPointerLeave: resetHighlight,
         onKeyDownCapture: () => { pointerHighlight.current = false; },
-        onFocusCapture: event => { if (!pointerHighlight.current) updateHighlight(event.target, false); },
+        onFocusCapture: event => {
+            if (!pointerHighlight.current && event.target instanceof Node && event.currentTarget.contains(event.target)) updateHighlight(event.target, false);
+        },
         onBlurCapture: event => {
             // Radix focuses the popup between hovered rows. Keep the previous position for the next glide.
             if (!pointerHighlight.current && (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))) setHighlight(null);

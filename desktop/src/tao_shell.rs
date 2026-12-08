@@ -230,6 +230,9 @@ pub fn run(mut app: App) -> Result<(), String> {
                 return;
             }
             match protocol::parse(request.body()) {
+                Ok(protocol::Command::OpenExternal { player, url }) => {
+                    crate::external_player::open(player, &url);
+                }
                 Ok(protocol::Command::ClientStage { stage }) => {
                     log::debug!("playback client stage {}", stage.label());
                 }

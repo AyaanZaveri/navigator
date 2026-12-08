@@ -1,0 +1,79 @@
+import type { DesktopBridge, ExternalPlayerId } from "@/lib/desktop/bridge";
+
+export type { ExternalPlayerId };
+
+export type ExternalPlayer = {
+  id: ExternalPlayerId;
+  name: string;
+  /** The player's mark. Without one, the menu shows a generic play icon. */
+  logo?: string;
+};
+
+const players: Record<ExternalPlayerId, ExternalPlayer> = {
+    iina: { id: "iina", name: "IINA", logo: "/logo/players/iina.svg" },
+    vlc: { id: "vlc", name: "VLC", logo: "/logo/players/vlc.svg" },
+    infuse: { id: "infuse", name: "Infuse", logo: "/logo/players/infuse.svg" },
+    mpv: { id: "mpv", name: "mpv", logo: "/logo/players/mpv.svg" },
+    // No usable vector of the PotPlayer or MPC-HC mark is published.
+    potplayer: { id: "potplayer", name: "PotPlayer" },
+    "mpc-hc": { id: "mpc-hc", name: "MPC-HC" },
+};
+
+export type BrowserPlatform = "macos" | "windows" | "ios" | "android" | "other";
+
+/** Players a browser can reach through a URL scheme the player registers. */
+const browserPlayers: Record<BrowserPlatform, ExternalPlayerId[]> = {
+    macos: ["iina", "infuse"],
+    windows: ["potplayer"],
+    ios: ["vlc", "infuse"],
+    android: ["vlc", "mpv"],
+    other: [],
+};
+
+export function browserPlatform(nav: Pick<Navigator, "userAgent" | "platform" | "maxTouchPoints"> & { userAgentData?: { platform?: string } }): BrowserPlatform {
+    const platform = (nav.userAgentData?.platform || nav.platform || "").toLowerCase();
+    const agent = nav.userAgent.toLowerCase();
+    if (/android/.test(agent)) return "android";
+    if (/iphone|ipad|ipod/.test(agent) || (platform.startsWith("mac") && nav.maxTouchPoints > 1)) return "ios";
+    if (platform.startsWith("mac")) return "macos";
+    if (platform.startsWith("win")) return "windows";
+    return "other";
+}
+
+/** The desktop app reports installed players. Browsers get scheme players. */
+export function availableExternalPlayers(bridge: Pick<DesktopBridge, "capabilities"> | undefined, platform: BrowserPlatform): ExternalPlayer[] {
+    const ids = bridge ? bridge.capabilities?.externalPlayers ?? [] : browserPlayers[platform];
+    return ids.filter(id => id in players).map(id => players[id]);
+}
+
+/** An absolute HTTP(S) stream address, or null for blob and other local sources. */
+export function shareableStreamUrl(value: string | null | undefined, base: string): string | null {
+    if (!value) return null;
+    try {
+        const url = new URL(value, base);
+        return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+    } catch {
+        return null;
+    }
+}
+
+/** The link that opens a stream in a player from a browser. */
+export function externalPlayerLink(id: ExternalPlayerId, streamUrl: string, platform: BrowserPlatform): string | null {
+    const encoded = encodeURIComponent(streamUrl);
+    switch (id) {
+    case "iina": return `iina://weblink?url=${encoded}`;
+    case "infuse": return `infuse://x-callback-url/play?url=${encoded}`;
+    case "potplayer": return `potplayer://${streamUrl}`;
+    case "vlc":
+        if (platform === "android") return androidIntent(streamUrl, "org.videolan.vlc");
+        return `vlc-x-callback://x-callback-url/stream?url=${encoded}`;
+    case "mpv": return platform === "android" ? androidIntent(streamUrl, "is.xyz.mpv") : null;
+    default: return null;
+    }
+}
+
+function androidIntent(streamUrl: string, packageName: string) {
+    const url = new URL(streamUrl);
+    const scheme = url.protocol.slice(0, -1);
+    return `intent://${url.href.slice(url.protocol.length + 2)}#Intent;scheme=${scheme};action=android.intent.action.VIEW;type=video/*;package=${packageName};end`;
+}
