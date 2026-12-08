@@ -12,7 +12,7 @@
         "@ai-sdk/openai": "^4.0.108",
         "@ai-sdk/openai-compatible": "^3.0.84",
         "@ai-sdk/react": "^4.0.166",
-        "@aiostreams/webgpu-player": "0.5.0",
+        "@aiostreams/webgpu-player": "0.5.2",
         "@base-ui/react": "^1.9.0",
         "@dnd-kit/core": "^6.3.1",
         "@dnd-kit/modifiers": "^9.0.0",
@@ -56,6 +56,7 @@
         "embla-carousel-react": "^8.6.0",
         "framer-motion": "^12.43.0",
         "hls-video-element": "^1.5.12",
+        "input-otp": "^1.5.0",
         "ipaddr.js": "^2.5.0",
         "jose": "^6.2.15",
         "jotai": "^2.20.3",
@@ -131,7 +132,7 @@
 
     "@ai-sdk/react": ["@ai-sdk/react@4.0.166", "", { "dependencies": { "@ai-sdk/mcp": "2.0.90", "@ai-sdk/provider": "4.0.35", "@ai-sdk/provider-utils": "5.0.74", "ai": "7.0.162", "swr": "^2.4.1", "throttleit": "2.1.0" }, "peerDependencies": { "react": "^18 || ~19.0.1 || ~19.1.2 || ^19.2.1" } }, "sha512-/VmUL9WPMIZ8cctoZFmQSZ7SorvbxMF6eJF88QhnvdsZ/oRKZhzqVmsSYZEqbitkZqL+sLYgISUjg0y12+xfsg=="],
 
-    "@aiostreams/webgpu-player": ["@aiostreams/webgpu-player@0.5.0", "", {}, "sha512-GRmGH0YvBziL7hCmn7UClR4ry0nmVGGwABoyEUujnGbm3ydoGTSn7zy/dmkEhEe77zF44AmkVFKMoy2bX+GMJw=="],
+    "@aiostreams/webgpu-player": ["@aiostreams/webgpu-player@0.5.2", "", {}, "sha512-eqFkip9SO4+X5rXgm1OePOi6A8UNYzG+FhLhDtay1YgFG86j9OoHjdxzZ2zfC9G1iTNSU5EeQtJiCSW1cbrSmg=="],
 
     "@alloc/quick-lru": ["@alloc/quick-lru@5.3.0", "", {}, "sha512-U4+70Pc5ZS9osnCBCE5Jha/ciHM+Yp+CNMNC/7HvYbNRk1Ldd+f7qO65W5qfhu/TCv+/ozljlXXe9Nj8419DMA=="],
 
@@ -1800,6 +1801,8 @@
     "inherits": ["inherits@2.0.4", "", {}, "sha512-k/vGaX4/Yla3WzyMCvTQOXYeIHvqOKtnqBduzTHpzpQZzAskKMhZ2K+EnBiSM9zGSoIFeMpXKxa4dYeZIQqewQ=="],
 
     "inline-style-parser": ["inline-style-parser@0.2.9", "", {}, "sha512-IttN8BqKLxzUrnTqHI+/hwAJQItBAUjdoHERCDv+oOuX48VP6bzW8+QjOXSfoevzq3YrYAwX1uLHp8TqO9yIeg=="],
+
+    "input-otp": ["input-otp@1.5.0", "", { "peerDependencies": { "react": "^16.8 || ^17.0 || ^18.0 || ^19.0.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0.0 || ^19.0.0-rc" } }, "sha512-3AcfdW1sNG0FmSA5hHMBXG7jNW5CdcdKs8ln8JOmn6S2SRkoXoJx+2UwC+ZvjflfnOdHJx0SfQ9/YjlxVYLtGQ=="],
 
     "internal-slot": ["internal-slot@1.1.0", "", { "dependencies": { "es-errors": "^1.3.0", "hasown": "^2.0.2", "side-channel": "^1.1.0" } }, "sha512-4gd7VpWNQNB4UKKCFFVcp1AVv+FMOgs9NKzjHKusc8jTMhd5eL1NqQqOpE0KzMds804/yHlglp3uxgluOqAPLw=="],
 
