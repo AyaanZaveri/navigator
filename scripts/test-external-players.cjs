@@ -22,7 +22,9 @@ assert.deepEqual(ids(availableExternalPlayers(undefined, 'other')), []);
 assert.deepEqual(ids(availableExternalPlayers({ capabilities: { externalPlayers: ['vlc', 'unknown', 'mpc-hc'] } }, 'macos')), ['vlc', 'mpc-hc'],
     'The desktop app list wins, and unknown players are ignored');
 assert.deepEqual(ids(availableExternalPlayers({ capabilities: {} }, 'macos')), [], 'Older desktop builds cannot open other players');
-assert.deepEqual(Array.from(availableExternalPlayers({ capabilities: { externalPlayers: ['potplayer', 'mpc-hc'] } }, 'windows'), player => player.logo), ['/logo/players/potplayer.webp', undefined], 'MPC-HC falls back to a generic icon');
+assert.deepEqual(Array.from(availableExternalPlayers({ capabilities: { externalPlayers: ['vlc', 'mpc-hc'] } }, 'windows'), player => player.logo), ['/logo/players/vlc.webp', undefined], 'MPC-HC falls back to a generic icon');
+assert.deepEqual(ids(availableExternalPlayers({ capabilities: { externalPlayers: ['potplayer', 'vlc'] } }, 'windows')), ['vlc'], 'PotPlayer is no longer offered');
+assert.deepEqual(ids(availableExternalPlayers(undefined, 'windows')), [], 'Windows browsers have no scheme players');
 
 const base = 'https://navigator.test/watch';
 assert.equal(shareableStreamUrl('/api/stream/1.mkv', base), 'https://navigator.test/api/stream/1.mkv');
@@ -33,7 +35,6 @@ const stream = 'https://cdn.example/Movie (2024).mkv?api_key=a&b=c';
 const parsed = new URL(stream).href;
 assert.equal(externalPlayerLink('iina', parsed, 'macos'), `iina://weblink?url=${encodeURIComponent(parsed)}`);
 assert.equal(externalPlayerLink('infuse', parsed, 'macos'), `infuse://x-callback-url/play?url=${encodeURIComponent(parsed)}`);
-assert.equal(externalPlayerLink('potplayer', parsed, 'windows'), `potplayer://${parsed}`);
 assert.equal(externalPlayerLink('vlc', parsed, 'ios'), `vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(parsed)}`);
 assert.equal(externalPlayerLink('vlc', parsed, 'android'),
     'intent://cdn.example/Movie%20(2024).mkv?api_key=a&b=c#Intent;scheme=https;action=android.intent.action.VIEW;type=video/*;package=org.videolan.vlc;end');

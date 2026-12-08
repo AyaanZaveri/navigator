@@ -14,7 +14,6 @@ const players: Record<ExternalPlayerId, ExternalPlayer> = {
     vlc: { id: "vlc", name: "VLC", logo: "/logo/players/vlc.webp" },
     infuse: { id: "infuse", name: "Infuse", logo: "/logo/players/infuse.webp" },
     mpv: { id: "mpv", name: "mpv", logo: "/logo/players/mpv.webp" },
-    potplayer: { id: "potplayer", name: "PotPlayer", logo: "/logo/players/potplayer.webp" },
     // MPC-HC's only mark is the "321" clapperboard, which reads poorly at menu size.
     "mpc-hc": { id: "mpc-hc", name: "MPC-HC" },
 };
@@ -24,7 +23,8 @@ export type BrowserPlatform = "macos" | "windows" | "ios" | "android" | "other";
 /** Players a browser can reach through a URL scheme the player registers. */
 const browserPlayers: Record<BrowserPlatform, ExternalPlayerId[]> = {
     macos: ["iina", "infuse"],
-    windows: ["potplayer"],
+    // Windows players register no URL scheme that a browser can open.
+    windows: [],
     ios: ["vlc", "infuse"],
     android: ["vlc", "mpv"],
     other: [],
@@ -67,7 +67,6 @@ export function externalPlayerLink(id: ExternalPlayerId, streamUrl: string, plat
     switch (id) {
     case "iina": return `iina://weblink?url=${encoded}`;
     case "infuse": return `infuse://x-callback-url/play?url=${encoded}`;
-    case "potplayer": return `potplayer://${streamUrl}`;
     case "vlc":
         if (platform === "android") return androidIntent(streamUrl, "org.videolan.vlc");
         return `vlc-x-callback://x-callback-url/stream?url=${encoded}`;

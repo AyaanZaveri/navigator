@@ -12,17 +12,14 @@ pub enum ExternalPlayer {
     Iina,
     Infuse,
     Mpv,
-    #[serde(rename = "potplayer")]
-    PotPlayer,
     MpcHc,
 }
 
-const ALL: [ExternalPlayer; 6] = [
+const ALL: [ExternalPlayer; 5] = [
     ExternalPlayer::Iina,
     ExternalPlayer::Vlc,
     ExternalPlayer::Infuse,
     ExternalPlayer::Mpv,
-    ExternalPlayer::PotPlayer,
     ExternalPlayer::MpcHc,
 ];
 
@@ -121,8 +118,6 @@ fn launcher(player: ExternalPlayer) -> Option<Launch> {
     };
     match player {
         ExternalPlayer::Vlc => installed(&[r"VideoLAN\VLC\vlc.exe"]).map(|path| Launch::Executable(path, &[])),
-        ExternalPlayer::PotPlayer => installed(&[r"DAUM\PotPlayer\PotPlayerMini64.exe", r"DAUM\PotPlayer\PotPlayerMini.exe", r"PotPlayer\PotPlayerMini64.exe"])
-            .map(|path| Launch::Executable(path, &[])),
         ExternalPlayer::MpcHc => installed(&[r"MPC-HC\mpc-hc64.exe", r"MPC-HC\mpc-hc.exe"]).map(|path| Launch::Executable(path, &[])),
         ExternalPlayer::Mpv => on_path("mpv.exe").map(|path| Launch::Executable(path, &["--force-window=immediate", "--"])),
         ExternalPlayer::Iina | ExternalPlayer::Infuse => None,
@@ -158,7 +153,7 @@ mod tests {
 
     #[test]
     fn player_names_match_the_web_client() {
-        for (player, name) in [(ExternalPlayer::Vlc, "vlc"), (ExternalPlayer::PotPlayer, "potplayer"), (ExternalPlayer::MpcHc, "mpc-hc"), (ExternalPlayer::Iina, "iina")] {
+        for (player, name) in [(ExternalPlayer::Vlc, "vlc"), (ExternalPlayer::MpcHc, "mpc-hc"), (ExternalPlayer::Iina, "iina")] {
             assert_eq!(serde_json::to_string(&player).unwrap(), format!("\"{name}\""));
         }
     }

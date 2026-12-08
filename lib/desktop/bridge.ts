@@ -94,7 +94,7 @@ export type NativeRequest =
   | { type: "stream-warm"; url: string; headers?: Record<string, string>; bytes?: number; startPosition?: number }
   | { type: "open-external"; player: ExternalPlayerId; url: string };
 
-export type ExternalPlayerId = "iina" | "vlc" | "infuse" | "mpv" | "potplayer" | "mpc-hc";
+export type ExternalPlayerId = "iina" | "vlc" | "infuse" | "mpv" | "mpc-hc";
 
 export type SystemMediaMetadata = { title: string; subtitle?: string; artwork?: string };
 
