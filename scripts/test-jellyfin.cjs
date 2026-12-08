@@ -127,5 +127,57 @@ const user = n => ({ ...session, userId: `user-${n}` });
     server = fakeServer({ ignoresFilter: true, catalog: [{ Id: 'other', Type: 'Movie', ProviderIds: { Imdb: 'tt2' } }] });
     assert.deepEqual(plain(await server.streams.jellyfinStreams(user(4), 'movie', 'tt7')), []);
 
-    console.log('PASS: Jellyfin private-network reach, server address normalization, media IDs, technical lines, direct-play streams and title lookup.');
+    // Playback reports name the item and version from the stream address, and only on the connected server.
+    const urls = load('lib/media/jellyfin-playback.ts', {}, globals);
+    const item = '6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+    const address = `https://media.example.com/jellyfin/Videos/${item}/stream?static=true&mediaSourceId=abc123&ApiKey=secret`;
+    const reported = urls.jellyfinReportSource(address);
+    assert.equal(reported, `https://media.example.com/jellyfin/Videos/${item}/stream?static=true&mediaSourceId=abc123`, 'The token stays in the browser');
+    for (const other of [null, 'https://cdn.example.com/movie.mkv', 'https://media.example.com/Videos/x/stream?static=true', 'not a url']) {
+        assert.equal(urls.jellyfinReportSource(other), undefined, String(other));
+    }
+    assert.deepEqual(plain(urls.parseJellyfinStream(reported, 'https://media.example.com/jellyfin')), { itemId: item, mediaSourceId: 'abc123' });
+    for (const server of ['https://other.example.com/jellyfin', 'http://media.example.com/jellyfin', 'https://media.example.com/jelly', 'https://media.example.com/jellyfin/sub']) {
+        assert.equal(urls.parseJellyfinStream(reported, server), null, `Not reported to ${server}`);
+    }
+    assert.equal(urls.parseJellyfinStream(reported.replace(item, '..%2Fadmin'), 'https://media.example.com/jellyfin'), null, 'Item IDs are validated');
+    assert.equal(urls.parseJellyfinStream(reported.replace('abc123', 'a%2Fb'), 'https://media.example.com/jellyfin'), null, 'Version IDs are validated');
+    assert.deepEqual(plain(urls.parseJellyfinStream(`https://media.example.com/jellyfin/Videos/${item.replace(/-/g, '')}/stream?mediaSourceId=abc123`, 'https://media.example.com/jellyfin')),
+        { itemId: item.replace(/-/g, ''), mediaSourceId: 'abc123' }, 'Compact item IDs also work');
+
+    /** A fake Jellyfin that records playstate calls. */
+    function playstateServer({ played = false, modernMark = true } = {}) {
+        const calls = [];
+        const jellyfin = async (_session, path, request = {}) => {
+            calls.push({ path, method: request.method ?? 'GET', body: request.body, query: request.query });
+            if (path === '/Items') return { Items: [{ Id: item, UserData: { Played: played } }] };
+            if (path.startsWith('/UserPlayedItems/') && !modernMark) throw new api.JellyfinError('Not found', 404);
+            return undefined;
+        };
+        return { calls, playstate: load('lib/server/jellyfin/playstate.ts', { 'server-only': {}, './api': { jellyfin, JellyfinError: api.JellyfinError } }, globals) };
+    }
+    const report = { itemId: item, mediaSourceId: 'abc123', positionSeconds: 61.5, playSessionId: 'play-1' };
+    let state = playstateServer();
+    await state.playstate.reportJellyfinPlayback(session, 'start', report);
+    await state.playstate.reportJellyfinPlayback(session, 'progress', { ...report, positionSeconds: 90, paused: true });
+    await state.playstate.reportJellyfinPlayback(session, 'stopped', { ...report, positionSeconds: 120 });
+    assert.deepEqual(state.calls.map(call => `${call.method} ${call.path}`), ['POST /Sessions/Playing', 'POST /Sessions/Playing/Progress', 'POST /Sessions/Playing/Stopped']);
+    assert.deepEqual(plain(state.calls[0].body), { ItemId: item, MediaSourceId: 'abc123', PositionTicks: 615000000, PlaySessionId: 'play-1', CanSeek: true, IsPaused: false, PlayMethod: 'DirectPlay' });
+    assert.equal(state.calls[1].body.IsPaused, true);
+    assert.equal(state.calls[1].body.PositionTicks, 900000000);
+    assert.deepEqual(plain(state.calls[2].body), { ItemId: item, MediaSourceId: 'abc123', PositionTicks: 1200000000, PlaySessionId: 'play-1' }, 'A stop has no player state');
+
+    // Stopping at the credits finishes the video for Navigator. Jellyfin learns it too.
+    state = playstateServer();
+    await state.playstate.reportJellyfinPlayback(session, 'stopped', { ...report, finished: true });
+    assert.deepEqual(state.calls.map(call => `${call.method} ${call.path}`), ['POST /Sessions/Playing/Stopped', 'GET /Items', `POST /UserPlayedItems/${item}`]);
+    assert.equal(state.calls[2].query.userId, session.userId);
+    state = playstateServer({ played: true });
+    await state.playstate.reportJellyfinPlayback(session, 'stopped', { ...report, finished: true });
+    assert.ok(!state.calls.some(call => call.path.startsWith('/UserPlayedItems/')), 'An item Jellyfin already marked is not counted twice');
+    state = playstateServer({ modernMark: false });
+    await state.playstate.reportJellyfinPlayback(session, 'stopped', { ...report, finished: true });
+    assert.equal(state.calls.at(-1).path, `/Users/user/PlayedItems/${item}`, 'Servers before 10.9 use the user path');
+
+    console.log('PASS: Jellyfin private-network reach, server address normalization, media IDs, technical lines, direct-play streams, title lookup and playback reports.');
 })().catch(error => { console.error(error); process.exit(1); });

@@ -85,6 +85,7 @@ import { useSubtitleTiming, useVideoTiming } from "@/lib/media/subtitle-timing";
 import { NAVIGATOR_PLAYBACK_EVENT } from "@/lib/navigator-playback-ack";
 import { WATCH_HISTORY_CHANGED } from "@/lib/watch-history";
 import { createPlaybackReporter } from "@/lib/media/playback-reporter";
+import { jellyfinReportSource } from "@/lib/media/jellyfin-playback";
 
 interface GlobalMediaPlayerProps {
   onToggleAIAsk?: () => void;
@@ -308,9 +309,12 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
             : undefined,
         ended: overrides?.ended ?? false,
         creditsStartSeconds: creditsStart,
+        // A Jellyfin stream also reports to that server, without the token in its address.
+        jellyfinSource: jellyfinReportSource(streamUrl),
+        paused: videoRef.current?.paused ?? false,
       };
     },
-    [creditsStart, currentMedia, duration, mediaDetails?.name, mediaDetails?.poster]
+    [creditsStart, currentMedia, duration, mediaDetails?.name, mediaDetails?.poster, streamUrl]
   );
 
   const sendPlaybackUpdate = useCallback(
