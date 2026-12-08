@@ -110,7 +110,7 @@ export function LoginForm({ onSuccess }: { onSuccess: () => void }) {
     }
 
     return (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-5">
             <Button type="button" variant="outline" size="sm" className="h-10 w-full justify-center gap-2 bg-transparent" disabled={busy} aria-busy={linking && !link || undefined} onClick={signInWithStremio}>
                 {/* Official asset: github.com/Stremio/stremio-brand */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -120,7 +120,7 @@ export function LoginForm({ onSuccess }: { onSuccess: () => void }) {
             {link && <div className="flex flex-col items-center gap-2 text-center text-sm">
                 <p role="status" className="text-balance text-muted-foreground">Complete sign-in in the Stremio window</p>
                 <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
-                    <a draggable={false} href={link.link} target="_blank" rel="noreferrer" className="font-medium text-foreground underline-offset-4 hover:underline">Open Stremio</a>
+                    <a draggable={false} href={link.link} target="_blank" rel="noreferrer" className="font-medium text-foreground underline decoration-foreground/30 underline-offset-4 transition-[text-decoration-color] duration-150 hover:decoration-foreground">Open Stremio</a>
                     <button type="button" className="font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={() => { popup.current?.close(); pendingLink.current = false; setLink(null); setLinking(false); }} draggable={false}>Cancel</button>
                 </div>
             </div>}
@@ -129,15 +129,15 @@ export function LoginForm({ onSuccess }: { onSuccess: () => void }) {
                 <span className="select-none text-xs text-muted-foreground">or</span>
                 <Separator className="flex-1" />
             </div>
-            <form className="flex flex-col gap-3" onSubmit={submit} aria-busy={busy}>
-                <div className="flex flex-col gap-2.5">
+            <form className="flex flex-col gap-4" onSubmit={submit} aria-busy={busy}>
+                <div className="flex flex-col gap-2">
                     <Label htmlFor={`${id}-email`}>Email</Label>
                     <Input id={`${id}-email`} className="h-10" type="email" autoComplete="username" required maxLength={320}
                         value={email} disabled={busy} placeholder="you@example.com"
                         aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined}
                         onChange={event => { setEmail(event.target.value); setError(""); }} />
                 </div>
-                <div className="flex flex-col gap-2.5">
+                <div className="flex flex-col gap-2">
                     <Label htmlFor={`${id}-password`}>Password</Label>
                     <Input id={`${id}-password`} className="h-10" type="password" autoComplete="current-password" required maxLength={4096}
                         value={password} disabled={busy} placeholder="Password"
@@ -151,7 +151,7 @@ export function LoginForm({ onSuccess }: { onSuccess: () => void }) {
             </form>
             <p className="text-center text-sm text-muted-foreground">
                 {"Don’t have an account?"}{" "}
-                <a draggable={false} href="https://web.stremio.com/#/intro" target="_blank" rel="noreferrer" className="font-medium text-foreground underline-offset-4 hover:underline">Sign up</a>
+                <a draggable={false} href="https://web.stremio.com/#/intro" target="_blank" rel="noreferrer" className="font-medium text-foreground underline decoration-foreground/30 underline-offset-4 transition-[text-decoration-color] duration-150 hover:decoration-foreground">Sign up</a>
             </p>
         </div>
     );

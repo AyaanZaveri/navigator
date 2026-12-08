@@ -41,16 +41,16 @@ export function NuvioLoginForm({ onSuccess }: { onSuccess: () => void }) {
     }
 
     return (
-        <div className="flex flex-col gap-4">
-            <form className="flex flex-col gap-3" onSubmit={submit} aria-busy={submitting}>
-                <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-5">
+            <form className="flex flex-col gap-4" onSubmit={submit} aria-busy={submitting}>
+                <div className="flex flex-col gap-2">
                     <Label htmlFor={`${id}-email`}>Email</Label>
                     <Input id={`${id}-email`} className="h-10" type="email" autoComplete="username" required maxLength={320}
                         value={email} disabled={submitting} placeholder="you@example.com"
                         aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined}
                         onChange={event => { setEmail(event.target.value); setError(""); }} />
                 </div>
-                <div className="flex flex-col gap-2.5">
+                <div className="flex flex-col gap-2">
                     <Label htmlFor={`${id}-password`}>Password</Label>
                     <Input id={`${id}-password`} className="h-10" type="password" autoComplete="current-password" required maxLength={4096}
                         value={password} disabled={submitting} placeholder="Password"
@@ -64,7 +64,7 @@ export function NuvioLoginForm({ onSuccess }: { onSuccess: () => void }) {
             </form>
             <p className="text-center text-sm text-muted-foreground">
                 {"Don’t have an account?"}{" "}
-                <a draggable={false} href="https://nuvio.tv" target="_blank" rel="noreferrer" className="font-medium text-foreground underline-offset-4 hover:underline">Sign up</a>
+                <a draggable={false} href="https://nuvio.tv" target="_blank" rel="noreferrer" className="font-medium text-foreground underline decoration-foreground/30 underline-offset-4 transition-[text-decoration-color] duration-150 hover:decoration-foreground">Sign up</a>
             </p>
         </div>
     );
