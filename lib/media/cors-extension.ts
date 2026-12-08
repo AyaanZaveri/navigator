@@ -5,6 +5,8 @@
  */
 export const CORS_EXTENSION_NAME = "Allow CORS";
 export const CORS_EXTENSION_ICON = "/logo/allow-cors.png";
+/** The toolbar icon while the extension is off, which is what people look for to turn it on. */
+export const CORS_EXTENSION_OFF_ICON = "/logo/allow-cors-off.png";
 
 export type CorsExtensionStore = { browser: "Chrome" | "Edge" | "Firefox"; url: string; icon: string };
 

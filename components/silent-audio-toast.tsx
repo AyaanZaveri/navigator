@@ -1,8 +1,9 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
 import { ActionToast } from "@/components/ui/action-toast";
-import { CORS_EXTENSION_NAME, type CorsExtensionStore } from "@/lib/media/cors-extension";
+import { CORS_EXTENSION_NAME, CORS_EXTENSION_OFF_ICON, type CorsExtensionStore } from "@/lib/media/cors-extension";
 
 /**
  * Shown when browser playback has video but the browser can't decode the
@@ -22,7 +23,8 @@ export function SilentAudioToast({ store, onRetry, onEnableProxy, onClose }: {
         primary={{ label: "Enable proxy", onClick: onEnableProxy }} onClose={onClose} />;
     return <ActionToast title={title}
         description={storeOpened
-            ? `Turn on ${CORS_EXTENSION_NAME} from your toolbar, then try again`
+            ? <>Turn on <Image src={CORS_EXTENSION_OFF_ICON} width={12} height={12} alt="" unoptimized
+                className="me-1 inline-block size-3 rounded-[2px] align-[-0.0625rem]" />{CORS_EXTENSION_NAME} from your toolbar, then try again</>
             : `Add the free ${CORS_EXTENSION_NAME} extension to play it`}
         primary={storeOpened
             ? { label: "Try again", onClick: onRetry }
