@@ -1,0 +1,265 @@
+/* Accounts use the same translucent material as the settings category rail,
+ * so each account reads as one object over the dot field. */
+
+.stack {
+  display: flex;
+  min-width: 0;
+  max-width: 38rem;
+  flex-direction: column;
+  gap: .75rem;
+}
+
+/* Two overlapping service marks introduce the combined accounts. */
+.linked {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: .875rem;
+  margin-block-end: .5rem;
+}
+
+.linkedMarks {
+  display: flex;
+  flex: none;
+}
+
+.linkedMarks > .mark + .mark {
+  margin-inline-start: -.625rem;
+}
+
+.linkedMarks > .mark {
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  border-radius: .75rem;
+  /* The second mark overlaps the first, so give it a solid backing. */
+  background: var(--surface);
+}
+
+.linkedMarks > .mark:first-child { transform: rotate(-6deg); }
+.linkedMarks > .mark:last-child { transform: rotate(6deg); }
+
+.card {
+  --card-edge: color-mix(in oklab, var(--border) 60%, transparent);
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  border-radius: 1.25rem;
+  background: color-mix(in oklab, var(--surface) 45%, transparent);
+  box-shadow: inset 0 0 0 1px var(--card-edge);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+}
+
+.card[data-variant="add"] {
+  background: transparent;
+  box-shadow: none;
+  outline: 1px dashed var(--card-edge);
+  outline-offset: -1px;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .875rem;
+  padding: 1rem;
+}
+
+.mark {
+  display: grid;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  flex: none;
+  place-items: center;
+  border-radius: .875rem;
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  box-shadow: inset 0 0 0 1px var(--image-outline);
+}
+
+.identity {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: .125rem;
+}
+
+.identity h2 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.33;
+  letter-spacing: -.01em;
+}
+
+.identity p {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: .8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: .75rem;
+  padding: .875rem 1rem 1rem;
+  border-block-start: 1px solid var(--card-edge);
+}
+
+.hint {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: .8125rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.hint > svg { flex: none; }
+
+/* Profiles: large avatars with the name below, like a profile picker. */
+.profiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  /* Line the first avatar up with the service mark above it. */
+  margin-inline: -.75rem;
+}
+
+.profile {
+  display: flex;
+  inline-size: 5rem;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: .5rem;
+  padding: .625rem .25rem .5rem;
+  border-radius: .875rem;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  text-align: center;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+
+.profile[aria-checked="true"] {
+  color: var(--foreground);
+  cursor: default;
+}
+
+.profile[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: .52;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .profile:not([aria-checked="true"]):not([aria-disabled="true"]):hover {
+    background: color-mix(in oklab, var(--surface) 55%, transparent);
+    color: var(--foreground);
+  }
+}
+
+.avatarFrame {
+  position: relative;
+  display: grid;
+  inline-size: 3.5rem;
+  block-size: 3.5rem;
+  place-items: center;
+  transition: transform 150ms var(--ease-standard);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .profile:not([aria-disabled="true"]):active .avatarFrame { transform: scale(.96); }
+}
+
+/* One ring follows the chosen profile. It sits outside the avatar, so the avatar never changes size. */
+.ring {
+  position: absolute;
+  inset: -.3125rem;
+  border: 2px solid var(--foreground);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+/* While a profile opens, a short arc circles its avatar. */
+.pendingRing {
+  position: absolute;
+  inset: -.3125rem;
+  border: 2px solid color-mix(in oklab, var(--foreground) 18%, transparent);
+  border-block-start-color: var(--foreground);
+  border-radius: 50%;
+  animation: spin 900ms linear infinite;
+  pointer-events: none;
+}
+
+@keyframes spin { to { transform: rotate(1turn); } }
+
+.badge {
+  position: absolute;
+  inset-block-end: -.125rem;
+  inset-inline-end: -.125rem;
+  display: grid;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--popover);
+  box-shadow: inset 0 0 0 1px var(--border), 0 1px 3px rgb(0 0 0 / .18);
+  color: var(--foreground);
+}
+
+.name {
+  display: flex;
+  max-inline-size: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  font-size: .8125rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.nameText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail {
+  margin-block-start: -.375rem;
+  color: var(--muted-foreground);
+  font-size: .75rem;
+  line-height: 1.35;
+}
+
+.signOut {
+  white-space: nowrap;
+}
+
+@container settings-panel (max-width: 24rem) {
+  .header { grid-template-columns: auto minmax(0, 1fr); }
+  .header > :last-child { grid-column: 1 / -1; justify-self: start; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile, .avatarFrame { transition: none; }
+  .pendingRing { animation: none; border-color: var(--foreground); opacity: .5; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .card:not([data-variant="add"]) {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

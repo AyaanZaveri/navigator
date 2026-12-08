@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
-import { Check, Lock } from "lucide-react";
+import { LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { Lock, Plus, UsersRound } from "lucide-react";
 import { toast } from "sonner";
 import { getAccountsOverview, signOutAccount, switchProfile, type AccountOverview } from "@/app/actions/accounts";
 import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
@@ -18,6 +19,8 @@ import { ActivityTextShimmer } from "@/components/motion-primitives/activity-tex
 import { useStreamQueries } from "@/components/stream-query-provider";
 import { useAccountAccess } from "@/contexts/account-context";
 import surface from "@/components/account-ui/surface.module.css";
+import { motionTokens } from "@/components/arc/lib/motion-tokens";
+import css from "./account-settings.module.css";
 import styles from "@/app/(main)/settings/settings.module.css";
 import type { AccountProfile, SyncProvider } from "@/lib/server/sync/types";
 
@@ -56,7 +59,7 @@ function initialOf(name: string) {
     return Array.from(name.trim())[0]?.toLocaleUpperCase() ?? "?";
 }
 
-const AVATAR = "flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-semibold outline outline-1 -outline-offset-1 outline-[var(--image-outline)]";
+const AVATAR = "flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full text-lg font-semibold outline outline-1 -outline-offset-1 outline-[var(--image-outline)]";
 
 function ProfileAvatar({ profile }: { profile: AccountProfile }) {
     const image = safeImageUrl(profile.imageUrl);
@@ -74,84 +77,100 @@ function ProfileAvatar({ profile }: { profile: AccountProfile }) {
     </span>;
 }
 
-type RadioRow = {
-    value: string;
-    label: string;
-    detail?: ReactNode;
-    leading?: ReactNode;
-    /** A status icon shown in the checkmark column while the row is not chosen. */
-    status?: ReactNode;
-    /** Keeps the row focusable and announced, but it can't be chosen. */
-    unavailable?: boolean;
-};
-
-/** Checkmarked radio rows for one choice. Choosing a row starts a server change,
- * so arrow keys only move focus. Space or Enter chooses the focused row. */
-function RadioRows({ labelledBy, describedBy, rows, value, pending, busy, pendingLabel, onSelect }: {
+/** Profile tiles for one choice. Choosing a tile starts a server change,
+ * so arrow keys only move focus. Space or Enter chooses the focused tile. */
+function ProfilePicker({ provider, labelledBy, describedBy, profiles, pending, busy, onSelect }: {
+    provider: SyncProvider;
     labelledBy: string;
     describedBy?: string;
-    rows: RadioRow[];
-    value: string | null;
+    profiles: AccountProfile[];
     pending: string | null;
     busy: boolean;
-    pendingLabel: string;
-    onSelect: (_value: string, _element: HTMLButtonElement) => void;
+    onSelect: (_profile: AccountProfile, _element: HTMLButtonElement) => void;
 }) {
     const group = useRef<HTMLDivElement>(null);
+    const reducedMotion = useReducedMotion();
     const [focused, setFocused] = useState<string | null>(null);
-    const stop = rows.some(row => row.value === focused) ? focused
-        : rows.some(row => row.value === value) ? value : rows[0]?.value;
+    const value = profiles.find(profile => profile.active)?.id ?? null;
+    const stop = profiles.some(profile => profile.id === focused) ? focused
+        : profiles.some(profile => profile.id === value) ? value : profiles[0]?.id;
+    const name = PROVIDER_NAMES[provider];
 
     function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-        const last = rows.length - 1;
+        const last = profiles.length - 1;
         const target = event.key === "ArrowDown" || event.key === "ArrowRight" ? (index === last ? 0 : index + 1)
             : event.key === "ArrowUp" || event.key === "ArrowLeft" ? (index === 0 ? last : index - 1)
                 : event.key === "Home" ? 0 : event.key === "End" ? last : -1;
-        if (target < 0 || !rows[target]) return;
+        if (target < 0 || !profiles[target]) return;
         event.preventDefault();
-        group.current?.querySelector<HTMLElement>(`[data-value="${CSS.escape(rows[target].value)}"]`)?.focus();
+        group.current?.querySelector<HTMLElement>(`[data-value="${CSS.escape(profiles[target].id)}"]`)?.focus();
     }
 
-    return <div ref={group} role="radiogroup" aria-labelledby={labelledBy} aria-describedby={describedBy} aria-busy={busy || undefined}
-        className="flex min-w-0 max-w-[32rem] flex-col gap-1"
-        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(null); }}>
-        {rows.map((row, index) => {
-            const checked = row.value === value;
-            const isPending = pending === row.value;
-            return <button key={row.value} type="button" role="radio" data-value={row.value} draggable={false}
-                aria-checked={checked} aria-disabled={row.unavailable || undefined} aria-busy={isPending || undefined}
-                tabIndex={row.value === stop ? 0 : -1}
-                onFocus={() => setFocused(row.value)}
-                onKeyDown={event => onKeyDown(event, index)}
-                onClick={event => { if (!checked && !row.unavailable && !busy) onSelect(row.value, event.currentTarget); }}
-                className="flex min-h-11 w-full min-w-0 items-center gap-3 rounded-[.75rem] border border-transparent px-3 py-1.5 text-left text-sm transition-[background-color,border-color] duration-[var(--duration-fast)] motion-reduce:transition-none not-aria-checked:not-aria-disabled:hover:bg-[color-mix(in_oklab,var(--surface)_45%,transparent)] aria-checked:border-[var(--border)] aria-checked:bg-[color-mix(in_oklab,var(--surface)_85%,transparent)] aria-disabled:cursor-not-allowed aria-disabled:opacity-[0.52]">
-                {row.leading}
-                <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate font-medium" title={row.label}>
-                        {isPending ? <ActivityTextShimmer>{pendingLabel}</ActivityTextShimmer> : row.label}
+    return <LayoutGroup id={`profiles-${provider}`}>
+        <div ref={group} role="radiogroup" aria-labelledby={labelledBy} aria-describedby={describedBy} aria-busy={busy || undefined}
+            className={css.profiles}
+            onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(null); }}>
+            {profiles.map((profile, index) => {
+                const checked = profile.id === value;
+                const isPending = pending === profile.id;
+                const status = profile.locked ? `Locked in ${name}` : profile.hasPin ? "PIN required" : null;
+                return <button key={profile.id} type="button" role="radio" data-value={profile.id} draggable={false}
+                    className={css.profile} title={profile.name}
+                    aria-checked={checked} aria-disabled={profile.locked || undefined} aria-busy={isPending || undefined}
+                    tabIndex={profile.id === stop ? 0 : -1}
+                    onFocus={() => setFocused(profile.id)}
+                    onKeyDown={event => onKeyDown(event, index)}
+                    onClick={event => { if (!checked && !profile.locked && !busy) onSelect(profile, event.currentTarget); }}>
+                    <span className={css.avatarFrame}>
+                        <ProfileAvatar key={profile.imageUrl ?? ""} profile={profile} />
+                        {checked && <motion.span className={css.ring} layoutId="profile-ring" initial={false}
+                            transition={reducedMotion ? { duration: 0 } : motionTokens.spring.smooth} aria-hidden="true" />}
+                        {isPending && <span className={css.pendingRing} aria-hidden="true" />}
+                        {status && <span className={css.badge} aria-hidden="true"><Lock className="size-2.5" strokeWidth={2.5} /></span>}
                     </span>
-                    {row.detail && <span className="text-[.8125rem] leading-[1.4] text-muted-foreground [overflow-wrap:anywhere]">{row.detail}</span>}
-                </span>
-                {/* One fixed column keeps the checkmark and status icons aligned on every row. */}
-                <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center">
-                    {checked ? <Check className="size-4" /> : row.status}
-                </span>
-            </button>;
-        })}
-    </div>;
+                    <span className={css.name}>
+                        {isPending
+                            ? <ActivityTextShimmer className={css.nameText}>{profile.name}</ActivityTextShimmer>
+                            : <span className={css.nameText}>{profile.name}</span>}
+                    </span>
+                    {profile.locked && <span className={css.detail} aria-hidden="true">Locked</span>}
+                    {status && <span className="sr-only">{`, ${status}`}</span>}
+                    {isPending && <span className="sr-only">, switching</span>}
+                </button>;
+            })}
+        </div>
+    </LayoutGroup>;
 }
 
-/** Reserves the profile rows while they load. It appears only after a short delay. */
-function ProfilePlaceholder() {
-    return <LoadingPlaceholder className="flex min-w-0 max-w-[32rem] flex-col gap-1">
-        {[0, 1].map(row => <div key={row} className="flex min-h-11 items-center gap-3 px-3 py-1.5">
-            <span className="size-7 shrink-0 rounded-full bg-muted" />
-            <span className="h-3.5 w-24 rounded-full bg-muted" />
-        </div>)}
+/** The two service marks, tilted toward each other, for the combined accounts. */
+function LinkedMarks() {
+    return <span className={css.linkedMarks} aria-hidden="true">
+        {PROVIDERS.map(provider => <span key={provider} className={css.mark}><ProviderLogo provider={provider} className="size-5" /></span>)}
+    </span>;
+}
+
+/** Reserves an account card while accounts load. It appears only after a short delay. */
+function AccountPlaceholder() {
+    return <LoadingPlaceholder className={css.card}>
+        <div className={css.header}>
+            <span className={`${css.mark} bg-muted`} />
+            <span className="flex flex-col gap-2">
+                <span className="h-3.5 w-20 rounded-full bg-muted" />
+                <span className="h-3 w-36 rounded-full bg-muted" />
+            </span>
+        </div>
+        <div className={css.body}>
+            <div className={css.profiles}>
+                {[0, 1].map(tile => <span key={tile} className={css.profile}>
+                    <span className="size-14 rounded-full bg-muted" />
+                    <span className="h-3 w-12 rounded-full bg-muted" />
+                </span>)}
+            </div>
+        </div>
     </LoadingPlaceholder>;
 }
 
-function ProfileList({ account, pending, busy, retrying, onRetry, onSelect }: {
+function ProfileSection({ account, pending, busy, retrying, onRetry, onSelect }: {
     account: AccountOverview;
     pending: string | null;
     busy: boolean;
@@ -163,41 +182,36 @@ function ProfileList({ account, pending, busy, retrying, onRetry, onSelect }: {
     const name = PROVIDER_NAMES[account.provider];
     if (account.profilesError) {
         return <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <p role="alert" className={styles.description}>{account.profilesError}</p>
+            <p role="alert" className={css.hint}>{account.profilesError}</p>
             <Button type="button" variant="outline" size="sm" disabled={retrying} aria-busy={retrying || undefined} onClick={onRetry}>
                 {retrying ? <ActivityTextShimmer>Trying again…</ActivityTextShimmer> : "Try again"}
             </Button>
         </div>;
     }
-    if (!account.profiles) return <ProfilePlaceholder />;
+    if (!account.profiles) {
+        return <LoadingPlaceholder className={css.profiles}>
+            {[0, 1].map(tile => <span key={tile} className={css.profile}>
+                <span className="size-14 rounded-full bg-muted" />
+                <span className="h-3 w-12 rounded-full bg-muted" />
+            </span>)}
+        </LoadingPlaceholder>;
+    }
     if (account.profiles.length < 2) {
-        return <p className={styles.description}>
+        return <p className={css.hint}>
+            <UsersRound className="size-3.5" aria-hidden="true" />
             {account.provider === "stremio" && account.profileLimit <= 1
-                ? "Stremio profiles need a Supporter plan. Profiles you add in Stremio appear here."
-                : `Profiles you add in ${name} appear here.`}
+                ? "Stremio profiles need a Supporter plan. Profiles you add in Stremio appear here"
+                : `Profiles you add in ${name} appear here`}
         </p>;
     }
-    const active = account.profiles.find(profile => profile.active)?.id ?? null;
-    return <div className="flex min-w-0 flex-col gap-2">
-        <p id={`${id}-label`} className="text-sm font-medium">Profile</p>
-        <p id={`${id}-description`} className={styles.description}>
+    return <>
+        <span id={`${id}-label`} className="sr-only">{`${name} profile`}</span>
+        <ProfilePicker provider={account.provider} labelledBy={`${id}-label`} describedBy={`${id}-description`}
+            profiles={account.profiles} pending={pending} busy={busy} onSelect={onSelect} />
+        <p id={`${id}-description`} className={css.hint}>
             {`Each profile has its own library, progress and add-ons. Add or edit profiles in ${name}.`}
         </p>
-        <RadioRows labelledBy={`${id}-label`} describedBy={`${id}-description`} value={active} pending={pending} busy={busy}
-            pendingLabel="Switching…"
-            rows={account.profiles.map(profile => ({
-                value: profile.id,
-                label: profile.name,
-                leading: <ProfileAvatar key={profile.imageUrl ?? ""} profile={profile} />,
-                detail: profile.locked ? `Locked in ${name}` : profile.hasPin ? "PIN required" : undefined,
-                status: (profile.locked || profile.hasPin) ? <Lock className="size-3.5 text-muted-foreground" /> : undefined,
-                unavailable: profile.locked,
-            }))}
-            onSelect={(value, element) => {
-                const profile = account.profiles?.find(item => item.id === value);
-                if (profile) onSelect(profile, element);
-            }} />
-    </div>;
+    </>;
 }
 
 // Stremio and Nuvio profile PINs are four digits.
@@ -341,17 +355,23 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
         </section>;
     }
     if (!accounts) {
-        return <section aria-label="Accounts" aria-busy="true" className={styles.section}>
-            <LoadingPlaceholder className="h-6 w-28 rounded-full bg-muted" />
-            <ProfilePlaceholder />
-        </section>;
+        return <div aria-label="Accounts" aria-busy="true" className={css.stack}>
+            <AccountPlaceholder />
+        </div>;
     }
 
     if (accounts.length === 0) {
-        return <section aria-labelledby="accounts-sign-in" className={styles.section}>
-            <h2 id="accounts-sign-in">Accounts</h2>
-            <p className={styles.description}>Sign in to Stremio or Nuvio to sync your library, Continue Watching and add-ons.</p>
-            <div><Button type="button" variant="outline" size="sm" onClick={requestSignIn}>Sign in</Button></div>
+        return <section aria-labelledby="accounts-sign-in" className={css.stack}>
+            <div className={css.card}>
+                <div className={css.header}>
+                    <LinkedMarks />
+                    <div className={css.identity}>
+                        <h2 id="accounts-sign-in">Accounts</h2>
+                        <p>Sign in to Stremio or Nuvio to sync your library, Continue Watching and add-ons</p>
+                    </div>
+                    <Button type="button" variant="outline" size="sm" onClick={requestSignIn}>Sign in</Button>
+                </div>
+            </div>
         </section>;
     }
 
@@ -360,44 +380,55 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
     const pending = (prefix: string) => busy?.startsWith(prefix) ? busy.slice(prefix.length) : null;
 
     return <>
-        {accounts.length > 1 && <p className={styles.description}>
-            Navigator combines your accounts. Your library, Continue Watching and add-ons come from both, and your progress saves to both.
-        </p>}
-        {accounts.map(account => {
-            const name = PROVIDER_NAMES[account.provider];
-            const signingOut = busy === `signout:${account.provider}`;
-            return <section key={account.provider} aria-labelledby={`account-${account.provider}`} className={styles.section}>
-                <h2 id={`account-${account.provider}`}>{name}</h2>
-                <p className={`${styles.description} [overflow-wrap:anywhere]`}>
-                    {"Signed in as "}<span className="text-foreground">{account.email}</span>
+        <div className={css.stack}>
+            {accounts.length > 1 && <div className={css.linked}>
+                <LinkedMarks />
+                <p className={styles.description}>
+                    Navigator combines your accounts. Your library, Continue Watching and add-ons come from both, and your progress saves to both.
                 </p>
-                <ProfileList account={account} pending={pending(`${account.provider}:`)} busy={!!busy}
-                    retrying={retrying} onRetry={() => { setRetrying(true); void load().finally(() => setRetrying(false)); }}
-                    onSelect={(profile, element) => {
-                        returnFocus.current = element;
-                        void selectProfile(account.provider, profile);
-                    }} />
-                <div>
-                    <Button type="button" variant="outline" size="sm" disabled={!!busy} aria-busy={signingOut || undefined}
-                        onClick={() => void signOut(account.provider)}>
-                        {signingOut ? <ActivityTextShimmer>Signing out…</ActivityTextShimmer> : `Sign out of ${name}`}
+            </div>}
+            {accounts.map(account => {
+                const name = PROVIDER_NAMES[account.provider];
+                const signingOut = busy === `signout:${account.provider}`;
+                return <section key={account.provider} aria-labelledby={`account-${account.provider}`} className={css.card}>
+                    <div className={css.header}>
+                        <span className={css.mark}><ProviderLogo provider={account.provider} className="size-6" /></span>
+                        <div className={css.identity}>
+                            <h2 id={`account-${account.provider}`}>{name}</h2>
+                            <p><span className="sr-only">Signed in as </span>{account.email}</p>
+                        </div>
+                        <Button type="button" variant="outline" size="sm" className={css.signOut} disabled={!!busy}
+                            aria-busy={signingOut || undefined} aria-label={signingOut ? undefined : `Sign out of ${name}`}
+                            onClick={() => void signOut(account.provider)}>
+                            {signingOut ? <ActivityTextShimmer>Signing out…</ActivityTextShimmer> : "Sign out"}
+                        </Button>
+                    </div>
+                    <div className={css.body}>
+                        <ProfileSection account={account} pending={pending(`${account.provider}:`)} busy={!!busy}
+                            retrying={retrying} onRetry={() => { setRetrying(true); void load().finally(() => setRetrying(false)); }}
+                            onSelect={(profile, element) => {
+                                returnFocus.current = element;
+                                void selectProfile(account.provider, profile);
+                            }} />
+                    </div>
+                </section>;
+            })}
+            {missing.map(provider => <section key={provider} aria-labelledby={`account-${provider}`} className={css.card} data-variant="add">
+                <div className={css.header}>
+                    <span className={css.mark}><ProviderLogo provider={provider} className="size-6" /></span>
+                    <div className={css.identity}>
+                        <h2 id={`account-${provider}`}>{PROVIDER_NAMES[provider]}</h2>
+                        <p>{`Combine its library, Continue Watching and add-ons with ${other(provider)}. Progress saves to both.`}</p>
+                    </div>
+                    <Button type="button" variant="outline" size="sm" className={css.signOut} disabled={!!busy}
+                        aria-label={`Sign in to ${PROVIDER_NAMES[provider]}`}
+                        onClick={event => { returnFocus.current = event.currentTarget; setAdding(provider); }}>
+                        <Plus aria-hidden="true" />
+                        Sign in
                     </Button>
                 </div>
-            </section>;
-        })}
-        {missing.map(provider => <section key={provider} aria-labelledby={`account-${provider}`} className={styles.section}>
-            <h2 id={`account-${provider}`}>{PROVIDER_NAMES[provider]}</h2>
-            <p className={styles.description}>
-                {`Sign in to ${PROVIDER_NAMES[provider]} to combine its library, Continue Watching and add-ons with your ${other(provider)} account. Navigator saves your progress to both.`}
-            </p>
-            <div>
-                <Button type="button" variant="outline" size="sm" disabled={!!busy}
-                    onClick={event => { returnFocus.current = event.currentTarget; setAdding(provider); }}>
-                    <ProviderLogo provider={provider} />
-                    {`Sign in to ${PROVIDER_NAMES[provider]}`}
-                </Button>
-            </div>
-        </section>)}
+            </section>)}
+        </div>
         <PinDialog request={pinRequest} finalFocus={returnFocus}
             onClose={() => setPinRequest(null)}
             onPinChange={() => setPinRequest(request => request && { ...request, error: null })}
