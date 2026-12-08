@@ -166,6 +166,7 @@ function harness({ native = false, automatic = false, autoSelectWebStream = true
             if (name === '@/components/use-player-chapters') return { usePlayerChapters: () => [] };
             if (name === '@/lib/media/episode-continuation') return utility('lib/media/episode-continuation.ts');
             if (name === '@/lib/media/stream-playability') return { probeStreamPlayability: async () => 'supported' };
+            if (name === '@/lib/media/silent-browser-fallback') return { SILENT_FALLBACK_TOAST_ID: 'silent-browser-fallback', watchSilentBrowserFallback: () => noOp };
             if (name === '@/lib/media/fetch-playback-streams') return {
                 async fetchPlaybackStreams() { streamFetches++; return streams; },
                 createPlaybackStreamRequest(id, type) { streamFetches++; return { id, type, canonicalId: Promise.resolve(id), snapshot: { streams, pending: 0, total: streams.length, complete: true }, promise: Promise.resolve(streams), subscribe(listener) { listener(this.snapshot); return () => {}; } }; },

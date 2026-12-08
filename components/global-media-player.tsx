@@ -56,6 +56,7 @@ import { resolveMediaFlowSource } from "@/lib/media/mediaflow-source";
 import { useStreamQueries } from "@/components/stream-query-provider";
 import { createPlaybackStreamRequest, fetchPlaybackStreams } from "@/lib/media/fetch-playback-streams";
 import { installWebStartupWatchdog } from "@/lib/media/web-startup-watchdog";
+import { SILENT_FALLBACK_TOAST_ID, watchSilentBrowserFallback } from "@/lib/media/silent-browser-fallback";
 import { resolvePlayback, invalidatePlaybackWarmup, playbackPhaseLabels, type PlaybackPhase } from "@/lib/media/resolve-playback";
 import { fetchPlaybackId } from "@/lib/media/fetch-playback-id";
 import { fetchPlaybackEpisode } from "@/lib/media/fetch-playback-episode";
@@ -138,6 +139,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
   const [playbackError, setPlaybackError] = useState<PlaybackError | null>(null);
   const interruptedPlaybackRef = useRef<{ generation: number; position: number } | null>(null);
   const [playerAttempt, setPlayerAttempt] = useState(0);
+  const retryPlaybackRef = useRef<((_enableInHouseProxy?: boolean) => void) | null>(null);
   const reportNavigatorPlayback = useCallback((state: "playing" | "error" | "closed", message?: string) => {
     if (!playbackRequest?.navigatorActionId) return;
     document.dispatchEvent(new CustomEvent(NAVIGATOR_PLAYBACK_EVENT, {
@@ -813,6 +815,23 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
     return installWebStartupWatchdog(element, () => tryNextWebStream(element), document);
   }, [nativePlayback, streamUrl, playerAttempt, playbackError, tryNextWebStream, currentMedia?.resumePositionTicks]);
 
+  // WebGPU could not read the source, and the browser fallback has no sound.
+  // The WebGPU player can decode that audio if the user opts in to the proxy.
+  useEffect(() => {
+    if (nativePlayback || !streamUrl || !videoReady || playbackError || playbackPreferencesRef.current.mediaFlowMode !== "off") return;
+    const element = videoRef.current;
+    if (!element) return;
+    const stop = watchSilentBrowserFallback(element, () => {
+      toast("Playing video without audio", {
+        id: SILENT_FALLBACK_TOAST_ID,
+        description: "This browser can’t decode the audio track. Enable the in-house proxy to play it with WebGPU.",
+        duration: 20_000,
+        action: { label: "Enable proxy", onClick: () => retryPlaybackRef.current?.(true) },
+      });
+    });
+    return () => { stop(); toast.dismiss(SILENT_FALLBACK_TOAST_ID); };
+  }, [nativePlayback, streamUrl, playerAttempt, videoReady, playbackError]);
+
   // Handle skip timestamp
   useEffect(() => {
     if (skipTimestamp === null) return;
@@ -992,6 +1011,8 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
       ?? (enableInHouseProxy && currentTimeRef.current > 0 ? currentTimeRef.current : undefined);
     void loadMedia(playbackRequest, false, position);
   };
+
+  useEffect(() => { retryPlaybackRef.current = retryPlayback; });
 
   if (!isPlayerVisible || !currentMedia) return null;
 
