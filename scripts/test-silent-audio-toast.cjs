@@ -38,7 +38,7 @@ const description = tree => text(find(tree, node => node.type === 'p')[1]);
   const toast = mount(chrome);
   let tree = toast.render();
   assert.equal(find(tree, node => node.props?.role === 'status').length, 1);
-  assert.equal(description(tree), 'Add the free Allow CORS extension, or turn it on from your toolbar');
+  assert.equal(description(tree), 'Add the free Allow CORS extension and turn it on from your toolbar');
   assert.doesNotMatch(description(tree), /\.$/, 'A one-sentence toast has no terminal period');
   const [extension, proxy] = actions(tree);
   assert.equal(extension.props.variant, 'default', 'The extension uses the primary button');

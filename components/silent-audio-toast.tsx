@@ -28,7 +28,7 @@ export function SilentAudioToast({ store, onRetry, onEnableProxy, onClose }: {
     return <ActionToast title={title}
         description={storeOpened
             ? <>Turn on {extension} from your toolbar to play the audio</>
-            : <>Add the free {extension} extension, or turn it on from your toolbar</>}
+            : <>Add the free {extension} extension and turn it on from your toolbar</>}
         primary={storeOpened
             ? { label: "Try again", onClick: onRetry }
             : { label: `Add to ${store.browser}`, href: store.url, icon: store.icon, onClick: () => setStoreOpened(true) }}
