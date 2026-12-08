@@ -28,7 +28,7 @@ export function CorsExtensionField() {
   const store: CorsExtensionStore | null | undefined = useSyncExternalStore(noSubscription, browserStore, serverStore);
   return <Field aria-labelledby="cors-extension-title" aria-describedby="cors-extension-description" className="gap-2">
     <FieldTitle id="cors-extension-title">
-      <Image src={CORS_EXTENSION_ICON} width={13} height={13} className="size-[0.8125rem] shrink-0 rounded-[2px]" alt="" unoptimized />
+      <Image src={CORS_EXTENSION_ICON} width={16} height={16} className="size-4 shrink-0 rounded-[4px]" alt="" unoptimized />
       {CORS_EXTENSION_NAME} extension
     </FieldTitle>
     <FieldDescription id="cors-extension-description">
@@ -39,6 +39,7 @@ export function CorsExtensionField() {
     {store && <div className="flex">
       <Button asChild variant="outline" size="sm">
         <a draggable={false} className={externalLink.link} href={store.url} target="_blank" rel="noreferrer">
+          <Image src={store.icon} width={16} height={16} className="size-4 shrink-0 object-contain" alt="" unoptimized data-icon="inline-start" />
           <span className="inline-flex items-center">
             Add to {store.browser}
             <span className={externalLink.arrow} aria-hidden="true">

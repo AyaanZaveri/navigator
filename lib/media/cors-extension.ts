@@ -6,12 +6,12 @@
 export const CORS_EXTENSION_NAME = "Allow CORS";
 export const CORS_EXTENSION_ICON = "/logo/allow-cors.png";
 
-export type CorsExtensionStore = { browser: "Chrome" | "Edge" | "Firefox"; url: string };
+export type CorsExtensionStore = { browser: "Chrome" | "Edge" | "Firefox"; url: string; icon: string };
 
 const stores = {
-  Chrome: { browser: "Chrome", url: "https://chromewebstore.google.com/detail/lhobafahddgcelffkeicbaginigeejlf" },
-  Edge: { browser: "Edge", url: "https://microsoftedge.microsoft.com/addons/detail/bhjepjpgngghppolkjdhckmnfphffdag" },
-  Firefox: { browser: "Firefox", url: "https://addons.mozilla.org/firefox/addon/access-control-allow-origin/" },
+  Chrome: { browser: "Chrome", url: "https://chromewebstore.google.com/detail/lhobafahddgcelffkeicbaginigeejlf", icon: "/logo/browsers/chrome.svg" },
+  Edge: { browser: "Edge", url: "https://microsoftedge.microsoft.com/addons/detail/bhjepjpgngghppolkjdhckmnfphffdag", icon: "/logo/browsers/edge.svg" },
+  Firefox: { browser: "Firefox", url: "https://addons.mozilla.org/firefox/addon/access-control-allow-origin/", icon: "/logo/browsers/firefox.svg" },
 } as const satisfies Record<string, CorsExtensionStore>;
 
 /**

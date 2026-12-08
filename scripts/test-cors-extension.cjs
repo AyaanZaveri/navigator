@@ -20,4 +20,9 @@ assert.match(corsExtensionStore(agents.firefox).url, /^https:\/\/addons\.mozilla
 for (const name of ['safari', 'iphoneChrome', 'androidChrome']) {
   assert.equal(corsExtensionStore(agents[name]), undefined, `${name} can't install the extension`);
 }
+const fs = require('node:fs');
+for (const name of ['chrome', 'edge', 'firefox']) {
+  const { icon } = corsExtensionStore(agents[name]);
+  assert.ok(fs.existsSync(`public${icon}`), `${name} store icon exists`);
+}
 console.log('CORS extension store tests passed');
