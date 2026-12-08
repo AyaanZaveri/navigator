@@ -137,4 +137,10 @@ for (const platform of ['macos', 'windows', 'android', 'ios']) {
     assert.equal(controller.currentTime, 86, `${platform}: live playback resumes after acknowledgement`);
     controller.dispose();
 }
+const playerSource = fs.readFileSync('components/ui/media-player.tsx', 'utf8');
+assert.match(playerSource, /closest\('\[role="slider"\]'\)\?\.closest\('\[data-slot="media-player-seek"\], \[data-slot="media-player-volume"\]'\)/,
+    'Shortcuts such as Space and number keys still work while the seek or volume bar has focus');
+assert.match(playerSource, /!playerSlider && \(/, 'Only sliders outside the player block player shortcuts');
+assert.match(fs.readFileSync('components/player-mobile.css', 'utf8'), /\[data-slot="media-player-seek"\]:not\(\[data-arrow-seeking\], \[data-pointer-focus\]\)/,
+    'A click on the seek bar never leaves a keyboard focus ring');
 console.log('PASS: focused timeline ten-second keys, repeat accumulation, scrub then seek, bounds, keyboard ownership and native pending seek acknowledgement.');

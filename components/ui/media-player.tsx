@@ -713,7 +713,12 @@ function MediaPlayerRootImpl(props: MediaPlayerRootProps) {
       const key = event.key.toLowerCase();
       const sizeStep = key === "-" ? -1 : key === "+" || key === "=" ? 1 : 0;
       const resizeCaptions = sizeStep !== 0 && onAdjustSubtitleSize;
-      if (event.target instanceof Element && (
+      // The player's own seek and volume bars keep focus after a click. They
+      // already claim (and prevent) their arrow, Home, End and Page keys, so
+      // every other shortcut still reaches the player.
+      const playerSlider = event.target instanceof Element
+        && event.target.closest('[role="slider"]')?.closest('[data-slot="media-player-seek"], [data-slot="media-player-volume"]');
+      if (event.target instanceof Element && !playerSlider && (
         event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="listbox"], [role="option"], [role="dialog"], [role="menu"], [role="slider"], a[href]') ||
         (!resizeCaptions && event.target.closest("button"))
       )) return;
@@ -2573,9 +2578,15 @@ function MediaPlayerSeek(props: MediaPlayerSeekProps) {
           const time = Math.min(seekableEnd, Math.max(seekableStart, current + direction * seekSeconds));
           onSeekCommit([time]);
         }}
+        onPointerDown={(event) => {
+          seekProps.onPointerDown?.(event);
+          // A click focuses the handle. Hide the keyboard ring until focus leaves.
+          seekRef.current?.setAttribute("data-pointer-focus", "");
+        }}
         onBlur={(event) => {
           seekProps.onBlur?.(event);
           seekRef.current?.removeAttribute("data-arrow-seeking");
+          seekRef.current?.removeAttribute("data-pointer-focus");
         }}
         onValueChange={onSeek}
         onValueCommit={onSeekCommit}

@@ -352,7 +352,8 @@ html[data-native-platform="windows"] [data-player-shell] [data-slot="media-playe
 [data-keyboard-scrubbing] [data-slot="media-player-keyboard-range"] { display: block; }
 [data-keyboard-scrubbing] [data-slot="media-player-seek-range"],
 [data-keyboard-scrubbing] [data-slot="media-player-seek-thumb"] { opacity: 0 !important; }
-[data-slot="media-player-seek"]:not([data-arrow-seeking]):has([data-slot="media-player-seek-thumb"]:focus-visible) {
+/* Only a keyboard visit (Tab) shows the ring, not a key pressed after clicking the bar. */
+[data-slot="media-player-seek"]:not([data-arrow-seeking], [data-pointer-focus]):has([data-slot="media-player-seek-thumb"]:focus-visible) {
   outline: 2px solid var(--ring);
   outline-offset: 4px;
   border-radius: 9999px;
