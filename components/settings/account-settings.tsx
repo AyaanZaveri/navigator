@@ -12,8 +12,7 @@ import { Button } from "@/components/ui/button";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/account-ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/account-ui/dialog";
-import { LoginForm } from "@/components/login-form";
-import { NuvioLoginForm } from "@/components/nuvio-login-form";
+import { SignInSheet } from "@/components/account-provider";
 import { ProviderLogo } from "@/components/provider-logo";
 import { ActivityTextShimmer } from "@/components/motion-primitives/activity-text-shimmer";
 import { useStreamQueries } from "@/components/stream-query-provider";
@@ -301,7 +300,7 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
     const [busy, setBusy] = useState<string | null>(null);
     const [pinRequest, setPinRequest] = useState<PinRequest | null>(null);
     const [adding, setAdding] = useState<SyncProvider | null>(null);
-    // Keeps the dialog's service while it animates closed.
+    // The service shown in the sign-in sheet. It stays set while the sheet animates closed.
     const [shown, setShown] = useState<SyncProvider>("nuvio");
     const returnFocus = useRef<HTMLElement | null>(null);
     const readVersion = useRef(0);
@@ -446,19 +445,8 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
             onClose={() => setPinRequest(null)}
             onPinChange={() => setPinRequest(request => request && { ...request, error: null })}
             onSubmit={async pin => { if (pinRequest) await selectProfile(pinRequest.provider, pinRequest.profile, pin); }} />
-        <Dialog open={!!adding} onOpenChange={open => { if (!open) setAdding(null); }}>
-            <DialogContent className={`${surface.surface} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain gap-6 p-6 sm:max-w-[440px]`} finalFocus={returnFocus}>
-                {/* The same mark tile as the account card, so the dialog reads as that card's next step. */}
-                <DialogHeader className="flex-row items-center gap-3.5 pr-8">
-                    <span className={css.mark}><ProviderLogo provider={shown} className="size-6" /></span>
-                    <span className="flex min-w-0 flex-col gap-1.5">
-                        <DialogTitle>{`Sign in to ${PROVIDER_NAMES[shown]}`}</DialogTitle>
-                        <DialogDescription>{`Your ${other(shown)} account stays signed in`}</DialogDescription>
-                    </span>
-                </DialogHeader>
-                {shown === "stremio" && <LoginForm onSuccess={() => { setAdding(null); void afterChange(); }} />}
-                {shown === "nuvio" && <NuvioLoginForm onSuccess={() => { setAdding(null); void afterChange(); }} />}
-            </DialogContent>
-        </Dialog>
+        <SignInSheet open={!!adding} onOpenChange={open => { if (!open) setAdding(null); }}
+            provider={shown} onProviderChange={setShown} finalFocus={returnFocus}
+            onSuccess={() => { setAdding(null); void afterChange(); }} />
     </>;
 }

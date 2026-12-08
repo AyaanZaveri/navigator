@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AccountContext } from "@/contexts/account-context";
 import { LoginForm } from "@/components/login-form";
@@ -37,14 +37,59 @@ function useIsMobile() {
     return isMobile;
 }
 
-type SignInProvider = "stremio" | "nuvio";
+export type SignInProvider = "stremio" | "nuvio";
 
 // Both services can stay signed in at once. Navigator merges what they hold.
 const SIGN_IN_DESCRIPTION = "Use Stremio, Nuvio or both. Navigator combines their libraries and keeps your progress in sync.";
 
+/** The one sign-in surface: a dialog on wider screens and a drawer on phones.
+ * The first sign-in and adding a second account both use it. */
+export function SignInSheet({ open, onOpenChange, provider, onProviderChange, finalFocus, onSuccess }: {
+    open: boolean;
+    onOpenChange: (_open: boolean) => void;
+    provider: SignInProvider;
+    onProviderChange: (_provider: SignInProvider) => void;
+    finalFocus: RefObject<HTMLElement | null>;
+    onSuccess: () => void;
+}) {
+    const isMobile = useIsMobile();
+    const choice = <div className="flex flex-col gap-5">
+        <SegmentedControl label="Account type" value={provider} fill
+            options={[
+                { value: "stremio", label: "Stremio", icon: <ProviderLogo provider="stremio" /> },
+                { value: "nuvio", label: "Nuvio", icon: <ProviderLogo provider="nuvio" /> },
+            ]}
+            onValueChange={next => { if (next === "stremio" || next === "nuvio") onProviderChange(next); }} />
+        {provider === "nuvio" ? <NuvioLoginForm onSuccess={onSuccess} /> : <LoginForm onSuccess={onSuccess} />}
+    </div>;
+
+    return isMobile ? (
+        <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle>
+            <DrawerContent className={`${styles.surface} [--drawer-inset:0.5rem] after:hidden`} finalFocus={finalFocus}>
+                <DrawerHeader className="p-6 pb-0">
+                    <DrawerTitle>Sign in</DrawerTitle>
+                    <DrawerDescription>{SIGN_IN_DESCRIPTION}</DrawerDescription>
+                </DrawerHeader>
+                <div className="min-h-0 overflow-y-auto overscroll-contain p-6 pb-4">
+                    {choice}
+                </div>
+            </DrawerContent>
+        </Drawer>
+    ) : (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className={`${styles.surface} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain gap-6 p-6 sm:max-w-[440px]`} finalFocus={finalFocus}>
+                <DialogHeader className="pr-8">
+                    <DialogTitle>Sign in</DialogTitle>
+                    <DialogDescription>{SIGN_IN_DESCRIPTION}</DialogDescription>
+                </DialogHeader>
+                {choice}
+            </DialogContent>
+        </Dialog>
+    );
+}
+
 export function AccountProvider({ authenticated, children }: { authenticated: boolean; children: ReactNode }) {
     const router = useRouter();
-    const isMobile = useIsMobile();
     const [open, setOpen] = useState(false);
     const [provider, setProvider] = useState<SignInProvider>("stremio");
     const returnFocus = useRef<HTMLElement | null>(null);
@@ -53,45 +98,14 @@ export function AccountProvider({ authenticated, children }: { authenticated: bo
         setOpen(true);
     }, []);
     const value = useMemo(() => ({ authenticated, requestSignIn }), [authenticated, requestSignIn]);
-    const onSuccess = () => { setOpen(false); router.refresh(); };
-    const choice = <div className="flex flex-col gap-5">
-        <SegmentedControl label="Account type" value={provider} fill
-            options={[
-                { value: "stremio", label: "Stremio", icon: <ProviderLogo provider="stremio" /> },
-                { value: "nuvio", label: "Nuvio", icon: <ProviderLogo provider="nuvio" /> },
-            ]}
-            onValueChange={next => { if (next === "stremio" || next === "nuvio") setProvider(next); }} />
-        {provider === "nuvio" ? <NuvioLoginForm onSuccess={onSuccess} /> : <LoginForm onSuccess={onSuccess} />}
-    </div>;
 
     return (
         <AccountContext.Provider value={value}>
             {children}
             {!authenticated && <>
                 <Suspense fallback={null}><SignInQuery requestSignIn={requestSignIn} /></Suspense>
-                {isMobile ? (
-                    <Drawer open={open} onOpenChange={setOpen} showSwipeHandle>
-                        <DrawerContent className={`${styles.surface} [--drawer-inset:0.5rem] after:hidden`} finalFocus={returnFocus}>
-                            <DrawerHeader className="p-6 pb-0">
-                                <DrawerTitle>Sign in</DrawerTitle>
-                                <DrawerDescription>{SIGN_IN_DESCRIPTION}</DrawerDescription>
-                            </DrawerHeader>
-                            <div className="min-h-0 overflow-y-auto overscroll-contain p-6 pb-4">
-                                {choice}
-                            </div>
-                        </DrawerContent>
-                    </Drawer>
-                ) : (
-                    <Dialog open={open} onOpenChange={setOpen}>
-                        <DialogContent className={`${styles.surface} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain gap-6 p-6 sm:max-w-[440px]`} finalFocus={returnFocus}>
-                            <DialogHeader className="pr-8">
-                                <DialogTitle>Sign in</DialogTitle>
-                                <DialogDescription>{SIGN_IN_DESCRIPTION}</DialogDescription>
-                            </DialogHeader>
-                            {choice}
-                        </DialogContent>
-                    </Dialog>
-                )}
+                <SignInSheet open={open} onOpenChange={setOpen} provider={provider} onProviderChange={setProvider}
+                    finalFocus={returnFocus} onSuccess={() => { setOpen(false); router.refresh(); }} />
             </>}
         </AccountContext.Provider>
     );
