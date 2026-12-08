@@ -170,5 +170,16 @@ const show = [
     auth = { backends: [stremio], libraryMirrors: [account('jellyfin', [], true)] };
     assert.equal((await store.readLibrary(['tt9'])).length, 1, 'A Jellyfin failure leaves the account data');
 
+    // Jellyfin works on its own. With no account, it is the library, and its failures count.
+    const alone = account('jellyfin', [{ _id: 'tt9', type: 'series', name: 'Show', _mtime: d(20), state: { video_id: 'tt9:1:3', timeOffset: 5000 } }]);
+    auth = { backends: [], libraryMirrors: [alone] };
+    assert.equal((await store.readLibrary(['tt9']))[0].state.video_id, 'tt9:1:3');
+    await store.writeLibrary([{ _id: 'tt9', type: 'series', name: 'Show', state: { video_id: 'tt9:1:4', timeOffset: 9000 } }]);
+    assert.equal(alone.written.length, 1, 'Playback writes to Jellyfin alone');
+    const failing = { ...account('jellyfin', [], true), async writeLibrary() { throw new Error('jellyfin down'); } };
+    auth = { backends: [], libraryMirrors: [failing] };
+    await assert.rejects(store.readLibrary(['tt9']), /down/, 'A failed read is an error, so the player retries');
+    await assert.rejects(store.writeLibrary([{ _id: 'tt9', type: 'series', name: 'Show', state: {} }]), /jellyfin down/);
+
     console.log('PASS: Jellyfin sync reads progress and history, writes playback from any source, Continue Watching, older servers, offline servers and the shared store.');
 })().catch(error => { console.error(error); process.exit(1); });

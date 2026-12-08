@@ -42,21 +42,21 @@ function useIsMobile() {
 export type SignInProvider = "stremio" | "nuvio" | "jellyfin";
 
 const PROVIDER_LABELS: Record<SignInProvider, string> = { stremio: "Stremio", nuvio: "Nuvio", jellyfin: "Jellyfin" };
-const ACCOUNT_PROVIDERS = ["stremio", "nuvio"] as const satisfies readonly SignInProvider[];
+const SIGN_IN_PROVIDERS = ["stremio", "nuvio", "jellyfin"] as const satisfies readonly SignInProvider[];
 
-// Both services can stay signed in at once. Navigator merges what they hold.
-const SIGN_IN_DESCRIPTION = "Use Stremio, Nuvio or both. Navigator combines their libraries and keeps your progress in sync.";
-// Jellyfin adds a stream source. It doesn't hold the library or progress yet.
-const JELLYFIN_DESCRIPTION = "Sign in to your Jellyfin server to play your own movies and shows.";
+// Each service works on its own, and any mix can stay signed in at once. Navigator merges what they hold.
+const SIGN_IN_DESCRIPTION = "Use Stremio, Nuvio, Jellyfin or any mix of them. Navigator combines them and keeps your progress in sync on each one.";
+// Jellyfin plays the user's own files and keeps progress like the other services.
+const JELLYFIN_DESCRIPTION = "Sign in to your Jellyfin server to play your own movies and shows and keep your progress in sync.";
 
 /** The one sign-in surface: a dialog on wider screens and a drawer on phones.
  * The first sign-in and adding a second account both use it. */
-export function SignInSheet({ open, onOpenChange, provider, onProviderChange, providers = ACCOUNT_PROVIDERS, signedIn = [], localNetwork = false, finalFocus, onSuccess }: {
+export function SignInSheet({ open, onOpenChange, provider, onProviderChange, providers = SIGN_IN_PROVIDERS, signedIn = [], localNetwork = false, finalFocus, onSuccess }: {
     open: boolean;
     onOpenChange: (_open: boolean) => void;
     provider: SignInProvider;
     onProviderChange: (_provider: SignInProvider) => void;
-    /** The services to offer. Jellyfin needs a Stremio or Nuvio account first, so only Accounts offers it. */
+    /** The services to offer. Each one can be the only sign-in. */
     providers?: readonly SignInProvider[];
     /** True in the desktop app, where a Jellyfin server can use a home network address. */
     localNetwork?: boolean;
@@ -106,7 +106,12 @@ export function SignInSheet({ open, onOpenChange, provider, onProviderChange, pr
     );
 }
 
-export function AccountProvider({ authenticated, children }: { authenticated: boolean; children: ReactNode }) {
+export function AccountProvider({ authenticated, localNetwork = false, children }: {
+    authenticated: boolean;
+    /** True in the desktop app, where a Jellyfin server can use a home network address. */
+    localNetwork?: boolean;
+    children: ReactNode;
+}) {
     const router = useRouter();
     const [open, setOpen] = useState(false);
     const [provider, setProvider] = useState<SignInProvider>("stremio");
@@ -123,7 +128,7 @@ export function AccountProvider({ authenticated, children }: { authenticated: bo
             {!authenticated && <>
                 <Suspense fallback={null}><SignInQuery requestSignIn={requestSignIn} /></Suspense>
                 <SignInSheet open={open} onOpenChange={setOpen} provider={provider} onProviderChange={setProvider}
-                    finalFocus={returnFocus} onSuccess={() => { setOpen(false); router.refresh(); }} />
+                    localNetwork={localNetwork} finalFocus={returnFocus} onSuccess={() => { setOpen(false); router.refresh(); }} />
             </>}
         </AccountContext.Provider>
     );

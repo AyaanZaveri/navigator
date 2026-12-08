@@ -97,7 +97,7 @@ async function main() {
     assert.equal(focused, 1, 'Dismissal restores focus to the initiating control');
     const segments = all(shell).find(node => node.type === 'Segments');
     assert.equal(segments.props.value, 'stremio', 'Sign-in starts with Stremio');
-    assert.deepEqual(Array.from(segments.props.options, option => option.label), ['Stremio', 'Nuvio'], 'Jellyfin needs an account first, so the first sign-in offers only Stremio and Nuvio');
+    assert.deepEqual(Array.from(segments.props.options, option => option.label), ['Stremio', 'Nuvio', 'Jellyfin'], 'Each service is a sign-in of its own, Jellyfin included');
     assert.match(all(shell).find(node => node.type === 'DialogDescription').props.children, /Stremio/);
     segments.props.onValueChange('nuvio');
     shell = dialogHooks.render(provider, { authenticated: false, children: 'home' });
@@ -132,6 +132,6 @@ async function main() {
     assert.equal(jellyfinSuccesses, 1);
     assert.match(all(sheet).find(node => node.type === 'DrawerDescription' || node.type === 'DialogDescription').props.children, /Jellyfin/);
     dialogHooks.unmount();
-    console.log('PASS: dialog sign-in validates fields, prevents duplicate submissions, exposes errors, clears passwords, restores focus, refreshes signed-in server data, and offers Jellyfin only from Accounts.');
+    console.log('PASS: dialog sign-in validates fields, prevents duplicate submissions, exposes errors, clears passwords, restores focus, refreshes signed-in server data, and offers Jellyfin as a first sign-in.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

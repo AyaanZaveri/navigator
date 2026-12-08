@@ -7,6 +7,8 @@ import { getAuthData } from "@/lib/server/auth";
 import { readAddonCollection } from "@/lib/addon-management";
 import { createSession, readSession, SESSION_COOKIE, SESSION_SECONDS, STREMIO_LINK_COOKIE, sealStremioLink, readStremioLink, type SessionUser, type StremioProfileState, PRIMARY_ACCOUNT_COOKIE } from "@/lib/server/session";
 import { NUVIO_SESSION_COOKIE, nuvioSignOut, readNuvioSession } from "@/lib/server/sync/nuvio/session";
+import { JELLYFIN_COOKIE, readJellyfinSession } from "@/lib/server/jellyfin/session";
+import { signOutOfJellyfin as revokeJellyfin } from "@/lib/server/jellyfin/api";
 import type {
   StremioAuthData,
   StremioAddon,
@@ -179,8 +181,16 @@ export async function signOutOfNuvio() {
   addonCollectionRequest = null;
 }
 
+/** Signs out of Jellyfin only. Revokes the token when the server is reachable. */
+export async function signOutOfJellyfinServer() {
+  const cookieStore = await cookies();
+  const session = await readJellyfinSession(cookieStore.get(JELLYFIN_COOKIE)?.value).catch(() => null);
+  if (session) await revokeJellyfin(session).catch(() => {});
+  cookieStore.delete(JELLYFIN_COOKIE);
+}
+
 export async function endSession() {
-  await Promise.all([signOutOfStremio(), signOutOfNuvio()]);
+  await Promise.all([signOutOfStremio(), signOutOfNuvio(), signOutOfJellyfinServer()]);
 }
 
 export async function logout() {
@@ -203,6 +213,8 @@ export async function isAuthenticated(): Promise<boolean> {
 export async function getInstalledAddons(throwOnError = false): Promise<StremioAddon[]> {
   try {
     const { scopeKey, backends } = await getAuthData();
+    // Jellyfin has no add-ons. With only Jellyfin signed in, there is no collection to read.
+    if (!backends.length) return [];
     const now = Date.now();
 
     if (
@@ -258,6 +270,7 @@ export async function clearAuthData() {
   const cookieStore = await cookies();
   cookieStore.delete(SESSION_COOKIE);
   cookieStore.delete(NUVIO_SESSION_COOKIE);
+  cookieStore.delete(JELLYFIN_COOKIE);
   addonCollectionCache = null;
   addonCollectionRequest = null;
 }

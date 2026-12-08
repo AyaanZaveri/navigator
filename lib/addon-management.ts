@@ -39,6 +39,8 @@ async function readOne(backend: SyncBackend) {
 
 /** The add-ons of every signed-in account, without duplicates. */
 export async function readAddonCollection(backends: SyncBackend[]): Promise<StremioAddon[]> {
+    // Jellyfin has no add-ons. With only Jellyfin signed in, the collection is empty.
+    if (!backends.length) return [];
     return mergeAddons(await readAll(backends, readOne));
 }
 
@@ -51,6 +53,7 @@ export function findInstalledAddon(addons: StremioAddon[], key: string) {
 /** Collection writes replace the whole list. Serialize this server's writes
  * per account and read fresh each time. `change` returns null for no change. */
 async function updateCollection(backends: SyncBackend[], change: (_addons: StremioAddon[]) => StremioAddon[] | null, verb: string) {
+    if (!backends.length) throw new Error("Add-ons are saved to a Stremio or Nuvio account. Sign in to one in Settings, under Accounts.");
     await writeAll(backends, async backend => {
         const previous = pending.get(backend.key) ?? Promise.resolve();
         const operation = previous.catch(() => {}).then(async () => {

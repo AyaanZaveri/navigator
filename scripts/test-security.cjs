@@ -78,6 +78,20 @@ async function main() {
     assert.equal((await proxy(page('/login', token))).url.pathname, '/');
     assert.equal((await proxy(page('/login'))).status, 200);
 
+    // Jellyfin alone is a sign-in. Its sealed cookie opens signed-in pages and gives a session of its own.
+    const jellyfinSession = load('lib/server/jellyfin/session.ts', { 'server-only': {}, jose, '@/lib/server/session': session }, globals);
+    const jellyfinToken = await jellyfinSession.sealJellyfinSession({ server: 'https://media.example.com', token: 'private-jellyfin-token',
+        userId: '0123456789abcdef0123456789abcdef', userName: 'Sam', serverId: 'srv', serverName: 'Home', deviceId: '6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d' });
+    assert.ok(!jellyfinToken.includes('private-jellyfin-token'));
+    assert.equal((await proxy(page('/settings', jellyfinToken))).status, 200, 'Jellyfin alone opens signed-in pages');
+    assert.equal((await proxy(page('/settings', jellyfinToken.slice(0, -8) + 'xxxxxxxx'))).url.searchParams.get('signIn'), '1', 'A tampered Jellyfin cookie is no sign-in');
+    const alone = await auth.readAccountSession({ get: () => ({ value: jellyfinToken }) });
+    assert.equal(alone.primary, 'jellyfin');
+    assert.equal(alone.user._id, 'jellyfin:srv:0123456789abcdef0123456789abcdef');
+    assert.equal(alone.backends.length, 0, 'Jellyfin keeps no add-ons');
+    assert.equal(alone.libraryMirrors.length, 1);
+    assert.equal(alone.libraryMirrors[0].key.includes('private-jellyfin-token'), false);
+
     let addresses = [{ address: '8.8.8.8', family: 4 }], requests = [], responses = [], agentOptions;
     const networkGlobals = { ...globals, fetch: async (url, options) => {
         requests.push({ url: String(url), options });

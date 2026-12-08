@@ -1,10 +1,11 @@
 "use server";
 
 import { cookies } from "next/headers";
-import { getUser } from "@/app/actions/auth";
+import { getUser, signOutOfJellyfinServer } from "@/app/actions/auth";
+import { readAccountSession } from "@/lib/server/auth";
 import { cookieRequiresHttps } from "@/lib/cookie-policy";
 import { localProvidersAllowed, OutboundRequestError } from "@/lib/server/outbound-fetch";
-import { authenticateJellyfin, JellyfinError, jellyfinUser, normalizeJellyfinServer, signOutOfJellyfin } from "@/lib/server/jellyfin/api";
+import { authenticateJellyfin, JellyfinError, jellyfinUser, normalizeJellyfinServer } from "@/lib/server/jellyfin/api";
 import { jellyfinStatusOf } from "@/lib/server/jellyfin/status";
 import {
     JELLYFIN_COOKIE, JELLYFIN_COOKIE_SECONDS, newJellyfinDeviceId, readJellyfinSession, sealJellyfinSession,
@@ -42,7 +43,7 @@ function addressError(error: unknown): string {
 }
 
 export async function getJellyfinStatus(): Promise<JellyfinStatus> {
-    if (!await signedIn()) throw new Error("Sign in to Stremio or Nuvio first.");
+    if (!await signedIn()) throw new Error("Sign in first.");
     const session = await current();
     const connected = jellyfinStatusOf(session);
     if (!session) return connected;
@@ -59,7 +60,7 @@ export async function getJellyfinStatus(): Promise<JellyfinStatus> {
 }
 
 export async function connectJellyfin(input: JellyfinConnectInput): Promise<Result<{ serverName: string; userName: string }>> {
-    if (!await signedIn()) return { success: false, error: "Sign in to Stremio or Nuvio first" };
+    // Jellyfin is a sign-in of its own. It doesn't need a Stremio or Nuvio account.
     const username = typeof input?.username === "string" ? input.username.trim() : "";
     const password = typeof input?.password === "string" ? input.password : "";
     if (typeof input?.server !== "string" || !input.server.trim()) return { success: false, error: "Enter your Jellyfin server address" };
@@ -79,11 +80,11 @@ export async function connectJellyfin(input: JellyfinConnectInput): Promise<Resu
     }
 }
 
-export async function disconnectJellyfin(): Promise<Result<object>> {
-    if (!await signedIn()) return { success: false, error: "Sign in to Stremio or Nuvio first" };
-    const session = await current();
-    // Revoke the token on the server when it is reachable. Disconnect either way.
-    if (session) await signOutOfJellyfin(session).catch(() => undefined);
-    (await cookies()).delete(JELLYFIN_COOKIE);
-    return { success: true };
+/** `signedOut` is true when Jellyfin was the last service signed in. */
+export async function disconnectJellyfin(): Promise<Result<{ signedOut: boolean }>> {
+    const account = await readAccountSession(await cookies()).catch(() => null);
+    if (!account) return { success: true, signedOut: true };
+    // Revokes the token on the server when it is reachable, and signs out either way.
+    await signOutOfJellyfinServer();
+    return { success: true, signedOut: !account.stremio && !account.nuvio };
 }

@@ -97,7 +97,8 @@ export async function signOutAccount(provider: SyncProvider): Promise<{ error: s
     if (!session) return { error: null, signedOut: true };
     if (provider === "nuvio") await signOutOfNuvio();
     else await signOutOfStremio();
-    const signedOut = !session[provider === "nuvio" ? "stremio" : "nuvio"];
+    // Jellyfin alone keeps the person signed in.
+    const signedOut = !session[provider === "nuvio" ? "stremio" : "nuvio"] && !session.jellyfin;
     if (!signedOut) await refreshAccountViews();
     return { error: null, signedOut };
 }

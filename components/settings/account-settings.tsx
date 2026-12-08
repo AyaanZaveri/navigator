@@ -24,6 +24,7 @@ import styles from "@/app/(main)/settings/settings.module.css";
 import type { AccountProfile, SyncProvider } from "@/lib/server/sync/types";
 
 const PROVIDERS = ["stremio", "nuvio"] as const satisfies readonly SyncProvider[];
+const SIGN_IN_PROVIDERS = [...PROVIDERS, "jellyfin"] as const satisfies readonly SignInProvider[];
 const PROVIDER_NAMES: Record<SyncProvider, string> = { stremio: "Stremio", nuvio: "Nuvio" };
 
 type PinRequest = { provider: SyncProvider; profile: AccountProfile; error: string | null };
@@ -155,10 +156,10 @@ function ProfilePicker({ provider, labelledBy, describedBy, profiles, pending, b
     </div>;
 }
 
-/** The two service marks, tilted toward each other, for the combined accounts. */
-function LinkedMarks() {
+/** The service marks, tilted toward each other, for the combined services. */
+function LinkedMarks({ providers = SIGN_IN_PROVIDERS }: { providers?: readonly SignInProvider[] }) {
     return <span className={css.linkedMarks} aria-hidden="true">
-        {PROVIDERS.map(provider => <span key={provider} className={css.mark}><ProviderLogo provider={provider} className="size-5" /></span>)}
+        {providers.map(provider => <span key={provider} className={css.mark}><ProviderLogo provider={provider} className="size-5" /></span>)}
     </span>;
 }
 
@@ -304,9 +305,7 @@ function PinDialog({ request, finalFocus, onClose, onPinChange, onSubmit }: {
     </Dialog>;
 }
 
-const SIGN_IN_PROVIDERS = [...PROVIDERS, "jellyfin"] as const satisfies readonly SignInProvider[];
-
-/** Jellyfin adds the user's own server as a stream source. It has no profiles to choose. */
+/** Jellyfin plays the user's own server and syncs progress like the accounts. It has no profiles to choose. */
 function JellyfinCard({ status, busy, onSignIn, onSignOut }: {
     status: JellyfinStatus;
     busy: string | null;
@@ -324,7 +323,7 @@ function JellyfinCard({ status, busy, onSignIn, onSignOut }: {
                         <span className="sr-only">Signed in as </span>
                         {status.userName && status.serverName ? `${status.userName} on ${status.serverName}` : status.userName ?? status.serverName}
                     </p>
-                    : <p>Play movies and shows from your own Jellyfin server</p>}
+                    : <p>Play your own movies and shows. Progress syncs with Jellyfin too.</p>}
             </div>
             {status.connected
                 ? <Button type="button" variant="outline" size="sm" className={css.signOut} disabled={!!busy}
@@ -426,9 +425,10 @@ export function AccountSettings({ initial, initialJellyfin }: { initial?: Accoun
         return run("signout:jellyfin", async () => {
             const result = await disconnectJellyfin();
             if (!result.success) { toast.error(result.error); return; }
+            // Jellyfin can be the only service signed in. Signing out of it then ends the session.
+            if (result.signedOut) { router.push("/"); router.refresh(); return; }
             toast.success("Signed out of Jellyfin");
-            void queries?.client.invalidateQueries();
-            await loadJellyfin();
+            await Promise.all([afterChange(), loadJellyfin()]);
         }, "Couldn’t sign out of Jellyfin. Check your connection and try again.");
     }
 
@@ -452,14 +452,14 @@ export function AccountSettings({ initial, initialJellyfin }: { initial?: Accoun
         </div>;
     }
 
-    if (accounts.length === 0) {
+    if (accounts.length === 0 && !jellyfin?.connected) {
         return <section aria-labelledby="accounts-sign-in" className={css.stack}>
             <div className={css.card}>
                 <div className={css.header}>
                     <LinkedMarks />
                     <div className={css.identity}>
                         <h2 id="accounts-sign-in">Accounts</h2>
-                        <p>Sign in to Stremio or Nuvio to sync your library, Continue Watching and add-ons</p>
+                        <p>Sign in to Stremio, Nuvio or Jellyfin to sync your library, Continue Watching and progress</p>
                     </div>
                     <Button type="button" variant="outline" size="sm" onClick={requestSignIn}>Sign in</Button>
                 </div>
@@ -468,15 +468,19 @@ export function AccountSettings({ initial, initialJellyfin }: { initial?: Accoun
     }
 
     const missing = PROVIDERS.filter(provider => !accounts.some(account => account.provider === provider));
-    const other = (provider: SyncProvider) => PROVIDER_NAMES[provider === "stremio" ? "nuvio" : "stremio"];
+    // The services already signed in, which a new account's progress also saves to.
+    const signedInNames = new Intl.ListFormat("en", { type: "conjunction" }).format([
+        ...accounts.map(account => PROVIDER_NAMES[account.provider]), ...(jellyfin?.connected ? ["Jellyfin"] : []),
+    ]);
+    const serviceCount = accounts.length + (jellyfin?.connected ? 1 : 0);
     const pending = (prefix: string) => busy?.startsWith(prefix) ? busy.slice(prefix.length) : null;
 
     return <>
         <div className={css.stack}>
-            {accounts.length > 1 && <div className={css.linked}>
-                <LinkedMarks />
+            {serviceCount > 1 && <div className={css.linked}>
+                <LinkedMarks providers={[...accounts.map(account => account.provider), ...(jellyfin?.connected ? ["jellyfin" as const] : [])]} />
                 <p className={styles.description}>
-                    Navigator combines your accounts. Your library, Continue Watching and add-ons come from both, and your progress saves to both.
+                    {`Navigator combines ${signedInNames}. Continue Watching and watched history come from each one, and your progress saves to each one.`}
                 </p>
             </div>}
             {accounts.map(account => {
@@ -510,7 +514,7 @@ export function AccountSettings({ initial, initialJellyfin }: { initial?: Accoun
                     <span className={css.mark}><ProviderLogo provider={provider} className="size-6" /></span>
                     <div className={css.identity}>
                         <h2 id={`account-${provider}`}>{PROVIDER_NAMES[provider]}</h2>
-                        <p>{`Combine its library, Continue Watching and add-ons with ${other(provider)}. Progress saves to both.`}</p>
+                        <p>{`Add its library, Continue Watching and add-ons. Progress also saves to ${signedInNames}.`}</p>
                     </div>
                     <Button type="button" variant="outline" size="sm" className={css.signOut} disabled={!!busy}
                         aria-label={`Sign in to ${PROVIDER_NAMES[provider]}`}
@@ -533,8 +537,9 @@ export function AccountSettings({ initial, initialJellyfin }: { initial?: Accoun
             signedIn={[...accounts.map(account => account.provider), ...(jellyfin?.connected ? ["jellyfin" as const] : [])]}
             onSuccess={() => {
                 setAdding(null);
-                if (shown === "jellyfin") { void queries?.client.invalidateQueries(); void loadJellyfin(); }
-                else void afterChange();
+                // Jellyfin now holds progress too, so every view refreshes like an account change.
+                void afterChange();
+                if (shown === "jellyfin") void loadJellyfin();
             }} />
     </>;
 }

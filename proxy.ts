@@ -4,6 +4,7 @@ import { readSession, SESSION_COOKIE } from "@/lib/server/session";
 import { NUVIO_SESSION_COOKIE, nuvioNeedsRefresh, readNuvioSession, refreshNuvioSession, sealNuvioSession } from "@/lib/server/sync/nuvio/session";
 import { SESSION_SECONDS } from "@/lib/server/session";
 import { cookieRequiresHttps } from "@/lib/cookie-policy";
+import { JELLYFIN_COOKIE, readJellyfinSession } from "@/lib/server/jellyfin/session";
 
 export async function proxy(request: NextRequest) {
     const path = request.nextUrl.pathname;
@@ -37,7 +38,9 @@ export async function proxy(request: NextRequest) {
         || /^\/series\/(?:tmdb(?::|%3A)[1-9]\d*|tt\d+)(?:\/\d+\/[1-9]\d*)?\/?$/i.test(path);
 
     const nuvio = await refreshedNuvioSession(request);
-    const isAuthenticated = !!await readSession(request.cookies.get(SESSION_COOKIE)?.value) || !!nuvio?.session;
+    // Any one service is a sign-in, Jellyfin included.
+    const isAuthenticated = !!await readSession(request.cookies.get(SESSION_COOKIE)?.value) || !!nuvio?.session
+        || !!await readJellyfinSession(request.cookies.get(JELLYFIN_COOKIE)?.value);
 
     let response: NextResponse;
     if (isPublicPath && isAuthenticated && path === "/login") {

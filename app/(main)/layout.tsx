@@ -10,6 +10,7 @@ import { AccountProvider } from "@/components/account-provider";
 import { AppUpdateProvider } from "@/components/desktop/app-update-provider";
 
 import { getAuthData } from "@/lib/server/auth";
+import { localProvidersAllowed } from "@/lib/server/outbound-fetch";
 import { readHeaderProfile } from "@/lib/server/header-profile";
 import { StreamQueryProvider } from "@/components/stream-query-provider";
 import { HomeSnapshotProvider } from "@/components/home-snapshot-provider";
@@ -28,7 +29,7 @@ export default async function MainLayout({
     return (
         <JotaiProvider key={scope}>
             <StreamQueryProvider key={scope} scope={scope}>
-                <AccountProvider key={session?.scopeKey ?? "anonymous"} authenticated={Boolean(user)}>
+                <AccountProvider key={session?.scopeKey ?? "anonymous"} authenticated={Boolean(user)} localNetwork={localProvidersAllowed()}>
                     <AppUpdateProvider>
                         <MetadataPreloadPolicy />
                         <FullscreenDetector />
