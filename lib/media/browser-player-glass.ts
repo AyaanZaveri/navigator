@@ -139,12 +139,20 @@ export function attachBrowserPlayerGlass(video: HTMLVideoElement) {
     observer.observe(document.body, { subtree: true, childList: true, attributes: true,
         attributeFilter: ['data-controls-visible', 'aria-hidden', 'data-player-hdr-glass', 'data-player-video-fit'] });
     const repaint = () => { stop(); hasFrame = false; refresh(); };
+    // Toasts slide in with a transform, which no observer reports. Measure
+    // again once a surface, or the element moving it, comes to rest.
+    const moved = (event: TransitionEvent) => {
+        const target = event.target as Node | null;
+        if (event.propertyName === 'transform' && typeof target?.contains === 'function'
+            && visible.some(({ node }) => target.contains(node))) refresh();
+    };
     // Pause may arrive after the decoder stops supplying frames. Keep the
     // last sample for visible and newly opened controls until a seek or resume.
     const pause = () => { stop(); refresh(); };
     for (const event of videoEvents) video.addEventListener(event, repaint);
     video.addEventListener('pause', pause);
     document.addEventListener('visibilitychange', refresh);
+    document.addEventListener('transitionend', moved, true);
     window.addEventListener('resize', repaint);
     refresh();
     return () => {
@@ -152,6 +160,7 @@ export function attachBrowserPlayerGlass(video: HTMLVideoElement) {
         for (const event of videoEvents) video.removeEventListener(event, repaint);
         video.removeEventListener('pause', pause);
         document.removeEventListener('visibilitychange', refresh);
+        document.removeEventListener('transitionend', moved, true);
         window.removeEventListener('resize', repaint);
         clear();
     };

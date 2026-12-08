@@ -36,15 +36,17 @@ function ActionButton({ action, variant }: { action: ActionToastAction; variant:
  * the message into a narrow column. The primary action is solid, and the
  * secondary one is a ghost button that reads as the fallback.
  */
-export function ActionToast({ title, description, primary, secondary, onClose }: {
+export function ActionToast({ title, description, primary, secondary, onClose, overPlayer }: {
     title: ReactNode;
     description: ReactNode;
     primary: ActionToastAction;
     secondary?: ActionToastAction;
     onClose: () => void;
+    /** Backdrop blur can't see the playing video, so sample it like the player's menus. */
+    overPlayer?: boolean;
 }) {
     return (
-        <div role="status" className={`${floatingSurface.surface} relative flex w-[min(356px,calc(100vw-2rem))] flex-col items-start gap-3 rounded-2xl border border-border p-4 text-popover-foreground shadow-lg`}>
+        <div role="status" data-player-glass={overPlayer ? "" : undefined} className={`${floatingSurface.surface} relative flex w-[min(356px,calc(100vw-2rem))] flex-col items-start gap-3 rounded-2xl border border-border p-4 text-popover-foreground shadow-lg`}>
             <div className="flex flex-col gap-1">
                 <p className="pe-8 text-sm font-medium leading-[1.4] tracking-[var(--tracking-body)]">{title}</p>
                 <p className="text-[0.8125rem] leading-normal text-muted-foreground">{description}</p>

@@ -20,9 +20,12 @@ export function SilentAudioToast({ store, onRetry, onEnableProxy, onClose }: {
     const [storeOpened, setStoreOpened] = useState(false);
     const title = "This browser can’t play the audio";
     if (!store) return <ActionToast title={title} description="Enable the in-house proxy to play it"
-        primary={{ label: "Enable proxy", onClick: onEnableProxy }} onClose={onClose} />;
-    // The toolbar mark, in the text color, so people know what to look for.
-    const extension = <><AllowCorsIcon className="me-0.5 inline-block size-3 align-[-0.0625rem]" />{CORS_EXTENSION_NAME}</>;
+        primary={{ label: "Enable proxy", onClick: onEnableProxy }} onClose={onClose} overPlayer />;
+    // The toolbar mark, in the text color and at cap height on the baseline,
+    // so people know what to look for. A space on each side keeps it a word.
+    const extension = <span className="whitespace-nowrap">
+        <AllowCorsIcon className="inline-block h-[0.7em] w-[0.63em] align-baseline" /> {CORS_EXTENSION_NAME}
+    </span>;
     // The page can't tell "installed but off" from "not installed", so the
     // first message covers both. Playback restarts by itself once it's on.
     return <ActionToast title={title}
@@ -33,5 +36,5 @@ export function SilentAudioToast({ store, onRetry, onEnableProxy, onClose }: {
             ? { label: "Try again", onClick: onRetry }
             : { label: `Add to ${store.browser}`, href: store.url, icon: store.icon, onClick: () => setStoreOpened(true) }}
         secondary={{ label: "Use proxy instead", onClick: onEnableProxy }}
-        onClose={onClose} />;
+        onClose={onClose} overPlayer />;
 }
