@@ -5,6 +5,7 @@ import { getUser } from "@/app/actions/auth";
 import { cookieRequiresHttps } from "@/lib/cookie-policy";
 import { localProvidersAllowed, OutboundRequestError } from "@/lib/server/outbound-fetch";
 import { authenticateJellyfin, JellyfinError, jellyfinUser, normalizeJellyfinServer, signOutOfJellyfin } from "@/lib/server/jellyfin/api";
+import { jellyfinStatusOf } from "@/lib/server/jellyfin/status";
 import {
     JELLYFIN_COOKIE, JELLYFIN_COOKIE_SECONDS, newJellyfinDeviceId, readJellyfinSession, sealJellyfinSession,
 } from "@/lib/server/jellyfin/session";
@@ -42,10 +43,9 @@ function addressError(error: unknown): string {
 
 export async function getJellyfinStatus(): Promise<JellyfinStatus> {
     if (!await signedIn()) throw new Error("Sign in to Stremio or Nuvio first.");
-    const localNetwork = localProvidersAllowed();
     const session = await current();
-    if (!session) return { connected: false, serverName: null, userName: null, server: null, localNetwork, error: null };
-    const connected = { connected: true, serverName: session.serverName, userName: session.userName, server: session.server, localNetwork };
+    const connected = jellyfinStatusOf(session);
+    if (!session) return connected;
     try {
         // A slow or offline server must not hold back the Accounts page.
         await jellyfinUser(session, AbortSignal.timeout(4000));

@@ -46,6 +46,7 @@ import { AppUpdates } from "./app-updates";
 import { AccountSettings } from "./account-settings";
 import { ProviderLogo } from "@/components/provider-logo";
 import type { AccountOverview } from "@/app/actions/accounts";
+import type { JellyfinStatus } from "@/app/actions/jellyfin";
 import { PlaybackSettings } from "@/components/playback-settings";
 import { PlaybackLanguageSettings } from "@/components/playback-language-settings";
 import { SubtitleSettings } from "@/components/subtitle-settings";
@@ -1046,10 +1047,10 @@ const skipTimingProviders = [
     { name: "SkipDB", href: "https://skipdb.tv/license", logo: "/logo/credits/skipdb.png" },
 ];
 
-export function SettingsView({ category, accounts }: { category: SettingsCategory; accounts?: AccountOverview[] }) {
+export function SettingsView({ category, accounts, jellyfin }: { category: SettingsCategory; accounts?: AccountOverview[]; jellyfin?: JellyfinStatus }) {
     switch (category) {
     case "accounts":
-        return <AccountSettings initial={accounts} />;
+        return <AccountSettings initial={accounts} initialJellyfin={jellyfin} />;
     case "about":
         return <><AppUpdates />
             <section aria-labelledby="settings-credits" className={styles.section}>

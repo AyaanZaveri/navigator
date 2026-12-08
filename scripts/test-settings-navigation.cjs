@@ -90,6 +90,24 @@ async function main() {
         if (item.id === 'accounts') assert.equal(rendered.props.accounts.length, 0, 'Signed-out Accounts lists no accounts');
     }
     await assert.rejects(categoryPage.default({ params: Promise.resolve({ category: 'unknown' }) }), /404/);
+
+    // Signed in, the Jellyfin card comes from its cookie, so it renders with the accounts.
+    const peeked = [];
+    const jellyfin = { connected: true, serverName: 'Home', userName: 'mark.scout', server: 'https://media.example', localNetwork: false, error: null };
+    const signedInPage = load('app/(main)/settings/[category]/page.tsx', {
+        'react/jsx-runtime': host.jsx, 'next/navigation': { notFound: () => { throw new Error('404'); } },
+        '@/components/settings/settings-view': { SettingsView: 'SettingsView' }, '@/lib/settings-navigation': navigation,
+        'next/headers': { cookies: async () => ({ get: name => name === 'navigator-jellyfin' ? { value: 'sealed' } : undefined }) },
+        '@/lib/server/auth': { readAccountSession: async () => ({ provider: 'stremio' }) },
+        '@/lib/server/account-overview': { peekAccountsOverview: () => [{ provider: 'stremio' }] },
+        '@/lib/server/jellyfin/session': { JELLYFIN_COOKIE: 'navigator-jellyfin' },
+        '@/lib/server/jellyfin/status': { peekJellyfinStatus: async cookie => { peeked.push(cookie); return jellyfin; } },
+    });
+    const accounts = await signedInPage.default({ params: Promise.resolve({ category: 'accounts' }) });
+    assert.equal(accounts.props.jellyfin, jellyfin);
+    assert.deepEqual(peeked, ['sealed'], 'Read the sealed Jellyfin cookie without a server request');
+    const playback = await signedInPage.default({ params: Promise.resolve({ category: 'playback' }) });
+    assert.equal(playback.props.jellyfin, undefined);
     console.log('PASS: settings category routes, links, mobile selection, Back navigation, heading focus, scroll container and unknown-route handling.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

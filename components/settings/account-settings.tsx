@@ -183,6 +183,19 @@ function AccountPlaceholder() {
     </LoadingPlaceholder>;
 }
 
+/** Reserves the Jellyfin card, which has only a header, while its state loads. */
+function JellyfinPlaceholder() {
+    return <LoadingPlaceholder className={css.card}>
+        <div className={css.header}>
+            <span className={`${css.mark} bg-muted`} />
+            <span className="flex flex-col gap-2">
+                <span className="h-3.5 w-16 rounded-full bg-muted" />
+                <span className="h-3 w-44 rounded-full bg-muted" />
+            </span>
+        </div>
+    </LoadingPlaceholder>;
+}
+
 /** True while profiles load, fail to load, or offer a choice. */
 function hasProfileBody(account: AccountOverview) {
     return !!account.profilesError || !account.profiles || account.profiles.length > 1;
@@ -329,7 +342,7 @@ function JellyfinCard({ status, busy, onSignIn, onSignOut }: {
     </section>;
 }
 
-export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
+export function AccountSettings({ initial, initialJellyfin }: { initial?: AccountOverview[]; initialJellyfin?: JellyfinStatus }) {
     const router = useRouter();
     const queries = useStreamQueries();
     const { requestSignIn } = useAccountAccess();
@@ -341,8 +354,10 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
     const [adding, setAdding] = useState<SignInProvider | null>(null);
     // The service shown in the sign-in sheet. It stays set while the sheet animates closed.
     const [shown, setShown] = useState<SignInProvider>("nuvio");
-    // Loads apart from the accounts, so a slow home server never holds them back.
-    const [jellyfin, setJellyfin] = useState<JellyfinStatus | null>(null);
+    // The page reads it from the Jellyfin cookie, so the card renders with the
+    // accounts. The check below loads apart from them, so a slow home server
+    // never holds them back. Undefined while unknown, null when unavailable.
+    const [jellyfin, setJellyfin] = useState<JellyfinStatus | null | undefined>(initialJellyfin);
     const returnFocus = useRef<HTMLElement | null>(null);
     const readVersion = useRef(0);
     const mounted = useRef(true);
@@ -360,7 +375,8 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
     }, []);
     const loadJellyfin = useCallback(() => getJellyfinStatus().then(
         next => { if (mounted.current) setJellyfin(next); },
-        () => { if (mounted.current) setJellyfin(null); },
+        // A failed check keeps the card the page already showed.
+        () => { if (mounted.current) setJellyfin(known => known ?? null); },
     ), []);
     useEffect(() => {
         mounted.current = true;
@@ -432,6 +448,7 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
     if (!accounts) {
         return <div aria-label="Accounts" aria-busy="true" className={css.stack}>
             <AccountPlaceholder />
+            {jellyfin !== null && <JellyfinPlaceholder />}
         </div>;
     }
 
@@ -502,8 +519,9 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
                     </Button>
                 </div>
             </section>)}
-            {jellyfin && <JellyfinCard status={jellyfin} busy={busy}
-                onSignIn={element => openSignIn("jellyfin", element)} onSignOut={() => void signOutOfJellyfin()} />}
+            {jellyfin ? <JellyfinCard status={jellyfin} busy={busy}
+                onSignIn={element => openSignIn("jellyfin", element)} onSignOut={() => void signOutOfJellyfin()} />
+                : jellyfin === undefined && <JellyfinPlaceholder />}
         </div>
         <PinDialog request={pinRequest} finalFocus={returnFocus}
             onClose={() => setPinRequest(null)}
