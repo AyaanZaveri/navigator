@@ -126,7 +126,7 @@ export function LoginForm({ onSuccess }: { onSuccess: () => void }) {
             </div>}
             <div className="flex items-center gap-3">
                 <Separator className="flex-1" />
-                <span className="text-xs text-muted-foreground">or</span>
+                <span className="select-none text-xs text-muted-foreground">or</span>
                 <Separator className="flex-1" />
             </div>
             <form className="flex flex-col gap-3" onSubmit={submit} aria-busy={busy}>
