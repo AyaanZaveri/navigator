@@ -144,9 +144,10 @@ async function testController(platform) {
     assert.equal(metadataEvents, 1, "Android codec recreation must not rerun the initial resume/autoplay handler");
     assert.equal(media.currentTime, 65, "Foreground recovery preserves the native session's current position");
     assert.equal(media.paused, true, "Foreground recovery preserves a deliberately paused session");
-    for (let at=1000; at<1300; at++) receive({type:"thumbnail-frame",session:first,position:at,src:"data:image/jpeg;base64,"+at});
+    // The cache holds 512 frames: the background grid plus recent hovers.
+    for (let at=1000; at<1600; at++) receive({type:"thumbnail-frame",session:first,position:at,src:"data:image/jpeg;base64,"+at});
     assert.equal(media.cachedPreview(1000),undefined,"Thumbnail cache must be bounded while watching long videos");
-    assert.ok(media.cachedPreview(1299));
+    assert.ok(media.cachedPreview(1599));
     media.load("https://example.test/second.mkv");
     assert.equal(media.cachedPreview(1299),undefined,"A new media session cannot show thumbnails from the previous file");
     const second = sent.filter((m) => m.type === "load").at(-1).session;

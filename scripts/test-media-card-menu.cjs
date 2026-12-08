@@ -9,10 +9,13 @@ class Element extends Node {
     constructor(values = {}) { super(); Object.assign(this, values); }
     closest(selector) {
         if (selector === '[data-slot="context-menu-separator"]') return this.separator ? this : null;
+        if (selector === '[data-card-menu-item]') return this.separator ? null : this;
         return this;
     }
     hasAttribute() { return false; }
 }
+// The menu group contains every row the tests move over.
+const menuGroup = { contains: () => true };
 class MouseEvent { constructor(type, init) { this.type = type; Object.assign(this, init); } }
 const primitives = Object.fromEntries(['Root', 'Trigger', 'Portal', 'Positioner', 'Popup', 'Group', 'GroupLabel', 'Item', 'Separator'].map(key => [key, key]));
 function setup({ mobile = false, authenticated = true, continueWatching = true, type = 'series', known = true, reduced = false, override = {}, queries, saveRemoval, saveWatched, onRemovalIntent } = {}) {
@@ -147,19 +150,19 @@ function setup({ mobile = false, authenticated = true, continueWatching = true, 
     assert.equal(dispatched.type, 'contextmenu');
     assert.equal(dispatched.clientX, 32);
 
-    desktop.find('Group').props.onPointerMoveCapture({ pointerType: 'mouse', target: new Element({ offsetTop: 30, offsetHeight: 38 }) });
+    desktop.find('Group').props.onPointerMoveCapture({ pointerType: 'mouse', currentTarget: menuGroup, target: new Element({ offsetTop: 30, offsetHeight: 38 }) });
     desktop.refresh();
     assert.equal(desktop.find('highlight').props.transition.default.duration, 0, 'First hover position appears immediately');
     assert.equal(desktop.find('highlight').props.transition.opacity.duration, .12, 'Highlight fades with the same short avatar-menu transition');
     assert.equal(desktop.find('highlight').props.className, 'avatar-highlight', 'Use the avatar menu highlight style');
     // Radix moves focus to its popup when leaving a row, before the next row focuses.
-    desktop.find('Group').props.onBlurCapture({ relatedTarget: new Element(), currentTarget: { contains: () => false } });
+    desktop.find('Group').props.onBlurCapture({ currentTarget: menuGroup, relatedTarget: new Element(), currentTarget: { contains: () => false } });
     desktop.refresh();
     assert.equal(desktop.find('highlight').props.animate.opacity, 1, 'A pointer-driven focus gap must retain the highlight for the next row glide');
-    desktop.find('Group').props.onPointerMoveCapture({ pointerType: 'mouse', target: new Element({ separator: true }) });
+    desktop.find('Group').props.onPointerMoveCapture({ pointerType: 'mouse', currentTarget: menuGroup, target: new Element({ separator: true }) });
     desktop.refresh();
     assert.equal(desktop.find('highlight').props.animate.transform, 'translateY(30px)', 'Crossing a divider preserves the previous row as the glide origin');
-    desktop.find('Group').props.onPointerMoveCapture({ pointerType: 'mouse', target: new Element({ offsetTop: 68, offsetHeight: 38 }) });
+    desktop.find('Group').props.onPointerMoveCapture({ pointerType: 'mouse', currentTarget: menuGroup, target: new Element({ offsetTop: 68, offsetHeight: 38 }) });
     desktop.refresh();
     assert.equal(desktop.find('highlight').props.transition.default.type, 'spring', 'Mouse navigation glides between rows');
     assert.equal(desktop.find('highlight').props.transition.default.visualDuration, .26, 'Use the exact avatar spring token');
@@ -167,12 +170,12 @@ function setup({ mobile = false, authenticated = true, continueWatching = true, 
     desktop.refresh();
     assert.equal(desktop.find('highlight').props.animate.opacity, 0, 'Leaving the menu fades the highlight out');
     desktop.find('Group').props.onKeyDownCapture();
-    desktop.find('Group').props.onFocusCapture({ target: new Element({ offsetTop: 30, offsetHeight: 38 }) });
+    desktop.find('Group').props.onFocusCapture({ currentTarget: menuGroup, target: new Element({ offsetTop: 30, offsetHeight: 38 }) });
     desktop.refresh();
     assert.equal(desktop.find('highlight').props.transition.default.duration, 0, 'Keyboard focus always jumps immediately');
     const reduced = setup({ reduced: true }); reduced.open();
     for (const offsetTop of [30, 68]) {
-        reduced.find('Group').props.onPointerMoveCapture({ pointerType: 'mouse', target: new Element({ offsetTop, offsetHeight: 38 }) });
+        reduced.find('Group').props.onPointerMoveCapture({ pointerType: 'mouse', currentTarget: menuGroup, target: new Element({ offsetTop, offsetHeight: 38 }) });
         reduced.refresh();
     }
     assert.equal(reduced.find('highlight').props.transition.default.duration, 0, 'Reduced motion disables the glide');
