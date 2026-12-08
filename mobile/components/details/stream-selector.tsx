@@ -1,4 +1,5 @@
 import { SignInDialog } from './sign-in-dialog';
+import { useViewport } from '@/lib/viewport';
 import { StreamSignIn } from './stream-sign-in';
 import { StreamTabletSheet } from './stream-tablet-sheet';
 import { StreamPageTransition, type StreamDismissGeometry } from './stream-page-transition';
@@ -17,8 +18,7 @@ import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useQueryClient } from '@tanstack/react-query';
 import { useColorScheme } from 'nativewind';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Keyboard, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ActivityIndicator, BackHandler, Keyboard, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useAnimatedRef, useSharedValue } from 'react-native-reanimated';
 
 type StreamSelectorProps = {
@@ -36,8 +36,7 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
   const client = useQueryClient();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
-  const { width, height } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
+  const { width, height, insets } = useViewport();
   const dragScrollY = useSharedValue(0);
   const dragIdentityRight = useSharedValue(0);
   const dragFilterPane = useSharedValue(false);

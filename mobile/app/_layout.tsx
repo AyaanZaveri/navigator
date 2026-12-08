@@ -24,6 +24,7 @@ import { useColorScheme } from 'nativewind';
 import { useEffect, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { ViewportProvider } from '@/lib/viewport';
 
 export { ErrorBoundary } from 'expo-router';
 
@@ -86,6 +87,7 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
+      <ViewportProvider>
       <GlassAvailabilityProvider>
       <ThemeProvider value={NAV_THEME[colorScheme ?? 'light']}>
         <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
@@ -110,6 +112,7 @@ export default function RootLayout() {
         </QueryClientProvider>
       </ThemeProvider>
       </GlassAvailabilityProvider>
+      </ViewportProvider>
     </GestureHandlerRootView>
   );
 }

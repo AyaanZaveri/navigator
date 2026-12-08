@@ -98,7 +98,10 @@ export function heroEdgeZoomScale(scrollY: number, androidStretch: number, artwo
 /** Use the available viewport rather than a device model for the tablet composition. */
 export function heroLayout(width: number, height: number, leftInset: number, rightInset: number) {
   const availableWidth = Math.max(0, width - leftInset - rightInset);
-  const roomy = availableWidth >= 768;
+  // Landscape uses the same 720 pt threshold as the catalog rails, so a phone
+  // turned sideways gets the wide layout on the whole screen. A portrait
+  // iPad mini (744 pt) keeps the centered hero.
+  const roomy = availableWidth >= 768 || (width > height && availableWidth >= 720);
   return {
     roomy,
     height: roomy

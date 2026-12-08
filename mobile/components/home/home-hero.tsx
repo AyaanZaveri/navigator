@@ -1,4 +1,5 @@
 import { ArtworkScrim, ProgressiveArtwork } from '@/components/effects/progressive-artwork';
+import { useViewport } from '@/lib/viewport';
 import { offerTitleArtworkHandoff } from '@/lib/title-artwork-handoff';
 import { GlassSurface, useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
 import { useMediaZoomEnabled } from '@/components/media/media-zoom-source';
@@ -23,10 +24,9 @@ import { Link } from 'expo-router';
 import { ArrowRight } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { I18nManager, PixelRatio, Platform, Pressable, StyleSheet, Text as NativeText, View, useWindowDimensions, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
+import { I18nManager, PixelRatio, Platform, Pressable, StyleSheet, Text as NativeText, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { interpolateColor, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type SlideWeights = SharedValue<number[]>;
 const leading = I18nManager.isRTL ? 'right' : 'left';
@@ -192,8 +192,7 @@ function HeroZoomTrigger({ children, onPress }: {
 }
 
 export const HomeHero = memo(function HomeHero({ focused, items, onOpen, onPrepare, onArtworkChange, scrollY, edgeStretch }: { focused: boolean; items: MediaItem[]; onOpen: (item: MediaItem) => void; onPrepare: (item: MediaItem) => void; onArtworkChange: (uri?: string) => void; scrollY: SharedValue<number>; edgeStretch: SharedValue<number> }) {
-  const { width, height } = useWindowDimensions();
-  const { top, left, right } = useSafeAreaInsets();
+  const { width, height, insets: { top, left, right } } = useViewport();
   const zoomEnabled = useMediaZoomEnabled();
   const zoomLayer = useMediaZoomLayer(zoomEnabled);
   const { colorScheme } = useColorScheme();

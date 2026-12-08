@@ -1,4 +1,5 @@
 import { useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
+import { useViewport } from '@/lib/viewport';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { useAndroidBackPreviewBlocked } from '@/lib/android-predictive-back';
@@ -12,9 +13,8 @@ import { GlassView } from 'expo-glass-effect';
 import { Check, ChevronsUpDown } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { BackHandler, I18nManager, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
+import { BackHandler, I18nManager, Modal, Platform, Pressable, ScrollView, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
 const menuEase = Easing.bezier(0.23, 1, 0.32, 1);
@@ -85,8 +85,7 @@ export function AnchoredMenu<Value extends string | number>({ options, value, on
   const compact = variant === 'compact';
   const androidSelectedFill = appearance === 'dark' ? '#ffffff1a' : '#0000000f';
   const glassAvailable = useLiquidGlassSurfaceAvailable();
-  const { width, height, fontScale } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
+  const { width, height, fontScale, insets } = useViewport();
   const trigger = useRef<View>(null);
   const portalName = useId();
   const [anchor, setAnchor] = useState<AnchoredMenuAnchor | null>(null);

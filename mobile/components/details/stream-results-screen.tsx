@@ -1,4 +1,5 @@
 import { FlashList } from '@shopify/flash-list';
+import { useViewport } from '@/lib/viewport';
 import { resultRenderPolicy } from '@/lib/list-render-policy';
 import { useAndroidStreamBackPreview } from '@/lib/android-predictive-back';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
@@ -23,9 +24,8 @@ import { StatusBar } from 'expo-status-bar';
 import { RefreshCw, SearchX, SlidersHorizontal } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { forwardRef, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BackHandler, I18nManager, Platform, ScrollView, SectionList, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewProps } from 'react-native';
+import { BackHandler, I18nManager, Platform, ScrollView, SectionList, StyleSheet, View, type LayoutChangeEvent, type ScrollViewProps } from 'react-native';
 import { Gesture, GestureDetector, type ComposedGesture } from 'react-native-gesture-handler';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { useCollapsibleHeader } from '@/lib/use-collapsible-header';
 import { StreamCard, StreamCardSkeleton } from './stream-card';
@@ -110,8 +110,7 @@ export function StreamResultsScreen({ dismissGeometry, identity, episodeLabel, s
   const { colorScheme } = useColorScheme();
   const dark = colorScheme === 'dark';
   const theme = THEME[colorScheme ?? 'light'];
-  const { width, height, fontScale } = useWindowDimensions();
-  const { top, bottom, left, right } = useSafeAreaInsets();
+  const { width, height, fontScale, insets: { top, bottom, left, right } } = useViewport();
   const [addon, setAddon] = useState<string | null>(null);
   const [filters, setFilters] = useState<string[]>([]);
   const [filterPane, setFilterPane] = useState(false);

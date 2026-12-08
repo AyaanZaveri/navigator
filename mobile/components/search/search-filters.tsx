@@ -1,4 +1,5 @@
 import { GlassSurface } from '@/components/effects/glass-surface';
+import { useViewport } from '@/lib/viewport';
 import { Text } from '@/components/ui/text';
 import { triggerHaptic } from '@/lib/haptics';
 import type { SearchFilter } from '@/lib/search-presentation';
@@ -7,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { requireOptionalNativeModule } from 'expo';
 import { useColorScheme } from 'nativewind';
 import { useEffect, useState } from 'react';
-import { I18nManager, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { I18nManager, Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 const filters: { value: SearchFilter; label: string }[] = [
@@ -59,7 +60,7 @@ function NativeSearchFilters({ value, counts, onChange }: SearchFiltersProps) {
 
 function FallbackSearchFilters({ value, counts, onChange }: SearchFiltersProps) {
   const { colorScheme } = useColorScheme();
-  const { fontScale } = useWindowDimensions();
+  const { fontScale } = useViewport();
   const theme = THEME[colorScheme ?? 'light'];
   const [width, setWidth] = useState(0);
   const selectedIndex = filters.findIndex(filter => filter.value === value);

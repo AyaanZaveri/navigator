@@ -1,4 +1,5 @@
 import { Icon } from '@/components/ui/icon';
+import { useViewport } from '@/lib/viewport';
 import { Text } from '@/components/ui/text';
 import { useAndroidBackPreviewBlocked } from '@/lib/android-predictive-back';
 import { CARD_LIFT_PADDING, CARD_LIFT_RADIUS, CARD_MENU_PADDING, CARD_MENU_SEPARATOR, CARD_MENU_SYMBOLS, cardMenuAlphas, cardMenuLayout, cardMenuMetrics, cardMenuPose, cardMenuSurfacePose, cardPreviewFit, cardPreviewSize, hostInsets, separatedBefore, type CardMenuAction, type CardMenuActionId, type CardMenuRect } from '@/lib/card-menu';
@@ -10,9 +11,8 @@ import { Link, type Href } from 'expo-router';
 import { CircleMinus, Info, Play, type LucideIcon } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type RefObject } from 'react';
-import { BackHandler, I18nManager, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { BackHandler, I18nManager, Platform, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { cancelAnimation, Easing, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 const closeEase = Easing.bezier(0.4, 0, 0.2, 1);
@@ -219,8 +219,7 @@ function AndroidCardMenuHost({ children }: { children: ReactNode }) {
   const shownId = useRef(0);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const { width, height } = useWindowDimensions();
-  const safeArea = useSafeAreaInsets();
+  const { width, height, insets: safeArea } = useViewport();
   const windowInfo = useRef({ safeArea, width, height });
   windowInfo.current = { safeArea, width, height };
   // A rotated or resized window invalidates the measured card and pending measurements.
@@ -306,7 +305,7 @@ function AndroidCardMenu({ id, request, placement, blurTarget, onReady, onClosed
   const appearance = colorScheme ?? 'light';
   const theme = THEME[appearance];
   const dark = appearance === 'dark';
-  const { fontScale } = useWindowDimensions();
+  const { fontScale } = useViewport();
   const reduceMotion = useReducedMotion();
   const canBlur = Number(Platform.Version) >= 31;
   const progress = useSharedValue(0);

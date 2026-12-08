@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useViewport } from '@/lib/viewport';
+import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 // Bundled format artwork. Vision and Atmos use Dolby's official vertical
@@ -41,7 +42,7 @@ export function StreamFormatLogo({ format, color, lightInk, compact = false }: {
   lightInk: boolean;
   compact?: boolean;
 }) {
-  const { fontScale } = useWindowDimensions();
+  const { fontScale } = useViewport();
   const scale = (compact ? 0.8 : 1) * Math.min(2, Math.max(1, fontScale));
   const key = formatKey(format);
   if (key === 'dd+' || key === 'dd') {

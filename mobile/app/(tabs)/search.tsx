@@ -1,4 +1,5 @@
 import { resultRenderPolicy } from '@/lib/list-render-policy';
+import { useViewport } from '@/lib/viewport';
 import { MediaZoomCell } from '@/components/media/media-zoom-layer';
 import { MediaCard } from '@/components/media/media-card';
 import { useCardMenuOpen } from '@/components/media/card-menu';
@@ -20,8 +21,7 @@ import { useIsFocused, useRouter } from 'expo-router';
 import { Search } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Keyboard, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ActivityIndicator, FlatList, Keyboard, Platform, StyleSheet, View } from 'react-native';
 import { useTabBarClearance } from '@/components/navigation/floating-tab-bar';
 
 const EMPTY: MediaItem[] = [];
@@ -35,9 +35,8 @@ function FocusedSearchPrefetch({ items }: { items: MediaItem[] }) {
 }
 
 export default function SearchScreen() {
-  const { top, left, right } = useSafeAreaInsets();
+  const { width, fontScale, insets: { top, left, right } } = useViewport();
   const tabBarClearance = useTabBarClearance();
-  const { width, fontScale } = useWindowDimensions();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
   const [measuredWidth, setMeasuredWidth] = useState(0);

@@ -1,4 +1,5 @@
 import { ContinueWatching } from '@/components/home/continue-watching';
+import { useViewport } from '@/lib/viewport';
 import { CONTINUE_WATCHING_STALE_MS, continueWatchingKey, type ResumeItem } from '@/lib/continue-watching';
 import { HomeHero } from '@/components/home/home-hero';
 import { useHeroEdgeZoom } from '@/components/home/use-hero-edge-zoom';
@@ -20,11 +21,10 @@ import { detailScreenModuleLoaded, warmDetailScreenModule } from '@/lib/detail-s
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Platform, View, useWindowDimensions } from 'react-native';
+import { Platform, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useComposedEventHandler, useReducedMotion } from 'react-native-reanimated';
 import { StatusBar } from 'expo-status-bar';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTabBarClearance } from '@/components/navigation/floating-tab-bar';
 import { useColorScheme } from 'nativewind';
 import { THEME } from '@/lib/theme';
@@ -40,9 +40,8 @@ function FocusedHomeStatusBar({ style }: { style: 'light' | 'dark' }) {
 }
 
 export default function HomeScreen() {
-  const insets = useSafeAreaInsets();
+  const { width, height, insets } = useViewport();
   const tabBarClearance = useTabBarClearance();
-  const { width, height } = useWindowDimensions();
   const roomy = width - insets.left - insets.right >= 720;
   const topTabBar = Platform.OS === 'ios' && Platform.isPad && roomy;
   const router = useRouter();

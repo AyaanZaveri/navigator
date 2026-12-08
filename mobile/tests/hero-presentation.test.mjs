@@ -18,6 +18,14 @@ test('compact phones and narrow tablet split views keep the centered hero', () =
   assert.equal(heroLayout(800, 800, 32, 24).roomy, false);
 });
 
+test('a phone in landscape uses the wide hero, like the catalog rails', () => {
+  // A Pro iPhone in landscape: 874 pt wide with 62 pt side insets.
+  assert.equal(heroLayout(874, 402, 62, 62).roomy, true);
+  assert.equal(heroLayout(874, 402, 0, 0).roomy, true);
+  // A narrower landscape window stays centered.
+  assert.equal(heroLayout(812, 375, 50, 50).roomy, false);
+});
+
 test('roomy tablet hero reserves a leading copy column and a wide artwork area', () => {
   const portrait = heroLayout(834, 1194, 0, 0);
   assert.equal(portrait.roomy, true);

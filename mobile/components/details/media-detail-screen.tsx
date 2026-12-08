@@ -1,4 +1,5 @@
 import { useRailArtworkReadAhead } from '@/lib/rail-artwork-read-ahead';
+import { useViewport } from '@/lib/viewport';
 import { railRenderPolicy } from '@/lib/list-render-policy';
 import { continueWatchingKey } from '@/lib/continue-watching';
 import { stremioStreams } from '@/lib/stream-session';
@@ -51,8 +52,7 @@ import { StatusBar } from 'expo-status-bar';
 import { BlurTargetView } from 'expo-blur';
 import { useColorScheme } from 'nativewind';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { FadeIn, FadeOut, ReduceMotion, useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 
@@ -87,7 +87,7 @@ function TitleIdentity({ item, logo, logoUnavailable, width, roomy, left, right,
       testID="title-detail-name"
       onLayout={onLayout}
       // Position with margins, not a JS width: on rotation, native layout gets
-      // the new window size several frames before useWindowDimensions does.
+      // the new window size several frames before the JS viewport does.
       style={[{ alignSelf: 'stretch', alignItems: roomy ? 'flex-start' : 'center', justifyContent: 'flex-end', marginLeft: left, marginRight: right }, animatedStyle]}>
       <View style={logo ? size : { width: Math.min(width, size.width), minHeight: size.height }}>
         {logoUnavailable && !logo && titleFallback}
@@ -156,8 +156,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   const router = useRouter();
   const navigation = useNavigation();
   const queryClient = useQueryClient();
-  const { top, bottom, left, right } = useSafeAreaInsets();
-  const { width, height, fontScale } = useWindowDimensions();
+  const { width, height, fontScale, insets: { top, bottom, left, right } } = useViewport();
   const nativeZoomEnabled = useMediaZoomEnabled();
   const availableWidth = width - left - right;
   const roomy = availableWidth >= 720;

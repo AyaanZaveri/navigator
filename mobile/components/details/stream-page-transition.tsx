@@ -1,9 +1,9 @@
 import { STREAM_DRAG_RELEASE_DURATION, streamDragMotion, streamDragOffset, streamDragReleaseMotion, streamDragShouldDismiss, streamDismissIntent, streamDismissZone } from '@/lib/stream-dismiss-motion';
+import { useViewport } from '@/lib/viewport';
 import { streamPageDuration, streamPageMotion } from '@/lib/stream-page-motion';
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector, type PanGesture } from 'react-native-gesture-handler';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { cancelAnimation, Easing, measure, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming, type AnimatedRef, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
@@ -34,8 +34,7 @@ export function StreamPageTransition({ animateEntrance, closing, onDismissed, on
 }) {
   const android = Platform.OS === 'android';
   const ios = Platform.OS === 'ios';
-  const { width, height } = useWindowDimensions();
-  const { top } = useSafeAreaInsets();
+  const { width, height, insets: { top } } = useViewport();
   const reducedMotion = useReducedMotion();
   const progress = useSharedValue(animateEntrance && !reducedMotion ? 0 : 1);
   const releaseProgress = useSharedValue(0);

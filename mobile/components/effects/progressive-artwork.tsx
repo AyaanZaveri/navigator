@@ -5,7 +5,7 @@ import MaskedView from '@react-native-masked-view/masked-view';
 import { ARTWORK_REVEAL_TIMING } from '@/components/media/revealing-image';
 import { Image, type ImageProps } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useId, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -341,11 +341,31 @@ function NativeArtworkSurface({ props, onFailure }: { props: ProgressiveArtworkP
   const size = props.renderSize ?? measuredSize;
   const spec = size && nativeArtworkSpec({ ...size, quality: props.quality ?? 'full', platform: Platform.OS,
     placement: props.episodeBlurPlacement, imageEnd: props.episodeImageEnd, contentPosition: props.contentPosition });
+  const key = spec && nativeArtworkCacheKey(props.uri, spec);
+  // A new size, such as after a rotation, needs a new native composite. It
+  // starts transparent. Keep the last ready composite under it until the new
+  // one is ready, so the artwork does not disappear while it renders.
+  const [ready, setReady] = useState<{ key: string; spec: NativeArtworkSpec }>();
+  const previous = ready && ready.key !== key ? ready : undefined;
+  const onCompositeReady = props.onCompositeReady;
+  const retire = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(retire.current), []);
+  const currentProps = useMemo(() => !spec || !key ? props : { ...props, onCompositeReady: () => {
+    // Remove the old composite after the new one has finished its reveal.
+    clearTimeout(retire.current);
+    retire.current = setTimeout(() => setReady(last => last?.key === key ? last : { key, spec }), EPISODE_ARTWORK_REVEAL_MS);
+    onCompositeReady?.();
+  } }, [props, spec, key, onCompositeReady]);
   return <View style={StyleSheet.absoluteFill} pointerEvents="none" onLayout={event => {
     const { width, height } = event.nativeEvent.layout;
     if (!props.renderSize && width > 0 && height > 0) setSize(previous => previous?.width === width && previous.height === height ? previous : { width, height });
   }}>
-    {spec && <NativeArtworkComposite key={nativeArtworkCacheKey(props.uri, spec)} props={props} spec={spec} onFailure={onFailure} />}
+    {/* One keyed list, so the displayed composite keeps its instance when it
+        moves under the new one. */}
+    {[
+      previous && <NativeArtworkComposite key={previous.key} props={props} spec={previous.spec} onFailure={() => setReady(undefined)} />,
+      spec && key && <NativeArtworkComposite key={key} props={currentProps} spec={spec} onFailure={onFailure} />,
+    ].filter(Boolean)}
   </View>;
 }
 

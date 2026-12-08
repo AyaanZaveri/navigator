@@ -1,4 +1,5 @@
 import { GlassSurface, useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
+import { useViewport } from '@/lib/viewport';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { triggerHaptic } from '@/lib/haptics';
@@ -8,7 +9,7 @@ import { useCardPressMotion } from '@/lib/use-card-press-motion';
 import { Star, Zap } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { memo, useMemo, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, View, useWindowDimensions, type DimensionValue } from 'react-native';
+import { Platform, Pressable, StyleSheet, View, type DimensionValue } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { hasStreamFormatLogo, StreamFormatLogo } from './stream-format-logo';
 
@@ -112,7 +113,7 @@ export const StreamCard = memo(function StreamCard({ stream, action, onSelect }:
 /** Static bars reserve text line boxes, without inventing streams or ratings. */
 export const StreamCardSkeleton = memo(function StreamCardSkeleton() {
   const { colorScheme } = useColorScheme();
-  const { fontScale } = useWindowDimensions();
+  const { fontScale } = useViewport();
   const ink = colorScheme === 'dark' ? '#ffffff24' : '#00000014';
   const line = (width: DimensionValue, lineHeight = 20, barHeight = 11) => (
     <View style={{ width, height: lineHeight * fontScale, justifyContent: 'center' }}>

@@ -1,6 +1,6 @@
 import { useColorScheme } from 'nativewind';
-import { View, useWindowDimensions } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useViewport } from '@/lib/viewport';
+import { View } from 'react-native';
 import type { heroLayout } from '@/lib/hero-presentation';
 import { THEME } from '@/lib/theme';
 
@@ -23,8 +23,7 @@ export function HomeLoadingHero({ layout }: { layout: Layout }) {
 }
 
 export function HomeLoadingRail() {
-  const { width } = useWindowDimensions();
-  const { left, right } = useSafeAreaInsets();
+  const { width, insets: { left, right } } = useViewport();
   const { colorScheme } = useColorScheme();
   const shade = colorScheme === 'light' ? '#dedede' : '#242424';
   const available = width - left - right;
