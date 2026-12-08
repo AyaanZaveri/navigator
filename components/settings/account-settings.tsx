@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
-import { LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { useReducedMotion } from "motion/react";
 import { Lock, Plus, UsersRound } from "lucide-react";
 import { toast } from "sonner";
 import { getAccountsOverview, signOutAccount, switchProfile, type AccountOverview } from "@/app/actions/accounts";
@@ -19,7 +19,6 @@ import { ActivityTextShimmer } from "@/components/motion-primitives/activity-tex
 import { useStreamQueries } from "@/components/stream-query-provider";
 import { useAccountAccess } from "@/contexts/account-context";
 import surface from "@/components/account-ui/surface.module.css";
-import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import css from "./account-settings.module.css";
 import styles from "@/app/(main)/settings/settings.module.css";
 import type { AccountProfile, SyncProvider } from "@/lib/server/sync/types";
@@ -96,6 +95,23 @@ function ProfilePicker({ provider, labelledBy, describedBy, profiles, pending, b
         : profiles.some(profile => profile.id === value) ? value : profiles[0]?.id;
     const name = PROVIDER_NAMES[provider];
 
+    // The ring glides from the previous profile with a compositor animation, so it stays
+    // smooth while the switch refreshes the page. Each avatar renders its own static ring.
+    const previous = useRef(value);
+    useLayoutEffect(() => {
+        const from = previous.current;
+        previous.current = value;
+        if (reducedMotion || !from || !value || from === value) return;
+        const frame = (id: string) => group.current?.querySelector<HTMLElement>(`[data-value="${CSS.escape(id)}"] [data-avatar-frame]`);
+        const start = frame(from), end = frame(value);
+        const ring = end?.querySelector<HTMLElement>("[data-ring]");
+        if (!start || !end || !ring?.animate) return;
+        ring.animate([
+            { transform: `translate(${start.offsetLeft - end.offsetLeft}px, ${start.offsetTop - end.offsetTop}px)` },
+            { transform: "none" },
+        ], { duration: 350, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+    }, [value, reducedMotion]);
+
     function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
         const last = profiles.length - 1;
         const target = event.key === "ArrowDown" || event.key === "ArrowRight" ? (index === last ? 0 : index + 1)
@@ -106,40 +122,37 @@ function ProfilePicker({ provider, labelledBy, describedBy, profiles, pending, b
         group.current?.querySelector<HTMLElement>(`[data-value="${CSS.escape(profiles[target].id)}"]`)?.focus();
     }
 
-    return <LayoutGroup id={`profiles-${provider}`}>
-        <div ref={group} role="radiogroup" aria-labelledby={labelledBy} aria-describedby={describedBy} aria-busy={busy || undefined}
-            className={css.profiles}
-            onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(null); }}>
-            {profiles.map((profile, index) => {
-                const checked = profile.id === value;
-                const isPending = pending === profile.id;
-                const status = profile.locked ? `Locked in ${name}` : profile.hasPin ? "PIN required" : null;
-                return <button key={profile.id} type="button" role="radio" data-value={profile.id} draggable={false}
-                    className={css.profile} title={profile.name}
-                    aria-checked={checked} aria-disabled={profile.locked || undefined} aria-busy={isPending || undefined}
-                    tabIndex={profile.id === stop ? 0 : -1}
-                    onFocus={() => setFocused(profile.id)}
-                    onKeyDown={event => onKeyDown(event, index)}
-                    onClick={event => { if (!checked && !profile.locked && !busy) onSelect(profile, event.currentTarget); }}>
-                    <span className={css.avatarFrame}>
-                        <ProfileAvatar key={profile.imageUrl ?? ""} profile={profile} />
-                        {checked && <motion.span className={css.ring} layoutId="profile-ring" initial={false}
-                            transition={reducedMotion ? { duration: 0 } : motionTokens.spring.smooth} aria-hidden="true" />}
-                        {isPending && <span className={css.pendingRing} aria-hidden="true" />}
-                        {status && <span className={css.badge} aria-hidden="true"><Lock className="size-2.5" strokeWidth={2.5} /></span>}
-                    </span>
-                    <span className={css.name}>
-                        {isPending
-                            ? <ActivityTextShimmer className={css.nameText}>{profile.name}</ActivityTextShimmer>
-                            : <span className={css.nameText}>{profile.name}</span>}
-                    </span>
-                    {profile.locked && <span className={css.detail} aria-hidden="true">Locked</span>}
-                    {status && <span className="sr-only">{`, ${status}`}</span>}
-                    {isPending && <span className="sr-only">, switching</span>}
-                </button>;
-            })}
-        </div>
-    </LayoutGroup>;
+    return <div ref={group} role="radiogroup" aria-labelledby={labelledBy} aria-describedby={describedBy} aria-busy={busy || undefined}
+        className={css.profiles}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(null); }}>
+        {profiles.map((profile, index) => {
+            const checked = profile.id === value;
+            const isPending = pending === profile.id;
+            const status = profile.locked ? `Locked in ${name}` : profile.hasPin ? "PIN required" : null;
+            return <button key={profile.id} type="button" role="radio" data-value={profile.id} draggable={false}
+                className={css.profile} title={profile.name}
+                aria-checked={checked} aria-disabled={profile.locked || undefined} aria-busy={isPending || undefined}
+                tabIndex={profile.id === stop ? 0 : -1}
+                onFocus={() => setFocused(profile.id)}
+                onKeyDown={event => onKeyDown(event, index)}
+                onClick={event => { if (!checked && !profile.locked && !busy) onSelect(profile, event.currentTarget); }}>
+                <span className={css.avatarFrame} data-avatar-frame>
+                    <ProfileAvatar key={profile.imageUrl ?? ""} profile={profile} />
+                    {checked && <span className={css.ring} data-ring aria-hidden="true" />}
+                    {isPending && <span className={css.pendingRing} aria-hidden="true" />}
+                    {status && <span className={css.badge} aria-hidden="true"><Lock className="size-2.5" strokeWidth={2.5} /></span>}
+                </span>
+                <span className={css.name}>
+                    {isPending
+                        ? <ActivityTextShimmer className={css.nameText}>{profile.name}</ActivityTextShimmer>
+                        : <span className={css.nameText}>{profile.name}</span>}
+                </span>
+                {profile.locked && <span className={css.detail} aria-hidden="true">Locked</span>}
+                {status && <span className="sr-only">{`, ${status}`}</span>}
+                {isPending && <span className="sr-only">, switching</span>}
+            </button>;
+        })}
+    </div>;
 }
 
 /** The two service marks, tilted toward each other, for the combined accounts. */
