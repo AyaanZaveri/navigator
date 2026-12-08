@@ -447,6 +447,7 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
             onSubmit={async pin => { if (pinRequest) await selectProfile(pinRequest.provider, pinRequest.profile, pin); }} />
         <SignInSheet open={!!adding} onOpenChange={open => { if (!open) setAdding(null); }}
             provider={shown} onProviderChange={setShown} finalFocus={returnFocus}
+            signedIn={accounts.map(account => account.provider)}
             onSuccess={() => { setAdding(null); void afterChange(); }} />
     </>;
 }

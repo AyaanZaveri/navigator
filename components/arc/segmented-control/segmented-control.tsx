@@ -7,7 +7,7 @@ import { motionTokens } from "../lib/motion-tokens";
 import styles from "./segmented-control.module.css";
 import { smoothScrollTo } from "@/lib/smooth-scroll";
 
-export interface Segment { value: string; label: string; /** Optional decorative content before the label, such as a logo. */ icon?: ReactNode; /** Optional content after the label, such as a badge. */ accessory?: ReactNode; tooltip?: string; }
+export interface Segment { value: string; label: string; /** Optional decorative content before the label, such as a logo. */ icon?: ReactNode; /** Optional content after the label, such as a badge. */ accessory?: ReactNode; tooltip?: string; /** Shown but not selectable, such as an account that is already signed in. */ disabled?: boolean; }
 export interface SegmentedControlProps {
   options: Segment[];
   value: string;
@@ -76,11 +76,16 @@ export default function SegmentedControl({ options, value, onValueChange, label,
   // Left/Right, Home and End select an option; only that option is a tab stop.
   const selectedIndex = Math.max(0, options.findIndex(option => option.value === value));
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const last = options.length - 1;
-    const target = event.key === "ArrowRight" ? (selectedIndex === last ? 0 : selectedIndex + 1)
-      : event.key === "ArrowLeft" ? (selectedIndex === 0 ? last : selectedIndex - 1)
-        : event.key === "Home" ? 0 : event.key === "End" ? last : -1;
-    if (target < 0 || !options[target]) return;
+    const count = options.length;
+    const step = event.key === "ArrowRight" || event.key === "Home" ? 1 : event.key === "ArrowLeft" || event.key === "End" ? -1 : 0;
+    if (!step) return;
+    // Home and End start outside the list; the arrows start from the selection. Disabled options are skipped.
+    let target = event.key === "Home" ? -1 : event.key === "End" ? count : selectedIndex;
+    for (let tries = 0; tries < count; tries++) {
+      target = (target + step + count) % count;
+      if (!options[target]?.disabled) break;
+    }
+    if (!options[target] || options[target].disabled || target === selectedIndex && event.key.startsWith("Arrow")) return;
     event.preventDefault();
     onValueChange(options[target].value);
     track.current?.querySelector<HTMLElement>(`[data-value="${CSS.escape(options[target].value)}"]`)?.focus({ preventScroll: true });
@@ -92,7 +97,7 @@ export default function SegmentedControl({ options, value, onValueChange, label,
         animate={{ x: selection.x, width: selection.width }}
         transition={reduced ? { duration: 0 } : motionTokens.spring.snappy} aria-hidden="true" />}
       {options.map((option, index) => {
-        const button = <button key={option.value} id={`${id}-${option.value}`} className={styles.button} type="button" data-value={option.value} aria-pressed={value === option.value} tabIndex={index === selectedIndex ? 0 : -1} onClick={() => onValueChange(option.value)} onKeyDown={onKeyDown} onPointerEnter={onOptionIntent ? () => onOptionIntent(option.value) : undefined} onFocus={onOptionIntent ? () => onOptionIntent(option.value) : undefined} draggable={false}>
+        const button = <button key={option.value} id={`${id}-${option.value}`} className={styles.button} type="button" data-value={option.value} aria-pressed={value === option.value} disabled={option.disabled} tabIndex={index === selectedIndex ? 0 : -1} onClick={() => onValueChange(option.value)} onKeyDown={onKeyDown} onPointerEnter={onOptionIntent ? () => onOptionIntent(option.value) : undefined} onFocus={onOptionIntent ? () => onOptionIntent(option.value) : undefined} draggable={false}>
         <span className={styles.label}>{option.icon}<span data-segment-label>{option.label}</span>{option.accessory}</span>
         </button>;
         return option.tooltip ? <Tooltip key={option.value} delayDuration={500}>

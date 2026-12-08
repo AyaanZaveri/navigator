@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Check } from "lucide-react";
 import { AccountContext } from "@/contexts/account-context";
 import { LoginForm } from "@/components/login-form";
 import { NuvioLoginForm } from "@/components/nuvio-login-form";
@@ -39,26 +40,33 @@ function useIsMobile() {
 
 export type SignInProvider = "stremio" | "nuvio";
 
+const PROVIDER_LABELS: Record<SignInProvider, string> = { stremio: "Stremio", nuvio: "Nuvio" };
+
 // Both services can stay signed in at once. Navigator merges what they hold.
 const SIGN_IN_DESCRIPTION = "Use Stremio, Nuvio or both. Navigator combines their libraries and keeps your progress in sync.";
 
 /** The one sign-in surface: a dialog on wider screens and a drawer on phones.
  * The first sign-in and adding a second account both use it. */
-export function SignInSheet({ open, onOpenChange, provider, onProviderChange, finalFocus, onSuccess }: {
+export function SignInSheet({ open, onOpenChange, provider, onProviderChange, signedIn = [], finalFocus, onSuccess }: {
     open: boolean;
     onOpenChange: (_open: boolean) => void;
     provider: SignInProvider;
     onProviderChange: (_provider: SignInProvider) => void;
+    /** Services that are already signed in. They stay visible with a check but can't be chosen. */
+    signedIn?: readonly SignInProvider[];
     finalFocus: RefObject<HTMLElement | null>;
     onSuccess: () => void;
 }) {
     const isMobile = useIsMobile();
     const choice = <div className="flex flex-col gap-5">
         <SegmentedControl label="Account type" value={provider} fill
-            options={[
-                { value: "stremio", label: "Stremio", icon: <ProviderLogo provider="stremio" /> },
-                { value: "nuvio", label: "Nuvio", icon: <ProviderLogo provider="nuvio" /> },
-            ]}
+            options={(["stremio", "nuvio"] as const).map(value => {
+                const done = signedIn.includes(value);
+                return {
+                    value, label: PROVIDER_LABELS[value], icon: <ProviderLogo provider={value} />, disabled: done,
+                    accessory: done ? <><Check className="size-3.5" aria-hidden="true" /><span className="sr-only">, signed in</span></> : undefined,
+                };
+            })}
             onValueChange={next => { if (next === "stremio" || next === "nuvio") onProviderChange(next); }} />
         {provider === "nuvio" ? <NuvioLoginForm onSuccess={onSuccess} /> : <LoginForm onSuccess={onSuccess} />}
     </div>;
