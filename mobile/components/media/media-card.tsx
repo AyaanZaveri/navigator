@@ -75,7 +75,7 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
 
   return (
     <CardLink href={href} actions={actions} onPreviewCommit={() => { zoomLayer.activate(); onOpen(item); }}
-      preview={previewLayout.size && { ...previewLayout.size, content: previewContent }}>
+      preview={{ layout: previewLayout, content: previewContent }}>
       <Pressable testID={`media-card-${id}`} role="button" accessibilityLabel={label} accessibilityHint="Open title details" style={{ ...cardMenuTriggerStyle(width, Platform.OS), zIndex: cardTriggerZIndex(zoomLayer.raised, Platform.OS, actions.length) }}
         pressRetentionOffset={16}
         {...menuPress}

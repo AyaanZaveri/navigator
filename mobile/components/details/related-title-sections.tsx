@@ -10,8 +10,8 @@ import { useMetadataSettings } from '@/lib/metadata-settings';
 import { rememberTitleSummary } from '@/lib/title-cache';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
-import { PixelRatio, useWindowDimensions } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PixelRatio } from 'react-native';
+import { useRailViewport } from '@/lib/use-rail-viewport';
 
 const GAP = 12;
 const STALE_TIME = 15 * 60_000;
@@ -23,9 +23,8 @@ function RelatedRail({ name, cards, landscape = false, bleed, onOpen, testID }: 
   name: string; cards: readonly RelatedCard[]; landscape?: boolean; bleed: Bleed;
   onOpen: (item: MediaItem) => void; testID: string;
 }) {
-  const { width } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  const availableWidth = width - insets.left - insets.right;
+  const { width, left, right } = useRailViewport();
+  const availableWidth = width - left - right;
   const roomy = availableWidth >= 720;
   const cardWidth = landscape
     ? Math.min(320, Math.max(1, Math.floor((width - bleed.left - bleed.right) * 0.78)))

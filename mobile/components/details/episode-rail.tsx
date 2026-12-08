@@ -9,9 +9,9 @@ import { type MediaEpisode, type MediaItem } from '@/lib/home-catalog';
 import type { EpisodeCoordinates } from '@/lib/stream-selection';
 import { THEME } from '@/lib/theme';
 import { useColorScheme } from 'nativewind';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRailViewport } from '@/lib/use-rail-viewport';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { ActivityIndicator, FlatList, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, StyleSheet, View } from 'react-native';
 
 export { episodeCode } from '@/components/details/episode-card';
 
@@ -30,9 +30,8 @@ export function EpisodeRail({ item, season, onSeason, episodes, onPressEpisode, 
   const { colorScheme } = useColorScheme();
   const cardMenuOpen = useCardMenuOpen();
   const theme = THEME[colorScheme ?? 'light'];
-  const { width, fontScale } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  const availableWidth = width - insets.left - insets.right;
+  const { width, fontScale, left, right } = useRailViewport();
+  const availableWidth = width - left - right;
   const cardLayout = useMemo(() => episodeCardLayout(availableWidth, fontScale), [availableWidth, fontScale]);
   const cardStride = cardLayout.width + CARD_GAP;
   const list = useRef<FlatList<MediaEpisode>>(null);

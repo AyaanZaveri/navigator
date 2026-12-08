@@ -19,9 +19,9 @@ import { stremioStreams } from '@/lib/stream-session';
 import { useQueryClient } from '@tanstack/react-query';
 import { Play } from 'lucide-react-native';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, StyleSheet, View, useWindowDimensions, type ViewStyle } from 'react-native';
+import { Alert, Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRailViewport } from '@/lib/use-rail-viewport';
 
 const RESUME_INDICATOR_COLOR = '#dedede';
 // Match the web card's drop shadow so the wordmark stays legible on bright art.
@@ -103,7 +103,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
     content: () => ({ actions, label: item.name, preview: previewContent }) });
   return (
     <CardLink href={resumeHref} actions={actions} onPreviewCommit={() => { zoomLayer.activate(); onOpen(item); }}
-      preview={previewLayout.size && { ...previewLayout.size, content: previewContent }}>
+      preview={{ layout: previewLayout, content: previewContent }}>
       <Pressable accessibilityRole="button" accessibilityLabel={label}
         {...menuPress} onPress={() => { zoomLayer.activate(); triggerHaptic('selection'); onOpen(item); }} style={{ ...cardMenuTriggerStyle(width, Platform.OS), zIndex: cardTriggerZIndex(zoomLayer.raised, Platform.OS, actions.length) }}>
         {/* Measure the full card before the press scale is applied. */}
@@ -118,8 +118,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
 });
 
 export const ContinueWatching = memo(function ContinueWatching({ items, onOpen }: { items: ResumeItem[]; onOpen: (item: ResumeItem) => void }) {
-  const { width, fontScale } = useWindowDimensions();
-  const { left, right } = useSafeAreaInsets();
+  const { width, fontScale, left, right } = useRailViewport();
   const available = width - left - right;
   const isPad = Platform.OS === 'ios' && Platform.isPad;
   const { width: cardWidth, gutter, gap } = resumeCardLayout(available, fontScale, isPad);

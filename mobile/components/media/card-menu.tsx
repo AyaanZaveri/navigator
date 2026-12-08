@@ -9,7 +9,7 @@ import { BlurTargetView, BlurView } from 'expo-blur';
 import { Link, type Href } from 'expo-router';
 import { CircleMinus, Info, Play, type LucideIcon } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { BackHandler, I18nManager, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Animated, { cancelAnimation, Easing, type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -27,17 +27,43 @@ const ICONS: Record<CardMenuActionId, LucideIcon> = { resume: Play, play: Play, 
 
 export type BoundCardMenuAction = CardMenuAction & { run: () => void };
 
-export type CardPreview = { width: number; height: number; content: ReactNode };
+type CardSize = { width: number; height: number };
+
+/** The measured card size, kept outside React state. A rotation or a font
+ * change measures every card again. Only the native preview reads the size,
+ * so a new measurement must not render the whole card a second time. */
+export type CardPreviewLayout = {
+  onLayout?: (event: LayoutChangeEvent) => void;
+  subscribe: (notify: () => void) => () => void;
+  getSize: () => CardSize | undefined;
+};
+
+export type CardPreview = { layout: CardPreviewLayout; content: ReactNode };
 
 /** Measure the real, untransformed card, including any wrapped metadata or
  * larger accessibility text. Only iOS needs a native preview size. */
-export function useCardPreviewLayout() {
-  const [size, setSize] = useState<{ width: number; height: number }>();
-  const onLayout = useCallback(({ nativeEvent: { layout: { width, height } } }: LayoutChangeEvent) => {
-    if (width > 0 && height > 0) setSize(previous => previous?.width === width && previous.height === height ? previous : { width, height });
-  }, []);
-  return { size, onLayout: Platform.OS === 'ios' ? onLayout : undefined };
+export function useCardPreviewLayout(): CardPreviewLayout {
+  const [layout] = useState<CardPreviewLayout>(() => {
+    let size: CardSize | undefined;
+    const listeners = new Set<() => void>();
+    return {
+      onLayout: Platform.OS === 'ios' ? ({ nativeEvent: { layout: { width, height } } }: LayoutChangeEvent) => {
+        if (width <= 0 || height <= 0 || (size?.width === width && size.height === height)) return;
+        size = { width, height };
+        listeners.forEach(notify => notify());
+      } : undefined,
+      subscribe: notify => {
+        listeners.add(notify);
+        return () => { listeners.delete(notify); };
+      },
+      getSize: () => size,
+    };
+  });
+  return layout;
 }
+
+const noPreviewSubscription = () => () => {};
+const noPreviewSize = () => undefined;
 
 /** On iOS, attach the native UIKit context menu to the card. UIKit owns the
  * placement, haptic and dismissal. Tapping the preview opens the title. */
@@ -45,14 +71,23 @@ export function CardLink({ href, actions, preview, onPreviewCommit, children }: 
   href: Href; actions: readonly BoundCardMenuAction[]; preview?: CardPreview; onPreviewCommit?: () => void; children: ReactElement;
 }) {
   if (Platform.OS !== 'ios' || !actions.length) return <Link href={href} push asChild>{children}</Link>;
+  return <NativeCardLink href={href} actions={actions} preview={preview} onPreviewCommit={onPreviewCommit}>{children}</NativeCardLink>;
+}
+
+function NativeCardLink({ href, actions, preview, onPreviewCommit, children }: {
+  href: Href; actions: readonly BoundCardMenuAction[]; preview?: CardPreview; onPreviewCommit?: () => void; children: ReactElement;
+}) {
+  // A new measurement renders only this link. The card element in children
+  // is unchanged, so React does not render the card again.
+  const measured = useSyncExternalStore(preview?.layout.subscribe ?? noPreviewSubscription, preview?.layout.getSize ?? noPreviewSize);
   // Added by scripts/patch-expo-router-custom-preview.cjs.
   const commit = { unstable_onPreviewCommit: onPreviewCommit } as object;
-  const size = preview && cardPreviewSize(preview);
+  const size = measured && cardPreviewSize(measured);
   // Expo Router finds Link.Trigger, Link.Preview and Link.Menu by element type,
   // so they must be direct children of Link.
   return <Link href={href} push asChild {...commit}>
     <Link.Trigger>{children}</Link.Trigger>
-    {preview && size && <Link.Preview style={size}><CardPreviewPanel preview={preview} size={size} /></Link.Preview>}
+    {preview && measured && size && <Link.Preview style={size}><CardPreviewPanel preview={{ ...measured, content: preview.content }} size={size} /></Link.Preview>}
     <Link.Menu>
       {actions.map(action => <Link.MenuAction key={action.id} icon={CARD_MENU_SYMBOLS[action.id]} destructive={action.destructive}
         subtitle={action.subtitle} onPress={action.run}>{action.label}</Link.MenuAction>)}
@@ -63,7 +98,7 @@ export function CardLink({ href, actions, preview, onPreviewCommit, children }: 
 /** Expo Router updates the preview's native layout bounds after UIKit
  * presents it. Fit the whole card in those bounds without changing its
  * internal layout or allowing the native mask to crop its bottom edge. */
-function CardPreviewPanel({ preview, size }: { preview: CardPreview; size: { width: number; height: number } }) {
+function CardPreviewPanel({ preview, size }: { preview: CardSize & { content: ReactNode }; size: CardSize }) {
   const { colorScheme } = useColorScheme();
   const appearance = colorScheme ?? 'light';
   const theme = THEME[appearance];

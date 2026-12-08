@@ -4,15 +4,14 @@ import { MediaCard } from '@/components/media/media-card';
 import { Text } from '@/components/ui/text';
 import { artworkCandidates } from '@/lib/artwork-quality';
 import { cinemetaPoster, mediaKey, type HomeSection, type MediaItem } from '@/lib/home-catalog';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRailViewport } from '@/lib/use-rail-viewport';
 import { memo, useCallback } from 'react';
-import { PixelRatio, useWindowDimensions } from 'react-native';
+import { PixelRatio } from 'react-native';
 
 const GAP = 12;
 
 export const MediaSection = memo(function MediaSection({ section, onOpen }: { section: HomeSection; onOpen: (item: MediaItem) => void }) {
-  const { width } = useWindowDimensions();
-  const { left, right } = useSafeAreaInsets();
+  const { width, left, right } = useRailViewport();
   const availableWidth = width - left - right;
   const roomy = availableWidth >= 720;
   const gutter = roomy ? (availableWidth >= 1024 ? 32 : 24) : 16;

@@ -108,7 +108,11 @@ test('iOS uses the native Expo Router context menu; Android uses the shared blur
   const menu = source('components/media/card-menu.tsx');
   assert.match(menu, /if \(Platform\.OS !== 'ios' \|\| !actions\.length\) return <Link href=\{href\} push asChild>\{children\}<\/Link>/);
   // Trigger, Preview and Menu must be direct Link children: Expo Router matches them by element type.
-  assert.match(menu, /<Link\.Trigger>\{children\}<\/Link\.Trigger>\s*\{preview && size && <Link\.Preview style=\{size\}><CardPreviewPanel preview=\{preview\} size=\{size\} \/><\/Link\.Preview>\}\s*<Link\.Menu>/);
+  assert.match(menu, /<Link\.Trigger>\{children\}<\/Link\.Trigger>\s*\{preview && measured && size && <Link\.Preview style=\{size\}><CardPreviewPanel preview=\{\{ \.\.\.measured, content: preview\.content \}\} size=\{size\} \/><\/Link\.Preview>\}\s*<Link\.Menu>/);
+  // A rotation measures every card again. Only the link reads the new size,
+  // so the card does not render a second time after each rotation.
+  assert.match(menu, /export function useCardPreviewLayout\(\): CardPreviewLayout \{\n  const \[layout\] = useState<CardPreviewLayout>\(\(\) => \{/);
+  assert.match(menu, /const measured = useSyncExternalStore\(preview\?\.layout\.subscribe \?\? noPreviewSubscription, preview\?\.layout\.getSize \?\? noPreviewSize\);/);
   assert.match(menu, /const commit = \{ unstable_onPreviewCommit: onPreviewCommit \} as object;/);
   assert.match(menu, /<Link\.MenuAction key=\{action\.id\} icon=\{CARD_MENU_SYMBOLS\[action\.id\]\} destructive=\{action\.destructive\}/);
   assert.match(menu, /if \(Platform\.OS !== 'android'\) return children;/);
@@ -263,7 +267,7 @@ test('iOS previews reuse the real card content and measure the native viewport',
   ]) {
     const card = source(file);
     assert.match(card, content);
-    assert.match(card, /preview=\{previewLayout.size && \{ ...previewLayout.size, content: previewContent \}\}/);
+    assert.match(card, /preview=\{\{ layout: previewLayout, content: previewContent \}\}/);
     assert.match(card, /onLayout=\{previewLayout.onLayout\}/);
   }
 });
@@ -369,5 +373,18 @@ test('iOS context menu cards never reorder their trigger inside the native link'
     const source = readFileSync(new URL(`../${card}`, import.meta.url), 'utf8');
     assert.match(source, /zIndex: cardTriggerZIndex\(zoomLayer\.raised, Platform\.OS, actions\.length\)/);
     assert.doesNotMatch(source, /zIndex: zoomLayer\.raised \?/);
+  }
+});
+
+test('card rails size their cards from a deferred viewport after a rotation', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const viewport = source('lib/use-rail-viewport.ts');
+  for (const value of ['width', 'fontScale', 'left', 'right']) assert.match(viewport, new RegExp(`${value}: useDeferredValue\\(${value}\\)`));
+  // The screen layout commits first. The cards render after it in the background.
+  for (const rail of ['components/media/media-section.tsx', 'components/home/continue-watching.tsx', 'components/details/related-title-sections.tsx', 'components/details/episode-rail.tsx']) {
+    const code = source(rail);
+    assert.match(code, /= useRailViewport\(\);/);
+    assert.doesNotMatch(code, /useWindowDimensions|useSafeAreaInsets/);
   }
 });
