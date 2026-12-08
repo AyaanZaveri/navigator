@@ -4,24 +4,44 @@ import type { LookupFunction } from "node:net";
 import type { Agent } from "undici";
 
 export class OutboundRequestError extends Error {}
-type Policy = { provider?: boolean; maxBytes?: number; timeoutMs?: number; onFinalUrl?: (_url: URL) => void };
+type Policy = {
+    provider?: boolean;
+    /** A server the user runs themselves, such as Jellyfin. In the desktop app it may be on the home
+     * network or a private VPN. The hosted app still allows only public destinations. */
+    privateNetwork?: boolean;
+    maxBytes?: number; timeoutMs?: number; onFinalUrl?: (_url: URL) => void;
+};
+/** public: internet only. loopback: plus this computer. private: plus home networks and private VPNs. */
+type Reach = "public" | "loopback" | "private";
 type FetchOptions = NonNullable<Parameters<typeof fetch>[1]>;
 type FetchInput = Parameters<typeof fetch>[0];
 const DEFAULT_LIMIT = 8 * 1024 * 1024;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
-const agents = new Map<boolean, Promise<Agent>>();
+const agents = new Map<Reach, Promise<Agent>>();
 
 export function localProvidersAllowed(): boolean {
     return process.env.NODE_ENV === "development"
         || (process.env.NAVIGATOR_DESKTOP === "1" && process.env.HOSTNAME === "127.0.0.1");
 }
 
-export function addressAllowed(address: string, loopback = false): boolean {
+/** Ranges a self-hosted server can use: this computer, home networks, IPv6 unique local and
+ * carrier-grade NAT (which Tailscale uses). Link-local stays blocked because it holds the
+ * 169.254.169.254 cloud metadata address. */
+const PRIVATE_RANGES = new Set(["loopback", "private", "carrierGradeNat", "uniqueLocal"]);
+
+export function addressAllowed(address: string, loopback: boolean | Reach = false): boolean {
+    const reach: Reach = loopback === true ? "loopback" : loopback === false ? "public" : loopback;
     try {
         const parsed = ipaddr.process(address);
         const range = parsed.range();
-        return range === "unicast" || (loopback && range === "loopback");
+        return range === "unicast" || (reach === "loopback" && range === "loopback")
+            || (reach === "private" && PRIVATE_RANGES.has(range));
     } catch { return false; }
+}
+
+function reachFor(policy: Policy): Reach {
+    if (!localProvidersAllowed()) return "public";
+    return policy.privateNetwork ? "private" : policy.provider ? "loopback" : "public";
 }
 
 export function outboundUrl(input: string | URL, policy: Policy = {}): URL {
@@ -31,12 +51,13 @@ export function outboundUrl(input: string | URL, policy: Policy = {}): URL {
         throw new OutboundRequestError("Enter an HTTP or HTTPS URL without embedded credentials.");
     }
     const hostname = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
-    const loopback = !!policy.provider && localProvidersAllowed();
+    const reach = reachFor(policy);
     if (ipaddr.isValid(hostname)) {
-        if (!addressAllowed(hostname, loopback)) throw new OutboundRequestError("Private and reserved network destinations are not allowed.");
+        if (!addressAllowed(hostname, reach)) throw new OutboundRequestError("Private and reserved network destinations are not allowed.");
     } else if (hostname === "localhost" || hostname.endsWith(".localhost")) {
-        if (!loopback) throw new OutboundRequestError("Local providers are available only in development or the desktop app.");
-    } else if (!hostname.includes(".") || /\.(local|internal|home|lan|test|invalid)$/.test(hostname)) {
+        if (reach === "public") throw new OutboundRequestError("Local providers are available only in development or the desktop app.");
+    } else if (/\.(test|invalid)$/.test(hostname)
+        || (reach !== "private" && (!hostname.includes(".") || /\.(local|internal|home|lan)$/.test(hostname)))) {
         throw new OutboundRequestError("Use a public hostname for this connection.");
     }
     url.hash = "";
@@ -44,7 +65,7 @@ export function outboundUrl(input: string | URL, policy: Policy = {}): URL {
 }
 
 /** The same lookup that selects the connected IP validates every returned address: no DNS preflight race. */
-export const guardedLookup = (loopback: boolean): LookupFunction => (hostname, options, callback) => {
+export const guardedLookup = (loopback: boolean | Reach): LookupFunction => (hostname, options, callback) => {
     void import("node:dns").then(({ lookup }) => lookup(hostname, { ...options, all: true }, (error, addresses) => {
         if (error) return callback(error, "", 4);
         if (!addresses.length || addresses.some(item => !addressAllowed(item.address, loopback))) {
@@ -55,14 +76,14 @@ export const guardedLookup = (loopback: boolean): LookupFunction => (hostname, o
     })).catch(error => callback(error, "", 4));
 };
 
-function agent(loopback: boolean): Promise<Agent> {
-    let value = agents.get(loopback);
+function agent(reach: Reach): Promise<Agent> {
+    let value = agents.get(reach);
     if (!value) {
         value = import("undici").then(({ Agent }) => new Agent({
-            connect: { lookup: guardedLookup(loopback), timeout: 10_000 },
+            connect: { lookup: guardedLookup(reach), timeout: 10_000 },
             connections: 4, maxOrigins: 128, headersTimeout: 15_000, bodyTimeout: 30_000,
         }));
-        agents.set(loopback, value);
+        agents.set(reach, value);
     }
     return value;
 }
@@ -96,7 +117,7 @@ export async function outboundFetch(input: string | URL, init: FetchOptions = {}
     const timeout = AbortSignal.timeout(policy.timeoutMs ?? 15_000);
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
     let headers = new Headers(init.headers);
-    const loopback = !!policy.provider && localProvidersAllowed();
+    const reach = reachFor(policy);
     for (let hop = 0; hop <= 4; hop++) {
         signal.throwIfAborted();
         // Hosted workerd's public network filters the connected addresses, including DNS
@@ -105,7 +126,7 @@ export async function outboundFetch(input: string | URL, init: FetchOptions = {}
         // Next's cache tees upstream bodies before callers read them. Untrusted responses must
         // not keep draining through that independent clone after a byte-limit rejection.
         const options = { ...init, cache: "no-store" as const, next: { ...init.next, revalidate: 0 }, headers, signal, redirect: "manual" as const,
-            ...(!cloudflareRuntime() ? { dispatcher: await agent(loopback) } : {}) };
+            ...(!cloudflareRuntime() ? { dispatcher: await agent(reach) } : {}) };
         const response = await fetch(url, options);
         if (!REDIRECTS.has(response.status)) {
             policy.onFinalUrl?.(url);
