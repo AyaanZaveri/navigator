@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { useRouter } from "next/navigation";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { useReducedMotion } from "motion/react";
-import { Lock, Plus } from "lucide-react";
+import { Lock } from "lucide-react";
 import { toast } from "sonner";
 import { getAccountsOverview, signOutAccount, switchProfile, type AccountOverview } from "@/app/actions/accounts";
 import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
@@ -435,7 +435,6 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
                     <Button type="button" variant="outline" size="sm" className={css.signOut} disabled={!!busy}
                         aria-label={`Sign in to ${PROVIDER_NAMES[provider]}`}
                         onClick={event => { returnFocus.current = event.currentTarget; setAdding(provider); }}>
-                        <Plus aria-hidden="true" />
                         Sign in
                     </Button>
                 </div>
