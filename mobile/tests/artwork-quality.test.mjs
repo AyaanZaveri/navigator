@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { artworkCandidates, artworkSourcesExhausted, artworkSampleSource, carouselArtworkCandidates, displayArtworkUrl, episodeArtworkSampleUrl, heroArtworkCandidates, heroLogoFallback, retryExhaustedArtwork } from '../lib/artwork-quality.ts';
+import { artworkCandidates, artworkSourcesExhausted, artworkSampleSource, carouselArtworkCandidates, detailLogoSources, displayArtworkUrl, episodeArtworkSampleUrl, heroArtworkCandidates, heroLogoFallback, retryExhaustedArtwork } from '../lib/artwork-quality.ts';
 import { artworkUrl } from '../lib/home-catalog.ts';
 import { artworkRetryDelay } from '../lib/artwork-retry.ts';
 
@@ -121,4 +121,13 @@ test('all display surfaces and prefetch paths select artwork through the shared 
   assert.match(read('lib/episode-card.ts'), /displayArtworkUrl\(episode\.thumbnail, 'episode'\)/);
   assert.match(read('lib/title-cache.ts'), /artworkCandidates\(\[item\.background, item\.poster\], 'full'\)/);
   assert.match(read('components/media/artwork-image.tsx'), /artworkCandidates\(\[uri, \.\.\.\(alternates \?\? \[\]\)\], landscape \? 'episode' : 'poster', pixelWidth\)/);
+});
+
+test('detail pages wait for title metadata before choosing a Cinemeta logo', () => {
+  const cinemeta = 'https://images.metahub.space/logo/medium/tt2085059/img';
+  const provider = 'https://image.tmdb.org/t/p/original/logo.png';
+  assert.deepEqual(detailLogoSources(cinemeta, 'tt2085059', false), {});
+  assert.deepEqual(detailLogoSources(undefined, 'tt2085059', false), {});
+  assert.deepEqual(detailLogoSources(provider, 'tt2085059', false), { uri: provider, fallback: cinemeta });
+  assert.deepEqual(detailLogoSources(cinemeta, 'tt2085059', true), { uri: cinemeta, fallback: cinemeta });
 });

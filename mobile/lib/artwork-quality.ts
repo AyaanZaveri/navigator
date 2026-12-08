@@ -80,6 +80,16 @@ export function heroLogoFallback(id: string): string | undefined {
   return validMediaId(id) ? `https://images.metahub.space/logo/medium/${id}/img` : undefined;
 }
 
+const CINEMETA_LOGO = /^https:\/\/images\.metahub\.space\/logo\//i;
+
+/** Catalog summaries often carry only the generated Cinemeta logo, while the
+ * title metadata can bring the provider's logo. Until that metadata settles,
+ * do not choose a Cinemeta logo, so the detail page shows one wordmark only. */
+export function detailLogoSources(logo: string | undefined, id: string, metadataSettled: boolean): { uri?: string; fallback?: string } {
+  if (!metadataSettled && (!logo || CINEMETA_LOGO.test(logo))) return {};
+  return { uri: logo, fallback: heroLogoFallback(id) };
+}
+
 export function artworkSourcesExhausted(candidates: readonly string[], failed: readonly string[]): boolean {
   return candidates.length > 0 && candidates.every(uri => failed.includes(uri));
 }

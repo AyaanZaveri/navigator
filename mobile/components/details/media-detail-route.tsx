@@ -1,10 +1,10 @@
 import { CardMenuHost } from '@/components/media/card-menu';
 import { captureMediaZoomLayerRelease } from '@/components/media/media-zoom-layer';
-import { heroLogoFallback } from '@/lib/artwork-quality';
+import { detailLogoSources } from '@/lib/artwork-quality';
 import { mergeTitleDetails } from '@/lib/detail-presentation';
 import { afterFirstDetailFrame, waitForDetailTransition } from '@/lib/detail-navigation';
 import { loadDetailScreenModule } from '@/lib/detail-screen-module';
-import type { MediaItem, MediaType } from '@/lib/home-catalog';
+import { validMediaId, type MediaItem, type MediaType } from '@/lib/home-catalog';
 import { titleSummaryKey, useTitleLogoState, useTitleQuery } from '@/lib/title-cache';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigation } from 'expo-router';
@@ -51,7 +51,11 @@ export function MediaDetailRoute(props: MediaDetailParams) {
   const cached = client.getQueryData<MediaItem>(titleSummaryKey(props.type, props.id));
   const query = useTitleQuery(props.type, props.id, cached);
   const item = useMemo(() => mergeTitleDetails(cached, query.data), [cached, query.data]);
-  const logoState = useTitleLogoState(item?.logo, item ? heroLogoFallback(item.id) : undefined);
+  // The card summary is placeholder data. Wait for the title metadata before
+  // drawing a Cinemeta logo that the provider's logo would replace.
+  const metadataSettled = !query.isPlaceholderData || query.isError || !validMediaId(props.id);
+  const logoSources = item ? detailLogoSources(item.logo, item.id, metadataSettled) : {};
+  const logoState = useTitleLogoState(logoSources.uri, logoSources.fallback);
   const secondaryReady = useSecondaryDetailReady();
   // A rapid swipe during a UIKit zoom can fall through to a noninteractive
   // pop. Keep the interior recognizer disabled until the native arrival.
