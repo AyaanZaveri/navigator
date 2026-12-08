@@ -35,6 +35,11 @@ mod thumbnail_images;
 #[cfg(target_os = "macos")]
 #[path = "../src/wake_lock.rs"]
 mod wake_lock;
+// protocol.rs names the external player type in its OpenExternal command.
+#[cfg(target_os = "macos")]
+#[path = "../src/external_player.rs"]
+#[allow(dead_code)]
+mod external_player;
 
 #[cfg(not(target_os = "macos"))]
 fn main() {
