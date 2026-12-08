@@ -10,7 +10,7 @@ The ship in the original Figma master was enlarged **28%**, retaining the macOS 
 | --- | --- | --- |
 | macOS | `macos/Navigator.icns`, `macos/Navigator.iconset`, `macos/navigator.png` | `public/logo/desktop/navigator.png` is updated; the existing macOS packaging script uses it. |
 | Modern Apple icons | `macos/layers/`, `ios/layers/` | Full-bleed, unmasked 1024px background and transparent SVG/PNG foreground for Icon Composer. These are source layers, not a compiled `.icon` document. |
-| iOS | `ios/AppIcon.appiconset`, `ios/navigator-1024.png`, `mobile/assets/images/icon-ios.png` | The Expo app uses its own opaque full-bleed macOS-style master through `ios.icon`. The other iOS and web icon exports retain their existing artwork. |
+| iOS | `ios/AppIcon.appiconset`, `ios/navigator-1024.png`, `mobile/assets/images/icon-ios.png` | The Expo app uses a copy of `ios/navigator-1024.png` through `ios.icon`. |
 | Android | `android/foreground.svg`, `android/background.svg`, vector XML and `android/play-store-512.png` | Launcher resources (adaptive XML and density PNGs) are exported to `android/res/`. |
 | Windows | `windows/Navigator.ico`, `windows/navigator.svg`, `windows/navigator-small.svg`, `windows/png/` | The native resource compiler embeds the ICO. Windows packaging also uses it for the installer, Start shortcut and installed-app entry. |
 
@@ -42,6 +42,6 @@ python3 scripts/test-app-icons.py
 
 To update only Windows assets, use `python3 scripts/generate-app-icons.py --windows-only`.
 
-The mobile iOS icon keeps the original macOS Figma ship gradients, inner shadow, glow and teal background lighting. It removes the macOS compatibility mask, shadow and inset so iOS can round the icon itself. Remove background noise displacement to keep the exposed edges smooth. To regenerate only this icon, run `python3 scripts/generate-app-icons.py --mobile-ios-only`. The top-level Expo icon and Android adaptive icon stay unchanged.
+The Expo app uses the same icons as the retired native apps. On iOS it uses a copy of `ios/navigator-1024.png`. On Android it uses 1024px PNG renders of `android/foreground.svg`, `android/background.svg` and `android/monochrome.svg` as its adaptive layers (`mobile/assets/images/android-icon-*.png`). The generator writes these files with the Android resources. To copy only the iOS icon, run `python3 scripts/generate-app-icons.py --mobile-ios-only`.
 
 The vector geometry and compatibility SVG were exported from the updated Figma file through MCP. The generator also updates the exported Android launcher resources and the existing macOS/iOS image entry points. It does not build an app, APK, or executable. Installed apps and previously built APKs retain their old resources until rebuilt and reinstalled.

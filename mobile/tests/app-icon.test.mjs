@@ -4,12 +4,16 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { getConfig } from '@expo/config';
 
-test('Expo iOS uses its own unmasked opaque 1024px artwork', () => {
+test('Expo uses the opaque iOS icon and the teal Android adaptive layers', () => {
   const project = fileURLToPath(new URL('../', import.meta.url));
   const { exp } = getConfig(project);
   assert.equal(exp.ios.icon, './assets/images/icon-ios.png');
   assert.equal(exp.icon, './assets/images/icon.png');
-  assert.equal(exp.android.adaptiveIcon.foregroundImage, './assets/images/adaptive-icon.png');
+  assert.deepEqual(exp.android.adaptiveIcon, {
+    foregroundImage: './assets/images/android-icon-foreground.png',
+    backgroundImage: './assets/images/android-icon-background.png',
+    monochromeImage: './assets/images/android-icon-monochrome.png',
+  });
   const png = readFileSync(new URL('../' + exp.ios.icon, import.meta.url));
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   assert.equal(png.toString('ascii', 12, 16), 'IHDR');

@@ -32,8 +32,8 @@ catalog = ICONS / 'ios/AppIcon.appiconset'
 for entry in json.loads((catalog / 'Contents.json').read_text())['images']:
     check_png(catalog / entry['filename'], 1024, opaque=True, mode='RGB')
 check_png(ROOT / 'app/apple-icon.png', 180, opaque=True)
-# The Expo project must not feed its transparent macOS compatibility-style
-# icon to Apple's asset compiler. All four edges must be dark artwork.
+# The Expo app uses the same opaque full-bleed iOS icon as the asset catalog.
+# All four edges must be dark artwork, with no transparent inset.
 mobile_config = json.loads((ROOT / 'mobile/app.json').read_text())['expo']
 assert mobile_config['ios']['icon'] == './assets/images/icon-ios.png'
 mobile_ios_icon = ROOT / 'mobile' / mobile_config['ios']['icon']
@@ -41,6 +41,24 @@ check_png(mobile_ios_icon, 1024, opaque=True, mode='RGB')
 with Image.open(mobile_ios_icon) as image:
     for edge in ((0, 0, 1024, 1), (0, 1023, 1024, 1024), (0, 0, 1, 1024), (1023, 0, 1024, 1024)):
         assert all(max(image.getpixel((x, y))) < 160 for x in range(edge[0], edge[2]) for y in range(edge[1], edge[3])), f'Unexpected bright or white border: {edge}'
+assert mobile_ios_icon.read_bytes() == (ICONS / 'ios/navigator-1024.png').read_bytes(), 'Expo iOS icon must match the iOS asset catalog icon'
+
+# The Expo Android adaptive icon uses the same layers as the launcher resources.
+adaptive = mobile_config['android']['adaptiveIcon']
+assert 'backgroundColor' not in adaptive, 'Use the teal background layer, not a flat color'
+mobile_layers = {layer: ROOT / 'mobile' / adaptive[f'{layer}Image'] for layer in ['foreground', 'background', 'monochrome']}
+check_png(mobile_layers['background'], 1024, opaque=True, mode='RGB')
+for layer in ['foreground', 'monochrome']:
+    check_png(mobile_layers[layer], 1024, mode='RGBA')
+    with Image.open(mobile_layers[layer]) as image:
+        layer_alpha = image.getchannel('A').resize((432, 432))
+    assert layer_alpha.getbbox() is not None, layer
+    for y in range(432):
+        for x in range(432):
+            if layer_alpha.getpixel((x, y)) > 16:
+                assert math.hypot(x + 0.5 - 216, y + 0.5 - 216) <= 132, (layer, x, y)
+with Image.open(mobile_layers['monochrome']) as image:
+    assert all(r == g == b == 255 for r, g, b, a in image.convert('RGBA').getdata() if a > 128), 'Themed icon layer must be white'
 play = ICONS / 'android/play-store-512.png'
 check_png(play, 512, opaque=True, mode='RGBA')
 assert play.stat().st_size <= 1024 * 1024, 'Play Store PNG exceeds 1MB'

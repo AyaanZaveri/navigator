@@ -9,7 +9,6 @@ import json
 import shutil
 import struct
 import subprocess
-from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
 from PIL import Image, ImageCms
 
@@ -127,6 +126,7 @@ def generate_android():
     render(OUT / 'android/background.svg', OUT / 'android/background-432.png', 432, opaque=True)
     for name in ['ic_launcher_foreground', 'ic_launcher_background', 'ic_launcher_monochrome']:
         shutil.copyfile(RES / f'drawable/{name}.xml', OUT / f'android/{name}.xml')
+    generate_mobile_android()
 
 
 def windows_artwork(small=False):
@@ -171,31 +171,25 @@ def generate_windows():
 
 
 
+MOBILE_IMAGES = ROOT / 'mobile/assets/images'
+
+
 def generate_mobile_ios():
-    # Reuse the detailed Figma macOS artwork, but expand its 824px tile to
-    # the entire iOS canvas. iOS applies its own shape and outer effects.
-    # Do not copy the compatibility tile, which has transparent inset pixels.
-    root = ET.Element(f'{{{SVG_NS}}}svg', {
-        'width': '1024', 'height': '1024', 'viewBox': '100 100 824 824', 'fill': 'none',
-    })
-    defs = deepcopy(DEFS)
-    artwork = deepcopy(MASKED)
-    del artwork.attrib['mask']
-    # Keep the original ship gradients, inner shadow and glow. Remove only
-    # noise displacement from the two background light fields: the unmasked
-    # edge must not contain the speckling from the macOS texture filters.
-    background_filters = {
-        node.attrib['filter'].removeprefix('url(#').removesuffix(')')
-        for node in artwork if node.find(f'{{{SVG_NS}}}circle') is not None
-    }
-    for definition in defs:
-        if definition.attrib.get('id') in background_filters:
-            clean_filters(definition)
-    root.extend((defs, artwork))
-    with TemporaryDirectory(prefix='navigator-ios-icon-') as directory:
-        source = Path(directory) / 'navigator-ios.svg'
-        write(source, element_text(root))
-        render(source, ROOT / 'mobile/assets/images/icon-ios.png', 1024, opaque=True)
+    # The Expo app uses the same opaque full-bleed icon as the retired native
+    # iOS app. iOS applies its own corner mask.
+    shutil.copyfile(OUT / 'ios/navigator-1024.png', MOBILE_IMAGES / 'icon-ios.png')
+
+
+def generate_mobile_android():
+    # The Expo app uses the same adaptive layers as the retired native Android
+    # app: the teal gradient background, the 48dp gradient ship and a white
+    # monochrome ship for Android 13 themed icons. Expo needs PNG layers.
+    defs, mark = transformed_ship(ANDROID_MARK_DP, center=54, color='#FFFFFF')
+    monochrome = svg(f'<g transform="translate(0 {ANDROID_SHIFT_Y_DP})">{mark}</g>', defs, '0 0 108 108', 108)
+    write(OUT / 'android/monochrome.svg', monochrome)
+    render(OUT / 'android/foreground.svg', MOBILE_IMAGES / 'android-icon-foreground.png', 1024)
+    render(OUT / 'android/background.svg', MOBILE_IMAGES / 'android-icon-background.png', 1024, opaque=True)
+    render(OUT / 'android/monochrome.svg', MOBILE_IMAGES / 'android-icon-monochrome.png', 1024)
 
 
 def generate():
@@ -253,11 +247,11 @@ if __name__ == '__main__':
     platform = parser.add_mutually_exclusive_group()
     platform.add_argument('--android-only', action='store_true', help='Regenerate only Android resources')
     platform.add_argument('--windows-only', action='store_true', help='Regenerate only Windows resources')
-    platform.add_argument('--mobile-ios-only', action='store_true', help='Regenerate only the Expo iOS icon')
+    platform.add_argument('--mobile-ios-only', action='store_true', help='Copy only the iOS icon into the Expo app')
     args = parser.parse_args()
     if args.mobile_ios_only:
         generate_mobile_ios()
-        print('Generated the full-bleed Expo iOS icon.')
+        print('Copied the iOS icon into the Expo app.')
     elif args.windows_only:
         generate_windows()
         print('Generated Windows icon resources.')

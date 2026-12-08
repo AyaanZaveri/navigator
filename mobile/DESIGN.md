@@ -91,7 +91,9 @@ On Android, use a bounded native ripple only for ordinary action buttons, such a
 
 ## App icon
 
-- Use the existing macOS Figma ship artwork and lighting for the iOS icon, without the macOS tile mask, outer shadow or transparent inset. Supply an opaque, full-bleed 1024-pixel-square sRGB PNG through `ios.icon` so iOS applies its own corner mask. Android keeps its existing icon and adaptive layers. Regenerate the iOS asset with `python3 scripts/generate-app-icons.py --mobile-ios-only` from the repository root.
+- Use the same icons as the retired native apps. On iOS, supply the opaque, full-bleed 1024-pixel-square sRGB PNG from `assets/icons/ios/navigator-1024.png` through `ios.icon` so iOS applies its own corner mask.
+- On Android, use the adaptive layers from `assets/icons/android/`: the teal gradient background, the gradient ship foreground, and a white monochrome ship for Android 13 themed icons. Do not use a flat background color.
+- Regenerate these files with `python3 scripts/generate-app-icons.py` from the repository root. Icon changes need a new native build. A Metro reload does not apply them.
 
 ## Iteration and verification
 
