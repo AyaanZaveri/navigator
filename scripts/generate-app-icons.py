@@ -15,7 +15,7 @@ from PIL import Image, ImageCms
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'assets/icons'
-RES = ROOT / 'android/app/src/main/res'
+RES = OUT / 'android/res'
 GEOMETRY = json.loads((OUT / 'source/figma-geometry.json').read_text())
 SVG_NS = 'http://www.w3.org/2000/svg'
 ET.register_namespace('', SVG_NS)

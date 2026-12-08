@@ -29,7 +29,7 @@ license. Preserve each upstream notice when copying or distributing its files.
 | HDR10+ wordmark in `public/logo/formats/hdr10plus.svg` | [Samsung product specification artwork, via Wikimedia Commons](https://commons.wikimedia.org/wiki/File:HDR10%2B_Logo.svg), attributed to Samsung Group, uploaded by Coasterghost; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) as listed on Commons | Source SVG retained, including its small embedded gradient images. UI displays a monochrome mask. HDR10+ is a trademark of HDR10+ Technologies, LLC; this label is not a certification claim. |
 | DTS:X wordmark in `public/logo/formats/dts-x.svg` | [Denon AVR-X2400H owner's manual](https://manuals.denon.com/AVRX2400H/EU/EN/), p. 261, extracted from original vector paths | DTS:X is a trademark of DTS, Inc. The SVG is cropped to the wordmark and displayed as a monochrome filter label. |
 | IMAX wordmark in `public/logo/formats/imax.png` and `mobile/assets/images/stream-formats/imax.png` | [IMAX wordmark on Wikimedia Commons](https://commons.wikimedia.org/wiki/File:IMAX.svg), reused from the mobile app | IMAX trademark; identifies release metadata, not certification or endorsement. |
-| Mobile icons | Lucide ISC / Feather MIT | [Android notice](android/app/src/main/assets/third-party-licenses/lucide.txt), [iOS notices](ios/Navigator/Resources/ThirdPartyNotices.txt) |
+| Mobile icons | Lucide ISC / Feather MIT | Bundled in the Expo app through `lucide-react-native`, which includes its license |
 
 `skills-lock.json` maps every installed skill to its source and content hash.
 The `.claude/skills/` entries are links to the same vendored skills, with the same
@@ -37,9 +37,7 @@ licenses. Arc source used here is from the free MIT catalog; no Arc Pro source
 is licensed or redistributed through this repository.
 
 Native libmpv/FFmpeg distributions retain their upstream license directories.
-iOS embeds MobileVLCKit under LGPL-2.1-or-later, documented with source and
-relinking information in its notices. Node.js runtime packages retain their
-upstream LICENSE. npm dependencies retain their own licenses: packaging collects
+Node.js runtime packages retain their upstream LICENSE. npm dependencies retain their own licenses: packaging collects
 license and notice files from the installed dependencies alongside the app's
 license and this inventory. Distribute the exact corresponding source snapshot
 with binary releases; a binary package is not a substitute for source.

@@ -23,7 +23,7 @@
     <a href="desktop/THIRD-PARTY.md"><img src="https://img.shields.io/badge/Desktop-AGPL--3.0-blue" alt="Desktop license: AGPL-3.0" /></a>
   </p>
 
-  <p><a href="desktop/README.md">Desktop</a> · <a href="android/README.md">Android</a> · <a href="ios/README.md">iOS</a></p>
+  <p><a href="desktop/README.md">Desktop</a> · <a href="mobile/README.md">Mobile (work in progress)</a></p>
 </div>
 
 ## Demo
@@ -37,13 +37,17 @@ https://github.com/user-attachments/assets/697d0384-1f3b-45df-8cd4-6d2bb6405e46
 - **Web research with TinyFish.** Optionally search the web and read sources to help identify an episode from the details you remember or answer questions about a title.
 - **Find the scene.** Jump to a moment or get an explanation using available subtitles.
 - **Make it yours.** Light and dark themes, artwork colors, and subtitle appearance and timing controls.
-- **Native playback.** The desktop app uses mpv, Android uses ExoPlayer, and iOS uses VLC.
-
-Android and iOS are still a little rougher than desktop. I'm considering Expo for the mobile apps.
+- **Native playback.** The desktop app uses mpv.
 
 Sign in with your Stremio account and configure your addons. AI features need a provider configured in Settings; scene features depend on subtitle availability.
 
 For the desktop app (Windows and macOS), add your own TMDB key after installation. Get an **API Read Access Token** from [TMDB’s API settings](https://www.themoviedb.org/settings/api), then open **Settings → Connections → TMDB**, paste it into **TMDB read access token**, and select **Save token**. This enables TMDB browsing, search, title details, and artwork. Navigator uses the selected metadata provider (TMDB or Cinemeta) for add-on titles when it can find a match. Turn on **Prefer add-on metadata** in **Settings → Connections → Metadata and artwork** to use add-on artwork and title details instead.
+
+## Mobile app
+
+A mobile app for iPhone, iPad and Android is a work in progress. It is a separate Expo app in [`mobile/`](mobile/README.md). It is not ready for daily use yet. It uses Media3 ExoPlayer on Android and AetherEngine on iOS.
+
+The older WebView apps for Android and iOS are retired. Their source remains in the Git history.
 
 ## Run locally
 

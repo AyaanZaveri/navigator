@@ -4,7 +4,7 @@ See [DESIGN.md](DESIGN.md) for the current scope and Home design.
 
 ## Architecture
 
-Keep `app/`, `components/`, `desktop/`, `ios/` and `android/` as the existing product. New native screens live in `mobile/app/` with local React Native Reusables components. Do not copy server-only modules, Next.js server actions, WebView bridge calls, browser storage, or DOM rendering into the native bundle. Share type definitions and pure TypeScript logic through explicitly portable modules only. Keep signing, keys and backend credentials outside the mobile application.
+Keep `app/`, `components/` and `desktop/` as the existing web and desktop product. The older WebView apps in `ios/` and `android/` are retired. New native screens live in `mobile/app/` with local React Native Reusables components. Do not copy server-only modules, Next.js server actions, WebView bridge calls, browser storage, or DOM rendering into the native bundle. Share type definitions and pure TypeScript logic through explicitly portable modules only. Keep signing, keys and backend credentials outside the mobile application.
 
 ## Batches
 

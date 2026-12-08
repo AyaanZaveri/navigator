@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate platform icon exports and Android variant-independent wiring."""
+"""Validate platform icon exports, including the Android launcher resources."""
 from pathlib import Path
 import json
 import math
@@ -9,7 +9,7 @@ from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parent.parent
 ICONS = ROOT / 'assets/icons'
-RES = ROOT / 'android/app/src/main/res'
+RES = ICONS / 'android/res'
 ANDROID = '{http://schemas.android.com/apk/res/android}'
 
 
@@ -71,16 +71,6 @@ for api in [26, 33]:
             assert vector.attrib[ANDROID + 'viewportWidth'] == '108'
             assert vector.attrib[ANDROID + 'viewportHeight'] == '108'
 
-manifest = ET.parse(ROOT / 'android/app/src/main/AndroidManifest.xml').getroot()
-application = manifest.find('application')
-assert application.attrib[ANDROID + 'icon'] == '@mipmap/ic_launcher'
-assert application.attrib[ANDROID + 'roundIcon'] == '@mipmap/ic_launcher_round'
-for override in (ROOT / 'android/app/src').glob('*/AndroidManifest.xml'):
-    other = ET.parse(override).getroot().find('application')
-    if other is not None:
-        assert other.attrib.get(ANDROID + 'icon', '@mipmap/ic_launcher') == '@mipmap/ic_launcher'
-        assert other.attrib.get(ANDROID + 'roundIcon', '@mipmap/ic_launcher_round') == '@mipmap/ic_launcher_round'
-
 sizes = {16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256}
 ico = Image.open(ICONS / 'windows/Navigator.ico')
 assert ico.ico.sizes() == {(size, size) for size in sizes}
@@ -105,22 +95,5 @@ for points in [16, 32, 128, 256, 512]:
     for scale in [1, 2]:
         suffix = '@2x' if scale == 2 else ''
         check_png(ICONS / f'macos/Navigator.iconset/icon_{points}x{points}{suffix}.png', points * scale)
-print('PASS: Apple dimensions/opacity, Android safe area/layers/densities/manifest, sRGB, ICO sizes and ICNS integrity')
+print('PASS: Apple dimensions/opacity, Android safe area/layers/densities, sRGB, ICO sizes and ICNS integrity')
 
-# Android's dedicated launch vector is rendered at splash size, independent of
-# the smaller launcher layer. Validate the real exported alpha against its mask.
-splash = ET.parse(RES / 'drawable/ic_splash_ship.xml').getroot()
-assert splash.attrib[ANDROID+'width'] == '288dp'
-assert splash.attrib[ANDROID+'viewportWidth'] == '288'
-assert len(splash.findall('.//path')) == len(json.loads((ICONS/'source/figma-geometry.json').read_text())['paths'])
-starting = ET.parse(RES/'values/strings.xml').getroot().find("style[@name='AppStartingTheme']")
-assert starting.find("item[@name='windowSplashScreenAnimatedIcon']").text == '@drawable/ic_splash_ship'
-with Image.open(ICONS/'android/splash/mark-1152.png') as image:
-    assert image.size == (1152,1152)
-    alpha = image.getchannel('A')
-    assert alpha.getbbox()[2]-alpha.getbbox()[0] >= 570, 'Splash ship must be rendered from the larger dedicated artwork'
-    for y in range(image.height):
-        for x in range(image.width):
-            if alpha.getpixel((x,y)) > 16:
-                assert (x-576)**2+(y-576)**2 <= 384**2, 'Splash artwork would be cropped by Android safe 192dp mask'
-print('PASS: dedicated splash vector, high-resolution export and safe-circle geometry')

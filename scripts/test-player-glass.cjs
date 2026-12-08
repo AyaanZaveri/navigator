@@ -58,7 +58,6 @@ for (const [file, label] of [['components/app-header.tsx', 'Go back'], ['compone
   const button = openings(file).nodes.find(node => attr(node, 'aria-label')?.initializer?.text === label);
   assert.ok(button?.parent.children.some(child => ts.isJsxSelfClosingElement(child) && child.tagName.getText() === 'ChevronLeft'), `${file}: Back uses a left chevron`);
 }
-assert.match(fs.readFileSync('ios/Navigator/Playback/PlayerInteractions.swift', 'utf8'), /config\.image = UIImage\(systemName: "chevron\.left"\)/, 'Native iOS Back uses a left chevron');
 console.log('PASS: shared transparent 12px glass, prefixed blur, token sheen, dark portal theme and blur on the fading element itself');
 
 const mobileBack = rules.find(rule => rule.selector === '[data-player-close]' && rule.parent.type === 'atrule' && rule.parent.name === 'media');
@@ -70,11 +69,6 @@ assert.equal(value('[data-player-close]', 'height'), '2rem');
 
 assert.equal(value('[data-player-close]', 'border'), '0', 'Back keeps glass without its border');
 
-const nativeCss = postcss.parse(fs.readFileSync('android/app/src/main/assets/edge-to-edge.css','utf8'));
-const nativeBack = nativeCss.nodes.find(node => node.type==='rule' && node.selector.includes(':is(button[data-player-close]'));
-const nativeValue = prop => nativeBack.nodes.find(node=>node.prop===prop)?.value;
-assert.equal(nativeValue('width'),'36px'); assert.equal(nativeValue('height'),'36px');
-assert.equal(nativeValue('padding'),'0'); assert.equal(nativeValue('border'),'1px solid rgb(255 255 255 / 10%)');
 const hostedBack = 'html[data-native-engine="exoplayer"] [data-native-player-shell] [data-slot="media-player"] button[data-player-close][data-player-glass]';
 assert.equal(value(hostedBack, 'width'), '36px', 'Hosted CSS also overrides the older Android client width');
 assert.equal(value(hostedBack, 'height'), '36px');
@@ -86,7 +80,3 @@ const headerValue = (selector, prop) => headerBack.find(rule => rule.selector ==
 assert.equal(headerValue('.header .detailBack', 'width'), '40px');
 assert.equal(headerValue('.header .detailBack', 'height'), '40px');
 assert.equal(headerValue('.header .detailBack::before', 'inset'), '-2px', 'Header Back retains a 44px hit area');
-const nativeIOS = fs.readFileSync('ios/Navigator/Playback/PlayerInteractions.swift', 'utf8');
-assert.match(nativeIOS, /width: 44, height: 44\)/, 'iOS retains the native hit target');
-assert.match(nativeIOS, /config\.background\.backgroundInsets = NSDirectionalEdgeInsets\(\s*top: 2, leading: 2, bottom: 2, trailing: 2\)/);
-assert.match(nativeIOS, /backMaterial\.frame = back\.frame\.insetBy\(dx: 2, dy: 2\)/, 'Legacy iOS material is also inset');
