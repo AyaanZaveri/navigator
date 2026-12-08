@@ -64,7 +64,7 @@ export function SignInSheet({ open, onOpenChange, provider, onProviderChange, si
                 const done = signedIn.includes(value);
                 return {
                     value, label: PROVIDER_LABELS[value], icon: <ProviderLogo provider={value} />, disabled: done,
-                    accessory: done ? <><Check className="size-3.5" aria-hidden="true" /><span className="sr-only">, signed in</span></> : undefined,
+                    accessory: done ? <><Check className="size-4" strokeWidth={2} absoluteStrokeWidth aria-hidden="true" /><span className="sr-only">, signed in</span></> : undefined,
                 };
             })}
             onValueChange={next => { if (next === "stremio" || next === "nuvio") onProviderChange(next); }} />
