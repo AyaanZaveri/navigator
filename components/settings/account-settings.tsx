@@ -301,6 +301,8 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
     const [busy, setBusy] = useState<string | null>(null);
     const [pinRequest, setPinRequest] = useState<PinRequest | null>(null);
     const [adding, setAdding] = useState<SyncProvider | null>(null);
+    // Keeps the dialog's service while it animates closed.
+    const [shown, setShown] = useState<SyncProvider>("nuvio");
     const returnFocus = useRef<HTMLElement | null>(null);
     const readVersion = useRef(0);
     const mounted = useRef(true);
@@ -434,7 +436,7 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
                     </div>
                     <Button type="button" variant="outline" size="sm" className={css.signOut} disabled={!!busy}
                         aria-label={`Sign in to ${PROVIDER_NAMES[provider]}`}
-                        onClick={event => { returnFocus.current = event.currentTarget; setAdding(provider); }}>
+                        onClick={event => { returnFocus.current = event.currentTarget; setShown(provider); setAdding(provider); }}>
                         Sign in
                     </Button>
                 </div>
@@ -445,13 +447,17 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
             onPinChange={() => setPinRequest(request => request && { ...request, error: null })}
             onSubmit={async pin => { if (pinRequest) await selectProfile(pinRequest.provider, pinRequest.profile, pin); }} />
         <Dialog open={!!adding} onOpenChange={open => { if (!open) setAdding(null); }}>
-            <DialogContent className={`${surface.surface} max-h-[calc(100dvh-2rem)] overflow-y-auto gap-6 p-6 sm:max-w-[440px]`} finalFocus={returnFocus}>
-                <DialogHeader className="pr-8">
-                    <DialogTitle>{adding ? `Sign in to ${PROVIDER_NAMES[adding]}` : "Sign in"}</DialogTitle>
-                    <DialogDescription>{adding ? `Your ${other(adding)} account stays signed in` : ""}</DialogDescription>
+            <DialogContent className={`${surface.surface} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain gap-6 p-6 sm:max-w-[440px]`} finalFocus={returnFocus}>
+                {/* The same mark tile as the account card, so the dialog reads as that card's next step. */}
+                <DialogHeader className="flex-row items-center gap-3.5 pr-8">
+                    <span className={css.mark}><ProviderLogo provider={shown} className="size-6" /></span>
+                    <span className="flex min-w-0 flex-col gap-1.5">
+                        <DialogTitle>{`Sign in to ${PROVIDER_NAMES[shown]}`}</DialogTitle>
+                        <DialogDescription>{`Your ${other(shown)} account stays signed in`}</DialogDescription>
+                    </span>
                 </DialogHeader>
-                {adding === "stremio" && <LoginForm onSuccess={() => { setAdding(null); void afterChange(); }} />}
-                {adding === "nuvio" && <NuvioLoginForm onSuccess={() => { setAdding(null); void afterChange(); }} />}
+                {shown === "stremio" && <LoginForm onSuccess={() => { setAdding(null); void afterChange(); }} />}
+                {shown === "nuvio" && <NuvioLoginForm onSuccess={() => { setAdding(null); void afterChange(); }} />}
             </DialogContent>
         </Dialog>
     </>;

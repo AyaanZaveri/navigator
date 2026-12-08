@@ -83,7 +83,7 @@ export function AccountProvider({ authenticated, children }: { authenticated: bo
                     </Drawer>
                 ) : (
                     <Dialog open={open} onOpenChange={setOpen}>
-                        <DialogContent className={`${styles.surface} max-h-[calc(100dvh-2rem)] overflow-y-auto gap-6 p-6 sm:max-w-[440px]`} finalFocus={returnFocus}>
+                        <DialogContent className={`${styles.surface} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain gap-6 p-6 sm:max-w-[440px]`} finalFocus={returnFocus}>
                             <DialogHeader className="pr-8">
                                 <DialogTitle>Sign in</DialogTitle>
                                 <DialogDescription>{SIGN_IN_DESCRIPTION}</DialogDescription>

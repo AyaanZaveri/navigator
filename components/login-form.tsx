@@ -140,7 +140,7 @@ export function LoginForm({ onSuccess }: { onSuccess: () => void }) {
                 <div className="flex flex-col gap-2">
                     <Label htmlFor={`${id}-password`}>Password</Label>
                     <Input id={`${id}-password`} className="h-10" type="password" autoComplete="current-password" required maxLength={4096}
-                        value={password} disabled={busy} placeholder="Password"
+                        value={password} disabled={busy}
                         aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined}
                         onChange={event => { setPassword(event.target.value); setError(""); }} />
                 </div>
