@@ -31,7 +31,8 @@ function find(node, predicate) {
 const text = node => Array.isArray(node) ? node.map(text).join('') : node && typeof node === 'object' ? text(node.props?.children) : node == null || node === false ? '' : String(node);
 const actions = tree => find(tree, node => node.type === 'Button' && node.props['aria-label'] !== 'Close');
 const close = tree => find(tree, node => node.props?.['aria-label'] === 'Close')[0];
-const description = tree => text(find(tree, node => node.type === 'p')[1]);
+// The inline mark has no text, so the spaces around it collapse the way the browser shows them.
+const description = tree => text(find(tree, node => node.type === 'p')[1]).replace(/\s+/g, ' ');
 
 {
   // The extension is the main action, and the proxy is a quiet fallback.
