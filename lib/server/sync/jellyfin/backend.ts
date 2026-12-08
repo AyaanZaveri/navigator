@@ -17,18 +17,19 @@ const OFFLINE_MS = 60_000;
 /** A read of many titles, such as watched marks for a page of cards, uses only the library index. */
 const LOOKUP_LIMIT = 4;
 const RECENT_LIMIT = 100;
+const FAVORITES_LIMIT = 500;
 const CONCURRENCY = 4;
 /** Other services can carry a long episode history. Copy it over a few calls instead of one large burst. */
 const MAX_UPDATES = 200;
 
-type UserData = { PlaybackPositionTicks?: number; Played?: boolean; LastPlayedDate?: string | null };
+type UserData = { PlaybackPositionTicks?: number; Played?: boolean; LastPlayedDate?: string | null; IsFavorite?: boolean };
 type Item = {
     Id?: string; Name?: string; Type?: string; SeriesId?: string; SeriesName?: string;
     ParentIndexNumber?: number; IndexNumber?: number; IndexNumberEnd?: number; RunTimeTicks?: number;
     PremiereDate?: string; ProviderIds?: Record<string, string | undefined>; UserData?: UserData;
 };
 type Items = { Items?: Item[] };
-type Update = { Played?: boolean; PlaybackPositionTicks?: number; LastPlayedDate?: string };
+type Update = { Played?: boolean; PlaybackPositionTicks?: number; LastPlayedDate?: string; IsFavorite?: boolean };
 
 const offline = new Map<string, number>();
 
@@ -39,6 +40,10 @@ const position = (item: Item) => ms(item.UserData?.PlaybackPositionTicks);
 const lastPlayed = (item: Item) => time(item.UserData?.LastPlayedDate);
 /** IMDb IDs first, since the accounts store most titles under them. */
 const preferred = (ids: string[] | undefined) => ids?.find(id => id.startsWith("tt")) ?? ids?.[0];
+/** Jellyfin favorites are the saved library. Other services keep it as titles not `removed` or `temp`. */
+const favorite = (item: Item | undefined) => item?.UserData?.IsFavorite === true;
+const saved = (record: LibraryItemRecord) => record.removed === false && !record.temp;
+const membership = (inLibrary: boolean) => ({ removed: !inLibrary, temp: !inLibrary });
 
 /** Navigator's IDs for one Jellyfin episode. A file can hold several episodes. */
 export function episodeIds(titleId: string, item: Item): string[] {
@@ -59,12 +64,12 @@ function followingEpisode(episodes: Item[], current: Item, now = Date.now()): It
         .sort((a, b) => order(a) - order(b))[0] ?? null;
 }
 
-/** A movie as a Stremio-shaped record. Null when Jellyfin has no playback for it. */
+/** A movie as a Stremio-shaped record. Null when Jellyfin has no playback or favorite for it. */
 export function movieRecord(titleId: string, item: Item): LibraryItemRecord | null {
     const played = item.UserData?.Played === true, offset = position(item), last = lastPlayed(item);
-    if (!played && !offset && !last) return null;
+    if (!played && !offset && !last && !favorite(item)) return null;
     return {
-        _id: titleId, type: "movie", name: item.Name ?? "", poster: null, removed: true, temp: true,
+        _id: titleId, type: "movie", name: item.Name ?? "", poster: null, ...membership(favorite(item)),
         _mtime: iso(last) ?? new Date(0).toISOString(),
         state: {
             lastWatched: iso(last) ?? null, timeOffset: offset, duration: ms(item.RunTimeTicks), video_id: titleId,
@@ -74,15 +79,16 @@ export function movieRecord(titleId: string, item: Item): LibraryItemRecord | nu
 }
 
 /** A show as a Stremio-shaped record, from some or all of its episodes. Played episodes become
- * watched episode IDs. A finished latest episode hands Continue Watching to the next one, as Navigator does. */
-export function seriesRecord(titleId: string, episodes: Item[], next?: Item | null): LibraryItemRecord | null {
+ * watched episode IDs. A finished latest episode hands Continue Watching to the next one, as Navigator does.
+ * `series` is the show itself, which says whether it is a favorite. */
+export function seriesRecord(titleId: string, episodes: Item[], next?: Item | null, series?: Item): LibraryItemRecord | null {
     const watchedVideoIds = [...new Set(episodes.filter(item => item.UserData?.Played).flatMap(item => episodeIds(titleId, item)))];
     // Copied history can give many episodes one date. The highest episode is the latest then.
     const latest = episodes.reduce<Item | null>((best, item) => {
         const date = lastPlayed(item), bestDate = best ? lastPlayed(best) : 0;
         return date > bestDate || (date > 0 && date === bestDate && order(item) > order(best!)) ? item : best;
     }, null);
-    if (!latest && !watchedVideoIds.length) return null;
+    if (!latest && !watchedVideoIds.length && !favorite(series)) return null;
     const state: LibraryItemState = { watchedVideoIds, timeOffset: 0, duration: 0, video_id: null, lastWatched: null, flaggedWatched: 0 };
     const last = latest ? lastPlayed(latest) : 0;
     if (latest) {
@@ -99,8 +105,8 @@ export function seriesRecord(titleId: string, episodes: Item[], next?: Item | nu
         }
     }
     return {
-        _id: titleId, type: "series", name: episodes.find(item => item.SeriesName)?.SeriesName ?? "",
-        poster: null, removed: true, temp: true, _mtime: iso(last) ?? new Date(0).toISOString(), state,
+        _id: titleId, type: "series", name: series?.Name || episodes.find(item => item.SeriesName)?.SeriesName || "",
+        poster: null, ...membership(favorite(series)), _mtime: iso(last) ?? new Date(0).toISOString(), state,
     };
 }
 
@@ -113,6 +119,8 @@ export function movieUpdate(record: LibraryItemRecord, item: Item): Update | nul
     if (change.unwatchedMovie) { if (item.UserData?.Played) update.Played = false; }
     else if (Number(state.flaggedWatched) > 0 && !item.UserData?.Played) update.Played = true;
     Object.assign(update, positionUpdate(item, offset, last, change.clearProgress));
+    // A title saved in another service becomes a favorite. Like the other services, Navigator never unsaves one.
+    if (saved(record) && !favorite(item)) update.IsFavorite = true;
     return finish(update, last);
 }
 
@@ -218,6 +226,7 @@ export function jellyfinBackend(session: JellyfinSession): LibraryBackend {
             if (update.PlaybackPositionTicks !== undefined) {
                 await jellyfin(session, "/Sessions/Playing/Stopped", { method: "POST", body: { ItemId: itemId, PositionTicks: update.PlaybackPositionTicks }, signal });
             }
+            if (update.IsFavorite) await jellyfin(session, `/Users/${encodeURIComponent(userId)}/FavoriteItems/${id}`, { method: "POST", signal });
         }
     }
 
@@ -229,14 +238,22 @@ export function jellyfinBackend(session: JellyfinSession): LibraryBackend {
                 limit: RECENT_LIMIT, fields: "ProviderIds", enableImages: false, enableUserData: true, enableTotalRecordCount: false,
             },
         }).then(result => result?.Items ?? []);
-        const [resumable, played, nextUp, titles] = await Promise.all([
+        const [resumable, played, nextUp, titles, favorites] = await Promise.all([
             recent("IsResumable"), recent("IsPlayed"),
             jellyfin<Items>(session, "/Shows/NextUp", {
                 signal, query: { userId, limit: RECENT_LIMIT, enableImages: false, enableUserData: true, enableTotalRecordCount: false },
             }).then(result => result?.Items ?? []),
             jellyfinTitleIds(session, signal),
+            jellyfin<Items>(session, "/Items", {
+                signal, query: {
+                    userId, recursive: true, includeItemTypes: "Movie,Series", filters: "IsFavorite", limit: FAVORITES_LIMIT,
+                    fields: "ProviderIds", enableImages: false, enableUserData: true, enableTotalRecordCount: false,
+                },
+            }).then(result => result?.Items ?? []),
         ]);
-        const all = [...new Map([...resumable, ...played].filter(item => item.Id).map(item => [item.Id!, item])).values()];
+        const favoriteShows = new Map(favorites.filter(item => item.Type === "Series" && item.Id).map(item => [item.Id!, item]));
+        const all = [...new Map([...resumable, ...played, ...favorites.filter(item => item.Type === "Movie")]
+            .filter(item => item.Id).map(item => [item.Id!, item])).values()];
         const records: LibraryItemRecord[] = [];
         for (const item of all) {
             if (item.Type !== "Movie") continue;
@@ -244,14 +261,15 @@ export function jellyfinBackend(session: JellyfinSession): LibraryBackend {
             const record = titleId && movieRecord(titleId, item);
             if (record) records.push(record);
         }
-        const shows = new Map<string, Item[]>();
+        const shows = new Map<string, Item[]>([...favoriteShows.keys()].map(id => [id, []]));
         for (const item of all) {
             if (item.Type !== "Episode" || !item.SeriesId) continue;
             const group = shows.get(item.SeriesId);
             if (group) group.push(item); else shows.set(item.SeriesId, [item]);
         }
         // A show missing from the index, on a server that lists only part of its catalog, needs its IDs.
-        const unknown = [...shows.keys()].filter(id => !titles.has(id));
+        const unknown = [...shows.keys()].filter(id => !titles.has(id) && !favoriteShows.has(id));
+        for (const [id, item] of favoriteShows) if (!titles.has(id)) titles.set(id, indexKeys(item.ProviderIds).map(titleIdOf));
         const extra = new Map<string, string[]>();
         if (unknown.length) for (const item of await items(unknown, signal)) {
             if (item.Id) extra.set(item.Id, indexKeys(item.ProviderIds).map(titleIdOf));
@@ -259,7 +277,7 @@ export function jellyfinBackend(session: JellyfinSession): LibraryBackend {
         for (const [seriesId, group] of shows) {
             const titleId = preferred(titles.get(seriesId) ?? extra.get(seriesId));
             const next = nextUp.find(item => item.SeriesId === seriesId) ?? null;
-            const record = titleId && seriesRecord(titleId, group, next);
+            const record = titleId && seriesRecord(titleId, group, next, favoriteShows.get(seriesId));
             if (record) records.push(record);
         }
         return records;
@@ -278,17 +296,16 @@ export function jellyfinBackend(session: JellyfinSession): LibraryBackend {
             return { id, movie, series };
         }));
         const records: LibraryItemRecord[] = [];
-        const movies = found.filter(title => title.movie);
-        if (movies.length) {
-            const byId = new Map((await items([...new Set(movies.map(title => title.movie!))], signal)).map(item => [item.Id, item]));
-            for (const title of movies) {
-                const item = byId.get(title.movie!);
-                const record = item && movieRecord(title.id, item);
-                if (record) records.push(record);
-            }
+        // One request reads the movies and the shows themselves, which carry the favorite flag.
+        const itemIds = [...new Set(found.flatMap(title => [title.movie, title.series]).filter((id): id is string => !!id))];
+        const byId = new Map(itemIds.length ? (await items(itemIds, signal)).map(item => [item.Id, item]) : []);
+        for (const title of found) {
+            const item = title.movie ? byId.get(title.movie) : undefined;
+            const record = item && movieRecord(title.id, item);
+            if (record) records.push(record);
         }
         await inBatches(found.filter(title => title.series), async title => {
-            const record = seriesRecord(title.id, await episodes(title.series!, signal));
+            const record = seriesRecord(title.id, await episodes(title.series!, signal), undefined, byId.get(title.series!));
             if (record) records.push(record);
         });
         return records;
@@ -305,7 +322,10 @@ export function jellyfinBackend(session: JellyfinSession): LibraryBackend {
             if (update) await setUserData(itemId, update, signal);
             return;
         }
-        const updates = [...seriesUpdates(record, await episodes(itemId, signal))].slice(0, MAX_UPDATES);
+        const [list, [series]] = await Promise.all([episodes(itemId, signal), saved(record) ? items([itemId], signal) : Promise.resolve([])]);
+        const updates = [...seriesUpdates(record, list)].slice(0, MAX_UPDATES);
+        // A show saved in another service becomes a favorite.
+        if (series && !favorite(series)) updates.push([itemId, { IsFavorite: true }]);
         await inBatches(updates, ([episodeId, update]) => setUserData(episodeId, update, signal));
     }
 

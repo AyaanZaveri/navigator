@@ -10,16 +10,18 @@ const d = minutes => new Date(Date.UTC(2026, 11, 1, 12, minutes)).toISOString();
 class JellyfinError extends Error { constructor(message, status = 0) { super(message); this.status = status; } }
 
 /** A fake Jellyfin server with one movie and one show. Each test gets its own user, so caches don't leak. */
-function fakeServer({ movie = {}, episodes = [], nextUp = [], fail = null, legacy = false } = {}) {
+function fakeServer({ movie = {}, series = {}, episodes = [], nextUp = [], fail = null, legacy = false } = {}) {
     const calls = [];
     const items = new Map([['m1', { Id: 'm1', Name: 'Film', Type: 'Movie', RunTimeTicks: 6000 * 1000 * TICKS, ProviderIds: { Imdb: 'tt1' }, UserData: {}, ...movie }]]);
+    items.set('s9', { Id: 's9', Name: 'Show', Type: 'Series', ProviderIds: { Imdb: 'tt9' }, UserData: {}, ...series });
     for (const episode of episodes) items.set(episode.Id, { Type: 'Episode', SeriesId: 's9', SeriesName: 'Show', RunTimeTicks: 1200 * 1000 * TICKS, UserData: {}, ...episode });
     const jellyfin = async (_session, path, request = {}) => {
         const query = request.query ?? {};
         calls.push({ method: request.method ?? 'GET', path, query, body: request.body });
         if (fail) throw fail;
         if (path === '/Items' && query.anyProviderIdEquals) return { Items: [] };
-        if (path === '/Items' && query.ids) return { Items: query.ids.split(',').map(id => id === 's9' ? { Id: 's9', Type: 'Series', ProviderIds: { Imdb: 'tt9' } } : items.get(id)).filter(Boolean) };
+        if (path === '/Items' && query.ids) return { Items: query.ids.split(',').map(id => items.get(id)).filter(Boolean) };
+        if (path === '/Items' && query.filters === 'IsFavorite') return { Items: [...items.values()].filter(item => item.Type !== 'Episode' && item.UserData.IsFavorite) };
         if (path === '/Items' && query.filters) {
             const wanted = [...items.values()].filter(item => item.Type !== 'Series' && (query.filters === 'IsPlayed' ? item.UserData.Played
                 : item.UserData.PlaybackPositionTicks > 0));
@@ -144,6 +146,25 @@ const show = [
     records = await server.backend.jellyfinBackend(user()).readLibrary(null);
     assert.deepEqual(plain(records.map(record => [record._id, record.state.video_id, record.state.timeOffset]).sort()), [['tt1', 'tt1', 300000], ['tt9', 'tt9:1:3', 1]]);
 
+    // Favorites are the saved library, in both directions.
+    server = fakeServer({ movie: { UserData: { IsFavorite: true } }, series: { UserData: { IsFavorite: true } } });
+    records = await server.backend.jellyfinBackend(user()).readLibrary(['tt1', 'tt9']);
+    assert.deepEqual(plain(records.map(record => [record._id, record.removed, record.temp, record.name]).sort()),
+        [['tt1', false, false, 'Film'], ['tt9', false, false, 'Show']], 'A favorite with no playback is still a saved title');
+    records = await server.backend.jellyfinBackend(user()).readLibrary(null);
+    assert.deepEqual(plain(records.map(record => [record._id, record.removed]).sort()), [['tt1', false], ['tt9', false]], 'Saved titles show without recent playback');
+    server = fakeServer({ episodes: show });
+    jf = server.backend.jellyfinBackend(user());
+    await jf.writeLibrary([
+        { _id: 'tt1', type: 'movie', name: 'Film', removed: false, temp: false, state: {} },
+        { _id: 'tt9', type: 'series', name: 'Show', removed: false, temp: false, state: {} },
+    ]);
+    assert.deepEqual(plain(server.writes().map(call => [call.path, call.body]).sort()),
+        [['/UserItems/m1/UserData', { IsFavorite: true }], ['/UserItems/s9/UserData', { IsFavorite: true }]]);
+    server.calls.length = 0;
+    await jf.writeLibrary([{ _id: 'tt1', type: 'movie', name: 'Film', removed: true, temp: true, state: {} }]);
+    assert.deepEqual(server.writes(), [], 'Navigator never unsaves a title');
+
     // An offline server fails without its address, then is skipped for a while.
     const offline = fakeServer({ fail: Object.assign(new Error('connect ECONNREFUSED 192.168.1.20:8096'), { name: 'TypeError' }) });
     jf = offline.backend.jellyfinBackend(user());
@@ -181,5 +202,5 @@ const show = [
     await assert.rejects(store.readLibrary(['tt9']), /down/, 'A failed read is an error, so the player retries');
     await assert.rejects(store.writeLibrary([{ _id: 'tt9', type: 'series', name: 'Show', state: {} }]), /jellyfin down/);
 
-    console.log('PASS: Jellyfin sync reads progress and history, writes playback from any source, Continue Watching, older servers, offline servers and the shared store.');
+    console.log('PASS: Jellyfin sync reads progress and history, writes playback from any source, Continue Watching, favorites as the saved library, older servers, offline servers and the shared store.');
 })().catch(error => { console.error(error); process.exit(1); });
