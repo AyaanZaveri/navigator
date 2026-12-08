@@ -3,7 +3,7 @@ import { useStreamQueries } from "@/components/stream-query-provider";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Cerebras, Claude, Gemini, Groq, Ollama, OpenAI, OpenRouter } from "@lobehub/icons";
-import { ArrowUpRight, Check, Copy, Eye, EyeOff, Hexagon, KeyRound, Link2, Loader2, UserRound } from "lucide-react";
+import { ArrowUpRight, Check, Copy, Eye, EyeOff, Hexagon, KeyRound, Link2, Loader2 } from "lucide-react";
 import Image from "next/image";
 import { OpenCodeIcon } from "@/components/opencode-icon";
 import { useProviderModels } from "./use-provider-models";
@@ -40,7 +40,6 @@ import { getArtworkSettings, saveArtworkToken, removeArtworkToken, saveMetadataP
 import { getMDBListSettings, saveMDBListKey, removeMDBListKey, type MDBListSettingsState } from "@/app/actions/mdblist-settings";
 import { disconnectTorbox, finishTorboxSignIn, getTorboxStatus, saveTorboxKey, startTorboxSignIn, type TorboxSignIn, type TorboxStatus } from "@/app/actions/torbox";
 import { resetTorboxStreams } from "@/lib/media/torbox-streams";
-import { connectJellyfin, disconnectJellyfin, getJellyfinStatus, type JellyfinStatus } from "@/app/actions/jellyfin";
 import { continueWatchingKey } from "@/lib/media/continue-watching-query";
 import { invalidateSeriesSeasons } from "@/lib/media/series-season";
 import { AppUpdates } from "./app-updates";
@@ -505,138 +504,6 @@ function TorboxSettings() {
             </Button>
         </div>}
         {!usingKey && error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        {/* The section's own change already shows the result. */}
-        <p role="status" className="sr-only">{status}</p>
-    </section>;
-}
-
-/** Connects a Jellyfin server so its movies and episodes appear as a stream source. */
-function JellyfinSettings() {
-    const queries = useStreamQueries();
-    const [state, setState] = useState<JellyfinStatus | null>(null);
-    const [server, setServer] = useState("");
-    const [username, setUsername] = useState("");
-    const [password, setPassword] = useState("");
-    const [showPassword, setShowPassword] = useState(false);
-    const [pending, setPending] = useState<"connect" | "disconnect" | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    const [status, setStatus] = useState("");
-    const mounted = useRef(true);
-
-    const load = useCallback(() => getJellyfinStatus()
-        .then(value => { if (mounted.current) setState(value); })
-        .catch(() => { if (mounted.current) setError("Couldn’t load Jellyfin settings. Reload to try again."); }), []);
-
-    useEffect(() => {
-        mounted.current = true;
-        void load();
-        return () => { mounted.current = false; };
-    }, [load]);
-
-    async function connect() {
-        setPending("connect"); setError(null); setStatus("");
-        try {
-            const result = await connectJellyfin({ server, username, password });
-            if (!mounted.current) return;
-            if (!result.success) { setError(result.error); return; }
-            setState(current => ({
-                connected: true, serverName: result.serverName, userName: result.userName,
-                server: null, localNetwork: current?.localNetwork ?? false, error: null,
-            }));
-            setPassword(""); setShowPassword(false);
-            setStatus("Jellyfin connected");
-            void queries?.client.invalidateQueries();
-            // The saved address can differ from the typed one, for example after an https redirect.
-            void load();
-        } catch { if (mounted.current) setError("Couldn’t reach this server. Check the address and that the server is on."); }
-        finally { if (mounted.current) setPending(null); }
-    }
-
-    async function disconnect() {
-        setPending("disconnect"); setError(null); setStatus("");
-        try {
-            const result = await disconnectJellyfin();
-            if (!mounted.current) return;
-            if (!result.success) { setError(result.error); return; }
-            setState(current => ({ connected: false, serverName: null, userName: null, server: null, localNetwork: current?.localNetwork ?? false, error: null }));
-            setStatus("Jellyfin disconnected");
-            void queries?.client.invalidateQueries();
-        } catch { if (mounted.current) setError("Couldn’t disconnect Jellyfin. Try again."); }
-        finally { if (mounted.current) setPending(null); }
-    }
-
-    const busy = !state || !!pending;
-    const errorId = "jellyfin-error";
-    const describedBy = (id?: string) => [id, error && errorId].filter(Boolean).join(" ") || undefined;
-    const fieldAttributes = { autoCorrect: "off", autoCapitalize: "none", spellCheck: false, disabled: busy, "aria-invalid": !!error || undefined } as const;
-    return <section id="jellyfin" aria-labelledby="jellyfin-settings-title" className={styles.section} aria-busy={busy}>
-        <h2 id="jellyfin-settings-title">Jellyfin</h2>
-        {!state?.connected && <p className={styles.description}>Play movies and shows from your Jellyfin server</p>}
-        {state?.connected ? <div className="flex min-w-0 flex-col items-start gap-4">
-            <div className="flex min-w-0 max-w-full items-center gap-3">
-                <ProviderLogo provider="jellyfin" className="size-7" />
-                <span className="flex min-w-0 flex-col text-sm">
-                    <span className="truncate font-medium" title={state.server ?? undefined}>{state.serverName ?? "Jellyfin"}</span>
-                    <span className="truncate text-[.8125rem] text-muted-foreground">
-                        {state.userName ? `Signed in as ${state.userName}` : "Connected"}
-                    </span>
-                </span>
-            </div>
-            {state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
-            <Button type="button" variant="outline" size="sm" disabled={!!pending} aria-busy={pending === "disconnect" || undefined} onClick={() => void disconnect()}>
-                {pending === "disconnect" ? <ActivityTextShimmer>Disconnecting…</ActivityTextShimmer> : "Disconnect"}
-            </Button>
-        </div> : <form className="min-w-0" onSubmit={event => { event.preventDefault(); if (!busy) void connect(); }}>
-            <FieldGroup className="gap-4">
-                <Field data-disabled={busy || undefined}>
-                    <FieldLabel htmlFor="jellyfin-server">Server address</FieldLabel>
-                    <InputGroup className={styles.apiKeyInput}>
-                        <InputGroupInput {...fieldAttributes} id="jellyfin-server" name="server" type="text" inputMode="url" autoComplete="url"
-                            placeholder={state?.localNetwork ? "192.168.1.20:8096" : "https://jellyfin.example.com"}
-                            value={server} onChange={event => { setServer(event.target.value); setError(null); }}
-                            aria-describedby={describedBy(state && !state.localNetwork ? "jellyfin-server-description" : undefined)} />
-                        <InputGroupAddon align="inline-start"><Link2 aria-hidden="true" /></InputGroupAddon>
-                    </InputGroup>
-                    {state && !state.localNetwork && <FieldDescription id="jellyfin-server-description">
-                        Home network addresses work in the desktop app
-                    </FieldDescription>}
-                </Field>
-                <Field data-disabled={busy || undefined}>
-                    <FieldLabel htmlFor="jellyfin-username">Username</FieldLabel>
-                    <InputGroup className={styles.apiKeyInput}>
-                        <InputGroupInput {...fieldAttributes} id="jellyfin-username" name="username" type="text" autoComplete="username"
-                            value={username} onChange={event => { setUsername(event.target.value); setError(null); }}
-                            aria-describedby={describedBy()} />
-                        <InputGroupAddon align="inline-start"><UserRound aria-hidden="true" /></InputGroupAddon>
-                    </InputGroup>
-                </Field>
-                <Field data-disabled={busy || undefined}>
-                    <FieldLabel htmlFor="jellyfin-password">Password</FieldLabel>
-                    <InputGroup className={styles.apiKeyInput}>
-                        <InputGroupInput {...fieldAttributes} id="jellyfin-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password"
-                            value={password} onChange={event => { setPassword(event.target.value); setError(null); }}
-                            aria-describedby={describedBy()} />
-                        <InputGroupAddon align="inline-start"><KeyRound aria-hidden="true" /></InputGroupAddon>
-                        <InputGroupAddon align="inline-end">
-                            <InputGroupButton size="icon-xs" type="button" disabled={busy}
-                                aria-label="Show password" aria-controls="jellyfin-password" aria-pressed={showPassword}
-                                onClick={() => setShowPassword(current => !current)}>
-                                {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-                            </InputGroupButton>
-                        </InputGroupAddon>
-                    </InputGroup>
-                </Field>
-                {error && <p id={errorId} role="alert" className="text-sm text-destructive">{error}</p>}
-                <div>
-                    <Button type="submit" variant="outline" size="sm" disabled={busy} aria-busy={pending === "connect" || undefined}>
-                        <ProviderLogo provider="jellyfin" />
-                        {pending === "connect" ? <ActivityTextShimmer>Connecting…</ActivityTextShimmer> : "Connect Jellyfin"}
-                    </Button>
-                </div>
-            </FieldGroup>
-        </form>}
-        {/* Disconnect errors. The form shows its own errors beside its fields. */}
-        {state?.connected && error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {/* The section's own change already shows the result. */}
         <p role="status" className="sr-only">{status}</p>
     </section>;
@@ -1212,6 +1079,6 @@ export function SettingsView({ category, accounts }: { category: SettingsCategor
     case "navigator":
         return <NavigatorSettings />;
     case "connections":
-        return <><ArtworkSettings /><MDBListSettings /><TorboxSettings /><JellyfinSettings /><WebSearchSettings variant="connection" /></>;
+        return <><ArtworkSettings /><MDBListSettings /><TorboxSettings /><WebSearchSettings variant="connection" /></>;
     }
 }

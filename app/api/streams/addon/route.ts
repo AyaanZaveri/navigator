@@ -75,7 +75,7 @@ async function jellyfinResponse(request: Request, mediaItemId: string, type: str
   } catch (error) {
     if (request.signal.aborted) return new Response(null, { status: 499 });
     if (error instanceof JellyfinError && [401, 403].includes(error.status)) {
-      return NextResponse.json({ streams: [], error: "Jellyfin no longer accepts this connection. Connect again in Settings." }, { status: 401, headers: NO_STORE });
+      return NextResponse.json({ streams: [], error: "Jellyfin no longer accepts this sign-in. Sign in again in Settings, under Accounts." }, { status: 401, headers: NO_STORE });
     }
     if (error instanceof OutboundRequestError) {
       return NextResponse.json({ streams: [], error: "This server can’t reach your Jellyfin server." }, { status: 422, headers: NO_STORE });

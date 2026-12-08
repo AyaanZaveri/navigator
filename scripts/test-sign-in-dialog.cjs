@@ -71,17 +71,24 @@ async function main() {
     const trigger = new Element();
     const mediaQuery = new EventTarget();
     mediaQuery.matches = false;
-    const provider = load('components/account-provider.tsx', {
+    const accountProvider = load('components/account-provider.tsx', {
         react: dialogHooks.react, 'react/jsx-runtime': dialogHooks.jsx,
         'next/navigation': { useRouter: () => ({ refresh: () => refreshes++ }) },
         '@/contexts/account-context': { AccountContext: dialogHooks.react.createContext(null) },
         '@/components/login-form': { LoginForm: 'form' },
         '@/components/nuvio-login-form': { NuvioLoginForm: 'nuvio-form' },
+        '@/components/jellyfin-login-form': { JellyfinLoginForm: 'jellyfin-form' },
         '@/components/arc/segmented-control/segmented-control': { __esModule: true, default: 'Segments' },
         '@/components/account-ui/surface.module.css': { default: { surface: 'account-surface' } },
         '@/components/account-ui/drawer': Object.fromEntries(['Drawer', 'DrawerContent', 'DrawerDescription', 'DrawerHeader', 'DrawerTitle'].map(name => [name, name])),
         '@/components/account-ui/dialog': Object.fromEntries(['Dialog', 'DialogContent', 'DialogDescription', 'DialogHeader', 'DialogTitle'].map(name => [name, name])),
-    }, { document: { activeElement: trigger }, HTMLElement: Element, window: { matchMedia: () => mediaQuery } }).AccountProvider;
+    }, { document: { activeElement: trigger }, HTMLElement: Element, window: { matchMedia: () => mediaQuery } });
+    // The sheet is its own component. Render it inline, right after the provider, so its hooks keep their order.
+    const provider = props => {
+        const shell = accountProvider.AccountProvider(props);
+        const sheet = all(shell).find(node => node.type === accountProvider.SignInSheet);
+        return sheet ? { ...shell, props: { ...shell.props, children: [shell.props.children, sheet.type(sheet.props)] } } : shell;
+    };
     let shell = dialogHooks.render(provider, { authenticated: false, children: 'home' });
     shell.props.value.requestSignIn();
     shell = dialogHooks.render(provider, { authenticated: false, children: 'home' });
@@ -90,7 +97,7 @@ async function main() {
     assert.equal(focused, 1, 'Dismissal restores focus to the initiating control');
     const segments = all(shell).find(node => node.type === 'Segments');
     assert.equal(segments.props.value, 'stremio', 'Sign-in starts with Stremio');
-    assert.deepEqual(Array.from(segments.props.options, option => option.label), ['Stremio', 'Nuvio']);
+    assert.deepEqual(Array.from(segments.props.options, option => option.label), ['Stremio', 'Nuvio'], 'Jellyfin needs an account first, so the first sign-in offers only Stremio and Nuvio');
     assert.match(all(shell).find(node => node.type === 'DialogDescription').props.children, /Stremio/);
     segments.props.onValueChange('nuvio');
     shell = dialogHooks.render(provider, { authenticated: false, children: 'home' });
@@ -111,6 +118,20 @@ async function main() {
     shell = dialogHooks.render(provider, { authenticated: true, children: 'home' });
     assert.equal(all(shell).some(node => node.type === 'Dialog' || node.type === 'Drawer'), false);
     dialogHooks.unmount();
-    console.log('PASS: dialog sign-in validates fields, prevents duplicate submissions, exposes errors, clears passwords, restores focus, and refreshes signed-in server data.');
+    let jellyfinSuccesses = 0;
+    const sheet = dialogHooks.render(accountProvider.SignInSheet, {
+        open: true, onOpenChange() {}, provider: 'jellyfin', onProviderChange() {}, finalFocus: { current: null },
+        providers: ['stremio', 'nuvio', 'jellyfin'], signedIn: ['stremio'], localNetwork: true, onSuccess: () => jellyfinSuccesses++,
+    });
+    const accountSegments = all(sheet).find(node => node.type === 'Segments');
+    assert.deepEqual(Array.from(accountSegments.props.options, option => [option.label, !!option.disabled]),
+        [['Stremio', true], ['Nuvio', false], ['Jellyfin', false]], 'Accounts offers Jellyfin as a third sign-in');
+    const jellyfinForm = all(sheet).find(node => node.type === 'jellyfin-form');
+    assert.equal(jellyfinForm.props.localNetwork, true);
+    jellyfinForm.props.onSuccess();
+    assert.equal(jellyfinSuccesses, 1);
+    assert.match(all(sheet).find(node => node.type === 'DrawerDescription' || node.type === 'DialogDescription').props.children, /Jellyfin/);
+    dialogHooks.unmount();
+    console.log('PASS: dialog sign-in validates fields, prevents duplicate submissions, exposes errors, clears passwords, restores focus, refreshes signed-in server data, and offers Jellyfin only from Accounts.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

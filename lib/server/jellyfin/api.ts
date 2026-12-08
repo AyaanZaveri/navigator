@@ -111,6 +111,6 @@ export async function signOutOfJellyfin(session: JellyfinSession) {
 }
 
 /** Confirms the token still works. */
-export async function jellyfinUser(session: JellyfinSession) {
-    return jellyfin<{ Id?: string; Name?: string }>(session, `/Users/${encodeURIComponent(session.userId)}`);
+export async function jellyfinUser(session: JellyfinSession, signal?: AbortSignal) {
+    return jellyfin<{ Id?: string; Name?: string }>(session, `/Users/${encodeURIComponent(session.userId)}`, { signal });
 }

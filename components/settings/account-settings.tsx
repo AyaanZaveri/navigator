@@ -12,7 +12,8 @@ import { Button } from "@/components/ui/button";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/account-ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/account-ui/dialog";
-import { SignInSheet } from "@/components/account-provider";
+import { SignInSheet, type SignInProvider } from "@/components/account-provider";
+import { disconnectJellyfin, getJellyfinStatus, type JellyfinStatus } from "@/app/actions/jellyfin";
 import { ProviderLogo } from "@/components/provider-logo";
 import { ActivityTextShimmer } from "@/components/motion-primitives/activity-text-shimmer";
 import { useStreamQueries } from "@/components/stream-query-provider";
@@ -290,6 +291,44 @@ function PinDialog({ request, finalFocus, onClose, onPinChange, onSubmit }: {
     </Dialog>;
 }
 
+const SIGN_IN_PROVIDERS = [...PROVIDERS, "jellyfin"] as const satisfies readonly SignInProvider[];
+
+/** Jellyfin adds the user's own server as a stream source. It has no profiles to choose. */
+function JellyfinCard({ status, busy, onSignIn, onSignOut }: {
+    status: JellyfinStatus;
+    busy: string | null;
+    onSignIn: (_element: HTMLElement) => void;
+    onSignOut: () => void;
+}) {
+    const signingOut = busy === "signout:jellyfin";
+    return <section aria-labelledby="account-jellyfin" className={css.card}>
+        <div className={css.header}>
+            <span className={css.mark}><ProviderLogo provider="jellyfin" className="size-6" /></span>
+            <div className={css.identity}>
+                <h2 id="account-jellyfin">Jellyfin</h2>
+                {status.connected
+                    ? <p title={status.server ?? undefined}>
+                        <span className="sr-only">Signed in as </span>
+                        {status.userName && status.serverName ? `${status.userName} on ${status.serverName}` : status.userName ?? status.serverName}
+                    </p>
+                    : <p>Play movies and shows from your own Jellyfin server</p>}
+            </div>
+            {status.connected
+                ? <Button type="button" variant="outline" size="sm" className={css.signOut} disabled={!!busy}
+                    aria-busy={signingOut || undefined} aria-label={signingOut ? undefined : "Sign out of Jellyfin"} onClick={onSignOut}>
+                    {signingOut ? <ActivityTextShimmer>Signing out…</ActivityTextShimmer> : "Sign out"}
+                </Button>
+                : <Button type="button" variant="outline" size="sm" className={css.signOut} disabled={!!busy}
+                    aria-label="Sign in to Jellyfin" onClick={event => onSignIn(event.currentTarget)}>
+                    Sign in
+                </Button>}
+        </div>
+        {status.connected && status.error && <div className={css.body}>
+            <p role="alert" className={css.hint}>{status.error}</p>
+        </div>}
+    </section>;
+}
+
 export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
     const router = useRouter();
     const queries = useStreamQueries();
@@ -299,9 +338,11 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
     const [loadError, setLoadError] = useState<string | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
     const [pinRequest, setPinRequest] = useState<PinRequest | null>(null);
-    const [adding, setAdding] = useState<SyncProvider | null>(null);
+    const [adding, setAdding] = useState<SignInProvider | null>(null);
     // The service shown in the sign-in sheet. It stays set while the sheet animates closed.
-    const [shown, setShown] = useState<SyncProvider>("nuvio");
+    const [shown, setShown] = useState<SignInProvider>("nuvio");
+    // Loads apart from the accounts, so a slow home server never holds them back.
+    const [jellyfin, setJellyfin] = useState<JellyfinStatus | null>(null);
     const returnFocus = useRef<HTMLElement | null>(null);
     const readVersion = useRef(0);
     const mounted = useRef(true);
@@ -317,11 +358,16 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
             if (current()) setLoadError("Couldn’t load your accounts. Check your connection and try again.");
         });
     }, []);
+    const loadJellyfin = useCallback(() => getJellyfinStatus().then(
+        next => { if (mounted.current) setJellyfin(next); },
+        () => { if (mounted.current) setJellyfin(null); },
+    ), []);
     useEffect(() => {
         mounted.current = true;
         void load();
+        void loadJellyfin();
         return () => { mounted.current = false; };
-    }, [load]);
+    }, [load, loadJellyfin]);
 
     // An account or profile change alters the library, add-ons and resume rows.
     const afterChange = useCallback(async () => {
@@ -358,6 +404,22 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
             toast.success(`Signed out of ${PROVIDER_NAMES[provider]}`);
             await afterChange();
         }, `Couldn’t sign out of ${PROVIDER_NAMES[provider]}. Check your connection and try again.`);
+    }
+
+    function signOutOfJellyfin() {
+        return run("signout:jellyfin", async () => {
+            const result = await disconnectJellyfin();
+            if (!result.success) { toast.error(result.error); return; }
+            toast.success("Signed out of Jellyfin");
+            void queries?.client.invalidateQueries();
+            await loadJellyfin();
+        }, "Couldn’t sign out of Jellyfin. Check your connection and try again.");
+    }
+
+    function openSignIn(provider: SignInProvider, element: HTMLElement) {
+        returnFocus.current = element;
+        setShown(provider);
+        setAdding(provider);
     }
 
     if (loadError) {
@@ -435,11 +497,13 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
                     </div>
                     <Button type="button" variant="outline" size="sm" className={css.signOut} disabled={!!busy}
                         aria-label={`Sign in to ${PROVIDER_NAMES[provider]}`}
-                        onClick={event => { returnFocus.current = event.currentTarget; setShown(provider); setAdding(provider); }}>
+                        onClick={event => openSignIn(provider, event.currentTarget)}>
                         Sign in
                     </Button>
                 </div>
             </section>)}
+            {jellyfin && <JellyfinCard status={jellyfin} busy={busy}
+                onSignIn={element => openSignIn("jellyfin", element)} onSignOut={() => void signOutOfJellyfin()} />}
         </div>
         <PinDialog request={pinRequest} finalFocus={returnFocus}
             onClose={() => setPinRequest(null)}
@@ -447,7 +511,12 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
             onSubmit={async pin => { if (pinRequest) await selectProfile(pinRequest.provider, pinRequest.profile, pin); }} />
         <SignInSheet open={!!adding} onOpenChange={open => { if (!open) setAdding(null); }}
             provider={shown} onProviderChange={setShown} finalFocus={returnFocus}
-            signedIn={accounts.map(account => account.provider)}
-            onSuccess={() => { setAdding(null); void afterChange(); }} />
+            providers={SIGN_IN_PROVIDERS} localNetwork={jellyfin?.localNetwork}
+            signedIn={[...accounts.map(account => account.provider), ...(jellyfin?.connected ? ["jellyfin" as const] : [])]}
+            onSuccess={() => {
+                setAdding(null);
+                if (shown === "jellyfin") { void queries?.client.invalidateQueries(); void loadJellyfin(); }
+                else void afterChange();
+            }} />
     </>;
 }

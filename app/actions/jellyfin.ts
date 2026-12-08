@@ -41,24 +41,25 @@ function addressError(error: unknown): string {
 }
 
 export async function getJellyfinStatus(): Promise<JellyfinStatus> {
-    if (!await signedIn()) throw new Error("Sign in to manage Jellyfin.");
+    if (!await signedIn()) throw new Error("Sign in to Stremio or Nuvio first.");
     const localNetwork = localProvidersAllowed();
     const session = await current();
     if (!session) return { connected: false, serverName: null, userName: null, server: null, localNetwork, error: null };
     const connected = { connected: true, serverName: session.serverName, userName: session.userName, server: session.server, localNetwork };
     try {
-        await jellyfinUser(session);
+        // A slow or offline server must not hold back the Accounts page.
+        await jellyfinUser(session, AbortSignal.timeout(4000));
         return { ...connected, error: null };
     } catch (error) {
         // A revoked token needs a new sign-in. An offline server keeps the connection.
         return error instanceof JellyfinError && error.status === 401
-            ? { ...connected, error: "Jellyfin no longer accepts this connection. Connect again." }
+            ? { ...connected, error: "Jellyfin no longer accepts this sign-in. Sign out, then sign in again." }
             : { ...connected, error: null };
     }
 }
 
 export async function connectJellyfin(input: JellyfinConnectInput): Promise<Result<{ serverName: string; userName: string }>> {
-    if (!await signedIn()) return { success: false, error: "Sign in again to connect Jellyfin" };
+    if (!await signedIn()) return { success: false, error: "Sign in to Stremio or Nuvio first" };
     const username = typeof input?.username === "string" ? input.username.trim() : "";
     const password = typeof input?.password === "string" ? input.password : "";
     if (typeof input?.server !== "string" || !input.server.trim()) return { success: false, error: "Enter your Jellyfin server address" };
@@ -79,7 +80,7 @@ export async function connectJellyfin(input: JellyfinConnectInput): Promise<Resu
 }
 
 export async function disconnectJellyfin(): Promise<Result<object>> {
-    if (!await signedIn()) return { success: false, error: "Sign in again to disconnect Jellyfin" };
+    if (!await signedIn()) return { success: false, error: "Sign in to Stremio or Nuvio first" };
     const session = await current();
     // Revoke the token on the server when it is reachable. Disconnect either way.
     if (session) await signOutOfJellyfin(session).catch(() => undefined);

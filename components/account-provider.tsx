@@ -6,6 +6,7 @@ import { Check } from "lucide-react";
 import { AccountContext } from "@/contexts/account-context";
 import { LoginForm } from "@/components/login-form";
 import { NuvioLoginForm } from "@/components/nuvio-login-form";
+import { JellyfinLoginForm } from "@/components/jellyfin-login-form";
 import { ProviderLogo } from "@/components/provider-logo";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/account-ui/drawer";
@@ -38,37 +39,46 @@ function useIsMobile() {
     return isMobile;
 }
 
-export type SignInProvider = "stremio" | "nuvio";
+export type SignInProvider = "stremio" | "nuvio" | "jellyfin";
 
-const PROVIDER_LABELS: Record<SignInProvider, string> = { stremio: "Stremio", nuvio: "Nuvio" };
+const PROVIDER_LABELS: Record<SignInProvider, string> = { stremio: "Stremio", nuvio: "Nuvio", jellyfin: "Jellyfin" };
+const ACCOUNT_PROVIDERS = ["stremio", "nuvio"] as const satisfies readonly SignInProvider[];
 
 // Both services can stay signed in at once. Navigator merges what they hold.
 const SIGN_IN_DESCRIPTION = "Use Stremio, Nuvio or both. Navigator combines their libraries and keeps your progress in sync.";
+// Jellyfin adds a stream source. It doesn't hold the library or progress yet.
+const JELLYFIN_DESCRIPTION = "Sign in to your Jellyfin server to play your own movies and shows.";
 
 /** The one sign-in surface: a dialog on wider screens and a drawer on phones.
  * The first sign-in and adding a second account both use it. */
-export function SignInSheet({ open, onOpenChange, provider, onProviderChange, signedIn = [], finalFocus, onSuccess }: {
+export function SignInSheet({ open, onOpenChange, provider, onProviderChange, providers = ACCOUNT_PROVIDERS, signedIn = [], localNetwork = false, finalFocus, onSuccess }: {
     open: boolean;
     onOpenChange: (_open: boolean) => void;
     provider: SignInProvider;
     onProviderChange: (_provider: SignInProvider) => void;
+    /** The services to offer. Jellyfin needs a Stremio or Nuvio account first, so only Accounts offers it. */
+    providers?: readonly SignInProvider[];
+    /** True in the desktop app, where a Jellyfin server can use a home network address. */
+    localNetwork?: boolean;
     /** Services that are already signed in. They stay visible with a check but can't be chosen. */
     signedIn?: readonly SignInProvider[];
     finalFocus: RefObject<HTMLElement | null>;
     onSuccess: () => void;
 }) {
     const isMobile = useIsMobile();
+    const description = provider === "jellyfin" ? JELLYFIN_DESCRIPTION : SIGN_IN_DESCRIPTION;
     const choice = <div className="flex flex-col gap-5">
         <SegmentedControl label="Account type" value={provider} fill
-            options={(["stremio", "nuvio"] as const).map(value => {
+            options={providers.map(value => {
                 const done = signedIn.includes(value);
                 return {
                     value, label: PROVIDER_LABELS[value], icon: <ProviderLogo provider={value} />, disabled: done,
                     accessory: done ? <><Check className="size-4" strokeWidth={2} absoluteStrokeWidth aria-hidden="true" /><span className="sr-only">, signed in</span></> : undefined,
                 };
             })}
-            onValueChange={next => { if (next === "stremio" || next === "nuvio") onProviderChange(next); }} />
-        {provider === "nuvio" ? <NuvioLoginForm onSuccess={onSuccess} /> : <LoginForm onSuccess={onSuccess} />}
+            onValueChange={next => { const match = providers.find(value => value === next); if (match) onProviderChange(match); }} />
+        {provider === "jellyfin" ? <JellyfinLoginForm localNetwork={localNetwork} onSuccess={onSuccess} />
+            : provider === "nuvio" ? <NuvioLoginForm onSuccess={onSuccess} /> : <LoginForm onSuccess={onSuccess} />}
     </div>;
 
     return isMobile ? (
@@ -76,7 +86,7 @@ export function SignInSheet({ open, onOpenChange, provider, onProviderChange, si
             <DrawerContent className={`${styles.surface} [--drawer-inset:0.5rem] after:hidden`} finalFocus={finalFocus}>
                 <DrawerHeader className="p-6 pb-0">
                     <DrawerTitle>Sign in</DrawerTitle>
-                    <DrawerDescription>{SIGN_IN_DESCRIPTION}</DrawerDescription>
+                    <DrawerDescription>{description}</DrawerDescription>
                 </DrawerHeader>
                 <div className="min-h-0 overflow-y-auto overscroll-contain p-6 pb-4">
                     {choice}
@@ -88,7 +98,7 @@ export function SignInSheet({ open, onOpenChange, provider, onProviderChange, si
             <DialogContent className={`${styles.surface} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain gap-6 p-6 sm:max-w-[440px]`} finalFocus={finalFocus}>
                 <DialogHeader className="pr-8">
                     <DialogTitle>Sign in</DialogTitle>
-                    <DialogDescription>{SIGN_IN_DESCRIPTION}</DialogDescription>
+                    <DialogDescription>{description}</DialogDescription>
                 </DialogHeader>
                 {choice}
             </DialogContent>
