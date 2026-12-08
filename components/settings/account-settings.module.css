@@ -50,13 +50,6 @@
   backdrop-filter: blur(24px);
 }
 
-.card[data-variant="add"] {
-  border-style: dashed;
-  background: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
 .header {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -259,7 +252,7 @@
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .card:not([data-variant="add"]) {
+  .card {
     background: var(--surface);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

@@ -425,7 +425,7 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
                     </div>}
                 </section>;
             })}
-            {missing.map(provider => <section key={provider} aria-labelledby={`account-${provider}`} className={css.card} data-variant="add">
+            {missing.map(provider => <section key={provider} aria-labelledby={`account-${provider}`} className={css.card}>
                 <div className={css.header}>
                     <span className={css.mark}><ProviderLogo provider={provider} className="size-6" /></span>
                     <div className={css.identity}>
