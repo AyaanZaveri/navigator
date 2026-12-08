@@ -1,6 +1,6 @@
-import { SAFE_AREA_SETTLE_MS, safeAreaUpdate, type SafeAreaGeometry } from '@/lib/safe-area-pairing';
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Dimensions, PixelRatio } from 'react-native';
+import { orientationOf, pairSafeArea, PREDICTED_INSETS_MS, SAFE_AREA_SETTLE_MS, type LearnedInsets, type SafeAreaGeometry, type SafeAreaPairing } from '@/lib/safe-area-pairing';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Dimensions, PixelRatio, Platform } from 'react-native';
 import { useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export type Viewport = {
@@ -11,6 +11,9 @@ export type Viewport = {
 };
 
 const ViewportContext = createContext<Viewport | null>(null);
+
+// An iPad has the same safe area insets in both orientations.
+const FIXED_INSETS = Platform.OS === 'ios' && Platform.isPad;
 
 /** The window size and safe area insets that the app lays out against.
  *
@@ -23,21 +26,36 @@ const ViewportContext = createContext<Viewport | null>(null);
  *
  * Present the safe area frame and insets only as a matching pair, from one
  * provider, so every screen changes once per rotation and in the same
- * commit. The early window size event no longer renders anything. */
+ * commit. When the insets of the new orientation are known, present the pair
+ * at once instead of waiting for iOS to report them. See `pairSafeArea`. */
 export function ViewportProvider({ children }: { children: ReactNode }) {
   const frame = useSafeAreaFrame();
   const insets = useSafeAreaInsets();
   const next = { frame, insets };
-  const [presented, setPresented] = useState<SafeAreaGeometry>(next);
-  const update = safeAreaUpdate(presented, next);
-  // Apply a matching pair in this render, so the viewport changes in the
-  // same commit as any component that reads the insets directly.
-  if (update === 'apply') setPresented(next);
+  const learned = useRef<LearnedInsets>({});
+  const [pairing, setPairing] = useState<SafeAreaPairing>(() => ({ presented: next }));
+  const { pairing: paired, wait } = pairSafeArea(pairing, next, learned.current, FIXED_INSETS);
+  // Apply a pair in this render, so the viewport changes in the same commit
+  // as any component that reads the insets directly.
+  if (paired !== pairing) setPairing(paired);
+  const { presented, stale } = paired;
   useEffect(() => {
-    if (update !== 'wait') return;
-    const timer = setTimeout(() => setPresented({ frame, insets }), SAFE_AREA_SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [update, frame, insets]);
+    // With no known insets for the new orientation, wait for iOS to report
+    // them. A display whose insets never change applies the frame after a delay.
+    if (wait) {
+      const timer = setTimeout(() => setPairing({ presented: { frame, insets } }), SAFE_AREA_SETTLE_MS);
+      return () => clearTimeout(timer);
+    }
+    // A prediction that iOS never confirms gives way to the reported insets.
+    if (stale) {
+      const timer = setTimeout(() => setPairing({ presented: { frame, insets } }), PREDICTED_INSETS_MS);
+      return () => clearTimeout(timer);
+    }
+  }, [wait, stale, frame, insets]);
+  useEffect(() => {
+    // Only reported insets teach the next prediction.
+    if (!stale) learned.current[orientationOf(presented.frame)] = presented.insets;
+  }, [presented, stale]);
   const fontScale = useFontScale();
   const value = useMemo<Viewport>(() => ({
     width: presented.frame.width,

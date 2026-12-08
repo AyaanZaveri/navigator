@@ -1,0 +1,25 @@
+appId: app.navigator.mobile
+---
+# Rotate Home three times. Record the simulator screen during this flow and
+# inspect consecutive frames: the hero backdrop must stay visible, and each
+# rotation must settle in one layout change shortly after its animation.
+- setOrientation: PORTRAIT
+- extendedWaitUntil:
+    visible:
+      id: hero-primary
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 4000
+- repeat:
+    times: 3
+    commands:
+      - setOrientation: LANDSCAPE_LEFT
+      - waitForAnimationToEnd:
+          timeout: 4000
+      - assertVisible:
+          id: hero-primary
+      - setOrientation: PORTRAIT
+      - waitForAnimationToEnd:
+          timeout: 4000
+      - assertVisible:
+          id: hero-primary

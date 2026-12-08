@@ -336,26 +336,53 @@ function NativeArtworkComposite({ props, spec, onFailure }: {
   </View>;
 }
 
+/** A visible surface renders its new size soon after a resize. A hidden
+ * carousel slide waits longer, so the visible one renders first. */
+const RESIZE_SETTLE_MS = 120;
+const HIDDEN_RESIZE_SETTLE_MS = 900;
+
 function NativeArtworkSurface({ props, onFailure }: { props: ProgressiveArtworkProps; onFailure: (reason: string) => void }) {
   const [measuredSize, setSize] = useState<{ width: number; height: number }>();
-  const size = props.renderSize ?? measuredSize;
-  const spec = size && nativeArtworkSpec({ ...size, quality: props.quality ?? 'full', platform: Platform.OS,
-    placement: props.episodeBlurPlacement, imageEnd: props.episodeImageEnd, contentPosition: props.contentPosition });
-  const key = spec && nativeArtworkCacheKey(props.uri, spec);
+  const measured = props.renderSize ?? measuredSize;
   // A new size, such as after a rotation, needs a new native composite. It
   // starts transparent. Keep the last ready composite under it until the new
   // one is ready, so the artwork does not disappear while it renders.
   const [ready, setReady] = useState<{ key: string; spec: NativeArtworkSpec }>();
+  // During a rotation the native layout resizes the view before the JS
+  // layout commits its final size. Render a composite only for a size that
+  // has settled, not for each intermediate size.
+  const [settled, setSettled] = useState(measured);
+  const changed = !!measured && (measured.width !== settled?.width || measured.height !== settled.height);
+  const resizing = !!ready && changed;
+  const size = ready ? settled ?? measured : measured;
+  const delay = props.showBaseWhileComposing === false ? HIDDEN_RESIZE_SETTLE_MS : RESIZE_SETTLE_MS;
+  useEffect(() => {
+    if (!resizing) return;
+    const timer = setTimeout(() => setSettled(measured), delay);
+    return () => clearTimeout(timer);
+  }, [resizing, measured, delay]);
+  // The first composite renders at once.
+  if (!ready && changed) setSettled(measured);
+  const spec = size && nativeArtworkSpec({ ...size, quality: props.quality ?? 'full', platform: Platform.OS,
+    placement: props.episodeBlurPlacement, imageEnd: props.episodeImageEnd, contentPosition: props.contentPosition });
+  const key = spec && nativeArtworkCacheKey(props.uri, spec);
   const previous = ready && ready.key !== key ? ready : undefined;
   const onCompositeReady = props.onCompositeReady;
   const retire = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(retire.current), []);
-  const currentProps = useMemo(() => !spec || !key ? props : { ...props, onCompositeReady: () => {
-    // Remove the old composite after the new one has finished its reveal.
-    clearTimeout(retire.current);
-    retire.current = setTimeout(() => setReady(last => last?.key === key ? last : { key, spec }), EPISODE_ARTWORK_REVEAL_MS);
-    onCompositeReady?.();
-  } }, [props, spec, key, onCompositeReady]);
+  const replacing = !!previous;
+  const currentProps = useMemo(() => !spec || !key ? props : {
+    ...props,
+    // Over the previous composite, stay transparent and show nothing until
+    // the new composite is complete. Then replace it in one frame.
+    ...replacing && { transparentWhileLoading: true, showBaseWhileComposing: false },
+    onCompositeReady: () => {
+      // Remove the old composite after the new one has finished its reveal.
+      clearTimeout(retire.current);
+      retire.current = setTimeout(() => setReady(last => last?.key === key ? last : { key, spec }), EPISODE_ARTWORK_REVEAL_MS);
+      onCompositeReady?.();
+    },
+  }, [props, spec, key, replacing, onCompositeReady]);
   return <View style={StyleSheet.absoluteFill} pointerEvents="none" onLayout={event => {
     const { width, height } = event.nativeEvent.layout;
     if (!props.renderSize && width > 0 && height > 0) setSize(previous => previous?.width === width && previous.height === height ? previous : { width, height });
