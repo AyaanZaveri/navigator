@@ -46,7 +46,9 @@ export function parseResumeItems(values: unknown): ResumeItem[] {
       target = { id, type, season, episode };
       caption = `S${season} • E${episode}`;
     }
-    return [{ id, type, name: row.name, target, position, duration: Number.isFinite(duration) && duration > 0 ? duration : 0, caption,
+    // Under a second marks the start of a next episode. Its duration belongs to the finished one.
+    const started = position >= 1;
+    return [{ id, type, name: row.name, target, position: started ? position : 0, duration: started && Number.isFinite(duration) && duration > 0 ? duration : 0, caption,
       background: providerArtworkUrl(row.background) ?? `https://images.metahub.space/background/medium/${id}/img`, poster: providerArtworkUrl(row.poster), logo: providerArtworkUrl(row.logo) }];
   }).slice(0, 24);
 }

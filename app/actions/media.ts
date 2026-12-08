@@ -681,6 +681,21 @@ function firstString(...values: unknown[]): string | undefined {
     | undefined;
 }
 
+function episodeCoordinates(videoId: string | undefined): { season: number; episode: number } | null {
+  const match = videoId?.match(/:(\d+):(\d+)$/);
+  return match ? { season: Number(match[1]), episode: Number(match[2]) } : null;
+}
+
+/** The next released regular episode. Specials never come next, as in getFollowingEpisodeForSeries. */
+function followingEpisode(episodes: { season: number; episode: number; released?: string }[], current: { season: number; episode: number }) {
+  const now = Date.now();
+  return episodes
+    .filter(item => item.season > 0 && item.episode > 0
+      && (item.season > current.season || item.season === current.season && item.episode > current.episode)
+      && (!item.released || !(Date.parse(item.released) > now)))
+    .sort((a, b) => a.season - b.season || a.episode - b.episode)[0] ?? null;
+}
+
 async function upsertPlaybackState(
   kind: PlaybackReportKind,
   input: PlaybackReportInput
@@ -779,13 +794,18 @@ async function upsertPlaybackState(
       baseState.timesWatched = baseState.timesWatched + 1;
     }
 
+    // Episode metadata is read at most once per report, and only when needed.
+    let seriesEpisodes: Promise<Awaited<ReturnType<typeof fetchEpisodes>>> | undefined;
+    const loadSeriesEpisodes = () => seriesEpisodes ??= (async () => [
+      ...await fetchEpisodes(input.libraryItemId, undefined, undefined, false),
+      ...(/^tmdb:/.test(input.libraryItemId) ? await fetchEpisodes(input.libraryItemId, 0, undefined, false) : []),
+    ])();
+
     // Keep per-episode history after the active video changes. Metadata order
     // matches Stremio's season/episode order, including season-zero specials.
     if (input.mediaType === "series" && input.videoId && (previousWatchedVideo
       || (baseState.flaggedWatched > 0 && (!wasFlaggedWatched || !baseState.watched)))) {
-      const episodes = await fetchEpisodes(input.libraryItemId, undefined, undefined, false);
-      const specials = /^tmdb:/.test(input.libraryItemId) ? await fetchEpisodes(input.libraryItemId, 0, undefined, false) : [];
-      const ids = orderedEpisodeIds([...episodes, ...specials]);
+      const ids = orderedEpisodeIds(await loadSeriesEpisodes());
       if (previousWatchedVideo) baseState.watched = markVideoWatched(baseState.watched, ids, previousWatchedVideo, baseState.watchedEpisodes);
       if (baseState.flaggedWatched > 0) baseState.watched = markVideoWatched(baseState.watched, ids, input.videoId, baseState.watchedEpisodes);
       // Row-based backends read explicit episode IDs, not the bitfield.
@@ -795,6 +815,19 @@ async function upsertPlaybackState(
 
     // A finished video leaves Continue Watching instead of resuming at the credits.
     if (finished) baseState.timeOffset = 0;
+    // Like Stremio's player, a finished episode hands Continue Watching to the next
+    // released episode, at its start. Stremio keeps an item there while its offset is
+    // above zero, so 1ms marks "start here" without a real resume position.
+    const finishedEpisode = input.mediaType === "series" && finished ? episodeCoordinates(input.videoId) : null;
+    if (finishedEpisode) {
+      const next = followingEpisode(await loadSeriesEpisodes().catch(() => []), finishedEpisode);
+      if (next) {
+        baseState.video_id = `${input.libraryItemId}:${next.season}:${next.episode}`;
+        baseState.timeOffset = 1;
+        baseState.timeWatched = 0;
+        baseState.flaggedWatched = 0;
+      }
+    }
 
     const poster = firstString(existingItem?.poster, input.poster);
     // Stremio sync needs a public image URL, not our app-relative redirect.
@@ -908,7 +941,8 @@ export async function fetchPlaybackProgress(
     const offset = Number.isFinite(rawOffset) ? rawOffset : 0;
     const duration = Number.isFinite(rawDuration) ? rawDuration : 0;
 
-    const offsetInSeconds = offset / 1000;
+    // Under a second is the start marker of a next episode, not a resume position.
+    const offsetInSeconds = offset >= 1000 ? offset / 1000 : 0;
     const durationInSeconds = duration / 1000;
 
     return {
@@ -919,7 +953,7 @@ export async function fetchPlaybackProgress(
       resumePositionTicks: offsetInSeconds > 0 ? offsetInSeconds : undefined,
       totalDuration: durationInSeconds > 0 ? durationInSeconds : undefined,
       progressPercent:
-        duration > 0 && offset > 0
+        duration > 0 && offsetInSeconds > 0
           ? Math.max(0, Math.min(100, Math.round((offset / duration) * 100)))
           : undefined,
     };
@@ -1105,6 +1139,9 @@ export async function fetchResumeItems(): Promise<MediaItem[]> {
         year: normalizeYear(item?.year),
         releaseInfo:
           typeof item?.releaseInfo === "string" ? item.releaseInfo : undefined,
+        // Under a second is the "start here" marker of a next episode, not a position.
+        // Its duration still belongs to the finished episode, so show no progress.
+        ...(Number(item?.state?.timeOffset) < 1000 ? {} : {
         resumePositionTicks: toResumeSeconds(
           item?.state?.timeOffset
         ),
@@ -1125,6 +1162,7 @@ export async function fetchResumeItems(): Promise<MediaItem[]> {
                 )
               )
             : undefined,
+        }),
       }))
       .slice(0, 24)
       .map((item: MediaItem) => {

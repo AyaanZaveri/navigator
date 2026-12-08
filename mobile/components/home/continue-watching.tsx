@@ -70,7 +70,7 @@ const ResumeCard = memo(function ResumeCard({ item, width, onOpen, onRemove }: {
   const router = useRouter();
   const card = useRef<View>(null);
   const previewLayout = useCardPreviewLayout();
-  const label = `Resume ${item.name}${item.caption ? ', ' + item.caption : ''}${item.duration ? ', ' + remaining.spoken : ''}`;
+  const label = `${item.position > 0 ? 'Resume' : 'Play'} ${item.name}${item.caption ? ', ' + item.caption : ''}${item.duration ? ', ' + remaining.spoken : ''}`;
   const actions: BoundCardMenuAction[] = resumeCardMenu(item).map(action => ({ ...action, run: () => {
     if (action.id === 'resume' || action.id === 'details') { onOpen(item); router.push(action.id === 'resume' ? resumeHref : detailsHref); }
     if (action.id === 'remove') onRemove(item);

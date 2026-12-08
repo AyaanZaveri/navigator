@@ -151,6 +151,20 @@ async function run() {
     await stop({ ...short, currentTimeSeconds: 800, watchedTimeSeconds: 500 });
     assert.equal(writes.at(-1).state.flaggedWatched, 0, 'Stopping before 90% does not mark watched');
     assert.equal(writes.at(-1).state.timeOffset, 800000);
+
+    const finale = { libraryItemId: 'next-show', videoId: 'next-show:1:1', mediaType: 'series', mediaName: 'Next', durationSeconds: 1000, sessionId: 'next-session' };
+    await start({ ...finale, currentTimeSeconds: 0, watchedTimeSeconds: 0 });
+    await stop({ ...finale, currentTimeSeconds: 950, watchedTimeSeconds: 300 });
+    assert.equal(writes.at(-1).state.video_id, 'next-show:1:2', 'A finished episode moves Continue Watching to the next one');
+    assert.equal(writes.at(-1).state.timeOffset, 1, 'The next episode starts at its beginning, like Stremio');
+    assert.equal(writes.at(-1).state.flaggedWatched, 0);
+    const upNext = await actions.fetchPlaybackProgress('next-show');
+    assert.equal(upNext?.videoId, 'next-show:1:2');
+    assert.equal(upNext?.resumePositionTicks, undefined, 'The start marker is not a resume position');
+    await start({ ...finale, videoId: 'next-show:1:2', currentTimeSeconds: 0, watchedTimeSeconds: 0, sessionId: 'last-session' });
+    await stop({ ...finale, videoId: 'next-show:1:2', currentTimeSeconds: 950, watchedTimeSeconds: 300, sessionId: 'last-session' });
+    assert.equal(writes.at(-1).state.video_id, 'next-show:1:2', 'The last episode has nothing to advance to');
+    assert.equal(writes.at(-1).state.timeOffset, 0);
     await start({ ...input, libraryItemId: 'tmdb:123', videoId: 'tmdb:123:1:2', sessionId: 'mapped', watchedTimeSeconds: 0 });
     assert.equal(writes.at(-1)._id, 'tt123', 'Server also canonicalizes manual/additional callers');
     assert.equal(writes.at(-1).state.video_id, 'tt123:1:2');
