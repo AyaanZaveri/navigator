@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { useRouter } from "next/navigation";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { useReducedMotion } from "motion/react";
-import { Lock, Plus, UsersRound } from "lucide-react";
+import { Lock, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { getAccountsOverview, signOutAccount, switchProfile, type AccountOverview } from "@/app/actions/accounts";
 import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
@@ -183,6 +183,11 @@ function AccountPlaceholder() {
     </LoadingPlaceholder>;
 }
 
+/** True while profiles load, fail to load, or offer a choice. */
+function hasProfileBody(account: AccountOverview) {
+    return !!account.profilesError || !account.profiles || account.profiles.length > 1;
+}
+
 function ProfileSection({ account, pending, busy, retrying, onRetry, onSelect }: {
     account: AccountOverview;
     pending: string | null;
@@ -209,14 +214,8 @@ function ProfileSection({ account, pending, busy, retrying, onRetry, onSelect }:
             </span>)}
         </LoadingPlaceholder>;
     }
-    if (account.profiles.length < 2) {
-        return <p className={css.hint}>
-            <UsersRound className="size-3.5" aria-hidden="true" />
-            {account.provider === "stremio" && account.profileLimit <= 1
-                ? "Stremio profiles need a Supporter plan. Profiles you add in Stremio appear here"
-                : `Profiles you add in ${name} appear here`}
-        </p>;
-    }
+    // One profile is nothing to choose, so the card shows only its header.
+    if (account.profiles.length < 2) return null;
     return <>
         <span id={`${id}-label`} className="sr-only">{`${name} profile`}</span>
         <ProfilePicker provider={account.provider} labelledBy={`${id}-label`} describedBy={`${id}-description`}
@@ -416,14 +415,14 @@ export function AccountSettings({ initial }: { initial?: AccountOverview[] }) {
                             {signingOut ? <ActivityTextShimmer>Signing out…</ActivityTextShimmer> : "Sign out"}
                         </Button>
                     </div>
-                    <div className={css.body}>
+                    {hasProfileBody(account) && <div className={css.body}>
                         <ProfileSection account={account} pending={pending(`${account.provider}:`)} busy={!!busy}
                             retrying={retrying} onRetry={() => { setRetrying(true); void load().finally(() => setRetrying(false)); }}
                             onSelect={(profile, element) => {
                                 returnFocus.current = element;
                                 void selectProfile(account.provider, profile);
                             }} />
-                    </div>
+                    </div>}
                 </section>;
             })}
             {missing.map(provider => <section key={provider} aria-labelledby={`account-${provider}`} className={css.card} data-variant="add">
