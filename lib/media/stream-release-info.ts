@@ -28,6 +28,15 @@ const audio: Array<[RegExp, string]> = [
   [/\bvorbis\b/i, 'Vorbis'], [/\bflac\b/i, 'FLAC'], [/\bpcm\b/i, 'PCM'], [/\bmp3\b/i, 'MP3'], [/\bdts\b/i, 'DTS'],
 ];
 
+/** Common audio formats, so a viewer can pick one their device decodes. */
+const EVERYDAY_AUDIO_TAGS: Array<[RegExp, string]> = [
+  [/\bddp(?=\b|\d)|\bdd\s*\+|\bdolby[ .-]?digital[ .-]?plus\b|\be[ .-]?ac[ .-]?3\b/i, 'ddp'],
+  [/(?<!\be[ .-]?)\bac[ .-]?3\b|\bdd(?!\s*\+|p|[ .-]+digital[ .-]+plus)(?=\b|\d)/i, 'dd'],
+  // DTS-HD and DTS:X have their own options.
+  [/\bdts\b(?![ .:-]?(?:hd|x)\b)/i, 'dts'],
+  [/\baac(?=\b|\d)/i, 'aac'],
+];
+
 function releaseContexts(stream: StremioStream, extended = false) {
   const filename = stream.behaviorHints?.filename;
   const basename = stream.url?.split(/[?#]/, 1)[0]?.split('/').pop();
@@ -131,6 +140,7 @@ export function getStreamFilterTags(stream: StremioStream): Set<string> {
     [/\btrue[ .-]?hd\b/i, 'truehd'],
     [/\bdts[ .:-]?x\b/i, 'dts-x'],
     [/\bdts[ .-]?hd\b/i, 'dts-hd'],
+    ...EVERYDAY_AUDIO_TAGS,
   ])) tags.add(tag);
   for (const tag of firstMatches([
     [/\b(?:hevc|[hx][ .-]?265)\b/i, 'hevc'],

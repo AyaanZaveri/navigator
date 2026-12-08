@@ -45,6 +45,28 @@ test('stream tags recognize common labels', () => {
   assert.equal(tags.has('hdr10'), false);
 });
 
+test('everyday audio formats are filters on mobile and web', () => {
+  const cases = [
+    ['Show.S02E08.2160p.AMZN.WEB-DL.DDP5.1.H.265.mkv', ['ddp'], ['dd']],
+    ['Show.S02E08.PL.2160p.AMZN.WEB-DL.DD2.0.HEVC-Ralf.mkv', ['dd'], ['ddp']],
+    ['Film.1080p.BluRay.E-AC-3.x264.mkv', ['ddp'], ['dd']],
+    ['Film.1080p.BluRay.AC-3.x264.mkv', ['dd'], ['ddp']],
+    ['Film.1080p.WEB-DL.DD+5.1.Atmos.H264.mkv', ['ddp', 'atmos'], ['dd']],
+    ['Film.1080p.BluRay.DTS-HD.MA.5.1.x264.mkv', ['dts-hd'], ['dts']],
+    ['Film.1080p.BluRay.DTS.5.1.x264.mkv', ['dts'], ['dts-hd']],
+    ['Film.720p.WEBRip.AAC2.0.x264.mkv', ['aac'], []],
+  ];
+  for (const getTags of [getStreamFilterTags, getWebStreamFilterTags]) {
+    for (const [filename, present, absent] of cases) {
+      const tags = getTags({ behaviorHints: { filename } });
+      for (const tag of present) assert.ok(tags.has(tag), `${filename} has ${tag}`);
+      for (const tag of absent) assert.ok(!tags.has(tag), `${filename} lacks ${tag}`);
+    }
+  }
+  const groups = getAvailableStreamFilterGroups([{ addonId: 'a', behaviorHints: { filename: 'Show.2160p.WEB-DL.DDP5.1.H.265.mkv' } }], null);
+  assert.deepEqual(groups.find(group => group.label === 'Audio')?.options, ['ddp']);
+});
+
 test('IMAX is independent of dynamic range and is recognized from release tags and technical lines', () => {
   for (const stream of [
     { behaviorHints: { filename: 'Example.2024.IMAX.2160p.WEB-DL.H265.mkv' } },

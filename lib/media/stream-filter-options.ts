@@ -29,6 +29,10 @@ export const streamFilterGroups = [
     { value: "truehd", label: "TrueHD" },
     { value: "dts-x", label: "DTS:X" },
     { value: "dts-hd", label: "DTS-HD" },
+    { value: "ddp", label: "DD+" },
+    { value: "dd", label: "DD" },
+    { value: "dts", label: "DTS" },
+    { value: "aac", label: "AAC" },
   ] },
   { label: "Video codec", options: [
     { value: "hevc", label: "HEVC / H.265" },

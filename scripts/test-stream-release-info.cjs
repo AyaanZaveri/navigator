@@ -108,3 +108,9 @@ const initialGroups = getAvailableStreamFilterGroups(indexedStreams.slice(0, 1),
 assert.ok(!options(initialGroups).includes('1080p'));
 assert.ok(options(allGroups).includes('1080p'), 'Newly returned streams extend available options');
 console.log('PASS: available stream filter groups, add-on scope, and selection retention.');
+for (const [title, tag] of [['Film.2160p.WEB-DL.DDP5.1.H.265', 'ddp'], ['Film.2160p.WEB-DL.DD2.0.HEVC', 'dd'], ['Film.1080p.BluRay.DTS.5.1.x264', 'dts'], ['Film.720p.WEBRip.AAC2.0.x264', 'aac']]) {
+  assert.ok(tags({ title }).has(tag), `${title} has ${tag}`);
+  assert.ok(matches(tags({ title }), [tag]), `${tag} filter keeps ${title}`);
+}
+assert.ok(!tags({ title: 'Film.1080p.BluRay.DTS-HD.MA.5.1' }).has('dts'), 'DTS-HD has its own option');
+assert.ok(!tags({ title: 'Film.1080p.BluRay.E-AC-3' }).has('dd'), 'E-AC-3 is DD+, not DD');

@@ -65,7 +65,7 @@ export const streamFilterGroups = [
   { label: 'Resolution', options: ['2160p', '1440p', '1080p', '720p'] },
   { label: 'Source', options: ['bluray', 'remux', 'webdl', 'webrip', 'hdtv', 'dvd'] },
   { label: 'Dynamic range', options: ['dolby-vision', 'hdr10plus', 'hdr10', 'hdr', 'sdr'] },
-  { label: 'Audio', options: ['atmos', 'truehd', 'dts-x', 'dts-hd'] },
+  { label: 'Audio', options: ['atmos', 'truehd', 'dts-x', 'dts-hd', 'ddp', 'dd', 'dts', 'aac'] },
   { label: 'Video codec', options: ['hevc', 'h264', 'av1'] },
   { label: 'Presentation', options: ['imax'] },
 ] as const;
@@ -74,6 +74,7 @@ export const streamFilterLabels: Record<string, string> = {
   bluray: 'Blu-ray', remux: 'Remux', webdl: 'WEB-DL', webrip: 'WEBRip', hdtv: 'HDTV', dvd: 'DVD',
   'dolby-vision': 'Dolby Vision', hdr10plus: 'HDR10+', hdr10: 'HDR10', hdr: 'HDR', sdr: 'SDR',
   atmos: 'Dolby Atmos', truehd: 'TrueHD', 'dts-x': 'DTS:X', 'dts-hd': 'DTS-HD',
+  ddp: 'DD+', dd: 'DD', dts: 'DTS', aac: 'AAC',
   hevc: 'HEVC / H.265', h264: 'H.264', av1: 'AV1', imax: 'IMAX',
 };
 
@@ -220,6 +221,10 @@ export function getStreamFilterTags(stream: Pick<StreamChoice, 'name' | 'title' 
   for (const tag of firstMatches([
     [/\batmos\b/i, 'atmos'], [/\btrue[ .-]?hd\b/i, 'truehd'],
     [/\bdts[ .:-]?x\b/i, 'dts-x'], [/\bdts[ .-]?hd\b/i, 'dts-hd'],
+    // Common formats, so a viewer can pick one their device decodes.
+    [/\bddp(?=\b|\d)|\bdd\s*\+|\bdolby[ .-]?digital[ .-]?plus\b|\be[ .-]?ac[ .-]?3\b/i, 'ddp'],
+    [/(?<!\be[ .-]?)\bac[ .-]?3\b|\bdd(?!\s*\+|p|[ .-]+digital[ .-]+plus)(?=\b|\d)/i, 'dd'],
+    [/\bdts\b(?![ .:-]?(?:hd|x)\b)/i, 'dts'], [/\baac(?=\b|\d)/i, 'aac'],
   ])) tags.add(tag);
   for (const tag of firstMatches([
     [/\b(?:hevc|[hx][ .-]?265)\b/i, 'hevc'], [/\b(?:avc|[hx][ .-]?264)\b/i, 'h264'], [/\bav1\b/i, 'av1'],
