@@ -8,6 +8,8 @@ const STREMIO_LINK = 'https://link.stremio.com';
 const LINK_CODE = /^[a-zA-Z0-9_-]{4,128}$/;
 const LINK_LIFETIME_MS = 300_000;
 const ADDON_CONCURRENCY = 6;
+/** Matches FINISHED_RATIO in the web app's lib/playback-completion.ts. */
+const FINISHED_RATIO = 0.9;
 type StreamFetch = (url: string, init: RequestInit) => Promise<Pick<Response, 'ok' | 'status' | 'json'>>;
 
 export type StreamSessionStore = {
@@ -198,16 +200,20 @@ export function createStreamClient(session: StreamSessionStore, fetcher: StreamF
       const existing = body.result.map(record).find(row => (row._id ?? row.id) === item.id && row.type === item.type) ?? {};
       const state = record(existing.state);
       const sameVideo = !state.video_id || state.video_id === videoId;
+      // Like the web player, 90% of the runtime finishes the video, so stopping at the credits marks it watched.
+      const finished = ended || position >= duration * FINISHED_RATIO;
+      const wasWatched = sameVideo && Number(state.flaggedWatched) > 0;
       const now = new Date().toISOString();
       const changes = [{
         ...existing, _id: item.id, name: existing.name ?? item.name, type: item.type,
         poster: existing.poster ?? item.poster ?? cinemetaPoster(item.id), posterShape: existing.posterShape ?? 'poster',
         removed: existing.removed ?? true, temp: existing.removed === true ? true : existing.temp ?? true, _ctime: existing._ctime ?? now, _mtime: now,
         state: { ...state, video_id: videoId, lastWatched: now, duration: Math.round(duration * 1000),
-          timeOffset: ended ? 0 : Math.round(Math.min(position, duration) * 1000),
+          timeOffset: finished ? 0 : Math.round(Math.min(position, duration) * 1000),
           timeWatched: sameVideo ? state.timeWatched ?? 0 : 0,
-          flaggedWatched: sameVideo ? state.flaggedWatched ?? 0 : 0,
-          overallTimeWatched: state.overallTimeWatched ?? 0, timesWatched: state.timesWatched ?? 0, noNotif: state.noNotif ?? false },
+          flaggedWatched: finished || wasWatched ? 1 : 0,
+          overallTimeWatched: state.overallTimeWatched ?? 0,
+          timesWatched: (Number(state.timesWatched) || 0) + (finished && !wasWatched ? 1 : 0), noNotif: state.noNotif ?? false },
       }];
       const saved = await stremioRequest('datastorePut', { authKey, collection: 'libraryItem', changes });
       if (!saved.response.ok || saved.body.error) throw new Error('Could not save playback progress.');

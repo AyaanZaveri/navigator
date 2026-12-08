@@ -247,6 +247,8 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
   const currentTimeRef = useRef(0);
   const [duration, setDuration] = useState(0);
   const [skipTimeline, setSkipTimeline] = useState<{ source: string | null; segments: SkipSegment[] }>({ source: null, segments: [] });
+  // Reaching the credits counts as finishing, so the server needs to know where they start.
+  const creditsStart = skipTimeline.source === streamUrl ? skipTimeline.segments.find(segment => segment.kind === "credits")?.start : undefined;
   const handleSkipSegments = useCallback((segments: SkipSegment[]) => {
     setSkipTimeline({ source: streamUrl, segments });
   }, [streamUrl]);
@@ -305,9 +307,10 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
             ? durationSeconds
             : undefined,
         ended: overrides?.ended ?? false,
+        creditsStartSeconds: creditsStart,
       };
     },
-    [currentMedia, duration, mediaDetails?.name, mediaDetails?.poster]
+    [creditsStart, currentMedia, duration, mediaDetails?.name, mediaDetails?.poster]
   );
 
   const sendPlaybackUpdate = useCallback(
@@ -923,7 +926,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
   const episodeContinuation = useEpisodeContinuation({
     media: currentMedia ? { ...currentMedia, details: mediaDetails || currentMedia.details } : null,
     visible: isPlayerVisible, native: nativePlayback, mediaRef: videoRef, duration, session: playbackRequest,
-    creditsStart: skipTimeline.source === streamUrl ? skipTimeline.segments.find(segment => segment.kind === "credits")?.start : undefined,
+    creditsStart,
     play: media => { void playMedia(media); },
     beforeAdvance: ended => sendPlaybackUpdate("stopped", { ended }),
     finish: () => handleClose({ ended: true }),

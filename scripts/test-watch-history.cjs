@@ -54,6 +54,7 @@ async function run() {
             if (name === '@/lib/watch-history') return common;
             if (name === '@/lib/artwork') return artwork;
             if (name === '@/lib/series-route') return load('lib/series-route.ts');
+            if (name === '@/lib/playback-completion') return load('lib/playback-completion.ts');
             if (name === '@/lib/tmdb-discovery') return { resolveTMDBPlaybackId: async id => id === 'tmdb:123' ? 'tt123' : id };
             return {};
         },
@@ -135,6 +136,21 @@ async function run() {
     assert.equal(writes.at(-1).state.timeWatched, 4000);
     await progress({ ...scrobble, currentTimeSeconds: 30, watchedTimeSeconds: 4 });
     assert.equal(writes.at(-1).state.timeWatched, 4000, 'Retry is idempotent');
+
+    const credits = { libraryItemId: 'credits', videoId: 'credits', mediaType: 'movie', mediaName: 'Credits', durationSeconds: 1000, sessionId: 'credits-session' };
+    await start({ ...credits, currentTimeSeconds: 0, watchedTimeSeconds: 0 });
+    await stop({ ...credits, currentTimeSeconds: 905, watchedTimeSeconds: 500 });
+    assert.equal(writes.at(-1).state.flaggedWatched, 1, 'Stopping past 90% marks watched');
+    assert.equal(writes.at(-1).state.timeOffset, 0, 'A finished video leaves Continue Watching');
+    const early = { ...credits, libraryItemId: 'early-credits', videoId: 'early-credits', sessionId: 'early-session' };
+    await start({ ...early, currentTimeSeconds: 0, watchedTimeSeconds: 0 });
+    await stop({ ...early, currentTimeSeconds: 860, watchedTimeSeconds: 500, creditsStartSeconds: 850 });
+    assert.equal(writes.at(-1).state.flaggedWatched, 1, 'Stopping at the credits marks watched');
+    const short = { ...credits, libraryItemId: 'short-stop', videoId: 'short-stop', sessionId: 'short-session' };
+    await start({ ...short, currentTimeSeconds: 0, watchedTimeSeconds: 0 });
+    await stop({ ...short, currentTimeSeconds: 800, watchedTimeSeconds: 500 });
+    assert.equal(writes.at(-1).state.flaggedWatched, 0, 'Stopping before 90% does not mark watched');
+    assert.equal(writes.at(-1).state.timeOffset, 800000);
     await start({ ...input, libraryItemId: 'tmdb:123', videoId: 'tmdb:123:1:2', sessionId: 'mapped', watchedTimeSeconds: 0 });
     assert.equal(writes.at(-1)._id, 'tt123', 'Server also canonicalizes manual/additional callers');
     assert.equal(writes.at(-1).state.video_id, 'tt123:1:2');

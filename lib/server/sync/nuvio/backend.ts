@@ -3,6 +3,7 @@ import type { StremioAddon } from "@/types/stremio";
 import type { LibraryItemRecord, SyncBackend } from "../types";
 import { inList, nuvioRpc, nuvioSelect } from "./api";
 import { pullNuvioProfiles } from "./profiles";
+import { FINISHED_RATIO } from "@/lib/playback-completion";
 import type { NuvioSession } from "./session";
 
 type ProgressRow = {
@@ -17,8 +18,8 @@ type AddonRow = { url: string; name: string | null; enabled: boolean | null; sor
 const PROGRESS_COLUMNS = "content_id,content_type,video_id,season,episode,position,duration,last_watched";
 const WATCHED_COLUMNS = "content_id,content_type,title,season,episode,watched_at";
 const LIBRARY_COLUMNS = "content_id,content_type,name,poster,poster_shape,added_at";
-/** Nuvio counts 90% as finished and records it as watched history. */
-const FINISHED_RATIO = 0.9;
+// Nuvio counts 90% as finished and records it as watched history, the same
+// ratio Navigator uses.
 const ID_CHUNK = 40;
 const MANIFEST_TTL_MS = 10 * 60_000;
 

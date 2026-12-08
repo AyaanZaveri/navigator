@@ -29,6 +29,7 @@ import { getInstalledAddons } from "./auth";
 import { completeMediaDescription } from "@/lib/media-description";
 import { mergePlaybackDetails } from "@/lib/media/playback-details";
 import { markVideoWatched, orderedEpisodeIds, watchedVideoIds } from "@/lib/stremio-watched";
+import { FINISHED_RATIO, playbackFinished } from "@/lib/playback-completion";
 import { fetchEpisodes } from "./tv-shows";
 import { resolveTMDBPlaybackId } from "@/lib/tmdb-discovery";
 import { parseSeriesRouteId } from "@/lib/series-route";
@@ -605,8 +606,8 @@ export async function fetchGenre(
 // ─── Playback Reporting ──────────────────────────────────────────
 // Playback state is synced via datastorePut/libraryItem updates.
 
+// Stremio's rule: watching 70% of the runtime counts, wherever it happened.
 const WATCHED_THRESHOLD_COEF = 0.7;
-const CREDITS_THRESHOLD_COEF = 0.9;
 
 type PlaybackMediaType = "movie" | "series";
 type PlaybackReportKind = "start" | "progress" | "stopped";
@@ -626,6 +627,8 @@ export interface PlaybackReportInput {
   currentTimeSeconds: number;
   durationSeconds?: number;
   ended?: boolean;
+  /** Where the credits start, when skip data knows it. Reaching it finishes the video. */
+  creditsStartSeconds?: number;
   sessionId?: string;
   watchedTimeSeconds?: number;
 }
@@ -761,11 +764,16 @@ async function upsertPlaybackState(
       baseState.overallTimeWatched = baseState.overallTimeWatched + watchedDelta;
     }
 
+    // Stopping at the credits or past 90% finishes the video, even after skipping
+    // ahead or watching over several sessions. Only a stop counts, so scrubbing to
+    // the end and back does not. Stremio's watch-time rule still applies.
+    const finished = Boolean(input.ended) || kind === "stopped" && playbackFinished(currentTimeMs, baseState.duration,
+      input.creditsStartSeconds === undefined ? undefined : toMilliseconds(input.creditsStartSeconds));
     const wasFlaggedWatched = baseState.flaggedWatched > 0;
     if (
       baseState.flaggedWatched === 0 &&
       baseState.duration > 0 &&
-      baseState.timeWatched > baseState.duration * WATCHED_THRESHOLD_COEF
+      (finished || baseState.timeWatched > baseState.duration * WATCHED_THRESHOLD_COEF)
     ) {
       baseState.flaggedWatched = 1;
       baseState.timesWatched = baseState.timesWatched + 1;
@@ -785,15 +793,8 @@ async function upsertPlaybackState(
       baseState.watchedVideoIds = [...listed];
     }
 
-    // Match Stremio behavior for completed playback when stopping near credits.
-    if (
-      kind === "stopped" &&
-      input.ended &&
-      baseState.duration > 0 &&
-      currentTimeMs > baseState.duration * CREDITS_THRESHOLD_COEF
-    ) {
-      baseState.timeOffset = 0;
-    }
+    // A finished video leaves Continue Watching instead of resuming at the credits.
+    if (finished) baseState.timeOffset = 0;
 
     const poster = firstString(existingItem?.poster, input.poster);
     // Stremio sync needs a public image URL, not our app-relative redirect.
@@ -912,8 +913,9 @@ export async function fetchPlaybackProgress(
 
     return {
       videoId: stateVideoId ? videoId ?? stateVideoId : undefined,
-      completed: (Number(item.state.flaggedWatched) > 0 &&
-        (offset === 0 || (duration > 0 && offset >= duration * CREDITS_THRESHOLD_COEF))) || undefined,
+      // A position past 90% counts as finished even when another app left it there unmarked.
+      completed: (Number(item.state.flaggedWatched) > 0 && offset === 0)
+        || (duration > 0 && offset >= duration * FINISHED_RATIO) || undefined,
       resumePositionTicks: offsetInSeconds > 0 ? offsetInSeconds : undefined,
       totalDuration: durationInSeconds > 0 ? durationInSeconds : undefined,
       progressPercent:
