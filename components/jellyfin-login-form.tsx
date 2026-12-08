@@ -65,7 +65,7 @@ export function JellyfinLoginForm({ localNetwork, onSuccess }: {
                 <Label htmlFor={`${id}-username`}>Username</Label>
                 <Input {...fieldProps} id={`${id}-username`} name="username" type="text" autoComplete="username" required maxLength={256}
                     autoCapitalize="none" autoCorrect="off" spellCheck={false}
-                    value={username} aria-describedby={describedBy()}
+                    placeholder="alex" value={username} aria-describedby={describedBy()}
                     onChange={event => { setUsername(event.target.value); setError(""); }} />
             </div>
             <div className="flex flex-col gap-2">
