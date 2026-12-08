@@ -22,7 +22,7 @@ assert.deepEqual(ids(availableExternalPlayers(undefined, 'other')), []);
 assert.deepEqual(ids(availableExternalPlayers({ capabilities: { externalPlayers: ['vlc', 'unknown', 'mpc-hc'] } }, 'macos')), ['vlc', 'mpc-hc'],
     'The desktop app list wins, and unknown players are ignored');
 assert.deepEqual(ids(availableExternalPlayers({ capabilities: {} }, 'macos')), [], 'Older desktop builds cannot open other players');
-assert.deepEqual(Array.from(availableExternalPlayers({ capabilities: { externalPlayers: ['potplayer', 'mpc-hc'] } }, 'windows'), player => player.logo), [undefined, undefined], 'PotPlayer and MPC-HC fall back to a generic icon');
+assert.deepEqual(Array.from(availableExternalPlayers({ capabilities: { externalPlayers: ['potplayer', 'mpc-hc'] } }, 'windows'), player => player.logo), ['/logo/players/potplayer.webp', undefined], 'MPC-HC falls back to a generic icon');
 
 const base = 'https://navigator.test/watch';
 assert.equal(shareableStreamUrl('/api/stream/1.mkv', base), 'https://navigator.test/api/stream/1.mkv');

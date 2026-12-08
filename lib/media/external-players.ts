@@ -10,12 +10,12 @@ export type ExternalPlayer = {
 };
 
 const players: Record<ExternalPlayerId, ExternalPlayer> = {
-    iina: { id: "iina", name: "IINA", logo: "/logo/players/iina.svg" },
-    vlc: { id: "vlc", name: "VLC", logo: "/logo/players/vlc.svg" },
-    infuse: { id: "infuse", name: "Infuse", logo: "/logo/players/infuse.svg" },
-    mpv: { id: "mpv", name: "mpv", logo: "/logo/players/mpv.svg" },
-    // No usable vector of the PotPlayer or MPC-HC mark is published.
-    potplayer: { id: "potplayer", name: "PotPlayer" },
+    iina: { id: "iina", name: "IINA", logo: "/logo/players/iina.webp" },
+    vlc: { id: "vlc", name: "VLC", logo: "/logo/players/vlc.webp" },
+    infuse: { id: "infuse", name: "Infuse", logo: "/logo/players/infuse.webp" },
+    mpv: { id: "mpv", name: "mpv", logo: "/logo/players/mpv.webp" },
+    potplayer: { id: "potplayer", name: "PotPlayer", logo: "/logo/players/potplayer.webp" },
+    // MPC-HC's only mark is the "321" clapperboard, which reads poorly at menu size.
     "mpc-hc": { id: "mpc-hc", name: "MPC-HC" },
 };
 

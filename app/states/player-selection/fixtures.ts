@@ -19,7 +19,7 @@ export const groups = [
         { id: "open-in-browser", label: "Players in this browser" },
         { id: "open-in-macos", label: "Players in the macOS app" },
         { id: "open-in-windows", label: "Players in the Windows app" },
-        { id: "open-in-generic", label: "Players without a logo" },
+        { id: "open-in-generic", label: "Player without a logo" },
     ] },
     { title: "Seek preview", states: seekStates },
     { title: "Playback errors", states: [
@@ -65,7 +65,7 @@ export function contextMenuFixture(id: StateId): { submenu: boolean; players?: r
     case "open-in-browser": return { submenu: true };
     case "open-in-macos": return { submenu: true, players: ["iina", "vlc", "infuse"] };
     case "open-in-windows": return { submenu: true, players: ["vlc", "potplayer", "mpc-hc", "mpv"] };
-    case "open-in-generic": return { submenu: true, players: ["potplayer", "mpc-hc"] };
+    case "open-in-generic": return { submenu: true, players: ["mpc-hc"] };
     default: return null;
     }
 }
