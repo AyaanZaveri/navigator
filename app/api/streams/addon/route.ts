@@ -4,6 +4,10 @@ import { getInstalledAddons } from "@/app/actions/auth";
 import type { StremioAddon } from "@/types/stremio";
 import { parseStreamResponse } from "@/lib/media/stream-schema";
 import { findStreamAddon } from "@/lib/server/stream-addon-identity";
+import { cookies } from "next/headers";
+import { JellyfinError } from "@/lib/server/jellyfin/api";
+import { JELLYFIN_COOKIE, readJellyfinSession } from "@/lib/server/jellyfin/session";
+import { JELLYFIN_SOURCE_ID, jellyfinStreams } from "@/lib/server/jellyfin/streams";
 
 class AddonRateLimitError extends Error {
   constructor(readonly retryAfter: string | null) { super("Add-on rate limited"); }
@@ -51,6 +55,36 @@ async function fetchAddonStreams(
   return parseStreamResponse(await response.json());
 }
 
+const NO_STORE = { "Cache-Control": "private, no-store" };
+
+/** Streams from the connected Jellyfin server. Stream URLs carry the user's own Jellyfin token,
+ * so the response is never cached. */
+async function jellyfinResponse(request: Request, mediaItemId: string, type: string) {
+  await getInstalledAddons();
+  const session = await readJellyfinSession((await cookies()).get(JELLYFIN_COOKIE)?.value);
+  if (!session) return NextResponse.json({ streams: [] }, { status: 404, headers: NO_STORE });
+  try {
+    let streams = await jellyfinStreams(session, type, mediaItemId, request.signal);
+    // Jellyfin may know a title only by its IMDb ID.
+    if (!streams.length && /^tmdb:[1-9]\d*(?=:|$)/.test(mediaItemId) && (type === "movie" || type === "series")) {
+      const { resolveAddonMediaId } = await import("@/lib/tmdb-discovery");
+      const imdbId = await resolveAddonMediaId(mediaItemId, type, request.signal).catch(() => mediaItemId);
+      if (imdbId !== mediaItemId) streams = await jellyfinStreams(session, type, imdbId, request.signal);
+    }
+    return NextResponse.json({ streams }, { headers: NO_STORE });
+  } catch (error) {
+    if (request.signal.aborted) return new Response(null, { status: 499 });
+    if (error instanceof JellyfinError && [401, 403].includes(error.status)) {
+      return NextResponse.json({ streams: [], error: "Jellyfin no longer accepts this connection. Connect again in Settings." }, { status: 401, headers: NO_STORE });
+    }
+    if (error instanceof OutboundRequestError) {
+      return NextResponse.json({ streams: [], error: "This server can’t reach your Jellyfin server." }, { status: 422, headers: NO_STORE });
+    }
+    // An offline server is expected. Keep its address and token out of shared logs.
+    return NextResponse.json({ streams: [], error: "Couldn’t reach your Jellyfin server." }, { status: 502, headers: NO_STORE });
+  }
+}
+
 export async function GET(request: Request) {
   try {
     request.signal.throwIfAborted();
@@ -62,6 +96,8 @@ export async function GET(request: Request) {
     if (!mediaItemId || !addonId) {
       return NextResponse.json({ streams: [] }, { status: 400 });
     }
+
+    if (addonId === JELLYFIN_SOURCE_ID) return jellyfinResponse(request, mediaItemId, type);
 
     const addons = await getInstalledAddons();
     const addon = findStreamAddon(addons.filter(candidate => addonSupportsStream(candidate, type)), addonId);

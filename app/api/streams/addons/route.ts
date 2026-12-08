@@ -3,6 +3,9 @@ import { getInstalledAddons } from "@/app/actions/auth";
 import type { StremioAddon } from "@/types/stremio";
 import { createHash } from "node:crypto";
 import { streamAddonIdentities } from "@/lib/server/stream-addon-identity";
+import { cookies } from "next/headers";
+import { JELLYFIN_COOKIE, readJellyfinSession } from "@/lib/server/jellyfin/session";
+import { JELLYFIN_SOURCE_ID } from "@/lib/server/jellyfin/streams";
 
 function addonSupportsStream(addon: StremioAddon, type?: string): boolean {
   return addon.manifest.resources.some((resource) => {
@@ -31,8 +34,16 @@ export async function GET(request: Request) {
         transportUrl: addon.transportUrl,
       }));
 
-    const revision = createHash("sha256").update(JSON.stringify(addons.map(addon => [addon.transportUrl, addon.manifest]))).digest("hex");
-    return NextResponse.json({ addons: streamAddons, revision }, { headers: { "Cache-Control": "private, no-store" } });
+    // A connected Jellyfin server is one more source. It has no transport URL, so the
+    // client asks Navigator's own stream route, which keeps the server reachable from here.
+    const jellyfin = type === "movie" || type === "series" ? await readJellyfinSession((await cookies()).get(JELLYFIN_COOKIE)?.value) : null;
+    const sources = jellyfin ? [...streamAddons, { id: JELLYFIN_SOURCE_ID, name: jellyfin.serverName || "Jellyfin", logo: "/logo/jellyfin.svg" }] : streamAddons;
+
+    const revision = createHash("sha256").update(JSON.stringify([
+      addons.map(addon => [addon.transportUrl, addon.manifest]),
+      jellyfin ? [jellyfin.server, jellyfin.userId, jellyfin.serverName] : null,
+    ])).digest("hex");
+    return NextResponse.json({ addons: sources, revision }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error: any) {
     if (error?.message?.includes("Not authenticated")) {
       return NextResponse.json({ addons: [] }, { status: 401 });
