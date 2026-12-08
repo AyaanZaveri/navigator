@@ -3,6 +3,7 @@ import type { StremioStream } from "@/types/stremio";
 import { timingStates } from "./subtitle-fixtures";
 import { seekFixtureFetch, seekGate, seekPreviewFixture, seekStates } from "./seek-fixtures";
 import { describePlaybackError } from "@/lib/media/playback-error";
+import type { ExternalPlayerId } from "@/lib/media/external-players";
 
 export const groups = [
     { title: "Player", states: [
@@ -12,6 +13,13 @@ export const groups = [
         { id: "playback-stats", label: "Stats for nerds" },
         { id: "up-next", label: "Up next" },
         { id: "chapters", label: "Chapter drawer" },
+    ] },
+    { title: "Context menu", states: [
+        { id: "context-menu", label: "Right-click menu" },
+        { id: "open-in-browser", label: "Players in this browser" },
+        { id: "open-in-macos", label: "Players in the macOS app" },
+        { id: "open-in-windows", label: "Players in the Windows app" },
+        { id: "open-in-generic", label: "Players without a logo" },
     ] },
     { title: "Seek preview", states: seekStates },
     { title: "Playback errors", states: [
@@ -48,6 +56,19 @@ export type StateId = typeof groups[number]["states"][number]["id"];
 export const readState = (value: string | null): StateId => states.find(state => state.id === value)?.id ?? "closed";
 export const panelFor = (id: StateId) => id.startsWith("episode") ? "Episodes"
     : id.startsWith("stream") ? "Streams" : id === "chapters" ? "Chapters" : null;
+
+/** Opens the right-click menu, and the player submenu for the "open-in" states.
+ * Desktop states list that app's players. The browser state uses real detection. */
+export function contextMenuFixture(id: StateId): { submenu: boolean; players?: readonly ExternalPlayerId[] } | null {
+    switch (id) {
+    case "context-menu": return { submenu: false };
+    case "open-in-browser": return { submenu: true };
+    case "open-in-macos": return { submenu: true, players: ["iina", "vlc", "infuse"] };
+    case "open-in-windows": return { submenu: true, players: ["vlc", "potplayer", "mpc-hc", "mpv"] };
+    case "open-in-generic": return { submenu: true, players: ["potplayer", "mpc-hc"] };
+    default: return null;
+    }
+}
 
 export function playbackErrorFixture(id: StateId) {
     const source = "https://stream.example/brooklyn-nine-nine-1080p.mkv";

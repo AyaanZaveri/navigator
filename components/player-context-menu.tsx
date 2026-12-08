@@ -22,8 +22,10 @@ import {
     availableExternalPlayers,
     browserPlatform,
     externalPlayerLink,
+    externalPlayersById,
     shareableStreamUrl,
     type ExternalPlayer,
+    type ExternalPlayerId,
 } from "@/lib/media/external-players";
 import { useSetMediaPlayerMenuOpen } from "@/components/ui/media-player";
 import { useActionMenuHighlight } from "@/components/use-action-menu-highlight";
@@ -37,12 +39,14 @@ type ContextMenuPosition = { x: number; y: number; id: number };
 
 /** Replaces the browser/WebView context menu over the player with Navigator's
  * own. Touch long-presses stay with the player's hold-to-speed gesture. */
-export function PlayerContextMenu({ stats, pip = false, streamUrl }: {
+export function PlayerContextMenu({ stats, pip = false, streamUrl, externalPlayers }: {
     stats: { open: boolean; onOpenChange(_open: boolean): void };
     /** Offer Picture in picture only where the control bar does. */
     pip?: boolean;
     /** The source address to copy or hand to another player. */
     streamUrl?: string | null;
+    /** Workbench only: show these players and report a choice instead of opening it. */
+    externalPlayers?: { ids: readonly ExternalPlayerId[]; onOpen(_player: ExternalPlayer): void };
 }) {
     const anchorRef = useRef<HTMLSpanElement>(null);
     const nextId = useRef(0);
@@ -61,8 +65,9 @@ export function PlayerContextMenu({ stats, pip = false, streamUrl }: {
     const environment = useMemo(() => {
         if (!open) return null;
         const platform = browserPlatform(navigator);
-        return { platform, players: availableExternalPlayers(desktopBridge(), platform), shareUrl: shareableStreamUrl(streamUrl, location.href) };
-    }, [open, streamUrl]);
+        const players = externalPlayers ? externalPlayersById(externalPlayers.ids) : availableExternalPlayers(desktopBridge(), platform);
+        return { platform, players, shareUrl: shareableStreamUrl(streamUrl, location.href) };
+    }, [open, streamUrl, externalPlayers]);
     const shareUrl = environment?.shareUrl ?? null;
 
     const copyStreamUrl = async () => {
@@ -77,7 +82,9 @@ export function PlayerContextMenu({ stats, pip = false, streamUrl }: {
     const openExternal = (player: ExternalPlayer) => {
         if (!shareUrl || !environment) return;
         const bridge = desktopBridge();
-        if (bridge) {
+        if (externalPlayers) {
+            externalPlayers.onOpen(player);
+        } else if (bridge) {
             bridge.send({ type: "open-external", player: player.id, url: shareUrl });
         } else {
             const link = externalPlayerLink(player.id, shareUrl, environment.platform);

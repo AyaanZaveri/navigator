@@ -26,7 +26,7 @@ import { IN_HOUSE_PROXY_ENABLED } from "@/lib/media/playback-error";
 import { stepSubtitleSize, type SubtitleSize } from "@/lib/subtitle-appearance";
 import type { Episode } from "@/app/actions/tv-shows";
 import "@/components/player-mobile.css";
-import { fixtures, groups, installFixtureFetch, panelFor, playbackErrorFixture, readState, states, type StateId } from "./fixtures";
+import { contextMenuFixture, fixtures, groups, installFixtureFetch, panelFor, playbackErrorFixture, readState, states, type StateId } from "./fixtures";
 import { narratedSample, narrationSubtitleAt, timingStates } from "./subtitle-fixtures";
 import { hoverSeekBar, seekFixtureSource, seekPreviewFixture, seekPreviewSource } from "./seek-fixtures";
 import styles from "./states.module.css";
@@ -89,6 +89,34 @@ function Stage({ id }: { id: StateId }) {
         if (seek && duration > 0 && stage.current) return hoverSeekBar(stage.current, seek, duration);
     }, [id, duration]);
 
+    const contextMenu = contextMenuFixture(id);
+    const [fixturePlayers] = useState(() => contextMenu?.players ? {
+        ids: contextMenu.players,
+        onOpen: (player: { name: string }) => toast.success(`Would open in ${player.name}`),
+    } : undefined);
+    useEffect(() => {
+        const menu = contextMenuFixture(id);
+        const player = stage.current?.querySelector<HTMLElement>('[data-slot="media-player"]');
+        if (!menu || duration <= 0 || !player) return;
+        const bounds = player.getBoundingClientRect();
+        player.dispatchEvent(new MouseEvent("contextmenu", {
+            bubbles: true, cancelable: true, button: 2,
+            clientX: bounds.left + bounds.width * 0.4, clientY: bounds.top + bounds.height * 0.25,
+        }));
+        if (!menu.submenu) return;
+        // Wait for the menu to mount, then open the submenu as the keyboard does.
+        let frame = 0;
+        let attempts = 0;
+        const openSubmenu = () => {
+            const trigger = document.querySelector<HTMLElement>('[data-slot="dropdown-menu-sub-trigger"]');
+            if (!trigger) { if (++attempts < 60) frame = requestAnimationFrame(openSubmenu); return; }
+            trigger.focus();
+            trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+        };
+        frame = requestAnimationFrame(openSubmenu);
+        return () => cancelAnimationFrame(frame);
+    }, [id, duration]);
+
     useEffect(() => {
         const panel = panelFor(id);
         if (panel) stage.current?.querySelector<HTMLButtonElement>(`[data-player-toolbar] [aria-label="${panel}"]`)?.click();
@@ -147,7 +175,7 @@ function Stage({ id }: { id: StateId }) {
             <SubtitleTimingPopover mode={audioTiming ? "audio" : "subtitle"} container={video.current?.closest<HTMLElement>('[data-slot="media-player"]')}
                 open={timingOpen && duration > 0} onOpenChange={setTimingOpen} seconds={delay} onChange={setDelay}
                 available={audioTiming || (captions && (timing?.available ?? true))} mediaRef={video} sourceKey={sample} />
-            <PlayerContextMenu pip stats={{ open: statsOpen, onOpenChange: open => {
+            <PlayerContextMenu pip streamUrl={source} externalPlayers={fixturePlayers} stats={{ open: statsOpen, onOpenChange: open => {
                 if (open) setTimingOpen(false);
                 setStatsOpen(open);
             } }} />

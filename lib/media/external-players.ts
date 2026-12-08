@@ -40,10 +40,14 @@ export function browserPlatform(nav: Pick<Navigator, "userAgent" | "platform" | 
     return "other";
 }
 
+/** Known players in the given order. Unknown ids are skipped. */
+export function externalPlayersById(ids: readonly string[]): ExternalPlayer[] {
+    return ids.filter((id): id is ExternalPlayerId => id in players).map(id => players[id]);
+}
+
 /** The desktop app reports installed players. Browsers get scheme players. */
 export function availableExternalPlayers(bridge: Pick<DesktopBridge, "capabilities"> | undefined, platform: BrowserPlatform): ExternalPlayer[] {
-    const ids = bridge ? bridge.capabilities?.externalPlayers ?? [] : browserPlayers[platform];
-    return ids.filter(id => id in players).map(id => players[id]);
+    return externalPlayersById(bridge ? bridge.capabilities?.externalPlayers ?? [] : browserPlayers[platform]);
 }
 
 /** An absolute HTTP(S) stream address, or null for blob and other local sources. */
