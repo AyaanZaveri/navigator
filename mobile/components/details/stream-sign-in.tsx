@@ -138,14 +138,14 @@ export function StreamSignIn({ onClose, onSuccess, presentation }: { onClose: ()
       <FormInput testID="sign-in-email" accessibilityLabel="Email" autoCapitalize="none" autoCorrect={false}
         autoComplete="username" textContentType="username" returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passwordInput.current?.focus()}
         keyboardType="email-address" value={email} onChangeText={value => { setEmail(value); setError(null); }} editable={pending === null}
-        maxLength={320} style={inputStyle} />
+        maxLength={320} style={inputStyle} placeholderTextColor={theme.mutedForeground} placeholder="you@example.com" />
     </View>
     <View className="gap-1.5">
       <Text className="text-sm font-nav-medium">Password</Text>
       <FormInput ref={(input: unknown) => { passwordInput.current = input as TextInput | null; }} accessibilityLabel="Password" secureTextEntry autoComplete="current-password" textContentType="password"
         returnKeyType="go" onSubmitEditing={() => void authenticate('email')} value={password}
         onChangeText={value => { setPassword(value); setError(null); }} editable={pending === null} maxLength={4096}
-        style={inputStyle} />
+        style={inputStyle} placeholderTextColor={theme.mutedForeground} placeholder="••••••••" />
     </View>
     {error && <Text accessibilityRole="alert" className="text-sm text-destructive">{error}</Text>}
     <Button testID="sign-in-submit" accessibilityLabel="Sign in" variant="secondary" loading={pending === 'email'} disabled={pending !== null || !email.trim() || !password}
