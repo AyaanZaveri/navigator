@@ -64,7 +64,7 @@ export function NuvioLoginForm({ onSuccess }: { onSuccess: () => void }) {
             </form>
             <p className="text-center text-sm text-muted-foreground">
                 {"Don’t have an account?"}{" "}
-                <a draggable={false} href="https://nuvio.tv" target="_blank" rel="noreferrer" className="font-medium text-foreground underline decoration-foreground/30 underline-offset-4 transition-[text-decoration-color] duration-150 hover:decoration-foreground">Sign up</a>
+                <a draggable={false} href="https://nuvio.tv" target="_blank" rel="noreferrer" className="font-medium text-foreground underline-offset-4 hover:underline">Sign up</a>
             </p>
         </div>
     );
