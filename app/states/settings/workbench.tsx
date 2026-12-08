@@ -64,7 +64,7 @@ function Stage({ active, scrollTop }: { active: ReturnType<typeof readState>; sc
         if (!ready) return;
         if (scrollTop > 0) stage.current?.scrollTo({ top: scrollTop, behavior: "instant" });
         else if (id.startsWith("playback-mediaflow-")) {
-            stage.current?.querySelector("#playback-mediaflow")?.scrollIntoView({ block: "start", behavior: "instant" });
+            stage.current?.querySelector("#playback-access")?.scrollIntoView({ block: "start", behavior: "instant" });
         } else if (id.startsWith("connections-mdblist-")) {
             stage.current?.querySelector("#mdblist")?.scrollIntoView({ block: "start", behavior: "instant" });
         }

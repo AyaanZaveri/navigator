@@ -57,6 +57,7 @@ import { useStreamQueries } from "@/components/stream-query-provider";
 import { createPlaybackStreamRequest, fetchPlaybackStreams } from "@/lib/media/fetch-playback-streams";
 import { installWebStartupWatchdog } from "@/lib/media/web-startup-watchdog";
 import { SILENT_FALLBACK_TOAST_ID, watchSilentBrowserFallback } from "@/lib/media/silent-browser-fallback";
+import { CORS_EXTENSION_NAME, corsExtensionStore } from "@/lib/media/cors-extension";
 import { resolvePlayback, invalidatePlaybackWarmup, playbackPhaseLabels, type PlaybackPhase } from "@/lib/media/resolve-playback";
 import { fetchPlaybackId } from "@/lib/media/fetch-playback-id";
 import { fetchPlaybackEpisode } from "@/lib/media/fetch-playback-episode";
@@ -822,11 +823,16 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
     const element = videoRef.current;
     if (!element) return;
     const stop = watchSilentBrowserFallback(element, () => {
+      const store = corsExtensionStore(navigator.userAgent);
       toast("Playing video without audio", {
         id: SILENT_FALLBACK_TOAST_ID,
-        description: "This browser can’t decode the audio track. Enable the in-house proxy to play it with WebGPU.",
-        duration: 20_000,
+        description: store
+          ? `This browser can’t decode the audio track. Turn on the ${CORS_EXTENSION_NAME} extension for this site, or enable the in-house proxy.`
+          : "This browser can’t decode the audio track. Enable the in-house proxy to play it with WebGPU.",
+        // It carries actions, so it stays until dismissed or playback changes.
+        duration: Infinity,
         action: { label: "Enable proxy", onClick: () => retryPlaybackRef.current?.(true) },
+        ...store && { cancel: { label: "Get extension", onClick: () => window.open(store.url, "_blank", "noopener,noreferrer") } },
       });
     });
     return () => { stop(); toast.dismiss(SILENT_FALLBACK_TOAST_ID); };

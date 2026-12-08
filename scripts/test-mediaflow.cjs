@@ -19,22 +19,44 @@ assert.throws(() => urlHelpers.mediaFlowResponse(base, { url: 'https://other.exa
 assert.throws(() => urlHelpers.mediaFlowResponse(base, { url: proxyUrl + '/unrelated' }));
 assert.equal(urlHelpers.isMediaFlowSource('ftp://proxy.example/proxy/stream/video.mp4'), false);
 
-const host = hooks();
 let settings = { mediaFlowMode: 'off', mediaFlowUrl: '', mediaFlowPassword: '' };
-const ui = load('components/settings/mediaflow-settings.tsx', {
-  react: host.react, 'react/jsx-runtime': host.jsx,
+const loadSettings = (host, userAgent = '', hydrated = { current: true }) => load('components/settings/mediaflow-settings.tsx', {
+  react: { ...host.react, useSyncExternalStore: (_subscribe, snapshot, serverSnapshot) => hydrated.current ? snapshot() : serverSnapshot() },
+  'react/jsx-runtime': host.jsx,
+  'lucide-react': { ArrowUpRight: 'ArrowUpRight' }, 'next/image': { __esModule: true, default: 'Image' },
   '@/components/arc/segmented-control/segmented-control': { __esModule: true, default: 'SegmentedControl' },
-  '@/components/ui/field': { Field: 'Field', FieldGroup: 'FieldGroup', FieldLabel: 'FieldLabel', FieldDescription: 'FieldDescription' },
+  '@/components/ui/button': { Button: 'Button' },
+  '@/components/ui/field': { Field: 'Field', FieldGroup: 'FieldGroup', FieldLabel: 'FieldLabel', FieldDescription: 'FieldDescription', FieldTitle: 'FieldTitle' },
   '@/components/ui/input': { Input: 'Input' }, '@/app/(main)/settings/settings.module.css': {},
   '@/contexts/settings-context': { useSettings: () => ({ playbackPreferences: settings, updatePlaybackPreferences: patch => { settings = { ...settings, ...patch }; } }) },
   '@/lib/media/mediaflow-url': urlHelpers,
-}, globals);
+}, { ...globals, navigator: { userAgent } });
+const host = hooks();
+const ui = loadSettings(host);
 function find(node, predicate) {
   if (Array.isArray(node)) return node.flatMap(child => find(child, predicate));
   if (!node || typeof node !== 'object') return [];
   return [...(predicate(node) ? [node] : []), ...find(node.props?.children, predicate)];
 }
 const render = () => host.render(ui.MediaFlowSettings);
+assert.equal(find(render(), node => node.type === ui.CorsExtensionField).length, 1, 'Offer the CORS extension beside the proxy');
+const text = node => Array.isArray(node) ? node.map(text).join('') : node && typeof node === 'object' ? text(node.props?.children) : node == null || node === false ? '' : String(node);
+function extensionField(userAgent) {
+  const extensionHost = hooks();
+  const hydrated = { current: false };
+  const field = loadSettings(extensionHost, userAgent, hydrated).CorsExtensionField;
+  assert.equal(find(extensionHost.render(field), node => node.type === 'a').length, 0, 'Render no store link before the browser is known');
+  hydrated.current = true;
+  return extensionHost.render(field);
+}
+const chrome = extensionField('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36');
+const chromeLink = find(chrome, node => node.type === 'a')[0];
+assert.match(chromeLink.props.href, /^https:\/\/chromewebstore\.google\.com\//);
+assert.equal(chromeLink.props.target, '_blank');
+assert.match(text(chromeLink), /Add to Chrome/);
+const safari = extensionField('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15');
+assert.equal(find(safari, node => node.type === 'a').length, 0);
+assert.match(text(find(safari, node => node.type === 'FieldDescription')[0]), /Works in Chrome, Edge and Firefox/);
 const mode = () => find(render(), node => node.type === 'SegmentedControl')[0];
 assert.deepEqual(Array.from(mode().props.options, option => option.label), ['Off', 'In-house', 'Custom']);
 assert.equal(mode().props.options.find(option => option.value === 'in-house').tooltip, 'Use Navigator’s hosted proxy');

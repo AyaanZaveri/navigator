@@ -1,10 +1,16 @@
 "use client";
 
+import { ArrowUpRight } from "lucide-react";
+import Image from "next/image";
+import { useSyncExternalStore } from "react";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldTitle } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useSettings } from "@/contexts/settings-context";
+import { CORS_EXTENSION_ICON, CORS_EXTENSION_NAME, corsExtensionStore, type CorsExtensionStore } from "@/lib/media/cors-extension";
 import { mediaFlowBaseUrl } from "@/lib/media/mediaflow-url";
+import externalLink from "@/components/external-link-reveal.module.css";
 import styles from "@/app/(main)/settings/settings.module.css";
 
 const modes = [
@@ -13,19 +19,56 @@ const modes = [
   { value: "custom", label: "Custom" },
 ];
 
+const noSubscription = () => () => {};
+const browserStore = () => corsExtensionStore(navigator.userAgent) ?? null;
+// Unknown on the server, so hydration matches before the browser is known.
+const serverStore = () => undefined;
+
+export function CorsExtensionField() {
+  const store: CorsExtensionStore | null | undefined = useSyncExternalStore(noSubscription, browserStore, serverStore);
+  return <Field aria-labelledby="cors-extension-title" aria-describedby="cors-extension-description" className="gap-2">
+    <FieldTitle id="cors-extension-title">
+      <Image src={CORS_EXTENSION_ICON} width={13} height={13} className="size-[0.8125rem] shrink-0 rounded-[2px]" alt="" unoptimized />
+      {CORS_EXTENSION_NAME} extension
+    </FieldTitle>
+    <FieldDescription id="cors-extension-description">
+      {store === null
+        ? "Works in Chrome, Edge and Firefox, not in this browser"
+        : "Plays streams directly at full speed once you turn it on for this site"}
+    </FieldDescription>
+    {store && <div className="flex">
+      <Button asChild variant="outline" size="sm">
+        <a draggable={false} className={externalLink.link} href={store.url} target="_blank" rel="noreferrer">
+          <span className="inline-flex items-center">
+            Add to {store.browser}
+            <span className={externalLink.arrow} aria-hidden="true">
+              <ArrowUpRight className="size-4" strokeWidth={2} absoluteStrokeWidth />
+            </span>
+          </span>
+        </a>
+      </Button>
+    </div>}
+  </Field>;
+}
+
 export function MediaFlowSettings() {
   const { playbackPreferences: { mediaFlowMode, mediaFlowUrl, mediaFlowPassword }, updatePlaybackPreferences } = useSettings();
   const invalidUrl = Boolean(mediaFlowUrl.trim()) && !mediaFlowBaseUrl(mediaFlowUrl);
-  return <section aria-labelledby="playback-mediaflow" className={styles.section}>
-    <h2 id="playback-mediaflow">MediaFlow Proxy</h2>
-    <p className={styles.description}>Route browser playback through MediaFlow</p>
-    <FieldGroup className="min-w-0 gap-4">
-      <div className="flex">
-        <SegmentedControl label="MediaFlow Proxy" options={modes} value={mediaFlowMode}
-          onValueChange={value => {
-            if (value === "off" || value === "in-house" || value === "custom") updatePlaybackPreferences({ mediaFlowMode: value });
-          }} />
-      </div>
+  return <section aria-labelledby="playback-access" className={styles.section}>
+    <h2 id="playback-access">CORS and MediaFlow Proxy</h2>
+    <p className={styles.description}>Try these when browser playback fails or plays without audio</p>
+    <FieldGroup className="min-w-0 gap-6">
+      <CorsExtensionField />
+      <Field aria-labelledby="mediaflow-title" className="gap-2">
+        <FieldTitle id="mediaflow-title">MediaFlow Proxy</FieldTitle>
+        <FieldDescription>Slower than the extension, but works in every browser</FieldDescription>
+        <div className="flex">
+          <SegmentedControl label="MediaFlow Proxy" options={modes} value={mediaFlowMode}
+            onValueChange={value => {
+              if (value === "off" || value === "in-house" || value === "custom") updatePlaybackPreferences({ mediaFlowMode: value });
+            }} />
+        </div>
+      </Field>
       {mediaFlowMode === "custom" && <>
         <Field>
           <FieldLabel htmlFor="mediaflow-url">Proxy URL</FieldLabel>
