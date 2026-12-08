@@ -57,7 +57,8 @@ import { useStreamQueries } from "@/components/stream-query-provider";
 import { createPlaybackStreamRequest, fetchPlaybackStreams } from "@/lib/media/fetch-playback-streams";
 import { installWebStartupWatchdog } from "@/lib/media/web-startup-watchdog";
 import { SILENT_FALLBACK_TOAST_ID, watchSilentBrowserFallback } from "@/lib/media/silent-browser-fallback";
-import { CORS_EXTENSION_NAME, corsExtensionStore } from "@/lib/media/cors-extension";
+import { corsExtensionStore } from "@/lib/media/cors-extension";
+import { SilentAudioToast } from "@/components/silent-audio-toast";
 import { resolvePlayback, invalidatePlaybackWarmup, playbackPhaseLabels, type PlaybackPhase } from "@/lib/media/resolve-playback";
 import { fetchPlaybackId } from "@/lib/media/fetch-playback-id";
 import { fetchPlaybackEpisode } from "@/lib/media/fetch-playback-episode";
@@ -140,7 +141,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
   const [playbackError, setPlaybackError] = useState<PlaybackError | null>(null);
   const interruptedPlaybackRef = useRef<{ generation: number; position: number } | null>(null);
   const [playerAttempt, setPlayerAttempt] = useState(0);
-  const retryPlaybackRef = useRef<((_enableInHouseProxy?: boolean) => void) | null>(null);
+  const retryPlaybackRef = useRef<((_enableInHouseProxy?: boolean, _resumeHere?: boolean) => void) | null>(null);
   const reportNavigatorPlayback = useCallback((state: "playing" | "error" | "closed", message?: string) => {
     if (!playbackRequest?.navigatorActionId) return;
     document.dispatchEvent(new CustomEvent(NAVIGATOR_PLAYBACK_EVENT, {
@@ -817,23 +818,18 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
   }, [nativePlayback, streamUrl, playerAttempt, playbackError, tryNextWebStream, currentMedia?.resumePositionTicks]);
 
   // WebGPU could not read the source, and the browser fallback has no sound.
-  // The WebGPU player can decode that audio if the user opts in to the proxy.
+  // WebGPU can decode that audio once the Allow CORS extension or the proxy lets it read the source.
   useEffect(() => {
     if (nativePlayback || !streamUrl || !videoReady || playbackError || playbackPreferencesRef.current.mediaFlowMode !== "off") return;
     const element = videoRef.current;
     if (!element) return;
     const stop = watchSilentBrowserFallback(element, () => {
-      const store = corsExtensionStore(navigator.userAgent);
-      toast("Playing video without audio", {
-        id: SILENT_FALLBACK_TOAST_ID,
-        description: store
-          ? `This browser can’t decode the audio track. Turn on the ${CORS_EXTENSION_NAME} extension for this site, or enable the in-house proxy.`
-          : "This browser can’t decode the audio track. Enable the in-house proxy to play it with WebGPU.",
-        // It carries actions, so it stays until dismissed or playback changes.
-        duration: Infinity,
-        action: { label: "Enable proxy", onClick: () => retryPlaybackRef.current?.(true) },
-        ...store && { cancel: { label: "Get extension", onClick: () => window.open(store.url, "_blank", "noopener,noreferrer") } },
-      });
+      const close = () => toast.dismiss(SILENT_FALLBACK_TOAST_ID);
+      const retry = (enableInHouseProxy: boolean) => { close(); retryPlaybackRef.current?.(enableInHouseProxy, true); };
+      // It carries actions, so it stays until dismissed or playback changes.
+      toast.custom(() => <SilentAudioToast store={corsExtensionStore(navigator.userAgent)}
+        onRetry={() => retry(false)} onEnableProxy={() => retry(true)} onClose={close} />,
+      { id: SILENT_FALLBACK_TOAST_ID, duration: Infinity });
     });
     return () => { stop(); toast.dismiss(SILENT_FALLBACK_TOAST_ID); };
   }, [nativePlayback, streamUrl, playerAttempt, videoReady, playbackError]);
@@ -1001,7 +997,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
     if (size !== subtitleSize) setSubtitleSize(size);
   }, [subtitleSize, setSubtitleSize]);
 
-  const retryPlayback = (enableInHouseProxy = false) => {
+  const retryPlayback = (enableInHouseProxy = false, resumeHere = enableInHouseProxy) => {
     if (!playbackRequest) return;
     // Both stream probes and the player read the saved preference when retrying.
     if (enableInHouseProxy) {
@@ -1014,7 +1010,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
     invalidatePlaybackWarmup(playbackRequest.streamRequest);
     streamQueries?.invalidate({ id: playbackRequest.mediaSourceId || playbackRequest.id, type: playbackRequest.type });
     const position = interruptedPlaybackRef.current?.position
-      ?? (enableInHouseProxy && currentTimeRef.current > 0 ? currentTimeRef.current : undefined);
+      ?? (resumeHere && currentTimeRef.current > 0 ? currentTimeRef.current : undefined);
     void loadMedia(playbackRequest, false, position);
   };
 
