@@ -9,7 +9,7 @@ import { CORS_EXTENSION_NAME, CORS_EXTENSION_OFF_ICON, type CorsExtensionStore }
  * Shown when browser playback has video but the browser can't decode the
  * audio. The extension is the main action, because it plays at full speed;
  * the proxy is the fallback. After the store opens, the main action becomes
- * "Try again" so people can resume once the extension is on.
+ * "Try again" for people who turn it on before playback notices.
  */
 export function SilentAudioToast({ store, onRetry, onEnableProxy, onClose }: {
     store?: CorsExtensionStore;
@@ -21,11 +21,14 @@ export function SilentAudioToast({ store, onRetry, onEnableProxy, onClose }: {
     const title = "This browser can’t play the audio";
     if (!store) return <ActionToast title={title} description="Enable the in-house proxy to play it"
         primary={{ label: "Enable proxy", onClick: onEnableProxy }} onClose={onClose} />;
+    const extension = <><Image src={CORS_EXTENSION_OFF_ICON} width={12} height={12} alt="" unoptimized
+        className="me-1 inline-block size-3 rounded-[2px] align-[-0.0625rem]" />{CORS_EXTENSION_NAME}</>;
+    // The page can't tell "installed but off" from "not installed", so the
+    // first message covers both. Playback restarts by itself once it's on.
     return <ActionToast title={title}
         description={storeOpened
-            ? <>Turn on <Image src={CORS_EXTENSION_OFF_ICON} width={12} height={12} alt="" unoptimized
-                className="me-1 inline-block size-3 rounded-[2px] align-[-0.0625rem]" />{CORS_EXTENSION_NAME} from your toolbar, then try again</>
-            : `Add the free ${CORS_EXTENSION_NAME} extension to play it`}
+            ? <>Turn on {extension} from your toolbar to play the audio</>
+            : <>Turn on {extension} from your toolbar, or add the free extension</>}
         primary={storeOpened
             ? { label: "Try again", onClick: onRetry }
             : { label: `Add to ${store.browser}`, href: store.url, icon: store.icon, onClick: () => setStoreOpened(true) }}

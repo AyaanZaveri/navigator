@@ -28,3 +28,51 @@ export function corsExtensionStore(userAgent: string): CorsExtensionStore | unde
   if (/Edg\//.test(userAgent)) return stores.Edge;
   return stores.Chrome;
 }
+
+type WatchOptions = {
+  fetch?: typeof fetch;
+  /** Window-like target for focus events, so a check runs when people come back from the toolbar. */
+  focusTarget?: Pick<EventTarget, "addEventListener" | "removeEventListener">;
+  intervalMs?: number;
+  maxChecks?: number;
+};
+
+/**
+ * Pages can't see whether an extension is installed, but they can see its
+ * effect. Reads one byte of the cross-origin source until the browser allows
+ * it, which means a CORS extension is on, then calls onReadable once.
+ * Checks run every few seconds and when the window regains focus, and stop
+ * after maxChecks.
+ */
+export function watchCrossOriginRead(url: string, onReadable: () => void, {
+  fetch: read = globalThis.fetch.bind(globalThis),
+  focusTarget = globalThis.window,
+  intervalMs = 3_000,
+  maxChecks = 60,
+}: WatchOptions = {}): () => void {
+  let done = false, checks = 0, running = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const controller = new AbortController();
+  const stop = () => {
+    done = true;
+    clearTimeout(timer);
+    controller.abort();
+    focusTarget?.removeEventListener("focus", check);
+  };
+  async function check() {
+    if (done || running) return;
+    if (checks++ >= maxChecks) return stop();
+    running = true;
+    clearTimeout(timer);
+    try {
+      const response = await read(url, { headers: { Range: "bytes=0-0" }, cache: "no-store", signal: controller.signal });
+      await response.body?.cancel().catch(() => {});
+      if (!done && (response.ok || response.status === 206)) { stop(); onReadable(); return; }
+    } catch { /* Blocked by CORS: the extension is off or missing. */ }
+    running = false;
+    if (!done) timer = setTimeout(check, intervalMs);
+  }
+  focusTarget?.addEventListener("focus", check);
+  timer = setTimeout(check, intervalMs);
+  return stop;
+}

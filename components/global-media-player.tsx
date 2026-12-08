@@ -57,7 +57,7 @@ import { useStreamQueries } from "@/components/stream-query-provider";
 import { createPlaybackStreamRequest, fetchPlaybackStreams } from "@/lib/media/fetch-playback-streams";
 import { installWebStartupWatchdog } from "@/lib/media/web-startup-watchdog";
 import { SILENT_FALLBACK_TOAST_ID, watchSilentBrowserFallback } from "@/lib/media/silent-browser-fallback";
-import { corsExtensionStore } from "@/lib/media/cors-extension";
+import { CORS_EXTENSION_NAME, corsExtensionStore, watchCrossOriginRead } from "@/lib/media/cors-extension";
 import { SilentAudioToast } from "@/components/silent-audio-toast";
 import { resolvePlayback, invalidatePlaybackWarmup, playbackPhaseLabels, type PlaybackPhase } from "@/lib/media/resolve-playback";
 import { fetchPlaybackId } from "@/lib/media/fetch-playback-id";
@@ -142,6 +142,7 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
   const interruptedPlaybackRef = useRef<{ generation: number; position: number } | null>(null);
   const [playerAttempt, setPlayerAttempt] = useState(0);
   const retryPlaybackRef = useRef<((_enableInHouseProxy?: boolean, _resumeHere?: boolean) => void) | null>(null);
+  const extensionRestartRef = useRef<string | null>(null);
   const reportNavigatorPlayback = useCallback((state: "playing" | "error" | "closed", message?: string) => {
     if (!playbackRequest?.navigatorActionId) return;
     document.dispatchEvent(new CustomEvent(NAVIGATOR_PLAYBACK_EVENT, {
@@ -823,15 +824,25 @@ export function GlobalMediaPlayer({ onToggleAIAsk }: GlobalMediaPlayerProps) {
     if (nativePlayback || !streamUrl || !videoReady || playbackError || playbackPreferencesRef.current.mediaFlowMode !== "off") return;
     const element = videoRef.current;
     if (!element) return;
+    let stopExtensionWatch = () => {};
     const stop = watchSilentBrowserFallback(element, () => {
-      const close = () => toast.dismiss(SILENT_FALLBACK_TOAST_ID);
+      const store = corsExtensionStore(navigator.userAgent);
+      const close = () => { stopExtensionWatch(); toast.dismiss(SILENT_FALLBACK_TOAST_ID); };
       const retry = (enableInHouseProxy: boolean) => { close(); retryPlaybackRef.current?.(enableInHouseProxy, true); };
       // It carries actions, so it stays until dismissed or playback changes.
-      toast.custom(() => <SilentAudioToast store={corsExtensionStore(navigator.userAgent)}
+      toast.custom(() => <SilentAudioToast store={store}
         onRetry={() => retry(false)} onEnableProxy={() => retry(true)} onClose={close} />,
       { id: SILENT_FALLBACK_TOAST_ID, duration: Infinity });
+      // Pages can't see an installed extension, only its effect. Restart with
+      // audio as soon as the browser lets the page read the source.
+      // Once per stream, so a source that still fails can't restart in a loop.
+      if (store && extensionRestartRef.current !== streamUrl) stopExtensionWatch = watchCrossOriginRead(streamUrl, () => {
+        extensionRestartRef.current = streamUrl;
+        retry(false);
+        toast.success(`${CORS_EXTENSION_NAME} is on`);
+      });
     });
-    return () => { stop(); toast.dismiss(SILENT_FALLBACK_TOAST_ID); };
+    return () => { stop(); stopExtensionWatch(); toast.dismiss(SILENT_FALLBACK_TOAST_ID); };
   }, [nativePlayback, streamUrl, playerAttempt, videoReady, playbackError]);
 
   // Handle skip timestamp

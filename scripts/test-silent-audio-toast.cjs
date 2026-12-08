@@ -38,7 +38,7 @@ const description = tree => text(find(tree, node => node.type === 'p')[1]);
   const toast = mount(chrome);
   let tree = toast.render();
   assert.equal(find(tree, node => node.props?.role === 'status').length, 1);
-  assert.equal(description(tree), 'Add the free Allow CORS extension to play it');
+  assert.equal(description(tree), 'Turn on Allow CORS from your toolbar, or add the free extension');
   assert.doesNotMatch(description(tree), /\.$/, 'A one-sentence toast has no terminal period');
   const [extension, proxy] = actions(tree);
   assert.equal(extension.props.variant, 'default', 'The extension uses the primary button');
@@ -54,7 +54,7 @@ const description = tree => text(find(tree, node => node.type === 'p')[1]);
   // Once the store opens, the main action resumes playback.
   link.props.onClick();
   tree = toast.render();
-  assert.equal(description(tree), 'Turn on Allow CORS from your toolbar, then try again');
+  assert.equal(description(tree), 'Turn on Allow CORS from your toolbar to play the audio');
   const toolbarIcon = find(find(tree, node => node.type === 'p')[1], node => node.type === 'Image')[0];
   assert.equal(toolbarIcon.props.src, '/logo/allow-cors-off.png', 'Show the toolbar icon people look for');
   assert.equal(toolbarIcon.props.alt, '', 'The name after the icon identifies it');
