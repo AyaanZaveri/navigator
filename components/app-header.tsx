@@ -138,7 +138,7 @@ export function AppHeader({ email, profile, overlay = false, onSignOut }: {
                     </Link>
                 </Button>
                 {overlay && <DetailBackButton />}
-                <div className={`${styles.search} min-w-0 flex-1 sm:max-w-lg`}>
+                <div className={`${styles.search} min-w-0 flex-1 md:max-w-lg`}>
                     <Suspense fallback={<div className={`${styles.searchFallback} h-11 rounded-xl bg-muted`} />}>
                         <HeaderSearch />
                     </Suspense>

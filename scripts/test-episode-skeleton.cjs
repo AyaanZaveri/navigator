@@ -109,11 +109,11 @@ const { EpisodeDetailsBoundary } = load('components/media-page/episode-details-b
   assert.doesNotMatch(html, /<nav[^>]*aria-label="Episode context"|Television series|Modern Family/, 'Episode details have no duplicate series row');
   assert.match(html, /Resume/);
   assert.match(html, /<img[^>]*src="\/logo\/imdb-black\.svg"/, "Loaded details retain the actual rating logo");
-  assert.equal(html.match(/@4xl:min-h-\[3lh\]/g)?.length, 2, 'Sample and loaded details share the wide synopsis baseline, even without a description');
-  assert.equal(html.match(/@4xl:pt-4/g)?.length, 2, 'Sample and loaded detail grids share the same top inset');
-  assert.equal(html.match(/hidden aspect-video[^"]*md:block/g)?.length, 2,
-    'Both loaded and skeleton thumbnails are hidden below the phone breakpoint and retained on tablet/desktop');
-  assert.doesNotMatch(html, /@4xl:mt-6/, 'The thumbnail and title share a top edge');
+  assert.equal(html.match(/min-\[54rem\]:min-h-\[3lh\]/g)?.length, 2, 'Sample and loaded details share the wide synopsis baseline, even without a description');
+  assert.equal(html.match(/min-\[54rem\]:pt-4/g)?.length, 2, 'Sample and loaded detail grids share the same top inset');
+  assert.equal(html.match(/hidden aspect-video[^"]*min-\[54rem\]:block/g)?.length, 2,
+    'Both loaded and skeleton thumbnails are hidden below the phone breakpoint and shown on desktop');
+  assert.doesNotMatch(html, /min-\[54rem\]:mt-6/, 'The thumbnail and title share a top edge');
   assert.doesNotMatch(html, /min-h-\[calc\(3lh\+2\.75rem\)\]/, 'Do not reserve extra space for an absent disclosure');
   console.log('PASS: episode fallback streams before details, with inert samples, no sample media/prefetch, pre-paint measurement, and real content.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

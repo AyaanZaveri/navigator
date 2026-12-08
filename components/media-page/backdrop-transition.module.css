@@ -121,7 +121,7 @@
     }
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 54rem) {
     .page {
         --media-content-overlap: 13.5rem;
         --media-content-top-padding: 2rem;
@@ -139,7 +139,7 @@
 
 /* The installed Android app uses compact top chrome; mobile web retains its
    original search and artwork spacing. */
-@media (width < 48rem) {
+@media (width < 54rem) {
     :global(html[data-native-engine="exoplayer"]) .hero {
         height: 17.5rem;
     }
@@ -152,7 +152,7 @@
 
 /* Match the desktop progressive blur and multi-stop fade while keeping the
    upper third of the phone hero clear for faces. */
-@media (width < 48rem) {
+@media (width < 54rem) {
     .page:has([data-title-overview]) .transition {
         height: 65%;
     }

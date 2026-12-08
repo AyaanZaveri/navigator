@@ -46,7 +46,7 @@ export function SeriesDetailsFrame({ show, routeId = show.id, children, cast, co
                   href={buildSeriesPath(routeId)}
                   draggable={false}
                   aria-label={`Go to ${show.name} series page`}
-                  className={`${titleStyles.wordmarkLink} pointer-events-auto block w-[min(15rem,65%)] [--hero-wordmark-height:4rem] md:w-[min(48rem,75%)] md:[--hero-wordmark-height:7rem]`}
+                  className={`${titleStyles.wordmarkLink} pointer-events-auto block w-[min(15rem,65%)] [--hero-wordmark-height:4rem] min-[54rem]:w-[min(48rem,75%)] min-[54rem]:[--hero-wordmark-height:7rem]`}
                 >
                   <HeroWordmark
                     src={show.logo}
@@ -61,7 +61,7 @@ export function SeriesDetailsFrame({ show, routeId = show.id, children, cast, co
           </div>
         </div>
 
-        <div className={`${backdropStyles.content} ${titleStyles.content} relative z-10 px-4 md:px-6 md:mx-4 pb-6`}>
+        <div className={`${backdropStyles.content} ${titleStyles.content} relative z-10 px-4 min-[54rem]:px-6 min-[54rem]:mx-4 pb-6`}>
           <div
             id="stream-loading-pill-anchor"
             className="absolute top-4 right-4 z-30 pointer-events-none"

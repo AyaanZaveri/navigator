@@ -4,7 +4,7 @@ import titleStyles from "./title-detail.module.css";
 
 export function MovieCollectionSection({ collection }: { collection: MovieCollection | null }) {
     if (!collection?.parts.length) return null;
-    return <div className={`${titleStyles.sectionGutter} ${titleStyles.recommendationRail} mt-6 px-4 md:px-10`}>
+    return <div className={`${titleStyles.sectionGutter} ${titleStyles.recommendationRail} mt-6 px-4 min-[54rem]:px-10`}>
         <MediaSection sectionName={collection.name} landscape
             mediaItems={collection.parts.map(part => part.item)}
             cardBackdrops={collection.parts.map(part => part.backdrop)} />

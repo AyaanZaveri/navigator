@@ -18,8 +18,8 @@ export function SeriesOverviewView({ show, regularSeasonCount, previewProgress }
 }) {
     return (
       <section aria-labelledby="series-title" data-title-overview="" className={`${titleStyles.overview} @container`}>
-        <div className="grid min-w-0 gap-6 @3xl:grid-cols-[14rem_minmax(0,1fr)] @3xl:items-center @3xl:gap-8">
-          <div className={`${titleStyles.poster} relative mx-auto w-[clamp(12rem,56vw,15rem)] max-w-full @3xl:mx-0 @3xl:w-full`}>
+        <div className="grid min-w-0 gap-6 min-[54rem]:grid-cols-[14rem_minmax(0,1fr)] min-[54rem]:items-center min-[54rem]:gap-8">
+          <div className={`${titleStyles.poster} relative mx-auto w-[clamp(12rem,56vw,15rem)] max-w-full min-[54rem]:mx-0 min-[54rem]:w-full`}>
             <PosterImage
               movie={show}
               posterImage={show.poster || ""}
@@ -30,14 +30,14 @@ export function SeriesOverviewView({ show, regularSeasonCount, previewProgress }
           </div>
 
           <div className={`${titleStyles.details} flex min-w-0 flex-col gap-6 text-start`}>
-            <div className={`${titleStyles.identity} flex min-w-0 flex-col items-center gap-3 text-center @3xl:items-start @3xl:text-start`}>
+            <div className={`${titleStyles.identity} flex min-w-0 flex-col items-center gap-3 text-center min-[54rem]:items-start min-[54rem]:text-start`}>
               <h1
                 id="series-title"
                 className={`${titleStyles.heading} min-w-0 break-words text-3xl font-semibold leading-tight text-foreground text-balance @lg:text-4xl @5xl:text-5xl`}
               >
                 {show.name || ""}
               </h1>
-              <div className={`${titleStyles.metadata} flex flex-wrap items-center justify-center gap-2 @3xl:justify-start`}>
+              <div className={`${titleStyles.metadata} flex flex-wrap items-center justify-center gap-2 min-[54rem]:justify-start`}>
                 {(show.releaseInfo || show.year) && (
                   <Badge
                     variant="secondary"

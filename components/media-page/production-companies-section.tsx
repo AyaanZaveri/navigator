@@ -17,7 +17,7 @@ function ProductionCompanyLogo({ company }: { company: ProductionCompany }) {
 
 export function ProductionCompaniesSection({ companies }: { companies: ProductionCompany[] }) {
     if (!companies.length) return null;
-    return <section aria-label="Production companies" className={`${titleStyles.sectionGutter} relative z-10 mt-6 mb-8 px-4 md:px-10`}>
+    return <section aria-label="Production companies" className={`${titleStyles.sectionGutter} relative z-10 mt-6 mb-8 px-4 min-[54rem]:px-10`}>
         <h2 className="mb-4 text-xl font-semibold sm:text-2xl">Production companies</h2>
         <ul className="m-0 flex list-none flex-wrap gap-4 p-0">
             {companies.map(company => <li key={company.id} className="flex w-28 max-w-full min-w-0 flex-col gap-2">

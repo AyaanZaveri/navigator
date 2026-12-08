@@ -7,7 +7,7 @@ export async function CastSection({ id, type, names }: { id: string; type: "movi
     if (!members.length) return null;
 
     return (
-        <div className={`${titleStyles.sectionGutter} mt-2 px-4 md:px-10`}>
+        <div className={`${titleStyles.sectionGutter} mt-2 px-4 min-[54rem]:px-10`}>
             <CastScrollArea cast={members} />
         </div>
     );

@@ -22,7 +22,7 @@ import type { PlaybackStreamSnapshot } from "@/lib/media/fetch-playback-streams"
 import type { ReactNode } from "react";
 export function SimilarMoviesSkeleton() {
   return (
-    <div className={`${titleStyles.sectionGutter} mt-6 px-4 md:px-10`}>
+    <div className={`${titleStyles.sectionGutter} mt-6 px-4 min-[54rem]:px-10`}>
       <div className={`${titleStyles.recommendationSkeletonHeader} mb-6 flex items-center justify-between`}>
         <Skeleton className="h-8 w-40 rounded" />
         <div className={`${titleStyles.recommendationSkeletonControls} flex gap-2`}>
@@ -48,7 +48,7 @@ export function SimilarMoviesSkeleton() {
 
 export function SimilarMoviesSection({ items }: { items: MediaItem[] }) {
   if (!items.length) return null;
-  return <div className={`${titleStyles.sectionGutter} ${titleStyles.recommendationRail} mt-6 px-4 md:px-10`}><MediaSection sectionName="More like this" mediaItems={items} /></div>;
+  return <div className={`${titleStyles.sectionGutter} ${titleStyles.recommendationRail} mt-6 px-4 min-[54rem]:px-10`}><MediaSection sectionName="More like this" mediaItems={items} /></div>;
 }
 
 export function MovieDetailsMessage({ kind }: { kind: "not-found" | "error" }) {
@@ -85,7 +85,7 @@ export function MovieDetailsView({ movie, cast, companies, collection, recommend
                   src={movie.logo}
                   alt={`${movie.name} logo`}
                   fetchPriority="high"
-                  className="w-[min(15rem,65%)] [--hero-wordmark-height:4rem] md:w-[min(48rem,75%)] md:[--hero-wordmark-height:7rem]"
+                  className="w-[min(15rem,65%)] [--hero-wordmark-height:4rem] min-[54rem]:w-[min(48rem,75%)] min-[54rem]:[--hero-wordmark-height:7rem]"
                 />
               </div>
             )}
@@ -94,14 +94,14 @@ export function MovieDetailsView({ movie, cast, companies, collection, recommend
         </div>
 
         {/* Content section */}
-        <div className={`${backdropStyles.content} ${titleStyles.content} relative z-10 px-4 md:px-6 md:mx-4 pb-6`}>
+        <div className={`${backdropStyles.content} ${titleStyles.content} relative z-10 px-4 min-[54rem]:px-6 min-[54rem]:mx-4 pb-6`}>
           <div
             id="stream-loading-pill-anchor"
             className="absolute top-4 right-4 z-30 pointer-events-none"
           />
           <section aria-labelledby="movie-title" data-title-overview="" className={`${titleStyles.overview} @container`}>
-            <div className="grid min-w-0 gap-6 @3xl:grid-cols-[14rem_minmax(0,1fr)] @3xl:items-center @3xl:gap-8">
-              <div className={`${titleStyles.poster} relative mx-auto w-[clamp(12rem,56vw,15rem)] max-w-full @3xl:mx-0 @3xl:w-full`}>
+            <div className="grid min-w-0 gap-6 min-[54rem]:grid-cols-[14rem_minmax(0,1fr)] min-[54rem]:items-center min-[54rem]:gap-8">
+              <div className={`${titleStyles.poster} relative mx-auto w-[clamp(12rem,56vw,15rem)] max-w-full min-[54rem]:mx-0 min-[54rem]:w-full`}>
                 <PosterImage
                   movie={movie}
                   posterImage={movie.poster || ""}
@@ -112,14 +112,14 @@ export function MovieDetailsView({ movie, cast, companies, collection, recommend
               </div>
 
               <div className={`${titleStyles.details} flex min-w-0 flex-col gap-6 text-start`}>
-                <div className={`${titleStyles.identity} flex min-w-0 flex-col items-center gap-3 text-center @3xl:items-start @3xl:text-start`}>
+                <div className={`${titleStyles.identity} flex min-w-0 flex-col items-center gap-3 text-center min-[54rem]:items-start min-[54rem]:text-start`}>
                   <h1
                     id="movie-title"
                     className={`${titleStyles.heading} min-w-0 break-words text-3xl font-semibold leading-tight text-foreground text-balance @lg:text-4xl @5xl:text-5xl`}
                   >
                     {movie.name || ""}
                   </h1>
-                  <div className={`${titleStyles.metadata} flex flex-wrap items-center justify-center gap-2 @3xl:justify-start`}>
+                  <div className={`${titleStyles.metadata} flex flex-wrap items-center justify-center gap-2 min-[54rem]:justify-start`}>
                     {movie.year && (
                       <Badge
                         variant="secondary"
