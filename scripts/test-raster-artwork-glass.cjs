@@ -7,6 +7,7 @@ const decodeListeners = new Map();
 const canvasListeners = new Map();
 let contextLost = false;
 const targetOptions = [];
+const imageDraws = [];
 const image = {
     complete: true, naturalWidth: 1280, naturalHeight: 720,
     src: 'https://example.invalid/source.jpg', currentSrc: 'https://example.invalid/source.jpg',
@@ -24,7 +25,7 @@ function createCanvas(isTarget = false) {
         clearRect() {},
         fillRect() {},
         drawImage(source, ...args) {
-            if (source === image) sourceReads++;
+            if (source === image) { sourceReads++; imageDraws.push(args); }
             if (isTarget) commits++;
             if (source !== image && args.length === 4 && canvas !== target) {
                 // Large downsample jumps would alias a striped source on WKWebView.
@@ -103,6 +104,34 @@ assert.equal(commits, 5, 'Restore the existing image at the same geometry');
 assert.equal(target.dataset.glassPainted, 'true');
 resize();
 assert.equal(commits, 5, 'Restored pixels remain retained');
+// A `w` srcset makes naturalWidth density-corrected, so a source rectangle in
+// those units can select the wrong pixels. Draw the whole image instead, at
+// the sharp image's computed object-position.
+assert.equal(imageDraws.at(-1).length, 4, 'Hero glass draws the whole image without a source rectangle');
+let computedPosition = '50% 50%';
+image.ownerDocument = { defaultView: { getComputedStyle: () => ({ objectPosition: computedPosition }) } };
+target.parentElement.clientWidth = 315;
+target.parentElement.clientHeight = 308;
+resize();
+{
+    const [dx, dy, drawWidth, drawHeight] = imageDraws.at(-1);
+    assert.equal(drawHeight, 308, 'A tall phone hero fills the canvas height');
+    assert.ok(Math.abs(drawWidth - 308 * 16 / 9) < 1e-6);
+    assert.ok(Math.abs(dx - (315 - drawWidth) / 2) < 1e-6, 'Center the crop like object-position: center');
+    assert.equal(dy, 0);
+}
+const paints = commits;
+computedPosition = '50% 12%';
+resize();
+assert.equal(commits, paints + 1, 'Repaint when the breakpoint changes object-position');
+target.parentElement.clientWidth = 640;
+target.parentElement.clientHeight = 300;
+resize();
+{
+    const [, dy, , drawHeight] = imageDraws.at(-1);
+    assert.ok(Math.abs(dy - (300 - drawHeight) * .12) < 1e-6, 'Follow the desktop vertical position');
+}
+delete image.ownerDocument;
 h.unmount();
 assert.equal(canvasListeners.size, 0);
 assert.equal(decodeListeners.size, 0);

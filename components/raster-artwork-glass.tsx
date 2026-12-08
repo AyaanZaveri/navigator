@@ -23,16 +23,39 @@ const profiles = {
     }),
 };
 
+type Offset = (free: number, ratio: number) => number;
+
+/** Read the sibling image's computed `object-position`, so the raster uses
+ * the same crop as the sharp image at every breakpoint. */
+function objectPosition(image: HTMLImageElement, profile: Profile): { key: string; x: Offset; y: Offset } {
+    const fallback = [.5, profile === "hero" ? .24 : .5];
+    const value = image.ownerDocument?.defaultView?.getComputedStyle?.(image).objectPosition ?? "";
+    const tokens = value.trim().split(/\s+/);
+    const axis = (token: string | undefined, preset: number): Offset => {
+        const number = Number.parseFloat(token ?? "");
+        if (token?.endsWith("%") && Number.isFinite(number)) return free => free * number / 100;
+        if (token?.endsWith("px") && Number.isFinite(number)) return (_free, ratio) => number * ratio;
+        return free => free * preset;
+    };
+    const valid = tokens.length === 2;
+    return { key: value, x: axis(valid ? tokens[0] : undefined, fallback[0]), y: axis(valid ? tokens[1] : undefined, fallback[1]) };
+}
+
 function paintGlass(canvas: HTMLCanvasElement, image: HTMLImageElement, profile: Profile) {
     const parent = canvas.parentElement;
     if (!parent || !image.complete || !image.naturalWidth || !parent.clientWidth || !parent.clientHeight) return false;
     const width = Math.min(profile === "hero" ? 640 : 480, parent.clientWidth);
     const ratio = width / parent.clientWidth;
     const height = Math.max(1, Math.round(parent.clientHeight * ratio));
+    // With a `w` srcset, naturalWidth is density-corrected, but a drawImage
+    // source rectangle can use bitmap pixels (WebKit). Use the natural size
+    // only for its aspect ratio and draw the whole image into a destination
+    // rectangle, so no source coordinates are involved.
     const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
-    const sourceWidth = width / scale, sourceHeight = height / scale;
-    const sx = (image.naturalWidth - sourceWidth) / 2;
-    const sy = (image.naturalHeight - sourceHeight) * (profile === "hero" ? .24 : .5);
+    const drawWidth = image.naturalWidth * scale, drawHeight = image.naturalHeight * scale;
+    const position = objectPosition(image, profile);
+    const dx = position.x(width - drawWidth, ratio);
+    const dy = position.y(height - drawHeight, ratio);
     // Resume glass is a small static raster. Prefer a software backing so
     // WebKit does not need to promote an accelerated canvas on card press.
     // Keep the original decode and downsampling path, with no readback.
@@ -48,7 +71,7 @@ function paintGlass(canvas: HTMLCanvasElement, image: HTMLImageElement, profile:
     base.width = composite.width = scratch.width = width;
     base.height = composite.height = scratch.height = height;
     baseContext.imageSmoothingQuality = "high";
-    baseContext.drawImage(image, sx, sy, sourceWidth, sourceHeight, 0, 0, width, height);
+    baseContext.drawImage(image, dx, dy, drawWidth, drawHeight);
     for (const { radius, stops } of profiles[profile]) {
         // Interpolate through a series of small steps. A single large
         // downsample in WebKit aliases high-frequency artwork into color
@@ -117,7 +140,8 @@ export function RasterArtworkGlass({ source, profile, className }: {
         const preference = window.matchMedia("(prefers-reduced-transparency: reduce)");
         const draw = () => {
             if (disposed || contextLost || preference.matches) return;
-            const key = JSON.stringify([image.currentSrc || image.src, parent.clientWidth, parent.clientHeight]);
+            const key = JSON.stringify([image.currentSrc || image.src, parent.clientWidth, parent.clientHeight,
+                objectPosition(image, profile).key]);
             if (key === painted) return;
             try {
                 if (paintGlass(canvas, image, profile)) {
