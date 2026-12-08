@@ -70,29 +70,86 @@ function libraryIndex(session: JellyfinSession, signal?: AbortSignal): Promise<I
     return index;
 }
 
-const PLAYABLE_FIELDS = "MediaSources,Path";
+type Kind = "movie" | "series";
+const ITEM_TYPES: Record<Kind, string> = { movie: "Movie", series: "Series" };
+/** An ID that no title has. A server that filters by provider ID returns nothing for it. */
+const UNKNOWN_ID = "imdb.tt0000000000";
+const providerFilters = new Map<string, { expires: number; works: Promise<boolean> }>();
+
+function findByProviderId(session: JellyfinSession, kind: Kind, value: string, signal?: AbortSignal) {
+    return jellyfin<{ Items?: IndexItem[] }>(session, "/Items", {
+        signal,
+        query: {
+            userId: session.userId, recursive: true, includeItemTypes: ITEM_TYPES[kind], anyProviderIdEquals: value,
+            fields: "ProviderIds", limit: 2, enableImages: false, enableUserData: false, enableTotalRecordCount: false,
+        },
+    }).then(result => result?.Items ?? []);
+}
+
+/** Older Jellyfin versions ignore `anyProviderIdEquals` and list other titles. Ask once in a while. */
+function providerFilterWorks(session: JellyfinSession, signal?: AbortSignal): Promise<boolean> {
+    const cacheKey = `${session.server}|${session.userId}`;
+    const cached = providerFilters.get(cacheKey);
+    if (cached && cached.expires > Date.now()) return cached.works;
+    const works = findByProviderId(session, "movie", UNKNOWN_ID, signal).then(items => items.length === 0);
+    providerFilters.delete(cacheKey);
+    providerFilters.set(cacheKey, { expires: Date.now() + INDEX_TTL_MS, works });
+    if (providerFilters.size > MAX_INDEXES) providerFilters.delete(providerFilters.keys().next().value!);
+    works.catch(() => { if (providerFilters.get(cacheKey)?.works === works) providerFilters.delete(cacheKey); });
+    return works;
+}
+
+/** Some servers, such as AIOMetadata, list only part of a large catalog. Ask for a missing title by its ID. */
+async function lookupByProviderId(session: JellyfinSession, kind: Kind, key: string, signal?: AbortSignal): Promise<string | null> {
+    const items = await findByProviderId(session, kind, key.replace(":", "."), signal);
+    const id = items.length === 1 ? items[0].Id : undefined;
+    if (typeof id !== "string") return null;
+    // A server may know a show by its IMDb ID without listing that ID in ProviderIds.
+    return indexKeys(items[0].ProviderIds).includes(key) || await providerFilterWorks(session, signal) ? id : null;
+}
+
+async function findItemId(session: JellyfinSession, kind: Kind, key: string, signal?: AbortSignal): Promise<string | null> {
+    const titles = (await libraryIndex(session, signal))[kind];
+    const known = titles.get(key);
+    if (known) return known;
+    const found = await lookupByProviderId(session, kind, key, signal);
+    // Later episodes of the same show skip the lookup.
+    if (found) titles.set(key, found);
+    return found;
+}
+
+/** Jellyfin clients get playable files from PlaybackInfo. Some servers list an episode's files only here. */
+function playbackSources(session: JellyfinSession, itemId: string, signal?: AbortSignal): Promise<MediaSource[]> {
+    return jellyfin<{ MediaSources?: MediaSource[] }>(session, `/Items/${encodeURIComponent(itemId)}/PlaybackInfo`, {
+        signal, query: { userId: session.userId },
+    }).then(result => result?.MediaSources ?? []);
+}
 
 async function findItem(session: JellyfinSession, type: string, id: string, signal?: AbortSignal): Promise<PlayableItem | null> {
     const parsed = parseMediaId(id);
     if (!parsed || (type !== "movie" && type !== "series")) return null;
-    const index = await libraryIndex(session, signal);
+    if (type === "movie" ? parsed.season !== undefined : parsed.season === undefined || parsed.episode === undefined) return null;
+    const itemId = await findItemId(session, type, parsed.key, signal);
+    if (!itemId) return null;
     if (type === "movie") {
-        const itemId = parsed.season === undefined ? index.movie.get(parsed.key) : undefined;
-        if (!itemId) return null;
-        const result = await jellyfin<{ Items?: PlayableItem[] }>(session, "/Items", {
-            signal, query: { userId: session.userId, ids: itemId, fields: PLAYABLE_FIELDS, enableImages: false },
-        });
-        return result?.Items?.[0] ?? null;
+        const [result, sources] = await Promise.all([
+            jellyfin<{ Items?: PlayableItem[] }>(session, "/Items", {
+                signal, query: { userId: session.userId, ids: itemId, enableImages: false, enableUserData: false },
+            }),
+            playbackSources(session, itemId, signal),
+        ]);
+        const item = result?.Items?.[0];
+        return item ? { ...item, MediaSources: sources } : null;
     }
-    const seriesId = index.series.get(parsed.key);
-    if (!seriesId || parsed.season === undefined || parsed.episode === undefined) return null;
-    const result = await jellyfin<{ Items?: PlayableItem[] }>(session, `/Shows/${encodeURIComponent(seriesId)}/Episodes`, {
-        signal, query: { userId: session.userId, season: parsed.season, fields: PLAYABLE_FIELDS, enableImages: false, enableUserData: false },
+    const result = await jellyfin<{ Items?: PlayableItem[] }>(session, `/Shows/${encodeURIComponent(itemId)}/Episodes`, {
+        signal, query: { userId: session.userId, season: parsed.season, enableImages: false, enableUserData: false },
     });
-    const episode = parsed.episode;
+    const episode = parsed.episode!;
     // One file can hold several episodes, such as a double-length premiere.
-    return (result?.Items ?? []).find(item => item.ParentIndexNumber === parsed.season && typeof item.IndexNumber === "number"
-        && item.IndexNumber <= episode && episode <= (item.IndexNumberEnd ?? item.IndexNumber)) ?? null;
+    const item = (result?.Items ?? []).find(item => item.ParentIndexNumber === parsed.season && typeof item.IndexNumber === "number"
+        && item.IndexNumber <= episode && episode <= (item.IndexNumberEnd ?? item.IndexNumber));
+    if (typeof item?.Id !== "string" || item.LocationType === "Virtual") return null;
+    return { ...item, MediaSources: await playbackSources(session, item.Id, signal) };
 }
 
 function resolution(video: MediaStream | undefined) {
@@ -139,7 +196,12 @@ export function technicalLine(source: MediaSource): string {
 const WEB_CONTAINERS = new Set(["mp4", "m4v", "webm", "mov"]);
 
 function basename(path: string | undefined) {
-    return path?.split(/[\\/]/).pop() || undefined;
+    if (!path) return undefined;
+    // A server may point at a remote file by URL, with an encoded name.
+    if (/^https?:\/\//i.test(path)) {
+        try { path = decodeURIComponent(new URL(path).pathname); } catch { return undefined; }
+    }
+    return path.split(/[\\/]/).pop() || undefined;
 }
 
 export function toStreams(session: JellyfinSession, item: PlayableItem): StremioStream[] {
