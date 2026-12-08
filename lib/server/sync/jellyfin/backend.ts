@@ -78,6 +78,14 @@ export function movieRecord(titleId: string, item: Item): LibraryItemRecord | nu
     };
 }
 
+/** A title in the library with nothing played or saved. An unmark in Jellyfin can leave a title like this. */
+export function placeholder(titleId: string, type: "movie" | "series"): LibraryItemRecord {
+    return {
+        _id: titleId, type, name: "", poster: null, ...membership(false), _mtime: new Date(0).toISOString(),
+        state: type === "series" ? { watchedVideoIds: [] } : { flaggedWatched: 0, timesWatched: 0 }, navigatorPlaceholder: true,
+    };
+}
+
 /** A show as a Stremio-shaped record, from some or all of its episodes. Played episodes become
  * watched episode IDs. A finished latest episode hands Continue Watching to the next one, as Navigator does.
  * `series` is the show itself, which says whether it is a favorite. */
@@ -301,12 +309,11 @@ export function jellyfinBackend(session: JellyfinSession): LibraryBackend {
         const byId = new Map(itemIds.length ? (await items(itemIds, signal)).map(item => [item.Id, item]) : []);
         for (const title of found) {
             const item = title.movie ? byId.get(title.movie) : undefined;
-            const record = item && movieRecord(title.id, item);
-            if (record) records.push(record);
+            if (item) records.push(movieRecord(title.id, item) ?? placeholder(title.id, "movie"));
         }
         await inBatches(found.filter(title => title.series), async title => {
             const record = seriesRecord(title.id, await episodes(title.series!, signal), undefined, byId.get(title.series!));
-            if (record) records.push(record);
+            records.push(record ?? placeholder(title.id, "series"));
         });
         return records;
     }

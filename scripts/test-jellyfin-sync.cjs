@@ -82,6 +82,12 @@ const show = [
     assert.equal(same.state.video_id, 'tt9:1:3');
 
     // Writes: playback of episode 3 from any stream source moves Jellyfin's resume point and marks episode 2.
+    // A title in the library with nothing played is an empty record, so Navigator notices an unmark in Jellyfin.
+    server = fakeServer();
+    records = await server.backend.jellyfinBackend(user()).readLibrary(['tt1', 'tt9']);
+    assert.deepEqual(plain(records.map(record => [record._id, record.navigatorPlaceholder, record.removed]).sort()),
+        [['tt1', true, true], ['tt9', true, true]]);
+    assert.deepEqual(plain(records.find(record => record._id === 'tt9').state.watchedVideoIds), []);
     server = fakeServer({ episodes: show });
     jf = server.backend.jellyfinBackend(user());
     await jf.writeLibrary([{ _id: 'tt9', type: 'series', name: 'Show', _mtime: d(10), state: {

@@ -53,6 +53,9 @@ export type LibraryItemRecord = {
     /** A one-time instruction for row-based backends. It is never stored.
      * Merged reads only add history, so removals must be explicit. */
     navigatorChange?: LibraryChange;
+    /** The title is in this service, with nothing watched or saved. It only tells Navigator that
+     * the service could answer for the title, so an unmark there is noticed. It is never merged. */
+    navigatorPlaceholder?: boolean;
     [key: string]: unknown;
 };
 

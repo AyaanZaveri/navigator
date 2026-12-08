@@ -4,6 +4,7 @@ import { getAuthData } from "@/lib/server/auth";
 import { readAll, readMirrors, writeAll } from "./fanout";
 import { mergeAddons, mergeLibraryItems } from "./merge";
 import { delivered, retryLater, withPending } from "./retry";
+import { reconcileUnwatched, type LibrarySource } from "./unwatched";
 import type { LibraryBackend, LibraryItemRecord, SyncBackend } from "./types";
 
 export async function syncBackends(): Promise<SyncBackend[]> {
@@ -17,14 +18,16 @@ function libraryBackends({ backends, libraryMirrors = [] }: { backends: SyncBack
 }
 
 /** Accounts and Jellyfin act as one library. A read combines them all, and a
- * write goes to each. An account must answer. Jellyfin is best effort. */
+ * write goes to each. An account must answer. Jellyfin is best effort.
+ * A read of chosen titles also notices a title unmarked in another app, and sends that to the rest. */
 export async function readLibrary(ids: string[] | null): Promise<LibraryItemRecord[]> {
     const { required, optional } = libraryBackends(await getAuthData());
-    const [accounts, mirrors] = await Promise.all([
-        readAll(required, backend => backend.readLibrary(ids)),
-        readMirrors(optional, backend => backend.readLibrary(ids)),
-    ]);
-    return mergeLibraryItems([...accounts, ...mirrors]);
+    const read = async (backend: LibraryBackend): Promise<LibrarySource> => ({ backend, records: await backend.readLibrary(ids) });
+    const [accounts, mirrors] = await Promise.all([readAll(required, read), readMirrors(optional, read)]);
+    const sources = [...accounts, ...mirrors];
+    const merged = mergeLibraryItems(sources.map(({ records }) => records.filter(record => !record.navigatorPlaceholder)));
+    if (ids === null) return merged;
+    return reconcileUnwatched(sources, [...required, ...optional], merged, writeLibrary);
 }
 
 export async function writeLibrary(changes: LibraryItemRecord[]): Promise<void> {
