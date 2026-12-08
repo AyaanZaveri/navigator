@@ -77,15 +77,21 @@ export class SyncRequestError extends Error {
     }
 }
 
-export interface SyncBackend {
-    readonly provider: SyncProvider;
+/** A service that keeps watch progress and history. */
+export interface LibraryBackend {
+    readonly provider: SyncProvider | "jellyfin";
     /** Stable, non-secret key for this account and profile. */
     readonly key: string;
-    readAddons(): Promise<StremioAddon[]>;
-    writeAddons(_addons: StremioAddon[]): Promise<void>;
-    /** `null` reads the whole library. */
+    /** `null` reads the recent library, enough for Continue Watching. */
     readLibrary(_ids: string[] | null): Promise<LibraryItemRecord[]>;
     writeLibrary(_changes: LibraryItemRecord[]): Promise<void>;
+}
+
+/** A signed-in account. It also keeps add-ons. */
+export interface SyncBackend extends LibraryBackend {
+    readonly provider: SyncProvider;
+    readAddons(): Promise<StremioAddon[]>;
+    writeAddons(_addons: StremioAddon[]): Promise<void>;
 }
 
 export function retryAfterMs(response: Response): number | undefined {

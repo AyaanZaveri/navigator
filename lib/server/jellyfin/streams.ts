@@ -18,7 +18,13 @@ type PlayableItem = {
     Id?: string; Name?: string; Type?: string; IndexNumber?: number; IndexNumberEnd?: number; ParentIndexNumber?: number;
     LocationType?: string; MediaSources?: MediaSource[];
 };
-type Index = { movie: Map<string, string>; series: Map<string, string> };
+type Index = {
+    movie: Map<string, string>; series: Map<string, string>;
+    /** Navigator's title IDs for each Jellyfin movie and show, IMDb first. */
+    titles: Map<string, string[]>;
+    /** IDs a lookup did not find. The index expires after a few minutes, so a new title shows up then. */
+    missing: Set<string>;
+};
 
 const INDEX_TTL_MS = 5 * 60_000;
 const MAX_INDEXES = 32;
@@ -54,11 +60,13 @@ function libraryIndex(session: JellyfinSession, signal?: AbortSignal): Promise<I
             enableImages: false, enableUserData: false, enableTotalRecordCount: false,
         },
     }).then(result => {
-        const built: Index = { movie: new Map(), series: new Map() };
+        const built: Index = { movie: new Map(), series: new Map(), titles: new Map(), missing: new Set() };
         for (const item of result?.Items ?? []) {
             const target = item.Type === "Movie" ? built.movie : item.Type === "Series" ? built.series : null;
             if (!target || typeof item.Id !== "string") continue;
-            for (const key of indexKeys(item.ProviderIds)) if (!target.has(key)) target.set(key, item.Id);
+            const keys = indexKeys(item.ProviderIds);
+            for (const key of keys) if (!target.has(key)) target.set(key, item.Id);
+            if (keys.length) built.titles.set(item.Id, keys.map(titleIdOf));
         }
         return built;
     });
@@ -108,15 +116,37 @@ async function lookupByProviderId(session: JellyfinSession, kind: Kind, key: str
     return indexKeys(items[0].ProviderIds).includes(key) || await providerFilterWorks(session, signal) ? id : null;
 }
 
-async function findItemId(session: JellyfinSession, kind: Kind, key: string, signal?: AbortSignal): Promise<string | null> {
-    const titles = (await libraryIndex(session, signal))[kind];
+/** `imdb:tt1` becomes `tt1`. A TMDB key is already a Navigator ID. */
+function titleIdOf(key: string) {
+    return key.startsWith("imdb:") ? key.slice(5) : key;
+}
+
+/** Finds the Jellyfin movie or show for an index key. Without `lookup`, only the library index is used. */
+export async function findItemId(session: JellyfinSession, kind: Kind, key: string, signal?: AbortSignal,
+    { lookup = true } = {}): Promise<string | null> {
+    const index = await libraryIndex(session, signal);
+    const titles = index[kind];
     const known = titles.get(key);
     if (known) return known;
+    if (!lookup || index.missing.has(`${kind}:${key}`)) return null;
     const found = await lookupByProviderId(session, kind, key, signal);
-    // Later episodes of the same show skip the lookup.
-    if (found) titles.set(key, found);
+    // Later episodes of the same show skip the lookup. A title that isn't there is not asked for again soon.
+    if (found) titles.set(key, found); else index.missing.add(`${kind}:${key}`);
     return found;
 }
+
+/** Navigator's title IDs for Jellyfin movies and shows in the library index. */
+export async function jellyfinTitleIds(session: JellyfinSession, signal?: AbortSignal): Promise<Map<string, string[]>> {
+    return (await libraryIndex(session, signal)).titles;
+}
+
+/** The index key for a Navigator title ID, such as `imdb:tt1` for `tt1`. */
+export function titleKey(id: string): string | null {
+    const parsed = parseMediaId(id);
+    return parsed && parsed.season === undefined ? parsed.key : null;
+}
+
+export { indexKeys, titleIdOf };
 
 /** Jellyfin clients get playable files from PlaybackInfo. Some servers list an episode's files only here. */
 function playbackSources(session: JellyfinSession, itemId: string, signal?: AbortSignal): Promise<MediaSource[]> {

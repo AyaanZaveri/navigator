@@ -30,7 +30,7 @@ function authorization(deviceId: string, token?: string) {
 }
 
 type Request = {
-    method?: "GET" | "POST"; body?: unknown; token?: string; signal?: AbortSignal;
+    method?: "GET" | "POST" | "DELETE"; body?: unknown; token?: string; signal?: AbortSignal;
     query?: Record<string, string | number | boolean | undefined>;
     /** Only for the first, unauthenticated check of an address. Reports where the server really is. */
     followRedirects?: (_finalUrl: URL) => void;

@@ -33,10 +33,6 @@ import { episodeCoordinates, FINISHED_RATIO, followingEpisode, playbackFinished 
 import { fetchEpisodes } from "./tv-shows";
 import { resolveTMDBPlaybackId } from "@/lib/tmdb-discovery";
 import { parseSeriesRouteId } from "@/lib/series-route";
-import { cookies } from "next/headers";
-import { parseJellyfinStream } from "@/lib/media/jellyfin-playback";
-import { JELLYFIN_COOKIE, readJellyfinSession } from "@/lib/server/jellyfin/session";
-import { reportJellyfinPlayback } from "@/lib/server/jellyfin/playstate";
 
 const ADDON_RESOURCE_TIMEOUT_MS = 3_500;
 
@@ -635,8 +631,6 @@ export interface PlaybackReportInput {
   creditsStartSeconds?: number;
   sessionId?: string;
   watchedTimeSeconds?: number;
-  /** The Jellyfin stream address without its token, when the stream came from Jellyfin. */
-  jellyfinSource?: string;
   paused?: boolean;
 }
 
@@ -863,31 +857,9 @@ async function upsertPlaybackState(
   }
 }
 
-/** Jellyfin is an extra destination for a Jellyfin stream. Its failures never hold back or retry Stremio and
- * Nuvio sync. Jellyfin clients report progress every few seconds, so the next report replaces a missed one. */
-async function reportToJellyfin(kind: PlaybackReportKind, input: PlaybackReportInput): Promise<void> {
-  if (typeof input?.jellyfinSource !== "string") return;
-  try {
-    const session = await readJellyfinSession((await cookies()).get(JELLYFIN_COOKIE)?.value);
-    const target = session && parseJellyfinStream(input.jellyfinSource, session.server);
-    if (!session || !target) return;
-    const position = toMilliseconds(input.currentTimeSeconds);
-    const credits = input.creditsStartSeconds === undefined ? undefined : toMilliseconds(input.creditsStartSeconds);
-    await reportJellyfinPlayback(session, kind, {
-      ...target,
-      positionSeconds: position / 1000,
-      playSessionId: typeof input.sessionId === "string" && /^[\w-]{1,128}$/.test(input.sessionId) ? input.sessionId : undefined,
-      paused: input.paused === true,
-      finished: kind === "stopped" && (input.ended === true || playbackFinished(position, toMilliseconds(input.durationSeconds), credits)),
-    }, AbortSignal.timeout(8_000));
-  } catch {
-    // An offline server is expected. Keep its address and token out of shared logs.
-  }
-}
-
 async function reportPlayback(kind: PlaybackReportKind, input: PlaybackReportInput): Promise<PlaybackReportResult> {
-  const [result] = await Promise.all([upsertPlaybackState(kind, input), reportToJellyfin(kind, input)]);
-  return result;
+  // The sync store writes every account and Jellyfin, whatever the stream source.
+  return upsertPlaybackState(kind, input);
 }
 
 export async function reportPlaybackStart(
