@@ -1830,7 +1830,7 @@ dependencies = [
 
 [[package]]
 name = "navigator-desktop"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "aiostreams-container",
  "aiostreams-thumbs",
