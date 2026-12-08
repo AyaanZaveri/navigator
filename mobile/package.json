@@ -8,6 +8,7 @@
     "android": "APP_VARIANT=development expo start --android",
     "ios": "APP_VARIANT=development expo start --ios",
     "typecheck": "tsc --noEmit",
+    "licenses": "node scripts/generate-open-source-licenses.mjs",
     "test": "tsx --test tests/*.test.mjs",
     "dev:client": "APP_VARIANT=development expo start --dev-client"
   },

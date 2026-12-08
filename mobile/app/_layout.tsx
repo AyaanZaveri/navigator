@@ -97,6 +97,8 @@ export default function RootLayout() {
               <ExperimentalStack initialRouteName="(tabs)" screenOptions={{ headerShown: false }}>
                 <ExperimentalStack.Screen name="(tabs)" />
                 <ExperimentalStack.Screen name="design-system" options={{ headerShown: true, title: 'Design system' }} />
+                <ExperimentalStack.Screen name="licenses/index" options={{ headerShown: true, title: 'Open source licenses' }} />
+                <ExperimentalStack.Screen name="licenses/[id]" options={{ headerShown: true, title: 'License' }} />
               </ExperimentalStack>
             ) : (
               <Stack initialRouteName="(tabs)" screenOptions={{ headerShown: false, headerShadowVisible: false }}>
@@ -105,6 +107,8 @@ export default function RootLayout() {
                 <Stack.Screen name="series/[id]/index" options={titleGestureOptions} />
                 <Stack.Screen name="series/[id]/[season]/[episode]" options={titleGestureOptions} />
                 <Stack.Screen name="design-system" options={{ headerShown: true, title: 'Design system' }} />
+                <Stack.Screen name="licenses/index" options={{ headerShown: true, title: 'Open source licenses' }} />
+                <Stack.Screen name="licenses/[id]" options={{ headerShown: true, title: 'License' }} />
               </Stack>
             )}
             <PortalHost />

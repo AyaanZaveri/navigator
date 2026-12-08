@@ -1,0 +1,164 @@
+{
+  "$comment": "Native libraries and assets that npm does not describe. Text paths are relative to mobile/. Run `npm run licenses` after a change.",
+  "entries": [
+    {
+      "name": "Navigator",
+      "group": "app",
+      "license": "GPL-3.0-only",
+      "url": "https://github.com/AyaanZaveri/navigator",
+      "texts": ["../LICENSE"]
+    },
+    {
+      "name": "AetherEngine",
+      "group": "playback",
+      "platforms": ["ios"],
+      "version": "7.76.0",
+      "license": "LGPL-3.0 with App Store exception",
+      "url": "https://github.com/superuser404notfound/AetherEngine/tree/7.76.0",
+      "texts": ["licenses/texts/aether-engine.txt", "../LICENSE"]
+    },
+    {
+      "name": "FFmpeg",
+      "group": "playback",
+      "platforms": ["ios"],
+      "version": "n8.1.3 (FFmpegBuild 3.19.3)",
+      "license": "LGPL-2.1-or-later",
+      "url": "https://github.com/superuser404notfound/FFmpegBuild/tree/3.19.3",
+      "texts": ["licenses/texts/lgpl-2.1.txt"]
+    },
+    {
+      "name": "dav1d",
+      "group": "playback",
+      "platforms": ["ios"],
+      "license": "BSD-2-Clause",
+      "url": "https://github.com/superuser404notfound/FFmpegBuild/tree/3.19.3",
+      "texts": ["licenses/texts/dav1d.txt"]
+    },
+    {
+      "name": "zimg",
+      "group": "playback",
+      "platforms": ["ios"],
+      "license": "WTFPL",
+      "url": "https://github.com/superuser404notfound/FFmpegBuild/tree/3.19.3",
+      "texts": ["licenses/texts/zimg.txt"]
+    },
+    {
+      "name": "libzvbi",
+      "group": "playback",
+      "platforms": ["ios"],
+      "license": "LGPL-2.0-or-later and MIT",
+      "url": "https://github.com/superuser404notfound/FFmpegBuild/tree/3.19.3",
+      "texts": ["licenses/texts/lgpl-2.1.txt", "licenses/texts/libzvbi-ure.txt"]
+    },
+    {
+      "name": "libdovi (dovi_tool)",
+      "group": "playback",
+      "platforms": ["ios"],
+      "version": "LibDovi 2.2.0",
+      "license": "MIT",
+      "url": "https://github.com/quietvoid/dovi_tool",
+      "texts": ["licenses/texts/dovi-tool.txt", "licenses/texts/libdovi.txt"]
+    },
+    {
+      "name": "Anime4K",
+      "group": "playback",
+      "platforms": ["ios"],
+      "license": "MIT",
+      "url": "https://github.com/bloc97/Anime4K",
+      "texts": ["licenses/texts/anime4k.txt"]
+    },
+    {
+      "name": "AndroidX Media3",
+      "group": "playback",
+      "platforms": ["android"],
+      "versionFrom": "media3",
+      "license": "Apache-2.0",
+      "url": "https://github.com/androidx/media",
+      "texts": ["licenses/texts/media3.txt"]
+    },
+    {
+      "name": "Jellyfin Media3 FFmpeg decoder",
+      "group": "playback",
+      "platforms": ["android"],
+      "versionFrom": "jellyfin-decoder",
+      "license": "GPL-3.0",
+      "url": "https://github.com/jellyfin/jellyfin-androidx-media",
+      "texts": ["../LICENSE"]
+    },
+    {
+      "name": "SDWebImage",
+      "group": "images",
+      "platforms": ["ios"],
+      "versionFrom": "spm:SDWebImage",
+      "license": "MIT",
+      "url": "https://github.com/SDWebImage/SDWebImage",
+      "texts": ["licenses/texts/sdwebimage.txt"]
+    },
+    {
+      "name": "SDWebImageAVIFCoder",
+      "group": "images",
+      "platforms": ["ios"],
+      "versionFrom": "spm:SDWebImageAVIFCoder",
+      "license": "MIT",
+      "url": "https://github.com/SDWebImage/SDWebImageAVIFCoder",
+      "texts": ["licenses/texts/sdwebimage-avif-coder.txt"]
+    },
+    {
+      "name": "SDWebImageSVGCoder",
+      "group": "images",
+      "platforms": ["ios"],
+      "versionFrom": "spm:SDWebImageSVGCoder",
+      "license": "MIT",
+      "url": "https://github.com/SDWebImage/SDWebImageSVGCoder",
+      "texts": ["licenses/texts/sdwebimage-svg-coder.txt"]
+    },
+    {
+      "name": "SDWebImageWebPCoder",
+      "group": "images",
+      "platforms": ["ios"],
+      "versionFrom": "spm:SDWebImageWebPCoder",
+      "license": "MIT",
+      "url": "https://github.com/SDWebImage/SDWebImageWebPCoder",
+      "texts": ["licenses/texts/sdwebimage-webp-coder.txt"]
+    },
+    {
+      "name": "libavif",
+      "group": "images",
+      "platforms": ["ios"],
+      "versionFrom": "spm:libavif",
+      "license": "BSD-2-Clause",
+      "url": "https://github.com/AOMediaCodec/libavif",
+      "texts": ["licenses/texts/libavif.txt"]
+    },
+    {
+      "name": "libaom",
+      "group": "images",
+      "platforms": ["ios"],
+      "license": "BSD-2-Clause",
+      "url": "https://aomedia.googlesource.com/aom",
+      "texts": ["licenses/texts/libaom.txt", "licenses/texts/libaom-patents.txt"]
+    },
+    {
+      "name": "libwebp",
+      "group": "images",
+      "platforms": ["ios"],
+      "license": "BSD-3-Clause",
+      "url": "https://chromium.googlesource.com/webm/libwebp",
+      "texts": ["licenses/texts/libwebp.txt", "licenses/texts/libwebp-patents.txt"]
+    },
+    {
+      "name": "Sunghyun Sans",
+      "group": "design",
+      "license": "OFL-1.1",
+      "url": "https://github.com/anaclumos/sunghyun-sans",
+      "texts": ["assets/fonts/LICENSE"]
+    },
+    {
+      "name": "React Native Reusables",
+      "group": "design",
+      "license": "MIT",
+      "url": "https://github.com/founded-labs/react-native-reusables",
+      "texts": ["REUSABLES-LICENSE"]
+    }
+  ]
+}
