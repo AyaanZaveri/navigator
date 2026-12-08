@@ -24,7 +24,8 @@ export default function SegmentedControl({ options, value, onValueChange, label,
   const id = useId();
   const reduced = useReducedMotion();
   const track = useRef<HTMLDivElement>(null);
-  const [selection, setSelection] = useState<{ x: number; width: number } | null>(null);
+  const [selection, setSelection] = useState<{ x: number; width: number; instant: boolean } | null>(null);
+  const measuredValue = useRef<string | null>(null);
 
   // Local offsets never include the page scroll position. Shared layout projection
   // can otherwise carry the scroll delta into the highlight's vertical animation.
@@ -34,7 +35,11 @@ export default function SegmentedControl({ options, value, onValueChange, label,
     const measure = () => {
       const button = node.querySelector<HTMLElement>('[aria-pressed="true"]');
       if (!button) return;
-      const next = { x: button.offsetLeft, width: button.offsetWidth };
+      // The highlight glides only to a newly chosen option. When the same option moves or resizes with its
+      // container, it follows at once; a spring there lags behind and spills past a shrinking track.
+      const instant = measuredValue.current === value;
+      measuredValue.current = value;
+      const next = { x: button.offsetLeft, width: button.offsetWidth, instant };
       setSelection(previous => previous?.x === next.x && previous.width === next.width ? previous : next);
     };
     measure();
@@ -95,7 +100,7 @@ export default function SegmentedControl({ options, value, onValueChange, label,
     <div ref={track} className={styles.track}>
       {selection && <motion.span className={styles.selection} initial={false}
         animate={{ x: selection.x, width: selection.width }}
-        transition={reduced ? { duration: 0 } : motionTokens.spring.snappy} aria-hidden="true" />}
+        transition={reduced || selection.instant ? { duration: 0 } : motionTokens.spring.snappy} aria-hidden="true" />}
       {options.map((option, index) => {
         const button = <button key={option.value} id={`${id}-${option.value}`} className={styles.button} type="button" data-value={option.value} aria-pressed={value === option.value} disabled={option.disabled} tabIndex={index === selectedIndex ? 0 : -1} onClick={() => onValueChange(option.value)} onKeyDown={onKeyDown} onPointerEnter={onOptionIntent ? () => onOptionIntent(option.value) : undefined} onFocus={onOptionIntent ? () => onOptionIntent(option.value) : undefined} draggable={false}>
         <span className={styles.label}>{option.icon}<span data-segment-label>{option.label}</span>{option.accessory}</span>
