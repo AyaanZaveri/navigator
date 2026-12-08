@@ -337,6 +337,9 @@ test('player uses iOS Liquid Glass and inexpensive Android chrome, landscape lau
   assert.match(overlay, /reducedMotion \? styles.loadingLogoReduced : styles.loadingLogo/);
   assert.match(overlay, /reducedMotion \? styles.loadingBarReduced : styles.loadingBar/);
   assert.match(overlay, /animationDuration: 2880/);
+  assert.match(overlay, /slot=\{loadingWordmarkSlot\(width, height\)\}/);
+  assert.match(overlay, /width: Math.min\(Math.max\(shortSide \* 0.8, width \* 0.55\), 560\)/);
+  assert.match(overlay, /height: Math.min\(height \* 0.26, 140\)/);
   assert.match(overlay, /'50%': \{ opacity: 0.95, transform: \[\{ scale: 1.015 \}\] \}/);
 });
 

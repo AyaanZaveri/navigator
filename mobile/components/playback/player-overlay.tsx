@@ -832,6 +832,15 @@ export function PlayerOverlay({
   );
 }
 
+/** Use the window width in landscape so wide logos fill the frame as on web. */
+export function loadingWordmarkSlot(width: number, height: number) {
+  const shortSide = Math.min(width, height);
+  return {
+    width: Math.min(Math.max(shortSide * 0.8, width * 0.55), 560),
+    height: Math.min(height * 0.26, 140),
+  };
+}
+
 /** Keep the artwork and wordmark together through the first-frame crossfade. */
 function PlayerLoadingArtwork({ metadata, visible }: { metadata: PlayerMetadata; visible: boolean }) {
   const [mounted, setMounted] = useState(visible);
@@ -882,7 +891,7 @@ function PlayerLoadingArtwork({ metadata, visible }: { metadata: PlayerMetadata;
             logo={logo}
             uri={metadata.logo}
             light={false}
-            slot={{ width: Math.min(shortSide * 0.72, 380), height: Math.min(shortSide * 0.24, 112) }}
+            slot={loadingWordmarkSlot(width, height)}
           /> : !metadata.logo && <Text numberOfLines={2} style={styles.loadingFallback}>{metadata.title}</Text>}
         </Animated.View>
         <View style={[styles.loadingTrack, { width: Math.min(shortSide * 0.36, 180) }]}>
