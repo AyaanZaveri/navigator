@@ -61,6 +61,12 @@ export function patchWebGpuRuntime(source, version) {
             return S.setHDROutputEnabled(enabled);
         }`)
         .replace(statistics, statistics + 'hdrOutput:S.executorPlan?.output?.format==="rgba16float"&&S.executorPlan?.output?.toneMapping==="extended",');
+    // The runtime bundles its own Mediabunny copy, and the app also imports
+    // Mediabunny for previews and metadata. The copies never share objects,
+    // so their shared "loaded" flag only logs a false duplicate warning.
+    const duplicate = /globalThis\[(\w+)\]&&\$\._error\(`\[WARNING\]\nMediabunny was loaded twice\.[^`]*`\);globalThis\[\1\]=!0;/g;
+    if ([...patched.matchAll(duplicate)].length !== 1) throw new Error('WebGPU Mediabunny load flag anchor changed.');
+    patched = patched.replace(duplicate, '');
     const cacheKey = 'cacheKey:"d74876e4b31b9cdf"';
     if (patched.split(cacheKey).length !== 2) throw new Error('WebGPU asset cache key anchor changed.');
     return patchRangeSize(patched).replace(cacheKey, `cacheKey:"d74876e4b31b9cdf-${version}-navigator-range"`);

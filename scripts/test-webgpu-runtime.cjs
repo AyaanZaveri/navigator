@@ -8,6 +8,8 @@ const ts = require('typescript');
   const patched = patchWebGpuRuntime(original, '0.5.2');
   assert.throws(() => patchWebGpuRuntime(original + ' ', '0.5.2'), /Review/);
   assert.throws(() => patchWebGpuRuntime(original, '0.6.0'), /Review/);
+  assert.match(original, /Mediabunny was loaded twice/);
+  assert.doesNotMatch(patched, /Mediabunny was loaded twice/, 'Leave the shared Mediabunny load flag to the app copy');
   const inferFileSize = (source, contentEncoding) => {
     // Execute the shipped UrlSource branch for a 206 range near a large file's end.
     const start = source.indexOf('e:if(this._orchestrator.fileSize===null');
