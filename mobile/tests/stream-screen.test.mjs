@@ -219,13 +219,14 @@ test('stream rubber-banding moves the virtualized list content without moving it
   assert.match(screen, /renderEntry = useCallback\(.*<Animated\.View style=\{contentMotion\}/);
   assert.match(screen, /getItemType=\{item => item.kind\}/);
   assert.match(screen, /maxItemsInRecyclePool=\{12\}/);
-  assert.match(screen, /const edgeActive = Platform.OS === 'android' && focused && !isPad && hasArtwork && !filterPane/);
+  // Both platforms stretch the phone artwork; iOS follows the native bounce.
+  assert.match(screen, /const edgeActive = focused && !isPad && hasArtwork && !filterPane/);
   assert.match(screen, /useComposedEventHandler\(\[onScroll, onEdgeScroll\]\)/);
   assert.match(screen, /const \{ scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange \} = useHeroEdgeZoom/);
   assert.match(screen, /<AnimatedStreamList sections=\{sections\}/);
   assert.match(screen, /renderScrollComponent=\{renderScrollComponent\}/);
   assert.match(screen, /onScroll=\{scrollHandler\} onLayout=\{onScrollLayout\} onContentSizeChange=\{onContentSizeChange\}/);
-  assert.match(screen, /overScrollMode=\{hasArtwork \? 'never' : 'auto'\} alwaysBounceVertical=\{android && !isPad && hasArtwork\}/);
+  assert.match(screen, /overScrollMode=\{hasArtwork \? 'never' : 'auto'\} alwaysBounceVertical=\{!isPad && hasArtwork\}/);
   assert.match(screen, /heroEdgeZoomScale\(scrollY\.get\(\), edgeStretch\.get\(\), measuredArtworkHeight\.get\(\), android\)/);
   assert.match(screen, /transformOrigin: 'center bottom'/);
   assert.ok(screen.lastIndexOf('{toolbar}') > screen.lastIndexOf('ListFooterComponent='));

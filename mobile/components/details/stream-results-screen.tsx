@@ -145,7 +145,10 @@ export function StreamResultsScreen({ dismissGeometry, identity, episodeLabel, s
     scrollY, toolbarHeight, initialTitleBounds: { top: Math.max(0, artworkHeight - 100), height: 80 }, forceCollapsed: filterPane, enabled: !tabletColumns,
   });
   const onScroll = useAnimatedScrollHandler(event => { scrollY.set(event.contentOffset.y); });
-  const edgeActive = Platform.OS === 'android' && focused && !isPad && hasArtwork && !filterPane;
+  // Match the title page stretch. On iOS the scale follows only the native
+  // negative scroll offset: the dismiss pan runs first and the list scrolls only
+  // after it fails, so the artwork stays at rest while a dismissal owns the pull.
+  const edgeActive = focused && !isPad && hasArtwork && !filterPane;
   const { scrollGesture, edgeStretch, onEdgeScroll, onScrollLayout, onContentSizeChange } = useHeroEdgeZoom(scrollY, edgeActive, artworkHeight);
   const android = Platform.OS === 'android';
   const reducedMotion = useReducedMotion();
@@ -369,7 +372,7 @@ export function StreamResultsScreen({ dismissGeometry, identity, episodeLabel, s
       contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}
       renderScrollComponent={renderScrollComponent}
       onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
-      overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={android && !isPad && hasArtwork}
+      overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={!isPad && hasArtwork}
       contentContainerStyle={{ paddingBottom: bottom + 20 }}
       ListHeaderComponent={listHeader}
       ListEmptyComponent={<Animated.View style={contentMotion}>{empty}</Animated.View>}
@@ -378,7 +381,7 @@ export function StreamResultsScreen({ dismissGeometry, identity, episodeLabel, s
       renderScrollComponent={renderIosScrollComponent}
       {...resultRenderPolicy(8)} showsVerticalScrollIndicator={false}
       onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
-      overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={android && !isPad && hasArtwork}
+      overScrollMode={hasArtwork ? 'never' : 'auto'} alwaysBounceVertical={!isPad && hasArtwork}
       contentContainerStyle={{ paddingTop: tabletColumns ? glassRailVerticalInset : 0, paddingBottom: bottom + 20 }}
       ListHeaderComponent={listHeader}
       renderSectionHeader={({ section }) => <View style={[body, styles.sectionHeading]}>
