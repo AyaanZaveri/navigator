@@ -516,7 +516,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     color: '#ffffff',
-    fontSize: 16,
+    fontSize: 17,
     lineHeight: 22,
     fontFamily: 'SunghyunSans-SemiBold',
   },
@@ -542,7 +542,7 @@ const styles = StyleSheet.create({
   },
   // Inset leading media equally on the left, top and bottom so its corner
   // stays concentric with the row's corner.
-  mediaRow: { paddingLeft: 6 },
+  mediaRow: { paddingLeft: 6, gap: 12 },
   androidRow: { borderRadius: 12, overflow: 'hidden' },
   rowSelected: { backgroundColor: 'rgba(255, 255, 255, 0.14)' },
   leadingSlot: { width: FLAG_SIZE, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
@@ -571,10 +571,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.1)',
   },
-  rowText: { flex: 1, minWidth: 0, gap: 1 },
+  rowText: { flex: 1, minWidth: 0, gap: 2 },
   rowLabel: { color: 'rgba(255, 255, 255, 0.92)', fontSize: 15, lineHeight: 20, fontFamily: 'SunghyunSans-Medium' },
-  rowLabelSelected: { color: '#ffffff', fontFamily: 'SunghyunSans-SemiBold' },
-  rowDetail: { color: 'rgba(255, 255, 255, 0.58)', fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
+  // As on web, selection keeps the weight: the fill and checkmark mark it,
+  // and a heavier face would rewrap a long label.
+  rowLabelSelected: { color: '#ffffff' },
+  rowDetail: { color: 'rgba(255, 255, 255, 0.58)', fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'] },
   rowCheck: { width: 20, alignItems: 'center', justifyContent: 'center' },
   empty: { color: 'rgba(255, 255, 255, 0.65)', fontSize: 14, lineHeight: 20, padding: 12 },
 });
