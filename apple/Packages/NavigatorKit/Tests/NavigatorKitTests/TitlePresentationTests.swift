@@ -246,15 +246,12 @@ struct StreamLayoutTests {
         #expect(StreamLayout.tabletSynopsisLines(availableHeight: 300, titleHeight: 200, fontScale: 1, movie: false, showsFallbackLabel: false) == 3)
     }
 
-    @Test func wordmarksActionsAndMotion() {
+    @Test func wordmarksAndActions() {
         let mark = StreamLayout.movieWordmark(contentWidth: 370, roomy: false, windowHeight: 874, aspect: 4, bounds: nil)
         #expect(abs(mark.width - 340.4) < 0.01 && abs(mark.height - 85.1) < 0.01)
         #expect(StreamLayout.movieWordmark(contentWidth: 370, roomy: false, windowHeight: 400, aspect: nil, bounds: nil).height == 64)
         #expect(StreamLayout.filterActions(contentWidth: 370, fontScale: 1).inline)
         #expect(!StreamLayout.filterActions(contentWidth: 300, fontScale: 1).inline)
-        #expect(StreamLayout.pageMotion(progress: 0, reduceMotion: false).scale == 0.94)
-        #expect(StreamLayout.pageMotion(progress: 1, reduceMotion: false).radius == 0)
-        #expect(StreamLayout.pageMotion(progress: 0, reduceMotion: true).scale == 1)
     }
 
     @Test func formatLogosUseMobileKeys() {
@@ -267,30 +264,5 @@ struct StreamLayoutTests {
         #expect(StreamFormat.logoKey("Remux") == nil)
         #expect(StreamFormat.logoKey("ddp") == nil)
         #expect(StreamFormat.logoSize("imax")?.width == 68)
-    }
-}
-
-struct StreamDismissTests {
-    @Test func onlyEdgePansPickThePageUp() {
-        let zone = StreamDismiss.zone(x: 20, width: 402, identityTrailing: 0)
-        #expect(zone == .leading)
-        #expect(StreamDismiss.zone(x: 200, width: 402, identityTrailing: 0).isEmpty)
-        #expect(StreamDismiss.zone(x: 300, width: 1032, identityTrailing: 400).contains(.identity))
-        #expect(StreamDismiss.intent(zone: zone, dx: 4, dy: 2) == .wait)
-        #expect(StreamDismiss.intent(zone: zone, dx: 14, dy: 3) == .activate)
-        #expect(StreamDismiss.intent(zone: zone, dx: -14, dy: 3) == .fail)
-        #expect(StreamDismiss.intent(zone: zone, dx: 2, dy: 16) == .fail)
-        #expect(StreamDismiss.intent(zone: .identity, dx: 0, dy: 12) == .activate)
-    }
-
-    @Test func releaseNeedsDistanceOrSpeed() {
-        #expect(!StreamDismiss.shouldDismiss(x: 40, y: 0, vx: 0, vy: 0, width: 402, height: 874))
-        #expect(StreamDismiss.shouldDismiss(x: 90, y: 0, vx: 0, vy: 0, width: 402, height: 874))
-        #expect(StreamDismiss.shouldDismiss(x: 40, y: 0, vx: 600, vy: 0, width: 402, height: 874))
-        #expect(!StreamDismiss.shouldDismiss(x: 40, y: 0, vx: -600, vy: 0, width: 402, height: 874))
-        #expect(StreamDismiss.motion(x: 0, y: 0, width: 402, height: 874, reduceMotion: false).scale == 1)
-        let far = StreamDismiss.offset(x: 2000, y: 0, width: 402, height: 874)
-        #expect(far.width < 402 * 0.68 && far.width > 402 * 0.68 * 0.78)
-        #expect(StreamDismiss.exit(x: 10, y: 0, width: 402, height: 874).width > 402 * 0.84)
     }
 }

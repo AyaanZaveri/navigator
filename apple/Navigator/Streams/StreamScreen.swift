@@ -89,7 +89,6 @@ struct StreamScreen: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Seeded once from the request; Refresh replaces it.
     @State private var selection: StreamSelection
@@ -101,11 +100,6 @@ struct StreamScreen: View {
     /// `header` so the page body updates only when it changes.
     @State private var scrollEdgeShown = false
     @State private var logoAnalysis: WordmarkAnalysis?
-    @State private var presented = false
-    @State private var dismissal = DismissDrag()
-
-    private static let open = Animation.timingCurve(0.23, 1, 0.32, 1, duration: StreamLayout.pageDuration(closing: false))
-    private static let shut = Animation.timingCurve(0.23, 1, 0.32, 1, duration: StreamLayout.pageDuration(closing: true))
     private static let space = "stream-content"
 
     init(request: StreamRequest, close: @escaping () -> Void, choose: @escaping (StreamRequest, JellyfinMediaSource) -> Void) {
@@ -128,21 +122,22 @@ struct StreamScreen: View {
             // The page lays out edge to edge and pads by the insets itself.
             pageBody(page)
                 .background(Palette.background)
-                .modifier(PagePresentation(presented: presented, drag: dismissal, size: page.window, reduceMotion: reduceMotion))
-                #if os(iOS)
-                .simultaneousGesture(dismissGesture(page), including: filterPane ? .subviews : .all)
-                #else
+                #if os(tvOS)
                 .onExitCommand(perform: back)
                 #endif
                 .ignoresSafeArea()
         }
+        .background(Palette.background)
+        // A pushed page: the system back swipe, swipe down and pinch close
+        // it (the zoom from the tapped control). It keeps its own Back.
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbarVisibility(.hidden, for: .tabBar)
+        .background { InteractivePopGesture(isEnabled: !filterPane) }
+        #endif
         .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { back() }
         .accessibilityIdentifier("stream-selector")
-        .onAppear {
-            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : Self.open) { presented = true }
-        }
         .task(id: logoURL) {
             guard let logoURL else { return }
             logoAnalysis = ImagePipeline.shared.cachedWordmark(logoURL)
@@ -372,10 +367,7 @@ struct StreamScreen: View {
 
     // MARK: Actions
 
-    /// A card under a dismissal drag moves with the finger, so its button
-    /// sees a tap on release. Ignore it.
     private func select(_ source: JellyfinMediaSource) {
-        guard !dismissal.active, !dismissal.releasing, Date.now.timeIntervalSince(dismissal.ended) > 0.35 else { return }
         choose(request, source)
     }
 
@@ -388,15 +380,6 @@ struct StreamScreen: View {
         if filterPane {
             setFilterPane(false)
         } else {
-            dismiss()
-        }
-    }
-
-    private func dismiss() {
-        guard presented else { return }
-        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : Self.shut) {
-            presented = false
-        } completion: {
             close()
         }
     }
@@ -412,49 +395,6 @@ struct StreamScreen: View {
             filters.formIntersection(available)
         }
     }
-
-    #if os(iOS)
-    private func dismissGesture(_ page: StreamPageGeometry) -> some Gesture {
-        DragGesture(minimumDistance: 10, coordinateSpace: .global)
-            .onChanged { value in
-                let width = Double(page.window.width), height = Double(page.window.height)
-                if dismissal.zone == nil {
-                    let identity = page.columns.map { Double(page.insets.leading) + $0.inset + $0.leftWidth } ?? 0
-                    dismissal.zone = StreamDismiss.zone(x: Double(value.startLocation.x), width: width, identityTrailing: identity)
-                    dismissal.active = false
-                }
-                guard let zone = dismissal.zone else { return }
-                if !dismissal.active {
-                    switch StreamDismiss.intent(zone: zone, dx: value.translation.width, dy: value.translation.height) {
-                    case .activate: dismissal.active = true
-                    case .fail: dismissal.zone = []
-                    case .wait: return
-                    }
-                }
-                guard dismissal.active else { return }
-                dismissal.offset = StreamDismiss.offset(x: value.translation.width, y: value.translation.height, width: width, height: height)
-            }
-            .onEnded { value in
-                defer { dismissal.zone = nil }
-                guard dismissal.active else { return }
-                dismissal.active = false
-                dismissal.ended = .now
-                let width = Double(page.window.width), height = Double(page.window.height)
-                let offset = dismissal.offset
-                if StreamDismiss.shouldDismiss(x: offset.width, y: offset.height, vx: value.velocity.width, vy: value.velocity.height, width: width, height: height) {
-                    let exit = StreamDismiss.exit(x: offset.width, y: offset.height, width: width, height: height)
-                    withAnimation(.timingCurve(0.25, 0.1, 0.3, 1, duration: StreamDismiss.releaseDuration)) {
-                        dismissal.offset = exit
-                        dismissal.releasing = true
-                    } completion: {
-                        close()
-                    }
-                } else {
-                    withAnimation(.interpolatingSpring(stiffness: 340, damping: 34)) { dismissal.offset = .zero }
-                }
-            }
-    }
-    #endif
 }
 
 // MARK: Geometry
@@ -496,37 +436,6 @@ struct StreamPageGeometry {
                                                     windowHeight: Double(window.height), aspect: logo?.aspect, bounds: logo?.bounds)
         compact = TitleLayout.compactWordmark(safeWidth: safeWidth, gutter: column.gutter, roomy: roomy,
                                               aspect: logo?.aspect, bounds: logo?.bounds, leadingTablet: false)
-    }
-}
-
-/// The finger-tracking state of a dismissal drag.
-struct DismissDrag {
-    var zone: StreamDismiss.Zone?
-    var active = false
-    var releasing = false
-    var offset: CGSize = .zero
-    /// When the last dismissal drag let go.
-    var ended = Date.distantPast
-}
-
-/// Rise from the bottom while scaling up from 94% with rounding corners;
-/// follow a dismissal drag smaller and rounder. Reduce Motion fades.
-private struct PagePresentation: ViewModifier {
-    let presented: Bool
-    let drag: DismissDrag
-    let size: CGSize
-    let reduceMotion: Bool
-
-    func body(content: Content) -> some View {
-        let motion = StreamLayout.pageMotion(progress: presented ? 1 : 0, reduceMotion: reduceMotion)
-        let follow = StreamDismiss.motion(x: drag.offset.width, y: drag.offset.height, width: size.width, height: size.height, reduceMotion: reduceMotion)
-        let scale = drag.releasing ? (reduceMotion ? 1 : 0.68) : motion.scale * follow.scale
-        let radius = drag.releasing ? (reduceMotion ? 0 : 28) : max(motion.radius, follow.radius)
-        content
-            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .scaleEffect(scale)
-            .offset(x: drag.offset.width, y: drag.offset.height + (reduceMotion || presented ? 0 : size.height * 1.05))
-            .opacity(reduceMotion ? motion.opacity : 1)
     }
 }
 

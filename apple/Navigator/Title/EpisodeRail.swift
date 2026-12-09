@@ -285,6 +285,7 @@ struct EpisodeCard: View {
             face
         }
         .cardButton(scale: Motion.episodePressScale)
+        .zoomSource(StreamZoom.episode(episode.coordinates), cornerRadius: Radius.card)
         #if os(iOS)
         .contextMenu {
             Button("Play", systemImage: "play.fill", action: play)

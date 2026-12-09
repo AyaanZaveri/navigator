@@ -70,14 +70,6 @@ public enum StreamLayout {
         let scale = max(1, fontScale)
         return (fontScale <= 1.2 && contentWidth >= 340 * scale, (88 * scale).rounded(.up))
     }
-
-    /// The page's depth while it opens (progress 0 to 1) or closes.
-    public static func pageMotion(progress: Double, reduceMotion: Bool) -> (scale: Double, opacity: Double, radius: Double) {
-        let p = max(0, min(1, progress))
-        return (reduceMotion ? 1 : 1 - 0.06 * (1 - p), p, reduceMotion ? 0 : 24 * (1 - p))
-    }
-
-    public static func pageDuration(closing: Bool) -> Double { closing ? 0.2 : 0.26 }
 }
 
 /// Stream format artwork keys, as `stream-format-logo.tsx` names them.
@@ -106,78 +98,5 @@ public enum StreamFormat {
         case "av1": CGSize(width: 32, height: 18)
         default: nil
         }
-    }
-}
-
-/// The stream page's drag to dismiss (`mobile/lib/stream-dismiss-motion.ts`).
-/// Only an inward pan from a side edge, or any pan on the iPad identity
-/// column, picks the page up; the list keeps ordinary scrolls.
-public enum StreamDismiss {
-    public struct Zone: OptionSet, Sendable {
-        public let rawValue: Int
-        public init(rawValue: Int) { self.rawValue = rawValue }
-        public static let leading = Zone(rawValue: 2)
-        public static let trailing = Zone(rawValue: 4)
-        public static let identity = Zone(rawValue: 8)
-    }
-
-    public enum Intent: Equatable, Sendable { case wait, activate, fail }
-
-    public static let releaseDuration = 0.38
-
-    public static func zone(x: Double, width: Double, identityTrailing: Double) -> Zone {
-        let edge = min(88, max(48, width * 0.075))
-        var zone: Zone = []
-        if x <= edge { zone.insert(.leading) }
-        if x >= width - edge { zone.insert(.trailing) }
-        if identityTrailing > 0, x <= identityTrailing { zone.insert(.identity) }
-        return zone
-    }
-
-    public static func intent(zone: Zone, dx: Double, dy: Double) -> Intent {
-        let distance = hypot(dx, dy)
-        if zone.isEmpty { return .fail }
-        if distance < 10 { return .wait }
-        let horizontal = abs(dx) >= abs(dy) * 0.9
-        if zone.contains(.identity) || (horizontal && ((zone.contains(.leading) && dx > 8) || (zone.contains(.trailing) && dx < -8))) {
-            return .activate
-        }
-        return distance >= 14 ? .fail : .wait
-    }
-
-    /// The page's scale and corner radius while it follows the finger.
-    public static func motion(x: Double, y: Double, width: Double, height: Double, reduceMotion: Bool) -> (scale: Double, radius: Double) {
-        let progress = min(1, hypot(x, y) / max(1, min(width, height) * 0.65))
-        return (reduceMotion ? 1 : 1 - 0.23 * progress, reduceMotion ? 0 : min(26, 26 * progress))
-    }
-
-    public static func shouldDismiss(x: Double, y: Double, vx: Double, vy: Double, width: Double, height: Double) -> Bool {
-        let distance = hypot(x, y)
-        let threshold = min(180, max(86, min(width, height) * 0.22))
-        // Velocity counts only along the drag, so a reversal cancels.
-        let velocity = distance > 0 ? (x * vx + y * vy) / distance : 0
-        return distance >= threshold || (distance >= 28 && distance + max(0, velocity) * 0.13 >= threshold)
-    }
-
-    /// A rubber band that keeps a strip of the page in view on a long drag.
-    public static func offset(x: Double, y: Double, width: Double, height: Double) -> CGSize {
-        let distance = hypot(x, y)
-        guard distance > 0 else { return .zero }
-        let ux = x / distance, uy = y / distance
-        let limit = min(width * 0.68 / max(0.001, abs(ux)), height * 0.68 / max(0.001, abs(uy)))
-        let soft = limit * 0.78
-        guard distance > soft else { return CGSize(width: x, height: y) }
-        let room = max(1, limit - soft)
-        let travel = soft + room * (1 - exp(-(distance - soft) / room))
-        return CGSize(width: ux * travel, height: uy * travel)
-    }
-
-    /// Where a released page goes: just past the window at 68%.
-    public static func exit(x: Double, y: Double, width: Double, height: Double, scale: Double = 0.68) -> CGSize {
-        let distance = hypot(x, y)
-        let ux = distance > 0 ? x / distance : 0
-        let uy = distance > 0 ? y / distance : 1
-        let travel = min((width * (1 + scale) / 2 + 8) / max(0.001, abs(ux)), (height * (1 + scale) / 2 + 8) / max(0.001, abs(uy)))
-        return CGSize(width: ux * travel, height: uy * travel)
     }
 }

@@ -44,6 +44,8 @@ struct TitleScreen: View {
     /// came from that source, so a later Settings change drops it.
     @State private var openedRevision: Int?
     @State private var streams: StreamRequest?
+    /// The button or card the stream page zooms out of and back into.
+    @State private var streamSource: String?
     /// The top inset from before the stream page opened. The stream page
     /// hides the tab bar, which removes the iPad bar's inset; holding the
     /// old value keeps the title page under it from shifting.
@@ -109,13 +111,7 @@ struct TitleScreen: View {
                     )
                 }
                 .ignoresSafeArea(edges: .top)
-                .accessibilityHidden(streams != nil)
 
-                if let streams {
-                    StreamScreen(request: streams, close: { self.streams = nil }, choose: choose)
-                        .id(streams.id)
-                        .zIndex(1)
-                }
             }
             .sheet(isPresented: $showsSignIn) {
                 #if os(iOS)
@@ -132,12 +128,18 @@ struct TitleScreen: View {
             if streams == nil { openTopInset = top }
         }
         .toolbar(.hidden, for: .navigationBar)
-        // The stream page is a focused task with its own Back control, like a
-        // modal, so the tab bar does not show over it. The back swipe is off
-        // while it is open, so the hidden bar never has to follow a pop.
-        .toolbarVisibility(streams == nil ? .automatic : .hidden, for: .tabBar)
-        .background { InteractivePopGesture(isEnabled: streams == nil) }
+        .background { InteractivePopGesture(isEnabled: true) }
         #endif
+        // The stream page is a system push that zooms out of the Play button,
+        // Shuffle or the episode card, so the standard back swipe, swipe down
+        // and pinch close it and it zooms back into its source.
+        .navigationDestination(isPresented: streamsShown) {
+            if let streams {
+                StreamScreen(request: streams, close: { self.streams = nil }, choose: choose)
+                    .id(streams.id)
+                    .zoomDestination(streamSource)
+            }
+        }
         // Reloads when Settings changes the metadata source, so the artwork follows it.
         .task(id: "\(item.id)-\(metadataSettings?.titleRevision ?? 0)") {
             if model.isCatalog {
@@ -334,10 +336,14 @@ struct TitleScreen: View {
             canShuffle: !model.seasonEpisodes.isEmpty,
             liked: model.liked,
             missing: access == .missing,
-            play: { request(model.playTarget) },
+            play: { request(model.playTarget, from: StreamZoom.play) },
             shuffle: shuffle,
             like: model.toggleLike
         )
+    }
+
+    private var streamsShown: Binding<Bool> {
+        Binding(get: { streams != nil }, set: { if !$0 { streams = nil } })
     }
 
     // MARK: Playback
@@ -354,7 +360,7 @@ struct TitleScreen: View {
     private func playEpisode(_ episode: SeriesEpisode) {
         model.selectedEpisode = episode.coordinates
         model.railFocus = nil
-        request(episode.item)
+        request(episode.item, from: StreamZoom.episode(episode.coordinates))
     }
 
     private func shuffle() {
@@ -362,13 +368,13 @@ struct TitleScreen: View {
                                                coordinates: \.coordinates, releaseDate: \.releaseDate) else { return }
         model.selectedEpisode = pick.coordinates
         model.railFocus = pick.coordinates
-        request(pick.item)
+        request(pick.item, from: StreamZoom.shuffle)
     }
 
     /// Opens the stream page when the title has several versions, or plays
     /// the only one. A catalog page offers sign in, or checks the library
     /// again after a failed check.
-    private func request(_ target: MediaItem?) {
+    private func request(_ target: MediaItem?, from source: String) {
         switch access {
         case .signedOut?:
             showsSignIn = true
@@ -389,6 +395,7 @@ struct TitleScreen: View {
             do {
                 let selection = try await service.loadMediaSources(for: target)
                 if selection.sources.count > 1 {
+                    streamSource = source
                     streams = StreamRequest(target: target, model: model, selection: selection)
                 } else {
                     router.open(.player(target, mediaSourceID: selection.sources.first?.id))
@@ -641,4 +648,14 @@ enum CatalogAccess: Equatable {
     case missing
     /// The library could not be checked. Play tries again.
     case unknown
+}
+
+/// Zoom source IDs for the stream page: the control the person tapped.
+enum StreamZoom {
+    static let play = "streams-play"
+    static let shuffle = "streams-shuffle"
+
+    static func episode(_ coordinates: EpisodeCoordinates) -> String {
+        "streams-episode-\(coordinates.season)-\(coordinates.episode)"
+    }
 }
