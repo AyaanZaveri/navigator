@@ -31,7 +31,7 @@ import { useTabBarClearance } from '@/components/navigation/floating-tab-bar';
 import { useColorScheme } from 'nativewind';
 import { THEME } from '@/lib/theme';
 import { HomeLoadingHero, HomeLoadingRail } from '@/components/home/home-loading';
-import { HomeSignInCard, HomeSignInSheet, useFirstLaunchSignIn } from '@/components/home/home-sign-in';
+import { HomeSignInSheet, useFirstLaunchSignIn } from '@/components/home/home-sign-in';
 import { jellyfinHomeQuery } from '@/lib/jellyfin-queries';
 import { libraryDiscoverySections } from '@/lib/jellyfin-home';
 
@@ -86,7 +86,7 @@ export default function HomeScreen() {
   const openResume = useCallback((item: ResumeItem) => {
     rememberTitleSummary(queryClient, item);
   }, [queryClient]);
-  const resumeRail = signedOutStore ? <View style={{ paddingTop: roomy ? 16 : 8, paddingBottom: 12 }}><HomeSignInCard onSignIn={openSignIn} /></View> : accountQuery.data !== true ? null : resumeQuery.data?.length ? <MediaZoomSection style={{ paddingTop: roomy ? 16 : 8, paddingBottom: 12 }}><ContinueWatching items={resumeQuery.data} onOpen={openResume} /></MediaZoomSection> : resumeQuery.isError ? <View className="gap-2 px-4 py-3">
+  const resumeRail = accountQuery.data !== true ? null : resumeQuery.data?.length ? <MediaZoomSection style={{ paddingTop: roomy ? 16 : 8, paddingBottom: 12 }}><ContinueWatching items={resumeQuery.data} onOpen={openResume} /></MediaZoomSection> : resumeQuery.isError ? <View className="gap-2 px-4 py-3">
     <Text role="heading" className="text-xl font-nav-semibold">Continue Watching</Text>
     <Text variant="muted">Could not load Continue Watching.</Text>
     <Button variant="secondary" className="self-start" onPress={() => void resumeQuery.refetch()}><Text>Try again</Text></Button>

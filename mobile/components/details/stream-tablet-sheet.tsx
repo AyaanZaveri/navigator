@@ -53,7 +53,7 @@ export function StreamTabletSheet({ visible, closing, side, width, onClose, onDi
       onShow={() => setShown(true)} onRequestClose={onClose} onDismiss={onDismiss}>
       <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]}>
         <Pressable accessibilityRole="button" accessibilityLabel={side ? 'Dismiss streams' : 'Dismiss sign-in'}
-          onPress={onClose} disabled={closing} style={[StyleSheet.absoluteFill, side ? styles.sheetBackdrop : styles.dialogBackdrop]} />
+          onPress={onClose} disabled={closing} style={[StyleSheet.absoluteFill, styles.backdrop]} />
       </Animated.View>
       <KeyboardAvoidingView pointerEvents={closing ? 'none' : 'box-none'} behavior="padding" style={styles.root}>
         {side ? (
@@ -79,8 +79,7 @@ export function StreamTabletSheet({ visible, closing, side, width, onClose, onDi
 
 const styles = StyleSheet.create({
   root: { flex: 1, direction: 'ltr' },
-  sheetBackdrop: { backgroundColor: '#00000042' },
-  dialogBackdrop: { backgroundColor: '#00000059' },
+  backdrop: { backgroundColor: '#00000042' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   panel: { flex: 1, alignSelf: 'flex-end', borderRadius: 28, borderCurve: 'continuous', overflow: 'hidden', paddingTop: 8 },
   material: { ...StyleSheet.absoluteFill, borderRadius: 28, borderCurve: 'continuous', padding: 0 },
