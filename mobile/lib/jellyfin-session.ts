@@ -102,6 +102,30 @@ export function jellyfinHasTitle(index: JellyfinLibraryIndex | undefined, item: 
   return !!index?.[item.type][item.id];
 }
 
+/** `unknown` covers a signed-out device and a failed check. Play stays
+ * available then, so a network error never hides a title the server has. */
+export type JellyfinAvailability = 'available' | 'missing' | 'unknown';
+
+/** The answer from the index already in memory, without waiting. */
+export function knownJellyfinAvailability(item: Pick<MediaItem, 'id' | 'type'>): JellyfinAvailability | undefined {
+  if (!cachedSession || memoryIndex?.key !== indexKey(cachedSession)) return undefined;
+  return jellyfinHasTitle(memoryIndex.index, item) ? 'available' : 'missing';
+}
+
+/** Whether the signed-in library has a title. A title outside the index is
+ * looked up once, in case it was added after the index last refreshed. */
+export async function loadJellyfinAvailability(item: Pick<MediaItem, 'id' | 'type'>, signal?: AbortSignal): Promise<JellyfinAvailability> {
+  const session = await readJellyfinSession();
+  if (!session) return 'unknown';
+  try {
+    const index = await jellyfinLibraryIndex(session);
+    return await client.findItemId(session, index, item.type, item.id, signal) ? 'available' : 'missing';
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return 'unknown';
+  }
+}
+
 // Remembers which Jellyfin item each title or episode played, so progress
 // reports reach the same item without another lookup.
 const playedItems = new Map<string, { itemId: string; mediaSourceId?: string; started: boolean }>();

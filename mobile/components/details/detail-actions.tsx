@@ -6,7 +6,7 @@ import { GlassButton } from '@/components/ui/glass-button';
 import { episodeCode } from './episode-rail';
 import type { MediaEpisode, MediaItem } from '@/lib/home-catalog';
 import { THEME } from '@/lib/theme';
-import { Heart, Play, Shuffle } from 'lucide-react-native';
+import { Heart, Play, ServerOff, Shuffle } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -15,8 +15,10 @@ function SecondaryDetailAction(props: ButtonProps) {
   return <GlassButton {...props} surfaceStyle={styles.glass} size="icon" className="rounded-full" />;
 }
 
-export function DetailActions({ item, episode, episodes, onShuffle, onPlay }: {
+export function DetailActions({ item, episode, episodes, onShuffle, onPlay, missing = false }: {
   item: MediaItem;
+  /** The signed-in Jellyfin library does not have this title. */
+  missing?: boolean;
   episode?: Pick<MediaEpisode, 'season' | 'number'>;
   episodes: MediaEpisode[];
   onShuffle: (episode: MediaEpisode) => void;
@@ -48,7 +50,13 @@ export function DetailActions({ item, episode, episodes, onShuffle, onPlay }: {
   return (
     <View className="flex-row items-center gap-2" testID="detail-actions">
       <View className="flex-1">
-        <GlassButton
+        {missing ? (
+          // A status, not a control: no fill or border, at the Play button's height.
+          <View testID="detail-not-in-library" accessible accessibilityRole="text" className="min-h-12 flex-row items-center justify-center gap-2 px-4">
+            <Icon as={ServerOff} size={18} color={theme.mutedForeground} accessible={false} />
+            <Text className="shrink text-[15px] font-nav-medium text-muted-foreground">Not in your Jellyfin library</Text>
+          </View>
+        ) : <GlassButton
           testID="detail-play"
           accessibilityLabel={episode ? `Play ${episodeCode(episode)}` : 'Play'}
           className="rounded-full min-h-12"
@@ -61,9 +69,9 @@ export function DetailActions({ item, episode, episodes, onShuffle, onPlay }: {
           accessibilityHint={onPlay ? 'Find streams' : 'No episode is available to select'}>
           <Icon as={Play} fill={theme.background} color={theme.background} size={20} />
           <Text className="shrink text-[17px] font-nav-semibold" style={{ color: theme.background }}>Play{episode ? <Text className="text-[17px] font-nav-medium" style={{ color: light ? '#d4d4d4' : '#555555' }}> {episodeCode(episode)}</Text> : null}</Text>
-        </GlassButton>
+        </GlassButton>}
       </View>
-      {item.type === 'series' && <SecondaryDetailAction testID="detail-shuffle" accessibilityLabel="Choose a random episode" disabled={!episodes.length} haptic="selection" onPress={shuffle}><Icon as={Shuffle} size={20} /></SecondaryDetailAction>}
+      {item.type === 'series' && !missing && <SecondaryDetailAction testID="detail-shuffle" accessibilityLabel="Choose a random episode" disabled={!episodes.length} haptic="selection" onPress={shuffle}><Icon as={Shuffle} size={20} /></SecondaryDetailAction>}
       <SecondaryDetailAction testID="detail-like" accessibilityLabel={liked ? 'Remove local like' : 'Like this title'} accessibilityState={{ selected: liked }} haptic="selection" onPress={like}><Icon as={Heart} size={20} color={liked ? theme.primary : theme.foreground} fill={liked ? theme.primary : 'transparent'} /></SecondaryDetailAction>
     </View>
   );

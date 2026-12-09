@@ -43,7 +43,9 @@ import { artworkToolbarMetrics } from '@/lib/collapsible-header';
 import { useCollapsibleHeader } from '@/lib/use-collapsible-header';
 import { useHeroEdgeZoom } from '@/components/home/use-hero-edge-zoom';
 import { heroEdgeContentTranslation, heroEdgeZoomScale } from '@/lib/hero-presentation';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { isStoreBuild } from '@/lib/distribution';
+import { jellyfinAvailabilityQuery } from '@/lib/jellyfin-queries';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { PortalHost } from '@rn-primitives/portal';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -156,6 +158,9 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   const router = useRouter();
   const navigation = useNavigation();
   const queryClient = useQueryClient();
+  // The store build plays only from the signed-in Jellyfin library.
+  const availability = useQuery({ ...jellyfinAvailabilityQuery({ id, type }), enabled: isStoreBuild });
+  const libraryMissing = isStoreBuild && availability.data === 'missing';
   const { width, height, fontScale, insets: { top, bottom, left, right } } = useViewport();
   const nativeZoomEnabled = useMediaZoomEnabled();
   const availableWidth = width - left - right;
@@ -351,7 +356,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
               <View testID="title-detail-content" style={{ width: '100%', gap: 20, maxWidth: roomy ? 680 : undefined, alignSelf: roomy ? 'flex-start' : 'center' }}>
                   <TitleMetadataBadges item={item} rottenTomatoes={rottenTomatoes} centered={!roomy} />
                   <View style={{ width: '100%', maxWidth: roomy ? 460 : undefined, alignSelf: roomy ? 'flex-start' : 'center' }}>
-                    <DetailActions item={item} episode={playEpisode} episodes={episodes} onShuffle={shuffleEpisode}
+                    <DetailActions item={item} episode={playEpisode} episodes={episodes} onShuffle={shuffleEpisode} missing={libraryMissing}
                       onPlay={streamTarget ? () => openStreams(streamTarget) : undefined} />
                   </View>
                   {!item.description && query.isFetching

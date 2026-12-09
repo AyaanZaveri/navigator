@@ -16,6 +16,7 @@ export function JellyfinSettings() {
     mutationFn: () => jellyfinSource.signOut(),
     onSuccess: async () => {
       client.setQueryData(jellyfinSessionKey, null);
+      client.removeQueries({ queryKey: [...jellyfinSessionKey, 'availability'] });
       client.setQueryData(accountStatusKey, false);
       await client.cancelQueries({ queryKey: continueWatchingKey });
       client.setQueryData(continueWatchingKey, []);

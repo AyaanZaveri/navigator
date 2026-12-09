@@ -163,6 +163,9 @@ test('stream results distinguish initial loading, pending filters, failures and 
   const failure = streamEmptyState({ ...empty, complete: true, error: 'Could not load your add-ons. Try again.' }, false);
   assert.deepEqual(failure, { kind: 'error', title: 'Could not load streams', detail: 'Could not load your add-ons. Use Refresh to try again.' });
   assert.equal(streamRetryMessage(undefined), undefined);
+  // A Jellyfin library without the title says so, not that add-ons found nothing.
+  const jellyfin = streamEmptyState({ ...empty, complete: true, addons: [{ id: 'jellyfin', name: 'Home' }] }, false);
+  assert.deepEqual(jellyfin, { kind: 'empty', title: 'Not in your Jellyfin library', detail: 'Add this title to your Jellyfin server, then refresh.' });
 });
 
 

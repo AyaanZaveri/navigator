@@ -2,6 +2,7 @@ import { resizeBackdrop, type MediaEpisode, type MediaItem, type MediaType } fro
 import type { StreamChoice, StreamSnapshot, StreamTarget } from './stream-selection';
 import { artworkToolbarMetrics } from './collapsible-header';
 import { wordmarkOpticalAspect, type WordmarkBounds } from './detail-presentation';
+import { JELLYFIN_SOURCE_ID } from './jellyfin-api';
 export { collapsibleHeaderProgress as streamHeaderProgress } from './collapsible-header';
 
 export type StreamIdentity = {
@@ -35,6 +36,9 @@ export function streamEmptyState(snapshot: StreamSnapshot, hasFilters: boolean) 
   if (hasFilters) return { kind: 'filtered' as const, title: 'No matching streams', detail: 'Try a different filter.' };
   const error = streamRetryMessage(snapshot.error);
   if (error) return { kind: 'error' as const, title: 'Could not load streams', detail: error };
+  if (snapshot.addons.some(addon => addon.id === JELLYFIN_SOURCE_ID)) {
+    return { kind: 'empty' as const, title: 'Not in your Jellyfin library', detail: 'Add this title to your Jellyfin server, then refresh.' };
+  }
   if (!snapshot.total) return { kind: 'empty' as const, title: 'No stream add-ons connected', detail: 'Install a stream add-on in Stremio, then refresh.' };
   return { kind: 'empty' as const, title: 'No streams found', detail: 'Your add-ons returned no streams for this title.' };
 }
