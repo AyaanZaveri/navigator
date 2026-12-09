@@ -24,6 +24,19 @@ public final class AppModel {
     public private(set) var service: JellyfinService?
 
     public let metadataSettings = MetadataSettings()
+
+    /// Signed in, Home's discovery rows show only titles in the library
+    /// (the mobile store build's Home). Off, they show every title, and the
+    /// ones the library lacks open the provider's title page.
+    public var homeLibraryOnly: Bool {
+        didSet {
+            guard homeLibraryOnly != oldValue else { return }
+            defaults.set(homeLibraryOnly, forKey: Self.homeLibraryOnlyKey)
+            if service != nil { reloadHome() }
+        }
+    }
+
+    public static let homeLibraryOnlyKey = "navigator.home.libraryOnly"
     public private(set) var homeStore = HomeStore()
 
     private let keychain: KeychainStore
@@ -34,9 +47,10 @@ public final class AppModel {
         self.keychain = keychain
         self.clientInfo = clientInfo
         self.defaults = defaults
+        homeLibraryOnly = defaults.object(forKey: Self.homeLibraryOnlyKey) as? Bool ?? true
         // A new provider or token changes the titles, so Home loads them again
         // under the new revision instead of showing the old provider's cache.
-        metadataSettings.onTitleRevisionChange = { [weak self] in self?.reloadHomeForMetadata() }
+        metadataSettings.onTitleRevisionChange = { [weak self] in self?.reloadHome() }
     }
 
     /// A stable per-install device ID. Jellyfin uses it to manage sessions.
@@ -64,10 +78,10 @@ public final class AppModel {
     /// its title revision, as mobile keys its queries.
     private func makeHomeStore(library: JellyfinService?) -> HomeStore {
         HomeStore(library: library, metadata: metadataSettings.client,
-                  titleRevision: metadataSettings.titleRevision, includeNextUp: false)
+                  titleRevision: metadataSettings.titleRevision, includeNextUp: false, libraryOnly: homeLibraryOnly)
     }
 
-    private func reloadHomeForMetadata() {
+    private func reloadHome() {
         homeStore.retire()
         homeStore = makeHomeStore(library: service)
     }

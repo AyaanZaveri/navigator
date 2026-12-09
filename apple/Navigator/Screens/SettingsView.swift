@@ -173,6 +173,14 @@ private struct JellyfinSettingsSection: View {
                     #endif
                     .accessibilityIdentifier("jellyfin-account")
             }
+            SettingsToggleRow(
+                title: "Only library titles on Home",
+                detail: model.homeLibraryOnly
+                    ? "Home catalogs show only titles in your library."
+                    : "Home shows full catalogs. Titles not in your library open their details.",
+                identifier: "settings-home-library-only",
+                value: Binding(get: { model.homeLibraryOnly }, set: { model.homeLibraryOnly = $0 })
+            )
             Button {
                 guard !working else { return }
                 haptics.play(.selection)

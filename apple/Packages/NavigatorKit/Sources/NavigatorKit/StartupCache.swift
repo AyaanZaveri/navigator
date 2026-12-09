@@ -101,6 +101,9 @@ public actor StartupCache {
         let updatedAt: Date
         let content: LibraryHomeContent
         let hiddenEpisodeIDs: [String]
+        /// Whether the discovery rows hold only library titles. Records saved
+        /// before this setting existed have none and were library only.
+        var libraryOnly: Bool?
     }
 
     private struct TitleRecord: Codable {

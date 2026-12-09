@@ -14,18 +14,20 @@ public final class HomeStore {
     private let metadata: MetadataClient
     private let titleRevision: Int
     private let includeNextUp: Bool
+    private let libraryOnly: Bool
     private var generation = 0
     private var hiddenEpisodeIDs: [String] = []
     private var updatedAt: Date?
     private var isActive = true
 
     public init(library: JellyfinService? = nil, metadata: MetadataClient = .init(), titleRevision: Int = 0,
-                cache: StartupCache = .shared, includeNextUp: Bool = true) {
+                cache: StartupCache = .shared, includeNextUp: Bool = true, libraryOnly: Bool = true) {
         self.library = library
         self.metadata = metadata
         self.titleRevision = titleRevision
         self.cache = cache
         self.includeNextUp = includeNextUp
+        self.libraryOnly = libraryOnly
         scope = library.map { StartupCache.Scope(session: $0.session) } ?? .publicDiscovery
     }
 
@@ -33,6 +35,8 @@ public final class HomeStore {
     public func restore() async {
         guard isActive, content == nil,
               let cached = await cache.homeRecord(scope: scope, titleRevision: titleRevision),
+              // Rows saved under the other catalog setting are not this Home.
+              (cached.libraryOnly ?? true) == libraryOnly || library == nil,
               isActive, content == nil else { return }
         hiddenEpisodeIDs = cached.hiddenEpisodeIDs
         updatedAt = cached.updatedAt
@@ -57,7 +61,8 @@ public final class HomeStore {
         defer { if generation == request { isRefreshing = false } }
         do {
             var result = if let library {
-                try await library.loadLibraryHome(metadata: metadata, cached: content, includeNextUp: includeNextUp)
+                try await library.loadLibraryHome(metadata: metadata, cached: content, includeNextUp: includeNextUp,
+                                                  libraryOnly: libraryOnly)
             } else {
                 try await metadata.loadPublicHome()
             }
@@ -127,6 +132,6 @@ public final class HomeStore {
     private func persist() async {
         guard let content else { return }
         try? await cache.saveHomeRecord(.init(scope: scope, revision: titleRevision, updatedAt: updatedAt ?? .now,
-                                              content: content, hiddenEpisodeIDs: hiddenEpisodeIDs))
+                                              content: content, hiddenEpisodeIDs: hiddenEpisodeIDs, libraryOnly: libraryOnly))
     }
 }

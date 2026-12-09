@@ -80,6 +80,29 @@ struct DataServiceTests {
         #expect(await cache.home(scope: .init(session: library.session), titleRevision: 2) == nil)
     }
 
+    @Test @MainActor func fullCatalogHomeKeepsEveryDiscoveryTitleAndSkipsTheLibraryOnlyCache() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = StartupCache(directory: directory)
+        let library = mockService()
+        let metadata = MetadataClient(session: mockSession())
+        let filtered = HomeStore(library: library, metadata: metadata, cache: cache)
+        await filtered.load()
+        let libraryRow = try #require(filtered.content?.sections.first { $0.id == "library:cinemeta-movie" })
+
+        // The library-only Home saved above must not stand in for the full one.
+        let full = HomeStore(library: library, metadata: metadata, cache: cache, libraryOnly: false)
+        await full.restore()
+        #expect(full.content == nil)
+        await full.refresh()
+        let sections = try #require(full.content?.sections)
+        #expect(!sections.contains { $0.id.hasPrefix("library:") })
+        let row = try #require(sections.first { $0.id == "catalog:cinemeta-movie" })
+        // The filter drops titles the recent rails already show; full rows keep them.
+        #expect(row.items.count > libraryRow.items.count)
+        #expect(row.items.contains { $0.libraryItemID == "movie-41" })
+    }
+
     @Test func credentialValidationChecksProviderResponses() async throws {
         let metadata = MetadataClient(preferences: .init(provider: .tmdb, tmdbToken: "fixture-token", mdbListKey: "fixture-key"),
                                       session: mockSession())

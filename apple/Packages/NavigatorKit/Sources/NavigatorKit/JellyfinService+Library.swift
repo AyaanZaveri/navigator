@@ -162,8 +162,11 @@ extension JellyfinService {
         return items
     }
 
+    /// `libraryOnly` keeps a discovery row only where it has at least three
+    /// library titles, as the mobile store build does. Without it, every
+    /// discovery row shows in full, as Home does when signed out.
     public func loadLibraryHome(metadata: MetadataClient = .init(), cached: LibraryHomeContent? = nil,
-                                includeNextUp: Bool = true) async throws -> LibraryHomeContent {
+                                includeNextUp: Bool = true, libraryOnly: Bool = true) async throws -> LibraryHomeContent {
         async let recentMovies = loadRecentlyAdded(kind: .movie)
         async let recentSeries = loadRecentlyAdded(kind: .series)
         async let discovery = try? metadata.discoverySections()
@@ -179,7 +182,18 @@ extension JellyfinService {
         ].filter { !$0.items.isEmpty }
         let featured = Array(interleave(movies, shows).prefix(HomeLayout.heroLimit))
         let discoverySections: [CatalogSection]
-        if let discovery = await discovery, let index {
+        if !libraryOnly {
+            // Library titles open their library page; the rest open the
+            // provider's title page. A failed fetch keeps the cached rows.
+            let rows = await discovery ?? (cached?.sections ?? []).compactMap { section in
+                section.id.hasPrefix("catalog:")
+                    ? CatalogSection(id: String(section.id.dropFirst("catalog:".count)), name: section.name, items: section.items)
+                    : nil
+            }
+            discoverySections = rows.map {
+                CatalogSection(id: "catalog:\($0.id)", name: $0.name, items: mapToLibrary($0.items, index: index))
+            }
+        } else if let discovery = await discovery, let index {
             discoverySections = Self.libraryDiscoverySections(discovery, index: index, shown: librarySections)
         } else {
             // Recheck cached matches against the refreshed index and recent rail.

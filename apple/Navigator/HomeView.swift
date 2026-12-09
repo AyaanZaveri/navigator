@@ -119,7 +119,9 @@ private struct HomeFeed: View {
             ForEach(sections) { section in
                 MediaSection(title: section.name, id: railID(section), metrics: metrics,
                              items: section.items, gutter: metrics.homeRailGutter, snaps: false) { entry in
+                    // A title the library lacks opens the provider's title page.
                     MediaCard(item: entry.homeItem, width: metrics.posterWidth,
+                              catalog: entry.libraryItemID == nil ? entry : nil,
                               catalogPoster: entry.title.poster, preferPressScale: true,
                               zoomSource: "\(section.id)-\(entry.id)")
                 }
