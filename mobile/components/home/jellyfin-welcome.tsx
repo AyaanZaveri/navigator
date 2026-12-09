@@ -32,7 +32,10 @@ export function JellyfinWelcome({ posters, active }: { posters: string[]; active
       <LinearGradient style={StyleSheet.absoluteFill} locations={[0, 0.18, 0.6, 0.9]}
         colors={[theme.background, withAlpha(theme.background, 0.25), withAlpha(theme.background, 0.65), theme.background]} />
     </View>
-    <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets
+    {/* The scroll view exists only so the keyboard can lift the fields.
+        With no keyboard the content fits, so it must not bounce: the wall
+        stays still and the form would slide over it. */}
+    <ScrollView style={{ flex: 1 }} alwaysBounceVertical={false} overScrollMode="never" keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets
       contentInsetAdjustmentBehavior="never"
       contentContainerStyle={{
         flexGrow: 1, justifyContent: 'flex-end', paddingHorizontal: 20, paddingTop: insets.top + 24,
