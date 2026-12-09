@@ -101,7 +101,7 @@ struct SearchView: View {
                 .foregroundStyle(Palette.mutedForeground)
             TextField(
                 "Search movies and TV shows",
-                text: Binding(get: { query }, set: { query = String($0.prefix(300)) }),
+                text: $query,
                 prompt: Text("Search titles").foregroundStyle(Palette.mutedForeground)
             )
             .font(TypeRole.body.size(17).font)
@@ -109,6 +109,11 @@ struct SearchView: View {
             .autocorrectionDisabled()
             .submitLabel(.search)
             .onSubmit { editing = false }
+            // Trim only past the limit. Rewriting the text on every keystroke
+            // resets the keyboard's capitalization, so it stayed on capitals.
+            .onChange(of: query) { _, value in
+                if value.count > 300 { query = String(value.prefix(300)) }
+            }
             .accessibilityIdentifier("search-input")
             if !query.isEmpty {
                 Button {
