@@ -698,7 +698,8 @@ private struct StreamToolbar: View {
             if page.columns == nil {
                 surface
                     .opacity(progress.surface)
-                    .allowsHitTesting(false)
+                    .contentShape(Rectangle())
+                    .allowsHitTesting(progress.surface > 0.5)
                 if centerMovie {
                     TitleWordmark(url: logoURL, title: request.title,
                                   slot: CGSize(width: page.compact.width, height: page.compact.height),

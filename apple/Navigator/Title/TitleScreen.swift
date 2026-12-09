@@ -402,9 +402,12 @@ private struct TitleToolbar: View {
         let toolbar = page.toolbar
         let progress = header.progress(toolbarHeight: toolbar.height)
         ZStack(alignment: .topLeading) {
+            // Once the bar shows, it takes the taps meant for it instead of
+            // passing them to the buttons scrolled under it.
             Palette.background
                 .opacity(progress.surface)
-                .allowsHitTesting(false)
+                .contentShape(Rectangle())
+                .allowsHitTesting(progress.surface > 0.5)
             compactTitle(progress: progress.title)
                 .padding(.top, toolbar.paddingTop)
                 .padding(.bottom, toolbar.paddingBottom)
