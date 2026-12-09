@@ -16,18 +16,6 @@ struct ScreenHeader: View {
     }
 }
 
-/// The Search tab. Its contents are built separately; this keeps the title,
-/// layout rules and the `search` identifier in place.
-struct SearchView: View {
-    var body: some View {
-        TabRootScreen(title: "Search", identifier: "search") {
-            Text("Search movies and shows on your server.")
-                .navigatorFont(.caption)
-                .foregroundStyle(Palette.mutedForeground)
-        }
-    }
-}
-
 /// The Settings tab. Its contents are built separately; `AppSettings` in
 /// the environment already holds appearance, haptics and Liquid Glass.
 struct SettingsView: View {

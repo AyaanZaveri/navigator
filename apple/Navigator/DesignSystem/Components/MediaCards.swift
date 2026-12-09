@@ -20,12 +20,14 @@ struct MediaCard: View {
     /// Adds "Movie" or "TV Series" after the year.
     var showType = false
     var titleLines = 1
+    var catalog: CatalogEntry?
+    var onOpen: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: open) {
                 VStack(alignment: .leading, spacing: 0) {
-                    ArtworkImage(url: model.artworkURL(item.poster, points: width, scale: displayScale), identity: item.id)
+                    ArtworkImage(url: catalog?.title.poster ?? model.artworkURL(item.poster, points: width, scale: displayScale), identity: zoomID)
                         .frame(width: width, height: (width * 1.5).rounded())
                         .clipShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
                         .zoomSource(zoomID, cornerRadius: Radius.large)
@@ -38,7 +40,7 @@ struct MediaCard: View {
             .cardButton(pressScale: !MediaZoom.isEnabled(namespace: zoomNamespace, reduceMotion: reduceMotion))
             .accessibilityLabel(accessibilityText)
             .accessibilityHint("Open title details")
-            .accessibilityIdentifier("poster-\(item.id)")
+            .accessibilityIdentifier(catalog.map { "media-card-\($0.id)" } ?? zoomID)
             #if os(tvOS)
             caption
             #endif
@@ -46,11 +48,12 @@ struct MediaCard: View {
         .frame(width: width, alignment: .leading)
     }
 
-    private var zoomID: String { "poster-\(item.id)" }
+    private var zoomID: String { "poster-\(catalog?.id ?? item.id)" }
 
     private func open() {
         haptics.play(.selection)
-        router.open(.title(for: item), zoomSourceID: zoomID)
+        onOpen?()
+        router.open(catalog.map(Route.catalogTitle) ?? .title(for: item), zoomSourceID: zoomID)
     }
 
     private var subtitle: String {

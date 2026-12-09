@@ -1,0 +1,351 @@
+import NavigatorKit
+import SwiftUI
+
+struct SearchView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(AppRouter.self) private var router
+    @Environment(HapticsService.self) private var haptics
+    @ScaledMetric(relativeTo: .body) private var textScale = 1.0
+
+    @State private var store = SearchStore()
+    @State private var query = ""
+    @State private var searchAttempt = 0
+    @State private var lastSearch: SearchRequest?
+    @State private var discoveryAttempt = 0
+    @State private var finishedDiscovery: DiscoveryRequest?
+    @State private var discoveryFailed = false
+    @State private var scrollPosition = ScrollPosition(edge: .top)
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        let discovery = DiscoveryRequest(revision: model.metadataSettings.titleRevision, attempt: discoveryAttempt)
+        let request = SearchRequest(term: term, discoveryRevision: discovery.revision, attempt: searchAttempt)
+        GeometryReader { proxy in
+            let layout = SearchLayout(metrics: LayoutMetrics(size: proxy.size), textScale: textScale)
+            VStack(spacing: 0) {
+                toolbar(layout: layout)
+                    .padding(.top, Spacing.m)
+                    .padding(.bottom, Spacing.xxl)
+                    .padding(.horizontal, layout.gutter)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.m) {
+                        if term.isEmpty {
+                            Text(discoveryTitle)
+                                .navigatorFont(.sectionTitle)
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("search-discovery-heading")
+                        }
+                        results(layout: layout, phase: phase(for: request), discoveryReady: finishedDiscovery?.revision == discovery.revision)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, layout.gutter)
+                    .padding(.bottom, Spacing.xxl)
+                }
+                .scrollPosition($scrollPosition)
+                .scrollDismissesKeyboard(.immediately)
+                .accessibilityIdentifier("search-results")
+            }
+        }
+        .foregroundStyle(Palette.foreground)
+        .background(Palette.background)
+        .task(id: discovery) { await loadDiscovery(discovery) }
+        .task(id: request) {
+            guard lastSearch != request else { return }
+            await store.search(request.term, metadata: model.metadataSettings.client, library: model.service)
+            if !Task.isCancelled { lastSearch = request }
+        }
+        .onChange(of: term) { scrollPosition.scrollTo(edge: .top) }
+        .onChange(of: router.tab) { _, tab in
+            if tab != .search { editing = false }
+        }
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbarVisibility(editing ? .hidden : .automatic, for: .tabBar)
+        #endif
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("search")
+    }
+
+    private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var discoveryTitle: String {
+        store.discovery?.name ?? (model.metadataSettings.preferences.provider == .tmdb ? "Trending movies" : "Popular movies")
+    }
+
+    private func phase(for request: SearchRequest) -> SearchStore.Phase {
+        if request.term.isEmpty { return .idle }
+        if store.results.term != request.term { return .loading }
+        if lastSearch != request, store.phase == .idle { return .loading }
+        return store.phase
+    }
+
+    private func toolbar(layout: SearchLayout) -> some View {
+        let toolbarLayout = layout.horizontalToolbar
+            ? AnyLayout(HStackLayout(spacing: Spacing.xl))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.l))
+        return VStack(alignment: .leading, spacing: Spacing.l) {
+            ScreenHeader(title: "Search")
+            toolbarLayout {
+                field.frame(width: layout.fieldWidth)
+                if !term.isEmpty, store.results.term == term, [.results, .empty, .filteredEmpty].contains(store.phase) {
+                    filters.frame(width: layout.filterWidth)
+                }
+            }
+        }
+    }
+
+    private var field: some View {
+        HStack(spacing: 10) {
+            LucideIcon(.search, size: 20)
+                .foregroundStyle(Palette.mutedForeground)
+            TextField(
+                "Search movies and TV shows",
+                text: Binding(get: { query }, set: { query = String($0.prefix(300)) }),
+                prompt: Text("Search titles").foregroundStyle(Palette.mutedForeground)
+            )
+            .font(TypeRole.body.size(17).font)
+            .focused($editing)
+            .autocorrectionDisabled()
+            .submitLabel(.search)
+            .onSubmit { editing = false }
+            .accessibilityIdentifier("search-input")
+            if !query.isEmpty {
+                Button {
+                    haptics.play(.selection)
+                    query = ""
+                } label: {
+                    LucideIcon(.x, size: 22)
+                        .foregroundStyle(Palette.mutedForeground)
+                        .frame(width: ControlMetrics.minHeight, height: ControlMetrics.minHeight)
+                        .contentShape(Rectangle())
+                }
+                .cardButton()
+                .accessibilityLabel("Clear search")
+                .accessibilityIdentifier("search-clear")
+            }
+        }
+        .padding(.leading, Spacing.l)
+        .padding(.trailing, query.isEmpty ? Spacing.l : Spacing.xs)
+        .frame(minHeight: 52)
+        .tint(Palette.primary)
+        .background {
+            Color.clear
+                .glassSurface(in: Capsule(), fallback: .fill(Palette.muted))
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var filters: some View {
+        #if os(iOS)
+        Picker("Result type", selection: Binding(get: { store.filter }, set: selectFilter)) {
+            ForEach(SearchFilter.allCases, id: \.self) { filter in
+                filterLabel(filter)
+                    .tag(filter)
+            }
+        }
+        .pickerStyle(.segmented)
+        .controlSize(.large)
+        .frame(minHeight: ControlMetrics.railHeight)
+        .accessibilityIdentifier("search-filters")
+        #else
+        HStack(spacing: Spacing.s) {
+            ForEach(SearchFilter.allCases, id: \.self) { filter in
+                Button { selectFilter(filter) } label: { filterLabel(filter) }
+                    .navigatorButton(store.filter == filter ? .secondary : .outline)
+            }
+        }
+        .accessibilityIdentifier("search-filters")
+        #endif
+    }
+
+    private func filterLabel(_ filter: SearchFilter) -> some View {
+        let label: String
+        let count: Int
+        switch filter {
+        case .all: (label, count) = ("All", store.results.all.count)
+        case .movie: (label, count) = ("Movies", store.results.movieCount)
+        case .series: (label, count) = ("TV shows", store.results.seriesCount)
+        }
+        return Text(label)
+            .navigatorFont(.control)
+            .accessibilityLabel("\(label), \(count) \(count == 1 ? "title" : "titles")")
+            .accessibilityIdentifier("search-filter-\(filter.rawValue)")
+    }
+
+    private func selectFilter(_ filter: SearchFilter) {
+        guard filter != store.filter else { return }
+        haptics.play(.selection)
+        store.selectFilter(filter)
+        scrollPosition.scrollTo(edge: .top)
+    }
+
+    @ViewBuilder
+    private func results(layout: SearchLayout, phase: SearchStore.Phase, discoveryReady: Bool) -> some View {
+        switch phase {
+        case .idle:
+            if !discoveryReady {
+                HStack(spacing: layout.gap) {
+                    ForEach(0..<layout.columns, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: Radius.large)
+                            .fill(Palette.muted)
+                            .frame(width: layout.cardWidth, height: layout.cardWidth * 1.5)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Loading movies")
+            } else if let discovery = store.discovery, !discovery.items.isEmpty {
+                grid(discovery.items, layout: layout)
+            } else {
+                VStack(alignment: .leading, spacing: Spacing.m) {
+                    Text(discoveryFailed ? "Movies are unavailable." : "No movies to show. Search for a title.")
+                        .navigatorFont(.caption)
+                        .foregroundStyle(Palette.mutedForeground)
+                    if discoveryFailed {
+                        Button("Try again") { discoveryAttempt += 1 }
+                            .navigatorButton(.secondary)
+                            .accessibilityIdentifier("search-discovery-retry")
+                    }
+                }
+            }
+        case .results:
+            grid(store.results.items(for: store.filter), layout: layout)
+        case .loading:
+            VStack(spacing: Spacing.m) {
+                ProgressView()
+                    .accessibilityHidden(true)
+                Text("Searching titles…")
+                    .navigatorFont(.caption)
+                    .foregroundStyle(Palette.mutedForeground)
+            }
+            .frame(maxWidth: .infinity, minHeight: 260)
+            .accessibilityIdentifier("search-loading")
+        case .failed, .filteredEmpty, .empty:
+            emptyState(phase)
+        }
+    }
+
+    private func grid(_ entries: [CatalogEntry], layout: SearchLayout) -> some View {
+        LazyVGrid(
+            columns: Array(repeating: GridItem(.fixed(layout.cardWidth), spacing: layout.gap, alignment: .topLeading), count: layout.columns),
+            alignment: .leading,
+            spacing: Spacing.xxl
+        ) {
+            ForEach(entries) { entry in
+                MediaCard(item: entry.title.mediaSummary, width: layout.cardWidth, showType: layout.cardWidth >= 132,
+                          titleLines: 2, catalog: entry) { editing = false }
+            }
+        }
+    }
+
+    private func emptyState(_ phase: SearchStore.Phase) -> some View {
+        let title: String
+        let hint: String
+        switch phase {
+        case .failed: (title, hint) = ("Search is unavailable", "Check your connection and try again.")
+        case .filteredEmpty: (title, hint) = ("No results for this type", "Choose another result type.")
+        default: (title, hint) = ("No titles found", "Try another title or spelling.")
+        }
+        return VStack(spacing: Spacing.m) {
+            LucideIcon(.search, size: 24)
+                .foregroundStyle(Palette.mutedForeground)
+                .frame(width: 48, height: 48)
+                .background(Palette.muted, in: RoundedRectangle(cornerRadius: Radius.largeButton))
+            Text(title)
+                .navigatorFont(.sectionTitle)
+                .accessibilityAddTraits(.isHeader)
+            Text(hint)
+                .navigatorFont(.caption)
+                .foregroundStyle(Palette.mutedForeground)
+                .frame(maxWidth: 320)
+            FlowLayout(spacing: Spacing.s) {
+                if phase == .failed {
+                    Button("Try again") { searchAttempt += 1 }
+                        .navigatorButton(.outline)
+                        .accessibilityIdentifier("search-retry")
+                }
+                if phase == .filteredEmpty {
+                    Button("Show all types") { selectFilter(.all) }
+                        .navigatorButton(.outline)
+                        .accessibilityIdentifier("search-show-all")
+                }
+                Button("Browse titles") {
+                    editing = false
+                    router.tab = .home
+                }
+                .navigatorButton(.secondary)
+                .accessibilityIdentifier("search-browse")
+            }
+            .padding(.top, Spacing.xs)
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, Spacing.s)
+        .padding(.vertical, Spacing.xxxl)
+        .frame(maxWidth: .infinity, minHeight: 260)
+        .accessibilityIdentifier("search-empty-state")
+    }
+
+    private func loadDiscovery(_ request: DiscoveryRequest) async {
+        guard finishedDiscovery != request else { return }
+        do {
+            try await store.loadDiscovery(metadata: model.metadataSettings.client)
+            try Task.checkCancellation()
+            discoveryFailed = false
+        } catch {
+            guard !Task.isCancelled else { return }
+            discoveryFailed = true
+        }
+        finishedDiscovery = request
+    }
+}
+
+private struct SearchRequest: Equatable {
+    let term: String
+    let discoveryRevision: Int
+    let attempt: Int
+}
+
+private struct DiscoveryRequest: Equatable {
+    let revision: Int
+    let attempt: Int
+}
+
+private struct SearchLayout {
+    let metrics: LayoutMetrics
+    let textScale: CGFloat
+
+    var gutter: CGFloat {
+        if LayoutMetrics.isTV { return metrics.gutter }
+        if metrics.width >= 1024 { return Spacing.xxxl }
+        if metrics.width >= 640 { return Spacing.xxl }
+        return Spacing.l
+    }
+
+    var gap: CGFloat { metrics.width >= 640 ? Spacing.l : Spacing.m }
+    var width: CGFloat { max(1, metrics.width - gutter * 2) }
+
+    var columns: Int {
+        let minimum: CGFloat = LayoutMetrics.isTV ? 220 : metrics.width >= 1024 ? 144 : metrics.width >= 640 ? 136 : 100
+        let fit = Int((width + gap) / (minimum * min(max(textScale, 1), 1.5) + gap))
+        return max(1, metrics.width < 640 ? min(3, fit) : fit)
+    }
+
+    var cardWidth: CGFloat { (width - CGFloat(columns - 1) * gap) / CGFloat(columns) }
+
+    var horizontalToolbar: Bool { width >= 720 && textScale <= 1.3 }
+    var filterWidth: CGFloat {
+        if LayoutMetrics.isTV { return 530 }
+        if horizontalToolbar { return 320 }
+        return min(width, width >= 600 ? 360 * max(1, textScale) : 560)
+    }
+    var fieldWidth: CGFloat {
+        min(560, horizontalToolbar ? width - filterWidth - Spacing.xl : width)
+    }
+}
+
+extension CatalogTitle {
+    var mediaSummary: MediaItem {
+        MediaItem(id: id, kind: kind == .movie ? .movie : .series, name: name,
+                  overview: overview, year: year, officialRating: certification,
+                  communityRating: imdbRating, genres: genres ?? [])
+    }
+}

@@ -23,6 +23,8 @@ public final class AppModel {
     public private(set) var homeState: HomeState = .idle
     public private(set) var service: JellyfinService?
 
+    public let metadataSettings = MetadataSettings()
+
     private let keychain: KeychainStore
     private let clientInfo: JellyfinService.ClientInfo
     private let defaults: UserDefaults
@@ -43,6 +45,7 @@ public final class AppModel {
 
     public func restore() {
         guard phase == .launching else { return }
+        metadataSettings.restore()
         if let session = try? keychain.load() {
             service = JellyfinService(session: session, clientInfo: clientInfo)
             phase = .signedIn

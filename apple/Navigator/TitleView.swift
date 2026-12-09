@@ -8,8 +8,11 @@ struct TitleView: View {
     @Environment(\.displayScale) private var displayScale
 
     let item: MediaItem
+    var catalog: CatalogEntry?
 
     @State private var detail: MediaItem?
+    @State private var publicDetail: CatalogTitle?
+    @State private var availability: LibraryAvailability?
     @State private var resolving = false
     @State private var error: String?
 
@@ -17,7 +20,9 @@ struct TitleView: View {
     @FocusState private var playFocused: Bool
     #endif
 
-    private var shown: MediaItem { detail ?? item }
+    private var shown: MediaItem { detail ?? publicDetail?.mediaSummary ?? item }
+    private var publicTitle: CatalogTitle? { publicDetail ?? catalog?.title }
+    private var titleLogo: URL? { shown.logo.flatMap { logoURL($0) } ?? publicTitle?.logo }
 
     var body: some View {
         GeometryReader { proxy in
@@ -34,8 +39,17 @@ struct TitleView: View {
         }
         .background(Palette.background)
         .task(id: item.id) {
-            guard detail == nil, let service = model.service else { return }
-            detail = try? await service.loadItem(id: item.id)
+            await loadLibraryDetail()
+        }
+        .task(id: model.metadataSettings.titleRevision) {
+            guard let catalog else { return }
+            let metadata = model.metadataSettings.client
+            if let cached = await metadata.cachedTitle(kind: catalog.title.kind, imdbID: catalog.title.id) {
+                publicDetail = CatalogTitle.merge(catalog.title, cached)
+            }
+            let fresh = try? await metadata.title(kind: catalog.title.kind, imdbID: catalog.title.id)
+            guard !Task.isCancelled, let fresh else { return }
+            publicDetail = CatalogTitle.merge(catalog.title, fresh)
         }
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -55,7 +69,7 @@ struct TitleView: View {
 
     private func header(metrics: LayoutMetrics) -> some View {
         let height = backdropHeight(metrics)
-        let analysis = shown.logo.flatMap { logoURL($0) }.flatMap { ImagePipeline.shared.cachedWordmark($0) }
+        let analysis = titleLogo.flatMap { ImagePipeline.shared.cachedWordmark($0) }
         let slot = Wordmark.detailSize(
             availableWidth: Double(metrics.width - 2 * metrics.gutter),
             roomy: metrics.isRoomy,
@@ -64,7 +78,8 @@ struct TitleView: View {
         )
         return ZStack(alignment: .bottom) {
             ProgressiveArtwork(
-                url: model.artworkURL(shown.backdrop ?? shown.poster, points: max(metrics.width, height * 16 / 9), scale: displayScale),
+                url: model.artworkURL(shown.backdrop ?? shown.poster, points: max(metrics.width, height * 16 / 9), scale: displayScale)
+                    ?? publicTitle?.textlessBackdrop ?? publicTitle?.backdrop ?? publicTitle?.poster,
                 quality: .full,
                 identity: shown.id
             )
@@ -74,7 +89,7 @@ struct TitleView: View {
             .clipped()
 
             TitleWordmark(
-                url: shown.logo.flatMap { logoURL($0) },
+                url: titleLogo,
                 title: shown.name,
                 slot: slot,
                 alignment: metrics.isWide ? .bottomLeading : .bottom,
@@ -97,18 +112,7 @@ struct TitleView: View {
                 alignment: metrics.isWide ? .leading : .center
             )
 
-            Button {
-                Task { await play() }
-            } label: {
-                PlayActionLabel(verb: playLabel, isLoading: resolving)
-                    .frame(maxWidth: metrics.isWide ? nil : .infinity)
-            }
-            .pillButton(.action, minWidth: metrics.isWide ? 200 : nil)
-            .disabled(resolving)
-            .accessibilityIdentifier("title-play")
-            #if os(tvOS)
-            .focused($playFocused)
-            #endif
+            playButton(wide: metrics.isWide)
 
             if let error {
                 Text(error)
@@ -139,6 +143,83 @@ struct TitleView: View {
         #if os(tvOS)
         .defaultFocus($playFocused, true)
         #endif
+    }
+
+    @ViewBuilder
+    private func playButton(wide: Bool) -> some View {
+        if catalog != nil, availability == .missing, model.service != nil {
+            Button {} label: {
+                HStack(spacing: Spacing.s) {
+                    LucideIcon(.serverOff, size: 20)
+                    Text("Not in your Jellyfin library")
+                }
+                .frame(maxWidth: wide ? nil : .infinity)
+            }
+            .pillButton(.secondary, minWidth: wide ? 200 : nil)
+            .disabled(true)
+            .accessibilityIdentifier("detail-not-in-library")
+        } else {
+            Button {
+                if catalog != nil, model.service == nil {
+                    router.tab = .settings
+                } else if catalog != nil, detail == nil {
+                    Task { await loadLibraryDetail() }
+                } else {
+                    Task { await play() }
+                }
+            } label: {
+                PlayActionLabel(verb: catalogPlayLabel, isLoading: resolving || checkingAvailability)
+                    .frame(maxWidth: wide ? nil : .infinity)
+            }
+            .pillButton(.action, minWidth: wide ? 200 : nil)
+            .disabled(resolving || checkingAvailability)
+            .accessibilityIdentifier("title-play")
+            #if os(tvOS)
+            .focused($playFocused)
+            #endif
+        }
+    }
+
+    private var checkingAvailability: Bool {
+        catalog != nil && model.service != nil && (availability == nil || (libraryItemID != nil && detail == nil && error == nil))
+    }
+
+    private var libraryItemID: String? {
+        if case let .available(id) = availability { return id }
+        return nil
+    }
+
+    private var catalogPlayLabel: String {
+        guard catalog != nil else { return playLabel }
+        if model.service == nil { return "Sign in to Jellyfin" }
+        if availability == .unknown || (libraryItemID != nil && detail == nil && error != nil) { return "Try again" }
+        return playLabel
+    }
+
+    private func loadLibraryDetail() async {
+        guard detail == nil, let service = model.service else { return }
+        guard let catalog else {
+            detail = try? await service.loadItem(id: item.id)
+            return
+        }
+        error = nil
+        do {
+            availability = if let id = catalog.libraryItemID {
+                .available(itemID: id)
+            } else {
+                try await service.libraryAvailability(for: catalog.title)
+            }
+            try Task.checkCancellation()
+            if let libraryItemID {
+                let fresh = try await service.loadItem(id: libraryItemID)
+                try Task.checkCancellation()
+                detail = fresh
+            } else if availability == .unknown {
+                error = "Could not check your Jellyfin library."
+            }
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
     }
 
     private func logoURL(_ ref: ImageRef) -> URL? {

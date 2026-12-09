@@ -209,6 +209,8 @@ struct RouteDestination: View {
             // The series page with its season and episode belongs to the
             // series screen work; until then the title page shows the show.
             TitleView(item: series)
+        case let .catalogTitle(entry):
+            TitleView(item: entry.title.mediaSummary, catalog: entry)
         case .licenses:
             LicensesView()
         case let .license(id):
