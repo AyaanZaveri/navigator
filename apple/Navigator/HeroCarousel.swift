@@ -458,25 +458,9 @@ private struct HeroArtwork: View {
     let reveal: Bool
     let ready: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var logo: WordmarkAnalysis?
-
-    init(entry: CatalogEntry, reveal: Bool, ready: @escaping () -> Void) {
-        self.entry = entry
-        self.reveal = reveal
-        self.ready = ready
-        _logo = State(initialValue: entry.title.logo.flatMap { ImagePipeline.shared.cachedWordmark($0) })
-    }
-
     var body: some View {
         ProgressiveArtwork(sources: ArtworkURL.hero(entry.title),
-                           quality: .carousel, identity: entry.id, reveal: reveal,
-                           softWash: Wordmark.treatment(logo, light: colorScheme == .light) == .color,
-                           onReady: ready)
-            .task(id: entry.title.logo) {
-                guard let url = entry.title.logo, logo == nil else { return }
-                logo = await ImagePipeline.shared.wordmark(for: url)
-            }
+                           quality: .carousel, identity: entry.id, reveal: reveal, onReady: ready)
     }
 }
 

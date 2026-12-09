@@ -48,25 +48,20 @@ struct ProgressiveArtwork: View {
     var quality: ArtworkQuality = .full
     var identity: String?
     var reveal = true
-    /// Light mode only: a lighter white wash where the logo sits, for a
-    /// colored logo that would wash out on white (`Wordmark.Treatment.color`).
-    var softWash = false
     var onReady: (() -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var displayedURL: URL?
 
-    init(url: URL?, quality: ArtworkQuality = .full, identity: String? = nil, softWash: Bool = false) {
-        self.init(sources: url.map { [$0] } ?? [], quality: quality, identity: identity, softWash: softWash)
+    init(url: URL?, quality: ArtworkQuality = .full, identity: String? = nil) {
+        self.init(sources: url.map { [$0] } ?? [], quality: quality, identity: identity)
     }
 
-    init(sources: [URL], quality: ArtworkQuality = .full, identity: String? = nil, reveal: Bool = true,
-         softWash: Bool = false, onReady: (() -> Void)? = nil) {
+    init(sources: [URL], quality: ArtworkQuality = .full, identity: String? = nil, reveal: Bool = true, onReady: (() -> Void)? = nil) {
         self.sources = sources
         self.quality = quality
         self.identity = identity
         self.reveal = reveal
-        self.softWash = softWash
         self.onReady = onReady
         _displayedURL = State(initialValue: sources.first { ImagePipeline.shared.cached($0) != nil })
     }
@@ -87,10 +82,7 @@ struct ProgressiveArtwork: View {
                     .id(displayedURL)
             }
         }
-        .overlay {
-            ArtworkScrim(quality: quality, light: light, soft: softWash)
-                .animation(Motion.reveal, value: softWash)
-        }
+        .overlay { ArtworkScrim(quality: quality, light: light) }
         .accessibilityHidden(true)
     }
 }
@@ -193,9 +185,6 @@ private struct BlurPlane: View {
 struct ArtworkScrim: View {
     var quality: ArtworkQuality = .full
     var light = false
-    /// The lighter light-mode wash: the artwork stays visible behind the
-    /// logo and turns white only below it, behind the facts and buttons.
-    var soft = false
 
     var body: some View {
         LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
@@ -216,11 +205,7 @@ struct ArtworkScrim: View {
         }
         if light {
             let locations: [CGFloat] = quality == .carousel ? [0, 0.30, 0.44, 0.59, 0.84, 0.98, 1] : [0, 0.34, 0.49, 0.67, 0.90, 0.98, 1]
-            // The hero's copy sits higher than the title page's, whose logo
-            // sits at the foot of the artwork, so the title page holds the
-            // lighter wash further down.
-            let soft: [Double] = quality == .carousel ? [0.06, 0.06, 0.10, 0.25, 0.80, 1, 1] : [0.06, 0.06, 0.08, 0.16, 0.45, 0.88, 1]
-            let alphas: [Double] = self.soft ? soft : [0.12, 0.12, 0.29, 0.62, 0.86, 1, 1]
+            let alphas: [Double] = [0.12, 0.12, 0.29, 0.62, 0.86, 1, 1]
             return zip(alphas, locations).map { .init(color: Color.white.opacity($0), location: $1) }
         }
         return [

@@ -214,26 +214,34 @@ public enum Wordmark {
         /// Inverting also turns a logo's own dark drop shadow into a pale
         /// glow, which disappears on white instead of smudging.
         case ink
-        /// A colored logo (or a mid-gray one) whose highlights are pale.
-        /// It draws as it is, and the artwork behind it keeps a lighter
-        /// wash so the logo sits on the artwork it was made for instead of
-        /// on white. Darkening it turned gold brown, and dark outlines and
-        /// glows looked like a smudge.
-        case color
+        /// A colored logo (or a mid-gray one) keeps its hue but is darkened
+        /// until its highlights stand off the wash, with a dark contour.
+        /// `darken` scales the ink's relative luminance (1 keeps it);
+        /// `contour` is the contour's opacity, 0...1.
+        case tone(darken: Double, contour: Double)
     }
 
     /// Below this share of colored ink a pale logo counts as colorless.
     static let inkColorfulShare = 0.05
     /// Ink at least this bright (white is 1) is inverted.
     static let inkLuminance = 0.45
-    /// Highlights at or below this already stand off white (about 3.4:1).
-    static let paleHighlight = 0.2
+    /// The brightest a kept-color logo's highlights may be on the wash:
+    /// about 2.4:1 against white, while its middle tones land near 4.5:1.
+    static let highlightCeiling = 0.35
+    /// A logo is never darkened below this share of its luminance, so gold
+    /// stays gold rather than turning brown.
+    static let darkenFloor = 0.45
 
     public static func treatment(_ analysis: WordmarkAnalysis?, light: Bool) -> Treatment {
         guard light, let analysis else { return .none }
         if analysis.coverage == 0 || analysis.coverage >= 0.95 { return .none }
         if analysis.luminance >= inkLuminance, analysis.colorfulShare < inkColorfulShare { return .ink }
-        return max(analysis.highlightLuminance, analysis.luminance) > paleHighlight ? .color : .none
+        let highlight = max(analysis.highlightLuminance, analysis.luminance)
+        let darken = highlight > highlightCeiling ? max(darkenFloor, highlightCeiling / highlight) : 1
+        let toned = analysis.luminance * darken
+        let contour = min(0.6, max(0, (toned - 0.08) / 0.3 * 0.6))
+        if darken >= 1, contour == 0 { return .none }
+        return .tone(darken: darken, contour: contour)
     }
 
     /// WCAG relative luminance of an sRGB color given in 0...1.
