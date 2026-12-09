@@ -244,6 +244,10 @@ test('player uses iOS Liquid Glass and inexpensive Android chrome, landscape lau
   assert.match(chromeButton, /borderWidth:\s*0/);
 
   assert.match(drawer, /style:\s*glassShown\s*\?\s*'regular'\s*:\s*'none'/);
+  // The glass mounts as regular with the drawer. A later switch from none
+  // waits for the JS thread, so the drawer slid in clear.
+  assert.match(drawer, /const \[glassShown, setGlassShown\] = useState\(true\);/);
+  assert.doesNotMatch(drawer, /setGlassShown\(true\)/);
   assert.doesNotMatch(drawer, /BlurView|blurTarget/, 'Drawer uses a static dark material over video');
   assert.match(drawer, /Gesture\.Pan\(\)/);
   assert.doesNotMatch(drawer, /style=\{\(\{\s*pressed\s*\}\)/, 'drawer rows keep static Pressable styles');

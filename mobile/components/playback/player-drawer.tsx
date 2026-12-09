@@ -187,7 +187,11 @@ export const PlayerDrawer = memo(function PlayerDrawer({
   const reduceMotion = useReducedMotion();
   const android = Platform.OS === 'android';
 
-  const [glassShown, setGlassShown] = useState(!!reduceMotion);
+  // Mount the glass as regular in the same commit as the drawer. A switch from
+  // none in a later render waits for the JS thread, while the slide runs on
+  // the UI thread, so the drawer slid in clear and the glass arrived late.
+  // The slide is the entrance; only the exit dematerializes the glass.
+  const [glassShown, setGlassShown] = useState(true);
 
   // Frames already loaded when the drawer opens appear at once, as on web.
   // Frames that arrive later fade in. The fade changes only opacity, so it
@@ -232,7 +236,6 @@ export const PlayerDrawer = memo(function PlayerDrawer({
   const backdropOpacity = useSharedValue(reduceMotion ? 1 : 0);
 
   useEffect(() => {
-    setGlassShown(true);
     if (reduceMotion) {
       translateX.set(0);
       backdropOpacity.set(1);
