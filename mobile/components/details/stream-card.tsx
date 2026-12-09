@@ -81,9 +81,10 @@ export const StreamCard = memo(function StreamCard({ stream, action, onSelect }:
   const dark = colorScheme === 'dark';
   const theme = THEME[dark ? 'dark' : 'light'];
   const metadata = useMemo(() => getStreamCardMetadata(stream), [stream]);
-  const { resolution, source, lightning, stars, badges, filename, fileSize, label, details } = metadata;
+  const { resolution, source, lightning, stars, badges, filename, fileSize, label, details, summary } = metadata;
   const heading = resolution ?? source ?? label ?? stream.addonName;
-  const detailLines = details.filter(line => line !== heading);
+  // A Jellyfin description is only the technical line, which the badges already show.
+  const detailLines = (stream.jellyfin ? summary : details).filter(line => line !== heading);
   const detailText = detailLines.join('\n');
   const starLabel = `${stars.filter(Boolean).length} of ${stars.length} stars`;
   const accessibilityLabel = [heading, resolution && source, lightning ? 'Provider lightning badge' : undefined,

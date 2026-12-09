@@ -135,6 +135,9 @@ test('stream snapshots list each file version, with the token in a header', asyn
   assert.doesNotMatch(stream.url, /secret/, 'no token in the video URL');
   assert.match(stream.behaviorHints.proxyHeaders.request.Authorization, /Token="secret"/);
   assert.equal(stream.description, '2160p HDR10 HEVC 10bit EAC3 Atmos 5.1');
+  // The card does not repeat the server name or the title for a single version.
+  assert.equal(stream.name, undefined);
+  assert.equal(stream.title, undefined);
   assert.equal(stream.behaviorHints.filename, 'Big Buck Bunny (2008).mkv');
   assert.deepEqual(stream.jellyfin, { itemId: 'm1', mediaSourceId: 'src1' });
   assert.equal(stream.subtitles[0].lang, 'eng');

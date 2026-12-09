@@ -296,7 +296,8 @@ export function StreamResultsScreen({ dismissGeometry, identity, episodeLabel, s
                 {!!filters.length && <Text className="text-sm font-nav-medium" style={{ color: theme.background }}>{filters.length}</Text>}
               </GlassButton>
             </View>
-            {[{ id: null, name: 'All', logo: undefined, count: snapshot.streams.length }, ...availableAddons].map((row, index) => {
+            {/* One configured provider, such as a Jellyfin server, needs no provider filter. */}
+            {snapshot.addons.length > 1 && [{ id: null, name: 'All', logo: undefined, count: snapshot.streams.length }, ...availableAddons].map((row, index) => {
               const selected = addon === row.id;
               const showCount = row.count > 0 || snapshot.complete;
               const mutedColor = selected ? THEME[dark ? 'light' : 'dark'].mutedForeground : theme.mutedForeground;

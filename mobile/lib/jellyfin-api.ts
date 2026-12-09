@@ -193,8 +193,9 @@ export function jellyfinStreamChoices(session: JellyfinSession, version: string,
       addonIndex: 0,
       // Direct play: the server sends the original file without converting it.
       url: `${session.server}/Videos/${id}/stream?static=true&mediaSourceId=${sourceId}`,
-      name: session.serverName,
-      title: [usable.length > 1 ? source.Name || itemName : itemName, filename].filter(Boolean).join('\n') || undefined,
+      // The section heading already names the server, and the page names the
+      // title. Name a version only when the item has more than one.
+      title: usable.length > 1 ? source.Name || itemName : undefined,
       description: technicalLine(source) || undefined,
       behaviorHints: {
         ...(filename ? { filename } : {}),
