@@ -1,0 +1,140 @@
+import NavigatorKit
+import SwiftUI
+import UIKit
+
+/// A title's logo, fitted to a reserved slot by its visible ink rather than
+/// its transparent canvas (`mobile/components/media/title-wordmark.tsx`).
+///
+/// - The slot keeps its size while the logo loads, so nothing below it moves.
+/// - A logo that was not in memory when the view appeared fades in over
+///   300 ms, even on a disk hit. Reduce Motion skips the fade.
+/// - Pale transparent logos get a soft #171717 outline in light mode.
+/// - The title text shows only when there is no logo or every load failed.
+/// - VoiceOver reads it as one heading with the title's name.
+struct TitleWordmark: View {
+    let url: URL?
+    let title: String
+    let slot: CGSize
+    /// Where the visible ink sits in the slot. `.bottomLeading` on wide
+    /// layouts, `.bottom` when centered.
+    var alignment: UnitPoint = .bottom
+    /// The widest the whole image may draw, usually the copy column. Thin
+    /// edge details past the slot stay on screen.
+    var canvasWidth: CGFloat?
+    var fallbackRole: TypeRole = .wordmarkFallback
+    var fallbackColor: Color = Palette.OnArtwork.title
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var loaded: Loaded?
+    @State private var failed = false
+    @State private var visible: Bool
+
+    private struct Loaded {
+        let image: UIImage
+        let analysis: WordmarkAnalysis?
+    }
+
+    init(
+        url: URL?,
+        title: String,
+        slot: CGSize,
+        alignment: UnitPoint = .bottom,
+        canvasWidth: CGFloat? = nil,
+        fallbackRole: TypeRole = .wordmarkFallback,
+        fallbackColor: Color = Palette.OnArtwork.title
+    ) {
+        self.url = url
+        self.title = title
+        self.slot = slot
+        self.alignment = alignment
+        self.canvasWidth = canvasWidth
+        self.fallbackRole = fallbackRole
+        self.fallbackColor = fallbackColor
+        // A logo already decoded in memory draws on the first frame with no
+        // fade, as when returning to a title.
+        let seeded = url.flatMap { url in
+            ImagePipeline.shared.cached(url).map { Loaded(image: $0, analysis: ImagePipeline.shared.cachedWordmark(url)) }
+        }
+        _loaded = State(initialValue: seeded)
+        _visible = State(initialValue: seeded != nil || url == nil)
+    }
+
+    var body: some View {
+        Color.clear
+            .frame(width: max(0, slot.width), height: max(0, slot.height))
+            .overlay(alignment: .topLeading) {
+                if let loaded {
+                    logo(loaded)
+                } else if failed || url == nil {
+                    fallback
+                }
+            }
+            .opacity(visible ? 1 : 0)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(.isHeader)
+            .task(id: url) { await load() }
+    }
+
+    private func logo(_ loaded: Loaded) -> some View {
+        let size = loaded.image.size
+        let aspect = loaded.analysis?.aspect ?? (size.height > 0 ? size.width / size.height : 1)
+        let frame = Wordmark.fit(
+            slot: slot,
+            aspect: aspect,
+            bounds: loaded.analysis?.bounds ?? .full,
+            alignment: CGPoint(x: alignment.x, y: alignment.y),
+            canvasWidth: canvasWidth.map(Double.init)
+        )
+        let outline = Wordmark.outlineOpacity(loaded.analysis, light: colorScheme == .light)
+        return Image(uiImage: loaded.image)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: frame.width, height: frame.height)
+            .shadow(color: Palette.wordmarkOutline.opacity(outline), radius: outline > 0 ? 1.4 : 0)
+            .offset(x: frame.minX, y: frame.minY)
+    }
+
+    private var fallback: some View {
+        Text(title)
+            .textRole(fallbackRole)
+            .foregroundStyle(fallbackColor)
+            .multilineTextAlignment(alignment.x < 0.25 ? .leading : alignment.x > 0.75 ? .trailing : .center)
+            .lineLimit(2)
+            .minimumScaleFactor(0.6)
+            .frame(width: max(0, slot.width), height: max(0, slot.height), alignment: Alignment(horizontal: alignment.x < 0.25 ? .leading : alignment.x > 0.75 ? .trailing : .center, vertical: alignment.y > 0.75 ? .bottom : alignment.y < 0.25 ? .top : .center))
+    }
+
+    private func load() async {
+        guard let url else {
+            failed = true
+            visible = true
+            return
+        }
+        // A new URL for the same title (a sharper size, a refreshed logo)
+        // keeps the current mark until the replacement is ready.
+        var attempt = 0
+        while !Task.isCancelled {
+            if let image = await ImagePipeline.shared.image(for: url) {
+                let analysis = await ImagePipeline.shared.wordmark(for: url)
+                guard !Task.isCancelled else { return }
+                loaded = Loaded(image: image, analysis: analysis)
+                failed = false
+                reveal()
+                return
+            }
+            guard loaded == nil else { return }
+            failed = true
+            reveal()
+            guard let delay = ArtworkRetry.delay(attempt: attempt, identity: url.absoluteString) else { return }
+            attempt += 1
+            try? await Task.sleep(for: delay)
+        }
+    }
+
+    private func reveal() {
+        guard !visible else { return }
+        withAnimation(reduceMotion ? nil : Motion.reveal) { visible = true }
+    }
+}
