@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct NavigatorApp: App {
+    @UIApplicationDelegateAdaptor(NavigatorAppDelegate.self) private var appDelegate
     @State private var model: AppModel
     @State private var playback = PlaybackController()
 
@@ -31,11 +32,24 @@ struct NavigatorApp: App {
 @MainActor
 @Observable
 final class PlaybackController {
-    var request: MediaItem?
+    var request: PlaybackRequest?
 
-    func play(_ item: MediaItem) {
-        request = item
+    /// Plays an item. `mediaSourceID` picks one of its versions from
+    /// `JellyfinService.mediaVersions(for:)`; nil plays the server's default.
+    /// The player fades in over the app, as on mobile, instead of sliding up.
+    func play(_ item: MediaItem, mediaSourceID: String? = nil) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { request = PlaybackRequest(item: item, mediaSourceID: mediaSourceID) }
     }
+}
+
+/// What the player opens: an item and, optionally, one of its versions.
+struct PlaybackRequest: Identifiable, Hashable {
+    let item: MediaItem
+    let mediaSourceID: String?
+
+    var id: String { "\(item.id)/\(mediaSourceID ?? "")" }
 }
 
 struct RootView: View {
@@ -61,8 +75,9 @@ struct RootView: View {
         }
         .background(Color.black)
         .task { model.restore() }
-        .fullScreenCover(item: $playback.request) { item in
-            PlayerView(item: item)
+        .modifier(PlayerLaunchHook())
+        .fullScreenCover(item: $playback.request) { request in
+            PlayerScreen(request: request)
         }
     }
 }
