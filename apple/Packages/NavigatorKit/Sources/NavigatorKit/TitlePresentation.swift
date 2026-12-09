@@ -36,13 +36,20 @@ public enum TitleLayout {
     public static func identityGap(roomy: Bool) -> Double { roomy ? 30 : 26 }
 
     /// The collapsed header's logo slot. It clears the 48-point Back control
-    /// and its 12-point gap on both sides so the logo stays centered.
+    /// and its 12-point gap on both sides so the logo stays centered. The
+    /// height follows the logo's shape (`Wordmark.opticalHeight`): a 4:1
+    /// mark is 38 points tall on phones, a square stacked mark grows to the
+    /// 44-point Back control, and a very long mark shrinks to fit the width.
     public static func compactWordmark(safeWidth: Double, gutter: Double, roomy: Bool, aspect: Double?, bounds: WordmarkBounds?, leadingTablet: Bool) -> (inset: Double, width: Double, height: Double) {
         let inset = gutter + 60
-        let wide = (Wordmark.opticalAspect(aspect: aspect, bounds: bounds) ?? 0) >= 3
-        let maxWidth: Double = leadingTablet ? (wide ? 280 : 200) : roomy ? (wide ? 360 : 240) : (wide ? 300 : 200)
+        let maxWidth: Double = leadingTablet ? 280 : roomy ? 360 : 300
         let width = max(1, min(safeWidth - 2 * inset, maxWidth))
-        return (inset, width, leadingTablet ? (wide ? 30 : 28) : (wide ? 38 : 36))
+        let reference: Double = leadingTablet ? 30 : 38
+        let maximum: Double = leadingTablet ? 36 : 44
+        guard let optical = Wordmark.opticalAspect(aspect: aspect, bounds: bounds) else {
+            return (inset, width, reference)
+        }
+        return (inset, width, Wordmark.opticalHeight(aspect: optical, reference: reference, minimum: 20, maximum: maximum))
     }
 
     /// The width of the content column (facts, actions, synopsis).

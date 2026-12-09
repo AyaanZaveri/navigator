@@ -30,8 +30,11 @@ struct TitleLayoutTests {
         #expect(phone.width == 250)
         #expect(phone.height == 38)
         let tablet = TitleLayout.compactWordmark(safeWidth: 1032, gutter: 32, roomy: true, aspect: 2, bounds: nil, leadingTablet: true)
-        #expect(tablet.width == 200)
-        #expect(tablet.height == 28)
+        #expect(tablet.width == 280)
+        #expect(tablet.height == 36)
+        // A square stacked logo grows to the Back control's height.
+        let square = TitleLayout.compactWordmark(safeWidth: 402, gutter: 16, roomy: false, aspect: 1.1, bounds: nil, leadingTablet: false)
+        #expect(square.height == 44)
     }
 }
 

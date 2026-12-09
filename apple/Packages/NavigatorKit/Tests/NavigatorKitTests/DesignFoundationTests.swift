@@ -156,8 +156,31 @@ struct WordmarkTests {
     @Test func wideMarksGetMoreRoomOnTitlePages() {
         let wide = Wordmark.detailSize(availableWidth: 1000, roomy: true, aspect: 5, bounds: nil)
         let square = Wordmark.detailSize(availableWidth: 1000, roomy: true, aspect: 1, bounds: nil)
-        #expect(wide.width == 480)
+        #expect(wide.width > 470 && wide.width <= 480)
         #expect(square.height == 120)
+        // A very long mark is held to the column width.
+        let long = Wordmark.detailSize(availableWidth: 370, roomy: false, aspect: 9, bounds: nil)
+        #expect(abs(long.width - 340.4) < 0.01)
+    }
+
+    @Test func logoSizeFollowsShapeWithoutJumps() {
+        // Narrower marks are taller, wider marks shorter, with no step at
+        // any aspect, so two similar logos never get very different sizes.
+        var previous = Double.infinity
+        for step in 1...40 {
+            let aspect = Double(step) * 0.25
+            let height = Wordmark.opticalHeight(aspect: aspect, reference: 38, minimum: 20, maximum: 44)
+            #expect(height <= previous)
+            #expect(previous == .infinity || previous - height < 3)
+            previous = height
+        }
+        // A square mark and a 6:1 mark read at a similar size: the square
+        // one is taller, but covers less area than the long one.
+        let square = Wordmark.opticalHeight(aspect: 1, reference: 38, minimum: 20, maximum: 44)
+        let long = Wordmark.opticalHeight(aspect: 6, reference: 38, minimum: 20, maximum: 44)
+        #expect(square == 44)
+        #expect(long < 38 && long > 30)
+        #expect(square * square < long * long * 6)
     }
 
     @Test func onlyPaleColorlessMarksAreInkedInLightMode() {

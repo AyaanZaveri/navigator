@@ -189,16 +189,32 @@ public enum Wordmark {
         )
     }
 
-    /// The title page wordmark slot. Wide marks (visible aspect at least 3:1)
-    /// get more width; others keep a bounded height.
+    /// How strongly a logo's height follows its shape. At 0 every logo has
+    /// the same height, so square marks look tiny beside long ones. At 0.5
+    /// every logo covers the same area, so long marks look thin. In between,
+    /// long and short logos read at about the same size.
+    static let opticalSizeExponent = 0.4
+
+    /// The visible ink height for a logo of `aspect` (visible width over
+    /// height): `reference` at a 4:1 mark, taller for narrower marks and
+    /// shorter for wider ones, within `minimum...maximum`. Callers still cap
+    /// the width; `fit` then shrinks the logo to the slot.
+    public static func opticalHeight(aspect: Double, reference: Double, minimum: Double, maximum: Double) -> Double {
+        guard aspect.isFinite, aspect > 0 else { return reference }
+        let height = reference * pow(aspect / 4, -opticalSizeExponent)
+        return max(minimum, min(maximum, height))
+    }
+
+    /// The title page wordmark slot, sized by `opticalHeight` so long and
+    /// short logos look alike, and capped by the column width.
     public static func detailSize(availableWidth: Double, roomy: Bool, aspect: Double?, bounds: WordmarkBounds?) -> CGSize {
-        let optical = opticalAspect(aspect: aspect, bounds: bounds)
-        let wide = (optical ?? 0) >= 3
         let safeWidth = availableWidth.isFinite ? max(1, availableWidth) : 1
-        let maxWidth = min(safeWidth * (wide ? 0.92 : 0.90), roomy ? (wide ? 480 : 440) : (wide ? 400 : 340))
-        let maxHeight: Double = roomy ? (wide ? 144 : 120) : (wide ? 120 : 100)
-        guard let optical else { return CGSize(width: maxWidth, height: maxHeight) }
-        let height = min(maxHeight, maxWidth / optical)
+        let maxWidth = min(safeWidth * 0.92, roomy ? 480 : 400)
+        let maxHeight: Double = roomy ? 120 : 100
+        guard let optical = opticalAspect(aspect: aspect, bounds: bounds) else {
+            return CGSize(width: maxWidth, height: maxHeight)
+        }
+        let height = min(opticalHeight(aspect: optical, reference: roomy ? 104 : 76, minimum: 1, maximum: maxHeight), maxWidth / optical)
         return CGSize(width: height * optical, height: height)
     }
 
