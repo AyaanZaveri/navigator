@@ -26,7 +26,7 @@ import { TitleWordmark } from '@/components/media/title-wordmark';
 import { RevealingImage } from '@/components/media/revealing-image';
 import { Text } from '@/components/ui/text';
 import { validMediaId, type MediaCastMember, type MediaEpisode, type MediaItem } from '@/lib/home-catalog';
-import { artworkCandidates } from '@/lib/artwork-quality';
+import { artworkCandidates, detailBackdropCandidates } from '@/lib/artwork-quality';
 import { useExhaustedArtworkRetry } from '@/lib/use-exhausted-artwork-retry';
 import { Image } from 'expo-image';
 import { TITLE_ARTWORK_HANDOFF_RETAIN, titleArtworkHandoff } from '@/lib/title-artwork-handoff';
@@ -151,7 +151,7 @@ const CastCreditCard = memo(function CastCreditCard({ person, layout }: { person
   </View>;
 });
 
-export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay, item, query, cached, secondaryReady, logoState, artworkReady, nativeGestureReady }: MediaDetailParams & {
+export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay, item, query, cached, secondaryReady, logoState, metadataSettled, artworkReady, nativeGestureReady }: MediaDetailParams & {
   item?: MediaItem;
   cached?: MediaItem;
   query: ReturnType<typeof useTitleQuery>;
@@ -159,6 +159,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   artworkReady: boolean;
   nativeGestureReady: boolean;
   logoState: ReturnType<typeof useTitleLogoState>;
+  metadataSettled: boolean;
 }) {
   const router = useRouter();
   const navigation = useNavigation();
@@ -336,9 +337,11 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
     setRailFocus({ season: entry.season, number: entry.number });
   }, [openEpisodeStreams]);
   const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
-  const canonicalBackdrop = validMediaId(id) ? `https://images.metahub.space/background/medium/${id}/img` : undefined;
-  const detailCandidates = artworkCandidates([item?.background, canonicalBackdrop, item?.poster], 'full');
+  const detailCandidates = detailBackdropCandidates(item, id, metadataSettled);
   const art = detailCandidates.find(uri => !failedArtwork.includes(uri));
+  // Reserve the hero while the provider's backdrop is still unknown, so the
+  // title does not move up and then back down when the art arrives.
+  const artPending = !metadataSettled && !art;
   const artworkIdentity = JSON.stringify([type, id]);
   const [displayedArtwork, setDisplayedArtwork] = useState<{ identity: string; uri: string }>();
   const [expiredArtworkIdentity, setExpiredArtworkIdentity] = useState<string>();
@@ -346,6 +349,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   useExhaustedArtworkRetry(artworkIdentity, detailCandidates, failedArtwork, setFailedArtwork, !!art || !!displayedArt || !focused);
   const artPriorityExpired = expiredArtworkIdentity === artworkIdentity;
   const heroArt = displayedArt ?? art;
+  const heroSlot = !!heroArt || artPending;
   const artworkLayers = detailArtworkLayers(displayedArt, art);
   // The hero's decoded image stays under the full backdrop through the zoom
   // and the full image's reveal, then releases.
@@ -361,7 +365,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
     const timer = setTimeout(() => setExpiredArtworkIdentity(artworkIdentity), 1500);
     return () => clearTimeout(timer);
   }, [secondaryReady, art, displayedArt, artPriorityExpired, artworkIdentity]);
-  const glassActive = focused && !streamScreenVisible && !playback && (!!displayedArt || !art || artPriorityExpired);
+  const glassActive = focused && !streamScreenVisible && !playback && (!!displayedArt || (!art && !artPending) || artPriorityExpired);
   useEpisodeGlassPrefetch(episodes, item?.background, availableWidth, fontScale, artworkReady && focused && !streamScreenVisible && !playback);
   useEpisodeArtworkPrefetch(episodes, item?.background, glassActive && secondaryReady);
   const { style: statusStyle, onScroll, scrollY } = useArtworkStatusBar(heroArt, light, focused && !playback && !streamScreenVisible, top, artworkHeight, false);
@@ -393,11 +397,11 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   const detailScroll = (
       <Animated.ScrollView testID="title-detail-scroll" contentContainerStyle={{ paddingBottom: bottom + 24 }} style={{ flex: 1, backgroundColor: theme.background }}
         showsVerticalScrollIndicator={false} scrollEnabled={!cardMenuOpen} onScroll={scrollHandler} onScrollBeginDrag={dismissMenuOnScroll} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
-        contentInsetAdjustmentBehavior="never" overScrollMode={heroArt ? 'never' : 'auto'} alwaysBounceVertical={!!heroArt && !nativeZoomEnabled}>
+        contentInsetAdjustmentBehavior="never" overScrollMode={heroSlot ? 'never' : 'auto'} alwaysBounceVertical={heroSlot && !nativeZoomEnabled}>
         <Animated.View testID="title-detail-scroll-content" collapsable={false} style={contentMotion}>
         {item ? <>
-          <View className="relative justify-end" style={{ minHeight: heroArt ? artHeight : top + 112, paddingTop: top + 48, paddingBottom: detailIdentityGap(roomy) }}>
-            {heroArt && <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[{ position: 'absolute', top: 0, start: 0, end: 0, bottom: 4 - artworkOverlap, overflow: 'hidden', transformOrigin: 'center bottom' }, artworkMotion]}>
+          <View className="relative justify-end" style={{ minHeight: heroSlot ? artHeight : top + 112, paddingTop: top + 48, paddingBottom: detailIdentityGap(roomy) }}>
+            {heroSlot && <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[{ position: 'absolute', top: 0, start: 0, end: 0, bottom: 4 - artworkOverlap, overflow: 'hidden', transformOrigin: 'center bottom' }, artworkMotion]}>
               {handoffArt && !handoffReleased && <Image source={handoffArt} style={StyleSheet.absoluteFill} contentFit="cover"
                 contentPosition={{ top: '38%', left: '50%' }} cachePolicy="memory-disk" transition={0} priority="high" />}
               {artworkReady && artworkLayers.map(uri => <ProgressiveArtwork key={uri} uri={uri} backgroundColor={theme.background} light={light} contentPosition={{ top: '38%', left: '50%' }}
@@ -407,7 +411,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
                 onError={() => setFailedArtwork(previous => previous.includes(uri) ? previous : [...previous, uri])} />)}
               {!light && <LinearGradient style={StyleSheet.absoluteFill} colors={['rgba(0,0,0,0.44)', 'transparent', 'transparent', theme.background, theme.background]} locations={[0, 0.32, 0.62, 0.96, 1]} />}
             </Animated.View>}
-            {heroArt && <View pointerEvents="none" style={{ position: 'absolute', start: 0, end: 0, bottom: -artworkOverlap, height: 5, backgroundColor: theme.background }} />}
+            {heroSlot && <View pointerEvents="none" style={{ position: 'absolute', start: 0, end: 0, bottom: -artworkOverlap, height: 5, backgroundColor: theme.background }} />}
             <TitleIdentity item={item} logo={logo} logoUnavailable={logoUnavailable} light={light} width={bodyWidth} roomy={roomy} left={left + gutter} right={right + gutter}
               hidden={header.visibility.title} animatedStyle={header.largeTitleStyle} onLayout={header.onTitleLayout} />
           </View>

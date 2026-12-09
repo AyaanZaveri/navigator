@@ -60,17 +60,24 @@ export function useTitleQuery(type: MediaType, id: string, placeholderData?: Med
     staleTime: 5 * MINUTE, retry: false,
   });
   const addonItem = account.data === true ? addon.data : null;
-  const addonPreview = account.data === true && placeholderData?.addonMetadata ? placeholderData : undefined;
+  // Keep the add-on card's art until the account check says otherwise. Waiting
+  // for that check first drew the provider's logo, then the add-on's again.
+  const addonPreview = account.data !== false && placeholderData?.addonMetadata ? placeholderData : undefined;
   const data = source.preferAddonMetadata
     ? mergeTitleDetails(mergeTitleDetails(query.data, addonPreview), addonItem ?? undefined)
     : query.data ?? (query.isError && addonItem ? canonicalAddonPreview(addonItem) : undefined);
   const addonPending = enabled && (source.preferAddonMetadata || query.isError) && (account.isFetching || (account.data === true && addon.isFetching));
+  // Only the first load can change the art. A background refetch must not
+  // hide a logo or backdrop that is already on screen.
+  const addonLoading = enabled && (source.preferAddonMetadata || query.isError) && (account.isLoading || (account.data === true && addon.isLoading));
   return {
     ...query,
     data,
     isFetching: query.isFetching || addonPending,
     isPending: !data && (query.isPending || addonPending),
     isError: query.isError && !data && !addonPending,
+    /** True once the title's art will not be replaced by a slower source. */
+    metadataSettled: (query.isError || (!query.isPlaceholderData && !!query.data)) && !addonLoading,
     refetch: () => {
       if (account.data === true && (source.preferAddonMetadata || query.isError)) void addon.refetch();
       return query.refetch();

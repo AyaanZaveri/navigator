@@ -90,6 +90,18 @@ export function detailLogoSources(logo: string | undefined, id: string, metadata
   return { uri: logo, fallback: heroLogoFallback(id) };
 }
 
+const CINEMETA_ARTWORK = /^https:\/\/images\.metahub\.space\/(?:background|poster)\//i;
+
+/** The same rule for the backdrop. A catalog card's Cinemeta backdrop is
+ * replaced by the provider's backdrop when title metadata arrives, so the
+ * page waits for that metadata instead of fading one backdrop over another. */
+export function detailBackdropCandidates(item: Pick<MediaItem, 'background' | 'poster'> | undefined, id: string, metadataSettled: boolean): string[] {
+  const background = artworkUrl(item?.background);
+  if (!metadataSettled && (!background || CINEMETA_ARTWORK.test(background))) return [];
+  const canonical = validMediaId(id) ? `https://images.metahub.space/background/medium/${id}/img` : undefined;
+  return artworkCandidates([item?.background, canonical, item?.poster], 'full');
+}
+
 export function artworkSourcesExhausted(candidates: readonly string[], failed: readonly string[]): boolean {
   return candidates.length > 0 && candidates.every(uri => failed.includes(uri));
 }
