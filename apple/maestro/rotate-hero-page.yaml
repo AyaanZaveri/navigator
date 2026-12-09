@@ -1,0 +1,21 @@
+# Pages the hero to its third title, then turns the iPad. The selected
+# title must stay whole and selected after each turn.
+appId: app.navigator.apple.prototype
+---
+- assertVisible:
+    id: home-hero
+- swipe:
+    start: 80%, 25%
+    end: 15%, 25%
+- waitForAnimationToEnd
+- swipe:
+    start: 80%, 25%
+    end: 15%, 25%
+- waitForAnimationToEnd
+- takeScreenshot: hero-page3-portrait
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd
+- takeScreenshot: hero-page3-landscape
+- setOrientation: PORTRAIT
+- waitForAnimationToEnd
+- takeScreenshot: hero-page3-portrait-again

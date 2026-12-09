@@ -1,0 +1,18 @@
+# Drags the iPad window's resize grabber (Windowed Apps or Stage Manager)
+# to shrink the Navigator window, then drags it back to full size.
+appId: app.navigator.apple.prototype
+---
+- assertVisible:
+    id: home-hero
+- swipe:
+    start: 99%, 99%
+    end: 62%, 72%
+    duration: 2500
+- waitForAnimationToEnd
+- takeScreenshot: window-small
+- swipe:
+    start: 62%, 72%
+    end: 99%, 99%
+    duration: 2500
+- waitForAnimationToEnd
+- takeScreenshot: window-full

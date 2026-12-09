@@ -1,0 +1,19 @@
+# Signs in to Jellyfin's public demo server through the sign-in form.
+# The demo lists the public user "demo" with an empty password.
+appId: app.navigator.apple.prototype
+---
+- launchApp
+- tapOn:
+    id: sign-in-address
+- inputText: demo.jellyfin.org/stable
+- tapOn:
+    id: sign-in-username
+- inputText: demo
+- tapOn:
+    id: sign-in-submit
+- extendedWaitUntil:
+    visible:
+      id: home-hero
+    timeout: 30000
+- assertVisible:
+    id: rail-continue

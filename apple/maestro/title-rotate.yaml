@@ -1,0 +1,20 @@
+# Opens the selected hero title, then turns the iPad on the title page.
+appId: app.navigator.apple.prototype
+---
+- assertVisible:
+    id: home-hero
+- tapOn:
+    id: "hero-view-.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: title-play
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: title-portrait
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd
+- takeScreenshot: title-landscape
+- setOrientation: PORTRAIT
+- waitForAnimationToEnd
+- takeScreenshot: title-portrait-again
