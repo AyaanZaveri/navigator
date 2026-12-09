@@ -40,13 +40,18 @@ public struct WordmarkAnalysis: Equatable, Sendable {
     /// above `Wordmark.colorfulChroma`), 0...1. A white, gray or cream logo
     /// is near 0; a gold or red one is near 1.
     public var colorfulShare: Double
+    /// Relative luminance of the brightest tenth of the visible ink, 0...1:
+    /// the highlights of a metallic logo, which vanish on white first.
+    public var highlightLuminance: Double
 
-    public init(aspect: Double, bounds: WordmarkBounds, coverage: Double, luminance: Double, colorfulShare: Double = 0) {
+    public init(aspect: Double, bounds: WordmarkBounds, coverage: Double, luminance: Double,
+                colorfulShare: Double = 0, highlightLuminance: Double? = nil) {
         self.aspect = aspect
         self.bounds = bounds
         self.coverage = coverage
         self.luminance = luminance
         self.colorfulShare = colorfulShare
+        self.highlightLuminance = highlightLuminance ?? luminance
     }
 
     /// Width over height of the visible ink, not the padded canvas.
@@ -69,6 +74,8 @@ public enum Wordmark {
         var alpha = [UInt8](repeating: 0, count: width * height)
         var red = 0.0, green = 0.0, blue = 0.0, opacity = 0.0
         var visible = 0, colorful = 0
+        // Luminance of visible ink in 100 bins, for the highlight percentile.
+        var bins = [Int](repeating: 0, count: 100)
         for index in 0..<(width * height) {
             let a = rgba[index * 4 + 3]
             alpha[index] = a
@@ -85,6 +92,20 @@ public enum Wordmark {
             visible += 1
             let chroma = Double(max(r, g, b) - min(r, g, b)) / Double(a)
             if chroma > colorfulChroma { colorful += 1 }
+            let pixel = relativeLuminance(red: Double(r) / Double(a), green: Double(g) / Double(a), blue: Double(b) / Double(a))
+            bins[min(99, Int(pixel * 100))] += 1
+        }
+        var highlight: Double?
+        if visible > 0 {
+            // The bin where the brightest 10% of the ink begins.
+            var above = 0
+            for bin in stride(from: 99, through: 0, by: -1) {
+                above += bins[bin]
+                if Double(above) >= Double(visible) * 0.1 {
+                    highlight = (Double(bin) + 0.5) / 100
+                    break
+                }
+            }
         }
         let coverage = opacity / Double(width * height) / 255
         // Premultiplied sums over total alpha give the average ink color, 0...1.
@@ -98,7 +119,8 @@ public enum Wordmark {
             bounds: alphaBounds(alpha: alpha, width: width, height: height, threshold: threshold) ?? .full,
             coverage: coverage,
             luminance: luminance,
-            colorfulShare: visible > 0 ? Double(colorful) / Double(visible) : 0
+            colorfulShare: visible > 0 ? Double(colorful) / Double(visible) : 0,
+            highlightLuminance: highlight
         )
     }
 
@@ -192,22 +214,34 @@ public enum Wordmark {
         /// Inverting also turns a logo's own dark drop shadow into a pale
         /// glow, which disappears on white instead of smudging.
         case ink
-        /// A colored logo too pale for white keeps its colors and gets a
-        /// dark contour of this opacity, 0...1.
-        case contour(Double)
+        /// A colored logo (or a mid-gray one) keeps its hue but is darkened
+        /// until its highlights stand off the wash, with a dark contour.
+        /// `darken` scales the ink's relative luminance (1 keeps it);
+        /// `contour` is the contour's opacity, 0...1.
+        case tone(darken: Double, contour: Double)
     }
 
     /// Below this share of colored ink a pale logo counts as colorless.
     static let inkColorfulShare = 0.05
     /// Ink at least this bright (white is 1) is inverted.
     static let inkLuminance = 0.45
+    /// The brightest a kept-color logo's highlights may be on the wash:
+    /// about 2.4:1 against white, while its middle tones land near 4.5:1.
+    static let highlightCeiling = 0.35
+    /// A logo is never darkened below this share of its luminance, so gold
+    /// stays gold rather than turning brown.
+    static let darkenFloor = 0.45
 
     public static func treatment(_ analysis: WordmarkAnalysis?, light: Bool) -> Treatment {
         guard light, let analysis else { return .none }
         if analysis.coverage == 0 || analysis.coverage >= 0.95 { return .none }
         if analysis.luminance >= inkLuminance, analysis.colorfulShare < inkColorfulShare { return .ink }
-        let opacity = min(0.9, max(0, (analysis.luminance - 0.18) / 0.4 * 0.9))
-        return opacity > 0 ? .contour(opacity) : .none
+        let highlight = max(analysis.highlightLuminance, analysis.luminance)
+        let darken = highlight > highlightCeiling ? max(darkenFloor, highlightCeiling / highlight) : 1
+        let toned = analysis.luminance * darken
+        let contour = min(0.6, max(0, (toned - 0.08) / 0.3 * 0.6))
+        if darken >= 1, contour == 0 { return .none }
+        return .tone(darken: darken, contour: contour)
     }
 
     /// WCAG relative luminance of an sRGB color given in 0...1.
