@@ -92,13 +92,25 @@ xcodebuild -project apple/Navigator.xcodeproj -scheme Navigator \
 
 The class has two tests: `testHomeFollowsWindowResize` and `testHeroPageSurvivesWindowResize`.
 
+## Opening a title in debug builds
+
+Debug builds open a title page from a launch argument, so checks can reach a title that Home does not show:
+
+```sh
+xcrun simctl launch <udid> app.navigator.apple.prototype -NavigatorOpenTitle series:<item id>
+```
+
+`movie:<item id>` and `episode:<series item id>:<season>:<episode>` work too.
+
 ## Accessibility identifiers
 
 Tests and flows find views by these identifiers.
 
 - Sign-in: `sign-in-address`, `sign-in-username`, `sign-in-password`, `sign-in-submit`, `sign-in-error`
 - Home: `home`, `home-hero`, `hero-dots`, `hero-view-<id>`, `hero-play-<id>`, `rail-<id>`, `poster-<id>`, `continue-<id>`, `sign-out`
-- Title: `title-<id>`, `title-play`, `title-overview`
+- Title: `title-<id>`, `title-scroll`, `title-content`, `title-name`, `title-compact-name`, `title-back`, `title-facts`, `title-actions`, `title-play`, `title-shuffle`, `title-like`, `title-overview`, `title-credits`, `title-cast`, `title-recommendations`, `title-networks`
+- Episodes: `season-heading`, `season-picker` (tap its items by season name), `episode-carousel`, `episode-card-<season>-<episode>`
+- Streams: `stream-selector`, `stream-selector-close`, `stream-selector-title`, `stream-results`, `stream-overview`, `stream-refresh`, `stream-quality-filter`, `stream-filter-<option>`, `stream-show-results`, `stream-clear-filters`, `stream-card-<media source id>`; on iPad also `stream-ipad-backdrop`, `stream-tablet-identity`, `stream-tablet-results`
 - Player: `player`, `player-video`, `player-close`
 
 ## Known gaps
