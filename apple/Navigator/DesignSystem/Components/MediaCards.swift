@@ -110,7 +110,9 @@ struct MediaCard: View {
         do {
             let target = try await service.playTarget(for: item)
             guard model.service?.session == service.session else { return }
-            router.open(.player(target))
+            // A Home rail card's summary has no library images.
+            let artwork = catalog.map { PlayerArtwork(backdrop: ArtworkURL.hero($0.title).first, logo: $0.title.logo) }
+            router.open(.player(target, artwork: artwork))
         } catch {
             playError = error.localizedDescription
         }

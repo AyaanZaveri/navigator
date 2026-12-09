@@ -55,10 +55,12 @@ extension AppearancePreference {
     }
 }
 
-/// What the player opens: an item and, optionally, one of its versions.
+/// What the player opens: an item and, optionally, one of its versions
+/// and the catalog artwork to show while it loads.
 struct PlaybackRequest: Identifiable, Hashable {
     let item: MediaItem
     let mediaSourceID: String?
+    var artwork: PlayerArtwork?
 
     var id: String { "\(item.id)/\(mediaSourceID ?? "")" }
 }

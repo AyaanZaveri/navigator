@@ -235,13 +235,17 @@ struct HeroCarousel: View {
     private func play() async {
         guard let service = model.service, !resolving else { return }
         let item = current.homeItem
+        // The hero's catalog artwork stands in for the library's on the
+        // player's loading screen: the catalog summary has no library images.
+        let shown = merged(current).title
+        let artwork = PlayerArtwork(backdrop: ArtworkURL.hero(shown).first, logo: shown.logo)
         haptics.play(.impact)
         resolving = true
         defer { resolving = false }
         do {
             let target = try await service.playTarget(for: item)
             guard model.service?.session == service.session else { return }
-            router.open(.player(target))
+            router.open(.player(target, artwork: artwork))
         } catch {
             playError = error.localizedDescription
         }

@@ -1,3 +1,5 @@
+import Foundation
+
 /// Every place the app can navigate to. Stack pages push inside the current
 /// tab; `.player` presents full screen over everything. Mirrors the mobile
 /// app's routes (`movie/[id]`, `series/[id]`, `series/[id]/[season]/[episode]`,
@@ -19,8 +21,10 @@ public enum Route: Hashable, Sendable {
     case license(id: String)
     /// Full-screen playback of a movie or an episode. `mediaSourceID` picks
     /// one version (media source) of a title that has several, as the
-    /// stream page does; nil lets the server choose.
-    case player(MediaItem, mediaSourceID: String? = nil)
+    /// stream page does; nil lets the server choose. `artwork` is the
+    /// catalog backdrop and logo the opening screen already shows, for an
+    /// item that carries no library artwork (the Home hero and rails).
+    case player(MediaItem, mediaSourceID: String? = nil, artwork: PlayerArtwork? = nil)
 
     /// The title page for a library item. An episode opens its show with the
     /// episode selected.
@@ -54,9 +58,21 @@ public enum Route: Hashable, Sendable {
     /// The library item the route shows, when it shows one.
     public var item: MediaItem? {
         switch self {
-        case let .movie(item), let .series(item), let .player(item, _): item
+        case let .movie(item), let .series(item), let .player(item, _, _): item
         case let .episode(series, _, _): series
         case .catalogTitle, .licenses, .license: nil
         }
+    }
+}
+
+/// Catalog artwork for the player's loading screen when the item has no
+/// library backdrop or logo.
+public struct PlayerArtwork: Hashable, Sendable {
+    public var backdrop: URL?
+    public var logo: URL?
+
+    public init(backdrop: URL?, logo: URL?) {
+        self.backdrop = backdrop
+        self.logo = logo
     }
 }

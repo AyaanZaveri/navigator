@@ -57,8 +57,8 @@ final class AppRouter {
 
     /// Pushes `route` on the selected tab, or presents the player.
     func open(_ route: Route, zoomSourceID: String? = nil) {
-        if case let .player(item, mediaSourceID) = route {
-            playback.play(item, mediaSourceID: mediaSourceID)
+        if case let .player(item, mediaSourceID, artwork) = route {
+            playback.play(item, mediaSourceID: mediaSourceID, artwork: artwork)
             return
         }
         paths[tab, default: NavigationPath()].append(RoutePush(route: route, zoomSourceID: zoomSourceID))
@@ -93,10 +93,10 @@ final class PlaybackController {
     /// Plays an item. `mediaSourceID` picks one of its versions from
     /// `JellyfinService.mediaVersions(for:)`; nil plays the server's default.
     /// The player fades in over the app, as on mobile, instead of sliding up.
-    func play(_ item: MediaItem, mediaSourceID: String? = nil) {
+    func play(_ item: MediaItem, mediaSourceID: String? = nil, artwork: PlayerArtwork? = nil) {
         var transaction = Transaction()
         transaction.disablesAnimations = true
-        withTransaction(transaction) { request = PlaybackRequest(item: item, mediaSourceID: mediaSourceID) }
+        withTransaction(transaction) { request = PlaybackRequest(item: item, mediaSourceID: mediaSourceID, artwork: artwork) }
     }
 }
 

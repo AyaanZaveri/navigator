@@ -69,7 +69,9 @@ final class PlayerModel {
         mediaSourceID = request.mediaSourceID
         self.appModel = appModel
         let service = appModel.service
-        let artwork = (item.backdrop ?? item.poster).flatMap { service?.imageURL($0, maxWidth: 1920) }
+        // Library artwork first, then the catalog artwork of the screen that
+        // started playback (the Home hero has no library images).
+        let artwork = (item.backdrop ?? item.poster).flatMap { service?.imageURL($0, maxWidth: 1920) } ?? request.artwork?.backdrop
         let fallback = item.poster.flatMap { service?.imageURL($0, maxWidth: 1280) }
         metadata = PlayerMetadata(
             title: item.kind == .episode ? (item.seriesName ?? item.name) : item.name,
@@ -78,7 +80,7 @@ final class PlayerModel {
             releaseYear: item.kind == .episode ? nil : item.year,
             artwork: artwork,
             fallbackArtwork: fallback,
-            logo: item.logo.flatMap { service?.imageURL($0, maxWidth: 1200) }
+            logo: item.logo.flatMap { service?.imageURL($0, maxWidth: 1200) } ?? request.artwork?.logo
         )
     }
 
