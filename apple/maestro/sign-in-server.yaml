@@ -13,11 +13,17 @@ appId: app.navigator.apple.prototype
       visible:
         id: home
     commands:
-      - scrollUntilVisible:
-          element:
-            id: sign-out
-          direction: DOWN
-          timeout: 20000
+      # Explicit swipes: scrollUntilVisible stalls on the long iPad Home.
+      - repeat:
+          while:
+            notVisible:
+              id: sign-out
+          times: 10
+          commands:
+            - swipe:
+                start: 50%, 85%
+                end: 50%, 25%
+                duration: 400
       - tapOn:
           id: sign-out
 - extendedWaitUntil:
