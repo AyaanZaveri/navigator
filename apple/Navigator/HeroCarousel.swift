@@ -150,7 +150,9 @@ struct HeroCarousel: View {
     private var actions: some View {
         // One prominent action, as on the title page: Play gets the inverted
         // glass and leads. View, the owner-approved addition from mobile's
-        // View-only hero, uses the quieter glass.
+        // View-only hero, is a round glass icon button like the title page's
+        // Like. Its icon is Info, not an arrow, because a lone arrow in a
+        // carousel reads as "next slide".
         HStack(spacing: Spacing.m) {
             Button {
                 if model.service == nil {
@@ -161,8 +163,6 @@ struct HeroCarousel: View {
             } label: {
                 PlayActionLabel(isLoading: resolving)
             }
-            // Both pills share the minimum width, so the pair reads as equals
-            // in size and only the glass sets the hierarchy.
             .pillButton(.action, minWidth: ControlMetrics.pillMinWidth)
             .disabled(resolving)
             .accessibilityLabel("Play \(current.title.name)")
@@ -172,9 +172,9 @@ struct HeroCarousel: View {
                 haptics.play(.impact)
                 router.open(.title(for: merged(current).homeItem), zoomSourceID: zoomID)
             } label: {
-                ViewActionLabel()
+                LucideIcon(.info, size: ControlMetrics.iconSize)
             }
-            .pillButton(.secondary, minWidth: ControlMetrics.pillMinWidth)
+            .glassIconButton()
             .accessibilityLabel("View \(current.title.name)")
             .accessibilityIdentifier("hero-view-\(current.homeItem.id)")
         }

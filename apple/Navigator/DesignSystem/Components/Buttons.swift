@@ -67,19 +67,6 @@ private struct PillBody<Label: View>: View {
     }
 }
 
-/// "View" with a trailing 20-point Lucide arrow (2.25 stroke). Pair with `minWidth:
-/// ControlMetrics.pillMinWidth`.
-struct ViewActionLabel: View {
-    var title = "View"
-
-    var body: some View {
-        HStack(spacing: Spacing.s) {
-            Text(title)
-            LucideIcon(.arrowRight, size: ControlMetrics.iconSize, strokeWidth: 2.25)
-        }
-    }
-}
-
 /// A filled 20-point Lucide play icon, the verb ("Play", "Resume") and an optional quieter
 /// detail such as "S1 E3" or a time. Shows a spinner while `isLoading`.
 struct PlayActionLabel: View {
