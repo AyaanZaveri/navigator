@@ -30,17 +30,32 @@
 .linkedMarks > .mark:last-child { transform: rotate(6deg); }
 
 .card {
-  --card-edge: color-mix(in oklab, var(--border) 60%, transparent);
+  position: relative;
   display: flex;
   min-width: 0;
   flex-direction: column;
   /* Clips the artwork to the card corners. */
   overflow: hidden;
-  border: 1px solid var(--card-edge);
   border-radius: 1.25rem;
   background: color-mix(in oklab, var(--surface) 45%, transparent);
   -webkit-backdrop-filter: blur(24px);
   backdrop-filter: blur(24px);
+}
+
+/* One ring above the content edges the whole card: an image outline on the artwork, and the panel edge
+ * on the profiles. A border would draw a gray line around the artwork and leave a gap inside it. */
+.card::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--image-outline);
+  content: "";
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .card { border: 1px solid CanvasText; }
+  .card::after { content: none; }
 }
 
 .header {
