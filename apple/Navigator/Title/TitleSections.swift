@@ -206,25 +206,26 @@ struct TitleCredits: View {
                 }
             }
             if !creators.isEmpty {
-                row(creators.count > 1 ? "Creators" : "Creator", labelWidth: labelWidth, stacked: stacked, labelTop: 2) { value(creators) }
+                row(creators.count > 1 ? "Creators" : "Creator", labelWidth: labelWidth, stacked: stacked) { value(creators) }
             }
             if !directors.isEmpty {
-                row("Director", labelWidth: labelWidth, stacked: stacked, labelTop: 2) { value(directors) }
+                row("Director", labelWidth: labelWidth, stacked: stacked) { value(directors) }
             }
             if !writers.isEmpty {
-                row("Writer", labelWidth: labelWidth, stacked: stacked, labelTop: 2) { value(writers) }
+                row("Writer", labelWidth: labelWidth, stacked: stacked) { value(writers) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("title-credits")
     }
 
-    /// People as portrait and name pairs that wrap like the genre chips.
+    /// People as portrait and name pairs that wrap like the genre chips. The
+    /// portrait is one text line tall, so it sits beside the name like an icon.
     private func value(_ people: [TitlePerson]) -> some View {
         FlowLayout(spacing: Spacing.m, lineSpacing: Spacing.s, alignment: .leading) {
             ForEach(people) { person in
                 HStack(spacing: 6) {
-                    PersonAvatar(person: person, size: ControlMetrics.chipHeight, initialsSize: 10)
+                    PersonAvatar(person: person, size: 20, initialsSize: 8)
                     Text(person.name)
                         .navigatorFont(.caption)
                         .foregroundStyle(Palette.foreground)
