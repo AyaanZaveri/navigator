@@ -65,7 +65,8 @@ test('episode taps retain the show and rail; Shuffle focuses its chosen episode'
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   const rail = readFileSync(new URL('../components/details/episode-rail.tsx', import.meta.url), 'utf8');
   const stream = readFileSync(new URL('../components/details/stream-selector.tsx', import.meta.url), 'utf8');
-  assert.doesNotMatch(detail, /router\.push\(|setRequestedEpisode|streamSelector\.current/);
+  // Episode taps stay on this page. Only the iOS player route is pushed.
+  assert.doesNotMatch(detail, /router\.push\((?!'\/player'\))|setRequestedEpisode|streamSelector\.current/);
   assert.match(detail, /detailStreamTarget\('series', id, undefined, entry\)/);
   assert.match(detail, /onShuffle=\{shuffleEpisode\}/);
   assert.match(detail, /onPressEpisode=\{openEpisodeStreams\}/);

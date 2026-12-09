@@ -117,6 +117,10 @@ export default function RootLayout() {
                 <Stack.Screen name="movie/[id]" options={titleGestureOptions} />
                 <Stack.Screen name="series/[id]/index" options={titleGestureOptions} />
                 <Stack.Screen name="series/[id]/[season]/[episode]" options={titleGestureOptions} />
+                {/* Only the player allows landscape. As a full-screen modal it is
+                    its own view controller, so the title page under it stays in
+                    portrait and UIKit turns the player alone. */}
+                <Stack.Screen name="player" options={{ presentation: 'fullScreenModal', orientation: 'landscape', animation: 'fade', gestureEnabled: false, autoHideHomeIndicator: true, statusBarHidden: true }} />
                 <Stack.Screen name="design-system" options={{ headerShown: true, title: 'Design system' }} />
                 <Stack.Screen name="licenses/index" options={{ headerShown: true, title: 'Open source licenses' }} />
                 <Stack.Screen name="licenses/[id]" options={{ headerShown: true, title: 'License' }} />

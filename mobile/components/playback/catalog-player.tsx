@@ -328,7 +328,8 @@ function CatalogVideoSession({
   );
 }
 
-export function CatalogPlayer({ title, metadata, source, resumePosition, onProgress, onClose, onCoveredChange }: CatalogPlayerProps) {
+export function CatalogPlayer({ title, metadata, source, resumePosition, onProgress, onClose, onCoveredChange, presentation = 'overlay' }: CatalogPlayerProps) {
+  const ownsOrientation = presentation === 'overlay';
   const navigation = useNavigation<{ setOptions?: (options: Record<string, unknown>) => void }>();
   const [attempt, setAttempt] = useState(0);
   // The system rotation is the only transition. Pressing Play shows the title
@@ -386,14 +387,14 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
   }, [closing, rotationBackgroundReady]);
 
   useLayoutEffect(() => {
-    if (Platform.OS !== 'ios') return;
+    if (Platform.OS !== 'ios' || !ownsOrientation) return;
     navigation.setOptions?.({ gestureEnabled: false, autoHideHomeIndicator: true, orientation: 'landscape' });
     return () => navigation.setOptions?.({ gestureEnabled: true, orientation: appOrientation, autoHideHomeIndicator: false });
-  }, [navigation]);
+  }, [navigation, ownsOrientation]);
   useLayoutEffect(() => {
-    if (Platform.OS !== 'ios' || !restoringOrientation) return;
+    if (Platform.OS !== 'ios' || !ownsOrientation || !restoringOrientation) return;
     navigation.setOptions?.({ orientation: appOrientation });
-  }, [navigation, restoringOrientation]);
+  }, [navigation, ownsOrientation, restoringOrientation]);
 
   // Both platforms run the rotation animation outside the app's main thread
   // once it starts. Wait for the landscape layout to paint, then start playback.
@@ -444,7 +445,12 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
     return () => { cancelAnimationFrame(frame); cancelAnimationFrame(paintFrame); };
   }, [restoringOrientation]);
 
-  const handleClose = useCallback(() => setClosing(true), []);
+  // A presented route turns back as UIKit dismisses it. Keep the last video
+  // frame on screen during that dismissal.
+  const handleClose = useCallback(() => {
+    if (ownsOrientation) setClosing(true);
+    else onCloseRef.current();
+  }, [ownsOrientation]);
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (!playerBackHandler.current?.()) handleClose();

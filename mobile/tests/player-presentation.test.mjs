@@ -417,6 +417,33 @@ test('Android playback hides covered artwork from native tree preparation withou
   assert.match(detail, /<GestureDetector gesture=\{scrollGesture\}>\{detailScroll\}<\/GestureDetector>/);
 });
 
+test('iOS presents the player as its own landscape modal so the title page keeps its portrait layout', () => {
+  const layout = readFileSync(new URL('../app/_layout.tsx', import.meta.url), 'utf8');
+  const route = readFileSync(new URL('../app/player.tsx', import.meta.url), 'utf8');
+  const player = readFileSync(new URL('../components/playback/catalog-player.tsx', import.meta.url), 'utf8');
+  const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
+  const selector = readFileSync(new URL('../components/details/stream-selector.tsx', import.meta.url), 'utf8');
+  const results = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
+  assert.match(layout, /<Stack.Screen name="player" options=\{\{ presentation: 'fullScreenModal', orientation: 'landscape', animation: 'fade'/);
+  assert.match(route, /<CatalogPlayer\s+presentation="screen"/);
+  // Leave without a fade: the return rotation is the transition.
+  assert.match(route, /navigation\.setOptions\(\{ animation: 'none' \}\);\s*requestAnimationFrame\(\(\) => router\.back\(\)\)/);
+  assert.match(route, /if \(router\.canGoBack\(\)\) router\.back\(\);\s*else router\.replace\('\/'\)/);
+  // The route owns the orientation. The overlay still turns its own screen.
+  assert.match(player, /const ownsOrientation = presentation === 'overlay'/);
+  assert.match(player, /if \(Platform.OS !== 'ios' \|\| !ownsOrientation\) return;\s*navigation\.setOptions\?\.\(\{ gestureEnabled: false, autoHideHomeIndicator: true, orientation: 'landscape' \}\)/);
+  assert.match(player, /if \(ownsOrientation\) setClosing\(true\);\s*else onCloseRef\.current\(\)/);
+  // The stream screen stays until the modal covers the page.
+  assert.match(detail, /selection\.kind === 'native' && Platform\.OS === 'ios'[\s\S]*?setPlayerLaunch\(/);
+  assert.match(detail, /addListener\('transitionEnd', event => \{\s*if \(event\.data\.closing\) done\(\);/);
+  assert.match(detail, /const fallback = setTimeout\(done, 1500\)/);
+  assert.match(selector, /const handoff = playback \? onSelect\(playback\) : undefined;\s*if \(handoff\) void handoff\.finally\(finish\);\s*else finish\(\);/);
+  // Covered artwork stays composed, so neither page reloads its backdrop.
+  assert.match(results, /holdOnBlur onError/);
+  assert.match(detail, /holdOnBlur=\{playerRouteOpen\}/);
+  assert.match(detail, /if \(focused && !wasFocused\.current\) setPlayerRouteOpen\(false\)/);
+});
+
 test('playback clock ticks do not recreate Android track and speed menus or the surface gesture', () => {
   const catalog = readFileSync(new URL('../components/playback/catalog-player.tsx', import.meta.url), 'utf8');
   const overlay = readFileSync(new URL('../components/playback/player-overlay.tsx', import.meta.url), 'utf8');

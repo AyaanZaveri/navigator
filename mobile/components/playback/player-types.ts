@@ -55,6 +55,10 @@ export type CatalogPlayerProps = {
   metadata?: PlayerMetadata;
   source: import('expo-video').VideoSourceObject;
   onClose: () => void;
+  /** `screen` when a route presents the player in its own landscape view
+   * controller. The route then owns the orientation, and closing dismisses it.
+   * `overlay` draws the player over the current screen and turns that screen. */
+  presentation?: 'overlay' | 'screen';
   /** True while the player hides the screen behind it, false once closing
    * starts and shows that screen again. */
   onCoveredChange?: (covered: boolean) => void;

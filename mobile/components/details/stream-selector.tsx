@@ -28,7 +28,9 @@ type StreamSelectorProps = {
   episodeLabel?: string;
   identity: StreamIdentity;
   onScreenVisibilityChange: (visible: boolean) => void;
-  onSelect: (playback: StreamPlayback) => void;
+  /** Return a promise to keep the stream screen in place until the playback
+   * surface covers the page, so the title does not show between them. */
+  onSelect: (playback: StreamPlayback) => void | Promise<void>;
   animateEntrance: boolean;
   /** The page behind the sign-in sheet, for the Android blur. */
   blurTarget?: RefObject<View | null>;
@@ -104,13 +106,17 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     visible.current = false;
     cancelRequests();
     Keyboard.dismiss();
-    setOpen(false);
-    setAccountPresentation('sheet');
-    setTabletClosing(false);
-    setSnapshot(emptyStreamSnapshot());
+    const finish = () => {
+      setOpen(false);
+      setAccountPresentation('sheet');
+      setTabletClosing(false);
+      setSnapshot(emptyStreamSnapshot());
+    };
     const playback = pendingPlayback.current;
     pendingPlayback.current = null;
-    if (playback) onSelect(playback);
+    const handoff = playback ? onSelect(playback) : undefined;
+    if (handoff) void handoff.finally(finish);
+    else finish();
   }, [cancelRequests, onSelect]);
   const close = useCallback(() => {
     if (closingScreen.current || completedDismissal.current) return;

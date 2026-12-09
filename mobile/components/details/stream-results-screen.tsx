@@ -262,7 +262,10 @@ export function StreamResultsScreen({ dismissGeometry, identity, episodeLabel, s
   const listHeader = <Animated.View style={android ? contentMotion : undefined}>
         {!tabletColumns && <View style={[body, { minHeight: artworkHeight, paddingTop: toolbarHeight + 12, paddingBottom: movie ? 24 : 16, justifyContent: 'flex-end' }]}>
           {hasArtwork && !fullBackdrop && <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[styles.artworkStage, artworkMotion]}>
-            <ProgressiveArtwork uri={artwork!} backgroundColor={theme.background} light={!dark} contentPosition="center" onError={() => setFailedArtwork(previous => [...previous, artwork!])} />
+            <ProgressiveArtwork uri={artwork!} backgroundColor={theme.background} light={!dark} contentPosition="center"
+              // The screen stays up only until the player covers it. Do not
+              // drop the artwork when the player route takes focus.
+              holdOnBlur onError={() => setFailedArtwork(previous => [...previous, artwork!])} />
             <LinearGradient style={StyleSheet.absoluteFill} colors={['#000000a6', '#00000070', 'transparent', theme.background, theme.background]} locations={[0, .12, .46, .88, 1]} />
           </Animated.View>}
           <Animated.View onLayout={onTitleLayout} accessibilityElementsHidden={headerVisibility.title}

@@ -48,6 +48,9 @@ interface ProgressiveArtworkProps {
   reveal?: 'new';
   /** Keep the composed artwork mounted on retained Home cards. */
   retainOnBlur?: boolean;
+  /** Keep the composed artwork while a temporary surface, such as the
+   * player, covers the page. Changing it never remounts the artwork. */
+  holdOnBlur?: boolean;
   onError?: () => void;
   episodeContentStart?: number;
   episodeBlurPlacement?: EpisodeBlurPlacement;
@@ -422,7 +425,8 @@ function renderArtworkEngine(props: ProgressiveArtworkProps, artworkActive: bool
 }
 
 function FocusAwareArtwork(props: ProgressiveArtworkProps) {
-  return renderArtworkEngine(props, useIsFocused());
+  const focused = useIsFocused();
+  return renderArtworkEngine(props, focused || !!props.holdOnBlur);
 }
 
 export function ProgressiveArtwork(props: ProgressiveArtworkProps) {

@@ -19,6 +19,7 @@ import { titleNativeGestureOptions } from '@/lib/title-navigation-gesture';
 import { ProgressiveArtwork } from '@/components/effects/progressive-artwork';
 import type { CatalogPlayerProps } from '@/components/playback/player-types';
 import { buildPlayerMetadata, type PlayerMetadata } from '@/lib/player-presentation';
+import { setPlayerLaunch } from '@/lib/player-launch';
 import { Button } from '@/components/ui/button';
 import { useAnchoredMenuHost } from '@/components/ui/anchored-menu';
 import { TitleWordmark } from '@/components/media/title-wordmark';
@@ -57,6 +58,10 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { ActivityIndicator, Alert, FlatList, I18nManager, Linking, Platform, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { FadeIn, FadeOut, ReduceMotion, useAnimatedStyle, useComposedEventHandler, useDerivedValue, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+
+type StackTransitionEvents = {
+  addListener(type: 'transitionEnd', listener: (event: { data: { closing: boolean } }) => void): () => void;
+};
 
 /** Stream and playback components are optional while browsing. */
 function StreamSelector(props: React.ComponentProps<typeof StreamSelectorComponent>) {
@@ -206,6 +211,14 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
     });
   }, [navigation, playback, streamScreenVisible, menuHost.isOpen, cardMenuOpen, nativeZoomEnabled, nativeGestureReady]);
   const focused = useIsFocused();
+  // While the iOS player route covers this page, keep the hero artwork, so
+  // closing the player returns to the same page without a reload.
+  const [playerRouteOpen, setPlayerRouteOpen] = useState(false);
+  const wasFocused = useRef(focused);
+  useEffect(() => {
+    if (focused && !wasFocused.current) setPlayerRouteOpen(false);
+    wasFocused.current = focused;
+  }, [focused]);
   // Prepare the optional stream UI only after the native title transition.
   // The Play and episode actions can still open it before this idle warm-up.
   useEffect(() => {
@@ -256,12 +269,40 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
     logo: streamIdentity.titleLogo,
   }), [item?.name, item?.type, item?.year, requestLabel, streamIdentity.artwork, streamIdentity.episodeTitle, streamIdentity.fallbackArtwork, streamIdentity.titleLogo]);
   const playStream = useCallback((selection: StreamPlayback) => {
-    if (selection.kind === 'native') {
+    if (selection.kind === 'native' && Platform.OS === 'ios') {
+      const target = streamRequest?.target;
+      setPlayerLaunch({
+        title: playbackTitle ?? 'Playback',
+        metadata: playbackMetadata,
+        source: selection.source,
+        resumePosition: resumePositionFor(target, savedResume),
+        onProgress: item && target ? (position, duration, ended, closed = false) => {
+          void mediaSource.saveResumePosition(item, target, position, duration, ended, closed)
+            .then(() => queryClient.invalidateQueries({ queryKey: continueWatchingKey }))
+            .catch(() => {});
+        } : undefined,
+      });
+      setPlayerRouteOpen(true);
+      // Keep the stream screen until the player modal covers this page.
+      return new Promise<void>(resolve => {
+        const fallback = setTimeout(done, 1500);
+        // The native stack sends this when the modal has covered this screen.
+        const unsubscribe = (navigation as unknown as StackTransitionEvents).addListener('transitionEnd', event => {
+          if (event.data.closing) done();
+        });
+        function done() {
+          clearTimeout(fallback);
+          unsubscribe();
+          resolve();
+        }
+        router.push('/player');
+      });
+    } else if (selection.kind === 'native') {
       setPlayback({ ...selection, title: playbackTitle ?? 'Playback', metadata: playbackMetadata, target: streamRequest?.target, resumePosition: resumePositionFor(streamRequest?.target, savedResume) });
     } else {
       void Linking.openURL(selection.uri).catch(() => Alert.alert('Could not open the link'));
     }
-  }, [playbackMetadata, playbackTitle, savedResume, streamRequest]);
+  }, [playbackMetadata, playbackTitle, savedResume, streamRequest, item, queryClient, router, navigation]);
   const reportProgress = useCallback((position: number, duration: number, ended: boolean, closed = false) => {
     if (!item || !playback?.target) return;
     void mediaSource.saveResumePosition(item, playback.target, position, duration, ended, closed)
@@ -357,7 +398,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
               {handoffArt && !handoffReleased && <Image source={handoffArt} style={StyleSheet.absoluteFill} contentFit="cover"
                 contentPosition={{ top: '38%', left: '50%' }} cachePolicy="memory-disk" transition={0} priority="high" />}
               {artworkReady && artworkLayers.map(uri => <ProgressiveArtwork key={uri} uri={uri} backgroundColor={theme.background} light={light} contentPosition={{ top: '38%', left: '50%' }}
-                transparentWhileLoading revealArrival={!displayedArt}
+                transparentWhileLoading revealArrival={!displayedArt} holdOnBlur={playerRouteOpen}
                 revealImmediately={!!displayedArt && uri !== displayedArt}
                 onDisplayed={() => { if (uri === art) setDisplayedArtwork({ identity: artworkIdentity, uri }); }}
                 onError={() => setFailedArtwork(previous => previous.includes(uri) ? previous : [...previous, uri])} />)}
