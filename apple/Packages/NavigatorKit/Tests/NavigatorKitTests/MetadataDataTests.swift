@@ -65,7 +65,7 @@ struct MetadataDataTests {
         #expect(merged.poster?.host() == "images.metahub.space")
         #expect(merged.certification == "PG-13")
         #expect(merged.runtimeLabel == "98 min")
-        #expect(merged.logo?.lastPathComponent == "english.svg")
+        #expect(merged.logo?.lastPathComponent == "neutral.png")
         #expect(merged.textlessBackdrop?.lastPathComponent == "textless.jpg")
         #expect(merged.people?.map(\.name) == ["Actor", "Director"])
         #expect(merged.people?.first?.publicImage?.lastPathComponent == "face.jpg")

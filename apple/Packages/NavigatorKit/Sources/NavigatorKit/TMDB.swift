@@ -291,8 +291,8 @@ public struct TMDBClient: Sendable {
         title.poster = image(row["poster_path"], "w500")
         title.backdrop = image(row["backdrop_path"], "w1280")
         let logos = row["images"]?["logos"]?.rows ?? []
-        title.logo = logos.filter { $0["iso_639_1"]?.string == "en" }.compactMap { image($0["file_path"], "original") }.first
-            ?? logos.filter { $0["iso_639_1"] == nil || $0["iso_639_1"]?.isNull == true }.compactMap { image($0["file_path"], "original") }.first
+        // PNG only: an SVG logo (Severance's best voted) cannot be decoded.
+        title.logo = rankedLogoPaths(logos).lazy.compactMap { artwork("https://image.tmdb.org/t/p/original\($0)") }.first
         title.textlessBackdrop = row["images"]?["backdrops"]?.rows
             .filter { $0["iso_639_1"]?.isNull == true }.compactMap { image($0["file_path"], "w1280") }.first
         title.overview = row["overview"]?.text
