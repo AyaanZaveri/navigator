@@ -132,13 +132,25 @@ xcodebuild -project apple/Navigator.xcodeproj -scheme Navigator \
 
 `testClockAdvancesAndScrubSeeks` checks the clock, pauses, drags the timeline from 15% to 60% and holds for four seconds (take simulator screenshots then to see the scrub preview), and checks the seek. `testTracksDrawerOpensAndCloses` opens the drawer and closes it from the backdrop. `testSeekThenCloseReportsProgress` seeks to the middle, closes, goes back to Home and waits for Continue Watching, which the player reloads when it closes. `testPlaysRequestedItem` plays any item by ID through the Debug launch arguments, for titles that are not on Home; pass `TEST_RUNNER_NAV_PLAY_ITEM=<id>` (and optionally `TEST_RUNNER_NAV_PLAY_SOURCE=<source id>`) to xcodebuild. Add `TEST_RUNNER_NAV_SUBTITLE_ROW=<drawer row id>` to pick a subtitle and wait for a cue, with `TEST_RUNNER_NAV_SUBTITLE_KIND=bitmap` for picture subtitles. It also scrubs from 20% to 80% and opens the chapters drawer when the title has chapters, and saves screenshots of playback, the chrome, the drawer, the subtitle, the scrub and the chapters in the result bundle.
 
+## Opening a title in debug builds
+
+Debug builds open a title page from a launch argument, so checks can reach a title that Home does not show:
+
+```sh
+xcrun simctl launch <udid> app.navigator.apple.prototype -NavigatorOpenTitle series:<item id>
+```
+
+`movie:<item id>` and `episode:<series item id>:<season>:<episode>` work too.
+
 ## Accessibility identifiers
 
 Tests and flows find views by these identifiers.
 
 - Sign-in: `sign-in-address`, `sign-in-username`, `sign-in-password`, `sign-in-submit`, `sign-in-error`
-- Home: `home`, `home-hero`, `hero-dots`, `hero-view-<id>`, `hero-play-<id>`, `rail-<id>`, `poster-<id>`, `continue-<id>`, `sign-out`
-- Title: `title-<id>`, `title-play`, `title-overview`
+- Home: `home`, `home-hero`, `hero-dots`, `hero-view-<id>`, `hero-play-<id>`, `rail-<id>`, `poster-<id>`, `continue-<id>`
+- Title: `title-<id>`, `title-scroll`, `title-content`, `title-name`, `title-compact-name`, `title-back`, `title-facts`, `title-actions`, `title-play`, `title-shuffle`, `title-like`, `title-overview`, `title-credits`, `title-cast`, `title-recommendations`, `title-networks`
+- Episodes: `season-heading`, `season-picker` (tap its items by season name), `episode-carousel`, `episode-card-<season>-<episode>`
+- Streams: `stream-selector`, `stream-selector-close`, `stream-selector-title`, `stream-results`, `stream-overview`, `stream-refresh`, `stream-quality-filter`, `stream-filter-<option>`, `stream-show-results`, `stream-clear-filters`, `stream-card-<media source id>`; on iPad also `stream-ipad-backdrop`, `stream-tablet-identity`, `stream-tablet-results`
 - Player: `player`, `player-video`, `player-close`, `player-loading`, `player-first-frame`, `player-progressed`, `player-play-pause`, `player-back-10`, `player-forward-10`, `player-seek-feedback`, `player-speed-boost`, `player-buffering`, `player-pip`, `player-metadata`, `player-title`, `player-chapters`, `player-fit`, `player-speed`, `player-tracks`, `player-timeline`, `player-scrub-preview`, `player-scrub-thumbnail`, `player-elapsed`, `player-remaining`, `player-subtitle`, `player-subtitle-bitmap`, `player-chrome-visible`, `player-error`, `player-retry`
 - Player drawer: `player-drawer-tracks`, `player-drawer-chapters`, `player-drawer-dismiss`, `playback-audio-select-first`, `playback-audio-select-<n>`, `playback-audio-active`, `playback-subtitle-off`, `playback-subtitle-select-first`, `playback-subtitle-select-<n>`, `playback-subtitle-active`, `player-chapter-<n>`, `player-chapter-active`
 

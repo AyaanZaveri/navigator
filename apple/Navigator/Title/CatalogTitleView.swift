@@ -1,7 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
-struct TitleView: View {
+struct CatalogTitleView: View {
     @Environment(AppModel.self) private var model
     @Environment(AppRouter.self) private var router
     @Environment(HapticsService.self) private var haptics

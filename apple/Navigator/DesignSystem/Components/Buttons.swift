@@ -50,6 +50,7 @@ private struct PillBody<Label: View>: View {
             .lineLimit(1)
             .foregroundStyle(action ? colors.label : Palette.foreground)
             .tint(action ? colors.label : Palette.foreground)
+            .environment(\.pillDetail, action ? colors.detail : nil)
             .opacity(isEnabled ? 1 : 0.5)
             .padding(.horizontal, ControlMetrics.pillPadding)
             .frame(minWidth: minWidth, minHeight: ControlMetrics.minHeight)
@@ -83,6 +84,7 @@ struct ViewActionLabel: View {
 /// detail such as "S1 E3" or a time. Shows a spinner while `isLoading`.
 struct PlayActionLabel: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.pillDetail) private var pillDetail
 
     var verb = "Play"
     var detail: String?
@@ -100,12 +102,19 @@ struct PlayActionLabel: View {
             .frame(width: ControlMetrics.iconSize, height: ControlMetrics.iconSize)
             .accessibilityHidden(true)
             if let detail {
-                Text("\(verb) \(Text(detail).font(TypeRole.actionDetail.font).monospacedDigit().foregroundStyle(Palette.Action.colors(for: colorScheme).detail))")
+                Text("\(verb) \(Text(detail).font(TypeRole.actionDetail.font).monospacedDigit().foregroundStyle(pillDetail ?? Palette.Action.colors(for: colorScheme).detail))")
             } else {
                 Text(verb)
             }
         }
     }
+}
+
+extension EnvironmentValues {
+    /// The detail color of the action pill around a label. The pill resolves
+    /// it from the page's scheme, because inside the pill the glass forces
+    /// its own, inverted appearance.
+    @Entry var pillDetail: Color?
 }
 
 extension View {

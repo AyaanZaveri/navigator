@@ -57,8 +57,8 @@ final class AppRouter {
 
     /// Pushes `route` on the selected tab, or presents the player.
     func open(_ route: Route, zoomSourceID: String? = nil) {
-        if case let .player(item) = route {
-            playback.play(item)
+        if case let .player(item, mediaSourceID) = route {
+            playback.play(item, mediaSourceID: mediaSourceID)
             return
         }
         paths[tab, default: NavigationPath()].append(RoutePush(route: route, zoomSourceID: zoomSourceID))
@@ -84,7 +84,7 @@ final class AppRouter {
 }
 
 /// Owns the full-screen player so any screen can start playback. The
-/// router's `.player` route calls `play(_:)`.
+/// router's `.player` route calls `play(_:mediaSourceID:)`.
 @MainActor
 @Observable
 final class PlaybackController {
@@ -209,13 +209,14 @@ struct RouteDestination: View {
     private var content: some View {
         switch push.route {
         case let .movie(item), let .series(item):
-            TitleView(item: item)
-        case let .episode(series, _, _):
-            // The series page with its season and episode belongs to the
-            // series screen work; until then the title page shows the show.
-            TitleView(item: series)
+            TitleScreen(item: item)
+        case let .episode(series, season, episode):
+            // The show's page with that season shown and the episode set for Play.
+            TitleScreen(item: series, episode: EpisodeCoordinates(season: season, episode: episode))
         case let .catalogTitle(entry):
-            TitleView(item: entry.title.mediaSummary, catalog: entry)
+            // A Search title from the public catalog, which need not be in
+            // the library or have a signed-in server behind it.
+            CatalogTitleView(item: entry.title.mediaSummary, catalog: entry)
         case .licenses:
             LicensesView()
         case let .license(id):
