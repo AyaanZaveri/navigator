@@ -26,6 +26,8 @@ struct TitleScreen: View {
     /// The art the tapped hero or card already shows. It wins over the
     /// details' art, so the page never redraws it.
     var artwork: TitleArtwork?
+    /// Reports the logo the page shows, so a page that replaces it can keep it.
+    var onLogo: ((URL?) -> Void)?
 
     @Environment(AppModel.self) private var app
     @Environment(AppRouter.self) private var router
@@ -49,10 +51,12 @@ struct TitleScreen: View {
     }
 
     /// A catalog title's page.
-    init(catalog: CatalogEntry, access: CatalogAccess, artwork: TitleArtwork? = nil, retry: @escaping () -> Void) {
+    init(catalog: CatalogEntry, access: CatalogAccess, artwork: TitleArtwork? = nil,
+         onLogo: ((URL?) -> Void)? = nil, retry: @escaping () -> Void) {
         item = catalog.title.mediaSummary
         self.access = access
         self.artwork = artwork
+        self.onLogo = onLogo
         self.retry = retry
         _model = State(initialValue: TitleModel(summary: catalog.title.mediaSummary, catalog: catalog))
     }
@@ -125,6 +129,7 @@ struct TitleScreen: View {
         .onChange(of: app.phase) {
             if app.phase == .signedIn { showsSignIn = false }
         }
+        .onChange(of: logoURL, initial: true) { onLogo?(logoURL) }
         .task(id: logoURL) {
             guard let logoURL else { return }
             logoAnalysis = ImagePipeline.shared.cachedWordmark(logoURL)

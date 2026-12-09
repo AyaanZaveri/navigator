@@ -20,16 +20,27 @@ struct CatalogTitleView: View {
     @State private var libraryItem: MediaItem?
     @State private var failed = false
     @State private var attempt = 0
+    /// The logo the catalog page shows, often the provider's, which arrives
+    /// after the card's art.
+    @State private var shownLogo: URL?
 
     var body: some View {
         if let libraryItem {
-            TitleScreen(item: libraryItem, artwork: artwork)
+            // The library page keeps the logo on screen instead of starting
+            // over from the server's logo, which would blink and resize.
+            TitleScreen(item: libraryItem, artwork: handoff)
         } else {
-            TitleScreen(catalog: entry, access: access, artwork: artwork) { attempt += 1 }
+            TitleScreen(catalog: entry, access: access, artwork: artwork, onLogo: { shownLogo = $0 }) { attempt += 1 }
                 .task(id: "\(model.service.map { ObjectIdentifier($0).hashValue } ?? 0)-\(attempt)") {
                     await resolveLibraryItem()
                 }
         }
+    }
+
+    private var handoff: TitleArtwork {
+        var handoff = artwork
+        if let shownLogo { handoff.logo = shownLogo }
+        return handoff
     }
 
     private var access: CatalogAccess {
