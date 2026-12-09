@@ -23,6 +23,15 @@ test('the link trigger unmounts at its real subview index', t => {
   assert.match(patched, /super\.mountChildComponentView\(childComponentView, index: min\(index, subviews\.count\)\)/);
   assert.match(patched, /self\.directChild = nil\n.*\n\s+guard let actualIndex = child\.superview\?\.subviews\.firstIndex\(of: child\) else \{ return \}\n\s+super\.unmountChildComponentView\(child, index: actualIndex\)/);
   assert.doesNotMatch(patched, /super\.(un)?mountChildComponentView\([a-zA-Z]+, index: index\)/);
+  // A zero-size display: contents box hides the card from VoiceOver and XCTest.
+  assert.match(patched, /class NativeLinkPreviewView: DisplayContentsView, UIContextMenuInteractionDelegate,/);
+  // The view no longer sits at the trigger's origin, so convert from the trigger itself.
+  assert.match(patched, /center: triggerView\.convert\(CGPoint\(x: triggerView\.bounds\.midX, y: triggerView\.bounds\.midY\), to: superview\)\)/);
+  assert.doesNotMatch(patched, /self\.convert\(triggerView\.center/);
+  patch.patch(directory);
+  assert.equal(readFileSync(file, 'utf8'), patched);
+  // A file with only the earlier trigger index edits gets the new ones too.
+  writeFileSync(file, patch.edits.slice(2).reduce((text, [before, after]) => text.replace(before, after), original));
   patch.patch(directory);
   assert.equal(readFileSync(file, 'utf8'), patched);
   writeFileSync(file, original + '\n// unknown version');

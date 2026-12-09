@@ -13,10 +13,24 @@ const { dirname, join } = require('node:path');
 //
 // Also backport https://github.com/expo/expo/pull/50736: forget the trigger
 // when it unmounts, so a remounted trigger is shown and gets the menu again.
+//
+// Also backport the Link.Trigger part of https://github.com/expo/expo/pull/54297.
+// Expo Router lays this view out with display: contents, so Fabric gives it an
+// empty box, and UIKit hides the subviews of a zero-size view from
+// accessibility. VoiceOver and XCTest then cannot reach any card that has a
+// context menu. DisplayContentsView (added by
+// patch-expo-router-zoom-accessibility-ios.cjs) takes the box of its subviews.
+// The view no longer sits at the trigger's origin, so the menu preview target
+// uses the trigger's own coordinates.
 const version = '56.2.22';
 const originalHash = '8e32377bd5c4c1ffac01c6fc294f8e91d8df5975e41f5643987e2ff487485426';
 const hash = source => createHash('sha256').update(source).digest('hex');
 const edits = [
+  ['class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDelegate,\n',
+    'class NativeLinkPreviewView: DisplayContentsView, UIContextMenuInteractionDelegate,\n'],
+  ['        container: superview, center: self.convert(triggerView.center, to: superview))\n',
+    '        container: superview,\n'
+      + '        center: triggerView.convert(CGPoint(x: triggerView.bounds.midX, y: triggerView.bounds.midY), to: superview))\n'],
   ['      super.mountChildComponentView(childComponentView, index: index)\n',
     '      // Navigator: the trigger is the only subview, whatever its Fabric index.\n'
       + '      super.mountChildComponentView(childComponentView, index: min(index, subviews.count))\n'],
@@ -42,8 +56,8 @@ function patch(root) {
   if (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version !== version) throw new Error('Expo Router link trigger patch requires ' + version);
   const file = join(root, 'ios/LinkPreview/LinkPreviewNativeView.swift');
   const installed = readFileSync(file, 'utf8');
-  const source = installed.includes('guard let actualIndex = child.superview?.subviews.firstIndex(of: child)') ? installed : patchSource(installed);
-  if (hash(unpatch(source)) !== originalHash) throw new Error('Unexpected patched Expo Router link preview view source');
+  // Unpatch first, so a file with an earlier set of these edits gets the new ones.
+  const source = patchSource(unpatch(installed));
   if (source !== installed) writeFileSync(file, source);
 }
 if (require.main === module) patch(dirname(require.resolve('expo-router/package.json')));
