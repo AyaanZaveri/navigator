@@ -1,6 +1,24 @@
 import CryptoKit
 import Foundation
 
+/// A library title page as it last loaded: the details, a show's seasons,
+/// the episodes of the seasons it showed and the resume episode. The page
+/// draws it at once and then refreshes it from the server.
+public struct LibraryTitleSnapshot: Hashable, Codable, Sendable {
+    public var details: TitleDetails
+    public var seasons: [SeriesSeason]
+    public var episodesBySeason: [Int: [SeriesEpisode]]
+    public var resume: SeriesEpisode?
+
+    public init(details: TitleDetails, seasons: [SeriesSeason] = [], episodesBySeason: [Int: [SeriesEpisode]] = [:],
+                resume: SeriesEpisode? = nil) {
+        self.details = details
+        self.seasons = seasons
+        self.episodesBySeason = episodesBySeason
+        self.resume = resume
+    }
+}
+
 public actor StartupCache {
     public struct Scope: Hashable, Codable, Sendable {
         public let server: URL?
@@ -31,6 +49,7 @@ public actor StartupCache {
     private let directory: URL
     private static let maxFileBytes = 1_600_000
     private static let maxTitleBytes = 96 * 1024
+    private static let maxLibraryTitleBytes = 192 * 1024
 
     public init(directory: URL) { self.directory = directory }
 
@@ -86,6 +105,28 @@ public actor StartupCache {
         try write(records, to: file("titles", scope: .publicDiscovery, revision: titleRevision))
     }
 
+    /// The library title page last saved for this account and metadata
+    /// revision, by its Jellyfin item ID.
+    public func libraryTitle(id: String, scope: Scope, titleRevision: Int = 0, now: Date = .now) -> LibraryTitleSnapshot? {
+        libraryTitles(scope: scope, revision: titleRevision, now: now).first { $0.id == id }?.snapshot
+    }
+
+    /// Saves a library title page. Keeps the 32 most recent titles. A page
+    /// too large to keep whole drops its episodes first.
+    public func saveLibraryTitle(_ snapshot: LibraryTitleSnapshot, id: String, scope: Scope, titleRevision: Int = 0,
+                                 now: Date = .now) throws {
+        let encoder = JSONEncoder()
+        var saved = snapshot
+        if try encoder.encode(saved).count > Self.maxLibraryTitleBytes { saved.episodesBySeason = [:] }
+        guard try encoder.encode(saved).count <= Self.maxLibraryTitleBytes else { return }
+        var records = libraryTitles(scope: scope, revision: titleRevision, now: now)
+        records.removeAll { $0.id == id }
+        records.insert(.init(id: id, updatedAt: now, snapshot: saved), at: 0)
+        records = Array(records.prefix(32))
+        while try encoder.encode(records).count > Self.maxFileBytes { records.removeLast() }
+        try write(records, to: file("library-titles", scope: scope, revision: titleRevision))
+    }
+
     public func clearHome(scope: Scope) throws {
         let prefix = "home-\(try key(for: scope))-"
         guard FileManager.default.fileExists(atPath: directory.path()) else { return }
@@ -109,6 +150,17 @@ public actor StartupCache {
     private struct TitleRecord: Codable {
         let updatedAt: Date
         let title: CatalogTitle
+    }
+
+    private struct LibraryTitleRecord: Codable {
+        let id: String
+        let updatedAt: Date
+        let snapshot: LibraryTitleSnapshot
+    }
+
+    private func libraryTitles(scope: Scope, revision: Int, now: Date) -> [LibraryTitleRecord] {
+        let records: [LibraryTitleRecord]? = read(file("library-titles", scope: scope, revision: revision))
+        return (records ?? []).filter { Self.valid($0.updatedAt, now: now) }
     }
 
     private func titles(revision: Int, now: Date) -> [TitleRecord] {

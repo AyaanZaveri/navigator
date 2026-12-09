@@ -58,4 +58,29 @@ struct StartupCacheTests {
         #expect(await cache.title(imdbID: "tt0", kind: .movie, titleRevision: 5, now: time + 2) == nil)
         #expect(await cache.title(imdbID: "tt32", kind: .movie, titleRevision: 5, now: time + 2) != nil)
     }
+
+    @Test func libraryTitleRoundTripStaysInItsAccountAndRevision() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = StartupCache(directory: directory)
+        let url = try #require(URL(string: "https://library.example.test/jellyfin"))
+        func scope(_ user: String) -> StartupCache.Scope {
+            StartupCache.Scope(session: StoredSession(server: url, serverName: nil, userID: user, userName: user,
+                                                      accessToken: "secret-must-not-be-persisted", deviceID: "device"))
+        }
+        let time = Date(timeIntervalSince1970: 100_000)
+        let item = MediaItem(id: "show-id", kind: .series, name: "Show")
+        let details = TitleDetails(catalog: CatalogTitle(id: "tt1", kind: .series, name: "Show"), item: item)
+        let snapshot = LibraryTitleSnapshot(details: details)
+        try await cache.saveLibraryTitle(snapshot, id: "show-id", scope: scope("A"), titleRevision: 3, now: time)
+        let reopened = StartupCache(directory: directory)
+        #expect(await reopened.libraryTitle(id: "show-id", scope: scope("A"), titleRevision: 3, now: time) == snapshot)
+        #expect(await reopened.libraryTitle(id: "other-id", scope: scope("A"), titleRevision: 3, now: time) == nil)
+        #expect(await reopened.libraryTitle(id: "show-id", scope: scope("B"), titleRevision: 3, now: time) == nil)
+        #expect(await reopened.libraryTitle(id: "show-id", scope: scope("A"), titleRevision: 2, now: time) == nil)
+        #expect(await reopened.libraryTitle(id: "show-id", scope: scope("A"), titleRevision: 3,
+                                            now: time + StartupCache.maxAge) == nil)
+        let file = try #require(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        #expect(!(try String(contentsOf: file, encoding: .utf8)).contains("secret-must-not-be-persisted"))
+    }
 }

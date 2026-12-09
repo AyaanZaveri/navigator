@@ -12,6 +12,10 @@ import SwiftUI
 ///
 /// A catalog title (signed out, or not in the library) has no Jellyfin
 /// details: the page fills from Cinemeta or TMDB alone, as mobile does.
+///
+/// A library title saves what it loaded, in memory for this launch and on
+/// disk (`StartupCache`) for the next. Opened again, the page draws the
+/// saved copy at once, then refreshes it from the server.
 @MainActor
 @Observable
 final class TitleModel {
@@ -53,7 +57,14 @@ final class TitleModel {
         selectedEpisode = episode
         railFocus = episode
         liked = LocalLikes.isLiked(kind: summary.kind, id: summary.id)
-        if let catalog { apply(catalog.title) }
+        if let catalog {
+            apply(catalog.title)
+        } else if let saved = LibraryTitleMemory.saved[summary.id] {
+            // Drawn on the first frame. `load` drops it if the metadata
+            // source changed since.
+            restore(saved.snapshot)
+            loadedRevision = saved.revision
+        }
     }
 
     var item: MediaItem { details?.item ?? summary }
@@ -136,18 +147,45 @@ final class TitleModel {
             loadedRevision = metadata.titleRevision
         }
         usesLibraryMetadata = metadata.usesLibraryMetadata
+        let scope = StartupCache.Scope(session: service.session)
+        let revision = metadata.titleRevision
+        if details == nil,
+           let saved = await StartupCache.shared.libraryTitle(id: summary.id, scope: scope, titleRevision: revision),
+           details == nil, !Task.isCancelled {
+            restore(saved)
+        }
         async let library: Void = loadLibrary(service: service, metadata: usesLibraryMetadata ? nil : metadata)
         async let seriesData: Void = isSeries ? loadSeries(service: service) : ()
         _ = await (library, seriesData)
         guard details != nil else { return }
+        save(scope: scope, revision: revision)
         // A Rotten Tomatoes score adds a badge. It never replaces the
         // server's details, so it can load after them.
         async let rating: Void = usesLibraryMetadata ? loadRating(metadata: metadata) : ()
         async let similar: Void = loadRelated(service: service)
         _ = await (rating, similar)
+        save(scope: scope, revision: revision)
         if isSeries, let tmdbID {
             await loadSeasonFacts(metadata: metadata, tmdbID: tmdbID, season: season)
         }
+    }
+
+    private func restore(_ snapshot: LibraryTitleSnapshot) {
+        details = snapshot.details
+        seasons = snapshot.seasons
+        episodesBySeason = snapshot.episodesBySeason
+        resume = snapshot.resume
+    }
+
+    /// Saves the loaded page for the next visit, after a load that reached
+    /// the server.
+    private func save(scope: StartupCache.Scope, revision: Int) {
+        guard !isCatalog, let details, !Task.isCancelled else { return }
+        let snapshot = LibraryTitleSnapshot(details: details, seasons: seasons, episodesBySeason: episodesBySeason,
+                                            resume: resume)
+        LibraryTitleMemory.store(snapshot, id: summary.id, revision: revision)
+        let id = summary.id
+        Task { try? await StartupCache.shared.saveLibraryTitle(snapshot, id: id, scope: scope, titleRevision: revision) }
     }
 
     /// One publish per source: the server's details alone (Jellyfin), or
@@ -182,14 +220,16 @@ final class TitleModel {
         async let seasonList = try? service.loadSeasons(seriesID: summary.id)
         async let nextUp = try? service.loadNextUpEpisode(seriesID: summary.id)
         let (loadedSeasons, loadedResume) = await (seasonList, nextUp)
-        seasons = loadedSeasons ?? []
-        resume = loadedResume ?? nil
-        await loadEpisodes(service: service, season: season)
+        // A failed request keeps the saved seasons and resume episode.
+        if let loadedSeasons { seasons = loadedSeasons }
+        if let loadedResume { resume = loadedResume }
+        await loadEpisodes(service: service, season: season, refresh: true)
     }
 
     /// Loads a season's episodes once. Switching back to a season reuses them.
-    func loadEpisodes(service: JellyfinService, season: Int) async {
-        guard !isCatalog, episodesBySeason[season] == nil, !loadingSeasons.contains(season) else { return }
+    /// `refresh` reloads saved episodes, for their watched state.
+    func loadEpisodes(service: JellyfinService, season: Int, refresh: Bool = false) async {
+        guard !isCatalog, refresh || episodesBySeason[season] == nil, !loadingSeasons.contains(season) else { return }
         loadingSeasons.insert(season)
         defer { loadingSeasons.remove(season) }
         if let episodes = try? await service.loadEpisodes(seriesID: summary.id, season: season) {
@@ -249,5 +289,20 @@ final class TitleModel {
         episodesBySeason = grouped
         let listed = (title.seasons ?? []).filter { grouped[$0.number]?.isEmpty == false }
         seasons = listed.isEmpty ? (title.seasons ?? []) : listed
+    }
+}
+
+/// Library title pages loaded in this launch, by item ID, so a page opened
+/// again draws its details on the first frame. The 48 most recent stay.
+@MainActor
+private enum LibraryTitleMemory {
+    static private(set) var saved: [String: (revision: Int, snapshot: LibraryTitleSnapshot)] = [:]
+    private static var order: [String] = []
+
+    static func store(_ snapshot: LibraryTitleSnapshot, id: String, revision: Int) {
+        saved[id] = (revision, snapshot)
+        order.removeAll { $0 == id }
+        order.append(id)
+        while order.count > 48 { saved[order.removeFirst()] = nil }
     }
 }
