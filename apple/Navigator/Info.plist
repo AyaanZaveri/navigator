@@ -18,6 +18,11 @@
 		<string>SunghyunSans-SemiBold.otf</string>
 		<string>SunghyunSans-Bold.otf</string>
 	</array>
+	<!-- Playback keeps its sound and Picture in Picture when the app leaves the screen. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Navigator connects to your Jellyfin server on the local network.</string>
 </dict>
