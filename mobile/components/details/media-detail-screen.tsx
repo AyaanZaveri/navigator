@@ -412,7 +412,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
       </View>
       <PortalHost name={menuHost.name} />
       {artworkReady && streamRequest && <StreamSelector key={streamRequest.sequence} target={streamRequest.target}
-        episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} animateEntrance={secondaryReady} />}
+        episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} animateEntrance={secondaryReady} blurTarget={blurTarget} />}
       {playback && <ActiveCatalogPlayer title={playback.title} metadata={playback.metadata} source={playback.source} resumePosition={playback.resumePosition} onProgress={reportProgress} onClose={() => setPlayback(undefined)} />}
     </View>
     </BottomSheetModalProvider>

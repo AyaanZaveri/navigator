@@ -19,7 +19,7 @@ import { THEME } from '@/lib/theme';
 import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useQueryClient } from '@tanstack/react-query';
 import { useColorScheme } from 'nativewind';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { ActivityIndicator, BackHandler, Keyboard, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useAnimatedRef, useSharedValue } from 'react-native-reanimated';
 
@@ -30,11 +30,13 @@ type StreamSelectorProps = {
   onScreenVisibilityChange: (visible: boolean) => void;
   onSelect: (playback: StreamPlayback) => void;
   animateEntrance: boolean;
+  /** The page behind the sign-in sheet, for the Android blur. */
+  blurTarget?: RefObject<View | null>;
 };
 
 /** Mount only on a playback request. Each request owns its immutable target
  * and the selector's account/discovery lifecycle, including repeated taps. */
-export function StreamSelector({ target, episodeLabel, identity, onScreenVisibilityChange, onSelect, animateEntrance }: StreamSelectorProps) {
+export function StreamSelector({ target, episodeLabel, identity, onScreenVisibilityChange, onSelect, animateEntrance, blurTarget }: StreamSelectorProps) {
   const client = useQueryClient();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
@@ -199,7 +201,7 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     // The edge-to-edge Android portal keeps its full height. Let Gorhom lift
     // the compact form above the IME rather than assuming the portal resized.
     return <FloatingSheet ref={sheet} layout={signInSheetLayout(width, height, insets)}
-      onDismiss={dismissed} contentSized solidSurface keyboardClearance={8}
+      onDismiss={dismissed} contentSized blurTarget={blurTarget} solidSurface={!isStoreBuild} legibleGlass keyboardClearance={8}
       keyboardBehavior="interactive" keyboardBlurBehavior="restore" android_keyboardInputMode="adjustPan" enableBlurKeyboardOnGesture>
       {account}
     </FloatingSheet>;

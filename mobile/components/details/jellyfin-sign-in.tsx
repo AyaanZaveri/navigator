@@ -1,5 +1,4 @@
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
 import { continueWatchingKey } from '@/lib/continue-watching';
 import { jellyfinSessionKey } from '@/lib/jellyfin-queries';
@@ -8,9 +7,13 @@ import { accountStatusKey } from '@/lib/media-source';
 import { THEME } from '@/lib/theme';
 import { BottomSheetScrollView, BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { useQueryClient } from '@tanstack/react-query';
+import { Image } from 'expo-image';
 import { useColorScheme } from 'nativewind';
-import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Keyboard, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Fragment, useEffect, useRef, useState, type ComponentProps, type RefObject } from 'react';
+import { AccessibilityInfo, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+
+// Official icon from github.com/jellyfin/jellyfin-ux, CC BY-SA 4.0.
+const jellyfinLogo = require('@/assets/images/jellyfin.svg');
 
 type Presentation = 'sheet' | 'dialog' | 'page';
 
@@ -19,6 +22,7 @@ export function JellyfinSignIn({ onClose, onSuccess, presentation }: { onClose?:
   const queryClient = useQueryClient();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
+  const serverInput = useRef<TextInput>(null);
   const usernameInput = useRef<TextInput>(null);
   const passwordInput = useRef<TextInput>(null);
   const request = useRef<AbortController | null>(null);
@@ -61,48 +65,49 @@ export function JellyfinSignIn({ onClose, onSuccess, presentation }: { onClose?:
     }
   };
 
-  const sheetInput = presentation === 'sheet';
-  const field = (props: React.ComponentProps<typeof TextInput> & { inputRef?: React.RefObject<TextInput | null> }) => {
-    const { inputRef, ...rest } = props;
-    return sheetInput
-      ? <BottomSheetTextInput ref={(input: unknown) => { if (inputRef) inputRef.current = input as TextInput | null; }} {...rest}
-        style={[styles.sheetInput, { backgroundColor: theme.muted, color: theme.foreground }]} placeholderTextColor={theme.mutedForeground} />
-      : <Input ref={inputRef} {...rest} />;
-  };
+  const dark = colorScheme === 'dark';
+  // Translucent fills read on Liquid Glass, the Android blur and solid pages alike.
+  const groupFill = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)';
+  const separator = dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.1)';
+  const FieldInput = presentation === 'sheet' ? BottomSheetTextInput : TextInput;
+  type FieldProps = ComponentProps<typeof TextInput> & { label: string; inputRef: RefObject<TextInput | null> };
+  const fields: FieldProps[] = [{
+    label: 'Server', inputRef: serverInput, testID: 'jellyfin-server', accessibilityLabel: 'Server address', autoCapitalize: 'none', autoCorrect: false,
+    keyboardType: 'url', textContentType: 'URL', returnKeyType: 'next', submitBehavior: 'submit', clearButtonMode: 'while-editing',
+    onSubmitEditing: () => usernameInput.current?.focus(), value: server, maxLength: 2048,
+    onChangeText: value => { setServer(value); setError(null); }, placeholder: 'demo.jellyfin.org/stable',
+  }, {
+    label: 'Username', inputRef: usernameInput, testID: 'jellyfin-username', accessibilityLabel: 'Username', autoCapitalize: 'none', autoCorrect: false,
+    autoComplete: 'username', textContentType: 'username', returnKeyType: 'next', submitBehavior: 'submit', clearButtonMode: 'while-editing',
+    onSubmitEditing: () => passwordInput.current?.focus(), value: username, maxLength: 256,
+    onChangeText: value => { setUsername(value); setError(null); }, placeholder: 'mark.scout',
+  }, {
+    // Jellyfin allows an empty password, so the field is optional.
+    label: 'Password', inputRef: passwordInput, testID: 'jellyfin-password', accessibilityLabel: 'Password', secureTextEntry: true,
+    autoComplete: 'current-password', textContentType: 'password', returnKeyType: 'go', value: password, maxLength: 4096,
+    onSubmitEditing: () => void signIn(), onChangeText: value => { setPassword(value); setError(null); }, placeholder: '••••••••',
+  }];
 
   const body = <>
-    {presentation !== 'page' && <View className="gap-1">
-      <Text role="heading" className="text-xl font-nav-semibold">Sign in to Jellyfin</Text>
-      <Text variant="muted">Play titles from your own Jellyfin server.</Text>
+    {presentation !== 'page' && <View className="items-center gap-3">
+      <Image source={jellyfinLogo} style={styles.logo} contentFit="contain" accessible={false} />
+      <View className="items-center gap-1">
+        <Text role="heading" className="text-center text-xl font-nav-semibold">Sign in to Jellyfin</Text>
+        <Text variant="muted" className="text-center text-[15px]">Play movies and shows from your Jellyfin server.</Text>
+      </View>
     </View>}
-    <View className="gap-1.5">
-      <Text className="text-sm font-nav-medium">Server address</Text>
-      {field({
-        testID: 'jellyfin-server', accessibilityLabel: 'Server address', autoCapitalize: 'none', autoCorrect: false,
-        keyboardType: 'url', textContentType: 'URL', returnKeyType: 'next', submitBehavior: 'submit',
-        onSubmitEditing: () => usernameInput.current?.focus(), value: server, editable: !pending, maxLength: 2048,
-        onChangeText: value => { setServer(value); setError(null); }, placeholder: 'https://jellyfin.example.com',
-      })}
-      <Text variant="muted">Use the address you open Jellyfin with in a browser.</Text>
+    <View style={[styles.group, { backgroundColor: groupFill }]}>
+      {fields.map(({ label, inputRef, ...input }, index) => <Fragment key={label}>
+        {index > 0 && <View style={[styles.separator, { backgroundColor: separator }]} />}
+        {/* A tap anywhere on the row focuses its field, as in iOS forms. */}
+        <Pressable accessible={false} onPress={() => inputRef.current?.focus()} style={styles.row}>
+          <Text className="text-base font-nav-medium" style={styles.label} accessibilityElementsHidden importantForAccessibility="no">{label}</Text>
+          <FieldInput ref={(field: unknown) => { inputRef.current = field as TextInput | null; }} {...input} editable={!pending}
+            style={[styles.input, { color: theme.foreground }]} placeholderTextColor={theme.mutedForeground} selectionColor={theme.primary} />
+        </Pressable>
+      </Fragment>)}
     </View>
-    <View className="gap-1.5">
-      <Text className="text-sm font-nav-medium">Username</Text>
-      {field({
-        testID: 'jellyfin-username', inputRef: usernameInput, accessibilityLabel: 'Username', autoCapitalize: 'none', autoCorrect: false,
-        autoComplete: 'username', textContentType: 'username', returnKeyType: 'next', submitBehavior: 'submit',
-        onSubmitEditing: () => passwordInput.current?.focus(), value: username, editable: !pending, maxLength: 256,
-        onChangeText: value => { setUsername(value); setError(null); },
-      })}
-    </View>
-    <View className="gap-1.5">
-      <Text className="text-sm font-nav-medium">Password</Text>
-      {field({
-        testID: 'jellyfin-password', inputRef: passwordInput, accessibilityLabel: 'Password', secureTextEntry: true,
-        autoComplete: 'current-password', textContentType: 'password', returnKeyType: 'go', value: password, editable: !pending,
-        maxLength: 4096, onSubmitEditing: () => void signIn(), onChangeText: value => { setPassword(value); setError(null); },
-      })}
-    </View>
-    {error && <Text accessibilityRole="alert" className="text-sm text-destructive">{error}</Text>}
+    {error && <Text accessibilityRole="alert" selectable className="text-sm text-destructive">{error}</Text>}
     <Button testID="jellyfin-sign-in" accessibilityLabel="Sign in" loading={pending} disabled={pending || !ready}
       className="rounded-full" haptic="impact" onPress={() => void signIn()}>
       <Text className="text-[17px] font-nav-semibold">Sign in</Text>
@@ -120,9 +125,15 @@ export function JellyfinSignIn({ onClose, onSuccess, presentation }: { onClose?:
 }
 
 const styles = StyleSheet.create({
-  content: { paddingTop: 6, paddingHorizontal: 16, paddingBottom: 16, gap: 12 },
+  content: { paddingTop: 8, paddingHorizontal: 16, paddingBottom: 16, gap: 20 },
   dialogScroll: { flexGrow: 0 },
-  dialogContent: { paddingTop: 24, paddingHorizontal: 24, paddingBottom: 16, gap: 12 },
-  page: { gap: 12 },
-  sheetInput: { minHeight: 48, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, fontSize: 16 },
+  dialogContent: { paddingTop: 24, paddingHorizontal: 24, paddingBottom: 16, gap: 20 },
+  page: { gap: 16 },
+  logo: { width: 48, height: 48 },
+  group: { borderRadius: 16, borderCurve: 'continuous', overflow: 'hidden' },
+  separator: { height: StyleSheet.hairlineWidth, marginStart: 16 },
+  // Wrap the field under its label when large text leaves no room beside it.
+  row: { minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, paddingHorizontal: 16 },
+  label: { minWidth: 84, flexShrink: 0 },
+  input: { flexGrow: 1, flexBasis: 160, minHeight: 48, paddingVertical: 12, fontSize: 16, fontFamily: 'SunghyunSans-Regular' },
 });

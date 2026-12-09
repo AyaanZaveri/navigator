@@ -1,0 +1,15 @@
+Jellyfin logo
+
+Part of the Jellyfin project (https://jellyfin.org).
+All copyright belongs to the Jellyfin contributors. A full list is in the
+CONTRIBUTORS.md file of the Jellyfin project.
+
+Source: https://github.com/jellyfin/jellyfin-ux (branding/SVG/icon-transparent.svg)
+
+This work is licensed under the Creative Commons Attribution-ShareAlike 4.0
+International License. To view a copy of this license, visit
+https://creativecommons.org/licenses/by-sa/4.0/.
+
+Navigator uses the logo without changes, to show that the app connects to
+Jellyfin servers. Navigator is not made by or affiliated with the Jellyfin
+project.

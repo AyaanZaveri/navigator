@@ -159,6 +159,13 @@
       "license": "MIT",
       "url": "https://github.com/founded-labs/react-native-reusables",
       "texts": ["REUSABLES-LICENSE"]
+    },
+    {
+      "name": "Jellyfin logo",
+      "group": "design",
+      "license": "CC-BY-SA-4.0",
+      "url": "https://github.com/jellyfin/jellyfin-ux",
+      "texts": ["licenses/texts/jellyfin-logo.txt"]
     }
   ]
 }
