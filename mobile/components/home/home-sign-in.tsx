@@ -1,7 +1,8 @@
+import { GlassSurface } from '@/components/effects/glass-surface';
 import { JellyfinMark } from '@/components/details/jellyfin-mark';
 import { JellyfinSignIn } from '@/components/details/jellyfin-sign-in';
 import { SignInDialog } from '@/components/details/sign-in-dialog';
-import { Button } from '@/components/ui/button';
+import { GlassButton } from '@/components/ui/glass-button';
 import { FloatingSheet } from '@/components/ui/floating-sheet';
 import { Text } from '@/components/ui/text';
 import { signInPresentation, signInSheetLayout } from '@/lib/stream-sheet';
@@ -11,7 +12,7 @@ import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useColorScheme } from 'nativewind';
 import { useEffect, useRef } from 'react';
-import { BackHandler, View } from 'react-native';
+import { BackHandler, StyleSheet } from 'react-native';
 
 const OFFERED_KEY = 'navigator.jellyfin-sign-in-offered';
 
@@ -38,13 +39,15 @@ export function useFirstLaunchSignIn(signedOut: boolean, focused: boolean, open:
 export function HomeSignInCard({ onSignIn }: { onSignIn: () => void }) {
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
-  return <View testID="home-sign-in-card" className="mx-4 flex-row items-center gap-3 rounded-[20px] bg-card py-3 pe-3 ps-4" style={{ borderCurve: 'continuous' }}>
+  const dark = colorScheme === 'dark';
+  return <GlassSurface testID="home-sign-in-card" style={styles.card} fallbackStyle={{ backgroundColor: theme.card, borderWidth: 0 }}>
     <JellyfinMark size={28} color={theme.foreground} />
     <Text className="min-w-0 flex-1 text-[17px] leading-[22px] font-nav-semibold">Watch from Jellyfin</Text>
-    <Button testID="home-sign-in" className="rounded-full" size="compact" haptic="selection" onPress={onSignIn}>
-      <Text className="text-[15px] font-nav-semibold">Sign in</Text>
-    </Button>
-  </View>;
+    <GlassButton testID="home-sign-in" className="rounded-full min-h-11 px-5" androidVariant="default" haptic="selection" onPress={onSignIn}
+      glassAppearance={dark ? 'light' : 'dark'} glassTintColor={dark ? '#ffffff' : '#0a0a0a'}>
+      <Text className="text-[15px] font-nav-semibold" style={{ color: theme.background }}>Sign in</Text>
+    </GlassButton>
+  </GlassSurface>;
 }
 
 /** The same Jellyfin form as Play: a drawer on phones, a dialog in wide windows. */
@@ -73,3 +76,7 @@ export function HomeSignInSheet({ open, onClose }: { open: boolean; onClose: () 
     {form}
   </FloatingSheet>;
 }
+
+const styles = StyleSheet.create({
+  card: { marginHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 999, paddingVertical: 10, paddingStart: 20, paddingEnd: 10 },
+});

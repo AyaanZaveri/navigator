@@ -1,5 +1,6 @@
 import { JellyfinMark } from '@/components/details/jellyfin-mark';
-import { Button } from '@/components/ui/button';
+import { GlassSurface, useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
+import { GlassButton } from '@/components/ui/glass-button';
 import { Text } from '@/components/ui/text';
 import { continueWatchingKey } from '@/lib/continue-watching';
 import { jellyfinSessionKey } from '@/lib/jellyfin-queries';
@@ -99,6 +100,7 @@ export function JellyfinSignIn({ onClose, onSuccess, presentation, showHeader = 
   }];
 
   const page = presentation === 'page';
+  const dark = colorScheme === 'dark';
   const body = <>
     {showHeader && <View style={styles.header}>
       <JellyfinMark size={page ? 52 : 44} color={theme.foreground} />
@@ -119,25 +121,32 @@ export function JellyfinSignIn({ onClose, onSuccess, presentation, showHeader = 
       })}
     </View>
     {error && <Text accessibilityRole="alert" selectable className="text-center text-[15px] leading-5 text-destructive">{error}</Text>}
-    <Button testID="jellyfin-sign-in" accessibilityLabel="Sign in" loading={pending} disabled={pending}
-      className="rounded-full" size="lg" haptic="impact" onPress={() => void signIn()}>
-      <Text className="text-[17px] font-nav-semibold">Sign in</Text>
-    </Button>
+    {/* The hero's View button: tinted native glass, white in dark mode and
+        black in light mode. Android gets the solid foreground fill. */}
+    <GlassButton testID="jellyfin-sign-in" accessibilityLabel="Sign in" loading={pending} disabled={pending}
+      androidVariant="default" glassAppearance={dark ? 'light' : 'dark'} glassTintColor={dark ? '#ffffff' : '#0a0a0a'}
+      className="rounded-full min-h-[52px]" haptic="impact" onPress={() => void signIn()}>
+      <Text className="text-[17px] font-nav-semibold" style={{ color: theme.background }}>Sign in</Text>
+    </GlassButton>
   </>;
 
   if (page) return <View style={[styles.page, showHeader && styles.pageWithHeader]}>{body}</View>;
   // A bottom sheet needs its own scroll view and inputs to track the keyboard.
   const FormScrollView = presentation === 'sheet' ? BottomSheetScrollView : ScrollView;
+  // The drawer sizes itself to the form and rises above the keyboard, so the
+  // form scrolls only when it truly overflows (very large text). It never bounces.
   return <FormScrollView accessibilityViewIsModal accessible={false} onAccessibilityEscape={close} keyboardShouldPersistTaps="handled"
+    alwaysBounceVertical={false} bounces={false} overScrollMode="never"
     style={presentation === 'dialog' ? styles.dialogScroll : undefined}
     contentContainerStyle={presentation === 'dialog' ? [styles.content, styles.dialogContent] : styles.content}>
     {body}
   </FormScrollView>;
 }
 
-/** The capsule behind one field: a translucent fill, not Liquid Glass,
- * because the drawer is already glass and glass on glass loses its edge. */
+/** The capsule behind one field: interactive Liquid Glass on iOS 26 and
+ * later, a translucent fill elsewhere. A missing value tints it red. */
 function FieldShell({ invalid, shake, children }: { invalid: boolean; shake: number; children: ReactNode }) {
+  const glass = useLiquidGlassSurfaceAvailable();
   const { colorScheme } = useColorScheme();
   const dark = colorScheme === 'dark';
   const reducedMotion = useReducedMotion();
@@ -152,7 +161,9 @@ function FieldShell({ invalid, shake, children }: { invalid: boolean; shake: num
   const fill = invalid ? dark ? 'rgba(255,69,58,0.16)' : 'rgba(255,59,48,0.1)' : dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)';
   const edge = invalid ? dark ? 'rgba(255,69,58,0.5)' : 'rgba(255,59,48,0.45)' : dark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.06)';
   return <Animated.View style={motion}>
-    <View style={[styles.field, styles.fieldEdge, { backgroundColor: fill, borderColor: edge }]}>{children}</View>
+    {glass
+      ? <GlassSurface isInteractive tintColor={invalid ? dark ? 'rgba(255,69,58,0.22)' : 'rgba(255,59,48,0.16)' : undefined} style={styles.field}>{children}</GlassSurface>
+      : <View style={[styles.field, styles.fieldEdge, { backgroundColor: fill, borderColor: edge }]}>{children}</View>}
   </Animated.View>;
 }
 
