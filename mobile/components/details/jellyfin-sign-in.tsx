@@ -103,10 +103,8 @@ export function JellyfinSignIn({ onClose, onSuccess, presentation, showHeader = 
   const body = <>
     {showHeader && <View style={styles.header}>
       <JellyfinMark size={page ? 52 : 44} color={theme.foreground} />
-      <View className="items-center gap-1.5">
-        <Text role="heading" className={page ? 'text-center text-[28px] leading-[34px] font-nav-semibold' : 'text-center text-[22px] leading-7 font-nav-semibold'}>Sign in to Jellyfin</Text>
-        <Text className="text-center text-[15px] leading-5 text-muted-foreground">Play movies and shows from your Jellyfin server.</Text>
-      </View>
+      {/* The heading says it all; a supporting sentence only repeated it. */}
+      <Text role="heading" className={page ? 'text-center text-[28px] leading-[34px] font-nav-semibold' : 'text-center text-[22px] leading-7 font-nav-semibold'}>Sign in to Jellyfin</Text>
     </View>}
     <View className="gap-3">
       {fields.map(({ name, inputRef, icon: FieldIcon, ...input }) => {
