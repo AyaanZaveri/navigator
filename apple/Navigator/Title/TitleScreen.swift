@@ -37,6 +37,9 @@ struct TitleScreen: View {
 
     @State private var model: TitleModel
     @State private var header = TitleHeaderState()
+    /// Whether the header's scroll edge effect shows. Kept apart from
+    /// `header` so the page body updates only when it changes.
+    @State private var scrollEdgeShown = false
     @State private var streams: StreamRequest?
     @State private var resolving = false
     @State private var playError: String?
@@ -77,24 +80,27 @@ struct TitleScreen: View {
                             .padding(.bottom, Spacing.xxl)
                     }
                     .coordinateSpace(.named(TitleHeaderState.space))
+                    .underHeaderScrollEdge(height: page.toolbar.height)
                 }
                 .scrollIndicators(.hidden)
-                .ignoresSafeArea(edges: .top)
                 .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
                     header.offset = offset
+                    let shown = header.progress(toolbarHeight: page.toolbar.height).surface > 0
+                    if shown != scrollEdgeShown { withAnimation(.easeOut(duration: 0.2)) { scrollEdgeShown = shown } }
                 }
                 .accessibilityIdentifier("title-scroll")
-                .accessibilityHidden(streams != nil)
-
-                TitleToolbar(
-                    header: header,
-                    page: page,
-                    title: model.item.name,
-                    logoURL: logoURL,
-                    plainTitle: plainLogoTitle,
-                    waitsForPlainTitle: plainLogoTitle == nil && model.isLoadingDetails,
-                    back: { dismiss() }
-                )
+                .headerScrollEdge(height: page.toolbar.height, shown: scrollEdgeShown) {
+                    TitleToolbar(
+                        header: header,
+                        page: page,
+                        title: model.item.name,
+                        logoURL: logoURL,
+                        plainTitle: plainLogoTitle,
+                        waitsForPlainTitle: plainLogoTitle == nil && model.isLoadingDetails,
+                        back: { dismiss() }
+                    )
+                }
+                .ignoresSafeArea(edges: .top)
                 .accessibilityHidden(streams != nil)
 
                 if let streams {

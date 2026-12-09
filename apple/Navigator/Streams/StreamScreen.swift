@@ -97,6 +97,9 @@ struct StreamScreen: View {
     @State private var filterPane = false
     @State private var refreshing = false
     @State private var header = TitleHeaderState()
+    /// Whether the header's scroll edge effect shows. Kept apart from
+    /// `header` so the page body updates only when it changes.
+    @State private var scrollEdgeShown = false
     @State private var logoAnalysis: WordmarkAnalysis?
     @State private var presented = false
     @State private var dismissal = DismissDrag()
@@ -167,12 +170,18 @@ struct StreamScreen: View {
                         .padding(.top, page.toolbar.height + 12)
                         .padding(.bottom, page.insets.bottom + 24)
                         .padding(.horizontal, page.sidePadding)
+                        .underHeaderScrollEdge(height: page.toolbar.height)
                 }
                 .scrollIndicators(.hidden)
+                .headerScrollEdge(height: page.toolbar.height, shown: true) { toolbar(page) }
             } else {
                 singleColumn(page)
             }
-            toolbar(page)
+            // The single column and the filter pane carry the header as
+            // their scroll view's bar.
+            if page.columns != nil {
+                toolbar(page)
+            }
         }
     }
 
@@ -205,11 +214,15 @@ struct StreamScreen: View {
             }
             .padding(.bottom, page.insets.bottom + 20)
             .coordinateSpace(.named(Self.space))
+            .underHeaderScrollEdge(height: page.toolbar.height)
         }
         .scrollIndicators(.hidden)
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
             header.offset = offset
+            let shown = header.progress(toolbarHeight: page.toolbar.height).surface > 0
+            if shown != scrollEdgeShown { withAnimation(.easeOut(duration: 0.2)) { scrollEdgeShown = shown } }
         }
+        .headerScrollEdge(height: page.toolbar.height, shown: scrollEdgeShown) { toolbar(page) }
         .accessibilityIdentifier("stream-results")
     }
 
