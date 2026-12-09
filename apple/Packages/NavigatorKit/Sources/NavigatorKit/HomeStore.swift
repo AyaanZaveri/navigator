@@ -83,6 +83,18 @@ public final class HomeStore {
         if entry.playableItem.kind == .episode, !hiddenEpisodeIDs.contains(entry.playableItem.id) {
             hiddenEpisodeIDs = Array((hiddenEpisodeIDs + [entry.playableItem.id]).suffix(96))
         }
+        await remove(entry, since: request)
+    }
+
+    public func markPlayed(_ entry: ContinueWatchingEntry) async throws {
+        guard isActive, let library else { return }
+        let request = generation
+        try await library.setPlayed(true, itemID: entry.playableItem.id)
+        guard isActive else { return }
+        await remove(entry, since: request)
+    }
+
+    private func remove(_ entry: ContinueWatchingEntry, since request: Int) async {
         // An in-flight refresh may have fetched the old resume list.
         if isRefreshing || generation != request {
             generation += 1
