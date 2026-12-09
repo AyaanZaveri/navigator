@@ -22,7 +22,7 @@ private struct NavigatorFieldModifier: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
         content
-            .textRole(.body)
+            .navigatorFont(.body)
             .foregroundStyle(Palette.foreground)
             .tint(Palette.primary)
             .padding(.horizontal, Spacing.m)

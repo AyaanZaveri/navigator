@@ -9,7 +9,7 @@ struct ScreenHeader: View {
 
     var body: some View {
         Text(title)
-            .textRole(.largeTitle)
+            .navigatorFont(.largeTitle)
             .foregroundStyle(Palette.foreground)
             .accessibilityAddTraits(.isHeader)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -22,7 +22,7 @@ struct SearchView: View {
     var body: some View {
         TabRootScreen(title: "Search", identifier: "search") {
             Text("Search movies and shows on your server.")
-                .textRole(.caption)
+                .navigatorFont(.caption)
                 .foregroundStyle(Palette.mutedForeground)
         }
     }
@@ -34,7 +34,7 @@ struct SettingsView: View {
     var body: some View {
         TabRootScreen(title: "Settings", identifier: "settings") {
             Text("Appearance, playback and account settings.")
-                .textRole(.caption)
+                .navigatorFont(.caption)
                 .foregroundStyle(Palette.mutedForeground)
         }
     }
@@ -49,10 +49,10 @@ struct LicensesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.l) {
                 Text("Sunghyun Sans")
-                    .textRole(.headline)
+                    .navigatorFont(.headline)
                     .foregroundStyle(Palette.foreground)
                 Text("SIL Open Font License 1.1")
-                    .textRole(.caption)
+                    .navigatorFont(.caption)
                     .foregroundStyle(Palette.mutedForeground)
             }
             .padding(Spacing.l)

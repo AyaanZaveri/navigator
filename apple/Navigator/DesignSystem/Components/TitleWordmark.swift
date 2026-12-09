@@ -98,7 +98,7 @@ struct TitleWordmark: View {
 
     private var fallback: some View {
         Text(title)
-            .textRole(fallbackRole)
+            .navigatorFont(fallbackRole)
             .foregroundStyle(fallbackColor)
             .multilineTextAlignment(alignment.x < 0.25 ? .leading : alignment.x > 0.75 ? .trailing : .center)
             .lineLimit(2)

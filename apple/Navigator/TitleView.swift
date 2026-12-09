@@ -78,7 +78,8 @@ struct TitleView: View {
                 title: shown.name,
                 slot: slot,
                 alignment: metrics.isWide ? .bottomLeading : .bottom,
-                canvasWidth: min(metrics.width * 0.96, metrics.isRoomy ? 520 : metrics.width)
+                canvasWidth: min(metrics.width * 0.96, metrics.isRoomy ? 520 : metrics.width),
+                fallbackRole: .detailWordmarkFallback
             )
             .padding(.horizontal, metrics.gutter)
             .frame(maxWidth: .infinity, alignment: metrics.isWide ? .leading : .center)
@@ -111,14 +112,13 @@ struct TitleView: View {
 
             if let error {
                 Text(error)
-                    .textRole(.caption)
+                    .navigatorFont(.notice)
                     .foregroundStyle(Palette.destructive)
             }
 
             if let overview = shown.overview, !overview.isEmpty {
                 Text(overview)
-                    .textRole(LayoutMetrics.isTV ? .body.size(28) : .body)
-                    .lineSpacing(6)
+                    .navigatorFont(.synopsis)
                     .foregroundStyle(Palette.foreground.opacity(0.88))
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: LayoutMetrics.isTV ? 1100 : 640, alignment: .leading)

@@ -66,12 +66,12 @@ struct MediaCard: View {
     private var caption: some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(item.name)
-                .textRole(.cardTitle)
+                .navigatorFont(.cardTitle)
                 .foregroundStyle(Palette.foreground)
                 .lineLimit(titleLines)
             if !subtitle.isEmpty {
                 Text(subtitle)
-                    .textRole(.cardSubtitle)
+                    .navigatorFont(.cardSubtitle)
                     .foregroundStyle(Palette.mutedForeground)
                     .lineLimit(1)
             }
@@ -126,7 +126,7 @@ struct ContinueCard: View {
             title: title,
             slot: CGSize(width: (width * 0.78).rounded(), height: (width * 0.2025).rounded()),
             alignment: .center,
-            fallbackRole: TypeRole(face: .semibold, size: 20, textStyle: .title3),
+            fallbackRole: .resumeWordmarkFallback,
             fallbackColor: .white
         )
         .shadow(color: .black.opacity(0.45), radius: 4, y: 1)
@@ -157,7 +157,7 @@ struct ContinueCard: View {
                     .monospacedDigit()
             }
         }
-        .textRole(TypeRole(face: .regular, size: 13, textStyle: .footnote))
+        .navigatorFont(.footnote)
         .foregroundStyle(Palette.Resume.text)
         .lineLimit(1)
         .padding(.horizontal, Spacing.m)

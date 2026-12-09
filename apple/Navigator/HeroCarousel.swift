@@ -119,8 +119,7 @@ private struct HeroSlide: View {
 
             if metrics.isWide {
                 Text(item.overview ?? "")
-                    .textRole(LayoutMetrics.isTV ? .body.size(26) : .body)
-                    .lineSpacing(6)
+                    .navigatorFont(.heroDescription)
                     .foregroundStyle(Palette.OnArtwork.description)
                     .lineLimit(2)
                     .frame(maxWidth: metrics.heroCopyWidth, minHeight: 44, alignment: .topLeading)

@@ -46,7 +46,7 @@ private struct PillBody<Label: View>: View {
         let colors = Palette.Action.colors(for: colorScheme)
         let action = kind == .action
         label
-            .textRole(.action)
+            .navigatorFont(.action)
             .lineLimit(1)
             .foregroundStyle(action ? colors.label : Palette.foreground)
             .tint(action ? colors.label : Palette.foreground)
@@ -100,7 +100,7 @@ struct PlayActionLabel: View {
             .frame(width: ControlMetrics.iconSize, height: ControlMetrics.iconSize)
             .accessibilityHidden(true)
             if let detail {
-                Text("\(verb) \(Text(detail).font(TypeRole.action.face(.medium).font).monospacedDigit().foregroundStyle(Palette.Action.colors(for: colorScheme).detail))")
+                Text("\(verb) \(Text(detail).font(TypeRole.actionDetail.font).monospacedDigit().foregroundStyle(Palette.Action.colors(for: colorScheme).detail))")
             } else {
                 Text(verb)
             }
@@ -178,7 +178,7 @@ private struct NavigatorButtonBody<Label: View>: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size == .large ? Radius.largeButton : Radius.card, style: .continuous)
         label
-            .textRole(.control)
+            .navigatorFont(.control)
             .foregroundStyle(foreground)
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, isIcon ? 0 : Spacing.s)
@@ -283,7 +283,7 @@ private struct GlassIconBody<Label: View>: View {
     var body: some View {
         let side = compact ? ControlMetrics.compactHeight : ControlMetrics.minHeight
         label
-            .font(.system(size: compact ? 18 : 17, weight: .semibold))
+            .navigatorFont(.action)
             .foregroundStyle(Palette.foreground)
             .opacity(isEnabled ? 1 : 0.5)
             .frame(width: side, height: side)

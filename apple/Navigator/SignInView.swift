@@ -22,7 +22,7 @@ struct SignInView: View {
                     LucideIcon(.tv, size: LayoutMetrics.isTV ? 72 : 44, strokeWidth: 1.75)
                         .foregroundStyle(Palette.foreground)
                     Text("Sign in to Jellyfin")
-                        .textRole(.title)
+                        .navigatorFont(.pageHeading)
                         .foregroundStyle(Palette.foreground)
                         .accessibilityAddTraits(.isHeader)
                 }
@@ -51,7 +51,7 @@ struct SignInView: View {
 
                 if let error {
                     Text(error)
-                        .textRole(.caption)
+                        .navigatorFont(.notice)
                         .foregroundStyle(Palette.destructive)
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier("sign-in-error")

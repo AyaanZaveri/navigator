@@ -24,6 +24,9 @@ struct NavigatorApp: App {
         _haptics = State(initialValue: HapticsService(settings: settings))
         _playback = State(initialValue: playback)
         _router = State(initialValue: AppRouter(playback: playback))
+        #if os(iOS)
+        BarAppearance.apply()
+        #endif
     }
 
     var body: some Scene {

@@ -58,12 +58,14 @@ struct MetadataLine: View {
                                     LucideIcon(icon, size: role.pointSize - 1, filled: true)
                                         .padding(.trailing, Spacing.xs)
                                 }
-                                Text(fact.text).textRole(role)
+                                Text(fact.text).navigatorFont(role)
                             }
                         }
                     }
                 } else {
-                    line.multilineTextAlignment(alignment)
+                    line
+                        .multilineTextAlignment(alignment)
+                        .navigatorFont(role)
                 }
             }
             .foregroundStyle(color)
@@ -85,7 +87,7 @@ struct MetadataLine: View {
         for fact in facts.dropFirst() {
             text = Text("\(text)\(separator)\(Text(fact.text))")
         }
-        return text.textRole(role)
+        return text
     }
 
     private func spoken(_ fact: MetadataFact) -> String {
@@ -118,7 +120,7 @@ struct Badge: View {
             }
             Text(text)
         }
-        .textRole(.chip)
+        .navigatorFont(.chip)
         .lineLimit(1)
         .foregroundStyle(foreground)
         .padding(.horizontal, Spacing.s)
@@ -166,7 +168,7 @@ struct DetailChip: View {
             }
             Text(text)
         }
-        .textRole(.chip)
+        .navigatorFont(.chip)
         .lineLimit(1)
         .foregroundStyle(Palette.foreground)
         .padding(.horizontal, Spacing.s)
@@ -193,12 +195,12 @@ struct ShimmerText: View {
 
     var body: some View {
         Text(text)
-            .textRole(role)
+            .navigatorFont(role)
             .foregroundStyle(color)
             .overlay {
                 if active && !reduceMotion {
                     sweep
-                        .mask { Text(text).textRole(role) }
+                        .mask { Text(text).navigatorFont(role) }
                         .accessibilityHidden(true)
                         .allowsHitTesting(false)
                 }
@@ -233,7 +235,7 @@ struct SectionHeader: View {
 
     var body: some View {
         Text(title)
-            .textRole(metrics.sectionTitleRole)
+            .navigatorFont(metrics.sectionTitleRole)
             .foregroundStyle(Palette.foreground)
             .lineLimit(1)
             .accessibilityAddTraits(.isHeader)

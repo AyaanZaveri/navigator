@@ -38,12 +38,12 @@ private struct HomeMessage: View {
     var body: some View {
         VStack(spacing: Spacing.l) {
             Text(title)
-                .textRole(.title)
+                .navigatorFont(.title)
                 .foregroundStyle(Palette.foreground)
                 .multilineTextAlignment(.center)
             if let message {
                 Text(message)
-                    .textRole(.caption)
+                    .navigatorFont(.caption)
                     .foregroundStyle(Palette.mutedForeground)
                     .multilineTextAlignment(.center)
             }
@@ -106,7 +106,7 @@ private struct AccountFooter: View {
         HStack(spacing: Spacing.l) {
             if let session = model.service?.session {
                 Text("\(session.userName) on \(session.serverName ?? session.server.host() ?? "Jellyfin")")
-                    .textRole(.footnote)
+                    .navigatorFont(.footnote)
                     .foregroundStyle(Palette.mutedForeground)
             }
             Spacer(minLength: 0)
