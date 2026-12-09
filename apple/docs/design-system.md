@@ -352,9 +352,12 @@ Motion skip the zoom.
 
 ### Licenses
 
-`LicensesView` lists `BundledLicense.all` and `LicenseView` shows one
-license's text from the bundle. To add a license, put its text file in
-`DesignSystem/Licenses` and add a `BundledLicense` entry.
+`LicensesView` lists `BundledLicense.all` under mobile's group headings
+(Navigator, Playback, Images, Fonts and components, then Swift packages in
+place of JavaScript packages) and `LicenseView` shows one entry's license
+files with a View source code button. List only what the app links or
+bundles. To add one, put its license text files in `DesignSystem/Licenses`
+and add a `BundledLicense` entry with its group, version and source URL.
 
 ## Testing
 
