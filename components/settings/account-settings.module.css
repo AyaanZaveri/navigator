@@ -248,9 +248,10 @@
 .art {
   position: relative;
   isolation: isolate;
-  display: grid;
+  display: flex;
   min-block-size: clamp(11rem, 33cqi, 12.5rem);
-  grid-template-rows: 1fr auto;
+  flex-direction: column;
+  justify-content: flex-end;
   color: #fff;
 }
 
@@ -315,68 +316,73 @@
   --art-blur-mask: linear-gradient(to bottom, transparent 60%, rgb(0 0 0 / 50%) 75%, black 88%);
 }
 
-/* An oversized, tilted mark gives the blur edges to soften. */
+/* An oversized, tilted mark fills the right side, away from the name, and gives the blur edges to soften. */
 .artMark {
   position: absolute;
-  inset-block-start: -20%;
-  inset-inline-end: -12%;
+  inset-block-start: -16%;
+  inset-inline-end: -5%;
   inline-size: auto;
-  block-size: 170%;
-  opacity: 0.24;
+  block-size: 160%;
+  opacity: 0.32;
   mix-blend-mode: screen;
   /* A slight tilt keeps the mark recognizable where the card crops it. */
-  transform: rotate(-8deg);
+  transform: rotate(-6deg);
 }
 
-/* Darkens the lower edge so the account line keeps its contrast. */
+/* Darkens the lower edge so the name and account line keep their contrast. */
 .artTint {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to bottom, transparent 50%, rgb(0 0 0 / 20%) 75%, rgb(0 0 0 / 40%) 100%);
+  background: linear-gradient(to bottom, transparent 40%, rgb(0 0 0 / 20%) 70%, rgb(0 0 0 / 42%) 100%);
+}
+
+/* The name and account line sit at the lower left. The action stays at the trailing edge
+ * until the text would be narrower than 14rem, then wraps below it. */
+.band {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: .75rem 1rem;
+  padding: 1.25rem 1rem 1rem 1.25rem;
+}
+
+.title {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  gap: .375rem;
 }
 
 .lockup {
   display: flex;
   min-width: 0;
   align-items: center;
-  justify-content: center;
-  gap: .75rem;
-  padding: 1.5rem 1.25rem .5rem;
+  gap: .625rem;
   /* The name is a title on artwork, not text to copy. */
   -webkit-user-select: none;
   user-select: none;
 }
 
 .lockupMark {
-  inline-size: 2.5rem;
-  block-size: 2.5rem;
+  inline-size: 2rem;
+  block-size: 2rem;
   filter: drop-shadow(0 4px 12px rgb(0 0 0 / 25%));
 }
 
 .lockup h2 {
   min-width: 0;
   margin: 0;
-  font-size: 1.75rem;
+  font-size: 1.625rem;
   font-weight: 600;
-  line-height: 1.1;
+  line-height: 1.15;
   letter-spacing: -.02em;
   overflow-wrap: anywhere;
   text-shadow: 0 1px 12px rgb(0 0 0 / 18%);
 }
 
-.band {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .75rem;
-  padding: .875rem 1rem 1rem 1.25rem;
-}
-
-/* The action stays beside the text until the text would be narrower than 12rem. */
-.band p {
-  flex: 1 1 12rem;
-  min-width: 0;
+.title p {
   margin: 0;
   color: rgb(255 255 255 / 80%);
   font-size: .8125rem;

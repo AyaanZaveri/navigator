@@ -162,9 +162,16 @@ function ArtPlane({ provider, level }: { provider: SignInProvider; level?: "soft
     return <span className={css.artPlane} data-level={level}><ProviderLogo provider={provider} className={css.artMark} /></span>;
 }
 
-/** The service's artwork with its name centered on it, like a channel tile. The lower edge
- * blurs progressively under the account line and its action, as on a Continue Watching card. */
-function AccountArt({ provider, headingId, children }: { provider: SignInProvider; headingId: string; children: ReactNode }) {
+/** The service's artwork with its name and account line at the lower left, like a show title
+ * over its key art. The lower edge blurs progressively under them, as on a Continue Watching card. */
+function AccountArt({ provider, headingId, detail, children }: {
+    provider: SignInProvider;
+    headingId: string;
+    /** The account line or description under the name. */
+    detail: ReactNode;
+    /** The action at the trailing edge. */
+    children: ReactNode;
+}) {
     return <div className={css.art} data-provider={provider}>
         <div className={css.artLayers} aria-hidden="true">
             <ArtPlane provider={provider} />
@@ -172,11 +179,16 @@ function AccountArt({ provider, headingId, children }: { provider: SignInProvide
             <ArtPlane provider={provider} level="strong" />
             <span className={css.artTint} />
         </div>
-        <div className={css.lockup}>
-            <ProviderLogo provider={provider} className={css.lockupMark} />
-            <h2 id={headingId}>{SERVICE_NAMES[provider]}</h2>
+        <div className={css.band}>
+            <div className={css.title}>
+                <div className={css.lockup}>
+                    <ProviderLogo provider={provider} className={css.lockupMark} />
+                    <h2 id={headingId}>{SERVICE_NAMES[provider]}</h2>
+                </div>
+                {detail}
+            </div>
+            {children}
         </div>
-        <div className={css.band}>{children}</div>
     </div>;
 }
 
@@ -326,13 +338,12 @@ function JellyfinCard({ status, busy, onSignIn, onSignOut }: {
 }) {
     const signingOut = busy === "signout:jellyfin";
     return <section aria-labelledby="account-jellyfin" className={css.card}>
-        <AccountArt provider="jellyfin" headingId="account-jellyfin">
-            {status.connected
-                ? <p title={status.server ?? undefined}>
-                    <span className="sr-only">Signed in as </span>
-                    {status.userName && status.serverName ? `${status.userName} on ${status.serverName}` : status.userName ?? status.serverName}
-                </p>
-                : <p>Play your own movies and shows. Progress syncs with Jellyfin too.</p>}
+        <AccountArt provider="jellyfin" headingId="account-jellyfin" detail={status.connected
+            ? <p title={status.server ?? undefined}>
+                <span className="sr-only">Signed in as </span>
+                {status.userName && status.serverName ? `${status.userName} on ${status.serverName}` : status.userName ?? status.serverName}
+            </p>
+            : <p>Play your own movies and shows. Progress syncs with Jellyfin too.</p>}>
             {status.connected
                 ? <Button type="button" size="sm" className={css.glassAction} disabled={!!busy}
                     aria-busy={signingOut || undefined} aria-label={signingOut ? undefined : "Sign out of Jellyfin"} onClick={onSignOut}>
@@ -495,8 +506,8 @@ export function AccountSettings({ initial, initialJellyfin }: { initial?: Accoun
                 const name = PROVIDER_NAMES[account.provider];
                 const signingOut = busy === `signout:${account.provider}`;
                 return <section key={account.provider} aria-labelledby={`account-${account.provider}`} className={css.card}>
-                    <AccountArt provider={account.provider} headingId={`account-${account.provider}`}>
-                        <p><span className="sr-only">Signed in as </span>{account.email}</p>
+                    <AccountArt provider={account.provider} headingId={`account-${account.provider}`}
+                        detail={<p><span className="sr-only">Signed in as </span>{account.email}</p>}>
                         <Button type="button" size="sm" className={css.glassAction} disabled={!!busy}
                             aria-busy={signingOut || undefined} aria-label={signingOut ? undefined : `Sign out of ${name}`}
                             onClick={() => void signOut(account.provider)}>
@@ -514,8 +525,8 @@ export function AccountSettings({ initial, initialJellyfin }: { initial?: Accoun
                 </section>;
             })}
             {missing.map(provider => <section key={provider} aria-labelledby={`account-${provider}`} className={css.card}>
-                <AccountArt provider={provider} headingId={`account-${provider}`}>
-                    <p>{`Add its library, Continue Watching and add-ons. Progress also saves to ${signedInNames}.`}</p>
+                <AccountArt provider={provider} headingId={`account-${provider}`}
+                    detail={<p>{`Add its library, Continue Watching and add-ons. Progress also saves to ${signedInNames}.`}</p>}>
                     <Button type="button" size="sm" className={css.solidAction} disabled={!!busy}
                         aria-label={`Sign in to ${PROVIDER_NAMES[provider]}`}
                         onClick={event => openSignIn(provider, event.currentTarget)}>
