@@ -25,6 +25,16 @@ struct CatalogTitleView: View {
     private var titleLogo: URL? { shown.logo.flatMap { logoURL($0) } ?? publicTitle?.logo }
 
     var body: some View {
+        // A title already in the library gets the library title page, as
+        // mobile's Search does; the catalog page covers everything else.
+        if catalog != nil, let detail {
+            TitleScreen(item: detail)
+        } else {
+            catalogPage
+        }
+    }
+
+    private var catalogPage: some View {
         GeometryReader { proxy in
             let metrics = LayoutMetrics(container: proxy)
             ScrollView(.vertical) {
