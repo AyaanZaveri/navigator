@@ -8,7 +8,9 @@ import UIKit
 /// - The slot keeps its size while the logo loads, so nothing below it moves.
 /// - A logo that was not in memory when the view appeared fades in over
 ///   300 ms, even on a disk hit. Reduce Motion skips the fade.
-/// - Pale transparent logos get a soft #171717 outline in light mode.
+/// - In light mode, over the white wash, a pale colorless logo (white, gray,
+///   cream) draws inverted in near-black ink, and a pale colored logo keeps
+///   its colors with a dark contour. See `Wordmark.treatment(_:light:)`.
 /// - The title text shows only when there is no logo or every load failed.
 ///   With `waitsForLogo`, a missing URL shows nothing until the caller knows
 ///   no logo is coming, so the text never flashes before a late logo.
@@ -97,12 +99,11 @@ struct TitleWordmark: View {
             alignment: CGPoint(x: alignment.x, y: alignment.y),
             canvasWidth: canvasWidth.map(Double.init)
         )
-        let outline = Wordmark.outlineOpacity(loaded.analysis, light: colorScheme == .light)
         return Image(uiImage: loaded.image)
             .resizable()
             .interpolation(.high)
+            .modifier(WordmarkTreatment(treatment: Wordmark.treatment(loaded.analysis, light: colorScheme == .light)))
             .frame(width: frame.width, height: frame.height)
-            .shadow(color: Palette.wordmarkOutline.opacity(outline), radius: outline > 0 ? 1.4 : 0)
             .offset(x: frame.minX, y: frame.minY)
     }
 
@@ -146,5 +147,29 @@ struct TitleWordmark: View {
     private func reveal() {
         guard !visible else { return }
         withAnimation(reduceMotion ? nil : Motion.reveal) { visible = true }
+    }
+}
+
+/// Draws a logo the way `Wordmark.treatment(_:light:)` decides for light mode.
+private struct WordmarkTreatment: ViewModifier {
+    let treatment: Wordmark.Treatment
+
+    func body(content: Content) -> some View {
+        switch treatment {
+        case .none:
+            content
+        case .ink:
+            // Gray first so a cream tint does not invert to blue, then invert
+            // the lightness: white ink becomes black and keeps its alpha.
+            content
+                .saturation(0)
+                .colorInvert()
+        case let .contour(opacity):
+            // A tight edge for the letter shapes and a wider, faint one that
+            // darkens the wash just around them.
+            content
+                .shadow(color: Palette.wordmarkOutline.opacity(opacity), radius: 0.8)
+                .shadow(color: Palette.wordmarkOutline.opacity(opacity * 0.3), radius: 6)
+        }
     }
 }

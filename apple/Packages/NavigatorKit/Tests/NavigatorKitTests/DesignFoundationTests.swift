@@ -160,14 +160,31 @@ struct WordmarkTests {
         #expect(square.height == 120)
     }
 
-    @Test func paleTransparentMarksGetAnOutlineOnlyInLightMode() {
-        let pale = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.9)
+    @Test func paleMarksGetALightModeTreatment() {
+        let white = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.9, colorfulShare: 0)
+        let gold = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.4, colorfulShare: 0.8)
+        let paleColor = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.9, colorfulShare: 0.5)
         let opaqueTile = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 1, luminance: 0.9)
         let dark = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.05)
-        #expect(Wordmark.outlineOpacity(pale, light: true) == 0.95)
-        #expect(Wordmark.outlineOpacity(pale, light: false) == 0)
-        #expect(Wordmark.outlineOpacity(opaqueTile, light: true) == 0)
-        #expect(Wordmark.outlineOpacity(dark, light: true) == 0)
+        #expect(Wordmark.treatment(white, light: true) == .ink)
+        #expect(Wordmark.treatment(white, light: false) == .none)
+        #expect(Wordmark.treatment(paleColor, light: true) == .contour(0.9))
+        guard case let .contour(opacity) = Wordmark.treatment(gold, light: true) else {
+            Issue.record("A gold mark keeps its colors")
+            return
+        }
+        #expect(opacity > 0.4 && opacity < 0.6)
+        #expect(Wordmark.treatment(opaqueTile, light: true) == .none)
+        #expect(Wordmark.treatment(dark, light: true) == .none)
+    }
+
+    @Test func analysisMeasuresColorfulInkByChroma() throws {
+        // Opaque white, opaque gold (#D4AF37), half-transparent cream
+        // (premultiplied), fully transparent.
+        let rgba: [UInt8] = [255, 255, 255, 255, 212, 175, 55, 255, 118, 113, 103, 128, 0, 0, 0, 0]
+        let analysis = try #require(Wordmark.analyze(rgba: rgba, width: 4, height: 1))
+        // Gold is colored; white and cream are not.
+        #expect(abs(analysis.colorfulShare - 1.0 / 3) < 0.0001)
     }
 
     @Test func analysisReadsPremultipliedPixels() throws {

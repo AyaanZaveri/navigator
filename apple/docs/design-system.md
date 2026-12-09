@@ -260,7 +260,12 @@ styles.
   Continue Watching.
 - `TitleWordmark(url:title:slot:alignment:canvasWidth:fallbackRole:fallbackColor:)`
   fits a title logo in its slot the way mobile does, and falls back to text
-  in `fallbackRole` when there is no logo.
+  in `fallbackRole` when there is no logo. In light mode the logo sits on a
+  white wash, so `Wordmark.treatment(_:light:)` decides how it draws: a pale
+  colorless logo (white, gray or cream, under 5% colored ink by chroma)
+  draws with its lightness inverted, in near-black ink; a pale colored logo
+  keeps its colors and gets a `Palette.wordmarkOutline` contour; dark logos,
+  opaque tiles and dark mode draw as they are.
 - `ImagePipeline.shared` owns decoding, the memory cache and the blur and
   wordmark analysis. Views rarely need it directly.
 

@@ -36,12 +36,17 @@ public struct WordmarkAnalysis: Equatable, Sendable {
     public var coverage: Double
     /// Relative luminance of the visible ink, 0...1.
     public var luminance: Double
+    /// Share of the clearly visible ink that carries a real color (chroma
+    /// above `Wordmark.colorfulChroma`), 0...1. A white, gray or cream logo
+    /// is near 0; a gold or red one is near 1.
+    public var colorfulShare: Double
 
-    public init(aspect: Double, bounds: WordmarkBounds, coverage: Double, luminance: Double) {
+    public init(aspect: Double, bounds: WordmarkBounds, coverage: Double, luminance: Double, colorfulShare: Double = 0) {
         self.aspect = aspect
         self.bounds = bounds
         self.coverage = coverage
         self.luminance = luminance
+        self.colorfulShare = colorfulShare
     }
 
     /// Width over height of the visible ink, not the padded canvas.
@@ -63,13 +68,23 @@ public enum Wordmark {
         guard width > 0, height > 0, rgba.count >= width * height * 4 else { return nil }
         var alpha = [UInt8](repeating: 0, count: width * height)
         var red = 0.0, green = 0.0, blue = 0.0, opacity = 0.0
+        var visible = 0, colorful = 0
         for index in 0..<(width * height) {
             let a = rgba[index * 4 + 3]
             alpha[index] = a
-            red += Double(rgba[index * 4])
-            green += Double(rgba[index * 4 + 1])
-            blue += Double(rgba[index * 4 + 2])
+            let r = rgba[index * 4], g = rgba[index * 4 + 1], b = rgba[index * 4 + 2]
+            red += Double(r)
+            green += Double(g)
+            blue += Double(b)
             opacity += Double(a)
+            // Chroma, not HSL saturation: saturation calls cream and pale
+            // tints "saturated", and pixels blended toward transparent or
+            // neutral always measure lower chroma than the color they came
+            // from (the rule from Portalhop's logo pass).
+            guard a >= 128 else { continue }
+            visible += 1
+            let chroma = Double(max(r, g, b) - min(r, g, b)) / Double(a)
+            if chroma > colorfulChroma { colorful += 1 }
         }
         let coverage = opacity / Double(width * height) / 255
         // Premultiplied sums over total alpha give the average ink color, 0...1.
@@ -82,7 +97,8 @@ public enum Wordmark {
             aspect: Double(width) / Double(height),
             bounds: alphaBounds(alpha: alpha, width: width, height: height, threshold: threshold) ?? .full,
             coverage: coverage,
-            luminance: luminance
+            luminance: luminance,
+            colorfulShare: visible > 0 ? Double(colorful) / Double(visible) : 0
         )
     }
 
@@ -164,12 +180,34 @@ public enum Wordmark {
         return CGSize(width: height * optical, height: height)
     }
 
-    /// Opacity of the soft dark outline a pale transparent logo gets on light
-    /// artwork. Opaque tiles, dark marks and dark mode get none.
-    public static func outlineOpacity(_ analysis: WordmarkAnalysis?, light: Bool) -> Double {
-        guard light, let analysis else { return 0 }
-        if analysis.coverage == 0 || analysis.coverage >= 0.95 { return 0 }
-        return min(0.95, max(0, (analysis.luminance - 0.24) / 0.52 * 0.95))
+    /// The chroma (0...1) above which a pixel counts as colored.
+    public static let colorfulChroma = 0.15
+
+    /// How a logo draws over the white wash light mode puts behind it.
+    public enum Treatment: Equatable, Sendable {
+        /// As it is: dark mode, dark marks, opaque tiles.
+        case none
+        /// A pale, colorless logo (white, gray, cream) with its lightness
+        /// inverted, so it draws in near-black ink like the text around it.
+        /// Inverting also turns a logo's own dark drop shadow into a pale
+        /// glow, which disappears on white instead of smudging.
+        case ink
+        /// A colored logo too pale for white keeps its colors and gets a
+        /// dark contour of this opacity, 0...1.
+        case contour(Double)
+    }
+
+    /// Below this share of colored ink a pale logo counts as colorless.
+    static let inkColorfulShare = 0.05
+    /// Ink at least this bright (white is 1) is inverted.
+    static let inkLuminance = 0.45
+
+    public static func treatment(_ analysis: WordmarkAnalysis?, light: Bool) -> Treatment {
+        guard light, let analysis else { return .none }
+        if analysis.coverage == 0 || analysis.coverage >= 0.95 { return .none }
+        if analysis.luminance >= inkLuminance, analysis.colorfulShare < inkColorfulShare { return .ink }
+        let opacity = min(0.9, max(0, (analysis.luminance - 0.18) / 0.4 * 0.9))
+        return opacity > 0 ? .contour(opacity) : .none
     }
 
     /// WCAG relative luminance of an sRGB color given in 0...1.
