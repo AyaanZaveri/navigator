@@ -1,5 +1,4 @@
 import { JellyfinMark } from '@/components/details/jellyfin-mark';
-import { GlassSurface, useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { continueWatchingKey } from '@/lib/continue-watching';
@@ -109,7 +108,7 @@ export function JellyfinSignIn({ onClose, onSuccess, presentation, showHeader = 
     <View className="gap-3">
       {fields.map(({ name, inputRef, icon: FieldIcon, ...input }) => {
         const invalid = missing?.field === name;
-        return <FieldShell key={name} glass={page && showHeader} invalid={invalid} shake={invalid ? missing.count : 0}>
+        return <FieldShell key={name} invalid={invalid} shake={invalid ? missing.count : 0}>
           <FieldIcon size={18} strokeWidth={2} color={invalid ? theme.destructive : focused === name ? theme.foreground : theme.mutedForeground} />
           <FieldInput ref={(field: unknown) => { inputRef.current = field as TextInput | null; }}
             {...input} accessibilityLabel={input.placeholder} aria-invalid={invalid} editable={!pending}
@@ -136,13 +135,11 @@ export function JellyfinSignIn({ onClose, onSuccess, presentation, showHeader = 
   </FormScrollView>;
 }
 
-/** The capsule behind one field. On a page it is Liquid Glass where iOS
- * supports it. Inside the glass drawer it is a translucent fill, because glass
- * on glass loses its edge. */
-function FieldShell({ glass, invalid, shake, children }: { glass: boolean; invalid: boolean; shake: number; children: ReactNode }) {
+/** The capsule behind one field: a translucent fill, not Liquid Glass,
+ * because the drawer is already glass and glass on glass loses its edge. */
+function FieldShell({ invalid, shake, children }: { invalid: boolean; shake: number; children: ReactNode }) {
   const { colorScheme } = useColorScheme();
   const dark = colorScheme === 'dark';
-  const glassAvailable = useLiquidGlassSurfaceAvailable();
   const reducedMotion = useReducedMotion();
   const offset = useSharedValue(0);
   useEffect(() => {
@@ -155,9 +152,7 @@ function FieldShell({ glass, invalid, shake, children }: { glass: boolean; inval
   const fill = invalid ? dark ? 'rgba(255,69,58,0.16)' : 'rgba(255,59,48,0.1)' : dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)';
   const edge = invalid ? dark ? 'rgba(255,69,58,0.5)' : 'rgba(255,59,48,0.45)' : dark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.06)';
   return <Animated.View style={motion}>
-    {glass && glassAvailable
-      ? <GlassSurface isInteractive tintColor={invalid ? dark ? 'rgba(255,69,58,0.2)' : 'rgba(255,59,48,0.14)' : undefined} style={styles.field}>{children}</GlassSurface>
-      : <View style={[styles.field, styles.fieldEdge, { backgroundColor: fill, borderColor: edge }]}>{children}</View>}
+    <View style={[styles.field, styles.fieldEdge, { backgroundColor: fill, borderColor: edge }]}>{children}</View>
   </Animated.View>;
 }
 
