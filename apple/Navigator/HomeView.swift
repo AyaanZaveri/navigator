@@ -10,7 +10,8 @@ struct HomeView: View {
     var body: some View {
         GeometryReader { proxy in
             let metrics = LayoutMetrics(container: proxy)
-            HomeFeed(store: model.homeStore, signedIn: model.service != nil, metrics: metrics) {
+            HomeFeed(store: model.homeStore, signedIn: model.service != nil, metrics: metrics,
+                     bottomInset: proxy.safeAreaInsets.bottom) {
                 showsSignIn = true
             }
             .sheet(isPresented: $showsSignIn, onDismiss: { offeredSignIn = true }) {
@@ -50,6 +51,7 @@ private struct HomeFeed: View {
     let store: HomeStore
     let signedIn: Bool
     let metrics: LayoutMetrics
+    let bottomInset: CGFloat
     let signIn: () -> Void
 
     var body: some View {
@@ -59,7 +61,7 @@ private struct HomeFeed: View {
                 if let content = store.content {
                     if signedIn, !resumeEntries.isEmpty {
                         MediaSection(title: "Continue Watching", id: "continue", metrics: metrics, items: resumeEntries,
-                                     gutter: metrics.homeRailGutter) { entry in
+                                     gutter: metrics.homeRailGutter, snaps: false) { entry in
                             ContinueCard(entry: entry, width: metrics.continueWidth, store: store)
                         }
                         .padding(.top, firstRailGap)
@@ -70,11 +72,8 @@ private struct HomeFeed: View {
                     HomeLoadingRail(metrics: metrics)
                         .padding(.top, firstRailGap)
                 }
-                accountAction
-                    .padding(.horizontal, metrics.homeRailGutter)
-                    .padding(.top, railGap)
             }
-            .padding(.bottom, metrics.isRoomy ? 24 : 106)
+            .padding(.bottom, endClearance)
         }
         .coordinateSpace(.named(HomeScrollSpace.viewport))
         .scrollBounceBehavior(.always, axes: .vertical)
@@ -87,6 +86,12 @@ private struct HomeFeed: View {
 
     private var resumeEntries: [ContinueWatchingEntry] {
         store.content?.continueWatching.filter { $0.state == .resume } ?? []
+    }
+
+    /// Mobile's content inset: clear of the floating tab bar at the bottom,
+    /// or just the home indicator when the tabs sit at the top (roomy iPad).
+    private var endClearance: CGFloat {
+        metrics.isRoomy ? max(bottomInset, 16) + 8 : max(bottomInset, 90) + 16
     }
 
     private var firstRailGap: CGFloat { metrics.isRoomy ? 16 : 8 }
@@ -118,11 +123,13 @@ private struct HomeFeed: View {
         VStack(alignment: .leading, spacing: railGap) {
             ForEach(sections) { section in
                 MediaSection(title: section.name, id: railID(section), metrics: metrics,
-                             items: section.items, gutter: metrics.homeRailGutter) { entry in
+                             items: section.items, gutter: metrics.homeRailGutter, snaps: false) { entry in
                     MediaCard(item: entry.homeItem, width: metrics.posterWidth,
                               catalogPoster: entry.title.poster, preferPressScale: true,
                               zoomSource: "\(section.id)-\(entry.id)")
                 }
+                // Mobile rails keep 4 points under the cards for the press lift.
+                .padding(.bottom, 4)
             }
         }
         .padding(.top, sections.isEmpty ? 0 : firstRailGap)
@@ -137,29 +144,10 @@ private struct HomeFeed: View {
         }
     }
 
-    @ViewBuilder private var accountAction: some View {
-        if signedIn {
-            HomeSignOut()
-        } else {
-            Button("Sign in to Jellyfin", action: signIn)
-                .navigatorButton(.primary)
-                .accessibilityIdentifier("home-sign-in")
-        }
-    }
 }
 
 enum HomeScrollSpace: Hashable {
     case viewport
-}
-
-private struct HomeSignOut: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        Button("Sign out") { Task { await model.signOut() } }
-            .navigatorButton(.secondary, size: .compact)
-            .accessibilityIdentifier("sign-out")
-    }
 }
 
 private struct HomeMessage<Action: View>: View {
@@ -245,10 +233,18 @@ private struct HomeLoadingRail: View {
 }
 
 extension CatalogEntry {
-    func homeDetail() async -> CatalogTitle? {
+    /// The title's public metadata, as mobile's title query reads it: the
+    /// cached copy at once, then a fresh one. Home copy (genres, logo) comes
+    /// from this, not from the library summary.
+    @MainActor
+    func loadHomeDetail(_ update: (CatalogTitle) -> Void) async {
         let metadata = MetadataClient(cache: .shared)
-        if let cached = await metadata.cachedTitle(kind: title.kind, imdbID: title.id) { return cached }
-        return try? await metadata.title(kind: title.kind, imdbID: title.id)
+        if let cached = await metadata.cachedTitle(kind: title.kind, imdbID: title.id), !Task.isCancelled {
+            update(cached)
+        }
+        if let fresh = try? await metadata.title(kind: title.kind, imdbID: title.id), !Task.isCancelled {
+            update(fresh)
+        }
     }
 
     /// The router still accepts the library summary used by the title and player screens.

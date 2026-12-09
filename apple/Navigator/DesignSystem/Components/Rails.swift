@@ -1,11 +1,13 @@
 import SwiftUI
 
 /// A horizontally scrolling row of cards that starts at the gutter, snaps to
-/// cards, and lets lifted or zooming cards draw past its edges.
+/// cards (unless `snaps` is off, as on Home, whose mobile rails scroll
+/// freely), and lets lifted or zooming cards draw past its edges.
 struct HorizontalRail<Item: Identifiable, Card: View>: View {
     let items: [Item]
     let metrics: LayoutMetrics
     var gutter: CGFloat? = nil
+    var snaps = true
     @ViewBuilder let card: (Item) -> Card
 
     var body: some View {
@@ -20,7 +22,19 @@ struct HorizontalRail<Item: Identifiable, Card: View>: View {
         .contentMargins(.horizontal, gutter ?? metrics.gutter, for: .scrollContent)
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
-        .scrollTargetBehavior(.viewAligned)
+        .modifier(CardSnapping(enabled: snaps))
+    }
+}
+
+private struct CardSnapping: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.scrollTargetBehavior(.viewAligned)
+        } else {
+            content
+        }
     }
 }
 
@@ -33,13 +47,14 @@ struct MediaSection<Item: Identifiable, Card: View>: View {
     let metrics: LayoutMetrics
     let items: [Item]
     var gutter: CGFloat? = nil
+    var snaps = true
     @ViewBuilder let card: (Item) -> Card
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
             SectionHeader(title: title, metrics: metrics)
                 .padding(.horizontal, gutter ?? metrics.gutter)
-            HorizontalRail(items: items, metrics: metrics, gutter: gutter, card: card)
+            HorizontalRail(items: items, metrics: metrics, gutter: gutter, snaps: snaps, card: card)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("rail-\(id)")

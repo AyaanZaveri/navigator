@@ -1,5 +1,5 @@
 # Signs in to any Jellyfin server through the sign-in form. Signs out first
-# when a session is already open. Pass the values with -e:
+# when a session is already open and Settings offers Sign out. Pass the values with -e:
 #
 #   maestro test -e NAV_SERVER="https://host/path" -e NAV_USER="name" \
 #     -e NAV_PASSWORD="$(cat <password file>)" apple/maestro/sign-in-server.yaml
@@ -8,24 +8,27 @@
 appId: app.navigator.apple.prototype
 ---
 - launchApp
+# Home has no Sign out (mobile keeps it in Settings). Sign out there when
+# Settings offers one; a fresh install skips this.
 - runFlow:
     when:
       visible:
         id: home
     commands:
-      # Explicit swipes: scrollUntilVisible stalls on the long iPad Home.
-      - repeat:
-          while:
-            notVisible:
-              id: sign-out
-          times: 10
-          commands:
-            - swipe:
-                start: 50%, 85%
-                end: 50%, 25%
-                duration: 400
+      - tapOn:
+          text: Settings
+          optional: true
+      - scrollUntilVisible:
+          element:
+            id: sign-out
+          timeout: 8000
+          optional: true
       - tapOn:
           id: sign-out
+          optional: true
+      - tapOn:
+          text: Home
+          optional: true
 - runFlow:
     when:
       notVisible:
