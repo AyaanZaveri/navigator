@@ -1,0 +1,192 @@
+import CoreGraphics
+import Foundation
+@testable import NavigatorKit
+import Testing
+
+@MainActor
+struct AppSettingsTests {
+    let defaults: UserDefaults
+
+    init() throws {
+        defaults = try #require(UserDefaults(suiteName: "navigator.tests.\(UUID().uuidString)"))
+    }
+
+    @Test func defaultsFollowTheSystemWithHapticsAndGlassOn() {
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.appearance == .system)
+        #expect(settings.hapticsEnabled)
+        #expect(settings.liquidGlassEnabled)
+    }
+
+    @Test func changesPersistAcrossInstances() {
+        let settings = AppSettings(defaults: defaults)
+        settings.appearance = .dark
+        settings.hapticsEnabled = false
+        settings.liquidGlassEnabled = false
+
+        let reloaded = AppSettings(defaults: defaults)
+        #expect(reloaded.appearance == .dark)
+        #expect(!reloaded.hapticsEnabled)
+        #expect(!reloaded.liquidGlassEnabled)
+    }
+
+    @Test func unknownStoredAppearanceFallsBackToSystem() {
+        defaults.set("sepia", forKey: AppSettings.Key.appearance)
+        #expect(AppSettings(defaults: defaults).appearance == .system)
+    }
+}
+
+struct LiquidGlassPolicyTests {
+    @Test(arguments: [
+        (true, false, true, true),
+        (false, false, true, false),
+        (true, true, true, false),
+        (true, false, false, false),
+    ])
+    func nativeGlassNeedsSupportNoReduceTransparencyAndTheSetting(supported: Bool, reduce: Bool, enabled: Bool, expected: Bool) {
+        #expect(LiquidGlassPolicy.usesNativeGlass(systemSupportsGlass: supported, reduceTransparency: reduce, enabledInSettings: enabled) == expected)
+    }
+}
+
+struct HapticFeedbackTests {
+    @Test(arguments: [
+        (HapticFeedback.selection, HapticEffect?.some(.selection)),
+        (.carousel, .selection),
+        (.railDot, .selection),
+        (.railPress, .softImpact),
+        (.impact, .lightImpact),
+        (.none, nil),
+    ])
+    func mapsLikeTheMobileApp(feedback: HapticFeedback, effect: HapticEffect?) {
+        #expect(feedback.effect(enabled: true) == effect)
+    }
+
+    @Test func disabledPreferenceSilencesEverything() {
+        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot] {
+            #expect(feedback.effect(enabled: false) == nil)
+        }
+    }
+}
+
+struct RouteTests {
+    @Test func moviesAndShowsOpenTheirOwnPage() {
+        let movie = MediaItem(id: "m", kind: .movie, name: "Movie")
+        let show = MediaItem(id: "s", kind: .series, name: "Show")
+        #expect(Route.title(for: movie) == .movie(movie))
+        #expect(Route.title(for: show) == .series(show))
+    }
+
+    @Test func episodeOpensItsShowWithTheEpisodeSelected() throws {
+        let backdrop = ImageRef(itemID: "s", kind: .backdrop, tag: "b")
+        let episode = MediaItem(id: "e", kind: .episode, name: "Pilot", seriesID: "s", seriesName: "Show", seasonNumber: 2, episodeNumber: 5, backdrop: backdrop)
+        guard case let .episode(series, season, number) = Route.title(for: episode) else {
+            Issue.record("Expected an episode route")
+            return
+        }
+        #expect(series.id == "s")
+        #expect(series.kind == .series)
+        #expect(series.name == "Show")
+        #expect(series.backdrop == backdrop)
+        #expect(season == 2)
+        #expect(number == 5)
+    }
+
+    @Test func episodeWithoutNumbersOpensTheShow() {
+        let episode = MediaItem(id: "e", kind: .episode, name: "Special", seriesID: "s", seriesName: "Show")
+        #expect(Route.title(for: episode).item?.id == "s")
+    }
+
+    @Test func onlyThePlayerCoversTheWindow() {
+        let movie = MediaItem(id: "m", kind: .movie, name: "Movie")
+        #expect(Route.player(movie).presentsFullScreen)
+        #expect(!Route.movie(movie).presentsFullScreen)
+        #expect(!Route.licenses.presentsFullScreen)
+    }
+}
+
+struct WordmarkTests {
+    @Test func alphaBoundsFindTheInk() throws {
+        var alpha = [UInt8](repeating: 0, count: 100)
+        for y in 3...6 { for x in 2...5 { alpha[y * 10 + x] = 255 } }
+        // A faint glow below the threshold does not count.
+        alpha[0] = 20
+        let bounds = try #require(Wordmark.alphaBounds(alpha: alpha, width: 10, height: 10))
+        #expect(bounds == WordmarkBounds(left: 0.2, top: 0.3, width: 0.4, height: 0.4))
+    }
+
+    @Test func emptyImageHasNoBounds() {
+        #expect(Wordmark.alphaBounds(alpha: [UInt8](repeating: 0, count: 16), width: 4, height: 4) == nil)
+    }
+
+    @Test func fullCanvasCentersInTheSlot() {
+        let frame = Wordmark.fit(slot: CGSize(width: 300, height: 100), aspect: 4, bounds: .full)
+        #expect(frame == CGRect(x: 0, y: 12.5, width: 300, height: 75))
+    }
+
+    @Test func paddedCanvasFitsItsVisibleInk() {
+        // The ink fills the middle half of a 4:1 canvas. With room to spare,
+        // the ink (not the canvas) fills the slot and stays centered.
+        let bounds = WordmarkBounds(left: 0.25, top: 0, width: 0.5, height: 1)
+        let frame = Wordmark.fit(slot: CGSize(width: 300, height: 100), aspect: 4, bounds: bounds, canvasWidth: 600)
+        #expect(frame == CGRect(x: -50, y: 0, width: 400, height: 100))
+    }
+
+    @Test func canvasNeverGrowsPastTheRealWidth() {
+        let bounds = WordmarkBounds(left: 0.25, top: 0, width: 0.5, height: 1)
+        let frame = Wordmark.fit(slot: CGSize(width: 300, height: 100), aspect: 4, bounds: bounds)
+        #expect(frame.width == 300)
+        #expect(frame.minX == 0)
+    }
+
+    @Test func leadingAlignmentKeepsTheWholeImageOnScreen() {
+        // The ink starts 10% into the canvas. The image may not slide past
+        // the leading edge to line the ink up, so small details stay visible.
+        let bounds = WordmarkBounds(left: 0.1, top: 0, width: 0.8, height: 1)
+        let frame = Wordmark.fit(slot: CGSize(width: 400, height: 100), aspect: 2, bounds: bounds, alignment: CGPoint(x: 0, y: 1), canvasWidth: 400)
+        #expect(frame == CGRect(x: 0, y: 0, width: 200, height: 100))
+    }
+
+    @Test func wideMarksGetMoreRoomOnTitlePages() {
+        let wide = Wordmark.detailSize(availableWidth: 1000, roomy: true, aspect: 5, bounds: nil)
+        let square = Wordmark.detailSize(availableWidth: 1000, roomy: true, aspect: 1, bounds: nil)
+        #expect(wide.width == 480)
+        #expect(square.height == 120)
+    }
+
+    @Test func paleTransparentMarksGetAnOutlineOnlyInLightMode() {
+        let pale = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.9)
+        let opaqueTile = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 1, luminance: 0.9)
+        let dark = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.05)
+        #expect(Wordmark.outlineOpacity(pale, light: true) == 0.95)
+        #expect(Wordmark.outlineOpacity(pale, light: false) == 0)
+        #expect(Wordmark.outlineOpacity(opaqueTile, light: true) == 0)
+        #expect(Wordmark.outlineOpacity(dark, light: true) == 0)
+    }
+
+    @Test func analysisReadsPremultipliedPixels() throws {
+        // Two pixels: opaque white and fully transparent.
+        let rgba: [UInt8] = [255, 255, 255, 255, 0, 0, 0, 0]
+        let analysis = try #require(Wordmark.analyze(rgba: rgba, width: 2, height: 1))
+        #expect(analysis.coverage == 0.5)
+        #expect(abs(analysis.luminance - 1) < 0.0001)
+        #expect(analysis.bounds == WordmarkBounds(left: 0, top: 0, width: 0.5, height: 1))
+        #expect(analysis.opticalAspect == 1)
+    }
+}
+
+struct ArtworkRetryTests {
+    @Test func twoRetriesSpreadByIdentity() {
+        #expect(ArtworkRetry.delay(attempt: 0, identity: "abc") == .milliseconds(2354))
+        #expect(ArtworkRetry.delay(attempt: 1, identity: "abc") == .milliseconds(6354))
+        #expect(ArtworkRetry.delay(attempt: 2, identity: "abc") == nil)
+    }
+}
+
+struct HeroPresentationTests {
+    @Test func typeTwoGenresAndRating() {
+        let show = MediaItem(id: "s", kind: .series, name: "Show", officialRating: " TV-14 ", genres: ["Drama", " Drama", "Comedy", "Crime"])
+        #expect(HeroPresentation.metadata(for: show) == ["TV show", "Drama", "Comedy", "TV-14"])
+        let movie = MediaItem(id: "m", kind: .movie, name: "Movie")
+        #expect(HeroPresentation.metadata(for: movie) == ["Movie"])
+    }
+}

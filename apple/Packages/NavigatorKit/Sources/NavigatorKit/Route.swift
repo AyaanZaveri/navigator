@@ -1,0 +1,58 @@
+/// Every place the app can navigate to. Stack pages push inside the current
+/// tab; `.player` presents full screen over everything. Mirrors the mobile
+/// app's routes (`movie/[id]`, `series/[id]`, `series/[id]/[season]/[episode]`,
+/// `licenses`, `licenses/[id]`, `player`).
+public enum Route: Hashable, Sendable {
+    /// A movie title page. The summary draws the first frame; the page loads
+    /// the full item by ID.
+    case movie(MediaItem)
+    /// A show title page with its seasons and episodes.
+    case series(MediaItem)
+    /// The show page with one episode selected, as the mobile episode route
+    /// does. `series` is the show summary.
+    case episode(series: MediaItem, season: Int, episode: Int)
+    /// The open source licenses list.
+    case licenses
+    /// One license, by its ID in the licenses list.
+    case license(id: String)
+    /// Full-screen playback of a movie or an episode.
+    case player(MediaItem)
+
+    /// The title page for a library item. An episode opens its show with the
+    /// episode selected.
+    public static func title(for item: MediaItem) -> Route {
+        switch item.kind {
+        case .movie:
+            return .movie(item)
+        case .series:
+            return .series(item)
+        case .episode:
+            guard let seriesID = item.seriesID else { return .movie(item) }
+            let show = MediaItem(
+                id: seriesID,
+                kind: .series,
+                name: item.seriesName ?? item.name,
+                backdrop: item.backdrop,
+                poster: item.poster,
+                logo: item.logo
+            )
+            guard let season = item.seasonNumber, let episode = item.episodeNumber else { return .series(show) }
+            return .episode(series: show, season: season, episode: episode)
+        }
+    }
+
+    /// True when the route covers the whole window instead of pushing.
+    public var presentsFullScreen: Bool {
+        if case .player = self { return true }
+        return false
+    }
+
+    /// The library item the route shows, when it shows one.
+    public var item: MediaItem? {
+        switch self {
+        case let .movie(item), let .series(item), let .player(item): item
+        case let .episode(series, _, _): series
+        case .licenses, .license: nil
+        }
+    }
+}
