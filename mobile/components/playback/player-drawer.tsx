@@ -7,9 +7,10 @@ import { formatPlaybackTime, type PlaybackChapter } from '@/lib/playback-fixture
 import type { PlayerTrack } from '@/lib/player-presentation';
 import { playerTrackFlag, sortLanguageTracks } from '@/lib/player-track-language';
 import { GlassView } from 'expo-glass-effect';
-import { CaptionsOff, Check, CircleHelp, Globe2, type LucideIcon } from 'lucide-react-native';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Image } from 'expo-image';
+import { CaptionsOff, Check, CircleHelp, Clapperboard, Globe2, type LucideIcon } from 'lucide-react-native';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
@@ -23,9 +24,36 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { SvgXml } from 'react-native-svg';
 import type { PlayerDrawerPanel } from './player-types';
+import type { ChapterImage } from './use-chapter-previews';
 
 const DRAWER_EASE = Easing.bezier(0.23, 1, 0.32, 1);
 const FLAG_SIZE = 20;
+const NO_CHAPTER_IMAGES: ReadonlyMap<number, ChapterImage> = new Map();
+
+/** Web sizes chapter images to a quarter of the drawer, from 56 to 96 points. */
+function chapterThumbnailWidth(drawerWidth: number) {
+  return Math.round(Math.min(96, Math.max(56, drawerWidth * 0.25)));
+}
+
+/** A 16:9 chapter frame. A clapperboard holds the place until the frame loads. */
+function ChapterThumbnail({ image, width, reveal }: { image?: ChapterImage; width: number; reveal: boolean }) {
+  return (
+    <View style={[styles.chapterThumbnail, { width, height: Math.round(width * 9 / 16) }]}>
+      {image ? (
+        <Image
+          source={image}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          transition={reveal ? { duration: 150, effect: 'cross-dissolve' } : 0}
+          accessible={false}
+        />
+      ) : (
+        <Icon as={Clapperboard} size={16} color="rgba(255, 255, 255, 0.5)" />
+      )}
+      <View pointerEvents="none" style={styles.chapterThumbnailEdge} />
+    </View>
+  );
+}
 
 const DRAWER_TITLES: Record<PlayerDrawerPanel, string> = {
   tracks: 'Audio & subtitles',
@@ -40,8 +68,10 @@ function DrawerRow({
   language,
   languageTrack = false,
   icon,
+  leading,
   selected,
   onPress,
+  onLayout,
 }: {
   testID?: string;
   selectedTestID?: string;
@@ -50,8 +80,11 @@ function DrawerRow({
   language?: string;
   languageTrack?: boolean;
   icon?: LucideIcon;
+  /** Replaces the flag or icon slot, such as a chapter image. */
+  leading?: ReactNode;
   selected: boolean;
   onPress: () => void;
+  onLayout?: (event: LayoutChangeEvent) => void;
 }) {
   const android = Platform.OS === 'android';
   const flag = useMemo(() => languageTrack ? playerTrackFlag(language) : undefined, [language, languageTrack]);
@@ -70,13 +103,18 @@ function DrawerRow({
         triggerHaptic('selection');
         onPress();
       }}
+      onLayout={onLayout}
       style={[
         styles.row,
         android && styles.androidRow,
         selected && styles.rowSelected,
       ]}
     >
-      {(flag || leadingIcon) && (
+      {leading ? (
+        <View accessible={false} importantForAccessibility="no-hide-descendants">
+          {leading}
+        </View>
+      ) : (flag || leadingIcon) && (
         <View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.leadingSlot}>
           {flag ? (
             <View style={styles.flagClip}>
@@ -116,6 +154,8 @@ export const PlayerDrawer = memo(function PlayerDrawer({
   activeSubtitleTrackId,
   chapters,
   currentChapter,
+  chapterImages = NO_CHAPTER_IMAGES,
+  onVisibleChapters,
   onSelectAudio,
   onSelectSubtitle,
   onSelectChapter,
@@ -132,6 +172,10 @@ export const PlayerDrawer = memo(function PlayerDrawer({
   activeSubtitleTrackId: string | null;
   chapters: readonly PlaybackChapter[];
   currentChapter: number;
+  /** Chapter frames keyed by chapter start. */
+  chapterImages?: ReadonlyMap<number, ChapterImage>;
+  /** The chapter starts whose rows are on screen, so their frames load first. */
+  onVisibleChapters?: (times: readonly number[]) => void;
   onSelectAudio: (id: string) => void;
   onSelectSubtitle: (id: string | null) => void;
   onSelectChapter: (time: number) => void;
@@ -144,6 +188,43 @@ export const PlayerDrawer = memo(function PlayerDrawer({
   const android = Platform.OS === 'android';
 
   const [glassShown, setGlassShown] = useState(!!reduceMotion);
+
+  // Frames already loaded when the drawer opens appear at once, as on web.
+  // Frames that arrive later fade in. The fade changes only opacity, so it
+  // stays with Reduce Motion.
+  const [initialChapterImages] = useState(chapterImages);
+  const thumbnailWidth = chapterThumbnailWidth(width);
+  const chapterRows = useRef(new Map<number, { y: number; height: number }>());
+  const chapterListY = useRef(0);
+  const viewport = useRef({ offset: 0, height: 0 });
+  const visibleFrame = useRef<number | null>(null);
+  const reportVisibleChapters = useCallback(() => {
+    if (visibleFrame.current !== null || !onVisibleChapters) return;
+    visibleFrame.current = requestAnimationFrame(() => {
+      visibleFrame.current = null;
+      const { offset, height } = viewport.current;
+      if (height <= 0) return;
+      const times: number[] = [];
+      for (const chapter of chapters) {
+        const row = chapterRows.current.get(chapter.time);
+        const top = row ? chapterListY.current + row.y : NaN;
+        if (row && top + row.height > offset && top < offset + height) times.push(chapter.time);
+      }
+      onVisibleChapters(times);
+    });
+  }, [chapters, onVisibleChapters]);
+  useEffect(() => () => {
+    if (visibleFrame.current !== null) cancelAnimationFrame(visibleFrame.current);
+    onVisibleChapters?.([]);
+  }, [onVisibleChapters]);
+  const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    viewport.current.offset = event.nativeEvent.contentOffset.y;
+    reportVisibleChapters();
+  }, [reportVisibleChapters]);
+  const handleViewportLayout = useCallback((event: LayoutChangeEvent) => {
+    viewport.current.height = event.nativeEvent.layout.height;
+    reportVisibleChapters();
+  }, [reportVisibleChapters]);
   const closingRef = useRef(false);
 
   const slideOffset = width + rightInset + 24;
@@ -276,6 +357,9 @@ export const PlayerDrawer = memo(function PlayerDrawer({
               bounces={!android}
               showsVerticalScrollIndicator={!android}
               contentContainerStyle={styles.scrollBody}
+              onLayout={panel === 'chapters' ? handleViewportLayout : undefined}
+              onScroll={panel === 'chapters' ? handleScroll : undefined}
+              scrollEventThrottle={panel === 'chapters' ? 100 : undefined}
             >
               {panel === 'tracks' && (
                 <>
@@ -335,12 +419,30 @@ export const PlayerDrawer = memo(function PlayerDrawer({
               )}
 
               {panel === 'chapters' && (
-                <View style={styles.sectionList}>
+                <View
+                  style={styles.sectionList}
+                  onLayout={event => {
+                    chapterListY.current = event.nativeEvent.layout.y;
+                    reportVisibleChapters();
+                  }}
+                >
                   {chapters.map((chapter, index) => (
                     <DrawerRow
                       key={`${chapter.time}-${index}`}
                       label={chapter.title || `Chapter ${index + 1}`}
                       detail={formatPlaybackTime(chapter.time)}
+                      leading={(
+                        <ChapterThumbnail
+                          image={chapterImages.get(chapter.time)}
+                          width={thumbnailWidth}
+                          reveal={!initialChapterImages.has(chapter.time)}
+                        />
+                      )}
+                      onLayout={event => {
+                        const { y, height } = event.nativeEvent.layout;
+                        chapterRows.current.set(chapter.time, { y, height });
+                        reportVisibleChapters();
+                      }}
                       selected={currentChapter === index}
                       onPress={() => {
                         onSelectChapter(chapter.time);
@@ -434,6 +536,23 @@ const styles = StyleSheet.create({
   flagEdge: {
     ...StyleSheet.absoluteFill,
     borderRadius: FLAG_SIZE / 2,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  // Concentric with the row: a 12-point row corner less its 6-point inset.
+  chapterThumbnail: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 6,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  // The same 10% white inset edge as the flags, so dark frames keep their shape on glass.
+  chapterThumbnailEdge: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 6,
+    borderCurve: 'continuous',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.1)',
   },

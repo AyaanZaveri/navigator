@@ -41,6 +41,12 @@ final class NavigatorPreview: Module {
       await PreviewSessions.shared.close(id)
     }
 
+    // Chapter images skip black frames, as on web. Takes any image ref,
+    // including Expo Video and Aether thumbnails.
+    AsyncFunction("dark") { (image: SharedRef<UIImage>) -> Bool in
+      previewImageIsDark(image.ref)
+    }
+
     Class(NavigatorPreviewStill.self) {
       Property("width", \.ref.size.width)
       Property("height", \.ref.size.height)
@@ -48,6 +54,30 @@ final class NavigatorPreview: Module {
       Property("end", \.end)
     }
   }
+}
+
+/// The web chapter check: 98% of a 32 by 18 sample has no channel at 20 or above.
+private func previewImageIsDark(_ image: UIImage) -> Bool {
+  guard let cgImage = image.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return false }
+  let width = 32
+  let height = 18
+  var pixels = [UInt8](repeating: 0, count: width * height * 4)
+  let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+    guard let context = CGContext(
+      data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+      bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+    ) else { return false }
+    context.interpolationQuality = .medium
+    context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+    return true
+  }
+  guard drawn else { return false }
+  var dark = 0
+  for index in stride(from: 0, to: pixels.count, by: 4)
+  where max(pixels[index], pixels[index + 1], pixels[index + 2]) < 20 {
+    dark += 1
+  }
+  return Double(dark) >= Double(width * height) * 0.98
 }
 
 private final class NavigatorPreviewStill: SharedRef<UIImage>, @unchecked Sendable {

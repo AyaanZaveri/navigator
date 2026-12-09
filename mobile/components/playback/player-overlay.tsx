@@ -66,6 +66,7 @@ import { PlayerSpeedMenu } from './player-speed-menu';
 import { PlayerSubtitleText } from './player-subtitle-text';
 import { PlayerTimeline } from './player-timeline';
 import type { PlayerController, PlayerDrawerPanel } from './player-types';
+import { useChapterPreviews } from './use-chapter-previews';
 
 export const OVERLAY_EASE = Easing.bezier(0.23, 1, 0.32, 1);
 
@@ -466,6 +467,18 @@ export function PlayerOverlay({
 
   const hasTracks = controller.audioTracks.length > 0 || controller.subtitleTracks.length > 0;
   const hasChapters = controller.chapters.length > 0;
+  // As on web, chapter images load once playback runs, and rows on screen go
+  // first while the drawer is open. Background reads wait while the seek bar
+  // or a stall needs the decoder and the network.
+  const chapterPreviews = useChapterPreviews({
+    chapters: controller.chapters,
+    duration: controller.duration,
+    currentTime: controller.currentTime,
+    source: controller.capabilities.thumbnails ? controller.previewSource : undefined,
+    extract: controller.capabilities.thumbnails ? controller.extractThumbnail : undefined,
+    open: openDrawer === 'chapters',
+    warm: controller.firstFrame && !controller.failed && !controller.isBuffering && !scrubbing,
+  });
   const nextFit = nextVideoFitMode(controller.videoFit);
   const seekIconSize = Math.round(layout.seekButtonSize * 0.5);
   const playIconSize = Math.round(layout.playButtonSize * 0.42);
@@ -815,6 +828,8 @@ export function PlayerOverlay({
           activeSubtitleTrackId={controller.activeSubtitleTrackId}
           chapters={controller.chapters}
           currentChapter={openDrawer === 'chapters' ? activeChapterIndex(controller.chapters, controller.currentTime) : -1}
+          chapterImages={chapterPreviews.images}
+          onVisibleChapters={chapterPreviews.showChapters}
           onSelectAudio={selectAudio}
           onSelectSubtitle={selectSubtitle}
           onSelectChapter={selectChapter}

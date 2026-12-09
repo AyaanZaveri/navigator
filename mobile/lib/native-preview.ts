@@ -37,6 +37,8 @@ type NavigatorPreviewModule = {
   playback(id: number, position: number, ahead: number, stalled: boolean): Promise<void>;
   count(id: number): Promise<number>;
   close(id: number): Promise<void>;
+  /** True when an image is almost all black. Older development builds lack it. */
+  dark?(image: object): Promise<boolean>;
 };
 
 const native = requireOptionalNativeModule<NavigatorPreviewModule>('NavigatorPreview');
@@ -84,4 +86,19 @@ export async function openNativePreview(url: string, headers: Record<string, str
       native.close(handle).catch(ignore);
     },
   };
+}
+
+/**
+ * True when an image is almost all black, with the web chapter check: 98% of
+ * a 32 by 18 sample has no channel at 20 or above. Takes a still from this
+ * module or a thumbnail from Expo Video or Aether. Without native support,
+ * every image counts as usable.
+ */
+export async function previewImageIsDark(image: object): Promise<boolean> {
+  if (typeof native?.dark !== 'function') return false;
+  try {
+    return await native.dark(image);
+  } catch {
+    return false;
+  }
 }

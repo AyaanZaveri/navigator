@@ -82,6 +82,28 @@ private val GRID_TIERS: List<Pair<Long?, Long>> = listOf(
 
 private fun uptimeSeconds(): Double = SystemClock.elapsedRealtime() / 1000.0
 
+/** The web chapter check: 98% of a 32 by 18 sample has no channel at 20 or above. */
+internal fun previewImageIsDark(source: Bitmap): Boolean {
+  if (source.isRecycled || source.width <= 0 || source.height <= 0) return false
+  val hardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && source.config == Bitmap.Config.HARDWARE
+  val readable = if (hardware) source.copy(Bitmap.Config.ARGB_8888, false) ?: return false else source
+  val width = 32
+  val height = 18
+  val sample = Bitmap.createScaledBitmap(readable, width, height, true)
+  val pixels = IntArray(width * height)
+  sample.getPixels(pixels, 0, width, 0, 0, width, height)
+  if (sample !== readable) sample.recycle()
+  if (readable !== source) readable.recycle()
+  var dark = 0
+  for (pixel in pixels) {
+    val red = (pixel shr 16) and 0xff
+    val green = (pixel shr 8) and 0xff
+    val blue = pixel and 0xff
+    if (max(red, max(green, blue)) < 20) dark += 1
+  }
+  return dark >= width * height * 0.98
+}
+
 /** One decoded keyframe. It shows the title from `start` up to `end`, in seconds. */
 class NavigatorPreviewStill(bitmap: Bitmap, val start: Double, val end: Double) : SharedRef<Bitmap>(bitmap) {
   val width: Int = bitmap.width
@@ -128,6 +150,12 @@ class NavigatorPreviewModule : Module() {
     AsyncFunction("close") { id: Int ->
       sessions.remove(id)?.close()
       Unit
+    }
+
+    // Chapter images skip black frames, as on web. Takes any image ref,
+    // including Expo Video thumbnails.
+    AsyncFunction("dark") { image: SharedRef<Bitmap> ->
+      previewImageIsDark(image.ref)
     }
 
     Class(NavigatorPreviewStill::class) {
