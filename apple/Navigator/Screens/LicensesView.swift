@@ -62,6 +62,7 @@ struct BundledLicense: Identifiable, Sendable {
         BundledLicense(id: "libdovi", name: "libdovi (dovi_tool)", version: "LibDovi 2.2.0", license: "MIT", url: URL(string: "https://github.com/quietvoid/dovi_tool"), group: .playback, resources: ["dovi_tool-LICENSE", "LibDovi-LICENSE"]),
         BundledLicense(id: "libzvbi", name: "libzvbi", version: "0.2.46", license: "LGPL-2.0-or-later and MIT", url: URL(string: "https://github.com/superuser404notfound/FFmpegBuild/tree/4.0.1"), group: .playback, resources: ["FFmpeg-LGPL-2.1", "libzvbi-ure-LICENSE"]),
         BundledLicense(id: "zimg", name: "zimg", version: "3.0.6", license: "WTFPL", url: URL(string: "https://github.com/superuser404notfound/FFmpegBuild/tree/4.0.1"), group: .playback, resources: ["zimg-LICENSE"]),
+        BundledLicense(id: "network-logos", name: "Network logos", license: "Public domain and CC0-1.0", group: .images, resources: ["NetworkLogos-NOTICE"]),
         BundledLicense(id: "lucide", name: "Lucide", version: "1.82.0", license: "ISC", url: URL(string: "https://github.com/lucide-icons/lucide"), group: .design, resources: ["Lucide-LICENSE"]),
         BundledLicense(id: "sunghyun-sans", name: "Sunghyun Sans", license: "OFL-1.1", url: URL(string: "https://github.com/anaclumos/sunghyun-sans"), group: .design, resources: ["SunghyunSans-LICENSE"]),
         BundledLicense(id: "get", name: "Get", version: "2.2.1", license: "MIT", url: URL(string: "https://github.com/kean/Get"), group: .packages, resources: ["Get-LICENSE"]),

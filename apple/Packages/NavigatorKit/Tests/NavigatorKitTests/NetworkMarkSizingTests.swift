@@ -58,3 +58,37 @@ struct NetworkMarkSizingTests {
         #expect(MeasuredNetworkMark.matching("Not A Network") == nil)
     }
 }
+
+struct NetworkNameMatchingTests {
+    @Test func matchKeyFoldsCaseAccentsAndPunctuation() {
+        #expect(TitleCompany.matchKey(for: "Ici Radio-Canada Télé") == "iciradiocanadatele")
+        #expect(TitleCompany.matchKey(for: "Disney+") == "disney+")
+        #expect(TitleCompany.matchKey(for: "日本放送協会").isEmpty)
+    }
+
+    @Test func namesWithoutLatinLettersMatchNothing() {
+        #expect(TitleCompany.logoMark(for: "日本放送協会") == nil)
+        #expect(TitleCompany.logoMark(for: "   ") == nil)
+    }
+
+    @Test func handPickedAliasesStillMatch() {
+        #expect(TitleCompany.logoMark(for: "Apple TV+") == "appletv")
+        #expect(TitleCompany.logoMark(for: "BBC One") == "bbc")
+    }
+
+    @Test func channelMarksFromDataWinOverTheGenericBBCMark() {
+        #expect(TitleCompany.logoMark(for: "BBC Two") == "bbctwo")
+        #expect(TitleCompany.logoMark(for: "CBC Gem") == "cbcgem")
+        #expect(TitleCompany.logoMark(for: "SBS") == "sbskr")
+        #expect(TitleCompany.logoMark(for: "ABC") == "abc")
+    }
+
+    @Test func everyListedNameFindsItsMark() {
+        for key in NetworkLogo.keys {
+            for name in NetworkLogo.named(key)?.names ?? [] {
+                let found = TitleCompany.logoMark(for: name)
+                #expect(found != nil, "\(name) for \(key) found nothing")
+            }
+        }
+    }
+}

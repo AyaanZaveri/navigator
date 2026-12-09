@@ -53,9 +53,21 @@ public struct TitleCompany: Identifiable, Hashable, Codable, Sendable {
         self.logo = logo
     }
 
+    /// The bundled mark key for a credited network name. Hand-picked
+    /// aliases win; otherwise the names listed in `NetworkMarks.json` match.
     public static func logoMark(for name: String) -> String? {
-        let key = name.lowercased().replacingOccurrences(of: #"[^a-z0-9+]"#, with: "", options: .regularExpression)
-        return aliases[key]
+        let key = matchKey(for: name)
+        guard !key.isEmpty else { return nil }
+        return aliases[key] ?? NetworkLogo.markKey(matching: key)
+    }
+
+    /// The comparable form of a network name: no case, accents, spaces or
+    /// punctuation except `+`. "Ici Radio-Canada Télé" becomes
+    /// "iciradiocanadatele".
+    static func matchKey(for name: String) -> String {
+        name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+            .replacingOccurrences(of: #"[^a-z0-9+]"#, with: "", options: .regularExpression)
     }
 
     private static let aliases: [String: String] = [
@@ -66,8 +78,7 @@ public struct TitleCompany: Identifiable, Hashable, Codable, Sendable {
         "abc": "abc", "americanbroadcastingcompany": "abc", "cbs": "cbs", "nbc": "nbc", "fox": "fox",
         "amc": "amc", "fx": "fx", "showtime": "showtime", "starz": "starz", "thecw": "cw", "cw": "cw",
         "tnt": "tnt", "mtv": "mtv", "aande": "aande", "ae": "aande",
-        "bbc": "bbc", "bbcone": "bbc", "bbctwo": "bbc", "bbcthree": "bbc", "bbcfour": "bbc", "bbciplayer": "bbc",
-        "bbc1": "bbc", "bbc2": "bbc", "bbc3": "bbc", "bbc4": "bbc",
+        "bbc": "bbc", "bbcone": "bbc", "bbc1": "bbc",
         "pbs": "pbs", "usanetwork": "usa", "adultswim": "adultswim", "cartoonnetwork": "cartoonnetwork",
         "channel4": "channel4", "itvx": "itvx", "sky": "sky", "crunchyroll": "crunchyroll", "roku": "roku",
         "therokuchannel": "roku", "youtube": "youtube", "youtubetv": "youtubetv",
