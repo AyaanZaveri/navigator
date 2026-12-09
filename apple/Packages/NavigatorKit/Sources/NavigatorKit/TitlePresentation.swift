@@ -6,11 +6,6 @@ import Foundation
 /// `cast-credits.ts` and `episode-card.ts`, measured in points from the
 /// window size, never the device.
 public enum TitleLayout {
-    /// How far the backdrop runs on below its usual end, behind the facts,
-    /// when a colored logo asks for the lighter light-mode wash. The wash
-    /// eases to white over this room instead of in a hard band.
-    public static let softWashExtension: Double = 120
-
     /// Roomy title pages start at 720 points of usable width.
     public static func isRoomy(width: Double) -> Bool { width >= 720 }
 

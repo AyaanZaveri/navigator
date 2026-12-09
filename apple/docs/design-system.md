@@ -267,8 +267,6 @@ styles.
   pale highlights (gold, metallic) keeps its colors untouched, and its hero
   or title backdrop uses the lighter wash (`ProgressiveArtwork(softWash:)`),
   so it sits on the artwork it was made for and the white starts below it.
-  On the title page the backdrop then runs on 120 points behind the facts
-  (`TitleLayout.softWashExtension`) so that wash eases into the page.
   Darkening, dark outlines and glows were tried and rejected: they turned
   gold brown or read as a smudge. Dark logos, opaque tiles and dark mode
   draw as they are.
