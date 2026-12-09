@@ -100,11 +100,14 @@ struct ContinueCard: View {
     let entry: ContinueWatchingEntry
     let width: CGFloat
     let store: HomeStore
+    @State private var detail: CatalogTitle?
     @State private var actionError: String?
     @State private var mutating = false
 
     private var item: MediaItem { entry.playableItem }
-    private var catalog: CatalogTitle { entry.entry.title }
+    private var catalog: CatalogTitle {
+        CatalogTitle.merge(entry.entry.title, detail) ?? entry.entry.title
+    }
 
     var body: some View {
         Button(action: open) {
@@ -116,6 +119,10 @@ struct ContinueCard: View {
         .accessibilityLabel(accessibilityText)
         .accessibilityIdentifier("continue-\(item.id)")
         .contentShape(.contextMenuPreview, shape)
+        .task(id: entry.id) {
+            let updated = await entry.entry.homeDetail()
+            if !Task.isCancelled { detail = updated }
+        }
         #if os(iOS)
         .contextMenu {
             menu
@@ -140,12 +147,9 @@ struct ContinueCard: View {
 
     @ViewBuilder private var menu: some View {
         Button { play(fromStart: false) } label: {
-            Label {
-                Text("Resume")
-                if let subtitle = entry.resumeMenuSubtitle { Text(subtitle) }
-            } icon: {
-                Image(systemName: "play.fill")
-            }
+            Text("Resume")
+            if let subtitle = entry.resumeMenuSubtitle { Text(subtitle) }
+            Image(systemName: "play.fill")
         }
         .accessibilityIdentifier("continue-resume")
 
@@ -187,8 +191,8 @@ struct ContinueCard: View {
          model.artworkURL(item.backdrop, points: width, scale: displayScale), catalog.poster].compactMap { $0 }
     }
     private var logo: URL? {
-        catalog.logo ?? item.logo.flatMap { model.service?.imageURL($0, maxWidth: 960) }
-            ?? URL(string: "https://images.metahub.space/logo/medium/\(catalog.id)/img")
+        catalog.logo ?? URL(string: "https://images.metahub.space/logo/medium/\(catalog.id)/img")
+            ?? item.logo.flatMap { model.service?.imageURL($0, maxWidth: 960) }
     }
 
     private var face: some View {

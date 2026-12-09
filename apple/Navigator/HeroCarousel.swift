@@ -20,6 +20,7 @@ struct HeroCarousel: View {
     @State private var frame: HeroFrame?
     @State private var ready: Set<String> = []
     @State private var warmRail = false
+    @State private var details: [String: CatalogTitle] = [:]
     @State private var resolving = false
     @State private var playError: String?
 
@@ -60,7 +61,15 @@ struct HeroCarousel: View {
         .frame(height: metrics.heroHeight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home-hero")
-        .onChange(of: items.map(\.id)) { _, _ in resetMotion() }
+        .task(id: current.id) {
+            let entry = current
+            guard details[entry.id] == nil, let detail = await entry.homeDetail(), !Task.isCancelled else { return }
+            details[entry.id] = detail
+        }
+        .onChange(of: items.map(\.id)) { _, ids in
+            details = details.filter { ids.contains($0.key) }
+            resetMotion()
+        }
         .onDisappear { resetMotion() }
         .alert("Could not start playback", isPresented: Binding(
             get: { playError != nil },
@@ -110,7 +119,7 @@ struct HeroCarousel: View {
         ZStack(alignment: .bottomLeading) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
                 if index == selected || visible.copyWeights[index] > 0 {
-                    HeroCopy(entry: entry, metrics: metrics)
+                    HeroCopy(entry: merged(entry), metrics: metrics)
                         .opacity(pow(visible.copyWeights[index], 1.35))
                         .offset(x: reduceMotion ? 0 : visible.offsets[index] * offsetDirection * min(160, metrics.width * 0.32))
                         .accessibilityHidden(index != selected)
@@ -160,6 +169,11 @@ struct HeroCarousel: View {
         PageDots(count: items.count, index: selected, weights: visible.weights, titles: items.map(\.title.name),
                  select: pick)
         #endif
+    }
+
+    private func merged(_ entry: CatalogEntry) -> CatalogEntry {
+        CatalogEntry(title: CatalogTitle.merge(entry.title, details[entry.id]) ?? entry.title,
+                     libraryItemID: entry.libraryItemID)
     }
 
     private func isPending(_ index: Int) -> Bool {

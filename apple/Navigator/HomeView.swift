@@ -245,6 +245,12 @@ private struct HomeLoadingRail: View {
 }
 
 extension CatalogEntry {
+    func homeDetail() async -> CatalogTitle? {
+        let metadata = MetadataClient(cache: .shared)
+        if let cached = await metadata.cachedTitle(kind: title.kind, imdbID: title.id) { return cached }
+        return try? await metadata.title(kind: title.kind, imdbID: title.id)
+    }
+
     /// The router still accepts the library summary used by the title and player screens.
     var homeItem: MediaItem {
         MediaItem(id: libraryItemID ?? title.id, kind: title.kind == .movie ? .movie : .series,
