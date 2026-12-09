@@ -236,8 +236,8 @@ To add an icon that mobile does not import yet, add its name to
 
 | API | Use |
 | --- | --- |
-| `.pillButton(.action, minWidth:)` | The View and Play pill: 48 points high, inverted glass |
-| `.pillButton(.secondary)` | The quieter glass pill next to Play |
+| `.pillButton(.action, minWidth:)` | The one prominent pill per view, usually Play: 48 points high, inverted glass |
+| `.pillButton(.secondary, minWidth:)` | The quieter glass pill next to it, such as View on the Home hero |
 | `ViewActionLabel()` | "View" with a trailing arrow |
 | `PlayActionLabel(verb:detail:isLoading:)` | Play icon, verb, optional detail, spinner |
 | `.navigatorButton(_ variant:, size:)` | Ordinary buttons from `mobile/components/ui/button.tsx` |

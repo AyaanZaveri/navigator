@@ -136,17 +136,10 @@ struct HeroCarousel: View {
     }
 
     private var actions: some View {
+        // One prominent action, as on the title page: Play gets the inverted
+        // glass and leads. View, the owner-approved addition from mobile's
+        // View-only hero, uses the quieter glass.
         HStack(spacing: Spacing.m) {
-            Button {
-                haptics.play(.impact)
-                router.open(.title(for: merged(current).homeItem), zoomSourceID: zoomID)
-            } label: {
-                ViewActionLabel()
-            }
-            .pillButton(.action, minWidth: ControlMetrics.pillMinWidth)
-            .accessibilityLabel("View \(current.title.name)")
-            .accessibilityIdentifier("hero-view-\(current.homeItem.id)")
-
             Button {
                 if model.service == nil {
                     signIn()
@@ -156,11 +149,20 @@ struct HeroCarousel: View {
             } label: {
                 PlayActionLabel(isLoading: resolving)
             }
-            // Owner-approved addition to mobile's View-only hero: a quieter glass Play.
-            .pillButton(.secondary)
+            .pillButton(.action)
             .disabled(resolving)
             .accessibilityLabel("Play \(current.title.name)")
             .accessibilityIdentifier("hero-play-\(current.homeItem.id)")
+
+            Button {
+                haptics.play(.impact)
+                router.open(.title(for: merged(current).homeItem), zoomSourceID: zoomID)
+            } label: {
+                ViewActionLabel()
+            }
+            .pillButton(.secondary, minWidth: ControlMetrics.pillMinWidth)
+            .accessibilityLabel("View \(current.title.name)")
+            .accessibilityIdentifier("hero-view-\(current.homeItem.id)")
         }
     }
 
