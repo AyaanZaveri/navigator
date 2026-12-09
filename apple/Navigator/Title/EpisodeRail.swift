@@ -351,14 +351,19 @@ struct EpisodeCard: View {
         // minimum is the 6-point gap mobile keeps above the facts.
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("EPISODE \(episode.coordinates.episode)")
-                    .navigatorFont(.episodeEyebrow)
-                    .foregroundStyle(Color(hex: 0xE5E5E5))
-                    .lineLimit(1)
-                Text(title)
-                    .navigatorFont(.episodeTitle)
-                    .foregroundStyle(.white)
-                    .lineLimit(layout.titleLines)
+                // The veil carries contrast. A light lift on the eyebrow and
+                // title (web's 0 1px 2px at 26%) keeps the copy crisp.
+                Group {
+                    Text("EPISODE \(episode.coordinates.episode)")
+                        .navigatorFont(.episodeEyebrow)
+                        .foregroundStyle(Color(hex: 0xE5E5E5))
+                        .lineLimit(1)
+                    Text(title)
+                        .navigatorFont(.episodeTitle)
+                        .foregroundStyle(.white)
+                        .lineLimit(layout.titleLines)
+                }
+                .shadow(color: .black.opacity(0.26), radius: 1, y: 1)
                 if let overview {
                     Text(overview)
                         .navigatorFont(.episodeSynopsis)
@@ -366,7 +371,6 @@ struct EpisodeCard: View {
                         .lineLimit(3)
                 }
             }
-            .shadow(color: .black.opacity(0.5), radius: 1.5)
             // The copy keeps all its lines; the space above the facts gives way.
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 6)
@@ -481,7 +485,6 @@ struct EpisodeFactsLine: View {
             }
         }
         .foregroundStyle(color)
-        .shadow(color: .black.opacity(0.5), radius: 1.5)
         .lineLimit(1)
         .accessibilityHidden(true)
     }
