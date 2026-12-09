@@ -43,7 +43,8 @@ export function SettingsShell({ children, navigation }: { children: ReactNode; n
                     onKeyDownCapture={() => setAnimateSelection(false)}
                     onPointerDownCapture={() => setAnimateSelection(true)}>
                     <LayoutGroup id={selectionId}><ul className={styles.navigationList}>
-                        {SETTINGS_CATEGORIES.map(item => <li key={item.id}>
+                        {/* Accounts is about who you are. A divider sets it apart from the app preferences below it. */}
+                        {SETTINGS_CATEGORIES.map(item => <li key={item.id} data-group-end={item.id === "accounts" || undefined}>
                             <Link draggable={false} className={styles.navigationLink} href={navigation?.href(item.id) ?? `/settings/${item.id}`}
                                 prefetch={navigation ? false : undefined}
                                 onNavigate={navigation ? event => { event.preventDefault(); navigation.select(item.id); } : undefined}

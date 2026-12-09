@@ -40,6 +40,15 @@
   list-style: none;
 }
 
+/* The divider lines up with the labels and leaves 6px above and below it. */
+.navigationList > li[data-group-end]::after {
+  display: block;
+  block-size: 1px;
+  margin: .375rem .75rem .125rem;
+  background: color-mix(in oklab, var(--border) 70%, transparent);
+  content: "";
+}
+
 .navigationLink {
   position: relative;
   display: flex;
