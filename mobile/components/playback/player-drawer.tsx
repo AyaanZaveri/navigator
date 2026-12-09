@@ -5,9 +5,9 @@ import { triggerHaptic } from '@/lib/haptics';
 import { androidButtonRipple } from '@/lib/interaction-policy';
 import { formatPlaybackTime, type PlaybackChapter } from '@/lib/playback-fixtures';
 import type { PlayerTrack } from '@/lib/player-presentation';
-import { playerTrackFlag } from '@/lib/player-track-language';
+import { playerTrackFlag, sortLanguageTracks } from '@/lib/player-track-language';
 import { GlassView } from 'expo-glass-effect';
-import { Check, CircleHelp, Globe2 } from 'lucide-react-native';
+import { CaptionsOff, Check, CircleHelp, Globe2, type LucideIcon } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -25,6 +25,7 @@ import { SvgXml } from 'react-native-svg';
 import type { PlayerDrawerPanel } from './player-types';
 
 const DRAWER_EASE = Easing.bezier(0.23, 1, 0.32, 1);
+const FLAG_SIZE = 20;
 
 const DRAWER_TITLES: Record<PlayerDrawerPanel, string> = {
   tracks: 'Audio & subtitles',
@@ -38,7 +39,7 @@ function DrawerRow({
   detail,
   language,
   languageTrack = false,
-  noFlag = false,
+  icon,
   selected,
   onPress,
 }: {
@@ -48,12 +49,15 @@ function DrawerRow({
   detail?: string;
   language?: string;
   languageTrack?: boolean;
-  noFlag?: boolean;
+  icon?: LucideIcon;
   selected: boolean;
   onPress: () => void;
 }) {
   const android = Platform.OS === 'android';
-  const flag = useMemo(() => languageTrack && !noFlag ? playerTrackFlag(language) : undefined, [language, languageTrack, noFlag]);
+  const flag = useMemo(() => languageTrack ? playerTrackFlag(language) : undefined, [language, languageTrack]);
+  // Match web: a flag for known languages, a globe without one, and a help
+  // icon only when the language is unknown.
+  const leadingIcon = icon ?? (languageTrack ? language ? Globe2 : CircleHelp : undefined);
   return (
     <Pressable
       testID={testID}
@@ -72,14 +76,15 @@ function DrawerRow({
         selected && styles.rowSelected,
       ]}
     >
-      {languageTrack && (
-        <View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.flagSlot}>
+      {(flag || leadingIcon) && (
+        <View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.leadingSlot}>
           {flag ? (
             <View style={styles.flagClip}>
-              <SvgXml xml={flag} width={21} height={14} accessible={false} />
+              <SvgXml xml={flag} width={FLAG_SIZE} height={FLAG_SIZE} accessible={false} />
+              <View pointerEvents="none" style={styles.flagEdge} />
             </View>
-          ) : !noFlag ? (
-            <Icon as={language ? Globe2 : CircleHelp} size={17} color="rgba(255, 255, 255, 0.62)" />
+          ) : leadingIcon ? (
+            <Icon as={leadingIcon} size={18} color="rgba(255, 255, 255, 0.62)" />
           ) : null}
         </View>
       )}
@@ -133,6 +138,8 @@ export const PlayerDrawer = memo(function PlayerDrawer({
   onClose: () => void;
 }) {
   const nativeGlass = useLiquidGlassSurfaceAvailable();
+  const sortedAudioTracks = useMemo(() => sortLanguageTracks(audioTracks), [audioTracks]);
+  const sortedSubtitleTracks = useMemo(() => sortLanguageTracks(subtitleTracks), [subtitleTracks]);
   const reduceMotion = useReducedMotion();
   const android = Platform.OS === 'android';
 
@@ -276,7 +283,7 @@ export const PlayerDrawer = memo(function PlayerDrawer({
                     <View style={styles.section}>
                       <Text style={styles.sectionLabel}>Audio</Text>
                       <View style={styles.sectionList}>
-                        {audioTracks.map((track, index) => (
+                        {sortedAudioTracks.map((track, index) => (
                           <DrawerRow
                             key={track.id}
                             testID={index === 0 ? 'playback-audio-select-first' : `playback-audio-select-${index}`}
@@ -300,12 +307,11 @@ export const PlayerDrawer = memo(function PlayerDrawer({
                         <DrawerRow
                           testID="playback-subtitle-off"
                           label="Off"
-                          languageTrack
-                          noFlag
+                          icon={CaptionsOff}
                           selected={activeSubtitleTrackId === null}
                           onPress={() => onSelectSubtitle(null)}
                         />
-                        {subtitleTracks.map((track, index) => (
+                        {sortedSubtitleTracks.map((track, index) => (
                           <DrawerRow
                             key={track.id}
                             testID={index === 0 ? 'playback-subtitle-select-first' : `playback-subtitle-select-${index}`}
@@ -414,7 +420,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 12,
@@ -422,8 +428,15 @@ const styles = StyleSheet.create({
   },
   androidRow: { borderRadius: 12, overflow: 'hidden' },
   rowSelected: { backgroundColor: 'rgba(255, 255, 255, 0.14)' },
-  flagSlot: { width: 21, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
-  flagClip: { width: 21, height: 14, borderRadius: 2, overflow: 'hidden' },
+  leadingSlot: { width: FLAG_SIZE, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
+  flagClip: { width: FLAG_SIZE, height: FLAG_SIZE, borderRadius: FLAG_SIZE / 2, overflow: 'hidden' },
+  // Web draws a 10% white inset edge so dark flags keep their shape on glass.
+  flagEdge: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: FLAG_SIZE / 2,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
   rowText: { flex: 1, minWidth: 0, gap: 1 },
   rowLabel: { color: 'rgba(255, 255, 255, 0.92)', fontSize: 15, lineHeight: 20, fontFamily: 'SunghyunSans-Medium' },
   rowLabelSelected: { color: '#ffffff', fontFamily: 'SunghyunSans-SemiBold' },

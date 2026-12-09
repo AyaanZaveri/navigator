@@ -177,10 +177,14 @@ test('responsive layout adapts compact portrait phones, landscape phones, and ta
   const cutoutLandscape = playerLayoutMetrics(1000, 449, { top: 0, bottom: 24, left: 67, right: 0 }, 1);
   assert.equal(cutoutLandscape.leftInset, 67);
   assert.equal(cutoutLandscape.rightInset, 67);
-  assert.equal(cutoutLandscape.drawerTopInset, 8);
-  assert.equal(cutoutLandscape.drawerBottomInset, 24);
-  assert.equal(cutoutLandscape.drawerRightInset, 8);
+  // The drawer aligns with the chrome, not the display edges.
+  assert.equal(cutoutLandscape.drawerTopInset, cutoutLandscape.topPadding);
+  assert.equal(cutoutLandscape.drawerBottomInset, cutoutLandscape.bottomPadding);
+  assert.equal(cutoutLandscape.drawerRightInset, cutoutLandscape.rightInset);
   assert.equal(cutoutLandscape.drawerWidth, 320);
+  assert.equal(phoneLandscape.drawerTopInset, 20);
+  assert.equal(phoneLandscape.drawerBottomInset, 29);
+  assert.equal(phoneLandscape.drawerRightInset, 59);
   const reversedCutout = playerLayoutMetrics(1000, 449, { top: 0, bottom: 24, left: 0, right: 67 }, 1);
   assert.equal(reversedCutout.leftInset, cutoutLandscape.leftInset);
   assert.equal(reversedCutout.rightInset, cutoutLandscape.rightInset);

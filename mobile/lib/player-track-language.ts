@@ -20,12 +20,21 @@ const iso6392: Record<string, string> = {
   ukr: 'uk', urd: 'ur', vie: 'vi',
 };
 
+function withShortLanguageCode(canonical: string): string {
+  // Hermes on iOS keeps ISO 639-2 codes such as "eng" instead of aliasing them.
+  const [base, ...rest] = canonical.split('-');
+  const short = iso6392[base.toLowerCase()];
+  return short ? [short, ...rest].join('-') : canonical;
+}
+
 export function canonicalTrackLanguage(language?: string): string | undefined {
   const raw = language?.trim().replaceAll('_', '-').toLowerCase();
   if (!raw || unknownCodes.has(raw.split('-')[0])) return;
   const normalized = aliases[raw] ?? raw;
   try {
-    if (typeof Intl !== 'undefined' && typeof Intl.getCanonicalLocales === 'function') return Intl.getCanonicalLocales(normalized)[0];
+    if (typeof Intl !== 'undefined' && typeof Intl.getCanonicalLocales === 'function') {
+      return withShortLanguageCode(Intl.getCanonicalLocales(normalized)[0]);
+    }
   } catch { return; }
 
   // Older native Intl environments may not support canonical locale methods.
@@ -58,31 +67,69 @@ export function playerTrackFlag(language?: string): string | undefined {
   return languageInfo(language)?.flag;
 }
 
+// Readable names for the codecs that native engines report.
+const codecNames: Record<string, string> = {
+  aac: 'AAC', ac3: 'Dolby Digital', eac3: 'Dolby Digital Plus', 'e-ac-3': 'Dolby Digital Plus',
+  truehd: 'Dolby TrueHD', dts: 'DTS', flac: 'FLAC', opus: 'Opus', vorbis: 'Vorbis', mp3: 'MP3',
+  alac: 'ALAC', subrip: 'SRT', srt: 'SRT', ass: 'ASS', ssa: 'SSA', webvtt: 'WebVTT', vtt: 'WebVTT',
+  hdmv_pgs_subtitle: 'PGS', pgs: 'PGS', pgssub: 'PGS', dvd_subtitle: 'VobSub', dvdsub: 'VobSub',
+  mov_text: 'Timed Text', tx3g: 'Timed Text',
+};
+
+export function formatTrackCodec(codec?: string): string | undefined {
+  const value = codec?.trim();
+  if (!value) return;
+  return codecNames[value.toLowerCase()] ?? value.toUpperCase();
+}
+
 /** Use language as the primary label and retain native track descriptions and codecs. */
 export function formatLanguageTrack(
   track: { name?: string; label?: string; language?: string; codec?: string },
   index: number,
 ): Pick<PlayerTrack, 'label' | 'detail' | 'language'> {
   const info = languageInfo(track.language);
-  if (!info) return formatTrackDisplay(track, index);
+  const codec = formatTrackCodec(track.codec);
+  if (!info) {
+    const display = formatTrackDisplay({ ...track, codec: undefined }, index);
+    return { ...display, detail: [display.detail, codec].filter(Boolean).join(' · ') || undefined };
+  }
 
   const names = [track.name, track.label].map(value => value?.trim()).filter(Boolean) as string[];
-  const redundant = [track.language, info.canonical, info.label, info.baseName, 'unknown']
+  const redundant = [track.language, info.canonical, info.canonical.split('-')[0], info.label, info.baseName, 'unknown']
     .map(value => value?.toLowerCase());
   const details: string[] = [];
   for (const name of names) {
-    if (redundant.includes(name.toLowerCase())) continue;
+    // Engines name untitled tracks "ENG (eac3)". The codec is shown separately.
+    const generated = /^(.*?)\s*\(([^)]+)\)$/.exec(name);
+    const suffix = generated?.[2].trim().toLowerCase();
+    const base = generated && suffix && (suffix === track.codec?.trim().toLowerCase() || Object.hasOwn(codecNames, suffix))
+      ? generated[1].trim()
+      : name;
+    if (!base || redundant.includes(base.toLowerCase())) continue;
     // "English SDH" and similar native labels already include the primary name.
-    const prefix = [info.label, info.baseName].find(value => value && name.toLowerCase().startsWith(`${value.toLowerCase()} `));
-    const detail = prefix ? name.slice(prefix.length).trim() : name;
+    const prefix = [info.label, info.baseName].find(value => value && base.toLowerCase().startsWith(`${value.toLowerCase()} `));
+    const detail = prefix ? base.slice(prefix.length).trim() : base;
     if (detail && !details.some(existing => existing.toLowerCase() === detail.toLowerCase())) details.push(detail);
   }
-  const codec = track.codec?.trim().toUpperCase();
-  if (codec && !details.some(detail => detail.toUpperCase().includes(codec))) details.push(codec);
+  if (codec && !details.some(detail => detail.toUpperCase().includes(codec.toUpperCase()))) details.push(codec);
 
   return {
     label: info.label,
     detail: details.length ? details.join(' · ') : undefined,
     language: info.canonical,
   };
+}
+
+/** Match the web track menus: known languages first, English first, then by name. */
+export function sortLanguageTracks<T extends Pick<PlayerTrack, 'label' | 'language'>>(tracks: readonly T[]): T[] {
+  return tracks
+    .map((track, index) => {
+      const info = languageInfo(track.language);
+      return { track, index, known: !!info, english: info?.canonical.split('-')[0] === 'en' };
+    })
+    .sort((a, b) => Number(b.known) - Number(a.known)
+      || Number(b.english) - Number(a.english)
+      || a.track.label.localeCompare(b.track.label, 'en')
+      || a.index - b.index)
+    .map(({ track }) => track);
 }

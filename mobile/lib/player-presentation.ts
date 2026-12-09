@@ -280,11 +280,13 @@ export function playerLayoutMetrics(
     : landscape
       ? Math.max(insets.bottom + 8, 24)
       : Math.max(insets.bottom + 12, 24);
-  // Apply the larger of the safe area and the detached panel margin, not both.
-  const drawerTopInset = Math.max(insets.top, 8);
-  const drawerBottomInset = Math.max(insets.bottom, 8);
-  const drawerRightInset = Math.max(insets.right, 8);
-  const drawerAvailableWidth = Math.max(1, width - Math.max(insets.left, 8) - drawerRightInset);
+  // Align the floating panel with the player chrome: the Close button's top
+  // edge, the timeline's bottom margin and the utility buttons' trailing edge.
+  // A panel at the screen edges reaches into the display corners.
+  const drawerTopInset = topPadding;
+  const drawerBottomInset = bottomPadding;
+  const drawerRightInset = horizontalInset;
+  const drawerAvailableWidth = Math.max(1, width - horizontalInset * 2);
   const drawerWidth = Math.min(drawerAvailableWidth, tablet ? 340 : 320,
     Math.max(260, Math.round(safeWidth * (landscape ? 0.36 : 0.86))));
   const subtitleBaseBottom = playerSubtitleBaseBottom(height, insets.bottom);
