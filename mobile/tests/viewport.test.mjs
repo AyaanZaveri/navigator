@@ -60,7 +60,7 @@ test('a phone predicts the insets of an orientation it has shown before', () => 
   assert.ok(PREDICTED_INSETS_MS >= 1000);
 });
 
-test('screens lay out from one shared viewport, not from the early window size', () => {
+test('screens lay out from one shared viewport; only iPad, with fixed insets, takes the early window size', () => {
   const layout = source('app/_layout.tsx');
   assert.match(layout, /<GestureHandlerRootView style=\{\{ flex: 1 \}\}>\s*<ViewportProvider>/);
   const viewport = source('lib/viewport.tsx');
@@ -69,7 +69,10 @@ test('screens lay out from one shared viewport, not from the early window size',
   assert.match(viewport, /const FIXED_INSETS = Platform\.OS === 'ios' && Platform\.isPad;/);
   // Only reported insets teach a prediction.
   assert.match(viewport, /if \(!stale\) learned\.current\[orientationOf\(presented\.frame\)\] = presented\.insets;/);
-  assert.match(viewport, /const frame = useSafeAreaFrame\(\);\n  const insets = useSafeAreaInsets\(\);/);
+  // A phone pairs the safe area frame with its insets. An iPad has fixed
+  // insets, so it lays out from the window size as soon as the rotation starts.
+  assert.match(viewport, /const frame = FIXED_INSETS \? windowSize : safeAreaFrame;\n  const insets = useSafeAreaInsets\(\);/);
+  assert.match(viewport, /if \(!FIXED_INSETS\) return;\s*const subscription = Dimensions\.addEventListener\('change'/);
   // The player keeps its own paired safe area. The artwork benchmark is a tool.
   const allowed = /^(components\/playback\/|components\/artwork-benchmark\/)/;
   const offenders = [...sources('app'), ...sources('components')]

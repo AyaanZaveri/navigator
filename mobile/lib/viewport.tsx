@@ -29,7 +29,13 @@ const FIXED_INSETS = Platform.OS === 'ios' && Platform.isPad;
  * commit. When the insets of the new orientation are known, present the pair
  * at once instead of waiting for iOS to report them. See `pairSafeArea`. */
 export function ViewportProvider({ children }: { children: ReactNode }) {
-  const frame = useSafeAreaFrame();
+  const safeAreaFrame = useSafeAreaFrame();
+  const windowSize = useWindowSize();
+  // On iPad, take the frame from the window. The window reports its new size
+  // as UIKit starts the rotation; the safe area frame follows about 300 ms
+  // later, after React Native resizes its native views, which moved the
+  // layout past the end of the rotation animation.
+  const frame = FIXED_INSETS ? windowSize : safeAreaFrame;
   const insets = useSafeAreaInsets();
   const next = { frame, insets };
   const learned = useRef<LearnedInsets>({});
@@ -70,6 +76,22 @@ export function useViewport(): Viewport {
   const viewport = useContext(ViewportContext);
   if (!viewport) throw new Error('useViewport must be used inside ViewportProvider');
   return viewport;
+}
+
+/** The window size, from the event that iOS sends as a resize starts. */
+function useWindowSize() {
+  const [size, setSize] = useState(() => {
+    const { width, height } = Dimensions.get('window');
+    return { width, height };
+  });
+  useEffect(() => {
+    if (!FIXED_INSETS) return;
+    const subscription = Dimensions.addEventListener('change', ({ window }) => {
+      setSize(current => current.width === window.width && current.height === window.height ? current : { width: window.width, height: window.height });
+    });
+    return () => subscription.remove();
+  }, []);
+  return size;
 }
 
 /** The text size setting. A window size change sets the same value again,
