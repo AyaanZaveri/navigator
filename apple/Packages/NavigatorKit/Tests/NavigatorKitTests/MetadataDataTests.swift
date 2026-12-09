@@ -151,6 +151,23 @@ struct MetadataDataTests {
         #expect(seasons[1]?.first?.item.seriesID == "tt1234567")
         #expect(seasons[1]?.first?.userData.positionSeconds == 0)
     }
+    @Test func tmdbLogosRankEnglishFirstThenByVotes() throws {
+        let data = try provider("""
+        {"logos":[
+          {"file_path":"/neutral.png","iso_639_1":null,"vote_average":9,"vote_count":3},
+          {"file_path":"/low.png","iso_639_1":"en","vote_average":5.1,"vote_count":1},
+          {"file_path":"/high.png","iso_639_1":"en","vote_average":5.4,"vote_count":2},
+          {"file_path":"/tie-more.png","iso_639_1":"en","vote_average":5.1,"vote_count":4},
+          {"file_path":"/vector.svg","iso_639_1":"en","vote_average":10,"vote_count":9},
+          {"file_path":"/french.png","iso_639_1":"fr","vote_average":10,"vote_count":9},
+          {"file_path":"no-slash.png","iso_639_1":"en","vote_average":10,"vote_count":9}
+        ]}
+        """)
+        #expect(TMDBClient.rankedLogoPaths(data["logos"]?.rows ?? []) == ["/high.png", "/tie-more.png", "/low.png", "/neutral.png"])
+        #expect(TMDBClient.imageURL(path: "/a.png", size: "w185")?.absoluteString == "https://image.tmdb.org/t/p/w185/a.png")
+        #expect(TMDBClient.imageURL(path: "a.png", size: "w185") == nil)
+    }
+
     private func provider(_ json: String) throws -> ProviderJSON {
         try ProviderJSON.decode(Data(json.utf8))
     }

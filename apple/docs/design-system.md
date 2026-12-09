@@ -258,12 +258,21 @@ styles.
   toward the top, with precomputed blur planes and the theme scrim. Use
   `.full` for title headers, `.carousel` for hero slides and `.resume` for
   Continue Watching.
-- `TitleWordmark(url:title:slot:alignment:canvasWidth:fallbackRole:fallbackColor:)`
+- `TitleWordmark(url:title:plainTitle:slot:alignment:canvasWidth:fallbackRole:fallbackColor:)`
   fits a title logo in its slot the way mobile does, and falls back to text
   in `fallbackRole` when there is no logo. In light mode the logo sits on a
   white wash, so `Wordmark.treatment(_:light:)` decides how it draws: a pale
   colorless logo (white, gray or cream, under 5% colored ink by chroma)
-  draws with its lightness inverted, in near-black ink. A colored logo keeps
+  draws with its lightness inverted, in near-black ink.
+- A colored logo is replaced in light mode by the title's plain logo, so
+  every logo reads as the same ink. Pass `plainTitle` (a `PlainLogoTitle`
+  with the IMDb ID) to allow this. `PlainLogos` makes one TMDB request for
+  the title's logos, checks up to 6 `w185` thumbnails in vote order (English
+  first), and uses the first all white (inked) or all black one
+  (`Wordmark.isPlain`). The answer is kept per title on the device. The hero
+  looks up every slide ahead of time. A first view waits up to 1 s for the
+  plain logo; after that it crossfades in. It needs a TMDB token.
+- With no plain logo or no token, a colored logo keeps
   its hue but is darkened until its brightest tenth (the highlights of a
   metallic logo) is at most 0.35 relative luminance, never below 45% of its
   own, with saturation raised in step and a `Palette.wordmarkOutline`

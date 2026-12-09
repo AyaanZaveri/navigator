@@ -16,6 +16,8 @@ struct StreamRequest: Identifiable {
     let synopsisIsShow: Bool
     let artwork: ImageRef?
     let logo: ImageRef?
+    /// For the plain logo light mode draws (`PlainLogos`).
+    let plainTitle: PlainLogoTitle?
 
     var id: String { item.id }
 }
@@ -31,6 +33,7 @@ extension StreamRequest {
         isMovie = !model.isSeries
         artwork = show.backdrop ?? show.poster
         logo = show.logo
+        plainTitle = model.plainLogoTitle
         guard model.isSeries else {
             episodeCode = nil
             episodeTitle = nil
@@ -519,7 +522,7 @@ private struct StreamLargeTitle: View {
         let progress = header.progress(toolbarHeight: page.toolbar.height)
         Group {
             if request.isMovie {
-                TitleWordmark(url: logoURL, title: request.title, slot: page.movieWordmark, alignment: .bottom,
+                TitleWordmark(url: logoURL, title: request.title, plainTitle: request.plainTitle, slot: page.movieWordmark, alignment: .bottom,
                               canvasWidth: page.contentWidth, fallbackRole: .detailWordmarkFallback, fallbackColor: Palette.foreground)
                     .frame(maxWidth: .infinity)
             } else {
@@ -566,7 +569,7 @@ private struct TabletIdentity: View {
         )
         VStack(spacing: Spacing.l) {
             VStack(spacing: TitleLayout.identityGap(roomy: true)) {
-                TitleWordmark(url: logoURL, title: request.title, slot: page.tabletWordmark, alignment: .center,
+                TitleWordmark(url: logoURL, title: request.title, plainTitle: request.plainTitle, slot: page.tabletWordmark, alignment: .center,
                               canvasWidth: page.columns.map { $0.leftWidth } ?? page.contentWidth,
                               fallbackRole: .detailWordmarkFallback, fallbackColor: Palette.foreground)
                     .accessibilityIdentifier("stream-selector-title")
@@ -701,7 +704,7 @@ private struct StreamToolbar: View {
                     .contentShape(Rectangle())
                     .allowsHitTesting(progress.surface > 0.5)
                 if centerMovie {
-                    TitleWordmark(url: logoURL, title: request.title,
+                    TitleWordmark(url: logoURL, title: request.title, plainTitle: request.plainTitle,
                                   slot: CGSize(width: page.compact.width, height: page.compact.height),
                                   alignment: .center, fallbackRole: TypeRole.bodyMedium.face(.semibold), fallbackColor: Palette.foreground)
                         .padding(.top, toolbar.paddingTop)

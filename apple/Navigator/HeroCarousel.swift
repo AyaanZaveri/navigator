@@ -74,6 +74,16 @@ struct HeroCarousel: View {
                 refreshed.insert(entry.id)
             }
         }
+        .task(id: PlainLogoPrefetch(ids: items.map(\.id), light: colorScheme == .light)) {
+            // In light mode, every slide's plain logo, current slide first.
+            guard colorScheme == .light, !items.isEmpty else { return }
+            let order = items.indices.map { wrapped(selected + $0) }
+            let titles = order.compactMap { index -> (title: PlainLogoTitle, logo: URL?)? in
+                let entry = merged(items[index])
+                return PlainLogoTitle(kind: entry.title.kind, imdbID: entry.title.id, tmdbID: entry.title.tmdbID).map { ($0, entry.title.logo) }
+            }
+            await PlainLogos.shared.prefetch(titles, token: model.metadataSettings.preferences.tmdbToken)
+        }
         .onChange(of: model.metadataSettings.titleRevision) {
             // The old provider's copy must not stay on screen or block the new one.
             details = [:]
@@ -453,6 +463,11 @@ struct HeroCarousel: View {
     #endif
 }
 
+private struct PlainLogoPrefetch: Hashable {
+    let ids: [String]
+    let light: Bool
+}
+
 private struct HeroArtwork: View {
     let entry: CatalogEntry
     let reveal: Bool
@@ -473,6 +488,7 @@ private struct HeroCopy: View {
             TitleWordmark(
                 url: entry.title.logo,
                 title: entry.title.name,
+                plainTitle: PlainLogoTitle(kind: entry.title.kind, imdbID: entry.title.id, tmdbID: entry.title.tmdbID),
                 slot: CGSize(width: metrics.logoSize.width, height: (metrics.logoSize.height * 0.92).rounded()),
                 alignment: metrics.isWide ? .bottomLeading : .bottom,
                 canvasWidth: metrics.heroCopyWidth

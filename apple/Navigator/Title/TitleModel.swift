@@ -247,6 +247,14 @@ final class TitleModel {
 
     var tmdbID: Int? { details?.metadata?.tmdbID ?? details?.tmdbID }
 
+    /// The title's IMDb identity, for its plain light-mode logo.
+    var plainLogoTitle: PlainLogoTitle? {
+        if let catalog {
+            return PlainLogoTitle(kind: catalog.title.kind, imdbID: catalog.title.id, tmdbID: catalog.title.tmdbID ?? tmdbID)
+        }
+        return PlainLogoTitle(kind: isSeries ? .series : .movie, imdbID: details?.imdbID ?? details?.metadata?.id, tmdbID: tmdbID)
+    }
+
     // MARK: Catalog
 
     /// Fills a catalog page: the cached title first, then the provider's,

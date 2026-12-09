@@ -189,6 +189,17 @@ struct WordmarkTests {
         #expect(Wordmark.treatment(dark, light: true) == .none)
     }
 
+    @Test func plainLogosAreOneColorWhiteOrBlack() {
+        let white = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.3, luminance: 1, colorfulShare: 0)
+        let black = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.3, luminance: 0.01, colorfulShare: 0, highlightLuminance: 0.02)
+        let gold = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.3, luminance: 0.34, colorfulShare: 0.95, highlightLuminance: 0.65)
+        let gray = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.3, luminance: 0.2, colorfulShare: 0, highlightLuminance: 0.3)
+        #expect(Wordmark.isPlain(white))
+        #expect(Wordmark.isPlain(black))
+        #expect(!Wordmark.isPlain(gold))
+        #expect(!Wordmark.isPlain(gray))
+    }
+
     @Test func analysisMeasuresColorfulInkByChroma() throws {
         // Opaque white, opaque gold (#D4AF37), half-transparent cream
         // (premultiplied), fully transparent.

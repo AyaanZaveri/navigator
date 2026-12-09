@@ -9,8 +9,11 @@ import UIKit
 /// - A logo that was not in memory when the view appeared fades in over
 ///   300 ms, even on a disk hit. Reduce Motion skips the fade.
 /// - In light mode, over the white wash, a pale colorless logo (white, gray,
-///   cream) draws inverted in near-black ink, and a pale colored logo keeps
-///   its hue but is darkened until its highlights stand off the wash. See `Wordmark.treatment(_:light:)`.
+///   cream) draws inverted in near-black ink. A colored logo gives way to the
+///   title's plain (all white or all black) TMDB logo when `plainTitle` is
+///   set and one exists (`PlainLogos`), so every logo reads as the same ink.
+///   With no plain logo, the colored one keeps its hue but is darkened until
+///   its highlights stand off the wash. See `Wordmark.treatment(_:light:)`.
 /// - The title text shows only when there is no logo or every load failed.
 ///   With `waitsForLogo`, a missing URL shows nothing until the caller knows
 ///   no logo is coming, so the text never flashes before a late logo.
@@ -18,6 +21,8 @@ import UIKit
 struct TitleWordmark: View {
     let url: URL?
     let title: String
+    /// The title the logo belongs to, so light mode can use its plain logo.
+    var plainTitle: PlainLogoTitle?
     /// True while a logo URL may still arrive (the details are loading).
     var waitsForLogo = false
     let slot: CGSize
@@ -32,11 +37,15 @@ struct TitleWordmark: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
     @State private var loaded: Loaded?
+    /// The plain logo light mode draws in place of a colored one.
+    @State private var plain: Loaded?
     @State private var failed = false
     @State private var visible: Bool
 
     private struct Loaded {
+        let url: URL
         let image: UIImage
         let analysis: WordmarkAnalysis?
     }
@@ -44,6 +53,7 @@ struct TitleWordmark: View {
     init(
         url: URL?,
         title: String,
+        plainTitle: PlainLogoTitle? = nil,
         waitsForLogo: Bool = false,
         slot: CGSize,
         alignment: UnitPoint = .bottom,
@@ -53,6 +63,7 @@ struct TitleWordmark: View {
     ) {
         self.url = url
         self.title = title
+        self.plainTitle = plainTitle
         self.waitsForLogo = waitsForLogo
         self.slot = slot
         self.alignment = alignment
@@ -61,10 +72,9 @@ struct TitleWordmark: View {
         self.fallbackColor = fallbackColor
         // A logo already decoded in memory draws on the first frame with no
         // fade, as when returning to a title.
-        let seeded = url.flatMap { url in
-            ImagePipeline.shared.cached(url).map { Loaded(image: $0, analysis: ImagePipeline.shared.cachedWordmark(url)) }
-        }
+        let seeded = url.flatMap(Self.cachedLogo)
         _loaded = State(initialValue: seeded)
+        _plain = State(initialValue: plainTitle.flatMap { PlainLogos.shared.cached($0) }.flatMap(Self.cachedLogo))
         _visible = State(initialValue: seeded != nil || (url == nil && !waitsForLogo))
     }
 
@@ -72,8 +82,11 @@ struct TitleWordmark: View {
         Color.clear
             .frame(width: max(0, slot.width), height: max(0, slot.height))
             .overlay(alignment: .topLeading) {
-                if let loaded {
-                    logo(loaded)
+                if let shown {
+                    // A plain logo that arrives late crossfades in.
+                    logo(shown)
+                        .id(shown.url)
+                        .transition(.opacity)
                 } else if failed || (url == nil && !waitsForLogo) {
                     fallback
                 }
@@ -82,11 +95,27 @@ struct TitleWordmark: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title)
             .accessibilityAddTraits(.isHeader)
-            .task(id: url) { await load() }
+            .task(id: LoadKey(url: url, light: colorScheme == .light)) { await load() }
             .onChange(of: waitsForLogo) {
                 // The details came without a logo: show the title text.
                 if !waitsForLogo, url == nil { reveal() }
             }
+    }
+
+    private struct LoadKey: Hashable {
+        let url: URL?
+        let light: Bool
+    }
+
+    private static func cachedLogo(_ url: URL) -> Loaded? {
+        ImagePipeline.shared.cached(url).map { Loaded(url: url, image: $0, analysis: ImagePipeline.shared.cachedWordmark(url)) }
+    }
+
+    /// The plain logo in light mode once there is a primary logo, else the
+    /// primary logo.
+    private var shown: Loaded? {
+        guard let loaded else { return nil }
+        return colorScheme == .light ? plain ?? loaded : loaded
     }
 
     private func logo(_ loaded: Loaded) -> some View {
@@ -130,7 +159,15 @@ struct TitleWordmark: View {
             if let image = await ImagePipeline.shared.image(for: url) {
                 let analysis = await ImagePipeline.shared.wordmark(for: url)
                 guard !Task.isCancelled else { return }
-                loaded = Loaded(image: image, analysis: analysis)
+                let primary = Loaded(url: url, image: image, analysis: analysis)
+                if wantsPlain(primary) {
+                    let lookup = Task { await loadPlain() }
+                    // On a first view, wait a moment for the plain logo, so
+                    // the colored one does not show and then swap.
+                    if !visible { await Self.first(lookup, within: .seconds(1)) }
+                }
+                guard !Task.isCancelled else { return }
+                loaded = primary
                 failed = false
                 reveal()
                 return
@@ -141,6 +178,35 @@ struct TitleWordmark: View {
             guard let delay = ArtworkRetry.delay(attempt: attempt, identity: url.absoluteString) else { return }
             attempt += 1
             try? await Task.sleep(for: delay)
+        }
+    }
+
+    /// True in light mode for a colored logo the wash would wash out.
+    private func wantsPlain(_ primary: Loaded) -> Bool {
+        guard colorScheme == .light, plain == nil, plainTitle != nil else { return false }
+        if case .tone = Wordmark.treatment(primary.analysis, light: true) { return true }
+        return false
+    }
+
+    private func loadPlain() async {
+        guard let plainTitle,
+              let url = await PlainLogos.shared.url(for: plainTitle, token: metadataSettings?.preferences.tmdbToken),
+              let image = await ImagePipeline.shared.image(for: url) else { return }
+        let analysis = await ImagePipeline.shared.wordmark(for: url)
+        guard Wordmark.isPlain(analysis) else { return }
+        withAnimation(visible && !reduceMotion ? Motion.reveal : nil) {
+            plain = Loaded(url: url, image: image, analysis: analysis)
+        }
+    }
+
+    /// Waits for `task` or `limit`, whichever ends first. The task keeps
+    /// running after the limit.
+    private static func first(_ task: Task<Void, Never>, within limit: Duration) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await task.value }
+            group.addTask { try? await Task.sleep(for: limit) }
+            await group.next()
+            group.cancelAll()
         }
     }
 

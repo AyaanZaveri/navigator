@@ -66,6 +66,38 @@ public struct TMDBClient: Sendable {
         return try await resolve(ranked, kind: kind, limit: 20, width: 6, replacingDuplicates: true, onResults: onResults)
     }
 
+    /// A title's English and language-free logos, best first: English
+    /// before language-free, then by votes, as TMDB's own logo tab orders
+    /// them. Each is the TMDB file path, such as "/abc.png". One request.
+    public func logoPaths(kind: CatalogKind, imdbID: String, tmdbID: Int? = nil) async throws -> [String] {
+        let id: Int?
+        if let tmdbID, tmdbID > 0 { id = tmdbID } else { id = try await findID(kind: kind, imdbID: imdbID) }
+        guard let id else { return [] }
+        let data = try await request("\(kind.tmdbPath)/\(id)/images", ["include_image_language": "en,null"])
+        guard data["id"]?.integer == id else { throw CatalogError.invalidResponse }
+        return Self.rankedLogoPaths(data["logos"]?.rows ?? [])
+    }
+
+    static func rankedLogoPaths(_ rows: [ProviderJSON]) -> [String] {
+        let keyed = rows.enumerated().compactMap { index, row -> (path: String, english: Bool, votes: [Double], index: Int)? in
+            guard let path = row["file_path"]?.string, path.hasPrefix("/"), path.lowercased().hasSuffix(".png") else { return nil }
+            let english = row["iso_639_1"]?.string == "en"
+            guard english || row["iso_639_1"] == nil || row["iso_639_1"]?.isNull == true else { return nil }
+            return (path, english, [row["vote_average"]?.number ?? 0, row["vote_count"]?.number ?? 0], index)
+        }
+        return keyed.sorted { lhs, rhs in
+            if lhs.english != rhs.english { return lhs.english }
+            if lhs.votes != rhs.votes { return lhs.votes.lexicographicallyPrecedes(rhs.votes, by: >) }
+            return lhs.index < rhs.index
+        }.map(\.path)
+    }
+
+    /// A TMDB image URL for a file path at a size such as "w185" or "original".
+    public static func imageURL(path: String, size: String) -> URL? {
+        guard path.hasPrefix("/") else { return nil }
+        return URL(string: "https://image.tmdb.org/t/p/\(size)\(path)")
+    }
+
     public func seriesCast(tmdbID: Int) async throws -> [TitlePerson] {
         guard tmdbID > 0 else { return [] }
         let data = try await request("tv/\(tmdbID)/aggregate_credits", ["language": "en-US"])

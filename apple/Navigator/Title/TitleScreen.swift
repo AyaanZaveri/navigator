@@ -87,6 +87,7 @@ struct TitleScreen: View {
                     page: page,
                     title: model.item.name,
                     logoURL: logoURL,
+                    plainTitle: model.plainLogoTitle,
                     back: { dismiss() }
                 )
                 .accessibilityHidden(streams != nil)
@@ -156,6 +157,7 @@ struct TitleScreen: View {
             header: header,
             url: logoURL,
             title: model.item.name,
+            plainTitle: model.plainLogoTitle,
             // No text title while the details may still bring a logo.
             waitsForLogo: logoURL == nil && model.isLoadingDetails,
             page: page
@@ -437,6 +439,7 @@ private struct TitleIdentity: View {
     let header: TitleHeaderState
     let url: URL?
     let title: String
+    let plainTitle: PlainLogoTitle?
     let waitsForLogo: Bool
     let page: TitlePageGeometry
 
@@ -445,6 +448,7 @@ private struct TitleIdentity: View {
         TitleWordmark(
             url: url,
             title: title,
+            plainTitle: plainTitle,
             waitsForLogo: waitsForLogo,
             slot: page.wordmarkSlot,
             alignment: page.roomy ? .bottomLeading : .bottom,
@@ -466,6 +470,7 @@ private struct TitleToolbar: View {
     let page: TitlePageGeometry
     let title: String
     let logoURL: URL?
+    let plainTitle: PlainLogoTitle?
     let back: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -503,6 +508,7 @@ private struct TitleToolbar: View {
             TitleWordmark(
                 url: logoURL,
                 title: title,
+                plainTitle: plainTitle,
                 slot: CGSize(width: page.compact.width, height: page.compact.height),
                 alignment: page.tablet ? .leading : .center,
                 fallbackRole: TypeRole.bodyMedium.face(.semibold)

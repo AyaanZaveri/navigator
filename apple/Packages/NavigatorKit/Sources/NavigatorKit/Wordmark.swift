@@ -244,6 +244,15 @@ public enum Wordmark {
         return .tone(darken: darken, contour: contour)
     }
 
+    /// True for a one-color logo the light-mode wash can show cleanly: all
+    /// white (drawn as near-black ink) or already near-black. TMDB often
+    /// lists one beside a title's colored logos.
+    public static func isPlain(_ analysis: WordmarkAnalysis?) -> Bool {
+        guard let analysis, analysis.coverage > 0, analysis.coverage < 0.95,
+              analysis.colorfulShare < inkColorfulShare else { return false }
+        return analysis.luminance >= inkLuminance || analysis.highlightLuminance <= 0.08
+    }
+
     /// WCAG relative luminance of an sRGB color given in 0...1.
     static func relativeLuminance(red: Double, green: Double, blue: Double) -> Double {
         func linear(_ channel: Double) -> Double {
