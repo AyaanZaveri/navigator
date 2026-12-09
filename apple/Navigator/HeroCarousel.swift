@@ -118,7 +118,7 @@ struct HeroCarousel: View {
     private var copy: some View {
         ZStack(alignment: .bottomLeading) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
-                if index == selected || visible.copyWeights[index] > 0 {
+                if warmRail || isNeighbor(index) || visible.copyWeights[index] > 0 {
                     HeroCopy(entry: merged(entry), metrics: metrics)
                         .opacity(pow(visible.copyWeights[index], 1.35))
                         .offset(x: reduceMotion ? 0 : visible.offsets[index] * offsetDirection * min(160, metrics.width * 0.32))
@@ -136,7 +136,7 @@ struct HeroCarousel: View {
             HStack(spacing: Spacing.m) {
                 Button {
                     haptics.play(.impact)
-                    router.open(.title(for: current.homeItem), zoomSourceID: zoomID)
+                    router.open(.title(for: merged(current).homeItem), zoomSourceID: zoomID)
                 } label: {
                     ViewActionLabel()
                 }
@@ -311,7 +311,9 @@ struct HeroCarousel: View {
             let direction = recognizer.state == .ended ? HeroMotion.direction(distance: distance, velocity: velocity) : 0
             let index = wrapped(swipe.anchor + direction)
             let side = direction == 0 ? (distance < 0 ? 1.0 : -1.0) : Double(direction)
-            beginSettle(Settle(from: visible, index: index, side: side, mode: .swipe(velocity: velocity * side),
+            let source = visible
+            let initialVelocity = velocity * side / max(0.25, 1 - source.weights[index])
+            beginSettle(Settle(from: source, index: index, side: side, mode: .swipe(velocity: initialVelocity),
                                tick: index != swipe.anchor && swipe.ticked != index))
         default:
             break
