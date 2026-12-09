@@ -20,7 +20,8 @@ let package = Package(
             name: "NavigatorKit",
             dependencies: [
                 .product(name: "JellyfinAPI", package: "jellyfin-sdk-swift"),
-            ]
+            ],
+            resources: [.process("Resources")]
         ),
         .testTarget(
             name: "NavigatorKitTests",

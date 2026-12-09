@@ -8,7 +8,7 @@ public enum MediaKind: String, Codable, Sendable {
 }
 
 /// A library item reduced to what Home, the title page and the player need.
-public struct MediaItem: Identifiable, Hashable, Sendable {
+public struct MediaItem: Identifiable, Hashable, Codable, Sendable {
     public let id: String
     public var kind: MediaKind
     public var name: String
@@ -89,8 +89,8 @@ public struct MediaItem: Identifiable, Hashable, Sendable {
 }
 
 /// A server image: the item that owns it, its type and cache tag.
-public struct ImageRef: Hashable, Sendable {
-    public enum Kind: String, Sendable {
+public struct ImageRef: Hashable, Codable, Sendable {
+    public enum Kind: String, Codable, Sendable {
         case primary = "Primary"
         case backdrop = "Backdrop"
         case logo = "Logo"
