@@ -14,6 +14,8 @@ import { X } from 'lucide-react-native';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, BackHandler, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { usePlayerSafeArea } from './use-player-safe-area';
 import { Screen, ScreenContainer } from 'react-native-screens';
 import { appOrientation } from '@/lib/app-orientation';
@@ -445,12 +447,24 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
     return () => { cancelAnimationFrame(frame); cancelAnimationFrame(paintFrame); };
   }, [restoringOrientation]);
 
-  // A presented route turns back as UIKit dismisses it. Keep the last video
-  // frame on screen during that dismissal.
+  // A presented route turns back as UIKit dismisses it, and React Native lays
+  // out the player for the new size a few frames late. Fade the video to black
+  // first: a black modal looks the same in both orientations, so the turn shows
+  // nothing cropped. The route then fades from black into the title page.
+  const contentOpacity = useSharedValue(1);
+  const contentStyle = useAnimatedStyle(() => ({ opacity: contentOpacity.get() }));
+  const leaving = useRef(false);
   const handleClose = useCallback(() => {
-    if (ownsOrientation) setClosing(true);
-    else onCloseRef.current();
-  }, [ownsOrientation]);
+    if (ownsOrientation) {
+      setClosing(true);
+      return;
+    }
+    if (leaving.current) return;
+    leaving.current = true;
+    contentOpacity.set(withTiming(0, { duration: 150, easing: Easing.out(Easing.cubic) }, finished => {
+      if (finished) scheduleOnRN(setClosing, true);
+    }));
+  }, [contentOpacity, ownsOrientation]);
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (!playerBackHandler.current?.()) handleClose();
@@ -475,6 +489,7 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
           <Screen activityState={2} statusBarHidden={!closing} navigationBarHidden={!closing} screenOrientation={restoringOrientation ? appOrientation : 'landscape'} />
         </ScreenContainer>
       )}
+      <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, contentStyle]}>
       {!playbackReady && !closing && (
         <View style={StyleSheet.absoluteFill}>
           <PlayerLoadingArtwork metadata={resolvedMetadata} visible still />
@@ -497,6 +512,7 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
           </PlayerInstantLoaderContext.Provider>
         </GlassAvailabilityProvider>
       )}
+      </Animated.View>
     </GestureHandlerRootView>
   );
 }

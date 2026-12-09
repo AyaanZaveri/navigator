@@ -365,8 +365,10 @@ test('player uses iOS Liquid Glass and inexpensive Android chrome, landscape lau
   assert.match(catalog, /\{playbackReady && !closing && \(\s*<GlassAvailabilityProvider>/);
   assert.match(catalog, /bounds.width <= bounds.height\) return;\s*let paintFrame = 0;/);
   assert.match(catalog, /setTimeout\(\(\) => setPlaybackReady\(true\), 1200\)/);
-  assert.doesNotMatch(catalog, /initialLandscape|withTiming|setTimeout\(\(\) => setPlaybackReady\(true\), 180\)/,
-    'no settle delay after the turn and no fade on open or close');
+  assert.doesNotMatch(catalog, /initialLandscape|setTimeout\(\(\) => setPlaybackReady\(true\), 180\)/,
+    'no settle delay after the turn');
+  // The only timed animation is the fade to black when the iOS route closes.
+  assert.equal(catalog.match(/withTiming\(/g)?.length, 1, 'no fade on open');
   assert.match(catalog, /<PlayerInstantLoaderContext.Provider value>/);
   assert.match(overlay, /useSharedValue\(visible && \(still \|\| instant\) \? 1 : 0\)/);
   assert.match(overlay, /loadingLogoStill: \{ opacity: 0.72, transform: \[\{ scale: 0.985 \}\] \}/);
@@ -426,13 +428,17 @@ test('iOS presents the player as its own landscape modal so the title page keeps
   const results = readFileSync(new URL('../components/details/stream-results-screen.tsx', import.meta.url), 'utf8');
   assert.match(layout, /<Stack.Screen name="player" options=\{\{ presentation: 'fullScreenModal', orientation: 'landscape', animation: 'fade'/);
   assert.match(route, /<CatalogPlayer\s+presentation="screen"/);
-  // Leave without a fade: the return rotation is the transition.
-  assert.match(route, /navigation\.setOptions\(\{ animation: 'none' \}\);\s*requestAnimationFrame\(\(\) => router\.back\(\)\)/);
+  // The player is black by now, so the route fades from black to the title page.
+  assert.match(route, /const close = useCallback\(\(\) => router\.back\(\), \[router\]\)/);
+  assert.doesNotMatch(route, /animation: 'none'/);
   assert.match(route, /if \(router\.canGoBack\(\)\) router\.back\(\);\s*else router\.replace\('\/'\)/);
   // The route owns the orientation. The overlay still turns its own screen.
   assert.match(player, /const ownsOrientation = presentation === 'overlay'/);
   assert.match(player, /if \(Platform.OS !== 'ios' \|\| !ownsOrientation\) return;\s*navigation\.setOptions\?\.\(\{ gestureEnabled: false, autoHideHomeIndicator: true, orientation: 'landscape' \}\)/);
-  assert.match(player, /if \(ownsOrientation\) setClosing\(true\);\s*else onCloseRef\.current\(\)/);
+  // Fade the video to black first, so the window turns behind a black screen.
+  assert.match(player, /if \(ownsOrientation\) \{\s*setClosing\(true\);\s*return;\s*\}/);
+  assert.match(player, /contentOpacity\.set\(withTiming\(0, \{ duration: 150, easing: Easing\.out\(Easing\.cubic\) \}, finished => \{\s*if \(finished\) scheduleOnRN\(setClosing, true\);/);
+  assert.match(player, /<Animated\.View pointerEvents="box-none" style=\{\[StyleSheet\.absoluteFill, contentStyle\]\}>/);
   // The stream screen stays until the modal covers the page.
   assert.match(detail, /selection\.kind === 'native' && Platform\.OS === 'ios'[\s\S]*?setPlayerLaunch\(/);
   assert.match(detail, /addListener\('transitionEnd', event => \{\s*if \(event\.data\.closing\) done\(\);/);

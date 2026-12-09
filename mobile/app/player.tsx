@@ -1,5 +1,5 @@
 import { playerLaunch } from '@/lib/player-launch';
-import { useNavigation, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -8,14 +8,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
  * it keeps its portrait layout, as with AVPlayerViewController. */
 export default function PlayerScreen() {
   const router = useRouter();
-  const navigation = useNavigation();
   const [launch] = useState(playerLaunch);
-  // Leave without a fade. The return rotation is the transition, and a fade
-  // shows the player at its old landscape frame while the window turns.
-  const close = useCallback(() => {
-    navigation.setOptions({ animation: 'none' });
-    requestAnimationFrame(() => router.back());
-  }, [navigation, router]);
+  // The player has faded to black by now. The route's fade then turns that
+  // black into the portrait title page while UIKit turns the window.
+  const close = useCallback(() => router.back(), [router]);
   // A restored or linked route has no stream to play. Leave at once.
   useEffect(() => {
     if (launch) return;
