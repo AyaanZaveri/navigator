@@ -97,6 +97,20 @@
   padding: .75rem 1.25rem 1.25rem;
 }
 
+/* Profiles have no text below them, so the space under the names matches the space above the avatars. */
+.body:has(> .profiles) {
+  padding-block-end: .5rem;
+}
+
+/* One quiet note after the cards explains how the services combine. */
+.note {
+  margin: .25rem 0 0;
+  color: var(--muted-foreground);
+  font-size: .8125rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
 .hint {
   display: flex;
   align-items: center;

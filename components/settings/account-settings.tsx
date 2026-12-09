@@ -258,7 +258,7 @@ function ProfileSection({ account, pending, busy, retrying, onRetry, onSelect }:
         <span id={`${id}-label`} className="sr-only">{`${name} profile`}</span>
         <ProfilePicker provider={account.provider} labelledBy={`${id}-label`} describedBy={`${id}-description`}
             profiles={account.profiles} pending={pending} busy={busy} onSelect={onSelect} />
-        {/* The info button beside the page title shows this to everyone. Screen readers also hear it with the profiles. */}
+        {/* The note under the cards says this to everyone. Screen readers also hear it with the profiles. */}
         <p id={`${id}-description`} className="sr-only">
             {`Each profile has its own library, progress and add-ons. Add or edit profiles in ${name}.`}
         </p>
@@ -531,6 +531,9 @@ export function AccountSettings({ initial, initialJellyfin }: { initial?: Accoun
             {jellyfin ? <JellyfinCard status={jellyfin} busy={busy}
                 onSignIn={element => openSignIn("jellyfin", element)} onSignOut={() => void signOutOfJellyfin()} />
                 : jellyfin === undefined && <JellyfinPlaceholder />}
+            <p className={css.note}>
+                Continue Watching and watched history come from every service here, and your progress saves to each one. Each profile has its own library, progress and add-ons.
+            </p>
         </div>
         <PinDialog request={pinRequest} finalFocus={returnFocus}
             onClose={() => setPinRequest(null)}
