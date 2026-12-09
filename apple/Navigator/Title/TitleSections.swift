@@ -347,7 +347,7 @@ extension TypeRole {
 // MARK: Networks
 
 /// Credited TV networks (not streaming availability), with the bundled
-/// vector marks on small tiles (`network-credits.tsx`).
+/// vector marks on small tiles.
 struct NetworkCredits: View {
     let networks: [TitleCompany]
     let metrics: LayoutMetrics
@@ -372,52 +372,58 @@ struct NetworkCredits: View {
     }
 }
 
+/// One credited network: its bundled mark on a 112 × 56 tile, or its name
+/// when no mark matches. The mark replaces a visible name, so VoiceOver reads
+/// the name from the label.
 private struct NetworkTile: View {
     let network: TitleCompany
     @Environment(\.colorScheme) private var colorScheme
 
+    /// The largest drawing inside the tile. Marks get balanced sizes below
+    /// this limit (`MeasuredNetworkMark.size(fitting:)`).
+    private static let markLimit = CGSize(width: 88, height: 32)
+
     var body: some View {
         let surface = colorScheme == .dark ? Palette.card : Palette.secondary
-        VStack(spacing: Spacing.s) {
-            Group {
-                if let logo = network.networkLogo, let drawing = logo.drawing {
-                    let width = min(88, 34 * logo.aspect)
-                    NetworkMark(drawing: drawing, ink: Palette.foreground, surface: surface)
-                        .frame(width: width, height: width / logo.aspect)
-                } else {
-                    LucideIcon(.tv, size: 23).foregroundStyle(Palette.mutedForeground)
-                }
+        Group {
+            if let mark = network.measuredNetworkMark {
+                let size = mark.size(fitting: Self.markLimit)
+                NetworkMark(mark: mark, ink: Palette.foreground, surface: surface)
+                    .frame(width: size.width, height: size.height)
+            } else {
+                Text(network.name)
+                    .navigatorFont(.cardTitle)
+                    .foregroundStyle(Palette.foreground)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .padding(.horizontal, Spacing.m)
+                    .padding(.vertical, Spacing.xs)
             }
-            .padding(.horizontal, Spacing.m)
-            .padding(.vertical, Spacing.s)
-            .frame(width: 112, height: 56)
-            .background(surface, in: RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
-            Text(network.name)
-                .navigatorFont(.chip)
-                .foregroundStyle(Palette.mutedForeground)
-                .multilineTextAlignment(.center)
-                .frame(width: 112)
         }
+        .frame(width: 112)
+        .frame(minHeight: 56)
+        .background(surface, in: RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(network.name)
     }
 }
 
-/// Draws an SVG network mark with the theme's ink and the tile's surface.
+/// Draws a network mark from its drawn bounds with the theme's ink and the
+/// tile's surface.
 struct NetworkMark: View {
-    let drawing: SVGDrawing
+    let mark: MeasuredNetworkMark
     let ink: Color
     let surface: Color
 
     var body: some View {
         Canvas { context, size in
-            let box = drawing.viewBox
+            let box = mark.bounds
             guard box.width > 0, box.height > 0 else { return }
             let scale = min(size.width / box.width, size.height / box.height)
             context.translateBy(x: (size.width - box.width * scale) / 2, y: (size.height - box.height * scale) / 2)
             context.scaleBy(x: scale, y: scale)
             context.translateBy(x: -box.minX, y: -box.minY)
-            for shape in drawing.shapes {
+            for shape in mark.drawing.shapes {
                 var layer = context
                 if let clip = shape.clip { layer.clip(to: Path(clip)) }
                 let path = Path(shape.path)
