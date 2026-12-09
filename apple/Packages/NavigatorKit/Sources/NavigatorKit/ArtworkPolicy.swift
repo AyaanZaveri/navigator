@@ -35,3 +35,15 @@ public enum HeroPresentation {
         return parts
     }
 }
+
+/// Server image widths. Requests round up to a tier so one card asks for the
+/// same URL at every layout, which keeps caches warm across resizes.
+public enum ArtworkSize {
+    public static let tiers = [240, 360, 480, 720, 960, 1280, 1920, 2560, 3840]
+
+    /// The smallest tier at least `pixels` wide, or the largest tier.
+    public static func tier(forPixels pixels: Double) -> Int {
+        guard pixels.isFinite, pixels > 0 else { return tiers[0] }
+        return tiers.first { Double($0) >= pixels } ?? tiers[tiers.count - 1]
+    }
+}

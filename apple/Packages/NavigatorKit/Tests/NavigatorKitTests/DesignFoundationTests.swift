@@ -190,3 +190,26 @@ struct HeroPresentationTests {
         #expect(HeroPresentation.metadata(for: movie) == ["Movie"])
     }
 }
+
+struct ArtworkSizeTests {
+    @Test(arguments: [(0.0, 240), (240.0, 240), (241.0, 360), (432.0, 480), (3000.0, 3840), (9000.0, 3840), (Double.nan, 240)])
+    func roundsUpToATier(pixels: Double, tier: Int) {
+        #expect(ArtworkSize.tier(forPixels: pixels) == tier)
+    }
+}
+
+@Suite struct TimeLeftTests {
+    @Test func minutesOnly() {
+        #expect(TimeLeft.format(minutes: 42) == ("42m left", "42 minutes left"))
+        #expect(TimeLeft.format(minutes: 1).spoken == "1 minute left")
+    }
+
+    @Test func hoursAndMinutes() {
+        #expect(TimeLeft.format(minutes: 65) == ("1h 5m left", "1 hour 5 minutes left"))
+        #expect(TimeLeft.format(minutes: 120) == ("2h left", "2 hours left"))
+    }
+
+    @Test func negativeIsZero() {
+        #expect(TimeLeft.format(minutes: -3) == ("0m left", "0 minutes left"))
+    }
+}
