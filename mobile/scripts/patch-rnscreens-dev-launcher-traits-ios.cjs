@@ -11,6 +11,8 @@ const { dirname, join } = require('node:path');
 // expo-screen-orientation. Release builds have no launcher container.
 //
 // From the window root only, look through one container that is not a screen.
+// The root is the view controller with no parent and no presenter. Its view
+// can be out of the window while a full-screen modal covers it.
 const version = '4.26.2';
 const originalHash = '9f29a89644700df682894ccac44ce756a3242af36ede6380c979e49e0317f4e0';
 const marker = 'navigatorWindowTraitsChildViewController';
@@ -45,7 +47,9 @@ function sourceEdits() {
   if (lastViewController == nil || matches(lastViewController)) {
     return lastViewController;
   }
-  if (self.viewIfLoaded.window.rootViewController != self) {
+  // A full-screen modal takes the root's view out of the window, so do not
+  // ask the view. The window root has no parent and no presenter.
+  if (self.parentViewController != nil || self.presentingViewController != nil) {
     return nil;
   }
   UIViewController *nestedViewController = [[lastViewController childViewControllers] lastObject];
@@ -93,6 +97,6 @@ function patch(root) {
   if (hash(patched) !== patchedHash) throw new Error('UIViewController+RNScreens.mm patched hash mismatch');
   writeFileSync(file, patched);
 }
-const patchedHash = '7241f61a676c85ad330adc9546fa33dca67ef80d07b9460e3ac6f7a125323f43';
+const patchedHash = '18ec90d2320147e4f08e5e801ce850a637424b6a89aee6b6a76caa808ead0101';
 if (require.main === module) patch(dirname(require.resolve('react-native-screens/package.json')));
 module.exports = { patch, patchSource, sourceEdits, originalHash, patchedHash, marker, version, hash };

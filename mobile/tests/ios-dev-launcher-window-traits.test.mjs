@@ -43,7 +43,10 @@ test('only the window root looks through one launcher container', () => {
   // A direct screen child keeps its original precedence.
   assert.match(helper, /if \(lastViewController == nil \|\| matches\(lastViewController\)\) \{\n\s+return lastViewController;/);
   // Other view controllers never search deeper, and the root searches one level only.
-  assert.match(helper, /if \(self\.viewIfLoaded\.window\.rootViewController != self\) \{\n\s+return nil;/);
+  // The window root has no parent and no presenter. Do not read its view's
+  // window: a full-screen modal removes that view during playback.
+  assert.match(helper, /if \(self\.parentViewController != nil \|\| self\.presentingViewController != nil\) \{\n\s+return nil;/);
+  assert.doesNotMatch(helper, /viewIfLoaded\.window/);
   assert.equal(helper.match(/childViewControllers\]/g)?.length, 2);
   // Orientation, status bar and home indicator lookups all use the helper.
   assert.match(source, /findChildRNSOrientationProvidingViewController\n\{\n\s+UIViewController \*lastViewController = \[self navigatorWindowTraitsChildViewController:/);
