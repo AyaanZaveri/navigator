@@ -193,6 +193,8 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   });
   const [streamScreenVisible, setStreamScreenVisible] = useState(false);
   // Full-screen streams and playback own Back while covering the detail route.
+  // Android stops drawing the detail page only while the player fully covers it.
+  const [playerCovering, setPlayerCovering] = useState(false);
   const [playback, setPlayback] = useState<Extract<StreamPlayback, { kind: 'native' }> & { title: string; metadata: PlayerMetadata; resumePosition?: number; target?: StreamTarget }>();
   useLayoutEffect(() => {
     if (Platform.OS !== 'ios') return;
@@ -392,12 +394,12 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
     <View ref={menuHost.root} collapsable={false} testID="title-detail-page" className="flex-1 bg-background">
       {/* On Android opacity zero still traverses the covered artwork render tree.
           Native display:none skips that work without unmounting the detail page. */}
-      <BlurTargetView ref={blurTarget} style={{ flex: 1, display: android && playback ? 'none' : 'flex' }} pointerEvents={streamScreenVisible || playback ? 'none' : 'auto'} accessibilityElementsHidden={streamScreenVisible || !!playback} importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}>
+      <BlurTargetView ref={blurTarget} style={{ flex: 1, display: android && playback && playerCovering ? 'none' : 'flex' }} pointerEvents={streamScreenVisible || playback ? 'none' : 'auto'} accessibilityElementsHidden={streamScreenVisible || !!playback} importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}>
       {android ? <GestureDetector gesture={scrollGesture}>{detailScroll}</GestureDetector> : detailScroll}
       </BlurTargetView>
       <View pointerEvents={streamScreenVisible || playback ? 'none' : 'box-none'} accessibilityElementsHidden={streamScreenVisible || !!playback}
         importantForAccessibility={menuHost.isOpen || streamScreenVisible || playback ? 'no-hide-descendants' : 'auto'}
-        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: toolbar.toolbarHeight, display: android && playback ? 'none' : 'flex' }}>
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: toolbar.toolbarHeight, display: android && playback && playerCovering ? 'none' : 'flex' }}>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.background }, header.surfaceStyle]} />
         <View pointerEvents="box-none" style={{ position: 'absolute', ...(leadingCompact && I18nManager.isRTL ? { right: right + toolbar.backGutter } : { left: left + toolbar.backGutter }), top: toolbar.toolbarPaddingTop }}>
           <BackControl testID="title-detail-back" onBack={goBack} collapsed={header.visibility.surface} collapsedSurfaceStyle={header.surfaceStyle} />
@@ -413,7 +415,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
       <PortalHost name={menuHost.name} />
       {artworkReady && streamRequest && <StreamSelector key={streamRequest.sequence} target={streamRequest.target}
         episodeLabel={requestLabel} identity={streamIdentity} onScreenVisibilityChange={setStreamScreenVisible} onSelect={playStream} animateEntrance={secondaryReady} blurTarget={blurTarget} />}
-      {playback && <ActiveCatalogPlayer title={playback.title} metadata={playback.metadata} source={playback.source} resumePosition={playback.resumePosition} onProgress={reportProgress} onClose={() => setPlayback(undefined)} />}
+      {playback && <ActiveCatalogPlayer title={playback.title} metadata={playback.metadata} source={playback.source} resumePosition={playback.resumePosition} onProgress={reportProgress} onCoveredChange={setPlayerCovering} onClose={() => { setPlayback(undefined); setPlayerCovering(false); }} />}
     </View>
     </BottomSheetModalProvider>
   );

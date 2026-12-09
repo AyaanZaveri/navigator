@@ -14,11 +14,13 @@ import { X } from 'lucide-react-native';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, BackHandler, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { usePlayerSafeArea } from './use-player-safe-area';
 import { Screen, ScreenContainer } from 'react-native-screens';
 import { PlayerChromeButton } from './player-chrome-button';
 import { PlayerBackContext } from './player-back-context';
-import { PlayerOverlay } from './player-overlay';
+import { OVERLAY_EASE, PlayerCoverContext, PlayerLoadingArtwork, PlayerOverlay } from './player-overlay';
 import { extractExpoThumbnail } from './expo-thumbnail';
 import type { CatalogPlayerProps, PlayerController } from './player-types';
 
@@ -283,6 +285,11 @@ function UnavailablePlayerMessage({ message, onClose }: { message: string; onClo
   );
 }
 
+// Opacity only, so reduced motion keeps these cross-fades.
+const COVER_IN = { duration: 220, easing: OVERLAY_EASE, reduceMotion: ReduceMotion.Never };
+const COVER_OVER_VIDEO = { duration: 180, easing: OVERLAY_EASE, reduceMotion: ReduceMotion.Never };
+const COVER_OUT = { duration: 220, easing: OVERLAY_EASE, reduceMotion: ReduceMotion.Never };
+
 function CatalogVideoSession({
   source,
   metadata,
@@ -327,10 +334,17 @@ function CatalogVideoSession({
   );
 }
 
-export function CatalogPlayer({ title, metadata, source, resumePosition, onProgress, onClose }: CatalogPlayerProps) {
+export function CatalogPlayer({ title, metadata, source, resumePosition, onProgress, onClose, onCoveredChange }: CatalogPlayerProps) {
   const navigation = useNavigation<{ setOptions?: (options: Record<string, unknown>) => void }>();
   const [attempt, setAttempt] = useState(0);
   const [closing, setClosing] = useState(false);
+  // The title artwork covers each window rotation instead of a black screen.
+  // It fades in over the detail page, hands off to the overlay's matching
+  // loader, fades in over the video on close and fades out to the detail page.
+  const [opened, setOpened] = useState(false);
+  const [videoCovered, setVideoCovered] = useState(false);
+  const coverOpacity = useSharedValue(0);
+  const coverStyle = useAnimatedStyle(() => ({ opacity: coverOpacity.get() }));
   const [rotationRequested, setRotationRequested] = useState(false);
   const [restoringOrientation, setRestoringOrientation] = useState(false);
   const [barsRestored, setBarsRestored] = useState(false);
@@ -344,6 +358,17 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
     [metadata, title],
   );
   useAndroidBackPreviewBlocked(true);
+  const onCoveredChangeRef = useRef(onCoveredChange);
+  useLayoutEffect(() => { onCoveredChangeRef.current = onCoveredChange; }, [onCoveredChange]);
+
+  useEffect(() => {
+    coverOpacity.set(withTiming(1, COVER_IN, finished => {
+      if (finished) scheduleOnRN(setOpened, true);
+    }));
+  }, [coverOpacity]);
+  useEffect(() => {
+    if (opened) onCoveredChangeRef.current?.(true);
+  }, [opened]);
 
   // Android can expose the Activity decor during the system rotation, outside
   // the current React layout bounds. Prepare that native background before
@@ -371,28 +396,38 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
     };
   }, []);
 
-  // onLayout arrives before the first draw. Keep the black cover for a full
+  // onLayout arrives before the first draw. Keep the opaque cover for a full
   // frame before asking Android to capture and rotate the window snapshot.
   const hasLayout = bounds.width > 0 && bounds.height > 0;
   useEffect(() => {
-    if (!hasLayout || !rotationBackgroundReady || rotationRequested || closing) return;
+    if (!opened || !hasLayout || !rotationBackgroundReady || rotationRequested || closing) return;
     let paintFrame = 0;
     const frame = requestAnimationFrame(() => {
       paintFrame = requestAnimationFrame(() => setRotationRequested(true));
     });
     return () => { cancelAnimationFrame(frame); cancelAnimationFrame(paintFrame); };
-  }, [closing, hasLayout, rotationBackgroundReady, rotationRequested]);
+  }, [closing, hasLayout, opened, rotationBackgroundReady, rotationRequested]);
 
-  // Match that handoff on exit. Remove the video and render the black cover
-  // before allowing the OS to restore the original orientation.
+  // The overlay's loader replaces the cover when playback mounts. Start the
+  // next cover from transparent so it can fade in over the video.
   useEffect(() => {
-    if (!closing || restoringOrientation) return;
+    if (ready) coverOpacity.set(0);
+  }, [coverOpacity, ready]);
+
+  // Match that handoff on exit. Fade the cover in over the video, remove the
+  // video and paint before allowing the OS to restore the original orientation.
+  useEffect(() => {
+    if (!closing) return;
+    coverOpacity.set(withTiming(1, COVER_OVER_VIDEO, () => scheduleOnRN(setVideoCovered, true)));
+  }, [closing, coverOpacity]);
+  useEffect(() => {
+    if (!videoCovered || restoringOrientation) return;
     let paintFrame = 0;
     const frame = requestAnimationFrame(() => {
       paintFrame = requestAnimationFrame(() => setRestoringOrientation(true));
     });
     return () => { cancelAnimationFrame(frame); cancelAnimationFrame(paintFrame); };
-  }, [closing, restoringOrientation]);
+  }, [videoCovered, restoringOrientation]);
 
   useLayoutEffect(() => {
     if (Platform.OS !== 'ios') return;
@@ -419,7 +454,8 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
     return () => clearTimeout(timer);
   }, [closing, ready, rotationRequested]);
 
-  // Keep the black canvas over the detail screen during the return rotation.
+  // Keep the cover over the detail screen during the return rotation, then
+  // fade it out to reveal the detail screen.
   const onCloseRef = useRef(onClose);
   useLayoutEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   const closeCompleted = useRef(false);
@@ -428,11 +464,12 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
     closeCompleted.current = true;
     setBarsRestored(true);
   }, []);
+  const completeClose = useCallback(() => onCloseRef.current(), []);
   useEffect(() => {
     if (!barsRestored) return;
-    const frame = requestAnimationFrame(() => onCloseRef.current());
-    return () => cancelAnimationFrame(frame);
-  }, [barsRestored]);
+    onCoveredChangeRef.current?.(false);
+    coverOpacity.set(withTiming(0, COVER_OUT, () => scheduleOnRN(completeClose)));
+  }, [barsRestored, completeClose, coverOpacity]);
   useEffect(() => {
     if (!restoringOrientation || !hasLayout) return;
     // Do not dismiss the cover on the still-landscape layout during a return
@@ -456,9 +493,11 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
     return () => subscription.remove();
   }, [handleClose]);
 
+  const coverMounted = !ready || closing;
+  const opaque = (opened || videoCovered) && !barsRestored;
   return (
     <GestureHandlerRootView
-      style={styles.playerRoot}
+      style={[styles.playerRoot, opaque && styles.playerRootOpaque]}
       collapsable={false}
       accessibilityViewIsModal
       onLayout={({ nativeEvent: { layout } }) => {
@@ -475,8 +514,9 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
           <Screen activityState={2} statusBarHidden={!barsRestored} navigationBarHidden={!barsRestored} screenOrientation={restoringOrientation ? 'default' : 'landscape'} />
         </ScreenContainer>
       )}
-      {ready && !closing && (
+      {ready && !videoCovered && (
         <GlassAvailabilityProvider>
+          <PlayerCoverContext.Provider value>
           <PlayerBackContext.Provider value={playerBackHandler}>
             <CatalogVideoSession
               key={attempt}
@@ -488,7 +528,14 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
               onRetry={() => setAttempt(value => value + 1)}
             />
           </PlayerBackContext.Provider>
+          </PlayerCoverContext.Provider>
         </GlassAvailabilityProvider>
+      )}
+      {coverMounted && (
+        // Block the fading controls while the cover hides them on close.
+        <Animated.View pointerEvents={closing ? 'auto' : 'none'} style={[StyleSheet.absoluteFill, coverStyle]}>
+          <PlayerLoadingArtwork metadata={resolvedMetadata} visible still progress={!closing} />
+        </Animated.View>
       )}
     </GestureHandlerRootView>
   );
@@ -496,7 +543,8 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
 
 const styles = StyleSheet.create({
   orientationBridge: { position: 'absolute', width: 0, height: 0, opacity: 0 },
-  playerRoot: { ...StyleSheet.absoluteFill, zIndex: 100, backgroundColor: '#000000' },
+  playerRoot: { ...StyleSheet.absoluteFill, zIndex: 100 },
+  playerRootOpaque: { backgroundColor: '#000000' },
   unavailable: { flex: 1, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
   unavailableTop: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row' },
   unavailableText: { color: '#ffffff', textAlign: 'center', fontSize: 15, lineHeight: 22 },

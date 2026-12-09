@@ -37,7 +37,7 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react-native';
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -67,7 +67,12 @@ import { PlayerSubtitleText } from './player-subtitle-text';
 import { PlayerTimeline } from './player-timeline';
 import type { PlayerController, PlayerDrawerPanel } from './player-types';
 
-const OVERLAY_EASE = Easing.bezier(0.23, 1, 0.32, 1);
+export const OVERLAY_EASE = Easing.bezier(0.23, 1, 0.32, 1);
+
+/** True when CatalogPlayer already shows the loading artwork as its rotation
+ * cover. The overlay then takes over at full opacity, so the handoff does not
+ * fade through black. */
+export const PlayerCoverContext = createContext(false);
 
 const PlayerElapsedTime = memo(function PlayerElapsedTime({ clock, currentTime, progressed, width }: {
   clock: ScrubClock; currentTime: number; progressed: boolean; width?: number;
@@ -842,10 +847,18 @@ export function loadingWordmarkSlot(width: number, height: number) {
   };
 }
 
-/** Keep the artwork and wordmark together through the first-frame crossfade. */
-function PlayerLoadingArtwork({ metadata, visible }: { metadata: PlayerMetadata; visible: boolean }) {
+/** Keep the artwork and wordmark together through the first-frame crossfade.
+ * A still layer holds the first keyframe of each loop, so the animated layer
+ * that replaces it starts from the same pose. */
+export function PlayerLoadingArtwork({ metadata, visible, still = false, progress = true }: {
+  metadata: PlayerMetadata;
+  visible: boolean;
+  still?: boolean;
+  progress?: boolean;
+}) {
+  const covered = useContext(PlayerCoverContext);
   const [mounted, setMounted] = useState(visible);
-  const opacity = useSharedValue(0);
+  const opacity = useSharedValue(visible && (still || covered) ? 1 : 0);
   const fade = useAnimatedStyle(() => ({ opacity: opacity.get() }));
   useEffect(() => {
     opacity.set(withTiming(visible ? 1 : 0, {
@@ -887,7 +900,9 @@ function PlayerLoadingArtwork({ metadata, visible }: { metadata: PlayerMetadata;
       />}
       <View style={styles.loadingScrim} />
       <View style={styles.loadingStack}>
-        <Animated.View style={reducedMotion ? styles.loadingLogoReduced : styles.loadingLogo}>
+        <Animated.View style={still
+          ? reducedMotion ? styles.loadingLogoReducedStill : styles.loadingLogoStill
+          : reducedMotion ? styles.loadingLogoReduced : styles.loadingLogo}>
           {logo ? <TitleWordmark
             logo={logo}
             uri={metadata.logo}
@@ -895,8 +910,10 @@ function PlayerLoadingArtwork({ metadata, visible }: { metadata: PlayerMetadata;
             slot={loadingWordmarkSlot(width, height)}
           /> : !metadata.logo && <Text numberOfLines={2} style={styles.loadingFallback}>{metadata.title}</Text>}
         </Animated.View>
-        <View style={[styles.loadingTrack, { width: Math.min(shortSide * 0.36, 180) }]}>
-          <Animated.View style={reducedMotion ? styles.loadingBarReduced : styles.loadingBar} />
+        <View style={[styles.loadingTrack, { width: Math.min(shortSide * 0.36, 180) }, !progress && styles.loadingTrackHidden]}>
+          <Animated.View style={still
+            ? reducedMotion ? styles.loadingBarReducedStill : styles.loadingBarStill
+            : reducedMotion ? styles.loadingBarReduced : styles.loadingBar} />
         </View>
       </View>
     </Animated.View>
@@ -980,12 +997,19 @@ const styles = StyleSheet.create({
     animationTimingFunction: 'ease-in-out',
     animationIterationCount: 'infinite',
   },
+  // The first keyframe of each loop. The bar starts outside its track.
+  loadingLogoStill: { opacity: 0.72, transform: [{ scale: 0.985 }] },
+  loadingLogoReducedStill: { opacity: 0.8 },
   loadingTrack: {
     height: 3,
     borderRadius: 1.5,
     overflow: 'hidden',
     backgroundColor: 'rgba(255, 255, 255, 0.18)',
   },
+  // Keep the track's space so the wordmark does not move when it hides.
+  loadingTrackHidden: { opacity: 0 },
+  loadingBarStill: { width: '40%', height: '100%', opacity: 0 },
+  loadingBarReducedStill: { width: '100%', height: '100%', backgroundColor: 'rgba(255, 255, 255, 0.6)', opacity: 0.35 },
   // An indeterminate segment. Percent translations use the segment's own width.
   loadingBar: {
     width: '40%',

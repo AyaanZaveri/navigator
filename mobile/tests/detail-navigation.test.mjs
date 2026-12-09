@@ -87,7 +87,7 @@ test('closing streams or playback preserves the title scroll position and select
   const stream = readFileSync(new URL('../components/details/stream-selector.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(detail, /returnEpisode|revealEpisodeOnReturn|detailScrollRef|episodeRailReturnOffset/);
   assert.doesNotMatch(stream, /onPrepareReturn/);
-  assert.match(detail, /onClose=\{\(\) => setPlayback\(undefined\)\}/);
+  assert.match(detail, /onClose=\{\(\) => \{ setPlayback\(undefined\); setPlayerCovering\(false\); \}\}/);
   assert.match(detail, /const playEpisode = episodeForSeason\(episodes, season, selectedEpisode\)/);
   assert.match(stream, /<StreamPageTransition animateEntrance=\{animateEntrance\} closing=\{screenClosing\} onDismissed=\{dismissed\}/);
 });

@@ -324,7 +324,15 @@ test('player uses iOS Liquid Glass and inexpensive Android chrome, landscape lau
   assert.match(catalog, /autoHideHomeIndicator: false/);
   assert.match(catalog, /setBarsRestored\(true\)/);
   assert.match(catalog, /initialLandscape.current !== null && \(bounds.width > bounds.height\) !== initialLandscape.current/);
-  assert.match(catalog, /ready && !closing &&/);
+  assert.match(catalog, /ready && !videoCovered &&/);
+  // The title artwork, not a black screen, covers each rotation.
+  assert.match(catalog, /<PlayerLoadingArtwork metadata=\{resolvedMetadata\} visible still progress=\{!closing\} \/>/);
+  assert.match(catalog, /<PlayerCoverContext.Provider value>/);
+  assert.match(catalog, /if \(!opened \|\| !hasLayout \|\| !rotationBackgroundReady/);
+  assert.match(catalog, /withTiming\(1, COVER_OVER_VIDEO, \(\) => scheduleOnRN\(setVideoCovered, true\)\)/);
+  assert.match(catalog, /withTiming\(0, COVER_OUT, \(\) => scheduleOnRN\(completeClose\)\)/);
+  assert.doesNotMatch(catalog, /playerRoot: \{[^}]*backgroundColor/, 'the root stays clear while the cover fades in and out');
+  assert.match(overlay, /useSharedValue\(visible && \(still \|\| covered\) \? 1 : 0\)/);
   assert.match(catalog, /SystemUI\.setBackgroundColorAsync\('#000000'\)/);
   assert.match(catalog, /SystemUI\.getBackgroundColorAsync\(\)/);
   assert.match(catalog, /SystemUI\.setBackgroundColorAsync\(previousBackground\)/);
@@ -358,8 +366,9 @@ test('Android playback popovers use opaque surfaces without live blur', () => {
 
 test('Android playback hides covered artwork from native tree preparation without unmounting it', () => {
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
-  assert.match(detail, /<BlurTargetView[^>]*display: android && playback \? 'none' : 'flex'/);
-  assert.match(detail, /height: toolbar.toolbarHeight, display: android && playback \? 'none' : 'flex'/);
+  assert.match(detail, /<BlurTargetView[^>]*display: android && playback && playerCovering \? 'none' : 'flex'/);
+  assert.match(detail, /height: toolbar.toolbarHeight, display: android && playback && playerCovering \? 'none' : 'flex'/);
+  assert.match(detail, /onCoveredChange=\{setPlayerCovering\}/);
   assert.match(detail, /<GestureDetector gesture=\{scrollGesture\}>\{detailScroll\}<\/GestureDetector>/);
 });
 
