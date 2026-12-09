@@ -21,6 +21,8 @@ struct HeroCarousel: View {
     @State private var ready: Set<String> = []
     @State private var warmRail = false
     @State private var details: [String: CatalogTitle] = [:]
+    /// Titles whose fresh metadata already arrived during this visit.
+    @State private var refreshed: Set<String> = []
     @State private var resolving = false
     @State private var playError: String?
 
@@ -63,11 +65,13 @@ struct HeroCarousel: View {
         .accessibilityIdentifier("home-hero")
         .task(id: current.id) {
             let entry = current
-            guard details[entry.id] == nil, let detail = await entry.homeDetail(), !Task.isCancelled else { return }
-            details[entry.id] = detail
+            guard !refreshed.contains(entry.id) else { return }
+            await entry.loadHomeDetail { details[entry.id] = $0 }
+            if !Task.isCancelled { refreshed.insert(entry.id) }
         }
         .onChange(of: items.map(\.id)) { _, ids in
             details = details.filter { ids.contains($0.key) }
+            refreshed = refreshed.filter { ids.contains($0) }
             resetMotion()
         }
         .onDisappear { resetMotion() }
@@ -132,32 +136,31 @@ struct HeroCarousel: View {
     }
 
     private var actions: some View {
-        GlassGroup {
-            HStack(spacing: Spacing.m) {
-                Button {
-                    haptics.play(.impact)
-                    router.open(.title(for: merged(current).homeItem), zoomSourceID: zoomID)
-                } label: {
-                    ViewActionLabel()
-                }
-                .pillButton(.action, minWidth: ControlMetrics.pillMinWidth)
-                .accessibilityLabel("View \(current.title.name)")
-                .accessibilityIdentifier("hero-view-\(current.homeItem.id)")
-
-                Button {
-                    if model.service == nil {
-                        signIn()
-                    } else {
-                        Task { await play() }
-                    }
-                } label: {
-                    PlayActionLabel(isLoading: resolving)
-                }
-                .pillButton(.action, minWidth: ControlMetrics.pillMinWidth)
-                .disabled(resolving)
-                .accessibilityLabel("Play \(current.title.name)")
-                .accessibilityIdentifier("hero-play-\(current.homeItem.id)")
+        HStack(spacing: Spacing.m) {
+            Button {
+                haptics.play(.impact)
+                router.open(.title(for: merged(current).homeItem), zoomSourceID: zoomID)
+            } label: {
+                ViewActionLabel()
             }
+            .pillButton(.action, minWidth: ControlMetrics.pillMinWidth)
+            .accessibilityLabel("View \(current.title.name)")
+            .accessibilityIdentifier("hero-view-\(current.homeItem.id)")
+
+            Button {
+                if model.service == nil {
+                    signIn()
+                } else {
+                    Task { await play() }
+                }
+            } label: {
+                PlayActionLabel(isLoading: resolving)
+            }
+            // Owner-approved addition to mobile's View-only hero: a quieter glass Play.
+            .pillButton(.secondary)
+            .disabled(resolving)
+            .accessibilityLabel("Play \(current.title.name)")
+            .accessibilityIdentifier("hero-play-\(current.homeItem.id)")
         }
     }
 
@@ -246,7 +249,8 @@ struct HeroCarousel: View {
         let anchor: Int
         var target = 0.0
         var progress = 0.0
-        var ticked: Int?
+        /// The slide the presented midpoint currently points at.
+        var detent: Int
     }
 
     private struct RailScrub {
@@ -301,7 +305,7 @@ struct HeroCarousel: View {
             railScrub = nil
             settle = nil
             pending = nil
-            swipe = Swipe(from: visible, anchor: selected, target: HeroMotion.drag(distance))
+            swipe = Swipe(from: visible, anchor: selected, target: HeroMotion.drag(distance), detent: selected)
             clock.start(advanceFrame)
         case .changed:
             swipe?.target = HeroMotion.drag(distance)
@@ -314,7 +318,7 @@ struct HeroCarousel: View {
             let source = visible
             let initialVelocity = velocity * side / max(0.25, 1 - source.weights[index])
             beginSettle(Settle(from: source, index: index, side: side, mode: .swipe(velocity: initialVelocity),
-                               tick: index != swipe.anchor && swipe.ticked != index))
+                               tick: index != swipe.anchor && swipe.detent != index))
         default:
             break
         }
@@ -357,9 +361,13 @@ struct HeroCarousel: View {
             let direction = swipe.progress < 0 ? -1 : 1
             let incoming = wrapped(swipe.anchor + direction)
             frame = swipe.from.toward(incoming, side: Double(direction), fraction: abs(swipe.progress))
-            if abs(swipe.progress) >= 0.5, swipe.ticked != incoming {
+            // One tick each time the presented midpoint changes slide, back
+            // to the anchor too. A small return margin absorbs finger jitter.
+            let threshold = swipe.detent == incoming ? 0.46 : 0.5
+            let detent = abs(swipe.progress) >= threshold ? incoming : swipe.anchor
+            if detent != swipe.detent {
                 haptics.play(.carousel)
-                swipe.ticked = incoming
+                swipe.detent = detent
             }
             self.swipe = swipe
         } else if var settle {
@@ -409,7 +417,7 @@ private struct HeroArtwork: View {
     let ready: () -> Void
 
     var body: some View {
-        ProgressiveArtwork(sources: [entry.title.textlessBackdrop, entry.title.backdrop, entry.title.poster].compactMap { $0 },
+        ProgressiveArtwork(sources: ArtworkURL.hero(entry.title),
                            quality: .carousel, identity: entry.id, reveal: reveal, onReady: ready)
     }
 }
