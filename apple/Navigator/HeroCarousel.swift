@@ -78,9 +78,9 @@ struct HeroCarousel: View {
             // In light mode, every slide's plain logo, current slide first.
             guard colorScheme == .light, !items.isEmpty else { return }
             let order = items.indices.map { wrapped(selected + $0) }
-            let titles = order.compactMap { index -> (title: PlainLogoTitle, logo: URL?)? in
+            let titles = order.compactMap { index in
                 let entry = merged(items[index])
-                return PlainLogoTitle(kind: entry.title.kind, imdbID: entry.title.id, tmdbID: entry.title.tmdbID).map { ($0, entry.title.logo) }
+                return PlainLogoTitle(kind: entry.title.kind, imdbID: entry.title.id, tmdbID: entry.title.tmdbID)
             }
             await PlainLogos.shared.prefetch(titles, token: model.metadataSettings.preferences.tmdbToken)
         }
@@ -151,7 +151,9 @@ struct HeroCarousel: View {
         ZStack(alignment: .bottomLeading) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
                 if warmRail || isNeighbor(index) || visible.copyWeights[index] > 0 {
-                    HeroCopy(entry: merged(entry), metrics: metrics)
+                    // No text title while the provider's details may still bring a logo.
+                    HeroCopy(entry: merged(entry), metrics: metrics,
+                             waitsForLogo: merged(entry).title.logo == nil && !refreshed.contains(entry.id))
                         .opacity(pow(visible.copyWeights[index], 1.35))
                         .offset(x: reduceMotion ? 0 : visible.offsets[index] * offsetDirection * min(160, metrics.width * 0.32))
                         .accessibilityHidden(index != selected)
@@ -482,6 +484,7 @@ private struct HeroArtwork: View {
 private struct HeroCopy: View {
     let entry: CatalogEntry
     let metrics: LayoutMetrics
+    var waitsForLogo = false
 
     var body: some View {
         VStack(alignment: metrics.isWide ? .leading : .center, spacing: 0) {
@@ -489,6 +492,7 @@ private struct HeroCopy: View {
                 url: entry.title.logo,
                 title: entry.title.name,
                 plainTitle: PlainLogoTitle(kind: entry.title.kind, imdbID: entry.title.id, tmdbID: entry.title.tmdbID),
+                waitsForLogo: waitsForLogo,
                 slot: CGSize(width: metrics.logoSize.width, height: (metrics.logoSize.height * 0.92).rounded()),
                 alignment: metrics.isWide ? .bottomLeading : .bottom,
                 canvasWidth: metrics.heroCopyWidth

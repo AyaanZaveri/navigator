@@ -74,8 +74,11 @@ struct TitleWordmark: View {
         // fade, as when returning to a title.
         let seeded = url.flatMap(Self.cachedLogo)
         _loaded = State(initialValue: seeded)
-        _plain = State(initialValue: plainTitle.flatMap { PlainLogos.shared.cached($0) }.flatMap(Self.cachedLogo))
-        _visible = State(initialValue: seeded != nil || (url == nil && !waitsForLogo))
+        let seededPlain = plainTitle.flatMap { PlainLogos.shared.cached($0) }.flatMap(Self.cachedLogo)
+        _plain = State(initialValue: seededPlain)
+        _failed = State(initialValue: url == nil && !waitsForLogo && plainTitle == nil)
+        // With no logo URL, the text waits while a plain logo may still come.
+        _visible = State(initialValue: seeded != nil || seededPlain != nil || (url == nil && !waitsForLogo && plainTitle == nil))
     }
 
     var body: some View {
@@ -87,7 +90,7 @@ struct TitleWordmark: View {
                     logo(shown)
                         .id(shown.url)
                         .transition(.opacity)
-                } else if failed || (url == nil && !waitsForLogo) {
+                } else if failed {
                     fallback
                 }
             }
@@ -111,11 +114,10 @@ struct TitleWordmark: View {
         ImagePipeline.shared.cached(url).map { Loaded(url: url, image: $0, analysis: ImagePipeline.shared.cachedWordmark(url)) }
     }
 
-    /// The plain logo in light mode once there is a primary logo, else the
-    /// primary logo.
+    /// The plain logo in light mode when there is one, else the primary logo.
     private var shown: Loaded? {
-        guard let loaded else { return nil }
-        return colorScheme == .light ? plain ?? loaded : loaded
+        if colorScheme == .light, let plain { return plain }
+        return loaded
     }
 
     private func logo(_ loaded: Loaded) -> some View {
@@ -146,10 +148,21 @@ struct TitleWordmark: View {
             .frame(width: max(0, slot.width), height: max(0, slot.height), alignment: Alignment(horizontal: alignment.x < 0.25 ? .leading : alignment.x > 0.75 ? .trailing : .center, vertical: alignment.y > 0.75 ? .bottom : alignment.y < 0.25 ? .top : .center))
     }
 
+    /// The longest a logo stays hidden while its plain version is looked up.
+    /// Past it, the colored logo shows and stays for this view.
+    private static let plainWait = Duration.seconds(4)
+
     private func load() async {
+        // In light mode, the plain logo is looked up at the same time as the
+        // primary one, so waiting for it costs little.
+        let lookup = plainLookup()
         guard let url else {
-            failed = true
-            if !waitsForLogo { visible = true }
+            if let lookup, let found = await Self.value(of: lookup, within: Self.plainWait) {
+                plain = Self.cachedLogo(found)
+            }
+            guard !Task.isCancelled else { return }
+            failed = plain == nil
+            if plain != nil || !waitsForLogo { reveal() }
             return
         }
         // A new URL for the same title (a sharper size, a refreshed logo)
@@ -160,11 +173,12 @@ struct TitleWordmark: View {
                 let analysis = await ImagePipeline.shared.wordmark(for: url)
                 guard !Task.isCancelled else { return }
                 let primary = Loaded(url: url, image: image, analysis: analysis)
-                if wantsPlain(primary) {
-                    let lookup = Task { await loadPlain() }
-                    // On a first view, wait a moment for the plain logo, so
-                    // the colored one does not show and then swap.
-                    if !visible { await Self.first(lookup, within: .seconds(1)) }
+                // Only a colored logo waits for its plain version, and it never
+                // shows before it: the slot stays empty until the answer.
+                if let lookup, plain == nil, Self.wantsPlain(primary),
+                   let found = await Self.value(of: lookup, within: Self.plainWait) {
+                    guard !Task.isCancelled else { return }
+                    withAnimation(visible && !reduceMotion ? Motion.reveal : nil) { plain = Self.cachedLogo(found) }
                 }
                 guard !Task.isCancelled else { return }
                 loaded = primary
@@ -172,7 +186,7 @@ struct TitleWordmark: View {
                 reveal()
                 return
             }
-            guard loaded == nil else { return }
+            guard loaded == nil, plain == nil else { return }
             failed = true
             reveal()
             guard let delay = ArtworkRetry.delay(attempt: attempt, identity: url.absoluteString) else { return }
@@ -181,32 +195,38 @@ struct TitleWordmark: View {
         }
     }
 
-    /// True in light mode for a colored logo the wash would wash out.
-    private func wantsPlain(_ primary: Loaded) -> Bool {
-        guard colorScheme == .light, plain == nil, plainTitle != nil else { return false }
+    /// Starts the plain logo lookup in light mode, unless a logo already in
+    /// memory shows it is not needed. The task downloads and measures the
+    /// plain logo, so it is in memory when the task ends.
+    private func plainLookup() -> Task<URL?, Never>? {
+        guard colorScheme == .light, plain == nil, let plainTitle,
+              let token = metadataSettings?.preferences.tmdbToken,
+              loaded.map(Self.wantsPlain) ?? true else { return nil }
+        return Task {
+            guard let url = await PlainLogos.shared.url(for: plainTitle, token: token),
+                  Wordmark.isPlain(await ImagePipeline.shared.wordmark(for: url)) else { return nil }
+            return url
+        }
+    }
+
+    /// True for a colored logo the light-mode wash would wash out.
+    private static func wantsPlain(_ primary: Loaded) -> Bool {
         if case .tone = Wordmark.treatment(primary.analysis, light: true) { return true }
         return false
     }
 
-    private func loadPlain() async {
-        guard let plainTitle,
-              let url = await PlainLogos.shared.url(for: plainTitle, token: metadataSettings?.preferences.tmdbToken),
-              let image = await ImagePipeline.shared.image(for: url) else { return }
-        let analysis = await ImagePipeline.shared.wordmark(for: url)
-        guard Wordmark.isPlain(analysis) else { return }
-        withAnimation(visible && !reduceMotion ? Motion.reveal : nil) {
-            plain = Loaded(url: url, image: image, analysis: analysis)
-        }
-    }
-
-    /// Waits for `task` or `limit`, whichever ends first. The task keeps
-    /// running after the limit.
-    private static func first(_ task: Task<Void, Never>, within limit: Duration) async {
-        await withTaskGroup(of: Void.self) { group in
+    /// The task's value, or nil when `limit` passes first. The task keeps
+    /// running after the limit, and its answer is still kept per title.
+    private static func value(of task: Task<URL?, Never>, within limit: Duration) async -> URL? {
+        await withTaskGroup(of: URL?.self) { group in
             group.addTask { await task.value }
-            group.addTask { try? await Task.sleep(for: limit) }
-            await group.next()
+            group.addTask {
+                try? await Task.sleep(for: limit)
+                return nil
+            }
+            let first = await group.next() ?? nil
             group.cancelAll()
+            return first
         }
     }
 

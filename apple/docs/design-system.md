@@ -267,11 +267,15 @@ styles.
 - A colored logo is replaced in light mode by the title's plain logo, so
   every logo reads as the same ink. Pass `plainTitle` (a `PlainLogoTitle`
   with the IMDb ID) to allow this. `PlainLogos` makes one TMDB request for
-  the title's logos, checks up to 6 `w185` thumbnails in vote order (English
-  first), and uses the first all white (inked) or all black one
+  the title's logos, measures up to 6 `w92` thumbnails at once, and uses the
+  best voted (English first) all white (inked) or all black one
   (`Wordmark.isPlain`). The answer is kept per title on the device. The hero
-  looks up every slide ahead of time. A first view waits up to 1 s for the
-  plain logo; after that it crossfades in. It needs a TMDB token.
+  looks up every slide ahead of time, 3 titles at once. The lookup starts
+  with the primary logo, and a colored logo stays hidden until it answers
+  (at most 4 s), so neither the colored logo nor the text title shows
+  first. It needs a TMDB token.
+- TMDB logos are PNG only: an SVG (Severance's best voted logo) cannot be
+  decoded.
 - With no plain logo or no token, a colored logo keeps
   its hue but is darkened until its brightest tenth (the highlights of a
   metallic logo) is at most 0.35 relative luminance, never below 45% of its

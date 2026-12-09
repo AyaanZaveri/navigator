@@ -25,8 +25,8 @@ struct PlainLogoTitle: Hashable, Sendable {
 /// near-black ink, so every logo in the carousel reads the same way.
 ///
 /// - One TMDB request lists a title's logos, best voted first.
-/// - Up to `checkLimit` small thumbnails are measured, in that order. The
-///   first plain one wins.
+/// - Up to `checkLimit` tiny thumbnails are measured at once. The best
+///   voted plain one wins.
 /// - The answer, found or not, is kept per title in memory and on the device,
 ///   so each title is looked up once. A failed request is not kept.
 /// - Without a TMDB token, nothing is looked up.
@@ -72,37 +72,60 @@ final class PlainLogos {
         return url
     }
 
-    /// Finds the plain logos of titles about to show, in order, so each one
-    /// draws on its first view instead of swapping in. Only colored logos are
-    /// looked up.
-    func prefetch(_ titles: [(title: PlainLogoTitle, logo: URL?)], token: String?) async {
+    /// Finds and downloads the plain logos of titles about to show, a few at
+    /// a time in the given order, so each one draws on its first view.
+    func prefetch(_ titles: [PlainLogoTitle], token: String?) async {
         guard token != nil else { return }
-        for (title, logo) in titles {
-            guard !Task.isCancelled else { return }
-            guard let logo, !isKnown(title) || cached(title) != nil else { continue }
-            let analysis = await ImagePipeline.shared.wordmark(for: logo)
-            guard case .tone = Wordmark.treatment(analysis, light: true),
-                  let url = await url(for: title, token: token) else { continue }
-            // Downloads, decodes and measures it.
-            _ = await ImagePipeline.shared.wordmark(for: url)
+        var start = titles.startIndex
+        while start < titles.endIndex, !Task.isCancelled {
+            let batch = titles[start..<min(start + Self.prefetchWidth, titles.endIndex)]
+            let tasks = batch.map { title in
+                Task {
+                    guard let url = await self.url(for: title, token: token) else { return }
+                    // Downloads, decodes and measures it.
+                    _ = await ImagePipeline.shared.wordmark(for: url)
+                }
+            }
+            for task in tasks { await task.value }
+            start = batch.endIndex
         }
     }
+
+    /// Titles looked up at once by `prefetch`.
+    private static let prefetchWidth = 3
 
     private func find(_ title: PlainLogoTitle, token: String) async -> URL? {
         let client = TMDBClient(token: token)
         guard let paths = try? await client.logoPaths(kind: title.kind, imdbID: title.imdbID, tmdbID: title.tmdbID) else { return nil }
-        var checked = 0
-        for path in paths where checked < Self.checkLimit {
-            guard let thumbnail = TMDBClient.imageURL(path: path, size: "w185") else { continue }
-            checked += 1
-            guard let analysis = await ImagePipeline.shared.wordmark(for: thumbnail) else { continue }
-            if Wordmark.isPlain(analysis) {
-                remember(path, for: title)
-                return Self.displayURL(path)
+        // All thumbnails at once, at the smallest size that still measures
+        // color reliably (92 px wide). The best voted plain one wins, as soon
+        // as every better voted one is known not to be plain.
+        let candidates = Array(paths.prefix(Self.checkLimit))
+        let checks = candidates.map { path in
+            // nil when the thumbnail did not load.
+            Task { () -> Bool? in
+                guard let thumbnail = TMDBClient.imageURL(path: path, size: "w92") else { return false }
+                return await ImagePipeline.shared.wordmark(for: thumbnail).map(Wordmark.isPlain)
             }
         }
-        remember("", for: title)
-        return nil
+        var answer = ""
+        var complete = true
+        for (path, check) in zip(candidates, checks) {
+            switch await check.value {
+            case true?:
+                answer = path
+            case false?:
+                continue
+            case nil:
+                complete = false
+                continue
+            }
+            break
+        }
+        // A "none" from a failed download is not kept, so it is tried again.
+        guard !answer.isEmpty || complete else { return nil }
+        remember(answer, for: title)
+        return Self.displayURL(answer)
     }
 
     private func remember(_ answer: String, for title: PlainLogoTitle) {
