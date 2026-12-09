@@ -7,7 +7,8 @@ import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
 import { useMemo } from 'react';
-import { Platform, Pressable, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
+import { useViewport } from '@/lib/viewport';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const licenses = data as LicenseData;
@@ -17,7 +18,7 @@ const MAX_WIDTH = 680;
 export default function OpenSourceLicensesScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width } = useViewport();
   // Match the Settings column on iPad and tablets. The list itself stays full width so it scrolls anywhere.
   const sideInset = Math.max(0, (width - MAX_WIDTH) / 2);
   const rows = useMemo(() => licenseRows(licenseEntriesFor(licenses, Platform.OS)), []);
