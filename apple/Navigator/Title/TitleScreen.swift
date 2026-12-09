@@ -143,7 +143,12 @@ struct TitleScreen: View {
     /// as Settings chooses), then the server's, as mobile merges the
     /// provider's title over the library summary.
     private var logoURL: URL? {
-        artwork?.logo ?? model.details?.metadata?.logo ?? model.item.logo.flatMap { app.service?.imageURL($0, maxWidth: 1280) }
+        Self.logoURL(artwork: artwork, details: model.details, item: model.item, service: app.service)
+    }
+
+    /// The page's logo. `TitlePrefetch` loads the same one ahead of time.
+    static func logoURL(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem, service: JellyfinService?) -> URL? {
+        artwork?.logo ?? details?.metadata?.logo ?? item.logo.flatMap { service?.imageURL($0, maxWidth: 1280) }
     }
 
     /// The title's identity for its light-mode plain logo: the hero's or
@@ -157,11 +162,19 @@ struct TitleScreen: View {
     /// The handed-over backdrop, then the metadata source's, then the
     /// server's backdrop or poster, then the catalog poster.
     private func backdropURL(_ page: TitlePageGeometry) -> URL? {
-        let backdrop = model.item.backdrop ?? model.item.poster
+        Self.backdropURL(artwork: artwork, details: model.details, item: model.item, service: app.service,
+                         pixels: max(page.metrics.width, page.artworkHeight * 16 / 9) * displayScale)
+    }
+
+    /// The page's backdrop for a header `pixels` wide. `TitlePrefetch` loads
+    /// the same one ahead of time.
+    static func backdropURL(artwork: TitleArtwork?, details: TitleDetails?, item: MediaItem,
+                            service: JellyfinService?, pixels: CGFloat) -> URL? {
+        let backdrop = item.backdrop ?? item.poster
         return artwork?.backdrop
-            ?? model.details?.metadata?.backdrop
-            ?? app.artworkURL(backdrop, points: max(page.metrics.width, page.artworkHeight * 16 / 9), scale: displayScale)
-            ?? model.details?.metadata?.poster
+            ?? details?.metadata?.backdrop
+            ?? backdrop.flatMap { service?.imageURL($0, maxWidth: ArtworkSize.tier(forPixels: pixels)) }
+            ?? details?.metadata?.poster
     }
 
     // MARK: Hero

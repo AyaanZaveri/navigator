@@ -322,6 +322,7 @@ struct CardPressStyle: ButtonStyle {
 
 private struct CardPressBody<Label: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cardPressBegan) private var pressBegan
     let label: Label
     let isPressed: Bool
     let scale: CGFloat
@@ -331,7 +332,14 @@ private struct CardPressBody<Label: View>: View {
         label
             .scaleEffect(enabled && !reduceMotion && isPressed ? scale : 1)
             .animation(isPressed ? Motion.pressIn : Motion.pressOut, value: isPressed)
+            .onChange(of: isPressed) { if isPressed { pressBegan?() } }
     }
+}
+
+extension EnvironmentValues {
+    /// Runs when a card button is pressed down, before the tap ends, so the
+    /// page it opens can start loading (`TitlePrefetch`).
+    @Entry var cardPressBegan: (@MainActor () -> Void)?
 }
 
 extension View {

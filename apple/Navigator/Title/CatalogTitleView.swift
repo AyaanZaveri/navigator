@@ -25,7 +25,9 @@ struct CatalogTitleView: View {
     @State private var shownLogo: URL?
 
     var body: some View {
-        if let libraryItem {
+        // A title prefetching already found in the library opens as the
+        // library page from the first frame.
+        if let libraryItem = libraryItem ?? TitlePrefetch.shared.libraryItem(for: entry.title, service: model.service) {
             // The library page keeps the logo on screen instead of starting
             // over from the server's logo, which would blink and resize.
             TitleScreen(item: libraryItem, artwork: handoff)

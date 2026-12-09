@@ -46,7 +46,8 @@ struct MediaCard: View {
             .accessibilityLabel(accessibilityText)
             .accessibilityHint("Open title details")
             .accessibilityIdentifier(catalog.map { "media-card-\($0.id)" } ?? "poster-\(item.id)")
-            .prefetchesTitle(catalog?.title)
+            .prefetchesTitle(catalog?.title, item: catalog == nil ? item : nil,
+                             artwork: catalog.map { .catalog($0.title) })
             #if os(iOS)
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
             .contextMenu {
@@ -196,7 +197,7 @@ struct ContinueCard: View {
         .cardButton(pressScale: true, scale: Motion.episodePressScale)
         .accessibilityLabel(accessibilityText)
         .accessibilityIdentifier("continue-\(item.id)")
-        .prefetchesTitle(entry.entry.title)
+        .prefetchesTitle(entry.entry.title, artwork: pageArtwork)
         .contentShape(.contextMenuPreview, shape)
         .task(id: "\(entry.id)-\(model.metadataSettings.titleRevision)") {
             // Drop the old provider's copy before the new one loads.
@@ -341,13 +342,17 @@ struct ContinueCard: View {
         return text
     }
 
+    private var pageArtwork: TitleArtwork {
+        var artwork = TitleArtwork.catalog(catalog)
+        artwork.logo = logo
+        return artwork
+    }
+
     private func open() {
         haptics.play(.selection)
         // The card's logo is already decoded; the backdrop is the full-size
         // one the title page draws, not the card's 16:9 crop.
-        var artwork = TitleArtwork.catalog(catalog)
-        artwork.logo = logo
-        router.open(.title(for: item), zoomSourceID: zoomID, artwork: artwork)
+        router.open(.title(for: item), zoomSourceID: zoomID, artwork: pageArtwork)
     }
 
     private func resume() {

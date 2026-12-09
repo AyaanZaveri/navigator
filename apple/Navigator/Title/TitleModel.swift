@@ -137,7 +137,23 @@ final class TitleModel {
 
     // MARK: Loading
 
-    func load(service: JellyfinService, metadata: MetadataClient) async {
+    /// True when this library title's page is already in memory for the
+    /// current metadata source, so it draws whole on its first frame.
+    static func isSaved(id: String, revision: Int) -> Bool {
+        LibraryTitleMemory.saved[id]?.revision == revision
+    }
+
+    /// The loaded details, for prefetching the page's art.
+    var loadedDetails: TitleDetails? { details }
+
+    /// Loads what the page shows first (the details, seasons and episodes)
+    /// and keeps it in memory, without the ratings, related titles and
+    /// season facts that load after.
+    func warm(service: JellyfinService, metadata: MetadataClient) async {
+        await load(service: service, metadata: metadata, warmOnly: true)
+    }
+
+    func load(service: JellyfinService, metadata: MetadataClient, warmOnly: Bool = false) async {
         if loadedRevision != metadata.titleRevision {
             if loadedRevision != nil {
                 details = nil
@@ -159,6 +175,7 @@ final class TitleModel {
         _ = await (library, seriesData)
         guard details != nil else { return }
         save(scope: scope, revision: revision)
+        if warmOnly { return }
         // A Rotten Tomatoes score adds a badge. It never replaces the
         // server's details, so it can load after them.
         async let rating: Void = usesLibraryMetadata ? loadRating(metadata: metadata) : ()

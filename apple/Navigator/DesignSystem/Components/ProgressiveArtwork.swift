@@ -82,6 +82,10 @@ struct ProgressiveArtwork: View {
                     .id(displayedURL)
             }
         }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            // Title pages prefetched later draw at this size.
+            if quality == .full, size.width > 0, size.height > 0 { Self.lastFullSize = size }
+        }
         .overlay { ArtworkScrim(quality: quality, light: light) }
         .accessibilityHidden(true)
     }
@@ -176,6 +180,21 @@ private struct BlurPlane: View {
 
     static func bucket(_ width: CGFloat) -> CGFloat {
         max(160, (width / 160).rounded() * 160)
+    }
+}
+
+extension ProgressiveArtwork {
+    /// The size of the last title page backdrop drawn.
+    static var lastFullSize: CGSize?
+
+    /// Downloads `url` and makes its blur planes for a backdrop of `size`,
+    /// so a page that draws it later shows it whole on its first frame.
+    static func prewarm(_ url: URL, quality: ArtworkQuality, size: CGSize) async {
+        guard let source = await ImagePipeline.shared.image(for: url) else { return }
+        let width = BlurPlane.drawnWidth(size: size, source: source.size)
+        for layer in quality.layers {
+            _ = await ImagePipeline.shared.blurred(url, sigma: layer.sigma, displayWidth: width)
+        }
     }
 }
 

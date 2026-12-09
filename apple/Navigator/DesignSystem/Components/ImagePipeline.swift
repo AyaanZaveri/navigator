@@ -22,17 +22,30 @@ final class ImagePipeline {
     private var inFlight: [URL: Task<LoadedImage?, Never>] = [:]
     private var derivedInFlight: [String: Task<UIImage?, Never>] = [:]
     private var wordmarks: [URL: WordmarkAnalysis] = [:]
+    /// Logos, apart from the large artwork, so a screen of backdrops never
+    /// pushes them out. They are small.
+    private let logos = NSCache<NSURL, UIImage>()
     private var wordmarksInFlight: [URL: Task<WordmarkAnalysis?, Never>] = [:]
 
     init() {
         images.totalCostLimit = 256 << 20
+        logos.countLimit = 400
         derived.totalCostLimit = 64 << 20
     }
 
     // MARK: Images
 
     func cached(_ url: URL) -> UIImage? {
-        images.object(forKey: url as NSURL)
+        images.object(forKey: url as NSURL) ?? logos.object(forKey: url as NSURL)
+    }
+
+    /// Downloads `url` to the disk cache without decoding it, so a later
+    /// load is a fast disk hit and no memory is spent until then.
+    @concurrent
+    nonisolated func download(_ url: URL) async {
+        let request = URLRequest(url: url)
+        guard URLCache.shared.cachedResponse(for: request) == nil else { return }
+        _ = try? await URLSession.shared.data(for: request)
     }
 
     /// Loads and decodes one image. Concurrent requests for the same URL
@@ -128,6 +141,7 @@ final class ImagePipeline {
         if let analysis = wordmarks[url] { return analysis }
         if let task = wordmarksInFlight[url] { return await task.value }
         guard let image = await image(for: url) else { return nil }
+        logos.setObject(image, forKey: url as NSURL)
         let task = Task { await Self.analyze(LoadedImage(image: image, fromCache: true)) }
         wordmarksInFlight[url] = task
         let analysis = await task.value

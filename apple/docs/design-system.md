@@ -281,12 +281,23 @@ styles.
 - When a catalog page turns into the library page (the title is in the
   library), it hands over the logo it shows, so the logo does not blink or
   change size.
-- `.prefetchesTitle(_:)` on a card warms its title page while the card is on
-  screen: saved or fresh details (which bring the logo), the logo image and,
-  in light mode, the plain logo. `TitlePrefetch` runs 4 titles at a time,
-  newest first, drops cards that left the screen and keeps 24 requests at
-  most. Each title costs 1 or 2 metadata requests, once. `MediaCard` (with a
-  catalog entry) and `ContinueCard` use it.
+- `.prefetchesTitle(_:item:artwork:)` on a card gets its title page ready
+  while the card is on screen, for every metadata source (TMDB, Cinemeta,
+  Jellyfin). `TitlePrefetch` loads, once per title:
+  - a catalog title's provider details (unless saved on the device) and
+    whether the library has it. A title the library has then opens straight
+    as the library page, with no catalog page first;
+  - a library title's first page load (`TitleModel.warm`), which the page
+    draws on its first frame;
+  - the page's logo, decoded, and its backdrop, downloaded to disk only. The
+    backdrop is decoded, with its blur planes, when the card is pressed
+    (`cardPressBegan`), so the press and the zoom hide the work and a screen
+    of full-size backdrops never fills memory;
+  - in light mode, the plain logo.
+- It runs 4 titles at a time, top to bottom, drops cards that left the
+  screen and keeps 24 requests at most. Logos have their own small cache in
+  `ImagePipeline`, so large backdrops never push them out. `MediaCard` and
+  `ContinueCard` use it.
 - TMDB logos are PNG only: an SVG (Severance's best voted logo) cannot be
   decoded.
 - With no plain logo or no token, a colored logo keeps
