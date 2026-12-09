@@ -34,6 +34,9 @@ public final class AppModel {
         self.keychain = keychain
         self.clientInfo = clientInfo
         self.defaults = defaults
+        // A new provider or token changes the titles, so Home loads them again
+        // under the new revision instead of showing the old provider's cache.
+        metadataSettings.onTitleRevisionChange = { [weak self] in self?.reloadHomeForMetadata() }
     }
 
     /// A stable per-install device ID. Jellyfin uses it to manage sessions.
@@ -49,18 +52,31 @@ public final class AppModel {
         metadataSettings.restore()
         if let session = try? keychain.load() {
             service = JellyfinService(session: session, clientInfo: clientInfo)
-            homeStore = HomeStore(library: service, includeNextUp: false)
+            homeStore = makeHomeStore(library: service)
             phase = .signedIn
         } else {
+            homeStore = makeHomeStore(library: nil)
             phase = .signedOut
         }
+    }
+
+    /// Home reads titles through the selected provider and caches them under
+    /// its title revision, as mobile keys its queries.
+    private func makeHomeStore(library: JellyfinService?) -> HomeStore {
+        HomeStore(library: library, metadata: metadataSettings.client,
+                  titleRevision: metadataSettings.titleRevision, includeNextUp: false)
+    }
+
+    private func reloadHomeForMetadata() {
+        homeStore.retire()
+        homeStore = makeHomeStore(library: service)
     }
 
     public func signIn(address: String, username: String, password: String) async throws {
         let session = try await JellyfinService.signIn(address: address, username: username, password: password, deviceID: deviceID, clientInfo: clientInfo)
         try keychain.save(session)
         service = JellyfinService(session: session, clientInfo: clientInfo)
-        homeStore = HomeStore(library: service, includeNextUp: false)
+        homeStore = makeHomeStore(library: service)
         homeState = .idle
         phase = .signedIn
     }
@@ -75,8 +91,8 @@ public final class AppModel {
         let current = service
         try keychain.delete()
         let previousHome = homeStore
-        homeStore = HomeStore()
         service = nil
+        homeStore = makeHomeStore(library: nil)
         homeState = .idle
         phase = .signedOut
         await previousHome.clear()

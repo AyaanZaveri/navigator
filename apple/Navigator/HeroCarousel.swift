@@ -63,11 +63,16 @@ struct HeroCarousel: View {
         .frame(height: metrics.heroHeight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home-hero")
-        .task(id: current.id) {
+        .task(id: "\(current.id)-\(model.metadataSettings.titleRevision)") {
             let entry = current
             guard !refreshed.contains(entry.id) else { return }
-            await entry.loadHomeDetail { details[entry.id] = $0 }
+            await entry.loadHomeDetail(metadata: model.metadataSettings.client) { details[entry.id] = $0 }
             if !Task.isCancelled { refreshed.insert(entry.id) }
+        }
+        .onChange(of: model.metadataSettings.titleRevision) {
+            // The old provider's copy must not stay on screen or block the new one.
+            details = [:]
+            refreshed = []
         }
         .onChange(of: items.map(\.id)) { _, ids in
             details = details.filter { ids.contains($0.key) }

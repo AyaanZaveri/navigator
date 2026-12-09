@@ -62,7 +62,7 @@ public final class HomeStore {
                 try await metadata.loadPublicHome()
             }
             try Task.checkCancellation()
-            guard generation == request else { return }
+            guard isActive, generation == request else { return }
             let resumed = Set(result.continueWatching.filter { $0.state == .resume }.map(\.playableItem.id))
             hiddenEpisodeIDs.removeAll { resumed.contains($0) }
             result.continueWatching.removeAll { $0.state == .nextUp && hiddenEpisodeIDs.contains($0.playableItem.id) }
@@ -102,6 +102,14 @@ public final class HomeStore {
         }
         content?.continueWatching.removeAll { $0.id == entry.id }
         await persist()
+    }
+
+    /// Call when a new store replaces this one. Its cache stays, and an
+    /// in-flight refresh cannot publish or save.
+    public func retire() {
+        isActive = false
+        generation += 1
+        isRefreshing = false
     }
 
     /// Call when the account signs out. An in-flight refresh cannot restore its data.

@@ -30,6 +30,9 @@ public final class MetadataSettings {
     public private(set) var tmdbRevision = 0
     public private(set) var ratingsRevision = 0
     public private(set) var isSaving = false
+    /// Called after a save changes which titles the provider returns, so
+    /// screens that cache titles can load them again.
+    @ObservationIgnored public var onTitleRevisionChange: (@MainActor () -> Void)?
 
     private let service: String
     private let session: URLSession
@@ -81,8 +84,10 @@ public final class MetadataSettings {
             tmdbRevision: tmdbRevision + (next.tmdbToken != preferences.tmdbToken ? 1 : 0),
             ratingsRevision: ratingsRevision + (next.mdbListKey != preferences.mdbListKey ? 1 : 0)
         )
+        let titlesChanged = saved.titleRevision != titleRevision
         try write(saved)
         apply(saved)
+        if titlesChanged { onTitleRevisionChange?() }
     }
 
     /// A failed credential check in mobile's words (`mobile/lib/metadata-api.ts`),

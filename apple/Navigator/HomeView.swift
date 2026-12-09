@@ -231,9 +231,10 @@ extension CatalogEntry {
     /// The title's public metadata, as mobile's title query reads it: the
     /// cached copy at once, then a fresh one. Home copy (genres, logo) comes
     /// from this, not from the library summary.
+    /// `metadata` is the selected provider's client, so the copy matches the
+    /// title page.
     @MainActor
-    func loadHomeDetail(_ update: (CatalogTitle) -> Void) async {
-        let metadata = MetadataClient(cache: .shared)
+    func loadHomeDetail(metadata: MetadataClient, _ update: (CatalogTitle) -> Void) async {
         if let cached = await metadata.cachedTitle(kind: title.kind, imdbID: title.id), !Task.isCancelled {
             update(cached)
         }

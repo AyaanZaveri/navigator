@@ -176,6 +176,7 @@ struct ContinueCard: View {
     let width: CGFloat
     let store: HomeStore
     @State private var detail: CatalogTitle?
+    @State private var detailRevision: Int?
     @State private var actionError: String?
     @State private var mutating = false
 
@@ -194,8 +195,13 @@ struct ContinueCard: View {
         .accessibilityLabel(accessibilityText)
         .accessibilityIdentifier("continue-\(item.id)")
         .contentShape(.contextMenuPreview, shape)
-        .task(id: entry.id) {
-            await entry.entry.loadHomeDetail { detail = $0 }
+        .task(id: "\(entry.id)-\(model.metadataSettings.titleRevision)") {
+            // Drop the old provider's copy before the new one loads.
+            if detailRevision != model.metadataSettings.titleRevision {
+                detail = nil
+                detailRevision = model.metadataSettings.titleRevision
+            }
+            await entry.entry.loadHomeDetail(metadata: model.metadataSettings.client) { detail = $0 }
         }
         #if os(iOS)
         .contextMenu {

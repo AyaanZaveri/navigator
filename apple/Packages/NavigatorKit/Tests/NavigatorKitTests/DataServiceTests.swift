@@ -57,6 +57,29 @@ struct DataServiceTests {
         #expect(await cache.home(scope: .init(session: library.session)) == nil)
     }
 
+    @Test @MainActor func aNewTitleRevisionSkipsTheOldProvidersHomeAndARetiredStoreStaysQuiet() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = StartupCache(directory: directory)
+        let library = mockService()
+        let metadata = MetadataClient(session: mockSession())
+        let old = HomeStore(library: library, metadata: metadata, titleRevision: 0, cache: cache)
+        await old.load()
+        #expect(old.content != nil)
+
+        // The provider changed: the next store must not show the old titles.
+        let next = HomeStore(library: library, metadata: metadata, titleRevision: 1, cache: cache)
+        await next.restore()
+        #expect(next.content == nil)
+
+        // A retired store neither publishes nor saves a refresh.
+        let retired = HomeStore(library: library, metadata: metadata, titleRevision: 2, cache: cache)
+        retired.retire()
+        await retired.load(force: true)
+        #expect(retired.content == nil)
+        #expect(await cache.home(scope: .init(session: library.session), titleRevision: 2) == nil)
+    }
+
     @Test func credentialValidationChecksProviderResponses() async throws {
         let metadata = MetadataClient(preferences: .init(provider: .tmdb, tmdbToken: "fixture-token", mdbListKey: "fixture-key"),
                                       session: mockSession())
