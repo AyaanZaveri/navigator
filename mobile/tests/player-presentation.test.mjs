@@ -180,7 +180,7 @@ test('responsive layout adapts compact portrait phones, landscape phones, and ta
   assert.equal(cutoutLandscape.drawerTopInset, 8);
   assert.equal(cutoutLandscape.drawerBottomInset, 24);
   assert.equal(cutoutLandscape.drawerRightInset, 8);
-  assert.equal(cutoutLandscape.drawerRadius, 24, 'Android keeps the standard drawer radius');
+  assert.equal(cutoutLandscape.drawerTrailingRadius, 24, 'Android keeps the standard drawer radius');
   assert.equal(cutoutLandscape.drawerWidth, 320);
 
   // iOS reports the island inset on both sides in landscape. The drawer hugs
@@ -190,18 +190,18 @@ test('responsive layout adapts compact portrait phones, landscape phones, and ta
   assert.equal(islandLeft.drawerTopInset, 8);
   assert.equal(islandLeft.drawerBottomInset, 21);
   assert.equal(islandLeft.drawerRightInset, 8);
-  assert.equal(islandLeft.drawerRadius, 47, '55-point display corner minus the 8-point margin');
+  assert.equal(islandLeft.drawerTrailingRadius, 47, '55-point display corner minus the 8-point margin');
   assert.equal(islandLeft.rightInset, 59, 'the player chrome keeps its symmetric margins');
   const unknownSide = playerLayoutMetrics(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, 1, ios);
   assert.equal(unknownSide.drawerRightInset, 8, 'forced landscape puts the island on the left');
   const islandRight = playerLayoutMetrics(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, 1, { ...ios, sensorHousing: 'right' });
   assert.equal(islandRight.drawerRightInset, 59);
-  assert.equal(islandRight.drawerRadius, 24);
+  assert.equal(islandRight.drawerTrailingRadius, 24);
   const proMax = playerLayoutMetrics(956, 440, { top: 0, bottom: 21, left: 62, right: 62 }, 1, ios);
-  assert.equal(proMax.drawerRadius, 54);
+  assert.equal(proMax.drawerTrailingRadius, 54);
   const iosPortrait = playerLayoutMetrics(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, 1, ios);
   assert.equal(iosPortrait.drawerRightInset, 8);
-  assert.equal(iosPortrait.drawerRadius, 24, 'below the status bar the drawer is not in a display corner');
+  assert.equal(iosPortrait.drawerTrailingRadius, 24, 'below the status bar the drawer is not in a display corner');
   const reversedCutout = playerLayoutMetrics(1000, 449, { top: 0, bottom: 24, left: 0, right: 67 }, 1);
   assert.equal(reversedCutout.leftInset, cutoutLandscape.leftInset);
   assert.equal(reversedCutout.rightInset, cutoutLandscape.rightInset);

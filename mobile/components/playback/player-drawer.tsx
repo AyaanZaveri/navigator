@@ -148,7 +148,7 @@ export const PlayerDrawer = memo(function PlayerDrawer({
   topInset,
   bottomInset,
   rightInset,
-  radius = 24,
+  trailingRadius = 24,
   audioTracks,
   subtitleTracks,
   activeAudioTrackId,
@@ -167,7 +167,7 @@ export const PlayerDrawer = memo(function PlayerDrawer({
   topInset: number;
   bottomInset: number;
   rightInset: number;
-  radius?: number;
+  trailingRadius?: number;
   audioTracks: readonly PlayerTrack[];
   subtitleTracks: readonly PlayerTrack[];
   activeAudioTrackId: string | null;
@@ -184,9 +184,11 @@ export const PlayerDrawer = memo(function PlayerDrawer({
   onClose: () => void;
 }) {
   const nativeGlass = useLiquidGlassSurfaceAvailable();
-  // A rounder corner needs more room so the title and last row clear its curve.
-  const cornerInset = Math.max(0, Math.round((radius - 24) / 4));
-  const corner = { borderRadius: radius };
+  // Only the trailing corners follow the display curve; the leading corners,
+  // over the video, keep the standard radius. The last row clears the curve.
+  const cornerInset = Math.max(0, Math.round((trailingRadius - 24) / 4));
+  // Without a display curve the base styles apply, including Android's 22-point surface.
+  const corner = cornerInset > 0 ? { borderTopRightRadius: trailingRadius, borderBottomRightRadius: trailingRadius } : undefined;
   const sortedAudioTracks = useMemo(() => sortLanguageTracks(audioTracks), [audioTracks]);
   const sortedSubtitleTracks = useMemo(() => sortLanguageTracks(subtitleTracks), [subtitleTracks]);
   const reduceMotion = useReducedMotion();
@@ -349,7 +351,7 @@ export const PlayerDrawer = memo(function PlayerDrawer({
           )}
 
           <View style={[styles.drawerInner, corner]}>
-            <View style={[styles.header, cornerInset > 0 && { paddingTop: 8 + cornerInset, paddingLeft: 18 + cornerInset, paddingRight: 18 + cornerInset }]}>
+            <View style={styles.header}>
               <Text
                 accessibilityRole="header"
                 accessibilityActions={[{ name: 'dismiss', label: `Dismiss ${DRAWER_TITLES[panel]}` }]}

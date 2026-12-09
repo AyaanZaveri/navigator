@@ -831,7 +831,7 @@ export function PlayerOverlay({
           topInset={layout.drawerTopInset}
           bottomInset={layout.drawerBottomInset}
           rightInset={layout.drawerRightInset}
-          radius={layout.drawerRadius}
+          trailingRadius={layout.drawerTrailingRadius}
           audioTracks={controller.audioTracks}
           subtitleTracks={controller.subtitleTracks}
           activeAudioTrackId={controller.activeAudioTrackId}

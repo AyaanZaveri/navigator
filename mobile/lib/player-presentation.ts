@@ -47,8 +47,8 @@ export type PlayerLayoutMetrics = {
   drawerTopInset: number;
   drawerBottomInset: number;
   drawerRightInset: number;
-  /** Concentric with the display corner when the drawer sits in that corner. */
-  drawerRadius: number;
+  /** Radius of the trailing corners: concentric with the display corner when the drawer sits in it. */
+  drawerTrailingRadius: number;
   subtitleBaseBottom: number;
   subtitleRaisedBottom: number;
   subtitleFontSize: number;
@@ -318,10 +318,10 @@ export function playerLayoutMetrics(
     ? device.sensorHousing === 'right' ? Math.max(insets.right, PLAYER_DRAWER_MARGIN) : PLAYER_DRAWER_MARGIN
     : Math.max(insets.right, PLAYER_DRAWER_MARGIN);
   const drawerAvailableWidth = Math.max(1, width - Math.max(insets.left, PLAYER_DRAWER_MARGIN) - drawerRightInset);
-  // In the top trailing display corner, follow the display's curve.
+  // In the trailing display corners, follow the display's curve.
   const inCorner = drawerTopInset === PLAYER_DRAWER_MARGIN && drawerRightInset === PLAYER_DRAWER_MARGIN;
   const displayRadius = device.platform === 'ios' && inCorner ? iosDisplayCornerRadius(width, height, insets) : 0;
-  const drawerRadius = Math.max(PLAYER_DRAWER_RADIUS, Math.round(displayRadius - PLAYER_DRAWER_MARGIN));
+  const drawerTrailingRadius = Math.max(PLAYER_DRAWER_RADIUS, Math.round(displayRadius - PLAYER_DRAWER_MARGIN));
   const drawerWidth = Math.min(drawerAvailableWidth, tablet ? 340 : 320,
     Math.max(260, Math.round(safeWidth * (landscape ? 0.36 : 0.86))));
   const subtitleBaseBottom = playerSubtitleBaseBottom(height, insets.bottom);
@@ -349,7 +349,7 @@ export function playerLayoutMetrics(
     drawerTopInset,
     drawerBottomInset,
     drawerRightInset,
-    drawerRadius,
+    drawerTrailingRadius,
     subtitleBaseBottom,
     subtitleRaisedBottom,
     subtitleFontSize,
