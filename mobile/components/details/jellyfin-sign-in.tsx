@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
   page: { gap: 16 },
   pageWithHeader: { gap: 28 },
   header: { alignItems: 'center', gap: 16 },
-  field: { minHeight: 52, borderRadius: 26, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', paddingVertical: 0, paddingStart: 18, paddingEnd: 0, gap: 12 },
+  field: { minHeight: 52, borderRadius: 26, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', paddingVertical: 0, paddingStart: 18, paddingEnd: 12, gap: 12 },
   fieldEdge: { borderWidth: StyleSheet.hairlineWidth * 2 },
-  input: { flex: 1, minWidth: 0, alignSelf: 'stretch', paddingEnd: 18, paddingVertical: 12, fontSize: 17, fontFamily: 'SunghyunSans-Regular' },
+  input: { flex: 1, minWidth: 0, alignSelf: 'stretch', paddingEnd: 6, paddingVertical: 12, fontSize: 17, fontFamily: 'SunghyunSans-Regular' },
 });
