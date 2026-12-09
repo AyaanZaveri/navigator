@@ -189,8 +189,10 @@ extension View {
     }
 }
 
-/// The screen for a pushed route. Title routes hide the iOS tab bar, as the
-/// mobile title pages sit above the tabs.
+/// The screen for a pushed route. The tab bar stays visible, as in Photos and
+/// the TV app. `.toolbar(.hidden, for: .tabBar)` does not follow the back
+/// swipe: the bar disappears for the whole swipe and snaps back only when the
+/// pop ends.
 struct RouteDestination: View {
     let push: RoutePush
 
@@ -200,9 +202,6 @@ struct RouteDestination: View {
             // does not draw, including during and after a zoom.
             .navigationBackground()
             .zoomDestination(push.zoomSourceID)
-            #if os(iOS)
-            .toolbar(.hidden, for: .tabBar)
-            #endif
     }
 
     @ViewBuilder

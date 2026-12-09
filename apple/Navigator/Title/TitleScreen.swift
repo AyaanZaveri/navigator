@@ -62,8 +62,10 @@ struct TitleScreen: View {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 0) {
                         hero(page)
+                        // The scroll view already clears the tab bar and the
+                        // home indicator, so add only the page's own gap.
                         details(page)
-                            .padding(.bottom, proxy.safeAreaInsets.bottom + Spacing.xxl)
+                            .padding(.bottom, Spacing.xxl)
                     }
                     .coordinateSpace(.named(TitleHeaderState.space))
                 }
