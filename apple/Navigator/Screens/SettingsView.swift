@@ -197,6 +197,7 @@ private struct SignOutSection: View {
                         try await model.signOutReportingFailure()
                     } catch {
                         self.error = "Could not sign out on this device. Try again."
+                        AccessibilityNotification.Announcement("Could not sign out").post()
                     }
                 }
             } label: {
@@ -207,7 +208,8 @@ private struct SignOutSection: View {
                 .frame(maxWidth: .infinity)
             }
             .disabled(working)
-            .accessibilityLabel(working ? "Signing out" : "Sign out of \(serverName)")
+            .accessibilityLabel("Sign out of \(serverName)")
+            .accessibilityValue(working ? "In progress" : "")
             .accessibilityIdentifier("jellyfin-sign-out")
         } footer: {
             if let error {

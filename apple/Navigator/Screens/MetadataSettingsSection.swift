@@ -117,6 +117,7 @@ struct MetadataSettingsSection: View {
                 try await settings.save(updated)
             } catch {
                 self.error = error.localizedDescription
+                AccessibilityNotification.Announcement(error.localizedDescription).post()
             }
         }
     }
@@ -221,6 +222,7 @@ struct MetadataCredentialView: View {
             dismiss()
         } catch {
             self.error = error.localizedDescription
+            AccessibilityNotification.Announcement(error.localizedDescription).post()
         }
     }
 }
