@@ -43,6 +43,8 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
+  /* Clips the artwork to the card corners. */
+  overflow: hidden;
   border: 1px solid var(--card-edge);
   border-radius: 1.25rem;
   background: color-mix(in oklab, var(--surface) 45%, transparent);
@@ -102,7 +104,8 @@
   /* The profile tile pads 8px below its name. That padding is the whole gap, so the hint reads as part of the
      profiles group: about half the 20px card padding that separates the group from the header. */
   gap: 0;
-  padding: 0 1.25rem 1.25rem;
+  /* The 12px top gap and the tile's own 10px padding clear the selected ring below the artwork. */
+  padding: .75rem 1.25rem 1.25rem;
 }
 
 .hint {
@@ -240,8 +243,173 @@
   line-height: 1.35;
 }
 
-.signOut {
+/* Service artwork: a channel tile in the service's own colors, with the name set in Sunghyun Sans
+ * beside the official mark. It stays dark in both themes, so its text is always white. */
+.art {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  min-block-size: clamp(11rem, 33cqi, 12.5rem);
+  grid-template-rows: 1fr auto;
+  color: #fff;
+}
+
+.artPlaceholder {
+  background: var(--muted);
+}
+
+/* Each service's colors come from its mark: a deep base with two or three glows. */
+.art[data-provider="stremio"] {
+  --art-fill:
+    radial-gradient(90% 120% at 100% 100%, oklch(0.6 0.21 288 / 0.95), transparent 65%),
+    radial-gradient(80% 110% at 0% 0%, oklch(0.5 0.2 262 / 0.9), transparent 60%),
+    oklch(0.28 0.12 278);
+}
+
+.art[data-provider="nuvio"] {
+  --art-fill:
+    radial-gradient(70% 110% at 100% 100%, oklch(0.68 0.2 340 / 0.85), transparent 60%),
+    radial-gradient(60% 90% at 70% 0%, oklch(0.62 0.23 305 / 0.8), transparent 65%),
+    radial-gradient(70% 100% at 0% 0%, oklch(0.72 0.13 215 / 0.7), transparent 60%),
+    oklch(0.29 0.13 275);
+}
+
+.art[data-provider="jellyfin"] {
+  --art-fill:
+    radial-gradient(90% 120% at 100% 100%, oklch(0.66 0.14 235 / 0.9), transparent 62%),
+    radial-gradient(80% 110% at 0% 0%, oklch(0.6 0.17 315 / 0.9), transparent 60%),
+    oklch(0.27 0.1 290);
+}
+
+.artLayers {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Three copies of the same artwork stay in registration. The two lower copies blur more and
+ * fade in toward the bottom edge, which makes the progressive blur behind the account line. */
+.artPlane {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--art-fill);
+}
+
+.artPlane[data-level] {
+  -webkit-mask-image: var(--art-blur-mask);
+  mask-image: var(--art-blur-mask);
+  filter: blur(var(--art-blur-radius));
+}
+
+.artPlane[data-level="soft"] {
+  --art-blur-radius: 4px;
+  --art-blur-mask: linear-gradient(to bottom, transparent 45%, rgb(0 0 0 / 50%) 58%, black 70%);
+}
+
+.artPlane[data-level="strong"] {
+  --art-blur-radius: 16px;
+  --art-blur-mask: linear-gradient(to bottom, transparent 60%, rgb(0 0 0 / 50%) 75%, black 88%);
+}
+
+/* An oversized, tilted mark gives the blur edges to soften. */
+.artMark {
+  position: absolute;
+  inset-block-start: -30%;
+  inset-inline-end: -10%;
+  inline-size: auto;
+  block-size: 200%;
+  opacity: 0.3;
+  mix-blend-mode: screen;
+  transform: rotate(-14deg);
+}
+
+/* Darkens the lower edge so the account line keeps its contrast. */
+.artTint {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent 50%, rgb(0 0 0 / 20%) 75%, rgb(0 0 0 / 40%) 100%);
+}
+
+.lockup {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: .75rem;
+  padding: 1.5rem 1.25rem .5rem;
+}
+
+.lockupMark {
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  filter: drop-shadow(0 4px 12px rgb(0 0 0 / 25%));
+}
+
+.lockup h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -.02em;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 12px rgb(0 0 0 / 18%);
+}
+
+.band {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem;
+  padding: .875rem 1rem 1rem 1.25rem;
+}
+
+/* The action stays beside the text until the text would be narrower than 12rem. */
+.band p {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+  color: rgb(255 255 255 / 80%);
+  font-size: .8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+/* Actions on the artwork. Sign in is the solid white action. Sign out is quieter frosted glass. */
+.solidAction,
+.glassAction {
+  flex: none;
   white-space: nowrap;
+}
+
+.solidAction {
+  border-color: #fff;
+  background: #fff;
+  color: oklch(0.145 0 0);
+}
+
+.glassAction {
+  border-color: rgb(255 255 255 / 22%);
+  background: rgb(255 255 255 / 16%);
+  color: #fff;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+/* The shared teal ring is faint on the artwork, so these actions use a white one. */
+.solidAction:focus-visible,
+.glassAction:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .glassAction:hover { background: rgb(255 255 255 / 24%); }
 }
 
 @container settings-panel (max-width: 24rem) {
@@ -257,6 +425,13 @@
 @media (prefers-reduced-transparency: reduce) {
   .card {
     background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .artPlane[data-level] { display: none; }
+  .artTint { background: linear-gradient(to bottom, transparent 45%, rgb(0 0 0 / 45%) 75%, rgb(0 0 0 / 60%) 100%); }
+  .glassAction {
+    background: rgb(0 0 0 / 55%);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }

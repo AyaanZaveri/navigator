@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { useReducedMotion } from "motion/react";
@@ -26,6 +26,7 @@ import type { AccountProfile, SyncProvider } from "@/lib/server/sync/types";
 const PROVIDERS = ["stremio", "nuvio"] as const satisfies readonly SyncProvider[];
 const SIGN_IN_PROVIDERS = [...PROVIDERS, "jellyfin"] as const satisfies readonly SignInProvider[];
 const PROVIDER_NAMES: Record<SyncProvider, string> = { stremio: "Stremio", nuvio: "Nuvio" };
+const SERVICE_NAMES: Record<SignInProvider, string> = { ...PROVIDER_NAMES, jellyfin: "Jellyfin" };
 
 type PinRequest = { provider: SyncProvider; profile: AccountProfile; error: string | null };
 
@@ -156,6 +157,29 @@ function ProfilePicker({ provider, labelledBy, describedBy, profiles, pending, b
     </div>;
 }
 
+/** One copy of a service's artwork: its brand colors with an oversized mark. */
+function ArtPlane({ provider, level }: { provider: SignInProvider; level?: "soft" | "strong" }) {
+    return <span className={css.artPlane} data-level={level}><ProviderLogo provider={provider} className={css.artMark} /></span>;
+}
+
+/** The service's artwork with its name centered on it, like a channel tile. The lower edge
+ * blurs progressively under the account line and its action, as on a Continue Watching card. */
+function AccountArt({ provider, headingId, children }: { provider: SignInProvider; headingId: string; children: ReactNode }) {
+    return <div className={css.art} data-provider={provider}>
+        <div className={css.artLayers} aria-hidden="true">
+            <ArtPlane provider={provider} />
+            <ArtPlane provider={provider} level="soft" />
+            <ArtPlane provider={provider} level="strong" />
+            <span className={css.artTint} />
+        </div>
+        <div className={css.lockup}>
+            <ProviderLogo provider={provider} className={css.lockupMark} />
+            <h2 id={headingId}>{SERVICE_NAMES[provider]}</h2>
+        </div>
+        <div className={css.band}>{children}</div>
+    </div>;
+}
+
 /** The service marks, tilted toward each other, for the combined services. */
 function LinkedMarks({ providers = SIGN_IN_PROVIDERS }: { providers?: readonly SignInProvider[] }) {
     return <span className={css.linkedMarks} aria-hidden="true">
@@ -166,13 +190,7 @@ function LinkedMarks({ providers = SIGN_IN_PROVIDERS }: { providers?: readonly S
 /** Reserves an account card while accounts load. It appears only after a short delay. */
 function AccountPlaceholder() {
     return <LoadingPlaceholder className={css.card}>
-        <div className={css.header}>
-            <span className={`${css.mark} bg-muted`} />
-            <span className="flex flex-col gap-2">
-                <span className="h-3.5 w-20 rounded-full bg-muted" />
-                <span className="h-3 w-36 rounded-full bg-muted" />
-            </span>
-        </div>
+        <div className={`${css.art} ${css.artPlaceholder}`} />
         <div className={css.body}>
             <div className={css.profiles}>
                 {[0, 1].map(tile => <span key={tile} className={css.profile}>
@@ -184,16 +202,10 @@ function AccountPlaceholder() {
     </LoadingPlaceholder>;
 }
 
-/** Reserves the Jellyfin card, which has only a header, while its state loads. */
+/** Reserves the Jellyfin card, which has only its artwork, while its state loads. */
 function JellyfinPlaceholder() {
     return <LoadingPlaceholder className={css.card}>
-        <div className={css.header}>
-            <span className={`${css.mark} bg-muted`} />
-            <span className="flex flex-col gap-2">
-                <span className="h-3.5 w-16 rounded-full bg-muted" />
-                <span className="h-3 w-44 rounded-full bg-muted" />
-            </span>
-        </div>
+        <div className={`${css.art} ${css.artPlaceholder}`} />
     </LoadingPlaceholder>;
 }
 
@@ -314,27 +326,23 @@ function JellyfinCard({ status, busy, onSignIn, onSignOut }: {
 }) {
     const signingOut = busy === "signout:jellyfin";
     return <section aria-labelledby="account-jellyfin" className={css.card}>
-        <div className={css.header}>
-            <span className={css.mark}><ProviderLogo provider="jellyfin" className="size-6" /></span>
-            <div className={css.identity}>
-                <h2 id="account-jellyfin">Jellyfin</h2>
-                {status.connected
-                    ? <p title={status.server ?? undefined}>
-                        <span className="sr-only">Signed in as </span>
-                        {status.userName && status.serverName ? `${status.userName} on ${status.serverName}` : status.userName ?? status.serverName}
-                    </p>
-                    : <p>Play your own movies and shows. Progress syncs with Jellyfin too.</p>}
-            </div>
+        <AccountArt provider="jellyfin" headingId="account-jellyfin">
             {status.connected
-                ? <Button type="button" variant="outline" size="sm" className={css.signOut} disabled={!!busy}
+                ? <p title={status.server ?? undefined}>
+                    <span className="sr-only">Signed in as </span>
+                    {status.userName && status.serverName ? `${status.userName} on ${status.serverName}` : status.userName ?? status.serverName}
+                </p>
+                : <p>Play your own movies and shows. Progress syncs with Jellyfin too.</p>}
+            {status.connected
+                ? <Button type="button" size="sm" className={css.glassAction} disabled={!!busy}
                     aria-busy={signingOut || undefined} aria-label={signingOut ? undefined : "Sign out of Jellyfin"} onClick={onSignOut}>
                     {signingOut ? <ActivityTextShimmer>Signing out…</ActivityTextShimmer> : "Sign out"}
                 </Button>
-                : <Button type="button" variant="outline" size="sm" className={css.signOut} disabled={!!busy}
+                : <Button type="button" size="sm" className={css.solidAction} disabled={!!busy}
                     aria-label="Sign in to Jellyfin" onClick={event => onSignIn(event.currentTarget)}>
                     Sign in
                 </Button>}
-        </div>
+        </AccountArt>
         {status.connected && status.error && <div className={css.body}>
             <p role="alert" className={css.hint}>{status.error}</p>
         </div>}
@@ -487,18 +495,14 @@ export function AccountSettings({ initial, initialJellyfin }: { initial?: Accoun
                 const name = PROVIDER_NAMES[account.provider];
                 const signingOut = busy === `signout:${account.provider}`;
                 return <section key={account.provider} aria-labelledby={`account-${account.provider}`} className={css.card}>
-                    <div className={css.header}>
-                        <span className={css.mark}><ProviderLogo provider={account.provider} className="size-6" /></span>
-                        <div className={css.identity}>
-                            <h2 id={`account-${account.provider}`}>{name}</h2>
-                            <p><span className="sr-only">Signed in as </span>{account.email}</p>
-                        </div>
-                        <Button type="button" variant="outline" size="sm" className={css.signOut} disabled={!!busy}
+                    <AccountArt provider={account.provider} headingId={`account-${account.provider}`}>
+                        <p><span className="sr-only">Signed in as </span>{account.email}</p>
+                        <Button type="button" size="sm" className={css.glassAction} disabled={!!busy}
                             aria-busy={signingOut || undefined} aria-label={signingOut ? undefined : `Sign out of ${name}`}
                             onClick={() => void signOut(account.provider)}>
                             {signingOut ? <ActivityTextShimmer>Signing out…</ActivityTextShimmer> : "Sign out"}
                         </Button>
-                    </div>
+                    </AccountArt>
                     {hasProfileBody(account) && <div className={css.body}>
                         <ProfileSection account={account} pending={pending(`${account.provider}:`)} busy={!!busy}
                             retrying={retrying} onRetry={() => { setRetrying(true); void load().finally(() => setRetrying(false)); }}
@@ -510,18 +514,14 @@ export function AccountSettings({ initial, initialJellyfin }: { initial?: Accoun
                 </section>;
             })}
             {missing.map(provider => <section key={provider} aria-labelledby={`account-${provider}`} className={css.card}>
-                <div className={css.header}>
-                    <span className={css.mark}><ProviderLogo provider={provider} className="size-6" /></span>
-                    <div className={css.identity}>
-                        <h2 id={`account-${provider}`}>{PROVIDER_NAMES[provider]}</h2>
-                        <p>{`Add its library, Continue Watching and add-ons. Progress also saves to ${signedInNames}.`}</p>
-                    </div>
-                    <Button type="button" variant="outline" size="sm" className={css.signOut} disabled={!!busy}
+                <AccountArt provider={provider} headingId={`account-${provider}`}>
+                    <p>{`Add its library, Continue Watching and add-ons. Progress also saves to ${signedInNames}.`}</p>
+                    <Button type="button" size="sm" className={css.solidAction} disabled={!!busy}
                         aria-label={`Sign in to ${PROVIDER_NAMES[provider]}`}
                         onClick={event => openSignIn(provider, event.currentTarget)}>
                         Sign in
                     </Button>
-                </div>
+                </AccountArt>
             </section>)}
             {jellyfin ? <JellyfinCard status={jellyfin} busy={busy}
                 onSignIn={element => openSignIn("jellyfin", element)} onSignOut={() => void signOutOfJellyfin()} />
