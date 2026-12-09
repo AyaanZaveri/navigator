@@ -87,6 +87,9 @@ export default function HomeScreen() {
   const library = libraryQuery.data;
   const addonQuery = useQuery({ queryKey: ['home-addon-catalogs', metadata.titleRevision], queryFn: ({ signal }) => stremioStreams.loadHomeCatalogs(signal), enabled: !isStoreBuild && focused && metadata.status !== 'loading' && accountQuery.data === true, staleTime: 0, retry: false });
   const discoverySections = tmdbToken && tmdb.sections.length ? tmdb.sections : query.data?.sections ?? [];
+  // Posters for the signed-out welcome wall, one per title.
+  const welcomePosters = useMemo(() => [...new Set(discoverySections.flatMap(section => section.mediaItems.map(item => item.poster))
+    .filter((poster): poster is string => !!poster))].slice(0, 36), [discoverySections]);
   // The store build plays only from Jellyfin, so Home leads with the library.
   // Discovery rows stay only where they point at titles the library has.
   const sections = useMemo(() => isStoreBuild
@@ -194,7 +197,7 @@ export default function HomeScreen() {
   );
   if (isStoreBuild && accountQuery.data === false) return <>
     <FocusedHomeStatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
-    <JellyfinWelcome />
+    <JellyfinWelcome active={focused} posters={welcomePosters} />
   </>;
   return (
     <>
