@@ -40,6 +40,9 @@ final class TitleModel {
     /// The metadata revision the details came from. A new source or token
     /// clears them, so the old source's art does not stay on screen.
     private var loadedRevision: Int?
+    /// The metadata revision a catalog page opened with. Its summary came
+    /// from that source, so after a change its artwork is not a fallback.
+    private var catalogRevision: Int?
 
     /// A season picked in the season menu.
     var chosenSeason: Int?
@@ -281,15 +284,23 @@ final class TitleModel {
         guard let entry = catalog else { return }
         let kind = entry.title.kind
         let imdbID = entry.title.id
+        var summary = entry.title
+        if let catalogRevision, catalogRevision != metadata.titleRevision {
+            summary.poster = nil
+            summary.backdrop = nil
+            summary.textlessBackdrop = nil
+            summary.logo = nil
+        }
+        catalogRevision = catalogRevision ?? metadata.titleRevision
         loadingCatalog = details?.overview?.isEmpty != false
         defer { loadingCatalog = false }
         if let cached = await metadata.cachedTitle(kind: kind, imdbID: imdbID) {
-            apply(CatalogTitle.merge(entry.title, cached) ?? entry.title)
+            apply(CatalogTitle.merge(summary, cached) ?? summary)
             loadingCatalog = false
         }
         async let fresh = try? metadata.title(kind: kind, imdbID: imdbID)
         async let rating = try? metadata.rottenTomatoesRating(kind: kind, imdbID: imdbID)
-        guard var title = await fresh.flatMap({ CatalogTitle.merge(entry.title, $0) }), !Task.isCancelled else { return }
+        guard var title = await fresh.flatMap({ CatalogTitle.merge(summary, $0) }), !Task.isCancelled else { return }
         if isSeries, let tmdbID = title.tmdbID,
            let aggregate = try? await metadata.seriesCast(tmdbID: tmdbID), !aggregate.isEmpty {
             let regular = title.people ?? []

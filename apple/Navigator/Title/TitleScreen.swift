@@ -40,6 +40,9 @@ struct TitleScreen: View {
     /// Whether the header's scroll edge effect shows. Kept apart from
     /// `header` so the page body updates only when it changes.
     @State private var scrollEdgeShown = false
+    /// The metadata revision the page opened with. The handed-over artwork
+    /// came from that source, so a later Settings change drops it.
+    @State private var openedRevision: Int?
     @State private var streams: StreamRequest?
     @State private var resolving = false
     @State private var playError: String?
@@ -135,6 +138,9 @@ struct TitleScreen: View {
         .onChange(of: app.phase) {
             if app.phase == .signedIn { showsSignIn = false }
         }
+        .onAppear {
+            if openedRevision == nil { openedRevision = metadataSettings?.titleRevision ?? 0 }
+        }
         .onChange(of: logoURL, initial: true) { onLogo?(logoURL) }
         .task(id: logoURL) {
             guard let logoURL else { return }
@@ -149,7 +155,15 @@ struct TitleScreen: View {
     /// as Settings chooses), then the server's, as mobile merges the
     /// provider's title over the library summary.
     private var logoURL: URL? {
-        Self.logoURL(artwork: artwork, details: model.details, item: model.item, service: app.service)
+        Self.logoURL(artwork: handedArtwork, details: model.details, item: model.item, service: app.service)
+    }
+
+    /// The hero's or card's artwork while the metadata source is the one the
+    /// page opened with. After Settings changes it, the page draws the new
+    /// source's logo and backdrop instead.
+    private var handedArtwork: TitleArtwork? {
+        guard let openedRevision, openedRevision != metadataSettings?.titleRevision ?? 0 else { return artwork }
+        return nil
     }
 
     /// The page's logo. `TitlePrefetch` loads the same one ahead of time.
@@ -168,7 +182,7 @@ struct TitleScreen: View {
     /// The handed-over backdrop, then the metadata source's, then the
     /// server's backdrop or poster, then the catalog poster.
     private func backdropURL(_ page: TitlePageGeometry) -> URL? {
-        Self.backdropURL(artwork: artwork, details: model.details, item: model.item, service: app.service,
+        Self.backdropURL(artwork: handedArtwork, details: model.details, item: model.item, service: app.service,
                          pixels: max(page.metrics.width, page.artworkHeight * 16 / 9) * displayScale)
     }
 
