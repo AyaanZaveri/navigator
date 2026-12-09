@@ -96,6 +96,8 @@ private struct CredentialField: View {
     let feedback: Feedback?
     let update: @MainActor (String?) async -> Bool
 
+    @Environment(\.formScrollProxy) private var scrollProxy
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft = ""
     @FocusState private var editing: Bool
 
@@ -132,6 +134,15 @@ private struct CredentialField: View {
                 SettingsNote(text: feedback.message, isError: feedback.isError)
             } else if saved {
                 SettingsNote(text: "Saved on this device.")
+            }
+        }
+        .id(credential)
+        .onChange(of: editing) { _, editing in
+            guard editing, let scrollProxy else { return }
+            // Keep the field and its Save button above the keyboard.
+            Task {
+                try? await Task.sleep(for: .milliseconds(300))
+                withAnimation(reduceMotion ? nil : .smooth) { scrollProxy.scrollTo(credential, anchor: .center) }
             }
         }
     }

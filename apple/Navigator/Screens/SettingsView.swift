@@ -10,6 +10,7 @@ struct SettingsView: View {
 
     var body: some View {
         @Bindable var settings = settings
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.m) {
                 ScreenHeader(title: "Settings")
@@ -36,6 +37,8 @@ struct SettingsView: View {
             .padding(.bottom, Spacing.xxl)
             .frame(maxWidth: LayoutMetrics.isTV ? 960 : 680)
             .frame(maxWidth: .infinity)
+        }
+        .environment(\.formScrollProxy, proxy)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Palette.background)
