@@ -40,7 +40,6 @@ struct HeroCarousel: View {
         return HeroFrame(count: items.count, selected: selected)
     }
     private var current: CatalogEntry { items[selected] }
-    private var zoomID: String { "hero-\(current.homeItem.id)" }
     private var offsetDirection: Double { layoutDirection == .rightToLeft ? -1 : 1 }
     private var artworkHeight: CGFloat { max(1, metrics.heroHeight - 4) }
     private var backdropStretch: Bool { !reduceMotion && !LayoutMetrics.isTV }
@@ -117,7 +116,6 @@ struct HeroCarousel: View {
                     return content.scaleEffect(1 + pull / artworkHeight, anchor: .bottom)
                 }
             }
-            .zoomSource(zoomID, cornerRadius: 0)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -185,9 +183,13 @@ struct HeroCarousel: View {
         }
     }
 
+    /// The hero opens its title with the standard push, not the card zoom.
+    /// It spans the full width from the top edge, so a zoom back to it cannot
+    /// scale: it only crops the title page to the hero's height while the
+    /// page's lower content fades over the rails.
     private func openCurrent() {
         haptics.play(.impact)
-        router.open(.title(for: merged(current).homeItem), zoomSourceID: zoomID)
+        router.open(.title(for: merged(current).homeItem))
     }
 
     private var indicators: some View {

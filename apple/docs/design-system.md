@@ -348,7 +348,9 @@ the page with `.navigationBackground()`.
 
 Mark the tapped view with `.zoomSource(id, cornerRadius:)` and pass the same
 ID to `router.open`. The destination zooms out of it on iOS. tvOS and Reduce
-Motion skip the zoom.
+Motion skip the zoom. Use it for cards only. The Home hero uses the standard
+push: it spans the full width from the top edge, so a zoom back to it only
+crops the title page to the hero's height.
 
 ### Licenses
 
