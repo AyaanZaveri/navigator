@@ -207,41 +207,31 @@ public enum Wordmark {
 
     /// How a logo draws over the white wash light mode puts behind it.
     public enum Treatment: Equatable, Sendable {
-        /// As it is: dark mode, dark marks, opaque tiles.
+        /// As it is: dark mode, dark marks, colored marks, opaque tiles.
         case none
         /// A pale, colorless logo (white, gray, cream) with its lightness
         /// inverted, so it draws in near-black ink like the text around it.
         /// Inverting also turns a logo's own dark drop shadow into a pale
         /// glow, which disappears on white instead of smudging.
         case ink
-        /// A colored logo (or a mid-gray one) keeps its hue but is darkened
-        /// until its highlights stand off the wash, with a dark contour.
-        /// `darken` scales the ink's relative luminance (1 keeps it);
-        /// `contour` is the contour's opacity, 0...1.
-        case tone(darken: Double, contour: Double)
     }
 
     /// Below this share of colored ink a pale logo counts as colorless.
     static let inkColorfulShare = 0.05
     /// Ink at least this bright (white is 1) is inverted.
     static let inkLuminance = 0.45
-    /// The brightest a kept-color logo's highlights may be on the wash:
-    /// about 2.4:1 against white, while its middle tones land near 4.5:1.
-    static let highlightCeiling = 0.35
-    /// A logo is never darkened below this share of its luminance, so gold
-    /// stays gold rather than turning brown.
-    static let darkenFloor = 0.45
 
     public static func treatment(_ analysis: WordmarkAnalysis?, light: Bool) -> Treatment {
-        guard light, let analysis else { return .none }
-        if analysis.coverage == 0 || analysis.coverage >= 0.95 { return .none }
-        if analysis.luminance >= inkLuminance, analysis.colorfulShare < inkColorfulShare { return .ink }
-        let highlight = max(analysis.highlightLuminance, analysis.luminance)
-        let darken = highlight > highlightCeiling ? max(darkenFloor, highlightCeiling / highlight) : 1
-        let toned = analysis.luminance * darken
-        let contour = min(0.6, max(0, (toned - 0.08) / 0.3 * 0.6))
-        if darken >= 1, contour == 0 { return .none }
-        return .tone(darken: darken, contour: contour)
+        guard light, let analysis, analysis.coverage > 0, analysis.coverage < 0.95 else { return .none }
+        return analysis.luminance >= inkLuminance && analysis.colorfulShare < inkColorfulShare ? .ink : .none
+    }
+
+    /// True for a logo light mode replaces with the title's plain logo when
+    /// it has one: any logo that is not already one color. A colored logo
+    /// with no plain version draws as it is.
+    public static func wantsPlainVariant(_ analysis: WordmarkAnalysis?) -> Bool {
+        guard let analysis, analysis.coverage > 0, analysis.coverage < 0.95 else { return false }
+        return treatment(analysis, light: true) == .none && !isPlain(analysis)
     }
 
     /// True for a one-color logo the light-mode wash can show cleanly: all

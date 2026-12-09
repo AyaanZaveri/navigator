@@ -160,33 +160,28 @@ struct WordmarkTests {
         #expect(square.height == 120)
     }
 
-    @Test func paleMarksGetALightModeTreatment() {
+    @Test func onlyPaleColorlessMarksAreInkedInLightMode() {
         let white = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.9, colorfulShare: 0)
         // Metallic gold: middle tones near 0.3 with cream highlights near 0.67.
         let gold = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.34, colorfulShare: 0.95, highlightLuminance: 0.67)
         let paleColor = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.9, colorfulShare: 0.5)
-        let deepRed = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.12, colorfulShare: 0.9, highlightLuminance: 0.2)
+        let gray = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.2, colorfulShare: 0, highlightLuminance: 0.3)
         let opaqueTile = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 1, luminance: 0.9)
-        let dark = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.05)
+        let dark = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.03, highlightLuminance: 0.05)
         #expect(Wordmark.treatment(white, light: true) == .ink)
         #expect(Wordmark.treatment(white, light: false) == .none)
-        guard case let .tone(darken, contour) = Wordmark.treatment(gold, light: true) else {
-            Issue.record("A gold mark keeps its hue")
-            return
-        }
-        // Highlights land at the ceiling, and the gold is not crushed.
-        #expect(abs(0.67 * darken - 0.35) < 0.001)
-        #expect(contour > 0 && contour < 0.4)
-        // A very pale colored mark stops at the floor.
-        #expect(Wordmark.treatment(paleColor, light: true) == .tone(darken: 0.45, contour: 0.6))
-        // A deep color already stands off white: only a faint contour.
-        guard case let .tone(redDarken, _) = Wordmark.treatment(deepRed, light: true) else {
-            Issue.record("A deep red mark gets at most a contour")
-            return
-        }
-        #expect(redDarken == 1)
+        // Colored marks keep their own colors.
+        #expect(Wordmark.treatment(gold, light: true) == .none)
+        #expect(Wordmark.treatment(paleColor, light: true) == .none)
         #expect(Wordmark.treatment(opaqueTile, light: true) == .none)
         #expect(Wordmark.treatment(dark, light: true) == .none)
+        // Colored and mid-gray marks look for a plain version; plain ones do not.
+        #expect(Wordmark.wantsPlainVariant(gold))
+        #expect(Wordmark.wantsPlainVariant(paleColor))
+        #expect(Wordmark.wantsPlainVariant(gray))
+        #expect(!Wordmark.wantsPlainVariant(white))
+        #expect(!Wordmark.wantsPlainVariant(dark))
+        #expect(!Wordmark.wantsPlainVariant(opaqueTile))
     }
 
     @Test func plainLogosAreOneColorWhiteOrBlack() {

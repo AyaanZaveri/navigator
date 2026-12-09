@@ -51,8 +51,7 @@ Nested groups hold colors for specific places:
 - `Palette.Action.colors(for:)`: the View and Play pills. The pill inverts
   the theme: light glass with dark text in dark mode, and the reverse.
 - `Palette.Resume`: Continue Watching cards, which stay dark in both themes.
-- `Palette.scrim` and `Palette.wordmarkOutline` for artwork scrims and logo
-  outlines.
+- `Palette.scrim` for artwork scrims.
 
 ### Spacing, radii and control sizes
 
@@ -264,7 +263,8 @@ styles.
   white wash, so `Wordmark.treatment(_:light:)` decides how it draws: a pale
   colorless logo (white, gray or cream, under 5% colored ink by chroma)
   draws with its lightness inverted, in near-black ink.
-- A colored logo is replaced in light mode by the title's plain logo, so
+- A colored or mid-gray logo (`Wordmark.wantsPlainVariant`) is replaced in
+  light mode by the title's plain logo, so
   every logo reads as the same ink. Pass `plainTitle` (a `PlainLogoTitle`
   with the IMDb ID) to allow this. `PlainLogos` makes one TMDB request for
   the title's logos, measures up to 6 `w92` thumbnails at once, and uses the
@@ -300,11 +300,9 @@ styles.
   `ContinueCard` use it.
 - TMDB logos are PNG only: an SVG (Severance's best voted logo) cannot be
   decoded.
-- With no plain logo or no token, a colored logo keeps
-  its hue but is darkened until its brightest tenth (the highlights of a
-  metallic logo) is at most 0.35 relative luminance, never below 45% of its
-  own, with saturation raised in step and a `Palette.wordmarkOutline`
-  contour. Dark logos, opaque tiles and dark mode draw as they are.
+- With no plain logo or no token, a colored logo draws as it is, with its
+  own colors. Nothing darkens or outlines it. Dark logos, opaque tiles and
+  dark mode also draw as they are.
 - `ImagePipeline.shared` owns decoding, the memory cache and the blur and
   wordmark analysis. Views rarely need it directly.
 

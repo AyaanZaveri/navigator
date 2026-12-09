@@ -12,8 +12,8 @@ import UIKit
 ///   cream) draws inverted in near-black ink. A colored logo gives way to the
 ///   title's plain (all white or all black) TMDB logo when `plainTitle` is
 ///   set and one exists (`PlainLogos`), so every logo reads as the same ink.
-///   With no plain logo, the colored one keeps its hue but is darkened until
-///   its highlights stand off the wash. See `Wordmark.treatment(_:light:)`.
+///   With no plain logo, the colored one draws as it is. See
+///   `Wordmark.treatment(_:light:)` and `Wordmark.wantsPlainVariant(_:)`.
 /// - The title text shows only when there is no logo or every load failed.
 ///   With `waitsForLogo`, a missing URL shows nothing until the caller knows
 ///   no logo is coming, so the text never flashes before a late logo.
@@ -229,8 +229,7 @@ struct TitleWordmark: View {
 
     /// True for a colored logo the light-mode wash would wash out.
     private static func wantsPlain(_ primary: Loaded) -> Bool {
-        if case .tone = Wordmark.treatment(primary.analysis, light: true) { return true }
-        return false
+        Wordmark.wantsPlainVariant(primary.analysis)
     }
 
     /// The task's value, or nil when `limit` passes first. The task keeps
@@ -269,15 +268,6 @@ private struct WordmarkTreatment: ViewModifier {
             content
                 .saturation(0)
                 .colorInvert()
-        case let .tone(darken, contour):
-            // Multiplying by a gray scales the colors and keeps their hue. The
-            // gray is sRGB-encoded, so its square-ish power is the luminance
-            // factor. Darker colors read duller, so saturation comes back up
-            // in step. Then a tight edge for the letter shapes.
-            content
-                .colorMultiply(Color(white: pow(darken, 1 / 2.2)))
-                .saturation(1 + (1 - darken) * 0.5)
-                .shadow(color: Palette.wordmarkOutline.opacity(contour), radius: 0.8)
         }
     }
 }

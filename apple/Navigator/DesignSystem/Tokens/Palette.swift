@@ -76,8 +76,6 @@ enum Palette {
 
     /// The dark artwork scrim color, rgb(6, 10, 12).
     static let scrim = Color(red: 6 / 255, green: 10 / 255, blue: 12 / 255)
-    /// The neutral outline behind pale wordmarks in light mode.
-    static let wordmarkOutline = Color(hex: 0x171717)
 }
 
 extension Color {
