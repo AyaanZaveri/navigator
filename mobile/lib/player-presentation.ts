@@ -308,12 +308,14 @@ export function playerLayoutMetrics(
       : Math.max(insets.bottom + 12, 24);
   // Apply the larger of the safe area and the detached panel margin, not both.
   const drawerTopInset = Math.max(insets.top, PLAYER_DRAWER_MARGIN);
-  const drawerBottomInset = Math.max(insets.bottom, PLAYER_DRAWER_MARGIN);
   // In landscape, iOS reports the sensor housing inset on both sides. Clear it
   // only on its actual side; the other edge takes the detached panel margin.
   // Without a reading (the Simulator has no motion data), assume the forced
   // landscape orientation, which puts the housing on the left.
-  const symmetricIosInsets = device.platform === 'ios' && landscape && insets.left === insets.right;
+  const symmetricIosInsets = device.platform === 'ios' && landscape && !tablet && insets.left === insets.right;
+  // Match the top margin there too. The home indicator floats over the glass,
+  // as it does over iOS floating sheets.
+  const drawerBottomInset = symmetricIosInsets ? PLAYER_DRAWER_MARGIN : Math.max(insets.bottom, PLAYER_DRAWER_MARGIN);
   const drawerRightInset = symmetricIosInsets
     ? device.sensorHousing === 'right' ? Math.max(insets.right, PLAYER_DRAWER_MARGIN) : PLAYER_DRAWER_MARGIN
     : Math.max(insets.right, PLAYER_DRAWER_MARGIN);

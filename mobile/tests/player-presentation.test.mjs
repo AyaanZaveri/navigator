@@ -188,7 +188,7 @@ test('responsive layout adapts compact portrait phones, landscape phones, and ta
   const ios = { platform: 'ios' };
   const islandLeft = playerLayoutMetrics(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, 1, { ...ios, sensorHousing: 'left' });
   assert.equal(islandLeft.drawerTopInset, 8);
-  assert.equal(islandLeft.drawerBottomInset, 21);
+  assert.equal(islandLeft.drawerBottomInset, 8, 'the bottom margin matches the top margin');
   assert.equal(islandLeft.drawerRightInset, 8);
   assert.equal(islandLeft.drawerTrailingRadius, 47, '55-point display corner minus the 8-point margin');
   assert.equal(islandLeft.rightInset, 59, 'the player chrome keeps its symmetric margins');
@@ -199,6 +199,8 @@ test('responsive layout adapts compact portrait phones, landscape phones, and ta
   assert.equal(islandRight.drawerTrailingRadius, 24);
   const proMax = playerLayoutMetrics(956, 440, { top: 0, bottom: 21, left: 62, right: 62 }, 1, ios);
   assert.equal(proMax.drawerTrailingRadius, 54);
+  const iPadLandscape = playerLayoutMetrics(1194, 834, { top: 24, bottom: 20, left: 0, right: 0 }, 1, ios);
+  assert.equal(iPadLandscape.drawerBottomInset, 20, 'iPad keeps its home indicator safe area');
   const iosPortrait = playerLayoutMetrics(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, 1, ios);
   assert.equal(iosPortrait.drawerRightInset, 8);
   assert.equal(iosPortrait.drawerTrailingRadius, 24, 'below the status bar the drawer is not in a display corner');
