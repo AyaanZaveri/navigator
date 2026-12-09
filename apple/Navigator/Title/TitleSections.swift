@@ -164,14 +164,15 @@ private struct SynopsisPressStyle: ButtonStyle {
 // MARK: Credits
 
 /// Genres, Creator, Director and Writer beside a label column as wide as
-/// the longest label. The block fills the content column and reads from the
+/// the longest label. Each person shows a small portrait, or their initials
+/// when the provider has no photo. The block fills the content column and reads from the
 /// leading edge, even on phones where the facts above it are centered. At
 /// large text sizes the values stack under their labels.
 struct TitleCredits: View {
     let genres: [String]
-    let creators: [String]
-    let directors: [String]
-    let writers: [String]
+    let creators: [TitlePerson]
+    let directors: [TitlePerson]
+    let writers: [TitlePerson]
     let width: CGFloat
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -205,24 +206,32 @@ struct TitleCredits: View {
                 }
             }
             if !creators.isEmpty {
-                row(creators.count > 1 ? "Creators" : "Creator", labelWidth: labelWidth, stacked: stacked) { value(creators) }
+                row(creators.count > 1 ? "Creators" : "Creator", labelWidth: labelWidth, stacked: stacked, labelTop: 2) { value(creators) }
             }
             if !directors.isEmpty {
-                row("Director", labelWidth: labelWidth, stacked: stacked) { value(directors) }
+                row("Director", labelWidth: labelWidth, stacked: stacked, labelTop: 2) { value(directors) }
             }
             if !writers.isEmpty {
-                row("Writer", labelWidth: labelWidth, stacked: stacked) { value(writers) }
+                row("Writer", labelWidth: labelWidth, stacked: stacked, labelTop: 2) { value(writers) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("title-credits")
     }
 
-    private func value(_ names: [String]) -> some View {
-        Text(names.joined(separator: ", "))
-            .navigatorFont(.caption)
-            .foregroundStyle(Palette.foreground)
-            .frame(maxWidth: .infinity, alignment: .leading)
+    /// People as portrait and name pairs that wrap like the genre chips.
+    private func value(_ people: [TitlePerson]) -> some View {
+        FlowLayout(spacing: Spacing.m, lineSpacing: Spacing.s, alignment: .leading) {
+            ForEach(people) { person in
+                HStack(spacing: 6) {
+                    PersonAvatar(person: person, size: ControlMetrics.chipHeight, initialsSize: 10)
+                    Text(person.name)
+                        .navigatorFont(.caption)
+                        .foregroundStyle(Palette.foreground)
+                        .lineLimit(1)
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -279,8 +288,6 @@ private struct CastCell: View {
     let person: TitlePerson
     let layout: CastRailLayout
 
-    @Environment(AppModel.self) private var model
-    @Environment(\.displayScale) private var displayScale
     @State private var nameLines = 2
 
     var body: some View {
@@ -310,11 +317,26 @@ private struct CastCell: View {
     }
 
     private var avatar: some View {
+        PersonAvatar(person: person, size: layout.avatarSize, initialsSize: 20)
+    }
+}
+
+/// A round portrait over the person's initials, which show while the photo
+/// loads and when the provider has none.
+struct PersonAvatar: View {
+    let person: TitlePerson
+    let size: CGFloat
+    let initialsSize: CGFloat
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
         Circle()
             .fill(Palette.muted)
             .overlay {
                 Text(initials)
-                    .font(TypeRole.body.face(.medium).size(20).font)
+                    .font(TypeRole.body.face(.medium).size(initialsSize).font)
                     .foregroundStyle(Palette.mutedForeground)
             }
             .overlay {
@@ -323,11 +345,12 @@ private struct CastCell: View {
                 }
             }
             .clipShape(Circle())
-            .frame(width: layout.avatarSize, height: layout.avatarSize)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 
     private var imageURL: URL? {
-        if let image = person.image { return model.artworkURL(image, points: layout.avatarSize, scale: displayScale) }
+        if let image = person.image { return model.artworkURL(image, points: size, scale: displayScale) }
         return person.publicImage
     }
 
