@@ -23,6 +23,7 @@ public final class AppModel {
     public private(set) var homeState: HomeState = .idle
     public private(set) var service: JellyfinService?
 
+    public let metadataSettings = MetadataSettings()
     public private(set) var homeStore = HomeStore()
 
     private let keychain: KeychainStore
@@ -45,6 +46,7 @@ public final class AppModel {
 
     public func restore() {
         guard phase == .launching else { return }
+        metadataSettings.restore()
         if let session = try? keychain.load() {
             service = JellyfinService(session: session, clientInfo: clientInfo)
             homeStore = HomeStore(library: service, includeNextUp: false)
@@ -64,10 +66,16 @@ public final class AppModel {
     }
 
     public func signOut() async {
+        try? await signOutReportingFailure()
+    }
+
+    /// Signs out, or throws without signing out when the stored session
+    /// cannot be removed, so Settings can say so.
+    public func signOutReportingFailure() async throws {
         let current = service
+        try keychain.delete()
         let previousHome = homeStore
         homeStore = HomeStore()
-        try? keychain.delete()
         service = nil
         homeState = .idle
         phase = .signedOut
@@ -80,10 +88,13 @@ public final class AppModel {
         if case .loaded = homeState, !force { return }
         if case .idle = homeState { homeState = .loading }
         do {
-            homeState = .loaded(try await service.loadHome())
+            let content = try await service.loadHome()
+            guard self.service === service else { return }
+            homeState = .loaded(content)
         } catch is CancellationError {
             return
         } catch {
+            guard self.service === service else { return }
             if case .loaded = homeState { return }
             homeState = .failed(error.localizedDescription)
         }

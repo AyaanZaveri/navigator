@@ -67,8 +67,10 @@ public final class MetadataSettings {
 
         let next = MetadataPreferences(provider: updated.provider, tmdbToken: updated.tmdbToken, mdbListKey: updated.mdbListKey)
         let validation = MetadataClient(preferences: next, session: session)
-        async let tmdb: Void = next.tmdbToken != preferences.tmdbToken ? validation.validateTMDBToken() : ()
-        async let ratings: Void = next.mdbListKey != preferences.mdbListKey ? validation.validateMDBListKey() : ()
+        async let tmdb: Void = next.tmdbToken != preferences.tmdbToken
+            ? CredentialError.naming(.tmdb) { try await validation.validateTMDBToken() } : ()
+        async let ratings: Void = next.mdbListKey != preferences.mdbListKey
+            ? CredentialError.naming(.mdbList) { try await validation.validateMDBListKey() } : ()
         _ = try await (tmdb, ratings)
         try Task.checkCancellation()
 
@@ -81,6 +83,43 @@ public final class MetadataSettings {
         )
         try write(saved)
         apply(saved)
+    }
+
+    /// A failed credential check in mobile's words (`mobile/lib/metadata-api.ts`),
+    /// naming the provider.
+    public struct CredentialError: LocalizedError, Equatable {
+        public enum Provider: String, Sendable {
+            case tmdb = "TMDB"
+            case mdbList = "MDBList"
+        }
+
+        public let errorDescription: String?
+
+        init(_ provider: Provider, _ error: any Error) {
+            let name = provider.rawValue
+            errorDescription = switch error {
+            case CatalogError.invalidCredential:
+                provider == .tmdb ? "Enter your TMDB read access token." : "Enter your MDBList API key."
+            case CatalogError.rejectedCredential:
+                provider == .tmdb ? "TMDB did not accept this read access token." : "MDBList did not accept this API key."
+            case let error as URLError where error.code == .timedOut:
+                "\(name) request timed out. Try again."
+            case is URLError:
+                "Could not reach \(name). Check your connection and try again."
+            default:
+                "\(name) could not complete this request. Try again."
+            }
+        }
+
+        static func naming(_ provider: Provider, _ check: () async throws -> Void) async throws {
+            do {
+                try await check()
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                throw CredentialError(provider, error)
+            }
+        }
     }
 
     public enum SettingsError: LocalizedError {

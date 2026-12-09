@@ -1,0 +1,36 @@
+# Requires a previously signed-in simulator. Restores the starting preference.
+appId: app.navigator.apple.prototype
+---
+- launchApp
+- tapOn:
+    id: tab-settings
+- assertVisible:
+    id: settings-haptics
+- runFlow:
+    when:
+      visible: "Feedback is off."
+    commands:
+      - tapOn:
+          id: settings-haptics
+      - assertVisible: "Small selection ticks and button feedback."
+      - stopApp
+      - launchApp
+      - tapOn:
+          id: tab-settings
+      - assertVisible: "Small selection ticks and button feedback."
+      - tapOn:
+          id: settings-haptics
+- runFlow:
+    when:
+      visible: "Small selection ticks and button feedback."
+    commands:
+      - tapOn:
+          id: settings-haptics
+      - assertVisible: "Feedback is off."
+      - stopApp
+      - launchApp
+      - tapOn:
+          id: tab-settings
+      - assertVisible: "Feedback is off."
+      - tapOn:
+          id: settings-haptics

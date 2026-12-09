@@ -20,6 +20,9 @@ struct MediaCard: View {
     /// Adds "Movie" or "TV Series" after the year.
     var showType = false
     var titleLines = 1
+    /// A Search or catalog title: opens its catalog route and shows its poster.
+    var catalog: CatalogEntry?
+    var onOpen: (() -> Void)?
     var catalogPoster: URL?
     var preferPressScale = false
     var zoomSource: String?
@@ -42,7 +45,7 @@ struct MediaCard: View {
             .cardButton(pressScale: preferPressScale || !MediaZoom.isEnabled(namespace: zoomNamespace, reduceMotion: reduceMotion))
             .accessibilityLabel(accessibilityText)
             .accessibilityHint("Open title details")
-            .accessibilityIdentifier("poster-\(item.id)")
+            .accessibilityIdentifier(catalog.map { "media-card-\($0.id)" } ?? "poster-\(item.id)")
             #if os(iOS)
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
             .contextMenu {
@@ -72,7 +75,7 @@ struct MediaCard: View {
         .frame(width: width, alignment: .leading)
     }
 
-    private var zoomID: String { zoomSource ?? "poster-\(item.id)" }
+    private var zoomID: String { zoomSource ?? "poster-\(catalog?.id ?? item.id)" }
 
     private var poster: some View {
         ArtworkImage(sources: posterSources, identity: item.id)
@@ -116,13 +119,14 @@ struct MediaCard: View {
     /// The catalog poster at mobile's display size (Metahub medium on
     /// phones), then the original URL, then the server's own poster.
     private var posterSources: [URL] {
-        ArtworkURL.candidates([catalogPoster], usage: .poster, pixelWidth: width * displayScale)
+        ArtworkURL.candidates([catalogPoster ?? catalog?.title.poster], usage: .poster, pixelWidth: width * displayScale)
             + [model.artworkURL(item.poster, points: width, scale: displayScale)].compactMap { $0 }
     }
 
     private func open() {
         haptics.play(.selection)
-        router.open(.title(for: item), zoomSourceID: zoomID)
+        onOpen?()
+        router.open(catalog.map(Route.catalogTitle) ?? .title(for: item), zoomSourceID: zoomID)
     }
 
     private var subtitle: String {

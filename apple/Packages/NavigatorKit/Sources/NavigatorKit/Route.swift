@@ -11,6 +11,8 @@ public enum Route: Hashable, Sendable {
     /// The show page with one episode selected, as the mobile episode route
     /// does. `series` is the show summary.
     case episode(series: MediaItem, season: Int, episode: Int)
+    /// A public catalog title that may or may not be in the Jellyfin library.
+    case catalogTitle(CatalogEntry)
     /// The open source licenses list.
     case licenses
     /// One license, by its ID in the licenses list.
@@ -54,7 +56,7 @@ public enum Route: Hashable, Sendable {
         switch self {
         case let .movie(item), let .series(item), let .player(item, _): item
         case let .episode(series, _, _): series
-        case .licenses, .license: nil
+        case .catalogTitle, .licenses, .license: nil
         }
     }
 }

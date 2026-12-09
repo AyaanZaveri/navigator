@@ -110,6 +110,16 @@ struct MetadataDataTests {
         #expect(throws: CatalogError.invalidCredential) { try validateCredential("invalid token") }
     }
 
+    @Test func credentialErrorsNameTheProviderAsMobileDoes() {
+        typealias Failure = MetadataSettings.CredentialError
+        #expect(Failure(.tmdb, CatalogError.rejectedCredential).errorDescription == "TMDB did not accept this read access token.")
+        #expect(Failure(.mdbList, CatalogError.rejectedCredential).errorDescription == "MDBList did not accept this API key.")
+        #expect(Failure(.tmdb, CatalogError.invalidCredential).errorDescription == "Enter your TMDB read access token.")
+        #expect(Failure(.mdbList, URLError(.notConnectedToInternet)).errorDescription == "Could not reach MDBList. Check your connection and try again.")
+        #expect(Failure(.tmdb, URLError(.timedOut)).errorDescription == "TMDB request timed out. Try again.")
+        #expect(Failure(.tmdb, CatalogError.httpStatus(500)).errorDescription == "TMDB could not complete this request. Try again.")
+    }
+
     private func provider(_ json: String) throws -> ProviderJSON {
         try ProviderJSON.decode(Data(json.utf8))
     }

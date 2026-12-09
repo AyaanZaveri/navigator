@@ -34,6 +34,7 @@ struct NavigatorApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                .environment(model.metadataSettings)
                 .environment(settings)
                 .environment(haptics)
                 .environment(playback)
@@ -96,7 +97,14 @@ struct RootView: View {
         ))
         .task { model.restore() }
         .onChange(of: model.phase) { _, phase in
-            if phase != .signedIn { router.reset() }
+            guard phase == .signedOut else { return }
+            #if os(tvOS)
+            router.reset()
+            #else
+            // Mobile stays on the current tab (Settings, where Sign out is)
+            // and shows its sign-in form there.
+            for tab in AppTab.allCases { router.popToRoot(tab) }
+            #endif
         }
         .modifier(PlayerLaunchHook())
         .fullScreenCover(item: $playback.request) { request in
