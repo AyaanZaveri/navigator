@@ -621,21 +621,26 @@ private struct TabletIdentity: View {
 // MARK: Artwork
 
 /// The phone header artwork with its scrim. A pull past the top stretches it.
+/// Dark mode darkens the top behind the white status bar and back button.
+/// Light mode leaves the top to the artwork's own white wash, as the title
+/// page does, so the black status bar text does not sit on a dark band.
 private struct StreamArtworkStage: View {
     let header: TitleHeaderState
     let url: URL?
     let identity: String
 
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { proxy in
             let pull = max(0, -header.offset)
+            let top: [Gradient.Stop] = colorScheme == .dark
+                ? [.init(color: .black.opacity(0xA6 / 255), location: 0), .init(color: .black.opacity(0x70 / 255), location: 0.12)]
+                : [.init(color: .clear, location: 0)]
             ProgressiveArtwork(url: url, quality: .full, identity: identity)
                 .overlay {
-                    LinearGradient(stops: [
-                        .init(color: .black.opacity(0xA6 / 255), location: 0),
-                        .init(color: .black.opacity(0x70 / 255), location: 0.12),
+                    LinearGradient(stops: top + [
                         .init(color: .clear, location: 0.46),
                         .init(color: Palette.background, location: 0.88),
                         .init(color: Palette.background, location: 1),
@@ -699,10 +704,7 @@ private struct StreamToolbar: View {
             : Palette.background
         ZStack(alignment: .topLeading) {
             if page.columns == nil {
-                surface
-                    .opacity(progress.surface)
-                    .contentShape(Rectangle())
-                    .allowsHitTesting(progress.surface > 0.5)
+                HeaderSurface(color: surface, progress: progress.surface, fade: toolbar.paddingBottom)
                 if centerMovie {
                     TitleWordmark(url: logoURL, title: request.title, plainTitle: request.plainTitle,
                                   slot: CGSize(width: page.compact.width, height: page.compact.height),
