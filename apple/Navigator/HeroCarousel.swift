@@ -64,10 +64,16 @@ struct HeroCarousel: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home-hero")
         .task(id: "\(current.id)-\(model.metadataSettings.titleRevision)") {
-            let entry = current
-            guard !refreshed.contains(entry.id) else { return }
-            await entry.loadHomeDetail(metadata: model.metadataSettings.client) { details[entry.id] = $0 }
-            if !Task.isCancelled { refreshed.insert(entry.id) }
+            // The current slide first, then its neighbors, so a swipe lands on
+            // the provider's backdrop instead of swapping to it on arrival.
+            let metadata = model.metadataSettings.client
+            for index in [selected, wrapped(selected + 1), wrapped(selected - 1)] {
+                let entry = items[index]
+                guard !refreshed.contains(entry.id) else { continue }
+                await entry.loadHomeDetail(metadata: metadata) { details[entry.id] = $0 }
+                guard !Task.isCancelled else { return }
+                refreshed.insert(entry.id)
+            }
         }
         .onChange(of: model.metadataSettings.titleRevision) {
             // The old provider's copy must not stay on screen or block the new one.
@@ -96,7 +102,8 @@ struct HeroCarousel: View {
                 ZStack {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
                         if warmRail || isNeighbor(index) || isPending(index) || visible.weights[index] > 0 {
-                            HeroArtwork(entry: entry, reveal: !warmRail && index == selected) { artworkReady(entry.id) }
+                            // The provider's backdrop, as on the title page it opens.
+                            HeroArtwork(entry: merged(entry), reveal: !warmRail && index == selected) { artworkReady(entry.id) }
                                 .compositingGroup()
                                 .opacity(visible.artworkOpacity(at: index))
                         }
