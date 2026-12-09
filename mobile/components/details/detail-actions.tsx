@@ -59,8 +59,9 @@ export function DetailActions({ item, episode, resumePosition, episodes, onShuff
     <View className="flex-row items-center gap-2" testID="detail-actions">
       <View className="flex-1">
         {missing ? (
-          // A status, not a control: no fill or border, at the Play button's height.
-          <View testID="detail-not-in-library" accessible accessibilityRole="text" className="min-h-12 flex-row items-center justify-center gap-2 px-4">
+          // A status, not a control: a flat muted capsule in the Play button's
+          // slot and shape. It has no glass, border or press feedback.
+          <View testID="detail-not-in-library" accessible accessibilityRole="text" className="min-h-12 flex-row items-center justify-center gap-2 rounded-full bg-muted px-4">
             <Icon as={ServerOff} size={18} color={theme.mutedForeground} accessible={false} />
             <Text className="shrink text-[15px] font-nav-medium text-muted-foreground">Not in your Jellyfin library</Text>
           </View>
