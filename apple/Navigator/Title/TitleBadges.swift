@@ -119,23 +119,14 @@ struct TomatometerChip: View {
     }
 }
 
-/// The age rating in a hairline box (`content-rating-badge.tsx`).
+/// The age rating on the same glass chip as the other facts, so the row
+/// reads as one set. The rating text alone marks what it is.
 struct ContentRatingBadge: View {
     let rating: String
 
     var body: some View {
         Text(rating)
-            .navigatorFont(.chip)
-            .lineLimit(1)
-            .foregroundStyle(Palette.foreground)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1)
-            .frame(minHeight: ControlMetrics.chipHeight)
-            .overlay {
-                RoundedRectangle(cornerRadius: Radius.small, style: .continuous)
-                    .strokeBorder(Palette.foreground.opacity(0.3), lineWidth: 1)
-            }
-            .fixedSize()
+            .detailChip()
             .accessibilityLabel("Age rating: \(rating)")
     }
 }
