@@ -214,7 +214,7 @@ The mobile app has two builds (`mobile/lib/distribution.ts`):
 
 Both builds also use public metadata services. Home discovery rows come from Cinemeta (`lib/home-api.ts`), Search uses Cinemeta or TMDB (`searchTitleType`), and title details can merge TMDB data (`lib/metadata-api.ts`, `components/settings/metadata-settings.tsx`). The store build matches those titles to the library by IMDb ID (`lib/jellyfin-session.ts`).
 
-Question for the owner: should the native app be Jellyfin only first, using Jellyfin's own search and metadata, and add the full build later or never? This plan assumes Jellyfin only through Phase 2. Phase 3 discovery rows and TMDB data depend on the answer.
+Decision (owner, 2026-12-08): match the store build first, including Cinemeta and TMDB for discovery rows, search and metadata. The Stremio full build comes later as a separate step.
 
 ## 6. Android
 
@@ -295,7 +295,7 @@ Only the public demo server: demo.jellyfin.org/stable, user `demo`, empty passwo
 
 | Item | Notes |
 |---|---|
-| tvOS runtime missing | Install a tvOS simulator runtime before any tvOS UI work. |
+| tvOS runtime missing | Owner decision 2026-12-08: Apple TV is not a focus yet. Keep tvOS compiling. Install the runtime before any tvOS UI work. |
 | AetherEngine has one main maintainer | Keep `PlayerEngine` thin and the AVPlayer fallback working. Pin exact versions. Evaluate MPVUI if it stalls. |
 | LGPL in a GPL-3.0 app | AetherEngine and FFmpeg ship as dynamic frameworks. Keep their notices in the licenses screen. Owner to confirm the obligations. |
 | App Store review of a GPL-3.0 app | Open question for the owner. This plan gives no legal advice. |
