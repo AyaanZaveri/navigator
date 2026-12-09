@@ -106,6 +106,7 @@ function DrawerRow({
       onLayout={onLayout}
       style={[
         styles.row,
+        !!leading && styles.mediaRow,
         android && styles.androidRow,
         selected && styles.rowSelected,
       ]}
@@ -539,6 +540,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderCurve: 'continuous',
   },
+  // Inset leading media equally on the left, top and bottom so its corner
+  // stays concentric with the row's corner.
+  mediaRow: { paddingLeft: 6 },
   androidRow: { borderRadius: 12, overflow: 'hidden' },
   rowSelected: { backgroundColor: 'rgba(255, 255, 255, 0.14)' },
   leadingSlot: { width: FLAG_SIZE, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
