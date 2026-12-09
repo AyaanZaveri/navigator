@@ -211,3 +211,78 @@ struct SVGDrawingTests {
         #expect(triangle.clip?.boundingBox == CGRect(x: 0, y: 0, width: 5, height: 10))
     }
 }
+
+struct StreamLayoutTests {
+    @Test func singleColumnMatchesMobile() {
+        let phone = StreamLayout.column(safeWidth: 402, height: 874, topInset: 62, hasArtwork: true, tablet: false)
+        #expect(phone.gutter == 16)
+        #expect(phone.contentWidth == 370)
+        #expect(phone.sidePadding == 16)
+        #expect(phone.artworkHeight == max(134 + 120, min(320, 402 * 0.62, 874 * 0.45)))
+        let wide = StreamLayout.column(safeWidth: 1200, height: 900, topInset: 24, hasArtwork: false, tablet: false)
+        #expect(wide.contentWidth == 760)
+        #expect(wide.sidePadding == 220)
+    }
+
+    @Test func tabletColumnsNeedARoomyTallWindow() throws {
+        #expect(StreamLayout.tabletColumns(safeWidth: 874, availableHeight: 300, tablet: false) == nil)
+        let pad = try #require(StreamLayout.tabletColumns(safeWidth: 1032, availableHeight: 1200, tablet: true))
+        #expect(pad.gap == 56)
+        #expect(pad.leftWidth == 365)
+        #expect(pad.rightWidth == 547)
+        #expect(pad.inset == 32)
+        let landscape = try #require(StreamLayout.tabletColumns(safeWidth: 1376, availableHeight: 900, tablet: true))
+        #expect(landscape.leftWidth == 400)
+        #expect(landscape.rightWidth == 760)
+        #expect(StreamLayout.tabletSynopsisLines(availableHeight: 900, titleHeight: 200, fontScale: 1, movie: true, showsFallbackLabel: false) == 6)
+        #expect(StreamLayout.tabletSynopsisLines(availableHeight: 300, titleHeight: 200, fontScale: 1, movie: false, showsFallbackLabel: false) == 3)
+    }
+
+    @Test func wordmarksActionsAndMotion() {
+        let mark = StreamLayout.movieWordmark(contentWidth: 370, roomy: false, windowHeight: 874, aspect: 4, bounds: nil)
+        #expect(abs(mark.width - 340.4) < 0.01 && abs(mark.height - 85.1) < 0.01)
+        #expect(StreamLayout.movieWordmark(contentWidth: 370, roomy: false, windowHeight: 400, aspect: nil, bounds: nil).height == 64)
+        #expect(StreamLayout.filterActions(contentWidth: 370, fontScale: 1).inline)
+        #expect(!StreamLayout.filterActions(contentWidth: 300, fontScale: 1).inline)
+        #expect(StreamLayout.pageMotion(progress: 0, reduceMotion: false).scale == 0.94)
+        #expect(StreamLayout.pageMotion(progress: 1, reduceMotion: false).radius == 0)
+        #expect(StreamLayout.pageMotion(progress: 0, reduceMotion: true).scale == 1)
+    }
+
+    @Test func formatLogosUseMobileKeys() {
+        #expect(StreamFormat.logoKey("Dolby Vision") == "dolby-vision")
+        #expect(StreamFormat.logoKey("HDR10+") == "hdr10plus")
+        #expect(StreamFormat.logoKey("Dolby Atmos") == "atmos")
+        #expect(StreamFormat.logoKey("DTS:X") == "dts-x")
+        #expect(StreamFormat.logoKey("Blu-ray") == "bluray")
+        #expect(StreamFormat.logoKey("DD+") == "dd+")
+        #expect(StreamFormat.logoKey("Remux") == nil)
+        #expect(StreamFormat.logoKey("ddp") == nil)
+        #expect(StreamFormat.logoSize("imax")?.width == 68)
+    }
+}
+
+struct StreamDismissTests {
+    @Test func onlyEdgePansPickThePageUp() {
+        let zone = StreamDismiss.zone(x: 20, width: 402, identityTrailing: 0)
+        #expect(zone == .leading)
+        #expect(StreamDismiss.zone(x: 200, width: 402, identityTrailing: 0).isEmpty)
+        #expect(StreamDismiss.zone(x: 300, width: 1032, identityTrailing: 400).contains(.identity))
+        #expect(StreamDismiss.intent(zone: zone, dx: 4, dy: 2) == .wait)
+        #expect(StreamDismiss.intent(zone: zone, dx: 14, dy: 3) == .activate)
+        #expect(StreamDismiss.intent(zone: zone, dx: -14, dy: 3) == .fail)
+        #expect(StreamDismiss.intent(zone: zone, dx: 2, dy: 16) == .fail)
+        #expect(StreamDismiss.intent(zone: .identity, dx: 0, dy: 12) == .activate)
+    }
+
+    @Test func releaseNeedsDistanceOrSpeed() {
+        #expect(!StreamDismiss.shouldDismiss(x: 40, y: 0, vx: 0, vy: 0, width: 402, height: 874))
+        #expect(StreamDismiss.shouldDismiss(x: 90, y: 0, vx: 0, vy: 0, width: 402, height: 874))
+        #expect(StreamDismiss.shouldDismiss(x: 40, y: 0, vx: 600, vy: 0, width: 402, height: 874))
+        #expect(!StreamDismiss.shouldDismiss(x: 40, y: 0, vx: -600, vy: 0, width: 402, height: 874))
+        #expect(StreamDismiss.motion(x: 0, y: 0, width: 402, height: 874, reduceMotion: false).scale == 1)
+        let far = StreamDismiss.offset(x: 2000, y: 0, width: 402, height: 874)
+        #expect(far.width < 402 * 0.68 && far.width > 402 * 0.68 * 0.78)
+        #expect(StreamDismiss.exit(x: 10, y: 0, width: 402, height: 874).width > 402 * 0.84)
+    }
+}
