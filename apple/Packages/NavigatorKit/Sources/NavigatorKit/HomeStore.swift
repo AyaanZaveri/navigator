@@ -13,17 +13,19 @@ public final class HomeStore {
     private let scope: StartupCache.Scope
     private let metadata: MetadataClient
     private let titleRevision: Int
+    private let includeNextUp: Bool
     private var generation = 0
     private var hiddenEpisodeIDs: [String] = []
     private var updatedAt: Date?
     private var isActive = true
 
     public init(library: JellyfinService? = nil, metadata: MetadataClient = .init(), titleRevision: Int = 0,
-                cache: StartupCache = .shared) {
+                cache: StartupCache = .shared, includeNextUp: Bool = true) {
         self.library = library
         self.metadata = metadata
         self.titleRevision = titleRevision
         self.cache = cache
+        self.includeNextUp = includeNextUp
         scope = library.map { StartupCache.Scope(session: $0.session) } ?? .publicDiscovery
     }
 
@@ -34,7 +36,9 @@ public final class HomeStore {
               isActive, content == nil else { return }
         hiddenEpisodeIDs = cached.hiddenEpisodeIDs
         updatedAt = cached.updatedAt
-        content = cached.content
+        var restored = cached.content
+        if !includeNextUp { restored.continueWatching.removeAll { $0.state == .nextUp } }
+        content = restored
     }
 
     public func load(force: Bool = false) async {
@@ -53,7 +57,7 @@ public final class HomeStore {
         defer { if generation == request { isRefreshing = false } }
         do {
             var result = if let library {
-                try await library.loadLibraryHome(metadata: metadata, cached: content)
+                try await library.loadLibraryHome(metadata: metadata, cached: content, includeNextUp: includeNextUp)
             } else {
                 try await metadata.loadPublicHome()
             }
@@ -79,6 +83,18 @@ public final class HomeStore {
         if entry.playableItem.kind == .episode, !hiddenEpisodeIDs.contains(entry.playableItem.id) {
             hiddenEpisodeIDs = Array((hiddenEpisodeIDs + [entry.playableItem.id]).suffix(96))
         }
+        await remove(entry, since: request)
+    }
+
+    public func markPlayed(_ entry: ContinueWatchingEntry) async throws {
+        guard isActive, let library else { return }
+        let request = generation
+        try await library.setPlayed(true, itemID: entry.playableItem.id)
+        guard isActive else { return }
+        await remove(entry, since: request)
+    }
+
+    private func remove(_ entry: ContinueWatchingEntry, since request: Int) async {
         // An in-flight refresh may have fetched the old resume list.
         if isRefreshing || generation != request {
             generation += 1

@@ -1,5 +1,5 @@
 # Signs in to any Jellyfin server through the sign-in form. Signs out first
-# when a session is already open. Pass the values with -e:
+# through Settings (sign-out.yaml) when a session is already open. Pass the values with -e:
 #
 #   maestro test -e NAV_SERVER="https://host/path" -e NAV_USER="name" \
 #     -e NAV_PASSWORD="$(cat <password file>)" apple/maestro/sign-in-server.yaml
@@ -8,24 +8,18 @@
 appId: app.navigator.apple.prototype
 ---
 - launchApp
+- runFlow: sign-out.yaml
 - runFlow:
     when:
-      visible:
-        id: home
+      notVisible:
+        id: sign-in-address
     commands:
-      # Explicit swipes: scrollUntilVisible stalls on the long iPad Home.
-      - repeat:
-          while:
-            notVisible:
-              id: sign-out
-          times: 10
-          commands:
-            - swipe:
-                start: 50%, 85%
-                end: 50%, 25%
-                duration: 400
+      - extendedWaitUntil:
+          visible:
+            id: 'hero-play-.*'
+          timeout: 30000
       - tapOn:
-          id: sign-out
+          id: 'hero-play-.*'
 - extendedWaitUntil:
     visible:
       id: sign-in-address
@@ -41,6 +35,9 @@ appId: app.navigator.apple.prototype
 - inputText: ${NAV_PASSWORD}
 - tapOn:
     id: sign-in-submit
+- tapOn:
+    text: Not Now
+    optional: true
 - extendedWaitUntil:
     visible:
       id: home-hero

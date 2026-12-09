@@ -91,6 +91,11 @@ struct LayoutMetrics: Equatable {
     /// Gap between the wordmark and the metadata line.
     var heroIdentityGap: CGFloat { isWide ? 16 : 12 }
 
+    var homeRailGutter: CGFloat {
+        if Self.isTV { return gutter }
+        return width >= 1024 ? 32 : isRoomy ? 24 : 16
+    }
+
     // MARK: Rails
 
     var railSpacing: CGFloat { Self.isTV ? 48 : Spacing.m }
@@ -107,7 +112,7 @@ struct LayoutMetrics: Equatable {
     var continueWidth: CGFloat {
         if Self.isTV { return 480 }
         if isRoomy {
-            return min(360, ((width - gutter - 2 * railSpacing) / 2.4).rounded(.down))
+            return min(360, ((width - homeRailGutter - 2 * railSpacing) / 2.4).rounded(.down))
         }
         let preferred = min(264, max(216, (width * 0.64).rounded()))
         return max(1, min(preferred, width - 32))

@@ -162,14 +162,15 @@ extension JellyfinService {
         return items
     }
 
-    public func loadLibraryHome(metadata: MetadataClient = .init(), cached: LibraryHomeContent? = nil) async throws -> LibraryHomeContent {
+    public func loadLibraryHome(metadata: MetadataClient = .init(), cached: LibraryHomeContent? = nil,
+                                includeNextUp: Bool = true) async throws -> LibraryHomeContent {
         async let recentMovies = loadRecentlyAdded(kind: .movie)
         async let recentSeries = loadRecentlyAdded(kind: .series)
         async let discovery = try? metadata.discoverySections()
         let index = (try? await loadLibraryIndex()) ?? cached?.index
         async let resume: [ContinueWatchingEntry]? = {
             guard let index else { return nil }
-            return try? await loadContinueWatching(index: index)
+            return try? await loadContinueWatching(index: index, includeNextUp: includeNextUp)
         }()
         let (movies, shows) = try await (recentMovies, recentSeries)
         let librarySections = [

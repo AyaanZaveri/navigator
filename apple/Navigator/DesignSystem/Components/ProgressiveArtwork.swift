@@ -44,35 +44,64 @@ struct BlurLayer: Hashable {
 /// derivatives are keyed to a coarse width bucket and the current one stays
 /// until its replacement is ready.
 struct ProgressiveArtwork: View {
-    let url: URL?
+    let sources: [URL]
     var quality: ArtworkQuality = .full
-    /// Spreads retries for failed artwork.
     var identity: String?
+    var reveal = true
+    var onReady: (() -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
+    @State private var displayedURL: URL?
+
+    init(url: URL?, quality: ArtworkQuality = .full, identity: String? = nil) {
+        self.init(sources: url.map { [$0] } ?? [], quality: quality, identity: identity)
+    }
+
+    init(sources: [URL], quality: ArtworkQuality = .full, identity: String? = nil, reveal: Bool = true, onReady: (() -> Void)? = nil) {
+        self.sources = sources
+        self.quality = quality
+        self.identity = identity
+        self.reveal = reveal
+        self.onReady = onReady
+        _displayedURL = State(initialValue: sources.first { ImagePipeline.shared.cached($0) != nil })
+    }
 
     var body: some View {
         let light = quality != .resume && colorScheme == .light
-        ArtworkImage(url: url, placeholder: quality == .resume ? Palette.Resume.surface : Palette.background, identity: identity, symbol: false)
-            .overlay {
-                if let url {
-                    BlurPlanes(url: url, layers: quality.layers)
-                }
+        ArtworkImage(sources: sources, placeholder: quality == .resume ? Palette.Resume.surface : Palette.background,
+                     reveal: reveal, identity: identity, symbol: false) { url in
+            if let url {
+                displayedURL = url
+            } else {
+                onReady?()
             }
-            .overlay { ArtworkScrim(quality: quality, light: light) }
-            .accessibilityHidden(true)
+        }
+        .overlay {
+            if let displayedURL {
+                BlurPlanes(url: displayedURL, layers: quality.layers, onReady: onReady)
+                    .id(displayedURL)
+            }
+        }
+        .overlay { ArtworkScrim(quality: quality, light: light) }
+        .accessibilityHidden(true)
     }
 }
 
 private struct BlurPlanes: View {
     let url: URL
     let layers: [BlurLayer]
+    let onReady: (() -> Void)?
+    @State private var prepared: Set<BlurLayer> = []
 
     var body: some View {
         GeometryReader { proxy in
             ZStack {
                 ForEach(layers, id: \.self) { layer in
-                    BlurPlane(url: url, layer: layer, size: proxy.size)
+                    BlurPlane(url: url, layer: layer, size: proxy.size) {
+                        guard let onReady else { return }
+                        prepared.insert(layer)
+                        if prepared.count == layers.count { onReady() }
+                    }
                 }
             }
         }
@@ -84,6 +113,7 @@ private struct BlurPlane: View {
     let url: URL
     let layer: BlurLayer
     let size: CGSize
+    let onReady: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var image: UIImage?
@@ -127,6 +157,7 @@ private struct BlurPlane: View {
     }
 
     private func load() async {
+        defer { if !Task.isCancelled { onReady() } }
         guard let source = await ImagePipeline.shared.image(for: url), !Task.isCancelled else { return }
         let width = Self.drawnWidth(size: size, source: source.size)
         guard let blurred = await ImagePipeline.shared.blurred(url, sigma: layer.sigma, displayWidth: width), !Task.isCancelled else { return }

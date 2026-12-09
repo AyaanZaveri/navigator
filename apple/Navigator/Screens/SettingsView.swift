@@ -181,7 +181,7 @@ private struct JellyfinSettingsSection: View {
                 Task {
                     defer { working = false }
                     do {
-                        try await model.signOut(keepingTabs: true)
+                        try await model.signOutReportingFailure()
                     } catch {
                         self.error = "Could not sign out on this device. Try again."
                     }

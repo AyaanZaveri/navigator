@@ -23,8 +23,8 @@ public final class AppModel {
     public private(set) var homeState: HomeState = .idle
     public private(set) var service: JellyfinService?
 
-    public private(set) var keepsTabsAfterSignOut: Bool
     public let metadataSettings = MetadataSettings()
+    public private(set) var homeStore = HomeStore()
 
     private let keychain: KeychainStore
     private let clientInfo: JellyfinService.ClientInfo
@@ -34,7 +34,6 @@ public final class AppModel {
         self.keychain = keychain
         self.clientInfo = clientInfo
         self.defaults = defaults
-        keepsTabsAfterSignOut = defaults.bool(forKey: "navigator.keepsTabsAfterSignOut")
     }
 
     /// A stable per-install device ID. Jellyfin uses it to manage sessions.
@@ -50,6 +49,7 @@ public final class AppModel {
         metadataSettings.restore()
         if let session = try? keychain.load() {
             service = JellyfinService(session: session, clientInfo: clientInfo)
+            homeStore = HomeStore(library: service, includeNextUp: false)
             phase = .signedIn
         } else {
             phase = .signedOut
@@ -60,22 +60,26 @@ public final class AppModel {
         let session = try await JellyfinService.signIn(address: address, username: username, password: password, deviceID: deviceID, clientInfo: clientInfo)
         try keychain.save(session)
         service = JellyfinService(session: session, clientInfo: clientInfo)
+        homeStore = HomeStore(library: service, includeNextUp: false)
         homeState = .idle
         phase = .signedIn
     }
 
     public func signOut() async {
-        try? await signOut(keepingTabs: false)
+        try? await signOutReportingFailure()
     }
 
-    public func signOut(keepingTabs: Bool) async throws {
+    /// Signs out, or throws without signing out when the stored session
+    /// cannot be removed, so Settings can say so.
+    public func signOutReportingFailure() async throws {
         let current = service
         try keychain.delete()
-        keepsTabsAfterSignOut = keepingTabs
-        defaults.set(keepingTabs, forKey: "navigator.keepsTabsAfterSignOut")
+        let previousHome = homeStore
+        homeStore = HomeStore()
         service = nil
         homeState = .idle
         phase = .signedOut
+        await previousHome.clear()
         await current?.signOut()
     }
 

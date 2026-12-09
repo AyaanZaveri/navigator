@@ -75,10 +75,16 @@ struct RootView: View {
             switch model.phase {
             case .launching:
                 Palette.background.ignoresSafeArea()
-            case .signedOut where !model.keepsTabsAfterSignOut:
-                SignInView()
-            case .signedIn, .signedOut:
+            case .signedOut, .signedIn:
+                #if os(tvOS)
+                if model.phase == .signedOut {
+                    SignInView()
+                } else {
+                    MainTabView()
+                }
+                #else
                 MainTabView()
+                #endif
             }
         }
         .background(Palette.background)
@@ -90,13 +96,14 @@ struct RootView: View {
         ))
         .task { model.restore() }
         .onChange(of: model.phase) { _, phase in
-            if phase == .signedOut {
-                if model.keepsTabsAfterSignOut {
-                    for tab in AppTab.allCases { router.popToRoot(tab) }
-                } else {
-                    router.reset()
-                }
-            }
+            guard phase == .signedOut else { return }
+            #if os(tvOS)
+            router.reset()
+            #else
+            // Mobile stays on the current tab (Settings, where Sign out is)
+            // and shows its sign-in form there.
+            for tab in AppTab.allCases { router.popToRoot(tab) }
+            #endif
         }
         .modifier(PlayerLaunchHook())
         .fullScreenCover(item: $playback.request) { request in

@@ -1,28 +1,46 @@
 import NavigatorKit
 import SwiftUI
 
+/// The full sign-in page: the Jellyfin heading over `SignInForm`.
 struct SignInView: View {
-    var body: some View {
-        ScrollView {
-            VStack(spacing: Spacing.xxl) {
-                VStack(spacing: Spacing.m) {
-                    LucideIcon(.tv, size: LayoutMetrics.isTV ? 72 : 44, strokeWidth: 1.75)
-                        .foregroundStyle(Palette.foreground)
-                    Text("Sign in to Jellyfin")
-                        .navigatorFont(.pageHeading)
-                        .foregroundStyle(Palette.foreground)
-                        .accessibilityAddTraits(.isHeader)
-                }
+    /// Sizes the view to its form instead of scrolling, for a dialog that
+    /// fits its content (Home's first-launch prompt on wide windows).
+    var fitsContent = false
 
-                SignInForm()
+    var body: some View {
+        if fitsContent {
+            content
+                .padding(.vertical, Spacing.xl)
+                .background(Palette.background)
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    content
+                        .padding(.vertical, LayoutMetrics.isTV ? 80 : 48)
+                }
+                .environment(\.formScrollProxy, proxy)
             }
-            .padding(20)
-            .frame(maxWidth: LayoutMetrics.isTV ? 760 : 440)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, LayoutMetrics.isTV ? 80 : 48)
+            .scrollBounceBehavior(.basedOnSize)
+            .background(Palette.background)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .background(Palette.background)
+    }
+
+    private var content: some View {
+        VStack(spacing: Spacing.xxl) {
+            VStack(spacing: Spacing.m) {
+                LucideIcon(.tv, size: LayoutMetrics.isTV ? 72 : 44, strokeWidth: 1.75)
+                    .foregroundStyle(Palette.foreground)
+                Text("Sign in to Jellyfin")
+                    .navigatorFont(.pageHeading)
+                    .foregroundStyle(Palette.foreground)
+                    .accessibilityAddTraits(.isHeader)
+            }
+
+            SignInForm()
+        }
+        .padding(20)
+        .frame(maxWidth: LayoutMetrics.isTV ? 760 : 440)
+        .frame(maxWidth: .infinity)
     }
 }
 
