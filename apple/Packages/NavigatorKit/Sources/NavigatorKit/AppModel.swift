@@ -23,6 +23,8 @@ public final class AppModel {
     public private(set) var homeState: HomeState = .idle
     public private(set) var service: JellyfinService?
 
+    public private(set) var homeStore = HomeStore()
+
     private let keychain: KeychainStore
     private let clientInfo: JellyfinService.ClientInfo
     private let defaults: UserDefaults
@@ -45,6 +47,7 @@ public final class AppModel {
         guard phase == .launching else { return }
         if let session = try? keychain.load() {
             service = JellyfinService(session: session, clientInfo: clientInfo)
+            homeStore = HomeStore(library: service, includeNextUp: false)
             phase = .signedIn
         } else {
             phase = .signedOut
@@ -55,16 +58,20 @@ public final class AppModel {
         let session = try await JellyfinService.signIn(address: address, username: username, password: password, deviceID: deviceID, clientInfo: clientInfo)
         try keychain.save(session)
         service = JellyfinService(session: session, clientInfo: clientInfo)
+        homeStore = HomeStore(library: service, includeNextUp: false)
         homeState = .idle
         phase = .signedIn
     }
 
     public func signOut() async {
         let current = service
+        let previousHome = homeStore
+        homeStore = HomeStore()
         try? keychain.delete()
         service = nil
         homeState = .idle
         phase = .signedOut
+        await previousHome.clear()
         await current?.signOut()
     }
 
