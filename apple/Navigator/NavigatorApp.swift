@@ -4,7 +4,10 @@ import SwiftUI
 @main
 struct NavigatorApp: App {
     @State private var model: AppModel
-    @State private var playback = PlaybackController()
+    @State private var settings: AppSettings
+    @State private var haptics: HapticsService
+    @State private var playback: PlaybackController
+    @State private var router: AppRouter
 
     init() {
         // Artwork is fetched once per size and reused across launches.
@@ -14,53 +17,69 @@ struct NavigatorApp: App {
             version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0",
             deviceName: UIDevice.current.name
         )
+        let settings = AppSettings()
+        let playback = PlaybackController()
         _model = State(initialValue: AppModel(clientInfo: info))
+        _settings = State(initialValue: settings)
+        _haptics = State(initialValue: HapticsService(settings: settings))
+        _playback = State(initialValue: playback)
+        _router = State(initialValue: AppRouter(playback: playback))
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(model)
+                .environment(settings)
+                .environment(haptics)
                 .environment(playback)
-                .preferredColorScheme(.dark)
+                .environment(router)
+                .preferredColorScheme(settings.appearance.colorScheme)
         }
     }
 }
 
-/// Owns the full-screen player so any screen can start playback.
-@MainActor
-@Observable
-final class PlaybackController {
-    var request: MediaItem?
-
-    func play(_ item: MediaItem) {
-        request = item
+extension AppearancePreference {
+    /// `nil` follows the system.
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
     }
 }
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(AppSettings.self) private var settings
     @Environment(PlaybackController.self) private var playback
+    @Environment(AppRouter.self) private var router
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         @Bindable var playback = playback
         Group {
             switch model.phase {
             case .launching:
-                Color.black
+                Palette.background.ignoresSafeArea()
             case .signedOut:
                 SignInView()
             case .signedIn:
-                NavigationStack {
-                    HomeView()
-                        .navigationDestination(for: MediaItem.self) { item in
-                            TitleView(item: item)
-                        }
-                }
+                MainTabView()
             }
         }
-        .background(Color.black)
+        .background(Palette.background)
+        .font(TypeRole.body.font)
+        .environment(\.usesLiquidGlass, LiquidGlassPolicy.usesNativeGlass(
+            systemSupportsGlass: LiquidGlass.isSupported,
+            reduceTransparency: reduceTransparency,
+            enabledInSettings: settings.liquidGlassEnabled
+        ))
         .task { model.restore() }
+        .onChange(of: model.phase) { _, phase in
+            if phase != .signedIn { router.reset() }
+        }
         .fullScreenCover(item: $playback.request) { item in
             PlayerView(item: item)
         }

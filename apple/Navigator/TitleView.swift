@@ -3,7 +3,9 @@ import SwiftUI
 
 struct TitleView: View {
     @Environment(AppModel.self) private var model
-    @Environment(PlaybackController.self) private var playback
+    @Environment(AppRouter.self) private var router
+    @Environment(HapticsService.self) private var haptics
+    @Environment(\.displayScale) private var displayScale
 
     let item: MediaItem
 
@@ -19,18 +21,18 @@ struct TitleView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let metrics = LayoutMetrics(size: proxy.size)
+            let metrics = LayoutMetrics(container: proxy)
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
-                    header(metrics: metrics, topInset: proxy.safeAreaInsets.top)
-                    body(metrics: metrics)
+                    header(metrics: metrics)
+                    content(metrics: metrics)
                 }
-                .padding(.bottom, 48)
+                .padding(.bottom, Spacing.huge)
             }
             .scrollIndicators(.hidden)
             .ignoresSafeArea(edges: .top)
         }
-        .background(Color.black)
+        .background(Palette.background)
         .task(id: item.id) {
             guard detail == nil, let service = model.service else { return }
             detail = try? await service.loadItem(id: item.id)
@@ -39,76 +41,85 @@ struct TitleView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         #endif
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("title-\(item.id)")
     }
 
-    private func backdropHeight(_ metrics: LayoutMetrics, topInset: CGFloat) -> CGFloat {
+    /// The backdrop height, top safe area included.
+    private func backdropHeight(_ metrics: LayoutMetrics) -> CGFloat {
         if LayoutMetrics.isTV { return metrics.height * 0.62 }
-        if metrics.width < 600 { return min(metrics.width * 1.16, metrics.height * 0.54) + topInset }
-        let target = metrics.isLandscape ? metrics.height * 0.62 : metrics.height * 0.48
-        return min(max(target, 360), 720) + topInset
+        if metrics.width < 600 { return min(metrics.width * 1.16, metrics.height * 0.6) }
+        let target = metrics.isLandscape ? metrics.height * 0.66 : metrics.height * 0.52
+        return min(max(target, 400), 780)
     }
 
-    private func header(metrics: LayoutMetrics, topInset: CGFloat) -> some View {
-        let height = backdropHeight(metrics, topInset: topInset)
+    private func header(metrics: LayoutMetrics) -> some View {
+        let height = backdropHeight(metrics)
+        let analysis = shown.logo.flatMap { logoURL($0) }.flatMap { ImagePipeline.shared.cachedWordmark($0) }
+        let slot = Wordmark.detailSize(
+            availableWidth: Double(metrics.width - 2 * metrics.gutter),
+            roomy: metrics.isRoomy,
+            aspect: analysis?.aspect,
+            bounds: analysis?.bounds
+        )
         return ZStack(alignment: .bottom) {
-            ArtworkImage(url: (shown.backdrop ?? shown.poster).flatMap { model.service?.imageURL($0, maxWidth: 1920) })
-                .frame(height: height)
-                .frame(maxWidth: .infinity)
-                .clipped()
-            LinearGradient(
-                stops: [
-                    .init(color: .black.opacity(0.4), location: 0),
-                    .init(color: .clear, location: 0.25),
-                    .init(color: .clear, location: 0.5),
-                    .init(color: .black, location: 1),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
+            ProgressiveArtwork(
+                url: model.artworkURL(shown.backdrop ?? shown.poster, points: max(metrics.width, height * 16 / 9), scale: displayScale),
+                quality: .full,
+                identity: shown.id
             )
+            .overlay { DetailBlend() }
+            .frame(height: height)
+            .frame(maxWidth: .infinity)
+            .clipped()
+
             TitleWordmark(
-                url: shown.logo.flatMap { model.service?.imageURL($0, maxWidth: 800) },
+                url: shown.logo.flatMap { logoURL($0) },
                 title: shown.name,
-                maxSize: metrics.logoSize,
-                alignment: metrics.isWide ? .leading : .center
+                slot: slot,
+                alignment: metrics.isWide ? .bottomLeading : .bottom,
+                canvasWidth: min(metrics.width * 0.96, metrics.isRoomy ? 520 : metrics.width)
             )
-            .frame(height: metrics.logoSize.height, alignment: .bottom)
             .padding(.horizontal, metrics.gutter)
             .frame(maxWidth: .infinity, alignment: metrics.isWide ? .leading : .center)
         }
         .frame(height: height)
     }
 
-    private func body(metrics: LayoutMetrics) -> some View {
-        VStack(alignment: metrics.isWide ? .leading : .center, spacing: 20) {
-            facts
-            HStack(spacing: 12) {
-                Button {
-                    Task { await play() }
-                } label: {
-                    HStack(spacing: 8) {
-                        if resolving { ProgressView().tint(.black) } else { Image(systemName: "play.fill") }
-                        Text(playLabel)
-                    }
-                    .frame(maxWidth: metrics.isWide ? 280 : .infinity)
-                }
-                .pillButton()
-                .disabled(resolving)
-                .accessibilityIdentifier("title-play")
-                #if os(tvOS)
-                .focused($playFocused)
-                #endif
+    private func content(metrics: LayoutMetrics) -> some View {
+        VStack(alignment: metrics.isWide ? .leading : .center, spacing: Spacing.xl) {
+            MetadataLine(
+                facts: facts,
+                role: metrics.isWide ? .metadataWide : .metadata,
+                color: Palette.mutedForeground,
+                separatorColor: Palette.mutedForeground,
+                alignment: metrics.isWide ? .leading : .center
+            )
+
+            Button {
+                Task { await play() }
+            } label: {
+                PlayActionLabel(verb: playLabel, isLoading: resolving)
+                    .frame(maxWidth: metrics.isWide ? nil : .infinity)
             }
-            .frame(maxWidth: metrics.isWide ? 460 : .infinity, alignment: metrics.isWide ? .leading : .center)
+            .pillButton(.action, minWidth: metrics.isWide ? 200 : nil)
+            .disabled(resolving)
+            .accessibilityIdentifier("title-play")
+            #if os(tvOS)
+            .focused($playFocused)
+            #endif
 
             if let error {
-                Text(error).font(.callout).foregroundStyle(.red)
+                Text(error)
+                    .textRole(.caption)
+                    .foregroundStyle(Palette.destructive)
             }
 
             if let overview = shown.overview, !overview.isEmpty {
                 Text(overview)
-                    .font(.system(size: LayoutMetrics.isTV ? 28 : 16))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .textRole(LayoutMetrics.isTV ? .body.size(28) : .body)
+                    .lineSpacing(6)
+                    .foregroundStyle(Palette.foreground.opacity(0.88))
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: LayoutMetrics.isTV ? 1100 : 640, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -119,17 +130,19 @@ struct TitleView: View {
             }
 
             if !shown.genres.isEmpty {
-                Text(shown.genres.joined(separator: ", "))
-                    .font(.system(size: LayoutMetrics.isTV ? 22 : 14))
-                    .foregroundStyle(.secondary)
+                FlowChips(items: shown.genres)
             }
         }
         .padding(.horizontal, metrics.gutter)
-        .padding(.top, 20)
+        .padding(.top, Spacing.xl)
         .frame(maxWidth: .infinity, alignment: metrics.isWide ? .leading : .center)
         #if os(tvOS)
         .defaultFocus($playFocused, true)
         #endif
+    }
+
+    private func logoURL(_ ref: ImageRef) -> URL? {
+        model.service?.imageURL(ref, maxWidth: 1280)
     }
 
     private var playLabel: String {
@@ -138,28 +151,62 @@ struct TitleView: View {
         return "Play"
     }
 
-    private var facts: some View {
-        let parts: [String] = [
+    private var facts: [MetadataFact] {
+        [
             shown.year.map(String.init),
-            shown.kind == .series ? "Series" : shown.runtimeMinutes.map { "\($0 / 60 > 0 ? "\($0 / 60) hr " : "")\($0 % 60) min" },
+            shown.kind == .series ? "TV show" : shown.runtimeMinutes.map { "\($0 / 60 > 0 ? "\($0 / 60)h " : "")\($0 % 60)m" },
             shown.officialRating,
-            shown.communityRating.map { String(format: "★ %.1f", $0) },
-        ].compactMap { $0 }
-        return Text(parts.joined(separator: "  ·  "))
-            .font(.system(size: LayoutMetrics.isTV ? 24 : 15, weight: .medium))
-            .foregroundStyle(.white.opacity(0.75))
+        ].compactMap { $0 }.map { MetadataFact($0) }
+            + (shown.communityRating.map { [MetadataFact(String(format: "%.1f", $0), icon: .star)] } ?? [])
     }
 
     private func play() async {
         guard let service = model.service else { return }
+        haptics.play(.impact)
         resolving = true
         defer { resolving = false }
         do {
             let target = try await service.playTarget(for: shown)
-            playback.play(target)
+            router.open(.player(target))
             error = nil
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// In dark mode the header fades into the page background at its bottom
+/// edge; the light scrim already ends in white.
+private struct DetailBlend: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        if colorScheme == .dark {
+            LinearGradient(
+                stops: [
+                    .init(color: Palette.background.opacity(0), location: 0),
+                    .init(color: Palette.background.opacity(0), location: 0.74),
+                    .init(color: Palette.background.opacity(0.16), location: 0.89),
+                    .init(color: Palette.background, location: 0.98),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+/// Genre chips that wrap onto new lines.
+private struct FlowChips: View {
+    let items: [String]
+
+    var body: some View {
+        FlowLayout(spacing: Spacing.s) {
+            ForEach(items, id: \.self) { genre in
+                DetailChip(text: genre)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
