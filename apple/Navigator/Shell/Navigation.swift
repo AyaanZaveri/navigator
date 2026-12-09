@@ -212,7 +212,7 @@ struct RouteDestination: View {
         case .licenses:
             LicensesView()
         case let .license(id):
-            LicensesView(highlight: id)
+            LicenseView(id: id)
         case .player:
             // The router presents the player full screen; it is never pushed.
             EmptyView()
