@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detailResumePosition, detailStreamTarget, filterStreams, getAvailableStreamFilterGroups, getStreamCardMetadata, getStreamFilterTags, getStreamPlayback, getStreamPresentation, matchesStreamFilters, parseEpisodeCoordinates, retainAvailableStreamFilters } from '../lib/stream-selection.ts';
+import { detailStreamTarget, resumePositionFor, filterStreams, getAvailableStreamFilterGroups, getStreamCardMetadata, getStreamFilterTags, getStreamPlayback, getStreamPresentation, matchesStreamFilters, parseEpisodeCoordinates, retainAvailableStreamFilters } from '../lib/stream-selection.ts';
 import { streamTargetId } from '../lib/stream-api.ts';
 import { getStreamFilterTags as getWebStreamFilterTags } from '../../lib/media/stream-release-info.ts';
 
@@ -25,12 +25,16 @@ test('show navigation accepts exact episode coordinates, including specials, and
 });
 
 test('choosing another episode never inherits the original resume position', () => {
-  const initial = { season: 4, number: 18 };
-  assert.equal(detailResumePosition(detailStreamTarget('series', 'tt123', initial), initial, 235), 235);
-  assert.equal(detailResumePosition(detailStreamTarget('series', 'tt123', { season: 4, number: 19 }), initial, 235), undefined);
-  assert.equal(detailResumePosition(detailStreamTarget('series', 'tt123', { season: 1, number: 18 }), initial, 235), undefined);
-  assert.equal(detailResumePosition(detailStreamTarget('movie', 'tt123'), undefined, 235), 235);
-  assert.equal(detailResumePosition(detailStreamTarget('movie', 'tt123'), undefined, Infinity), undefined);
+  const saved = { target: detailStreamTarget('series', 'tt123', { season: 4, number: 18 }), position: 235 };
+  assert.equal(resumePositionFor(detailStreamTarget('series', 'tt123', { season: 4, number: 18 }), saved), 235);
+  assert.equal(resumePositionFor(detailStreamTarget('series', 'tt123', { season: 4, number: 19 }), saved), undefined);
+  assert.equal(resumePositionFor(detailStreamTarget('series', 'tt123', { season: 1, number: 18 }), saved), undefined);
+  assert.equal(resumePositionFor(detailStreamTarget('series', 'tt999', { season: 4, number: 18 }), saved), undefined, 'another show never inherits progress');
+  const movie = { target: detailStreamTarget('movie', 'tt123'), position: 235 };
+  assert.equal(resumePositionFor(detailStreamTarget('movie', 'tt123'), movie), 235);
+  assert.equal(resumePositionFor(detailStreamTarget('movie', 'tt456'), movie), undefined);
+  assert.equal(resumePositionFor(detailStreamTarget('movie', 'tt123'), { ...movie, position: Infinity }), undefined);
+  assert.equal(resumePositionFor(detailStreamTarget('movie', 'tt123'), undefined), undefined);
 });
 
 test('stream filters use OR within a group and AND across groups', () => {

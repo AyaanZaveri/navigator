@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseResumeItems, preferredResumeArtwork, resumeArtwork, resumeArtworkCandidates, resumeCardLayout } from '../lib/continue-watching.ts';
+import { parseResumeItems, preferredResumeArtwork, titleResume, resumeArtwork, resumeArtworkCandidates, resumeCardLayout } from '../lib/continue-watching.ts';
 import { episodeCardLayout } from '../lib/episode-card.ts';
 import { createStreamClient } from '../lib/stream-api.ts';
 
@@ -212,4 +212,18 @@ test('narrow iPad windows, phones and Android retain their previous resume width
   assert.match(source, /const isPad = Platform\.OS === 'ios' && Platform\.isPad/);
   assert.match(source, /resumeCardLayout\(available, fontScale, isPad\)/);
   assert.match(source, /itemWidth=\{cardWidth\} gap=\{gap\}/);
+});
+
+test('a title reads its own saved progress for the Resume button', () => {
+  const rows = parseResumeItems([movie, series]);
+  assert.deepEqual(titleResume(rows, 'movie', 'tt123'), { target: { id: 'tt123', type: 'movie' }, position: 60 });
+  assert.deepEqual(titleResume(rows, 'series', 'tt456'), { target: { id: 'tt456', type: 'series', season: 2, episode: 3 }, position: 30 });
+  assert.equal(titleResume(rows, 'series', 'tt123'), undefined, 'a movie row never resumes a show with the same id');
+  assert.equal(titleResume(rows, 'movie', 'tt999'), undefined);
+  assert.equal(titleResume(undefined, 'movie', 'tt123'), undefined);
+  // A next-episode marker and specials are not progress to resume.
+  const marker = parseResumeItems([{ ...series, state: { ...series.state, timeOffset: 500 } }]);
+  assert.equal(titleResume(marker, 'series', 'tt456'), undefined);
+  const special = parseResumeItems([{ ...series, state: { ...series.state, video_id: 'tt456:0:3' } }]);
+  assert.equal(titleResume(special, 'series', 'tt456'), undefined);
 });

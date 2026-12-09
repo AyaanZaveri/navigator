@@ -356,8 +356,8 @@ test('a card menu Play opens the title with its stream list', async () => {
   assert.match(source('components/media/media-card.tsx'), /router\.push\(action\.id === 'play' \? \{ \.\.\.href, params: \{ \.\.\.href\.params, play: '1' \} \} : href\);/);
   assert.match(source('app/movie/[id].tsx'), /autoPlay=\{play === '1'\}/);
   assert.match(source('app/series/[id]/index.tsx'), /autoPlay=\{play === '1'\}/);
-  // The same target as the title's Play button, once, after episodes are known.
-  assert.match(source('components/details/media-detail-screen.tsx'), /if \(!autoPlay \|\| autoPlayed\.current \|\| !streamTarget\) return;\s+autoPlayed\.current = true;\s+openStreams\(streamTarget\);/);
+  // The same target as the title's Play button, once, after episodes and saved progress are known.
+  assert.match(source('components/details/media-detail-screen.tsx'), /if \(!autoPlay \|\| autoPlayed\.current \|\| !streamTarget \|\| resumePending\) return;\s+autoPlayed\.current = true;\s+openStreams\(streamTarget\);/);
   for (const card of ["components/media/media-card.tsx", "components/home/continue-watching.tsx"]) assert.doesNotMatch(source(card), /shareTitle|titleShareUrl/);
 });
 

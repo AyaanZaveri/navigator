@@ -1,8 +1,8 @@
 import { useRailArtworkReadAhead } from '@/lib/rail-artwork-read-ahead';
 import { useViewport } from '@/lib/viewport';
 import { railRenderPolicy } from '@/lib/list-render-policy';
-import { continueWatchingKey } from '@/lib/continue-watching';
-import { mediaSource } from '@/lib/media-source';
+import { CONTINUE_WATCHING_STALE_MS, continueWatchingKey, titleResume } from '@/lib/continue-watching';
+import { accountStatusKey, mediaSource } from '@/lib/media-source';
 import { DetailActions } from './detail-actions';
 import { BackControl } from './back-control';
 import { EpisodeRail, episodeCode } from './episode-rail';
@@ -36,7 +36,7 @@ import { useEpisodeArtworkPrefetch } from '@/lib/episode-artwork-prefetch';
 import { useEpisodeGlassPrefetch } from '@/lib/episode-glass-prefetch';
 import type { MediaDetailParams } from './media-detail-route';
 import { THEME } from '@/lib/theme';
-import { detailResumePosition, detailStreamTarget, type EpisodeCoordinates, type StreamPlayback, type StreamTarget } from '@/lib/stream-selection';
+import { detailStreamTarget, resumePositionFor, type EpisodeCoordinates, type SavedResume, type StreamPlayback, type StreamTarget } from '@/lib/stream-selection';
 import { titleLogoBounds, useEpisodeSeasonFacts, useRottenTomatoesRating, useSeriesCast, type useTitleLogoState, type useTitleQuery, type TitleLogo } from '@/lib/title-cache';
 import { useArtworkStatusBar } from '@/lib/use-artwork-status-bar';
 import { artworkToolbarMetrics } from '@/lib/collapsible-header';
@@ -216,11 +216,26 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   const rottenTomatoes = useRottenTomatoesRating(type, id);
   const { logo, unavailable: logoUnavailable } = logoState;
   const compactLogo = detailCompactWordmarkLayout(availableWidth, gutter, roomy, logo && logo.image.width / logo.image.height, titleLogoBounds(logo), leadingCompact);
-  const season = chosenSeason ?? item?.seasons?.find(row => row.number > 0)?.number ?? item?.seasons?.[0]?.number ?? 1;
+  // Saved progress, as on web: Play says Resume, starts at the saved position
+  // and, for a show, picks the saved episode. A Continue Watching card's route
+  // position stands in only until the shared Continue Watching list loads.
+  const accountQuery = useQuery({ queryKey: accountStatusKey, queryFn: ({ signal }) => mediaSource.hasSession(signal), staleTime: 0, retry: false });
+  const resumeQuery = useQuery({ queryKey: continueWatchingKey, queryFn: ({ signal }) => mediaSource.loadContinueWatching(signal), enabled: accountQuery.data === true, staleTime: CONTINUE_WATCHING_STALE_MS, retry: false });
+  const resumePending = accountQuery.isPending || (accountQuery.data === true && resumeQuery.isPending);
+  const savedResume = useMemo<SavedResume | undefined>(() => {
+    if (resumeQuery.data) return titleResume(resumeQuery.data, type, id);
+    const target = resumePosition ? detailStreamTarget(type, id, episode) : null;
+    return target && resumePosition ? { target, position: resumePosition } : undefined;
+  }, [resumeQuery.data, type, id, resumePosition, episode]);
+  const savedTarget = savedResume?.target;
+  const resumeEpisode = savedTarget?.type === 'series' && item?.seasons?.some(row => row.number === savedTarget.season)
+    ? { season: savedTarget.season, number: savedTarget.episode } : undefined;
+  const season = chosenSeason ?? resumeEpisode?.season ?? item?.seasons?.find(row => row.number > 0)?.number ?? item?.seasons?.[0]?.number ?? 1;
   const seasonFacts = useEpisodeSeasonFacts(item, season, secondaryReady);
   const episodes = useMemo(() => mergeEpisodeFacts(item?.episodes?.filter(row => row.season === season) ?? [], seasonFacts), [item, season, seasonFacts]);
-  const playEpisode = episodeForSeason(episodes, season, selectedEpisode);
+  const playEpisode = episodeForSeason(episodes, season, selectedEpisode ?? resumeEpisode);
   const streamTarget = detailStreamTarget(type, id, undefined, playEpisode);
+  const playResume = resumePositionFor(streamTarget, savedResume);
   const changeSeason = useCallback((next: number) => {
     if (next === season) return;
     setChosenSeason(next);
@@ -242,11 +257,11 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   }), [item?.name, item?.type, item?.year, requestLabel, streamIdentity.artwork, streamIdentity.episodeTitle, streamIdentity.fallbackArtwork, streamIdentity.titleLogo]);
   const playStream = useCallback((selection: StreamPlayback) => {
     if (selection.kind === 'native') {
-      setPlayback({ ...selection, title: playbackTitle ?? 'Playback', metadata: playbackMetadata, target: streamRequest?.target, resumePosition: detailResumePosition(streamRequest?.target, episode, resumePosition) });
+      setPlayback({ ...selection, title: playbackTitle ?? 'Playback', metadata: playbackMetadata, target: streamRequest?.target, resumePosition: resumePositionFor(streamRequest?.target, savedResume) });
     } else {
       void Linking.openURL(selection.uri).catch(() => Alert.alert('Could not open the link'));
     }
-  }, [playbackMetadata, playbackTitle, resumePosition, streamRequest, episode]);
+  }, [playbackMetadata, playbackTitle, savedResume, streamRequest]);
   const reportProgress = useCallback((position: number, duration: number, ended: boolean, closed = false) => {
     if (!item || !playback?.target) return;
     void mediaSource.saveResumePosition(item, playback.target, position, duration, ended, closed)
@@ -262,10 +277,11 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   // button, once the title's episodes are known.
   const autoPlayed = useRef(false);
   useEffect(() => {
-    if (!autoPlay || autoPlayed.current || !streamTarget) return;
+    // Wait for saved progress, so Play opens the episode it would resume.
+    if (!autoPlay || autoPlayed.current || !streamTarget || resumePending) return;
     autoPlayed.current = true;
     openStreams(streamTarget);
-  }, [autoPlay, streamTarget, openStreams]);
+  }, [autoPlay, streamTarget, resumePending, openStreams]);
   const openEpisodeStreams = useCallback((entry: MediaEpisode) => {
     const target = detailStreamTarget('series', id, undefined, entry);
     if (target) {
@@ -358,7 +374,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
               <View testID="title-detail-content" style={{ width: '100%', gap: 20, maxWidth: roomy ? 680 : undefined, alignSelf: roomy ? 'flex-start' : 'center' }}>
                   <TitleMetadataBadges item={item} rottenTomatoes={rottenTomatoes} centered={!roomy} />
                   <View style={{ width: '100%', maxWidth: roomy ? 460 : undefined, alignSelf: roomy ? 'flex-start' : 'center' }}>
-                    <DetailActions item={item} episode={playEpisode} episodes={episodes} onShuffle={shuffleEpisode} missing={libraryMissing}
+                    <DetailActions item={item} episode={playEpisode} resumePosition={playResume} episodes={episodes} onShuffle={shuffleEpisode} missing={libraryMissing}
                       onPlay={streamTarget ? () => openStreams(streamTarget) : undefined} />
                   </View>
                   {!item.description && query.isFetching

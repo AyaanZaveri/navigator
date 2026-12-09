@@ -1,7 +1,7 @@
 import { artworkCandidates } from './artwork-quality';
 import { episodeCardLayout } from './episode-card';
 import { providerArtworkUrl, validMediaId, type MediaItem } from './home-catalog';
-import { validEpisode, type StreamTarget } from './stream-selection';
+import { validEpisode, type SavedResume, type StreamTarget } from './stream-selection';
 
 /** Give wide iPad windows larger artwork and a glimpse of the next card.
  * Compact windows and other platforms keep their existing card geometry. */
@@ -52,6 +52,16 @@ export function parseResumeItems(values: unknown): ResumeItem[] {
       background: providerArtworkUrl(row.background) ?? `https://images.metahub.space/background/medium/${id}/img`, poster: providerArtworkUrl(row.poster), logo: providerArtworkUrl(row.logo) }];
   }).slice(0, 24);
 }
+/** This title's saved position, as the web Play button reads it: a movie,
+ * or a regular episode (season 1 or later) of a show. A next-episode marker
+ * at 0 seconds is not progress. */
+export function titleResume(rows: readonly ResumeItem[] | undefined, type: 'movie' | 'series', id: string): SavedResume | undefined {
+  const row = rows?.find(entry => entry.type === type && entry.id === id && entry.target.id === id);
+  if (!row || !Number.isFinite(row.position) || row.position <= 0) return undefined;
+  if (row.target.type === 'series' && row.target.season < 1) return undefined;
+  return { target: row.target, position: row.position };
+}
+
 export const continueWatchingKey = ['home-continue-watching'] as const;
 export const CONTINUE_WATCHING_STALE_MS = 60_000;
 

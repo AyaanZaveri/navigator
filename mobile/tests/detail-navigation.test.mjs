@@ -74,7 +74,7 @@ test('episode taps retain the show and rail; Shuffle focuses its chosen episode'
   assert.match(detail, /episodeLabel=\{requestLabel\}/);
   assert.match(stream, /const \[open, setOpen\] = useState\(true\)/);
   assert.match(detail, /setSelectedEpisode\(\{ season: entry.season, number: entry.number \}\);\s*setRailFocus\(undefined\);\s*openStreams\(target\)/);
-  assert.match(detail, /const playEpisode = episodeForSeason\(episodes, season, selectedEpisode\)/);
+  assert.match(detail, /const playEpisode = episodeForSeason\(episodes, season, selectedEpisode \?\? resumeEpisode\)/);
   assert.match(detail, /setChosenSeason\(next\);\s*setSelectedEpisode\(undefined\);\s*setRailFocus\(undefined\)/);
   assert.match(rail, /episodeFocusIndex\(episodes, focusEpisode\)/);
   assert.match(rail, /initialScrollIndex=\{focusIndex > 0 \? focusIndex : undefined\}/);
@@ -88,7 +88,7 @@ test('closing streams or playback preserves the title scroll position and select
   assert.doesNotMatch(detail, /returnEpisode|revealEpisodeOnReturn|detailScrollRef|episodeRailReturnOffset/);
   assert.doesNotMatch(stream, /onPrepareReturn/);
   assert.match(detail, /onClose=\{\(\) => \{ setPlayback\(undefined\); setPlayerCovering\(false\); \}\}/);
-  assert.match(detail, /const playEpisode = episodeForSeason\(episodes, season, selectedEpisode\)/);
+  assert.match(detail, /const playEpisode = episodeForSeason\(episodes, season, selectedEpisode \?\? resumeEpisode\)/);
   assert.match(stream, /<StreamPageTransition animateEntrance=\{animateEntrance\} closing=\{screenClosing\} onDismissed=\{dismissed\}/);
 });
 

@@ -24,11 +24,17 @@ export function parseEpisodeCoordinates(season: unknown, episode: unknown): Epis
   return validEpisode(s, e) ? { season: s, number: e } : undefined;
 }
 
-/** Resume time belongs only to the original movie or exact episode. */
-export function detailResumePosition(target: StreamTarget | undefined, initialEpisode: EpisodeCoordinates | undefined, position?: number): number | undefined {
-  if (typeof position !== 'number' || !Number.isFinite(position) || position <= 0 || !target) return undefined;
-  if (target.type === 'movie' || (target.season === initialEpisode?.season && target.episode === initialEpisode.number)) return position;
-  return undefined;
+/** A saved playback position and the movie or episode it belongs to. */
+export type SavedResume = { target: StreamTarget; position: number };
+
+/** The saved position applies only to its own movie or episode. Choosing
+ * another episode never inherits a show's progress. */
+export function resumePositionFor(target: StreamTarget | null | undefined, saved: SavedResume | null | undefined): number | undefined {
+  if (!target || !saved || !Number.isFinite(saved.position) || saved.position <= 0) return undefined;
+  const from = saved.target;
+  if (from.id !== target.id || from.type !== target.type) return undefined;
+  if (target.type === 'series' && from.type === 'series' && (from.season !== target.season || from.episode !== target.episode)) return undefined;
+  return saved.position;
 }
 
 export type StreamChoice = {
