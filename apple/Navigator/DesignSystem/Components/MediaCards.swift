@@ -24,13 +24,14 @@ struct MediaCard: View {
     var preferPressScale = false
     var zoomSource: String?
 
+    @State private var resolving = false
+    @State private var playError: String?
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: open) {
                 VStack(alignment: .leading, spacing: 0) {
-                    ArtworkImage(sources: [catalogPoster, model.artworkURL(item.poster, points: width, scale: displayScale)].compactMap { $0 }, identity: item.id)
-                        .frame(width: width, height: (width * 1.5).rounded())
-                        .clipShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
+                    poster
                         .zoomSource(zoomID, cornerRadius: Radius.large)
                     #if !os(tvOS)
                     caption
@@ -42,6 +43,28 @@ struct MediaCard: View {
             .accessibilityLabel(accessibilityText)
             .accessibilityHint("Open title details")
             .accessibilityIdentifier("poster-\(item.id)")
+            #if os(iOS)
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
+            .contextMenu {
+                menu
+            } preview: {
+                // Mobile lifts the poster and its caption onto a plate.
+                VStack(alignment: .leading, spacing: 0) {
+                    poster
+                    caption
+                }
+                .padding(14)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.plate))
+            }
+            .alert("Could not start playback", isPresented: Binding(
+                get: { playError != nil },
+                set: { if !$0 { playError = nil } }
+            )) {
+                Button("OK") { playError = nil }
+            } message: {
+                Text(playError ?? "")
+            }
+            #endif
             #if os(tvOS)
             caption
             #endif
@@ -50,6 +73,52 @@ struct MediaCard: View {
     }
 
     private var zoomID: String { zoomSource ?? "poster-\(item.id)" }
+
+    private var poster: some View {
+        ArtworkImage(sources: posterSources, identity: item.id)
+            .frame(width: width, height: (width * 1.5).rounded())
+            .clipShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
+    }
+
+    /// Mobile's `posterCardMenu`: the title page, then Play.
+    @ViewBuilder private var menu: some View {
+        Button(action: open) {
+            Label(item.kind == .series ? "Go to Series" : "Go to Movie", systemImage: "info.circle")
+        }
+        .accessibilityIdentifier("poster-menu-details")
+
+        Button {
+            Task { await play() }
+        } label: {
+            Label("Play", systemImage: "play.fill")
+        }
+        .disabled(resolving)
+        .accessibilityIdentifier("poster-menu-play")
+    }
+
+    /// Plays the library item as the hero's Play does. Without a server
+    /// session, or for a title outside the library, it opens the title page.
+    private func play() async {
+        // Library items carry Jellyfin IDs; catalog-only titles keep their IMDb ID.
+        guard let service = model.service, !item.id.hasPrefix("tt") else { return open() }
+        haptics.play(.impact)
+        resolving = true
+        defer { resolving = false }
+        do {
+            let target = try await service.playTarget(for: item)
+            guard model.service?.session == service.session else { return }
+            router.open(.player(target))
+        } catch {
+            playError = error.localizedDescription
+        }
+    }
+
+    /// The catalog poster at mobile's display size (Metahub medium on
+    /// phones), then the original URL, then the server's own poster.
+    private var posterSources: [URL] {
+        ArtworkURL.candidates([catalogPoster], usage: .poster, pixelWidth: width * displayScale)
+            + [model.artworkURL(item.poster, points: width, scale: displayScale)].compactMap { $0 }
+    }
 
     private func open() {
         haptics.play(.selection)
@@ -120,8 +189,7 @@ struct ContinueCard: View {
         .accessibilityIdentifier("continue-\(item.id)")
         .contentShape(.contextMenuPreview, shape)
         .task(id: entry.id) {
-            let updated = await entry.entry.homeDetail()
-            if !Task.isCancelled { detail = updated }
+            await entry.entry.loadHomeDetail { detail = $0 }
         }
         #if os(iOS)
         .contextMenu {
@@ -145,33 +213,23 @@ struct ContinueCard: View {
         }
     }
 
+    /// Mobile's `resumeCardMenu`: Resume with the episode and time left, the
+    /// title page, and Remove.
     @ViewBuilder private var menu: some View {
-        Button { play(fromStart: false) } label: {
-            Text("Resume")
-            if let subtitle = entry.resumeMenuSubtitle { Text(subtitle) }
-            Image(systemName: "play.fill")
+        Button(action: resume) {
+            Label {
+                Text("Resume")
+                if let subtitle = entry.resumeMenuSubtitle { Text(subtitle) }
+            } icon: {
+                Image(systemName: "play.fill")
+            }
         }
         .accessibilityIdentifier("continue-resume")
 
-        Button { play(fromStart: true) } label: {
-            Label("Play from start", systemImage: "arrow.counterclockwise")
-        }
-        .accessibilityIdentifier("continue-play-from-start")
-
-        Button {
-            open()
-        } label: {
+        Button(action: open) {
             Label(item.kind == .episode ? "Go to Series" : "Go to Movie", systemImage: "info.circle")
         }
         .accessibilityIdentifier("continue-view-details")
-
-        Button {
-            update { try await store.markPlayed(entry) }
-        } label: {
-            Label("Mark as played", systemImage: "checkmark")
-        }
-        .disabled(mutating)
-        .accessibilityIdentifier("continue-mark-played")
 
         Button(role: .destructive) {
             update { try await store.removeFromContinueWatching(entry) }
@@ -186,9 +244,14 @@ struct ContinueCard: View {
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.card, style: .continuous) }
     private var title: String { catalog.name }
     private var zoomID: String { "continue-\(item.id)" }
+    /// Mobile's `resumeArtwork`: a textless backdrop first, then the
+    /// ordinary backdrop and poster, at the 16:9 card size.
     private var artwork: [URL] {
-        [catalog.textlessBackdrop, catalog.backdrop,
-         model.artworkURL(item.backdrop, points: width, scale: displayScale), catalog.poster].compactMap { $0 }
+        let candidates = ArtworkURL.candidates([catalog.textlessBackdrop], usage: .episode)
+            + ArtworkURL.candidates([detail?.backdrop, entry.entry.title.backdrop, detail?.poster, entry.entry.title.poster], usage: .episode)
+        var seen = Set<URL>()
+        return (candidates + [model.artworkURL(item.backdrop, points: width, scale: displayScale)].compactMap { $0 })
+            .filter { seen.insert($0).inserted }
     }
     private var logo: URL? {
         catalog.logo ?? URL(string: "https://images.metahub.space/logo/medium/\(catalog.id)/img")
@@ -261,14 +324,9 @@ struct ContinueCard: View {
         router.open(.title(for: item), zoomSourceID: zoomID)
     }
 
-    private func play(fromStart: Bool) {
+    private func resume() {
         haptics.play(.selection)
-        var target = item
-        if fromStart {
-            target.playbackPositionTicks = 0
-            target.progress = nil
-        }
-        router.open(.player(target))
+        router.open(.player(item))
     }
 
     private func update(_ action: @escaping () async throws -> Void) {
