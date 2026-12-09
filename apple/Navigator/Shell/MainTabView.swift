@@ -42,6 +42,9 @@ struct MainTabView: View {
         }
         .tabViewStyle(.tabBarOnly)
         .tint(Palette.foreground)
+        #if DEBUG
+        .openingLaunchTitle(with: router)
+        #endif
     }
 }
 

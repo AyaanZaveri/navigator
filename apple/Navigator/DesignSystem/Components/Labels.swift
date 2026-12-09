@@ -154,12 +154,14 @@ struct Badge: View {
 }
 
 /// A fact chip on title pages (quality, audio, rating): at least 24 points
-/// high, 12-point medium text, on glass with a secondary fallback.
+/// high, 12-point medium text, on glass with a secondary fallback. Genre
+/// chips pass `material: false` for the quiet secondary fill.
 struct DetailChip: View {
     let text: String
     var icon: Lucide?
     /// Fills the icon, as mobile does for the rating star.
     var filledIcon = false
+    var material = true
 
     var body: some View {
         HStack(spacing: Spacing.xs) {
@@ -168,14 +170,35 @@ struct DetailChip: View {
             }
             Text(text)
         }
-        .navigatorFont(.chip)
-        .lineLimit(1)
-        .foregroundStyle(Palette.foreground)
-        .padding(.horizontal, Spacing.s)
-        .padding(.vertical, Spacing.xxs)
-        .frame(minHeight: ControlMetrics.chipHeight)
-        .glassSurface(in: Capsule(), fallback: .fill(Palette.secondary))
-        .fixedSize()
+        .detailChip(material: material)
+    }
+}
+
+extension View {
+    /// The DetailChip surface around custom chip content, such as the IMDb
+    /// wordmark or the Tomatometer. `leading` is the start padding.
+    func detailChip(material: Bool = true, leading: CGFloat = Spacing.s) -> some View {
+        navigatorFont(.chip)
+            .lineLimit(1)
+            .foregroundStyle(Palette.secondaryForeground)
+            .padding(.leading, leading)
+            .padding(.trailing, Spacing.s)
+            .padding(.vertical, Spacing.xxs)
+            .frame(minHeight: ControlMetrics.chipHeight)
+            .modifier(DetailChipSurface(material: material))
+            .fixedSize()
+    }
+}
+
+private struct DetailChipSurface: ViewModifier {
+    let material: Bool
+
+    func body(content: Content) -> some View {
+        if material {
+            content.glassSurface(in: Capsule(), fallback: .fill(Palette.secondary))
+        } else {
+            content.background(Palette.secondary, in: Capsule())
+        }
     }
 }
 

@@ -102,6 +102,13 @@ struct RouteTests {
         #expect(!Route.movie(movie).presentsFullScreen)
         #expect(!Route.licenses.presentsFullScreen)
     }
+
+    @Test func thePlayerRouteCarriesTheChosenVersion() {
+        let movie = MediaItem(id: "m", kind: .movie, name: "Movie")
+        #expect(Route.player(movie, mediaSourceID: "v2").presentsFullScreen)
+        #expect(Route.player(movie, mediaSourceID: "v2").item?.id == "m")
+        #expect(Route.player(movie, mediaSourceID: "v2") != Route.player(movie))
+    }
 }
 
 struct WordmarkTests {

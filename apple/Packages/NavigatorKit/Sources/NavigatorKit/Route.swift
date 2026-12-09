@@ -15,8 +15,10 @@ public enum Route: Hashable, Sendable {
     case licenses
     /// One license, by its ID in the licenses list.
     case license(id: String)
-    /// Full-screen playback of a movie or an episode.
-    case player(MediaItem)
+    /// Full-screen playback of a movie or an episode. `mediaSourceID` picks
+    /// one version (media source) of a title that has several, as the
+    /// stream page does; nil lets the server choose.
+    case player(MediaItem, mediaSourceID: String? = nil)
 
     /// The title page for a library item. An episode opens its show with the
     /// episode selected.
@@ -50,7 +52,7 @@ public enum Route: Hashable, Sendable {
     /// The library item the route shows, when it shows one.
     public var item: MediaItem? {
         switch self {
-        case let .movie(item), let .series(item), let .player(item): item
+        case let .movie(item), let .series(item), let .player(item, _): item
         case let .episode(series, _, _): series
         case .licenses, .license: nil
         }
