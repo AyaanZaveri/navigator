@@ -4,7 +4,10 @@ module.exports = ({ config }) => {
   // native/preview holds the seek bar preview module for both platforms.
   // native/season-menu holds the iOS season menu that opens below its label.
   const watchedDirectories = ['native/predictive-back', 'native/artwork', 'native/preview', 'native/season-menu'];
-  config.plugins = [...(config.plugins ?? []), './plugins/with-android-predictive-back'];
+  config.plugins = [...(config.plugins ?? []), './plugins/with-android-predictive-back', './plugins/with-media-server-network'];
+  // NAVIGATOR_DISTRIBUTION=full keeps Stremio add-ons for the sideloaded build.
+  // Every other build is the store build, with Jellyfin as the playback source.
+  config.extra = { ...config.extra, distribution: process.env.NAVIGATOR_DISTRIBUTION === 'full' ? 'full' : 'store' };
   // Aether is the normal iOS playback engine. CI may explicitly opt out for AVPlayer comparisons.
   const aetherEnabled = process.env.NAVIGATOR_IOS_AETHER !== '0';
   config.extra = { ...config.extra, iosAetherEnabled: aetherEnabled };
