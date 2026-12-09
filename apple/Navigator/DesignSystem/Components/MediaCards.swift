@@ -216,12 +216,19 @@ struct ContinueCard: View {
     /// Mobile's `resumeCardMenu`: Resume with the episode and time left, the
     /// title page, and Remove.
     @ViewBuilder private var menu: some View {
-        Button(action: resume) {
-            Label {
-                Text("Resume")
-                if let subtitle = entry.resumeMenuSubtitle { Text(subtitle) }
-            } icon: {
-                Image(systemName: "play.fill")
+        // UIKit reads a second Text as the item's subtitle only when the
+        // label is a plain list of views, not an optional branch inside it.
+        Group {
+            if let subtitle = entry.resumeMenuSubtitle {
+                Button(action: resume) {
+                    Text("Resume")
+                    Text(subtitle)
+                    Image(systemName: "play.fill")
+                }
+            } else {
+                Button(action: resume) {
+                    Label("Resume", systemImage: "play.fill")
+                }
             }
         }
         .accessibilityIdentifier("continue-resume")
