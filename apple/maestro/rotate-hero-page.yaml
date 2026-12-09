@@ -12,10 +12,16 @@ appId: app.navigator.apple.prototype
     start: 80%, 25%
     end: 15%, 25%
 - waitForAnimationToEnd
+- assertVisible:
+    id: hero-current-2
 - takeScreenshot: hero-page3-portrait
 - setOrientation: LANDSCAPE_LEFT
 - waitForAnimationToEnd
+- assertVisible:
+    id: hero-current-2
 - takeScreenshot: hero-page3-landscape
 - setOrientation: PORTRAIT
 - waitForAnimationToEnd
+- assertVisible:
+    id: hero-current-2
 - takeScreenshot: hero-page3-portrait-again

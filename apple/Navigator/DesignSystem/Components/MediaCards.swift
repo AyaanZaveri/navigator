@@ -20,12 +20,15 @@ struct MediaCard: View {
     /// Adds "Movie" or "TV Series" after the year.
     var showType = false
     var titleLines = 1
+    var catalogPoster: URL?
+    var preferPressScale = false
+    var zoomSource: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: open) {
                 VStack(alignment: .leading, spacing: 0) {
-                    ArtworkImage(url: model.artworkURL(item.poster, points: width, scale: displayScale), identity: item.id)
+                    ArtworkImage(sources: [catalogPoster, model.artworkURL(item.poster, points: width, scale: displayScale)].compactMap { $0 }, identity: item.id)
                         .frame(width: width, height: (width * 1.5).rounded())
                         .clipShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
                         .zoomSource(zoomID, cornerRadius: Radius.large)
@@ -35,7 +38,7 @@ struct MediaCard: View {
                 }
                 .contentShape(Rectangle())
             }
-            .cardButton(pressScale: !MediaZoom.isEnabled(namespace: zoomNamespace, reduceMotion: reduceMotion))
+            .cardButton(pressScale: preferPressScale || !MediaZoom.isEnabled(namespace: zoomNamespace, reduceMotion: reduceMotion))
             .accessibilityLabel(accessibilityText)
             .accessibilityHint("Open title details")
             .accessibilityIdentifier("poster-\(item.id)")
@@ -46,7 +49,7 @@ struct MediaCard: View {
         .frame(width: width, alignment: .leading)
     }
 
-    private var zoomID: String { "poster-\(item.id)" }
+    private var zoomID: String { zoomSource ?? "poster-\(item.id)" }
 
     private func open() {
         haptics.play(.selection)
@@ -94,35 +97,103 @@ struct ContinueCard: View {
     @Environment(HapticsService.self) private var haptics
     @Environment(\.displayScale) private var displayScale
 
-    let item: MediaItem
+    let entry: ContinueWatchingEntry
     let width: CGFloat
+    let store: HomeStore
+    @State private var actionError: String?
+    @State private var mutating = false
+
+    private var item: MediaItem { entry.playableItem }
+    private var catalog: CatalogTitle { entry.entry.title }
 
     var body: some View {
-        Button(action: resume) {
+        Button { play(fromStart: false) } label: {
             face
                 .environment(\.colorScheme, .dark)
         }
         .cardButton(pressScale: true, scale: Motion.episodePressScale)
         .accessibilityLabel(accessibilityText)
         .accessibilityIdentifier("continue-\(item.id)")
+        .contentShape(.contextMenuPreview, shape)
+        .contextMenu {
+            Button { play(fromStart: false) } label: {
+                Label {
+                    Text("Resume")
+                    if let subtitle = entry.resumeMenuSubtitle { Text(subtitle) }
+                } icon: {
+                    Image(systemName: "play.fill")
+                }
+            }
+            .accessibilityIdentifier("continue-resume")
+
+            Button { play(fromStart: true) } label: {
+                Label("Play from start", systemImage: "arrow.counterclockwise")
+            }
+            .accessibilityIdentifier("continue-play-from-start")
+
+            Button {
+                router.open(.title(for: item), zoomSourceID: zoomID)
+            } label: {
+                Label(item.kind == .episode ? "View show" : "View movie", systemImage: "info.circle")
+            }
+            .accessibilityIdentifier("continue-view-details")
+
+            Button {
+                update {
+                    guard let service = model.service else { return }
+                    _ = try await service.setPlayed(true, itemID: item.id)
+                    await store.refresh()
+                }
+            } label: {
+                Label("Mark as played", systemImage: "checkmark")
+            }
+            .disabled(mutating)
+            .accessibilityIdentifier("continue-mark-played")
+
+            Button(role: .destructive) {
+                update { try await store.removeFromContinueWatching(entry) }
+            } label: {
+                Label("Remove from Continue Watching", systemImage: "trash")
+            }
+            .disabled(mutating)
+            .accessibilityIdentifier("continue-remove")
+        }
+        .alert("Could not update Continue Watching", isPresented: Binding(
+            get: { actionError != nil },
+            set: { if !$0 { actionError = nil } }
+        )) {
+            Button("OK") { actionError = nil }
+        } message: {
+            Text(actionError ?? "")
+        }
     }
 
     private var height: CGFloat { (width * 9 / 16).rounded() }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.card, style: .continuous) }
-    private var title: String { item.seriesName ?? item.name }
+    private var title: String { catalog.name }
+    private var zoomID: String { "continue-\(item.id)" }
+    private var artwork: [URL] {
+        [catalog.textlessBackdrop, catalog.backdrop,
+         model.artworkURL(item.backdrop, points: width, scale: displayScale), catalog.poster].compactMap { $0 }
+    }
+    private var logo: URL? {
+        catalog.logo ?? item.logo.flatMap { model.service?.imageURL($0, maxWidth: 960) }
+            ?? URL(string: "https://images.metahub.space/logo/medium/\(catalog.id)/img")
+    }
 
     private var face: some View {
-        ProgressiveArtwork(url: model.artworkURL(item.backdrop, points: width, scale: displayScale), quality: .resume, identity: item.id)
+        ProgressiveArtwork(sources: artwork, quality: .resume, identity: item.id)
             .frame(width: width, height: height)
             .overlay { wordmark }
             .overlay(alignment: .bottom) { status }
             .clipShape(shape)
             .overlay { shape.strokeBorder(Palette.Resume.outline, lineWidth: 1) }
+            .zoomSource(zoomID, cornerRadius: Radius.card)
     }
 
     private var wordmark: some View {
         TitleWordmark(
-            url: item.logo.flatMap { model.service?.imageURL($0, maxWidth: 960) },
+            url: logo,
             title: title,
             slot: CGSize(width: (width * 0.78).rounded(), height: (width * 0.2025).rounded()),
             alignment: .center,
@@ -137,7 +208,7 @@ struct ContinueCard: View {
         HStack(spacing: Spacing.s) {
             HStack(spacing: 6) {
                 LucideIcon(.play, size: 12, filled: true)
-                if let progress = item.progress {
+                if let progress = entry.progress {
                     Capsule()
                         .fill(Palette.Resume.track)
                         .frame(width: 36, height: 4)
@@ -147,13 +218,13 @@ struct ContinueCard: View {
                                 .frame(width: 36 * min(1, max(0, progress)), height: 4)
                         }
                 }
-                if let code = item.episodeCode {
+                if let code = entry.caption {
                     Text(code)
                 }
             }
             Spacer(minLength: 0)
-            if let minutes = item.minutesLeft {
-                Text(TimeLeft.format(minutes: minutes).label)
+            if let remaining = entry.timeLeft {
+                Text(remaining.label)
                     .monospacedDigit()
             }
         }
@@ -166,14 +237,32 @@ struct ContinueCard: View {
     }
 
     private var accessibilityText: String {
-        var text = "\((item.progress ?? 0) > 0 ? "Resume" : "Play") \(title)"
-        if let code = item.episodeCode { text += ", \(code)" }
-        if let minutes = item.minutesLeft { text += ", \(TimeLeft.format(minutes: minutes).spoken)" }
+        var text = "\((entry.progress ?? 0) > 0 ? "Resume" : "Play") \(title)"
+        if let code = entry.caption { text += ", \(code)" }
+        if let remaining = entry.timeLeft { text += ", \(remaining.spoken)" }
         return text
     }
 
-    private func resume() {
+    private func play(fromStart: Bool) {
         haptics.play(.selection)
-        router.open(.player(item))
+        var target = item
+        if fromStart {
+            target.playbackPositionTicks = 0
+            target.progress = nil
+        }
+        router.open(.player(target))
+    }
+
+    private func update(_ action: @escaping () async throws -> Void) {
+        guard !mutating else { return }
+        mutating = true
+        Task {
+            defer { mutating = false }
+            do {
+                try await action()
+            } catch {
+                actionError = error.localizedDescription
+            }
+        }
     }
 }

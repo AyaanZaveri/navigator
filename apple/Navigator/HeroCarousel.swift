@@ -1,109 +1,412 @@
 import NavigatorKit
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
-/// Full-bleed featured titles. A paging scroll view on every platform: touch
-/// swipes on iPhone and iPad, focus moves between slides on Apple TV. Each
-/// slide is exactly one container width, so a resize keeps the selected
-/// slide whole. The dot rail sits over the slides, as on mobile.
 struct HeroCarousel: View {
-    @Environment(HapticsService.self) private var haptics
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    let items: [MediaItem]
-    let metrics: LayoutMetrics
-
-    @State private var selection: String?
-
-    /// Room the slides leave under their copy for the dot rail.
-    private var controlsHeight: CGFloat {
-        items.count > 1 ? 12 + ControlMetrics.railHeight : 0
-    }
-
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 0) {
-                    ForEach(items) { item in
-                        HeroSlide(item: item, metrics: metrics, controlsHeight: controlsHeight, onFocus: { selection = item.id })
-                            .containerRelativeFrame(.horizontal)
-                            .id(item.id)
-                    }
-                }
-                .scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $selection, anchor: .leading)
-            .scrollIndicators(.hidden)
-            .accessibilityIdentifier("home-hero")
-
-            if items.count > 1 {
-                PageDots(count: items.count, index: selectedIndex) { index in
-                    withAnimation(reduceMotion ? nil : Motion.select) { selection = items[index].id }
-                }
-                .padding(.bottom, metrics.heroBottomGap)
-            }
-        }
-        .frame(height: metrics.heroHeight)
-        .onAppear { if selection == nil { selection = items.first?.id } }
-        .onChange(of: selection) { old, new in
-            if old != nil, new != nil { haptics.play(.carousel) }
-        }
-    }
-
-    private var selectedIndex: Int {
-        items.firstIndex { $0.id == selection } ?? 0
-    }
-}
-
-private struct HeroSlide: View {
     @Environment(AppModel.self) private var model
     @Environment(AppRouter.self) private var router
     @Environment(HapticsService.self) private var haptics
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.displayScale) private var displayScale
 
-    let item: MediaItem
+    let items: [CatalogEntry]
     let metrics: LayoutMetrics
-    let controlsHeight: CGFloat
-    let onFocus: () -> Void
+    let signIn: () -> Void
 
+    @State private var selectedID: String?
+    @State private var frame: HeroFrame?
+    @State private var ready: Set<String> = []
+    @State private var warmRail = false
     @State private var resolving = false
+    @State private var playError: String?
 
-    #if os(tvOS)
-    @FocusState private var focused: Bool
+    #if os(iOS)
+    @State private var clock = HeroFrameClock()
+    @State private var swipe: Swipe?
+    @State private var settle: Settle?
+    @State private var pending: Settle?
+    @State private var railScrub: RailScrub?
     #endif
+
+    private var selected: Int { items.firstIndex { $0.id == selectedID } ?? 0 }
+    private var visible: HeroFrame {
+        if let frame, frame.weights.count == items.count { return frame }
+        return HeroFrame(count: items.count, selected: selected)
+    }
+    private var current: CatalogEntry { items[selected] }
+    private var zoomID: String { "hero-\(current.homeItem.id)" }
+    private var offsetDirection: Double { layoutDirection == .rightToLeft ? -1 : 1 }
+    private var artworkHeight: CGFloat { max(1, metrics.heroHeight - 4) }
+    private var backdropStretch: Bool { !reduceMotion && !LayoutMetrics.isTV }
 
     var body: some View {
         ZStack(alignment: .bottom) {
             artwork
-            copy
-                .padding(.horizontal, metrics.heroPadding)
-                .padding(.bottom, metrics.heroBottomGap + controlsHeight)
-                .frame(maxWidth: .infinity, alignment: metrics.isWide ? .leading : .center)
+            swipeSurface
+            VStack(alignment: metrics.isWide ? .leading : .center, spacing: 0) {
+                copy
+                actions.padding(.top, 18)
+                if items.count > 1 {
+                    indicators.padding(.top, 12)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, metrics.heroPadding)
+            .padding(.bottom, metrics.heroBottomGap)
         }
         .frame(height: metrics.heroHeight)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home-hero")
+        .onChange(of: items.map(\.id)) { _, _ in resetMotion() }
+        .onDisappear { resetMotion() }
+        .alert("Could not start playback", isPresented: Binding(
+            get: { playError != nil },
+            set: { if !$0 { playError = nil } }
+        )) {
+            Button("OK") { playError = nil }
+        } message: {
+            Text(playError ?? "")
+        }
     }
 
-    private var zoomID: String { "hero-\(item.id)" }
-
     private var artwork: some View {
-        ProgressiveArtwork(
-            url: model.artworkURL(item.backdrop, points: max(metrics.width, metrics.heroHeight * 16 / 9), scale: displayScale),
-            quality: .carousel,
-            identity: item.id
-        )
-        .overlay { HeroBlend(wide: metrics.isWide, light: colorScheme == .light) }
-        .frame(height: metrics.heroHeight)
-        .frame(maxWidth: .infinity)
-        .clipped()
-        .zoomSource(zoomID, cornerRadius: 0)
+        Palette.background
+            .overlay(alignment: .top) {
+                ZStack {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
+                        if warmRail || isNeighbor(index) || isPending(index) || visible.weights[index] > 0 {
+                            HeroArtwork(entry: entry, reveal: !warmRail && index == selected) { artworkReady(entry.id) }
+                                .compositingGroup()
+                                .opacity(visible.artworkOpacity(at: index))
+                        }
+                    }
+                    HeroBlend(wide: metrics.isWide, light: colorScheme == .light)
+                }
+                .frame(height: artworkHeight)
+                .clipped()
+                .visualEffect { [backdropStretch, artworkHeight] content, proxy in
+                    let pull = backdropStretch ? max(0, proxy.frame(in: .named(HomeScrollSpace.viewport)).minY) : 0
+                    return content.scaleEffect(1 + pull / artworkHeight, anchor: .bottom)
+                }
+            }
+            .zoomSource(zoomID, cornerRadius: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private var swipeSurface: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            #if os(iOS)
+            .gesture(HeroHorizontalPan(handle: handlePan))
+            #endif
+            .accessibilityHidden(true)
     }
 
     private var copy: some View {
+        ZStack(alignment: .bottomLeading) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
+                if index == selected || visible.copyWeights[index] > 0 {
+                    HeroCopy(entry: entry, metrics: metrics)
+                        .opacity(pow(visible.copyWeights[index], 1.35))
+                        .offset(x: reduceMotion ? 0 : visible.offsets[index] * offsetDirection * min(160, metrics.width * 0.32))
+                        .accessibilityHidden(index != selected)
+                        .accessibilityIdentifier("hero-current-\(index)")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: metrics.isWide ? .leading : .center)
+        .allowsHitTesting(false)
+    }
+
+    private var actions: some View {
+        GlassGroup {
+            HStack(spacing: Spacing.m) {
+                Button {
+                    haptics.play(.impact)
+                    router.open(.title(for: current.homeItem), zoomSourceID: zoomID)
+                } label: {
+                    ViewActionLabel()
+                }
+                .pillButton(.action, minWidth: ControlMetrics.pillMinWidth)
+                .accessibilityLabel("View \(current.title.name)")
+                .accessibilityIdentifier("hero-view-\(current.homeItem.id)")
+
+                Button {
+                    if model.service == nil {
+                        signIn()
+                    } else {
+                        Task { await play() }
+                    }
+                } label: {
+                    PlayActionLabel(isLoading: resolving)
+                }
+                .pillButton(.action, minWidth: ControlMetrics.pillMinWidth)
+                .disabled(resolving)
+                .accessibilityLabel("Play \(current.title.name)")
+                .accessibilityIdentifier("hero-play-\(current.homeItem.id)")
+            }
+        }
+    }
+
+    private var indicators: some View {
+        #if os(iOS)
+        PageDots(count: items.count, index: selected, weights: visible.weights, titles: items.map(\.title.name),
+                 select: pick, scrub: scrub, release: finishScrub, cancel: { finishScrub(selected) })
+        #else
+        PageDots(count: items.count, index: selected, weights: visible.weights, titles: items.map(\.title.name),
+                 select: pick)
+        #endif
+    }
+
+    private func isPending(_ index: Int) -> Bool {
+        #if os(iOS)
+        pending?.index == index
+        #else
+        false
+        #endif
+    }
+
+    private func isNeighbor(_ index: Int) -> Bool {
+        [selected, wrapped(selected - 1), wrapped(selected + 1)].contains(index)
+    }
+
+    private func wrapped(_ index: Int) -> Int {
+        (index % items.count + items.count) % items.count
+    }
+
+    private func artworkReady(_ id: String) {
+        ready.insert(id)
+        if id == current.id { warmRail = true }
+        #if os(iOS)
+        if let pending, items.indices.contains(pending.index), items[pending.index].id == id {
+            self.pending = nil
+            beginSettle(pending)
+        }
+        #endif
+    }
+
+    private func resetMotion() {
+        frame = nil
+        #if os(iOS)
+        swipe = nil
+        settle = nil
+        pending = nil
+        railScrub = nil
+        clock.stop()
+        #endif
+    }
+
+    private func pick(_ index: Int) {
+        guard index != selected else { return }
+        #if os(iOS)
+        swipe = nil
+        railScrub = nil
+        beginSettle(Settle(from: visible, index: index, side: index > selected ? 1 : -1, mode: .tap, tick: true))
+        #else
+        selectedID = items[index].id
+        #endif
+    }
+
+    private func play() async {
+        guard let service = model.service, !resolving else { return }
+        let item = current.homeItem
+        haptics.play(.impact)
+        resolving = true
+        defer { resolving = false }
+        do {
+            let target = try await service.playTarget(for: item)
+            guard model.service?.session == service.session else { return }
+            router.open(.player(target))
+        } catch {
+            playError = error.localizedDescription
+        }
+    }
+
+    #if os(iOS)
+    private struct Swipe {
+        let from: HeroFrame
+        let anchor: Int
+        var target = 0.0
+        var progress = 0.0
+        var ticked: Int?
+    }
+
+    private struct RailScrub {
+        var detent: Int
+        var target: Double
+        var position: Double
+    }
+
+    private struct Settle {
+        enum Mode {
+            case swipe(velocity: Double)
+            case tap
+            case scrub
+
+            var duration: Double {
+                switch self {
+                case .swipe: 0.33
+                case .tap: 0.22
+                case .scrub: 0.15
+                }
+            }
+
+            func fraction(elapsed: Double) -> Double {
+                let t = min(elapsed, duration)
+                switch self {
+                case let .swipe(velocity):
+                    let decay = 22 - min(2.5, max(0, velocity))
+                    let response = 1 - (1 + decay * t) * exp(-22 * t)
+                    return response / (1 - (1 + decay * duration) * exp(-22 * duration))
+                case .tap, .scrub:
+                    return HeroMotion.easeOut(t / duration)
+                }
+            }
+        }
+
+        let from: HeroFrame
+        let index: Int
+        let side: Double
+        let mode: Mode
+        let tick: Bool
+        var elapsed = 0.0
+        var fraction = 0.0
+    }
+
+    private func handlePan(_ recognizer: UIPanGestureRecognizer) {
+        guard items.count > 1 else { return }
+        let width = max(1, metrics.width)
+        let distance = -recognizer.translation(in: recognizer.view).x * offsetDirection / width
+        let velocity = -recognizer.velocity(in: recognizer.view).x * offsetDirection / width
+        switch recognizer.state {
+        case .began:
+            railScrub = nil
+            settle = nil
+            pending = nil
+            swipe = Swipe(from: visible, anchor: selected, target: HeroMotion.drag(distance))
+            clock.start(advanceFrame)
+        case .changed:
+            swipe?.target = HeroMotion.drag(distance)
+        case .ended, .cancelled, .failed:
+            guard let swipe else { return }
+            self.swipe = nil
+            let direction = recognizer.state == .ended ? HeroMotion.direction(distance: distance, velocity: velocity) : 0
+            let index = wrapped(swipe.anchor + direction)
+            let side = direction == 0 ? (distance < 0 ? 1.0 : -1.0) : Double(direction)
+            beginSettle(Settle(from: visible, index: index, side: side, mode: .swipe(velocity: velocity * side),
+                               tick: index != swipe.anchor && swipe.ticked != index))
+        default:
+            break
+        }
+    }
+
+    private func beginSettle(_ transition: Settle) {
+        guard ready.contains(items[transition.index].id) || transition.index == selected else {
+            pending = transition
+            settle = nil
+            clock.stop()
+            return
+        }
+        pending = nil
+        if transition.tick { haptics.play(.carousel) }
+        selectedID = items[transition.index].id
+        if reduceMotion {
+            frame = nil
+            settle = nil
+            clock.stop()
+        } else {
+            settle = transition
+            clock.start(advanceFrame)
+        }
+    }
+
+    private func advanceFrame(_ delta: Double) {
+        if var railScrub {
+            let step = min(0.15, delta * 9)
+            railScrub.position += min(step, max(-step, railScrub.target - railScrub.position))
+            let preview = HeroFrame.rail(count: items.count, position: railScrub.position)
+            if items.indices.allSatisfy({ preview.weights[$0] == 0 || ready.contains(items[$0].id) }) {
+                frame = preview
+            }
+            self.railScrub = railScrub
+        } else if var swipe {
+            let index = wrapped(swipe.anchor + (swipe.target < 0 ? -1 : 1))
+            let target = ready.contains(items[index].id) ? swipe.target : 0
+            let step = min(0.15, delta * 9)
+            swipe.progress += min(step, max(-step, target - swipe.progress))
+            let direction = swipe.progress < 0 ? -1 : 1
+            let incoming = wrapped(swipe.anchor + direction)
+            frame = swipe.from.toward(incoming, side: Double(direction), fraction: abs(swipe.progress))
+            if abs(swipe.progress) >= 0.5, swipe.ticked != incoming {
+                haptics.play(.carousel)
+                swipe.ticked = incoming
+            }
+            self.swipe = swipe
+        } else if var settle {
+            settle.elapsed += delta
+            let desired = settle.elapsed >= settle.mode.duration ? 1 : settle.mode.fraction(elapsed: settle.elapsed)
+            settle.fraction = min(desired, settle.fraction + min(0.15, delta * 9))
+            if settle.fraction >= 1 {
+                frame = nil
+                self.settle = nil
+                clock.stop()
+            } else {
+                frame = settle.from.toward(settle.index, side: settle.side, fraction: settle.fraction)
+                self.settle = settle
+            }
+        }
+    }
+
+    private func scrub(_ position: Double) {
+        if railScrub == nil {
+            railScrub = RailScrub(detent: selected, target: position, position: Double(selected))
+            swipe = nil
+            settle = nil
+            pending = nil
+            clock.start(advanceFrame)
+        }
+        guard var scrub = railScrub else { return }
+        let detent = Int(position >= Double(scrub.detent) ? floor(position) : ceil(position))
+        if detent != scrub.detent {
+            haptics.play(.railDot)
+            scrub.detent = detent
+        }
+        scrub.target = position
+        railScrub = scrub
+    }
+
+    private func finishScrub(_ index: Int) {
+        let tick = index != (railScrub?.detent ?? selected) && index != selected
+        railScrub = nil
+        beginSettle(Settle(from: visible, index: index, side: index >= selected ? 1 : -1, mode: .scrub, tick: tick))
+    }
+    #endif
+}
+
+private struct HeroArtwork: View {
+    let entry: CatalogEntry
+    let reveal: Bool
+    let ready: () -> Void
+
+    var body: some View {
+        ProgressiveArtwork(sources: [entry.title.textlessBackdrop, entry.title.backdrop, entry.title.poster].compactMap { $0 },
+                           quality: .carousel, identity: entry.id, reveal: reveal, onReady: ready)
+    }
+}
+
+private struct HeroCopy: View {
+    let entry: CatalogEntry
+    let metrics: LayoutMetrics
+
+    var body: some View {
         VStack(alignment: metrics.isWide ? .leading : .center, spacing: 0) {
             TitleWordmark(
-                url: item.logo.flatMap { model.service?.imageURL($0, maxWidth: 1280) },
-                title: item.name,
+                url: entry.title.logo,
+                title: entry.title.name,
                 slot: CGSize(width: metrics.logoSize.width, height: (metrics.logoSize.height * 0.92).rounded()),
                 alignment: metrics.isWide ? .bottomLeading : .bottom,
                 canvasWidth: metrics.heroCopyWidth
@@ -111,61 +414,22 @@ private struct HeroSlide: View {
             .frame(height: metrics.logoSize.height, alignment: .bottom)
 
             MetadataLine(
-                parts: HeroPresentation.metadata(for: item),
+                parts: HeroPresentation.metadata(for: entry.homeItem),
                 role: metrics.isWide ? .metadataWide : .metadata,
                 alignment: metrics.isWide ? .leading : .center
             )
             .padding(.top, metrics.heroIdentityGap)
 
             if metrics.isWide {
-                Text(item.overview ?? "")
+                Text(entry.title.overview ?? "")
                     .navigatorFont(.heroDescription)
                     .foregroundStyle(Palette.OnArtwork.description)
                     .lineLimit(2)
-                    .frame(maxWidth: metrics.heroCopyWidth, minHeight: 44, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
                     .padding(.top, Spacing.m)
             }
-
-            HStack(spacing: Spacing.m) {
-                Button(action: open) {
-                    ViewActionLabel()
-                }
-                .pillButton(.action, minWidth: ControlMetrics.pillMinWidth)
-                .accessibilityLabel("View \(item.name)")
-                .accessibilityIdentifier("hero-view-\(item.id)")
-                #if os(tvOS)
-                .focused($focused)
-                #endif
-
-                Button {
-                    Task { await play() }
-                } label: {
-                    PlayActionLabel(isLoading: resolving)
-                }
-                .pillButton(.secondary)
-                .disabled(resolving)
-                .accessibilityLabel("Play \(item.name)")
-                .accessibilityIdentifier("hero-play-\(item.id)")
-            }
-            .padding(.top, 18)
         }
-        #if os(tvOS)
-        .onChange(of: focused) { _, isFocused in if isFocused { onFocus() } }
-        #endif
-    }
-
-    private func open() {
-        haptics.play(.impact)
-        router.open(.title(for: item), zoomSourceID: zoomID)
-    }
-
-    private func play() async {
-        guard let service = model.service else { return }
-        haptics.play(.impact)
-        resolving = true
-        defer { resolving = false }
-        guard let target = try? await service.playTarget(for: item) else { return }
-        router.open(.player(target))
+        .frame(width: metrics.heroCopyWidth, alignment: metrics.isWide ? .leading : .center)
     }
 }
 

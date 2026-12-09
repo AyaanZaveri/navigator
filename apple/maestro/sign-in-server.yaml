@@ -26,6 +26,17 @@ appId: app.navigator.apple.prototype
                 duration: 400
       - tapOn:
           id: sign-out
+- runFlow:
+    when:
+      notVisible:
+        id: sign-in-address
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: 'hero-play-.*'
+          timeout: 30000
+      - tapOn:
+          id: 'hero-play-.*'
 - extendedWaitUntil:
     visible:
       id: sign-in-address
@@ -41,6 +52,9 @@ appId: app.navigator.apple.prototype
 - inputText: ${NAV_PASSWORD}
 - tapOn:
     id: sign-in-submit
+- tapOn:
+    text: Not Now
+    optional: true
 - extendedWaitUntil:
     visible:
       id: home-hero

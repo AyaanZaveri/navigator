@@ -5,6 +5,7 @@ import SwiftUI
 struct HorizontalRail<Item: Identifiable, Card: View>: View {
     let items: [Item]
     let metrics: LayoutMetrics
+    var gutter: CGFloat? = nil
     @ViewBuilder let card: (Item) -> Card
 
     var body: some View {
@@ -16,7 +17,7 @@ struct HorizontalRail<Item: Identifiable, Card: View>: View {
             }
             .scrollTargetLayout()
         }
-        .contentMargins(.horizontal, metrics.gutter, for: .scrollContent)
+        .contentMargins(.horizontal, gutter ?? metrics.gutter, for: .scrollContent)
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
         .scrollTargetBehavior(.viewAligned)
@@ -31,13 +32,14 @@ struct MediaSection<Item: Identifiable, Card: View>: View {
     let id: String
     let metrics: LayoutMetrics
     let items: [Item]
+    var gutter: CGFloat? = nil
     @ViewBuilder let card: (Item) -> Card
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
             SectionHeader(title: title, metrics: metrics)
-                .padding(.horizontal, metrics.gutter)
-            HorizontalRail(items: items, metrics: metrics, card: card)
+                .padding(.horizontal, gutter ?? metrics.gutter)
+            HorizontalRail(items: items, metrics: metrics, gutter: gutter, card: card)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("rail-\(id)")

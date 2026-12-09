@@ -250,60 +250,116 @@ struct SectionHeader: View {
 struct PageDots: View {
     let count: Int
     let index: Int
+    let weights: [Double]
+    var titles: [String] = []
     let select: (Int) -> Void
+    var scrub: ((Double) -> Void)?
+    var release: ((Int) -> Void)?
+    var cancel: (() -> Void)?
 
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.usesLiquidGlass) private var usesGlass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(HapticsService.self) private var haptics
+    @GestureState private var touching = false
+    @State private var scrubbing = false
+    @State private var touchOrigin: CGFloat?
 
     private static let step: CGFloat = 24
     private static let padding: CGFloat = 6
 
     var body: some View {
+        dots
+            .contentShape(Rectangle())
+            #if os(iOS)
+            .gesture(railGesture)
+            .onChange(of: touching) { _, active in
+                guard !active else { return }
+                touchOrigin = nil
+                if scrubbing {
+                    scrubbing = false
+                    cancel?()
+                }
+            }
+            .task(id: touchOrigin) {
+                guard let touchOrigin else { return }
+                try? await Task.sleep(for: .milliseconds(180))
+                guard !Task.isCancelled, touching, !scrubbing else { return }
+                scrubbing = true
+                scrub?(position(at: touchOrigin))
+            }
+            #endif
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Featured titles")
+            .accessibilityValue("\(index + 1) of \(count)")
+            .accessibilityIdentifier("hero-dots")
+    }
+
+    private var dots: some View {
         HStack(spacing: 0) {
             ForEach(0..<count, id: \.self) { dot in
-                Capsule()
-                    .fill(dot == index ? Palette.OnArtwork.dotActive : Palette.OnArtwork.dotInactive)
-                    .frame(width: dot == index ? 16 : 6, height: 6)
-                    .frame(width: Self.step, height: ControlMetrics.railHeight)
+                Button { select(dot) } label: {
+                    let weight = weights[dot]
+                    Capsule()
+                        .fill(Palette.OnArtwork.dotInactive)
+                        .overlay {
+                            Capsule().fill(Palette.OnArtwork.dotActive).opacity(weight)
+                        }
+                        .frame(width: rounded(6 + 10 * weight), height: rounded(6))
+                        .frame(width: Self.step, height: ControlMetrics.railHeight)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                #if os(iOS)
+                .allowsHitTesting(false)
+                #endif
+                .accessibilityLabel("Featured title \(dot + 1)\(titles.indices.contains(dot) ? ": " + titles[dot] : "")")
+                .accessibilityAddTraits(dot == index ? .isSelected : [])
+                .accessibilityIdentifier("hero-slide-\(dot)")
             }
         }
         .padding(.horizontal, Self.padding)
-        .background {
-            Color.clear
-                .glassSurface(in: Capsule(), interactive: true, fallback: .fill(Palette.secondary))
-                .padding(.vertical, Self.padding)
-        }
-        .animation(reduceMotion ? nil : Motion.select, value: index)
-        .contentShape(Rectangle())
-        #if os(iOS)
-        .gesture(scrub)
-        #endif
-        .accessibilityElement()
-        .accessibilityLabel("Featured titles")
-        .accessibilityValue("\(index + 1) of \(count)")
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: if index + 1 < count { select(index + 1) }
-            case .decrement: if index > 0 { select(index - 1) }
-            @unknown default: break
-            }
-        }
-        .accessibilityIdentifier("hero-dots")
+        .padding(.vertical, -Self.padding)
+        .glassSurface(in: Capsule(), interactive: true, fallback: .fill(Palette.secondary))
+        .padding(.vertical, Self.padding)
+        .scaleEffect(touching && !usesGlass && !reduceMotion ? 1.05 : 1)
+        .animation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: touching ? 0.11 : 0.15), value: touching)
+        .frame(height: ControlMetrics.railHeight)
+    }
+
+    private func rounded(_ points: CGFloat) -> CGFloat {
+        (points * displayScale).rounded() / displayScale
     }
 
     #if os(iOS)
-    /// A tap selects the dot under the finger; a drag scrubs through them.
-    /// The carousel plays its selection haptic for each new page.
-    private var scrub: some Gesture {
+    private var railGesture: some Gesture {
         DragGesture(minimumDistance: 0)
+            .updating($touching) { _, isDown, _ in
+                if !isDown { haptics.play(.railPress) }
+                isDown = true
+            }
             .onChanged { value in
-                let dot = dotIndex(at: value.location.x)
-                if dot != index { select(dot) }
+                if touchOrigin == nil { touchOrigin = value.startLocation.x }
+                guard scrubbing || abs(value.translation.width) > 3 else { return }
+                scrubbing = true
+                scrub?(position(at: value.location.x))
+            }
+            .onEnded { value in
+                touchOrigin = nil
+                let target = Int(position(at: value.location.x).rounded())
+                if scrubbing {
+                    scrubbing = false
+                    release?(target)
+                } else {
+                    select(target)
+                }
             }
     }
     #endif
 
-    private func dotIndex(at x: CGFloat) -> Int {
-        let raw = Int(((x - Self.padding) / Self.step).rounded(.down))
-        return min(max(raw, 0), count - 1)
+    private func position(at x: CGFloat) -> Double {
+        let position = Double(min(CGFloat(count - 1), max(0, (x - Self.padding) / Self.step - 0.5)))
+        return direction == .rightToLeft ? Double(count - 1) - position : position
     }
 }
