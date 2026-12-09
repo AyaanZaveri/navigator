@@ -712,7 +712,16 @@ export function PlayerOverlay({
               </Text>
             </Animated.View>
 
-            <View pointerEvents={secondaryChromeVisible ? 'box-none' : 'none'} style={[styles.utilityGroup, layout.stackTitleAndTools && styles.stackedUtilityGroup]}>
+            {/* Each glass circle is centered in a larger touch target. Pull the group
+                out by that slack so the last circle's edge lines up with the time label. */}
+            <View
+              pointerEvents={secondaryChromeVisible ? 'box-none' : 'none'}
+              style={[
+                styles.utilityGroup,
+                layout.stackTitleAndTools && styles.stackedUtilityGroup,
+                { marginRight: -(Math.max(48, layout.chromeButtonSize) - layout.chromeButtonSize) / 2 },
+              ]}
+            >
               <PlayerGlassGroup spacing={6} style={styles.utilityButtons}>
                 {hasChapters && (
                   <PlayerChromeButton
