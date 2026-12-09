@@ -740,6 +740,9 @@ private struct StreamToolbar: View {
             .padding(.top, toolbar.paddingTop)
             .frame(height: toolbar.height, alignment: .top)
         }
+        // Full width, so Back keeps the leading edge when no surface fills
+        // the bar, as in the iPad columns.
+        .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: toolbar.height)
     }
 }
