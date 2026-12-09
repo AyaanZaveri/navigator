@@ -1,4 +1,4 @@
-import type { MediaItem } from './home-catalog';
+import type { MediaItem, MetadataSource } from './home-catalog';
 
 function validIMDbRating(value: MediaItem['imdbRating']) {
   const score = Number(value);
@@ -13,6 +13,23 @@ export function mergeTitleDetails(summary?: MediaItem, detail?: MediaItem): Medi
     ...Object.fromEntries(Object.entries(detail).filter(([, value]) => value !== undefined)),
     ...(validIMDbRating(summary.imdbRating) && !validIMDbRating(detail.imdbRating) ? { imdbRating: summary.imdbRating } : undefined),
   } as MediaItem;
+}
+
+/** The source that produced a title's data. Older cached add-on items carry
+ * only the add-on flag. */
+export function titleSource(item: Pick<MediaItem, 'metadataSource' | 'addonMetadata'> | undefined): MetadataSource | undefined {
+  return item?.metadataSource ?? (item?.addonMetadata ? 'addon' : undefined);
+}
+
+/** Merge newer data into a cached title only when one source produced both,
+ * so a page never mixes one source's art or facts with another's. When the
+ * sources differ, the newer data wins, unless the cached data comes from the
+ * `preferred` source and the newer data does not. */
+export function mergeSameSource(previous: MediaItem | undefined, next: MediaItem, preferred?: MetadataSource): MediaItem {
+  if (!previous || previous.id !== next.id || previous.type !== next.type) return next;
+  const before = titleSource(previous), after = titleSource(next);
+  if (before === after) return mergeTitleDetails(previous, next) ?? next;
+  return preferred && before === preferred ? previous : next;
 }
 
 type WordmarkPadding = { top: number; bottom: number };

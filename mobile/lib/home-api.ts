@@ -31,7 +31,7 @@ async function catalog(type: MediaType, search?: string, signal?: AbortSignal, l
     response = await requestJson(`${CINEMETA}${path}`, signal) as { metas?: unknown };
   }
   if (!Array.isArray(response?.metas)) throw new Error('Catalog unavailable');
-  return parseCatalog(response.metas, type, limit);
+  return parseCatalog(response.metas, type, limit).map(item => ({ ...item, metadataSource: 'cinemeta' as const }));
 }
 
 export async function loadHome(signal?: AbortSignal, today = new Date().toISOString().slice(0, 10)): Promise<{ sections: HomeSection[]; featured: MediaItem[] }> {
@@ -51,11 +51,26 @@ export async function loadCinemetaTitle(type: MediaType, id: string, signal?: Ab
   const response = await requestJson(`${CINEMETA}/meta/${type}/${id}.json`, signal) as { meta?: unknown } | null;
   const item = parseMedia(response?.meta, type);
   if (!item || item.id !== id) throw new Error('Title metadata is unavailable.');
-  return item;
+  return { ...item, metadataSource: 'cinemeta' };
 }
 
-export async function loadTitle(type: MediaType, id: string, signal?: AbortSignal, tmdbToken?: string): Promise<MediaItem> {
+/** Loads a title from the signed-in Jellyfin library. Null means the library
+ * does not have it. */
+export type JellyfinTitleLoader = (type: MediaType, id: string, signal?: AbortSignal) => Promise<MediaItem | null>;
+
+/** One title from one source. Jellyfin supplies its library titles alone;
+ * a title outside the library, or a server that does not answer, uses
+ * Cinemeta instead. The two are never merged. */
+export async function loadTitle(type: MediaType, id: string, signal?: AbortSignal, tmdbToken?: string, jellyfin?: JellyfinTitleLoader): Promise<MediaItem> {
   if (!validMediaId(id)) throw new Error('Invalid title.');
+  if (jellyfin) {
+    const item = await jellyfin(type, id, signal).catch(error => {
+      if (signal?.aborted) throw error;
+      return null;
+    });
+    if (item) return item;
+    return loadCinemetaTitle(type, id, signal);
+  }
   if (!tmdbToken) return loadCinemetaTitle(type, id, signal);
   const [cinemeta, tmdb] = await Promise.allSettled([
     loadCinemetaTitle(type, id, signal),

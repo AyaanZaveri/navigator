@@ -12,7 +12,7 @@ import { rememberTitleSummary, useTitlePrefetch } from '@/lib/title-cache';
 import { stremioStreams } from '@/lib/stream-session';
 import { accountStatusKey, mediaSource } from '@/lib/media-source';
 import { isStoreBuild } from '@/lib/distribution';
-import { useMetadataSettings } from '@/lib/metadata-settings';
+import { discoveryTmdbToken, useMetadataSettings } from '@/lib/metadata-settings';
 import { loadTMDBHomeHero, TMDB_HOME_FEEDS } from '@/lib/metadata-api';
 import { homeDiscoveryOptions, homeTMDBRowOptions } from '@/lib/home-discovery-queries';
 import type { HomeSection, MediaItem } from '@/lib/home-catalog';
@@ -55,7 +55,8 @@ export default function HomeScreen() {
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
   const metadata = useMetadataSettings();
-  const tmdbToken = metadata.provider === 'tmdb' ? metadata.tmdbToken : undefined;
+  // Discovery keeps the public source while Jellyfin supplies title details.
+  const tmdbToken = discoveryTmdbToken(metadata);
   const query = useQuery({ ...homeDiscoveryOptions(), enabled: metadata.status !== 'loading' });
   const accountQuery = useQuery({ queryKey: accountStatusKey, queryFn: ({ signal }) => mediaSource.hasSession(signal), enabled: focused, staleTime: 0, retry: false });
   // A signed-in store build shows only the Jellyfin library. Signed out, it
@@ -91,7 +92,7 @@ export default function HomeScreen() {
     <Text variant="muted">Could not load Continue Watching.</Text>
     <Button variant="secondary" className="self-start" onPress={() => void resumeQuery.refetch()}><Text>Try again</Text></Button>
   </View> : null;
-  const libraryQuery = useQuery({ ...jellyfinHomeQuery, enabled: libraryMode });
+  const libraryQuery = useQuery({ ...jellyfinHomeQuery(metadata.provider === 'jellyfin'), enabled: libraryMode && metadata.status !== 'loading' });
   const library = libraryQuery.data;
   const addonQuery = useQuery({ queryKey: ['home-addon-catalogs', metadata.titleRevision], queryFn: ({ signal }) => stremioStreams.loadHomeCatalogs(signal), enabled: !isStoreBuild && focused && metadata.status !== 'loading' && accountQuery.data === true, staleTime: 0, retry: false });
   const discoverySections = tmdbToken && tmdb.sections.length ? tmdb.sections : query.data?.sections ?? [];

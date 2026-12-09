@@ -25,9 +25,12 @@ export function jellyfinAvailabilityQuery(item: Pick<MediaItem, 'id' | 'type'>) 
 }
 
 /** Home rows from the library. Under the session key, so a sign-in or
- * sign-out refreshes them. */
-export const jellyfinHomeQuery = {
-  queryKey: [...jellyfinSessionKey, 'home'] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => loadJellyfinHome(signal),
-  staleTime: 60_000,
-};
+ * sign-out refreshes them. With Jellyfin as the metadata source, the cards
+ * use the server's artwork, so they match the title pages. */
+export function jellyfinHomeQuery(serverArtwork: boolean) {
+  return {
+    queryKey: [...jellyfinSessionKey, 'home', serverArtwork] as const,
+    queryFn: ({ signal }: { signal: AbortSignal }) => loadJellyfinHome(signal, serverArtwork),
+    staleTime: 60_000,
+  };
+}

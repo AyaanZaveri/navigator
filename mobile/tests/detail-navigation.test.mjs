@@ -194,7 +194,9 @@ test('movie, series and episode routes mount a single detail tree and defer artw
   assert.doesNotMatch(shell, /return <Detail(?:Arrival| \{)/);
   assert.match(shell, /getQueryData<MediaItem>\(titleSummaryKey\(props.type, props.id\)\)/);
   assert.doesNotMatch(shell, /<Text[^>]*>\{item.name\}<\/Text>/);
-  assert.match(shell, /logoState = useTitleLogoState/);
+  assert.match(shell, /titleLogo = useTitleLogoState\(logoSources.uri, logoSources.fallback\)/);
+  assert.match(shell, /unavailable: titleLogo.unavailable && metadataSettled/);
+  assert.match(shell, /detailLogoSources\(item.logo, item.id, metadataSettled, query.artSources\)/);
   assert.match(shell, /const query = useTitleQuery\(props.type, props.id, cached\)/);
   assert.ok(shell.indexOf('useTitleQuery(props.type') < shell.indexOf('return <Link.AppleZoomTarget><View collapsable={false}'));
   assert.doesNotMatch(shell, /if \(ready && query|await .*query/);

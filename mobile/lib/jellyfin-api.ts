@@ -1,8 +1,9 @@
 // A small Jellyfin client for the mobile app. Jellyfin decides what the user
-// can play and where they stopped. Titles keep their IMDb IDs, so TMDB and
-// Cinemeta still supply metadata and artwork, with the same caches as today.
+// can play and where they stopped. Titles keep their IMDb IDs. With Jellyfin
+// as the metadata source, the server also supplies title facts and artwork.
 import { validEpisode, type StreamChoice, type StreamSnapshot, type StreamTarget } from './stream-selection';
-import { cinemetaPoster, validMediaId, type MediaItem, type MediaType } from './home-catalog';
+import { cinemetaPoster, parseNetworks, validMediaId, type MediaCastMember, type MediaEpisode, type MediaItem, type MediaType } from './home-catalog';
+import { networkLogoFor } from './network-logos';
 
 const CLIENT = 'Navigator';
 const TICKS_PER_SECOND = 10_000_000;
@@ -59,6 +60,9 @@ type Item = {
   IndexNumber?: number; IndexNumberEnd?: number; ParentIndexNumber?: number; LocationType?: string;
   RunTimeTicks?: number; UserData?: { PlaybackPositionTicks?: number };
   Overview?: string; ProductionYear?: number; OfficialRating?: string; Genres?: string[];
+  PremiereDate?: string; ImageTags?: Record<string, string | undefined>; BackdropImageTags?: string[];
+  People?: { Name?: string; Id?: string; Role?: string; Type?: string; PrimaryImageTag?: string }[];
+  Studios?: { Name?: string; Id?: string }[];
 };
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -238,29 +242,160 @@ export function parseJellyfinResume(items: unknown, index: JellyfinLibraryIndex)
   return entries.filter(entry => !seen.has(`${entry.type}:${entry.id}`) && !!seen.add(`${entry.type}:${entry.id}`));
 }
 
+/** The fields a title page needs. The library rows ask for fewer. */
+const TITLE_FIELDS = 'Overview,Genres,OfficialRating,CommunityRating,ProductionYear,PremiereDate,RunTimeTicks,People,Studios,ProviderIds';
+const CARD_FIELDS = 'ProviderIds,Genres,Overview,ProductionYear,OfficialRating,PremiereDate';
+const IMAGE_QUERY = { enableImageTypes: 'Primary,Backdrop,Logo', imageTypeLimit: 1 };
+
+export type JellyfinImageKind = 'Primary' | 'Logo' | 'Backdrop';
+
+/** A server image. Jellyfin serves images without credentials, so the URL
+ * never carries the token. The tag changes when the image changes. */
+export function jellyfinImageUrl(server: string, itemId: string, kind: JellyfinImageKind, tag: string, maxWidth?: number): string {
+  const path = kind === 'Backdrop' ? 'Backdrop/0' : kind;
+  return `${server}/Items/${encodeURIComponent(itemId)}/Images/${path}?tag=${encodeURIComponent(tag)}${maxWidth ? `&maxWidth=${maxWidth}&quality=90` : ''}`;
+}
+
+/** The poster, backdrop and logo an item has, at card and page sizes. */
+function itemArtwork(server: string, item: Item): Pick<MediaItem, 'poster' | 'background' | 'logo'> {
+  if (typeof item.Id !== 'string') return {};
+  const primary = text(item.ImageTags?.Primary), logo = text(item.ImageTags?.Logo), backdrop = text(item.BackdropImageTags?.[0]);
+  return {
+    ...(primary ? { poster: jellyfinImageUrl(server, item.Id, 'Primary', primary, 500) } : {}),
+    ...(backdrop ? { background: jellyfinImageUrl(server, item.Id, 'Backdrop', backdrop, 1280) } : {}),
+    ...(logo ? { logo: jellyfinImageUrl(server, item.Id, 'Logo', logo) } : {}),
+  };
+}
+
+const date = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : undefined;
+const minutes = (ticks: unknown) => {
+  const value = Math.round(ticksToSeconds(ticks) / 60);
+  return value > 0 ? `${value} min` : undefined;
+};
+const names = (values: string[]) => values.length ? [...new Set(values)] : undefined;
+
+/** Some servers add the year to a title's name. The page shows the year
+ * already, so drop it when it matches. */
+function titleName(item: Item) {
+  const name = text(item.Name);
+  if (!name || typeof item.ProductionYear !== 'number') return name;
+  const suffix = ` (${item.ProductionYear})`;
+  return name.endsWith(suffix) && name.length > suffix.length ? name.slice(0, -suffix.length).trim() : name;
+}
+
+function itemGenres(item: Item) {
+  return Array.isArray(item.Genres) ? item.Genres.flatMap(genre => text(genre) ?? []).slice(0, 4) : [];
+}
+
 /** Library titles as app media items. The app opens titles by IMDb ID, so a
- * title without one is left out. Artwork comes from the same public sources
- * as other cards, so library rows and discovery rows look the same. */
-export function parseJellyfinLibraryItems(items: unknown, type: MediaType): MediaItem[] {
+ * title without one is left out. With a server address, cards use the
+ * server's own artwork, so cards and title pages agree. Without one, artwork
+ * comes from the same public sources as other cards. */
+export function parseJellyfinLibraryItems(items: unknown, type: MediaType, server?: string): MediaItem[] {
   const list = Array.isArray(record(items).Items) ? record(items).Items as Item[] : [];
   const seen = new Set<string>();
   return list.flatMap((item): MediaItem[] => {
     const id = imdbId(item.ProviderIds);
-    const name = text(item.Name);
+    const name = titleName(item);
     if (item.Type !== (type === 'movie' ? 'Movie' : 'Series') || !id || !name || seen.has(id)) return [];
     seen.add(id);
-    const genres = Array.isArray(item.Genres) ? item.Genres.filter((genre): genre is string => typeof genre === 'string' && !!genre.trim()) : [];
+    const genres = itemGenres(item);
+    const released = date(item.PremiereDate);
     return [{
       id, type, name,
-      poster: cinemetaPoster(id),
-      background: `https://images.metahub.space/background/medium/${id}/img`,
-      logo: `https://images.metahub.space/logo/medium/${id}/img`,
+      // The facts come from the server either way.
+      metadataSource: 'jellyfin',
+      ...(server ? itemArtwork(server, item) : {
+        poster: cinemetaPoster(id),
+        background: `https://images.metahub.space/background/medium/${id}/img`,
+        logo: `https://images.metahub.space/logo/medium/${id}/img`,
+      }),
       ...(text(item.Overview) ? { description: text(item.Overview) } : {}),
       ...(typeof item.ProductionYear === 'number' ? { year: item.ProductionYear, releaseInfo: String(item.ProductionYear) } : {}),
+      ...(released ? { released } : {}),
       ...(text(item.OfficialRating) ? { contentRating: text(item.OfficialRating) } : {}),
       ...(genres.length ? { genres } : {}),
     }];
   });
+}
+
+/** Episodes of a show, in the app's episode shape. Missing (virtual)
+ * episodes stay listed, as other sources list unaired episodes. */
+export function parseJellyfinEpisodes(server: string, seriesId: string, items: unknown): MediaEpisode[] {
+  const list = Array.isArray(record(items).Items) ? record(items).Items as Item[] : [];
+  const seen = new Set<string>();
+  return list.flatMap((item): MediaEpisode[] => {
+    const season = item.ParentIndexNumber, number = item.IndexNumber;
+    if (item.Type !== 'Episode' || typeof season !== 'number' || typeof number !== 'number' || !validEpisode(season, number)) return [];
+    const id = `${seriesId}:${season}:${number}`;
+    if (seen.has(id)) return [];
+    seen.add(id);
+    const thumb = text(item.ImageTags?.Primary);
+    return [{
+      id, season, number,
+      name: text(item.Name) ?? `Episode ${number}`,
+      description: text(item.Overview),
+      thumbnail: thumb && typeof item.Id === 'string' ? jellyfinImageUrl(server, item.Id, 'Primary', thumb, 780) : undefined,
+      released: date(item.PremiereDate),
+      runtime: minutes(item.RunTimeTicks),
+    }];
+  }).sort((a, b) => a.season - b.season || a.number - b.number);
+}
+
+/** Seasons from the episodes the server lists. */
+export function jellyfinSeasons(episodes: readonly MediaEpisode[]): MediaItem['seasons'] {
+  const counts = new Map<number, number>();
+  for (const episode of episodes) counts.set(episode.season, (counts.get(episode.season) ?? 0) + 1);
+  return [...counts].sort(([a], [b]) => a - b)
+    .map(([number, episodeCount]) => ({ number, name: number ? `Season ${number}` : 'Specials', episodeCount }));
+}
+
+/** One movie or show from the server, as a title page shows it. The IMDb ID
+ * stays the title's ID, as everywhere else in the app. */
+export function parseJellyfinTitle(server: string, value: unknown, type: MediaType, id: string, episodeItems?: unknown): MediaItem | null {
+  const item = record(value) as Item;
+  const name = titleName(item);
+  if (!validMediaId(id) || item.Type !== (type === 'movie' ? 'Movie' : 'Series') || !name) return null;
+  const found = imdbId(item.ProviderIds);
+  if (found && found !== id) return null;
+  const tmdb = Number(Object.entries(item.ProviderIds ?? {}).find(([key]) => key.toLowerCase() === 'tmdb')?.[1]);
+  const people = Array.isArray(item.People) ? item.People : [];
+  const crew = (kind: string) => names(people.flatMap(person => person.Type === kind ? text(person.Name) ?? [] : []));
+  const seenCast = new Set<string>();
+  const castMembers = people.flatMap((person): MediaCastMember[] => {
+    const name = text(person.Name), personId = text(person.Id);
+    if (person.Type !== 'Actor' || !name || !personId || seenCast.has(personId)) return [];
+    seenCast.add(personId);
+    const tag = text(person.PrimaryImageTag);
+    return [{ id: `jellyfin:${personId}`, name, role: text(person.Role), image: tag ? jellyfinImageUrl(server, personId, 'Primary', tag, 300) : undefined }];
+  });
+  const genres = itemGenres(item);
+  const released = date(item.PremiereDate);
+  const year = typeof item.ProductionYear === 'number' ? item.ProductionYear : released ? Number(released.slice(0, 4)) : undefined;
+  // Studios mix production companies and networks. Keep known networks only.
+  const networks = type === 'series' && Array.isArray(item.Studios)
+    ? parseNetworks(item.Studios.flatMap(studio => text(studio.Name) && networkLogoFor(text(studio.Name)!) ? [{ name: text(studio.Name) }] : []))
+    : undefined;
+  const episodes = type === 'series' ? parseJellyfinEpisodes(server, id, episodeItems) : undefined;
+  return {
+    id, type, name,
+    metadataSource: 'jellyfin',
+    ...(Number.isSafeInteger(tmdb) && tmdb > 0 ? { tmdbId: tmdb } : {}),
+    ...itemArtwork(server, item),
+    description: text(item.Overview),
+    year,
+    released,
+    releaseInfo: released ?? (year ? String(year) : undefined),
+    runtime: minutes(item.RunTimeTicks),
+    contentRating: text(item.OfficialRating),
+    genres: genres.length ? genres : undefined,
+    cast: castMembers.length ? castMembers.map(person => person.name) : undefined,
+    castMembers: castMembers.length ? castMembers : undefined,
+    director: crew('Director'),
+    writer: crew('Writer'),
+    networks,
+    ...(episodes ? { episodes, seasons: jellyfinSeasons(episodes) } : {}),
+  };
 }
 
 /** The reports to send for one progress update. Jellyfin needs a start report
@@ -403,18 +538,18 @@ export function createJellyfinClient(fetcher: JellyfinFetch = (...args) => fetch
     return index;
   }
 
-  /** The newest movies or shows in the library, newest first. */
-  async function loadRecentlyAdded(session: JellyfinSession, type: MediaType, signal?: AbortSignal, limit = 24): Promise<MediaItem[]> {
+  /** The newest movies or shows in the library, newest first. With
+   * `serverArtwork`, cards use the server's images. */
+  async function loadRecentlyAdded(session: JellyfinSession, type: MediaType, signal?: AbortSignal, limit = 24, serverArtwork = false): Promise<MediaItem[]> {
     const result = await call<unknown>(session, '/Items', {
       signal,
       query: {
         userId: session.userId, recursive: true, includeItemTypes: type === 'movie' ? 'Movie' : 'Series',
-        sortBy: 'DateCreated', sortOrder: 'Descending', limit,
-        fields: 'ProviderIds,Genres,Overview,ProductionYear,OfficialRating',
-        enableImages: false, enableUserData: false, enableTotalRecordCount: false,
+        sortBy: 'DateCreated', sortOrder: 'Descending', limit, fields: CARD_FIELDS,
+        ...(serverArtwork ? IMAGE_QUERY : { enableImages: false }), enableUserData: false, enableTotalRecordCount: false,
       },
     });
-    return parseJellyfinLibraryItems(result, type);
+    return parseJellyfinLibraryItems(result, type, serverArtwork ? session.server : undefined);
   }
 
   /** Some servers list only part of a large catalog. Ask for a missing title by its ID.
@@ -482,6 +617,25 @@ export function createJellyfinClient(fetcher: JellyfinFetch = (...args) => fetch
     return parseJellyfinResume(result, index);
   }
 
+  /** A title's details, artwork and episodes from the server. Null when the
+   * library does not have the title. */
+  async function loadTitle(session: JellyfinSession, index: JellyfinLibraryIndex, type: MediaType, id: string, signal?: AbortSignal): Promise<MediaItem | null> {
+    const itemId = await findItemId(session, index, type, id, signal);
+    if (!itemId) return null;
+    const path = `/Users/${encodeURIComponent(session.userId)}/Items/${encodeURIComponent(itemId)}`;
+    const [item, episodes] = await Promise.all([
+      call<unknown>(session, path, { signal, query: { fields: TITLE_FIELDS } }),
+      type === 'series' ? call<unknown>(session, `/Shows/${encodeURIComponent(itemId)}/Episodes`, {
+        signal, timeoutMs: 30_000,
+        query: { userId: session.userId, fields: 'Overview,PremiereDate,RunTimeTicks', enableImageTypes: 'Primary', imageTypeLimit: 1, enableUserData: false },
+      }) : Promise.resolve(undefined),
+    ]);
+    if (signal?.aborted) throw abortError();
+    const title = parseJellyfinTitle(session.server, item, type, id, episodes);
+    if (!title) throw new JellyfinError('Jellyfin sent an unexpected title.');
+    return title;
+  }
+
   /** Reports playback, so the server, its other apps and sync tools see the position. */
   async function reportPlayback(session: JellyfinSession, event: JellyfinPlaybackEvent, state: { itemId: string; mediaSourceId: string; position: number; paused?: boolean; playSessionId?: string }) {
     const path = event === 'start' ? '/Sessions/Playing' : event === 'progress' ? '/Sessions/Playing/Progress' : '/Sessions/Playing/Stopped';
@@ -502,5 +656,5 @@ export function createJellyfinClient(fetcher: JellyfinFetch = (...args) => fetch
     });
   }
 
-  return { signIn, signOut, loadLibraryIndex, loadRecentlyAdded, findItemId, loadStreamSnapshot, loadResume, reportPlayback, clearResume };
+  return { signIn, signOut, loadLibraryIndex, loadRecentlyAdded, findItemId, loadTitle, loadStreamSnapshot, loadResume, reportPlayback, clearResume };
 }

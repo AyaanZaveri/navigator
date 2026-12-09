@@ -11,7 +11,7 @@ import { CARD_MENU_HOLD, CardLink, useCardPreviewLayout, useCardMenuPress, useHa
 import { CARD_LIFT_POSTER_BOTTOM_PADDING, cardMenuTriggerStyle, cardTriggerZIndex, posterCardMenu } from '@/lib/card-menu';
 import { useQuery } from '@tanstack/react-query';
 import { loadTMDBPoster } from '@/lib/metadata-api';
-import { useMetadataSettings } from '@/lib/metadata-settings';
+import { discoveryTmdbToken, useMetadataSettings } from '@/lib/metadata-settings';
 import { PixelRatio, Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useCardPressMotion } from '@/lib/use-card-press-motion';
@@ -41,7 +41,7 @@ export const MediaCard = memo(function MediaCard({ item, width, onOpen, titleLin
   const canonicalPoster = cinemetaPoster(item.id);
   const [failedCanonical, setFailedCanonical] = useState<string>();
   const metadata = useMetadataSettings();
-  const token = metadata.provider === 'tmdb' ? metadata.tmdbToken : undefined;
+  const token = discoveryTmdbToken(metadata);
   const recoveredPoster = useQuery({
     queryKey: ['tmdb-poster', metadata.titleRevision, item.type, item.id],
     queryFn: async ({ signal }) => (await loadTMDBPoster(item.type, item.id, token!, signal)) ?? null,

@@ -4,7 +4,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { fetch as nativeFetch } from 'expo/fetch';
 import type { ResumeItem } from './continue-watching';
-import type { MediaItem } from './home-catalog';
+import { setJellyfinArtworkServer, type MediaItem, type MediaType } from './home-catalog';
+import { isStoreBuild } from './distribution';
+import { setJellyfinMetadataAvailable } from './metadata-settings';
 import { createJellyfinClient, jellyfinReportsFor, type JellyfinLibraryIndex, type JellyfinSession } from './jellyfin-api';
 import { jellyfinFeatured, jellyfinHomeSections, type JellyfinHome } from './jellyfin-home';
 import { streamTargetId } from './stream-api';
@@ -40,17 +42,24 @@ const isSession = (value: unknown): value is JellyfinSession => {
 let cachedSession: JellyfinSession | null | undefined;
 let sessionTask: Promise<JellyfinSession | null> | undefined;
 
+/** Keeps the artwork check and the metadata source in step with the session. */
+function applySession(session: JellyfinSession | null) {
+  cachedSession = session;
+  setJellyfinArtworkServer(session?.server);
+  setJellyfinMetadataAvailable(isStoreBuild && !!session);
+}
+
 export async function readJellyfinSession(): Promise<JellyfinSession | null> {
   if (cachedSession !== undefined) return cachedSession;
   sessionTask ??= (async () => {
     try {
       const raw = await (await secureStore()).getItemAsync(SESSION_KEY);
       const parsed: unknown = raw ? JSON.parse(raw) : null;
-      cachedSession = isSession(parsed) ? parsed : null;
+      applySession(isSession(parsed) ? parsed : null);
     } catch {
-      cachedSession = null;
+      applySession(null);
     }
-    return cachedSession;
+    return cachedSession!;
   })().finally(() => { sessionTask = undefined; });
   return sessionTask;
 }
@@ -127,13 +136,27 @@ export async function loadJellyfinAvailability(item: Pick<MediaItem, 'id' | 'typ
   }
 }
 
-/** Home for the signed-in library, or null on a signed-out device. */
-export async function loadJellyfinHome(signal?: AbortSignal): Promise<JellyfinHome | null> {
+/** Whether Jellyfin can supply title metadata: a store build signed in to a server. */
+export async function jellyfinMetadataAvailable() {
+  return isStoreBuild && !!(await readJellyfinSession());
+}
+
+/** A title from the signed-in library, or null when the library does not
+ * have it or the device is signed out. */
+export async function loadJellyfinTitle(type: MediaType, id: string, signal?: AbortSignal): Promise<MediaItem | null> {
+  const session = await readJellyfinSession();
+  if (!session) return null;
+  return client.loadTitle(session, await jellyfinLibraryIndex(session), type, id, signal);
+}
+
+/** Home for the signed-in library, or null on a signed-out device. With
+ * `serverArtwork`, the cards use the server's own images. */
+export async function loadJellyfinHome(signal?: AbortSignal, serverArtwork = false): Promise<JellyfinHome | null> {
   const session = await readJellyfinSession();
   if (!session) return null;
   const [movies, shows, index] = await Promise.all([
-    client.loadRecentlyAdded(session, 'movie', signal),
-    client.loadRecentlyAdded(session, 'series', signal),
+    client.loadRecentlyAdded(session, 'movie', signal, 24, serverArtwork),
+    client.loadRecentlyAdded(session, 'series', signal, 24, serverArtwork),
     jellyfinLibraryIndex(session),
   ]);
   return { featured: jellyfinFeatured(movies, shows), sections: jellyfinHomeSections(movies, shows), index };
@@ -156,11 +179,13 @@ export const jellyfinSource = {
     if (signal?.aborted) return;
     await (await secureStore()).setItemAsync(SESSION_KEY, JSON.stringify(session))
       .catch(() => { throw new Error('Could not save the sign-in securely. Try again.'); });
-    cachedSession = session;
     memoryIndex = undefined;
     playedItems.clear();
     await AsyncStorage.removeItem(INDEX_KEY).catch(() => {});
+    // Load the index before the title source switches to this server.
+    cachedSession = session;
     void refreshIndex(session).catch(() => {});
+    applySession(session);
   },
 
   async signOut() {
@@ -169,7 +194,7 @@ export const jellyfinSource = {
     if (session) await client.signOut(session).catch(() => {});
     await (await secureStore()).deleteItemAsync(SESSION_KEY)
       .catch(() => { throw new Error('Could not sign out on this device. Try again.'); });
-    cachedSession = null;
+    applySession(null);
     memoryIndex = undefined;
     playedItems.clear();
     await AsyncStorage.removeItem(INDEX_KEY).catch(() => {});

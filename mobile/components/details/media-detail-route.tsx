@@ -1,7 +1,7 @@
 import { CardMenuHost } from '@/components/media/card-menu';
 import { captureMediaZoomLayerRelease } from '@/components/media/media-zoom-layer';
 import { detailLogoSources } from '@/lib/artwork-quality';
-import { mergeTitleDetails } from '@/lib/detail-presentation';
+import { mergeSameSource } from '@/lib/detail-presentation';
 import { afterFirstDetailFrame, waitForDetailTransition } from '@/lib/detail-navigation';
 import { loadDetailScreenModule } from '@/lib/detail-screen-module';
 import { validMediaId, type MediaItem, type MediaType } from '@/lib/home-catalog';
@@ -50,12 +50,19 @@ export function MediaDetailRoute(props: MediaDetailParams) {
   const client = useQueryClient();
   const cached = client.getQueryData<MediaItem>(titleSummaryKey(props.type, props.id));
   const query = useTitleQuery(props.type, props.id, cached);
-  const item = useMemo(() => mergeTitleDetails(cached, query.data), [cached, query.data]);
-  // The card summary is placeholder data. Wait for the title metadata before
-  // drawing a Cinemeta logo or backdrop that the provider's art would replace.
+  // The card summary is placeholder data. A summary from another source is
+  // only the title's identity, so its facts never show before the title's own.
+  // After an error, any cached information is better than none.
+  const item = useMemo(() => query.data ? (query.summary ? mergeSameSource(query.summary, query.data) : query.data)
+    : query.isError ? cached : cached && { id: cached.id, type: cached.type, name: cached.name },
+  [cached, query.data, query.summary, query.isError]);
+  // Wait for the title metadata before drawing a logo or backdrop from
+  // another source, which the title's own art would replace.
   const metadataSettled = query.metadataSettled || query.isError || !validMediaId(props.id);
-  const logoSources = item ? detailLogoSources(item.logo, item.id, metadataSettled) : {};
-  const logoState = useTitleLogoState(logoSources.uri, logoSources.fallback);
+  const logoSources = item ? detailLogoSources(item.logo, item.id, metadataSettled, query.artSources) : {};
+  const titleLogo = useTitleLogoState(logoSources.uri, logoSources.fallback);
+  // Hold the title slot empty until then too: a text title would give way to the logo.
+  const logoState = useMemo(() => ({ ...titleLogo, unavailable: titleLogo.unavailable && metadataSettled }), [titleLogo, metadataSettled]);
   const secondaryReady = useSecondaryDetailReady();
   // A rapid swipe during a UIKit zoom can fall through to a noninteractive
   // pop. Keep the interior recognizer disabled until the native arrival.

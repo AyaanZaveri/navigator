@@ -337,7 +337,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
     setRailFocus({ season: entry.season, number: entry.number });
   }, [openEpisodeStreams]);
   const [failedArtwork, setFailedArtwork] = useState<string[]>([]);
-  const detailCandidates = detailBackdropCandidates(item, id, metadataSettled);
+  const detailCandidates = detailBackdropCandidates(item, id, metadataSettled, query.artSources);
   const art = detailCandidates.find(uri => !failedArtwork.includes(uri));
   // Reserve the hero while the provider's backdrop is still unknown, so the
   // title does not move up and then back down when the art arrives.

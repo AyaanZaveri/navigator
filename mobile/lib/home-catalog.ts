@@ -23,12 +23,16 @@ export interface MediaCastMember {
   role?: string;
   image?: string;
 }
+/** The service that produced a title's art and facts. A title page draws
+ * cached art only from the source its own metadata will come from. */
+export type MetadataSource = 'cinemeta' | 'tmdb' | 'jellyfin' | 'addon';
 export interface MediaItem {
   id: string;
   type: MediaType;
   name: string;
   tmdbId?: number;
   addonMetadata?: boolean;
+  metadataSource?: MetadataSource;
   poster?: string;
   background?: string;
   textlessBackdrop?: string;
@@ -65,8 +69,25 @@ const CINEMETA_IMAGE = /^https:\/\/images\.metahub\.space\/(?:poster|background|
 // arbitrary transport URLs or credentials as artwork.
 const BINGECAT_IMAGE = /^https:\/\/bingecat\.com\/ui\/artwork-cache\/(?:(?!\.{1,2}(?:\/|$))[\w.-]+\/)+(?!\.{1,2}$)[\w.-]+$/i;
 
+// Images from the signed-in Jellyfin server. The server serves them without
+// credentials, so a URL never carries a token. Only that server's own image
+// path is accepted, with the tag and the size the app asks for.
+const JELLYFIN_IMAGE_PATH = /^\/Items\/(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/Images\/(?:Primary|Logo|Backdrop\/\d{1,2})\?tag=[A-Za-z0-9]{1,64}(?:&maxWidth=\d{2,4})?(?:&quality=\d{2})?$/i;
+let jellyfinImageServer: string | undefined;
+
+/** Called with the signed-in Jellyfin server, or undefined after sign-out. */
+export function setJellyfinArtworkServer(server: string | undefined) {
+  jellyfinImageServer = server && /^https?:\/\/[^/?#@\s]+(?:\/[^?#\s]*)?$/i.test(server) ? server.replace(/\/+$/, '') : undefined;
+}
+
+export function jellyfinArtworkUrl(value: unknown): string | undefined {
+  const server = jellyfinImageServer;
+  if (!server || typeof value !== 'string' || !value.startsWith(`${server}/Items/`)) return undefined;
+  return JELLYFIN_IMAGE_PATH.test(value.slice(server.length)) ? value : undefined;
+}
+
 export function providerArtworkUrl(value: unknown): string | undefined {
-  return typeof value === 'string' && (TMDB_IMAGE.test(value) || CINEMETA_IMAGE.test(value) || CINEMETA_EPISODE.test(value)) ? value : undefined;
+  return typeof value === 'string' && (TMDB_IMAGE.test(value) || CINEMETA_IMAGE.test(value) || CINEMETA_EPISODE.test(value)) ? value : jellyfinArtworkUrl(value);
 }
 
 export function artworkUrl(value: unknown): string | undefined {

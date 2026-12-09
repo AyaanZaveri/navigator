@@ -1,6 +1,6 @@
 import { createStreamClient } from './stream-api';
 import { resolveAddonCatalogs } from './addon-metadata';
-import { getMetadataSettingsSnapshot } from './metadata-settings';
+import { discoveryTmdbToken, getMetadataSettingsSnapshot } from './metadata-settings';
 import { fetch as nativeFetch } from 'expo/fetch';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createAccountHomeCache } from './home-startup-cache-core';
@@ -88,7 +88,7 @@ export const stremioStreams = {
     const scope = await homeSessionScope();
     const settings = getMetadataSettingsSnapshot();
     const raw = await client.loadHomeCatalogs(signal, true);
-    const data = await resolveAddonCatalogs(raw, settings.preferAddonMetadata, settings.provider === 'tmdb' ? settings.tmdbToken : undefined, signal);
+    const data = await resolveAddonCatalogs(raw, settings.preferAddonMetadata, discoveryTmdbToken(settings), signal);
     if (!signal?.aborted && getMetadataSettingsSnapshot().titleRevision === settings.titleRevision) void accountHome.store(scope, 'addons', data.slice(0, 24), settings.titleRevision);
     return data;
   },

@@ -1,6 +1,6 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { artworkUrl, validMediaId, type MediaItem, type MediaType } from './home-catalog';
-import { mergeTitleDetails } from './detail-presentation';
+import { mergeSameSource } from './detail-presentation';
 
 export const HOME_CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 export const HOME_CACHE_PUBLIC_KEY = 'navigator.home.public.v1';
@@ -54,9 +54,9 @@ export function titleArtworkKey(type: MediaType, id: string, revision: number) {
  * title and featured slide can render the intended artwork at startup. */
 export function titleArtworkSummary(item: MediaItem): MediaItem | undefined {
   if (!validMediaId(item.id) || !item.name || (item.type !== 'movie' && item.type !== 'series')) return;
-  const { id, type, name, tmdbId, year, genres, contentRating, description, releaseInfo, released } = item;
+  const { id, type, name, tmdbId, metadataSource, addonMetadata, year, genres, contentRating, description, releaseInfo, released } = item;
   return {
-    id, type, name, tmdbId, year, genres, contentRating, description, releaseInfo, released,
+    id, type, name, tmdbId, metadataSource, addonMetadata, year, genres, contentRating, description, releaseInfo, released,
     background: artworkUrl(item.background), poster: artworkUrl(item.poster),
     logo: artworkUrl(item.logo), textlessBackdrop: artworkUrl(item.textlessBackdrop),
   };
@@ -109,7 +109,8 @@ export function persistPublicHome(client: QueryClient, storage: HomeCacheStorage
     const artwork = new Map<string, Entry>();
     // Prefer an already merged compact entry when timestamps tie. Merge
     // missing fields from older successful data so a transient provider miss
-    // cannot discard known logo/backdrop URLs.
+    // cannot discard known logo/backdrop URLs. Data from another source is
+    // never merged in: the newest source wins.
     const artworkEntries = valid.slice().sort((a, b) => b.updatedAt - a.updatedAt ||
       Number(b.key[0] === 'title-artwork') - Number(a.key[0] === 'title-artwork'));
     for (const entry of artworkEntries) {
@@ -120,7 +121,7 @@ export function persistPublicHome(client: QueryClient, storage: HomeCacheStorage
       const signature = JSON.stringify(key);
       const previous = artwork.get(signature);
       if (!previous && artwork.size >= MAX_ARTWORK_ENTRIES) continue;
-      artwork.set(signature, { key, data: mergeTitleDetails(summary, previous?.data as MediaItem | undefined), updatedAt: previous?.updatedAt ?? entry.updatedAt });
+      artwork.set(signature, { key, data: previous ? mergeSameSource(summary, previous.data as MediaItem) : summary, updatedAt: previous?.updatedAt ?? entry.updatedAt });
     }
     for (const entry of artwork.values()) add(entry);
     for (const entry of valid) {

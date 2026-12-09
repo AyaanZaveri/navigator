@@ -6,7 +6,7 @@ import { artworkCandidates } from '@/lib/artwork-quality';
 import { loadRelatedTitles } from '@/lib/home-api';
 import { cinemetaPoster, mediaKey, validMediaId, type MediaItem } from '@/lib/home-catalog';
 import { loadTMDBMovieCollection } from '@/lib/metadata-api';
-import { useMetadataSettings } from '@/lib/metadata-settings';
+import { discoveryTmdbToken, useMetadataSettings } from '@/lib/metadata-settings';
 import { rememberTitleSummary } from '@/lib/title-cache';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
@@ -50,7 +50,7 @@ function RelatedRail({ name, cards, landscape = false, bleed, onOpen, testID }: 
  * An absent or unavailable collection does not reserve blank vertical space. */
 export function RelatedTitleSections({ item, enabled, bleed }: { item: MediaItem; enabled: boolean; bleed: Bleed }) {
   const settings = useMetadataSettings();
-  const recommendationToken = settings.provider === 'tmdb' ? settings.tmdbToken : undefined;
+  const recommendationToken = discoveryTmdbToken(settings);
   // Collections are TMDB-specific even when title discovery uses Cinemeta.
   const collectionToken = settings.tmdbToken;
   const ready = enabled && settings.status !== 'loading' && validMediaId(item.id);

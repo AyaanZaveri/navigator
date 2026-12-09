@@ -1,4 +1,4 @@
-import { artworkUrl, cinemetaPoster, validMediaId, type MediaItem } from './home-catalog';
+import { artworkUrl, cinemetaPoster, jellyfinArtworkUrl, validMediaId, type MediaItem, type MetadataSource } from './home-catalog';
 
 export type ArtworkUsage = 'full' | 'episode' | 'poster' | 'portrait';
 
@@ -19,6 +19,12 @@ export function displayArtworkUrl(value: string | undefined, usage: ArtworkUsage
   if (/^https:\/\/episodes\.metahub\.space\//i.test(uri)) {
     return uri.replace(/\/(w\d+|original)(\.[a-z]+)$/i, (_, size: string, extension: string) => `/${upgrade(size)}${extension}`);
   }
+  if (jellyfinArtworkUrl(uri)) {
+    // Jellyfin scales on the server. A missing width means the original.
+    const current = /&maxWidth=(\d+)/.exec(uri)?.[1];
+    const size = upgrade(current ? `w${current}` : 'original');
+    return withJellyfinWidth(uri, size === 'original' ? undefined : Number(size.slice(1)));
+  }
   if (!/^https:\/\/images\.metahub\.space\//i.test(uri)) return uri;
   return uri.replace(/\/(poster|background|logo)\/(small|medium|large|original)\//, (match, kind: string, current: string) => {
     if (kind === 'logo') return match;
@@ -28,6 +34,12 @@ export function displayArtworkUrl(value: string | undefined, usage: ArtworkUsage
     const size = sizes[Math.max(sizes.indexOf(current), sizes.indexOf(desired))];
     return `/${kind}/${size}/`;
   });
+}
+
+/** A Jellyfin image URL at one width, or at full size without one. */
+export function withJellyfinWidth(uri: string, width?: number) {
+  const base = uri.replace(/&maxWidth=\d+/, '').replace(/&quality=\d+/, '');
+  return width ? `${base}&maxWidth=${width}&quality=90` : base;
 }
 
 /** Try the enhanced URL first, then the original provider URL before moving
@@ -54,7 +66,7 @@ export function carouselArtworkCandidates(value: string | undefined, android: bo
   if (!android) return artworkCandidates([value], 'full');
   const original = artworkUrl(value);
   if (!original) return [];
-  const bounded = original
+  const bounded = jellyfinArtworkUrl(original) ? withJellyfinWidth(original, 1280) : original
     .replace(/(image\.tmdb\.org\/t\/p\/)(?:w\d+|original)\//i, '$1w1280/')
     .replace(/(images\.metahub\.space\/background\/)(?:small|large|original)\//i, '$1medium/');
   return [...new Set([bounded, original])];
@@ -80,24 +92,34 @@ export function heroLogoFallback(id: string): string | undefined {
   return validMediaId(id) ? `https://images.metahub.space/logo/medium/${id}/img` : undefined;
 }
 
-const CINEMETA_LOGO = /^https:\/\/images\.metahub\.space\/logo\//i;
+/** The metadata source that serves an image URL. */
+export function artworkSource(value: string | undefined): MetadataSource | undefined {
+  const uri = artworkUrl(value);
+  if (!uri) return undefined;
+  if (/^https:\/\/image\.tmdb\.org\//i.test(uri)) return 'tmdb';
+  if (/^https:\/\/(?:images|episodes)\.metahub\.space\//i.test(uri)) return 'cinemeta';
+  if (jellyfinArtworkUrl(uri)) return 'jellyfin';
+  return 'addon';
+}
 
-/** Catalog summaries often carry only the generated Cinemeta logo, while the
- * title metadata can bring the provider's logo. Until that metadata settles,
- * do not choose a Cinemeta logo, so the detail page shows one wordmark only. */
-export function detailLogoSources(logo: string | undefined, id: string, metadataSettled: boolean): { uri?: string; fallback?: string } {
-  if (!metadataSettled && (!logo || CINEMETA_LOGO.test(logo))) return {};
+/** Before a title's metadata arrives, its page draws cached art only from the
+ * sources that metadata can bring. By default that is every source except
+ * Cinemeta: catalog cards carry generated Cinemeta art, which a provider's
+ * art would replace. */
+export const PROVIDER_ART_SOURCES: readonly MetadataSource[] = ['tmdb', 'jellyfin', 'addon'];
+
+/** Until the metadata settles, choose no logo from another source, so the
+ * detail page shows one wordmark only. */
+export function detailLogoSources(logo: string | undefined, id: string, metadataSettled: boolean, sources: readonly MetadataSource[] = PROVIDER_ART_SOURCES): { uri?: string; fallback?: string } {
+  if (!metadataSettled && (!logo || !sources.includes(artworkSource(logo)!))) return {};
   return { uri: logo, fallback: heroLogoFallback(id) };
 }
 
-const CINEMETA_ARTWORK = /^https:\/\/images\.metahub\.space\/(?:background|poster)\//i;
-
-/** The same rule for the backdrop. A catalog card's Cinemeta backdrop is
- * replaced by the provider's backdrop when title metadata arrives, so the
- * page waits for that metadata instead of fading one backdrop over another. */
-export function detailBackdropCandidates(item: Pick<MediaItem, 'background' | 'poster'> | undefined, id: string, metadataSettled: boolean): string[] {
+/** The same rule for the backdrop. The page waits for the metadata instead
+ * of fading one source's backdrop over another's. */
+export function detailBackdropCandidates(item: Pick<MediaItem, 'background' | 'poster'> | undefined, id: string, metadataSettled: boolean, sources: readonly MetadataSource[] = PROVIDER_ART_SOURCES): string[] {
   const background = artworkUrl(item?.background);
-  if (!metadataSettled && (!background || CINEMETA_ARTWORK.test(background))) return [];
+  if (!metadataSettled && (!background || !sources.includes(artworkSource(background)!))) return [];
   const canonical = validMediaId(id) ? `https://images.metahub.space/background/medium/${id}/img` : undefined;
   return artworkCandidates([item?.background, canonical, item?.poster], 'full');
 }

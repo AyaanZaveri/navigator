@@ -6,7 +6,7 @@ import { initializeAppearancePreference } from '@/lib/appearance';
 import { initializeHapticsPreference } from '@/lib/haptics';
 import { primeCachedHeroLogo } from '@/lib/title-cache';
 import { restorePublicHome, persistPublicHome } from '@/lib/home-startup-cache-core';
-import { getMetadataSettingsSnapshot, readMetadataSettings } from '@/lib/metadata-settings';
+import { discoveryTmdbToken, getMetadataSettingsSnapshot, readMetadataSettings } from '@/lib/metadata-settings';
 import { readHomeAccountSnapshot } from '@/lib/stream-session';
 import { continueWatchingKey } from '@/lib/continue-watching';
 import { useMediaZoomEnabled } from '@/components/media/media-zoom-source';
@@ -39,7 +39,7 @@ const startupCache = Promise.all([
   metadataReady.then(async () => {
     const settings = getMetadataSettingsSnapshot();
     await restorePublicHome(queryClient, AsyncStorage, settings.titleRevision);
-    primeCachedHeroLogo(queryClient, settings.titleRevision, settings.provider === 'tmdb' && !!settings.tmdbToken);
+    primeCachedHeroLogo(queryClient, settings.titleRevision, !!discoveryTmdbToken(settings));
   }),
   // The store build has no Stremio snapshot to restore.
   (isStoreBuild ? Promise.resolve({ signedIn: false, snapshot: undefined }) : readHomeAccountSnapshot()).then(async ({ signedIn, snapshot }) => {

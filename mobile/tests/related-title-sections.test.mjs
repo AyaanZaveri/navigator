@@ -94,15 +94,14 @@ test('related rails defer provider work, cache navigation summaries and reuse th
   const sections = source('components/details/related-title-sections.tsx');
   const card = source('components/media/media-card.tsx');
   const artwork = source('components/media/artwork-image.tsx');
-  assert.match(sections, /settings.provider === 'tmdb' \? settings.tmdbToken : undefined/);
+  assert.match(sections, /const recommendationToken = discoveryTmdbToken\(settings\)/);
   assert.match(sections, /enabled && settings.status !== 'loading'/);
   assert.match(sections, /enabled: ready && item.type === 'movie' && !!collectionToken/);
   assert.match(sections, /queryKey: \['title-recommendations', item.type, item.id, settings.titleRevision\]/);
   assert.match(sections, /const collectionToken = settings.tmdbToken/);
   assert.match(sections, /queryKey: \['movie-collection', item.id, settings.tmdbRevision\]/);
   const settings = source('lib/metadata-settings.ts');
-  assert.match(settings, /tmdbRevision: persisted\?.tmdbRevision \?\? settings.tmdbRevision \+ Number\(tmdbToken !== settings.tmdbToken\)/);
-  assert.match(settings, /tmdbRevision: settings.tmdbRevision \+ Number\(tmdbToken !== settings.tmdbToken\)/);
+  assert.match(settings, /tmdbRevision: persisted \? revision\(persisted.tmdbRevision\) \?\? 0 : previous.tmdbRevision \+ Number\(preferences.tmdbToken !== previous.tmdbToken\)/);
   assert.match(sections, /rememberTitleSummary\(queryClient, title\)/);
   assert.match(sections, /<MediaCard item=\{card.item\}[^>]+landscape=\{landscape\}/);
   assert.match(sections, /name="More like this"/);

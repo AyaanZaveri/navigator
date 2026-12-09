@@ -10,7 +10,7 @@ import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { homeDiscoveryOptions, homeTMDBRowOptions } from '@/lib/home-discovery-queries';
 import { TMDB_HOME_FEEDS } from '@/lib/metadata-api';
-import { useMetadataSettings } from '@/lib/metadata-settings';
+import { discoveryTmdbToken, useMetadataSettings } from '@/lib/metadata-settings';
 import { interleaveSearchResults, searchTitleType } from '@/lib/home-api';
 import { mediaKey, type MediaItem } from '@/lib/home-catalog';
 import { searchDiscoverySection, searchGridLayout, searchPhase, searchPresentation, searchToolbarLayout, type SearchFilter } from '@/lib/search-presentation';
@@ -51,7 +51,7 @@ export default function SearchScreen() {
   const editedTerm = value.trim();
   const idle = !editedTerm;
   const metadata = useMetadataSettings();
-  const tmdbToken = metadata.provider === 'tmdb' ? metadata.tmdbToken : undefined;
+  const tmdbToken = discoveryTmdbToken(metadata);
   const catalogs = useQuery({ ...homeDiscoveryOptions(), enabled: idle && metadata.status !== 'loading' });
   const trending = useQuery({
     ...homeTMDBRowOptions(client, metadata.titleRevision, TMDB_HOME_FEEDS[0], tmdbToken),

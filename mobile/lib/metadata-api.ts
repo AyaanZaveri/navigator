@@ -180,6 +180,7 @@ function tmdbTitle(details: JsonRecord, type: MediaType, id: string): MediaItem 
 
   return {
     id, type, name, tmdbId: positiveInteger(details.id) ? details.id : undefined,
+    metadataSource: 'tmdb',
     poster: image(details.poster_path, 'w500'),
     background: image(details.backdrop_path, 'w1280'),
     textlessBackdrop: tmdbTextlessBackdrop(details),

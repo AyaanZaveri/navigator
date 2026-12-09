@@ -1,17 +1,18 @@
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Image, type ImageRef } from 'expo-image';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { Platform } from 'react-native';
-import { artworkUrl, mediaKey, validMediaId, type MediaItem, type MediaType } from './home-catalog';
+import { artworkUrl, mediaKey, validMediaId, type MediaItem, type MediaType, type MetadataSource } from './home-catalog';
 import { artworkCandidates, heroArtworkCandidates, heroLogoFallback } from './artwork-quality';
-import { estimateWordmarkBounds, mergeTitleDetails, type WordmarkBounds } from './detail-presentation';
+import { estimateWordmarkBounds, mergeSameSource, mergeTitleDetails, titleSource, type WordmarkBounds } from './detail-presentation';
 import { useMetadataSettings } from './metadata-settings';
 import { stremioStreams } from './stream-session';
 import { accountStatusKey } from './media-source';
 import { isStoreBuild } from './distribution';
 import { canonicalAddonPreview } from './addon-metadata';
 import { loadRottenTomatoesRating, loadTMDBSeasonFacts, loadTMDBSeriesCast } from './metadata-api';
-import { createPrefetchScheduler, rememberTitleSummary, selectPrefetchTitles, titleQueryOptions, type TitleMetadataSource } from './title-cache-core';
+import { createPrefetchScheduler, expectedTitleSources, rememberTitleSummary, selectPrefetchTitles, titleQueryOptions, type TitleMetadataSource } from './title-cache-core';
+import { knownJellyfinAvailability, loadJellyfinTitle } from './jellyfin-session';
 import { warmArtworkSource } from './artwork-prefetch';
 import { titleArtworkKey, titleArtworkSummary } from './home-startup-cache-core';
 import { rememberDisplayedArtwork } from './artwork-reveal';
@@ -25,23 +26,40 @@ const LOGO_KEY = ['title-logo'] as const;
 
 function useTitleMetadataSource() {
   const { status, provider, titleRevision, tmdbToken, preferAddonMetadata } = useMetadataSettings();
-  return { ready: status !== 'loading', titleRevision, preferAddonMetadata, tmdbToken: provider === 'tmdb' ? tmdbToken : undefined };
+  return {
+    ready: status !== 'loading', titleRevision, preferAddonMetadata, provider,
+    tmdbToken: provider === 'tmdb' ? tmdbToken : undefined,
+    jellyfin: provider === 'jellyfin' ? loadJellyfinTitle : undefined,
+  };
+}
+
+/** A summary from another source is only the title's identity. Its art and
+ * facts would be replaced when the title's own metadata arrives. */
+function trustedSummary(item: MediaItem | undefined, sources: readonly MetadataSource[]) {
+  return item && sources.includes(titleSource(item)!) ? item : undefined;
 }
 
 export function useTitleQuery(type: MediaType, id: string, placeholderData?: MediaItem, enabled = true) {
   const source = useTitleMetadataSource();
   const client = useQueryClient();
-  const cachedArtwork = client.getQueryData<MediaItem>(titleArtworkKey(type, id, source.titleRevision));
+  // The sources this title's metadata can come from. A Jellyfin library
+  // without the title uses Cinemeta.
+  const libraryMissing = source.provider === 'jellyfin' && knownJellyfinAvailability({ id, type }) === 'missing';
+  const artSources = useMemo(() => expectedTitleSources(source.provider, source.preferAddonMetadata, libraryMissing),
+    [source.provider, source.preferAddonMetadata, libraryMissing]);
+  const cachedArtwork = trustedSummary(client.getQueryData<MediaItem>(titleArtworkKey(type, id, source.titleRevision)), artSources);
+  const trusted = trustedSummary(placeholderData, artSources);
+  const placeholder = trusted ?? (placeholderData && { id: placeholderData.id, type: placeholderData.type, name: placeholderData.name });
   // Use a persisted artwork-only summary as placeholder, not full query data:
   // details still fetch, but Home does not briefly choose different artwork.
-  const select = useCallback((data: MediaItem) => mergeTitleDetails(cachedArtwork, data) ?? data, [cachedArtwork]);
+  const select = useCallback((data: MediaItem) => cachedArtwork ? mergeSameSource(cachedArtwork, data) : data, [cachedArtwork]);
   const query = useQuery({ ...titleQueryOptions(type, id, source), enabled: enabled && source.ready && validMediaId(id),
-    placeholderData: mergeTitleDetails(placeholderData, cachedArtwork), select });
+    placeholderData: mergeTitleDetails(placeholder, cachedArtwork), select });
   useEffect(() => {
     if (!query.data || query.isPlaceholderData) return;
     const summary = titleArtworkSummary(query.data);
     if (summary) client.setQueryData<MediaItem>(titleArtworkKey(type, id, source.titleRevision),
-      previous => mergeTitleDetails(previous, summary), { updatedAt: query.dataUpdatedAt });
+      previous => mergeSameSource(previous, summary), { updatedAt: query.dataUpdatedAt });
   }, [client, id, type, source.titleRevision, query.data, query.dataUpdatedAt, query.isPlaceholderData]);
   // Keep account-specific metadata separate from the persisted public title
   // cache, and do not contact installed add-ons when public metadata succeeds
@@ -73,6 +91,10 @@ export function useTitleQuery(type: MediaType, id: string, placeholderData?: Med
   return {
     ...query,
     data,
+    /** The sources whose cached art the page may draw before the metadata settles. */
+    artSources,
+    /** The card summary, when it comes from one of those sources. */
+    summary: trusted,
     isFetching: query.isFetching || addonPending,
     isPending: !data && (query.isPending || addonPending),
     isError: query.isError && !data && !addonPending,
@@ -302,12 +324,12 @@ function prefetchTitles(client: QueryClient, items: readonly MediaItem[], source
 
 export function useTitlePrefetch(items: readonly MediaItem[], limit = 3, usage: PrefetchUsage = 'detail') {
   const client = useQueryClient();
-  const { ready, titleRevision, tmdbToken } = useTitleMetadataSource();
+  const { ready, titleRevision, tmdbToken, jellyfin } = useTitleMetadataSource();
   const selected = selectPrefetchTitles(items, limit);
   // The visible hero can rerender per state update; only a changed selection or
   // image URL should schedule new work. Most effects settle long before a tap.
   const signature = JSON.stringify(selected.map(item => [mediaKey(item), item.logo, item.background, item.poster]));
   useEffect(() => {
-    if (ready) return prefetchTitles(client, selected, { titleRevision, tmdbToken }, usage);
-  }, [client, signature, ready, titleRevision, tmdbToken, usage]);
+    if (ready) return prefetchTitles(client, selected, { titleRevision, tmdbToken, jellyfin }, usage);
+  }, [client, signature, ready, titleRevision, tmdbToken, jellyfin, usage]);
 }
