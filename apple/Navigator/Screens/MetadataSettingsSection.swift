@@ -104,7 +104,7 @@ private struct CredentialField: View {
             Text(credential.label)
                 .navigatorFont(.bodyMedium)
             SettingsNote(text: credential.help)
-            SecureField(saved ? "Replace saved credential" : credential.label, text: $draft)
+            SecureField(saved ? "Replace saved credential" : credential.label, text: $draft, prompt: navigatorPrompt(saved ? "Replace saved credential" : credential.label))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .focused($editing)

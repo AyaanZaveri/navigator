@@ -80,7 +80,7 @@ struct SignInForm: View {
         HStack(spacing: Spacing.m) {
             LucideIcon(icon, size: 18)
                 .foregroundStyle(Palette.mutedForeground)
-            TextField(title, text: text)
+            TextField(title, text: text, prompt: navigatorPrompt(title))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .focused($focus, equals: field)
@@ -95,7 +95,7 @@ struct SignInForm: View {
         HStack(spacing: Spacing.m) {
             LucideIcon(.lock, size: 18)
                 .foregroundStyle(Palette.mutedForeground)
-            SecureField("Password", text: $password)
+            SecureField("Password", text: $password, prompt: navigatorPrompt("Password"))
                 .textContentType(.password)
                 .focused($focus, equals: .password)
                 .submitLabel(.go)

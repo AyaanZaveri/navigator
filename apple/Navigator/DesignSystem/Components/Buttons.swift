@@ -134,7 +134,9 @@ extension View {
 // MARK: Ordinary buttons
 
 /// Ordinary buttons from `mobile/components/ui/button.tsx`: 12-point corners,
-/// 14-point medium text, 48-point minimum height. Use them for settings
+/// 14-point medium text, 48-point minimum height, a 1-point border on
+/// outline buttons. A disabled button fades to 50% as one layer, as React
+/// Native's view opacity does. Use them for settings
 /// choices, sign out, retry and list actions. Use pills for View and Play.
 struct NavigatorButtonStyle: ButtonStyle {
     enum Variant {
@@ -168,7 +170,6 @@ struct NavigatorButtonStyle: ButtonStyle {
 private struct NavigatorButtonBody<Label: View>: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.displayScale) private var displayScale
 
     let label: Label
     let isPressed: Bool
@@ -187,9 +188,10 @@ private struct NavigatorButtonBody<Label: View>: View {
             .background(background, in: shape)
             .overlay {
                 if variant == .outline {
-                    shape.strokeBorder(Palette.border, lineWidth: 1 / displayScale)
+                    shape.strokeBorder(Palette.border, lineWidth: 1)
                 }
             }
+            .compositingGroup()
             .opacity(isEnabled ? (variant == .primary && isPressed ? 0.85 : 1) : 0.5)
             .contentShape(shape)
             .scaleEffect(reduceMotion || !isPressed ? 1 : Motion.cardPressScale)
