@@ -9,15 +9,6 @@
   gap: .75rem;
 }
 
-/* Two overlapping service marks introduce the combined accounts. */
-.linked {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: .875rem;
-  margin-block-end: .5rem;
-}
-
 .linkedMarks {
   display: flex;
   flex: none;
@@ -101,8 +92,6 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  /* The profile tile pads 8px below its name. That padding is the whole gap, so the hint reads as part of the
-     profiles group: about half the 20px card padding that separates the group from the header. */
   gap: 0;
   /* The 12px top gap and the tile's own 10px padding clear the selected ring below the artwork. */
   padding: .75rem 1.25rem 1.25rem;

@@ -112,7 +112,9 @@
 
 .pageHeader {
   display: flex;
-  flex-direction: column;
+  /* A page can put one small action, such as an info button, beside its title. */
+  align-items: center;
+  gap: .375rem;
   margin-block-end: 1.5rem;
 }
 

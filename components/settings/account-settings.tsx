@@ -258,7 +258,8 @@ function ProfileSection({ account, pending, busy, retrying, onRetry, onSelect }:
         <span id={`${id}-label`} className="sr-only">{`${name} profile`}</span>
         <ProfilePicker provider={account.provider} labelledBy={`${id}-label`} describedBy={`${id}-description`}
             profiles={account.profiles} pending={pending} busy={busy} onSelect={onSelect} />
-        <p id={`${id}-description`} className={css.hint}>
+        {/* The info button beside the page title shows this to everyone. Screen readers also hear it with the profiles. */}
+        <p id={`${id}-description`} className="sr-only">
             {`Each profile has its own library, progress and add-ons. Add or edit profiles in ${name}.`}
         </p>
     </>;
@@ -491,17 +492,10 @@ export function AccountSettings({ initial, initialJellyfin }: { initial?: Accoun
     const signedInNames = new Intl.ListFormat("en", { type: "conjunction" }).format([
         ...accounts.map(account => PROVIDER_NAMES[account.provider]), ...(jellyfin?.connected ? ["Jellyfin"] : []),
     ]);
-    const serviceCount = accounts.length + (jellyfin?.connected ? 1 : 0);
     const pending = (prefix: string) => busy?.startsWith(prefix) ? busy.slice(prefix.length) : null;
 
     return <>
         <div className={css.stack}>
-            {serviceCount > 1 && <div className={css.linked}>
-                <LinkedMarks providers={[...accounts.map(account => account.provider), ...(jellyfin?.connected ? ["jellyfin" as const] : [])]} />
-                <p className={styles.description}>
-                    {`Navigator combines ${signedInNames}. Continue Watching and watched history come from each one, and your progress saves to each one.`}
-                </p>
-            </div>}
             {accounts.map(account => {
                 const name = PROVIDER_NAMES[account.provider];
                 const signingOut = busy === `signout:${account.provider}`;

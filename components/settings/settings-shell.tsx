@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Select } from "@/components/arc/select/select";
 import { SETTINGS_CATEGORIES, isSettingsCategory, settingsCategoryFromPath, type SettingsCategory } from "@/lib/settings-navigation";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
+import { AccountsInfo } from "@/components/settings/accounts-info";
 import styles from "@/app/(main)/settings/settings.module.css";
 
 type SettingsNavigation = {
@@ -71,6 +72,7 @@ export function SettingsShell({ children, navigation }: { children: ReactNode; n
             <div className={styles.panel} data-category={active}>
                 <header className={styles.pageHeader}>
                     <h1 ref={titleRef} tabIndex={-1} className={styles.pageTitle}>{category.label}</h1>
+                    {active === "accounts" && <AccountsInfo />}
                 </header>
                 <div className={styles.sections}>{children}</div>
             </div>
