@@ -25,6 +25,8 @@ import { useEffect, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ViewportProvider } from '@/lib/viewport';
+import { isStoreBuild } from '@/lib/distribution';
+import { accountStatusKey } from '@/lib/media-source';
 
 export { ErrorBoundary } from 'expo-router';
 
@@ -37,9 +39,10 @@ const startupCache = Promise.all([
     await restorePublicHome(queryClient, AsyncStorage, settings.titleRevision);
     primeCachedHeroLogo(queryClient, settings.titleRevision, settings.provider === 'tmdb' && !!settings.tmdbToken);
   }),
-  readHomeAccountSnapshot().then(async ({ signedIn, snapshot }) => {
+  // The store build has no Stremio snapshot to restore.
+  (isStoreBuild ? Promise.resolve({ signedIn: false, snapshot: undefined }) : readHomeAccountSnapshot()).then(async ({ signedIn, snapshot }) => {
     if (!signedIn) return;
-    queryClient.setQueryData(['stremio-account-status'], true);
+    queryClient.setQueryData(accountStatusKey, true);
     if (snapshot?.resume !== undefined) {
       queryClient.setQueryData(continueWatchingKey, snapshot.resume, { updatedAt: snapshot.updatedAt });
       void queryClient.invalidateQueries({ queryKey: continueWatchingKey, refetchType: 'none' });

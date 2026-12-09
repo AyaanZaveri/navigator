@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { rememberTitleSummary, useTitlePrefetch } from '@/lib/title-cache';
 import { stremioStreams } from '@/lib/stream-session';
+import { accountStatusKey, mediaSource } from '@/lib/media-source';
+import { isStoreBuild } from '@/lib/distribution';
 import { useMetadataSettings } from '@/lib/metadata-settings';
 import { loadTMDBHomeHero, TMDB_HOME_FEEDS } from '@/lib/metadata-api';
 import { homeDiscoveryOptions, homeTMDBRowOptions } from '@/lib/home-discovery-queries';
@@ -67,8 +69,8 @@ export default function HomeScreen() {
       failed: results.some(result => result.isError),
     }),
   });
-  const accountQuery = useQuery({ queryKey: ['stremio-account-status'], queryFn: ({ signal }) => stremioStreams.hasSession(signal), enabled: focused, staleTime: 0, retry: false });
-  const resumeQuery = useQuery({ queryKey: continueWatchingKey, queryFn: ({ signal }) => stremioStreams.loadContinueWatching(signal), enabled: focused && accountQuery.data === true, staleTime: CONTINUE_WATCHING_STALE_MS, retry: false });
+  const accountQuery = useQuery({ queryKey: accountStatusKey, queryFn: ({ signal }) => mediaSource.hasSession(signal), enabled: focused, staleTime: 0, retry: false });
+  const resumeQuery = useQuery({ queryKey: continueWatchingKey, queryFn: ({ signal }) => mediaSource.loadContinueWatching(signal), enabled: focused && accountQuery.data === true, staleTime: CONTINUE_WATCHING_STALE_MS, retry: false });
   const openResume = useCallback((item: ResumeItem) => {
     rememberTitleSummary(queryClient, item);
   }, [queryClient]);
@@ -77,7 +79,7 @@ export default function HomeScreen() {
     <Text variant="muted">Could not load Continue Watching.</Text>
     <Button variant="secondary" className="self-start" onPress={() => void resumeQuery.refetch()}><Text>Try again</Text></Button>
   </View> : null;
-  const addonQuery = useQuery({ queryKey: ['home-addon-catalogs', metadata.titleRevision], queryFn: ({ signal }) => stremioStreams.loadHomeCatalogs(signal), enabled: focused && metadata.status !== 'loading' && accountQuery.data === true, staleTime: 0, retry: false });
+  const addonQuery = useQuery({ queryKey: ['home-addon-catalogs', metadata.titleRevision], queryFn: ({ signal }) => stremioStreams.loadHomeCatalogs(signal), enabled: !isStoreBuild && focused && metadata.status !== 'loading' && accountQuery.data === true, staleTime: 0, retry: false });
   const discoverySections = tmdbToken && tmdb.sections.length ? tmdb.sections : query.data?.sections ?? [];
   const sections = useMemo(() => [...discoverySections, ...(addonQuery.data ?? [])], [discoverySections, addonQuery.data]);
   // Featured titles use the web's independent watch-availability feeds. Do

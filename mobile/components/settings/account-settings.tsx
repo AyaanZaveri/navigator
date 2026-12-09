@@ -2,11 +2,12 @@ import { continueWatchingKey } from '@/lib/continue-watching';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { stremioStreams } from '@/lib/stream-session';
+import { accountStatusKey } from '@/lib/media-source';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused } from 'expo-router';
 import { View } from 'react-native';
 
-const accountKey = ['stremio-account-status'] as const;
+const accountKey = accountStatusKey;
 const catalogKey = ['home-addon-catalogs'] as const;
 
 export function AccountSettings() {

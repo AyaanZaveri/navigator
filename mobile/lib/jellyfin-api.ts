@@ -382,5 +382,12 @@ export function createJellyfinClient(fetcher: JellyfinFetch = (...args) => fetch
     });
   }
 
-  return { signIn, signOut, loadLibraryIndex, findItemId, loadStreamSnapshot, loadResume, reportPlayback };
+  /** Resets an item's resume point, which removes it from Continue Watching. */
+  async function clearResume(session: JellyfinSession, itemId: string) {
+    await call(session, `/UserItems/${encodeURIComponent(itemId)}/UserData`, {
+      method: 'POST', query: { userId: session.userId }, body: { PlaybackPositionTicks: 0 },
+    });
+  }
+
+  return { signIn, signOut, loadLibraryIndex, findItemId, loadStreamSnapshot, loadResume, reportPlayback, clearResume };
 }

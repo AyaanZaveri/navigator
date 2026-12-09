@@ -3,6 +3,7 @@ import { Text } from '@/components/ui/text';
 import { continueWatchingKey } from '@/lib/continue-watching';
 import { useQueryClient } from '@tanstack/react-query';
 import { stremioStreams } from '@/lib/stream-session';
+import { accountStatusKey } from '@/lib/media-source';
 import { THEME } from '@/lib/theme';
 import { BottomSheetScrollView, BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { Image } from 'expo-image';
@@ -58,13 +59,13 @@ export function StreamSignIn({ onClose, onSuccess, presentation }: { onClose: ()
   };
 
   const signedIn = async () => {
-    await queryClient.cancelQueries({ queryKey: ['stremio-account-status'] });
+    await queryClient.cancelQueries({ queryKey: accountStatusKey });
     for (const key of [['home-addon-catalogs'], ['addon-title']]) {
       await queryClient.cancelQueries({ queryKey: key });
       queryClient.removeQueries({ queryKey: key });
     }
     queryClient.removeQueries({ queryKey: ['title-summary'] });
-    queryClient.setQueryData(['stremio-account-status'], true);
+    queryClient.setQueryData(accountStatusKey, true);
     void queryClient.invalidateQueries({ queryKey: ['home-addon-catalogs'] });
     void queryClient.invalidateQueries({ queryKey: continueWatchingKey });
     onSuccess();

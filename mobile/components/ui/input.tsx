@@ -4,7 +4,8 @@ import { useColorScheme } from 'nativewind';
 import { useState } from 'react';
 import { TextInput } from 'react-native';
 
-function Input({ className, onFocus, onBlur, placeholderTextColor, selectionColor, ...props }: React.ComponentProps<typeof TextInput>) {
+// React 19 passes `ref` as a prop, so it reaches the TextInput through the spread.
+function Input({ className, onFocus, onBlur, placeholderTextColor, selectionColor, ...props }: React.ComponentProps<typeof TextInput> & { ref?: React.Ref<TextInput> }) {
   const [focused, setFocused] = useState(false);
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];

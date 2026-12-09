@@ -7,6 +7,8 @@ import { artworkCandidates, heroArtworkCandidates, heroLogoFallback } from './ar
 import { estimateWordmarkBounds, mergeTitleDetails, type WordmarkBounds } from './detail-presentation';
 import { useMetadataSettings } from './metadata-settings';
 import { stremioStreams } from './stream-session';
+import { accountStatusKey } from './media-source';
+import { isStoreBuild } from './distribution';
 import { canonicalAddonPreview } from './addon-metadata';
 import { loadRottenTomatoesRating, loadTMDBSeasonFacts, loadTMDBSeriesCast } from './metadata-api';
 import { createPrefetchScheduler, rememberTitleSummary, selectPrefetchTitles, titleQueryOptions, type TitleMetadataSource } from './title-cache-core';
@@ -45,9 +47,10 @@ export function useTitleQuery(type: MediaType, id: string, placeholderData?: Med
   // cache, and do not contact installed add-ons when public metadata succeeds
   // unless the user explicitly enables the preference.
   const account = useQuery({
-    queryKey: ['stremio-account-status'],
+    queryKey: accountStatusKey,
     queryFn: ({ signal }) => stremioStreams.hasSession(signal),
-    enabled: enabled && source.ready && (source.preferAddonMetadata || query.isError),
+    // Add-on metadata comes from Stremio, which the store build does not have.
+    enabled: !isStoreBuild && enabled && source.ready && (source.preferAddonMetadata || query.isError),
     staleTime: 30_000, retry: false,
   });
   const addon = useQuery({

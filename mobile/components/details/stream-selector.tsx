@@ -10,7 +10,9 @@ import { FloatingSheet } from '@/components/ui/floating-sheet';
 import { Text } from '@/components/ui/text';
 import { useAndroidBackPreviewBlocked } from '@/lib/android-predictive-back';
 import { emptyStreamSnapshot } from '@/lib/stream-api';
-import { stremioStreams } from '@/lib/stream-session';
+import { accountStatusKey, mediaSource } from '@/lib/media-source';
+import { isStoreBuild } from '@/lib/distribution';
+import { JellyfinSignIn } from '@/components/details/jellyfin-sign-in';
 import type { StreamPlayback, StreamSnapshot, StreamTarget } from '@/lib/stream-selection';
 import { signInPresentation, signInSheetLayout } from '@/lib/stream-sheet';
 import { THEME } from '@/lib/theme';
@@ -57,7 +59,7 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
   // A confirmed cached account can present an empty loading screen immediately.
   // Discovery still reads the current secure session and verifies the account;
   // no previous stream URL, account data or authorization is reused here.
-  const [snapshot, setSnapshot] = useState(() => emptyStreamSnapshot(client.getQueryData<boolean>(['stremio-account-status']) === true));
+  const [snapshot, setSnapshot] = useState(() => emptyStreamSnapshot(client.getQueryData<boolean>(accountStatusKey) === true));
   const [retry, setRetry] = useState(0);
   const pendingPlayback = useRef<StreamPlayback | null>(null);
   const targetId = target.id;
@@ -126,12 +128,12 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     const publish = (result: StreamSnapshot) => {
       if (controller.signal.aborted) return;
       setSnapshot(presentStreamSnapshot(result, refreshBaseline.current));
-      if (result.signedIn !== null && client.getQueryData(['stremio-account-status']) !== result.signedIn) {
-        client.setQueryData(['stremio-account-status'], result.signedIn);
+      if (result.signedIn !== null && client.getQueryData(accountStatusKey) !== result.signedIn) {
+        client.setQueryData(accountStatusKey, result.signedIn);
       }
       if (result.complete) refreshBaseline.current = undefined;
     };
-    void stremioStreams.loadStreamSnapshot(requestTarget, controller.signal, publish).catch(() => {
+    void mediaSource.loadStreamSnapshot(requestTarget, controller.signal, publish).catch(() => {
       publish({ ...emptyStreamSnapshot(), complete: true, error: 'Could not load streams.' });
     });
     return () => {
@@ -167,7 +169,9 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
   if (!open) return null;
   if (snapshot.signedIn !== true) {
     const AccountScrollView = accountDialog ? ScrollView : BottomSheetScrollView;
-    const account = snapshot.signedIn === false ? <StreamSignIn onClose={close} onSuccess={close} presentation={accountDialog ? 'dialog' : 'sheet'} /> : (
+    const account = snapshot.signedIn === false ? (isStoreBuild
+      ? <JellyfinSignIn onClose={close} onSuccess={reload} presentation={accountDialog ? 'dialog' : 'sheet'} />
+      : <StreamSignIn onClose={close} onSuccess={close} presentation={accountDialog ? 'dialog' : 'sheet'} />) : (
       <AccountScrollView accessibilityViewIsModal accessible={false} onAccessibilityEscape={close} contentContainerStyle={styles.body}>
         {snapshot.complete ? <>
           <Text accessibilityRole="alert" variant="muted">{snapshot.error ?? 'Could not open sign-in. Try again.'}</Text>

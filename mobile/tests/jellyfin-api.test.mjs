@@ -167,3 +167,10 @@ test('stream choices without a source ID are skipped', () => {
   assert.deepEqual(jellyfinStreamChoices(session, '1', 'm1', 'Name', [{ Name: 'no id' }]), []);
   assert.equal(technicalLine({ MediaStreams: [{ Type: 'Audio', Codec: 'dts', Profile: 'DTS-HD MA', Channels: 8 }] }), 'DTS-HD 7.1');
 });
+
+test('clearing a resume point sets its position to zero', async () => {
+  const { fetcher, calls } = fakeServer({ 'POST /stable/UserItems/m1/UserData': { body: {} } });
+  await createJellyfinClient(fetcher).clearResume(session, 'm1');
+  assert.equal(calls[0].url.searchParams.get('userId'), 'u1');
+  assert.deepEqual(calls[0].body, { PlaybackPositionTicks: 0 });
+});

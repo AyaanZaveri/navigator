@@ -149,9 +149,10 @@ export type StreamPlayback =
   | { kind: 'native'; source: VideoSourceObject }
   | { kind: 'external'; uri: string };
 
-export function getStreamPlayback(stream: Pick<StreamChoice, 'url' | 'externalUrl' | 'behaviorHints'>): StreamPlayback | null {
+export function getStreamPlayback(stream: Pick<StreamChoice, 'url' | 'externalUrl' | 'behaviorHints' | 'jellyfin'>): StreamPlayback | null {
   const url = remoteStreamUrl(stream.url);
-  if (url?.protocol === 'https:') {
+  // Home media servers often have no HTTPS. Add-on streams still need it.
+  if (url?.protocol === 'https:' || (url?.protocol === 'http:' && stream.jellyfin)) {
     const request = stream.behaviorHints?.proxyHeaders?.request ?? {};
     const headers = Object.fromEntries(Object.entries(request).filter(([name, value]) =>
       /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) && !/[\r\n\0]/.test(value) &&

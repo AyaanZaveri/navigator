@@ -15,7 +15,7 @@ import { useCardPressMotion } from '@/lib/use-card-press-motion';
 import { useRouter, type Href } from 'expo-router';
 import { CARD_MENU_HOLD, CardLink, useCardPreviewLayout, useCardMenuPress, useHasCardMenu, type BoundCardMenuAction } from '@/components/media/card-menu';
 import { cardMenuTriggerStyle, cardTriggerZIndex, resumeCardMenu } from '@/lib/card-menu';
-import { stremioStreams } from '@/lib/stream-session';
+import { mediaSource } from '@/lib/media-source';
 import { useQueryClient } from '@tanstack/react-query';
 import { Play } from 'lucide-react-native';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
@@ -131,7 +131,7 @@ export const ContinueWatching = memo(function ContinueWatching({ items, onOpen }
     const previous = queryClient.getQueryData<ResumeItem[]>(continueWatchingKey);
     queryClient.setQueryData<ResumeItem[]>(continueWatchingKey, rows => rows?.filter(row => !same(row)));
     try {
-      await stremioStreams.clearResumePosition(item);
+      await mediaSource.clearResumePosition(item);
     } catch {
       queryClient.setQueryData(continueWatchingKey, previous);
       Alert.alert('Could not remove from Continue Watching', 'Check your connection and try again.');

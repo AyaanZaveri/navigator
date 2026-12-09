@@ -2,7 +2,7 @@ import { useRailArtworkReadAhead } from '@/lib/rail-artwork-read-ahead';
 import { useViewport } from '@/lib/viewport';
 import { railRenderPolicy } from '@/lib/list-render-policy';
 import { continueWatchingKey } from '@/lib/continue-watching';
-import { stremioStreams } from '@/lib/stream-session';
+import { mediaSource } from '@/lib/media-source';
 import { DetailActions } from './detail-actions';
 import { BackControl } from './back-control';
 import { EpisodeRail, episodeCode } from './episode-rail';
@@ -242,7 +242,7 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   }, [playbackMetadata, playbackTitle, resumePosition, streamRequest, episode]);
   const reportProgress = useCallback((position: number, duration: number, ended: boolean) => {
     if (!item || !playback?.target) return;
-    void stremioStreams.saveResumePosition(item, playback.target, position, duration, ended)
+    void mediaSource.saveResumePosition(item, playback.target, position, duration, ended)
       .then(() => queryClient.invalidateQueries({ queryKey: continueWatchingKey }))
       .catch(() => {});
   }, [item, playback?.target, queryClient]);
