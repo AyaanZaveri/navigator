@@ -258,26 +258,27 @@
   background: var(--muted);
 }
 
-/* Each service's colors come from its mark: a deep base with two or three glows. */
+/* Each service's colors come from its mark: a deep base with two or three glows.
+ * Each glow eases out over four stops, so it has no visible edge. */
 .art[data-provider="stremio"] {
   --art-fill:
-    radial-gradient(90% 120% at 100% 100%, oklch(0.6 0.21 288 / 0.95), transparent 65%),
-    radial-gradient(80% 110% at 0% 0%, oklch(0.5 0.2 262 / 0.9), transparent 60%),
+    radial-gradient(90% 120% at 100% 100%, oklch(0.6 0.21 288 / 0.95), oklch(0.6 0.21 288 / 0.55) 26%, oklch(0.6 0.21 288 / 0.19) 52%, transparent 75%),
+    radial-gradient(85% 125% at 0% 0%, oklch(0.5 0.2 262 / 0.9), oklch(0.5 0.2 262 / 0.52) 26%, oklch(0.5 0.2 262 / 0.18) 52%, transparent 74%),
     oklch(0.28 0.12 278);
 }
 
 .art[data-provider="nuvio"] {
   --art-fill:
-    radial-gradient(70% 110% at 100% 100%, oklch(0.68 0.2 340 / 0.85), transparent 60%),
-    radial-gradient(60% 90% at 70% 0%, oklch(0.62 0.23 305 / 0.8), transparent 65%),
-    radial-gradient(70% 100% at 0% 0%, oklch(0.72 0.13 215 / 0.7), transparent 60%),
-    oklch(0.29 0.13 275);
+    radial-gradient(75% 115% at 100% 100%, oklch(0.68 0.2 340 / 0.85), oklch(0.68 0.2 340 / 0.49) 25%, oklch(0.68 0.2 340 / 0.17) 50%, transparent 72%),
+    radial-gradient(65% 95% at 72% 0%, oklch(0.62 0.23 305 / 0.8), oklch(0.62 0.23 305 / 0.46) 26%, oklch(0.62 0.23 305 / 0.16) 52%, transparent 75%),
+    radial-gradient(85% 130% at 0% 0%, oklch(0.7 0.13 225 / 0.5), oklch(0.7 0.13 225 / 0.29) 26%, oklch(0.7 0.13 225 / 0.1) 52%, transparent 74%),
+    oklch(0.27 0.13 275);
 }
 
 .art[data-provider="jellyfin"] {
   --art-fill:
-    radial-gradient(90% 120% at 100% 100%, oklch(0.66 0.14 235 / 0.9), transparent 62%),
-    radial-gradient(80% 110% at 0% 0%, oklch(0.6 0.17 315 / 0.9), transparent 60%),
+    radial-gradient(90% 120% at 100% 100%, oklch(0.66 0.14 235 / 0.9), oklch(0.66 0.14 235 / 0.52) 25%, oklch(0.66 0.14 235 / 0.18) 50%, transparent 72%),
+    radial-gradient(85% 125% at 0% 0%, oklch(0.6 0.17 315 / 0.9), oklch(0.6 0.17 315 / 0.52) 25%, oklch(0.6 0.17 315 / 0.18) 50%, transparent 72%),
     oklch(0.27 0.1 290);
 }
 
@@ -317,13 +318,14 @@
 /* An oversized, tilted mark gives the blur edges to soften. */
 .artMark {
   position: absolute;
-  inset-block-start: -30%;
-  inset-inline-end: -10%;
+  inset-block-start: -20%;
+  inset-inline-end: -12%;
   inline-size: auto;
-  block-size: 200%;
-  opacity: 0.3;
+  block-size: 170%;
+  opacity: 0.24;
   mix-blend-mode: screen;
-  transform: rotate(-14deg);
+  /* A slight tilt keeps the mark recognizable where the card crops it. */
+  transform: rotate(-8deg);
 }
 
 /* Darkens the lower edge so the account line keeps its contrast. */
@@ -340,6 +342,9 @@
   justify-content: center;
   gap: .75rem;
   padding: 1.5rem 1.25rem .5rem;
+  /* The name is a title on artwork, not text to copy. */
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .lockupMark {
