@@ -56,6 +56,11 @@ struct ArtworkImage: View {
                 }
             }
             .clipped()
+            // `clipped()` clips drawing only. A filled image still hit-tests
+            // its whole overflowing frame, so a wide backdrop in a tall slot
+            // would steal taps from the views beside it (the next hero slide
+            // covered the current slide's buttons on iPhone).
+            .contentShape(Rectangle())
             .task(id: sources) { await load() }
     }
 
