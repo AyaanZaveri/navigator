@@ -46,6 +46,7 @@ struct MediaCard: View {
             .accessibilityLabel(accessibilityText)
             .accessibilityHint("Open title details")
             .accessibilityIdentifier(catalog.map { "media-card-\($0.id)" } ?? "poster-\(item.id)")
+            .prefetchesTitle(catalog?.title)
             #if os(iOS)
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
             .contextMenu {
@@ -195,6 +196,7 @@ struct ContinueCard: View {
         .cardButton(pressScale: true, scale: Motion.episodePressScale)
         .accessibilityLabel(accessibilityText)
         .accessibilityIdentifier("continue-\(item.id)")
+        .prefetchesTitle(entry.entry.title)
         .contentShape(.contextMenuPreview, shape)
         .task(id: "\(entry.id)-\(model.metadataSettings.titleRevision)") {
             // Drop the old provider's copy before the new one loads.

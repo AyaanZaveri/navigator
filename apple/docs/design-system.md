@@ -278,6 +278,15 @@ styles.
   `TitleArtwork`, so the page finds the saved plain logo on its first
   frame. A page opened without it passes `waitsForPlainTitle` while its
   details load, and a colored logo stays hidden until the ID arrives.
+- When a catalog page turns into the library page (the title is in the
+  library), it hands over the logo it shows, so the logo does not blink or
+  change size.
+- `.prefetchesTitle(_:)` on a card warms its title page while the card is on
+  screen: saved or fresh details (which bring the logo), the logo image and,
+  in light mode, the plain logo. `TitlePrefetch` runs 4 titles at a time,
+  newest first, drops cards that left the screen and keeps 24 requests at
+  most. Each title costs 1 or 2 metadata requests, once. `MediaCard` (with a
+  catalog entry) and `ContinueCard` use it.
 - TMDB logos are PNG only: an SVG (Severance's best voted logo) cannot be
   decoded.
 - With no plain logo or no token, a colored logo keeps
