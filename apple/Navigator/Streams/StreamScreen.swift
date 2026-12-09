@@ -260,6 +260,9 @@ struct StreamScreen: View {
             .padding(.bottom, page.insets.bottom + 20)
         }
         .scrollIndicators(.hidden)
+        // The cards start at the column's leading edge, so clipping would
+        // cut their glass shadow there.
+        .scrollClipDisabled()
         .frame(width: columns.rightWidth + trailing)
         .accessibilityIdentifier("stream-tablet-results")
     }
