@@ -57,8 +57,8 @@ final class AppRouter {
 
     /// Pushes `route` on the selected tab, or presents the player.
     func open(_ route: Route, zoomSourceID: String? = nil) {
-        if case let .player(item) = route {
-            playback.play(item)
+        if case let .player(item, mediaSourceID) = route {
+            playback.play(item, mediaSourceID: mediaSourceID)
             return
         }
         paths[tab, default: NavigationPath()].append(RoutePush(route: route, zoomSourceID: zoomSourceID))
@@ -84,13 +84,17 @@ final class AppRouter {
 }
 
 /// Owns the full-screen player so any screen can start playback. The
-/// router's `.player` route calls `play(_:)`.
+/// router's `.player` route calls `play(_:mediaSourceID:)`.
 @MainActor
 @Observable
 final class PlaybackController {
     var request: MediaItem?
+    /// The version the stream page picked for `request`, if any. The player
+    /// passes it to the server's playback info request.
+    var mediaSourceID: String?
 
-    func play(_ item: MediaItem) {
+    func play(_ item: MediaItem, mediaSourceID: String? = nil) {
+        self.mediaSourceID = mediaSourceID
         request = item
     }
 }
