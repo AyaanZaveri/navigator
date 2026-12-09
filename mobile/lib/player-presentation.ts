@@ -47,6 +47,8 @@ export type PlayerLayoutMetrics = {
   drawerTopInset: number;
   drawerBottomInset: number;
   drawerRightInset: number;
+  /** Concentric with the display corner when the drawer sits in that corner. */
+  drawerRadius: number;
   subtitleBaseBottom: number;
   subtitleRaisedBottom: number;
   subtitleFontSize: number;
@@ -244,11 +246,35 @@ export function buildPlayerMetadata(input: {
   };
 }
 
+/** Which side of a landscape screen holds the Dynamic Island or notch. */
+export type SensorHousingSide = 'left' | 'right';
+
+export const PLAYER_DRAWER_MARGIN = 8;
+export const PLAYER_DRAWER_RADIUS = 24;
+
+// Display corner radii in points, keyed by the portrait screen size. UIKit has
+// no public API for this value. Sizes shared by models use the smaller radius.
+const IPHONE_DISPLAY_RADII: Record<string, number> = {
+  '375x812': 39, '414x896': 39, '360x780': 44, '390x844': 47.33, '428x926': 53.33,
+  '393x852': 55, '430x932': 55, '402x874': 62, '420x912': 62, '440x956': 62,
+};
+
+export function iosDisplayCornerRadius(
+  width: number,
+  height: number,
+  insets: { top: number; bottom: number; left: number; right: number },
+): number {
+  const key = `${Math.round(Math.min(width, height))}x${Math.round(Math.max(width, height))}`;
+  // A new iPhone with a sensor housing still has rounded corners.
+  return IPHONE_DISPLAY_RADII[key] ?? (Math.max(insets.top, insets.bottom, insets.left, insets.right) >= 44 ? 55 : 0);
+}
+
 export function playerLayoutMetrics(
   width: number,
   height: number,
   insets: { top: number; bottom: number; left: number; right: number },
   fontScale = 1,
+  device: { platform?: string; sensorHousing?: SensorHousingSide } = {},
 ): PlayerLayoutMetrics {
   const landscape = width > height;
   const tablet = Math.min(width, height) >= 600;
@@ -280,13 +306,22 @@ export function playerLayoutMetrics(
     : landscape
       ? Math.max(insets.bottom + 8, 24)
       : Math.max(insets.bottom + 12, 24);
-  // Align the floating panel with the player chrome: the Close button's top
-  // edge, the timeline's bottom margin and the utility buttons' trailing edge.
-  // A panel at the screen edges reaches into the display corners.
-  const drawerTopInset = topPadding;
-  const drawerBottomInset = bottomPadding;
-  const drawerRightInset = horizontalInset;
-  const drawerAvailableWidth = Math.max(1, width - horizontalInset * 2);
+  // Apply the larger of the safe area and the detached panel margin, not both.
+  const drawerTopInset = Math.max(insets.top, PLAYER_DRAWER_MARGIN);
+  const drawerBottomInset = Math.max(insets.bottom, PLAYER_DRAWER_MARGIN);
+  // In landscape, iOS reports the sensor housing inset on both sides. Clear it
+  // only on its actual side; the other edge takes the detached panel margin.
+  // Without a reading (the Simulator has no motion data), assume the forced
+  // landscape orientation, which puts the housing on the left.
+  const symmetricIosInsets = device.platform === 'ios' && landscape && insets.left === insets.right;
+  const drawerRightInset = symmetricIosInsets
+    ? device.sensorHousing === 'right' ? Math.max(insets.right, PLAYER_DRAWER_MARGIN) : PLAYER_DRAWER_MARGIN
+    : Math.max(insets.right, PLAYER_DRAWER_MARGIN);
+  const drawerAvailableWidth = Math.max(1, width - Math.max(insets.left, PLAYER_DRAWER_MARGIN) - drawerRightInset);
+  // In the top trailing display corner, follow the display's curve.
+  const inCorner = drawerTopInset === PLAYER_DRAWER_MARGIN && drawerRightInset === PLAYER_DRAWER_MARGIN;
+  const displayRadius = device.platform === 'ios' && inCorner ? iosDisplayCornerRadius(width, height, insets) : 0;
+  const drawerRadius = Math.max(PLAYER_DRAWER_RADIUS, Math.round(displayRadius - PLAYER_DRAWER_MARGIN));
   const drawerWidth = Math.min(drawerAvailableWidth, tablet ? 340 : 320,
     Math.max(260, Math.round(safeWidth * (landscape ? 0.36 : 0.86))));
   const subtitleBaseBottom = playerSubtitleBaseBottom(height, insets.bottom);
@@ -314,6 +349,7 @@ export function playerLayoutMetrics(
     drawerTopInset,
     drawerBottomInset,
     drawerRightInset,
+    drawerRadius,
     subtitleBaseBottom,
     subtitleRaisedBottom,
     subtitleFontSize,

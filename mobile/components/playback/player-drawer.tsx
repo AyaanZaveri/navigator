@@ -148,6 +148,7 @@ export const PlayerDrawer = memo(function PlayerDrawer({
   topInset,
   bottomInset,
   rightInset,
+  radius = 24,
   audioTracks,
   subtitleTracks,
   activeAudioTrackId,
@@ -166,6 +167,7 @@ export const PlayerDrawer = memo(function PlayerDrawer({
   topInset: number;
   bottomInset: number;
   rightInset: number;
+  radius?: number;
   audioTracks: readonly PlayerTrack[];
   subtitleTracks: readonly PlayerTrack[];
   activeAudioTrackId: string | null;
@@ -182,6 +184,9 @@ export const PlayerDrawer = memo(function PlayerDrawer({
   onClose: () => void;
 }) {
   const nativeGlass = useLiquidGlassSurfaceAvailable();
+  // A rounder corner needs more room so the title and last row clear its curve.
+  const cornerInset = Math.max(0, Math.round((radius - 24) / 4));
+  const corner = { borderRadius: radius };
   const sortedAudioTracks = useMemo(() => sortLanguageTracks(audioTracks), [audioTracks]);
   const sortedSubtitleTracks = useMemo(() => sortLanguageTracks(subtitleTracks), [subtitleTracks]);
   const reduceMotion = useReducedMotion();
@@ -317,6 +322,7 @@ export const PlayerDrawer = memo(function PlayerDrawer({
           onAccessibilityEscape={() => dismiss()}
           style={[
             styles.drawerShell,
+            corner,
             {
               width,
               top: topInset,
@@ -336,14 +342,14 @@ export const PlayerDrawer = memo(function PlayerDrawer({
                 animate: !reduceMotion,
                 animationDuration: glassShown ? 0.2 : 0.15,
               }}
-              style={styles.glassBackdrop}
+              style={[styles.glassBackdrop, corner]}
             />
           ) : (
-            <View pointerEvents="none" style={[styles.fallbackSurface, android && styles.androidSurface]} />
+            <View pointerEvents="none" style={[styles.fallbackSurface, corner, android && styles.androidSurface]} />
           )}
 
-          <View style={styles.drawerInner}>
-            <View style={styles.header}>
+          <View style={[styles.drawerInner, corner]}>
+            <View style={[styles.header, cornerInset > 0 && { paddingTop: 8 + cornerInset, paddingLeft: 18 + cornerInset, paddingRight: 18 + cornerInset }]}>
               <Text
                 accessibilityRole="header"
                 accessibilityActions={[{ name: 'dismiss', label: `Dismiss ${DRAWER_TITLES[panel]}` }]}
@@ -359,7 +365,7 @@ export const PlayerDrawer = memo(function PlayerDrawer({
             <ScrollView
               bounces={!android}
               showsVerticalScrollIndicator={!android}
-              contentContainerStyle={styles.scrollBody}
+              contentContainerStyle={[styles.scrollBody, cornerInset > 0 && { paddingBottom: 8 + cornerInset }]}
               onLayout={panel === 'chapters' ? handleViewportLayout : undefined}
               onScroll={panel === 'chapters' ? handleScroll : undefined}
               scrollEventThrottle={panel === 'chapters' ? 100 : undefined}

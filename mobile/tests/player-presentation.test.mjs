@@ -177,14 +177,31 @@ test('responsive layout adapts compact portrait phones, landscape phones, and ta
   const cutoutLandscape = playerLayoutMetrics(1000, 449, { top: 0, bottom: 24, left: 67, right: 0 }, 1);
   assert.equal(cutoutLandscape.leftInset, 67);
   assert.equal(cutoutLandscape.rightInset, 67);
-  // The drawer aligns with the chrome, not the display edges.
-  assert.equal(cutoutLandscape.drawerTopInset, cutoutLandscape.topPadding);
-  assert.equal(cutoutLandscape.drawerBottomInset, cutoutLandscape.bottomPadding);
-  assert.equal(cutoutLandscape.drawerRightInset, cutoutLandscape.rightInset);
+  assert.equal(cutoutLandscape.drawerTopInset, 8);
+  assert.equal(cutoutLandscape.drawerBottomInset, 24);
+  assert.equal(cutoutLandscape.drawerRightInset, 8);
+  assert.equal(cutoutLandscape.drawerRadius, 24, 'Android keeps the standard drawer radius');
   assert.equal(cutoutLandscape.drawerWidth, 320);
-  assert.equal(phoneLandscape.drawerTopInset, 20);
-  assert.equal(phoneLandscape.drawerBottomInset, 29);
-  assert.equal(phoneLandscape.drawerRightInset, 59);
+
+  // iOS reports the island inset on both sides in landscape. The drawer hugs
+  // the trailing edge unless the island is there, and follows the display curve.
+  const ios = { platform: 'ios' };
+  const islandLeft = playerLayoutMetrics(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, 1, { ...ios, sensorHousing: 'left' });
+  assert.equal(islandLeft.drawerTopInset, 8);
+  assert.equal(islandLeft.drawerBottomInset, 21);
+  assert.equal(islandLeft.drawerRightInset, 8);
+  assert.equal(islandLeft.drawerRadius, 47, '55-point display corner minus the 8-point margin');
+  assert.equal(islandLeft.rightInset, 59, 'the player chrome keeps its symmetric margins');
+  const unknownSide = playerLayoutMetrics(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, 1, ios);
+  assert.equal(unknownSide.drawerRightInset, 8, 'forced landscape puts the island on the left');
+  const islandRight = playerLayoutMetrics(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, 1, { ...ios, sensorHousing: 'right' });
+  assert.equal(islandRight.drawerRightInset, 59);
+  assert.equal(islandRight.drawerRadius, 24);
+  const proMax = playerLayoutMetrics(956, 440, { top: 0, bottom: 21, left: 62, right: 62 }, 1, ios);
+  assert.equal(proMax.drawerRadius, 54);
+  const iosPortrait = playerLayoutMetrics(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, 1, ios);
+  assert.equal(iosPortrait.drawerRightInset, 8);
+  assert.equal(iosPortrait.drawerRadius, 24, 'below the status bar the drawer is not in a display corner');
   const reversedCutout = playerLayoutMetrics(1000, 449, { top: 0, bottom: 24, left: 0, right: 67 }, 1);
   assert.equal(reversedCutout.leftInset, cutoutLandscape.leftInset);
   assert.equal(reversedCutout.rightInset, cutoutLandscape.rightInset);
@@ -462,4 +479,13 @@ test('the player presents a rotated frame only with its own insets', () => {
   assert.equal(playerSafeAreaUpdate(portrait, { frame: portrait.frame, insets: { ...portrait.insets, bottom: 0 } }), 'apply');
   // Displays with equal insets in both orientations still turn after a short wait.
   assert.ok(PLAYER_SAFE_AREA_SETTLE_MS > 0 && PLAYER_SAFE_AREA_SETTLE_MS <= 300);
+});
+
+test('the drawer reads the iOS sensor housing side only while the landscape chrome is visible', () => {
+  const overlay = readFileSync(new URL('../components/playback/player-overlay.tsx', import.meta.url), 'utf8');
+  const probe = readFileSync(new URL('../components/playback/sensor-housing-probe.tsx', import.meta.url), 'utf8');
+  assert.match(overlay, /Platform\.OS === 'ios' && layout\.landscape && !layout\.tablet && controlsVisible && \(\s*<SensorHousingProbe/);
+  assert.match(probe, /useAnimatedSensor\(SensorType\.GRAVITY, \{ interval: 500 \}\)/);
+  assert.match(probe, /HOUSING_LEFT = 90/);
+  assert.match(probe, /HOUSING_RIGHT = 270/);
 });

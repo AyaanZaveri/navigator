@@ -17,6 +17,7 @@ import {
   PLAYER_TIME_GAP,
   playerLayoutMetrics,
   playerTimeColumnWidth,
+  type SensorHousingSide,
   seekByDelta,
   shouldAutoHideControls,
   VIDEO_FIT_LABELS,
@@ -41,6 +42,7 @@ import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffec
 import {
   ActivityIndicator,
   BackHandler,
+  Platform,
   Pressable,
   StyleSheet,
   View,
@@ -60,6 +62,7 @@ import { usePlayerSafeArea } from './use-player-safe-area';
 import { scheduleOnRN } from 'react-native-worklets';
 import { PlayerChromeButton, PlayerGlassGroup, PlayerStatusPill } from './player-chrome-button';
 import { PlayerDrawer } from './player-drawer';
+import { SensorHousingProbe } from './sensor-housing-probe';
 import { Seek10Icon, VideoFitIcon } from './player-icons';
 import { PlayerBackContext } from './player-back-context';
 import { PlayerSpeedMenu } from './player-speed-menu';
@@ -123,9 +126,10 @@ export function PlayerOverlay({
   const reduceMotion = useReducedMotion();
   const menuHost = useAnchoredMenuHost();
   const playerBackHandler = useContext(PlayerBackContext);
+  const [sensorHousing, setSensorHousing] = useState<SensorHousingSide>();
   const layout = useMemo(
-    () => playerLayoutMetrics(width, height, insets, fontScale),
-    [fontScale, height, insets, width],
+    () => playerLayoutMetrics(width, height, insets, fontScale, { platform: Platform.OS, sensorHousing }),
+    [fontScale, height, insets, sensorHousing, width],
   );
 
   // Keep native gesture subscriptions stable while the playback clock ticks.
@@ -814,6 +818,11 @@ export function PlayerOverlay({
         </View>
       )}
 
+      {/* iOS hides which side holds the sensor housing; read it while the chrome is up. */}
+      {Platform.OS === 'ios' && layout.landscape && !layout.tablet && controlsVisible && (
+        <SensorHousingProbe onChange={setSensorHousing} />
+      )}
+
       {/* Right-side slide-in drawer for Audio & Subtitles and Chapters */}
       {openDrawer !== null && controller.firstFrame && !controller.failed && (
         <PlayerDrawer
@@ -822,6 +831,7 @@ export function PlayerOverlay({
           topInset={layout.drawerTopInset}
           bottomInset={layout.drawerBottomInset}
           rightInset={layout.drawerRightInset}
+          radius={layout.drawerRadius}
           audioTracks={controller.audioTracks}
           subtitleTracks={controller.subtitleTracks}
           activeAudioTrackId={controller.activeAudioTrackId}
