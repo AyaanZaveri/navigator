@@ -8,37 +8,36 @@ appId: app.navigator.mobile
 - tapOn:
     id: detail-play
     enabled: true
+# The store build signs in to a Jellyfin server.
 - extendedWaitUntil:
     visible:
-      id: sign-in-stremio
+      id: jellyfin-server
     timeout: 25000
 - assertVisible:
-    id: sign-in-submit
+    id: jellyfin-username
 - assertVisible:
-    id: sign-in-sign-up
-- assertNotVisible:
-    id: sign-in-close
-- assertNotVisible:
-    id: sign-in-title
+    id: jellyfin-password
+- assertVisible:
+    id: jellyfin-sign-in
 - assertNotVisible:
     id: stream-selector-title
 - waitForAnimationToEnd:
     timeout: 1400
 - takeScreenshot: sign-in-drawer
 - tapOn:
-    id: sign-in-email
+    id: jellyfin-server
 - waitForAnimationToEnd:
     timeout: 1400
 - assertVisible:
-    id: sign-in-email
+    id: jellyfin-server
 - takeScreenshot: sign-in-keyboard
 # Dismiss the form and keyboard together. Maestro's generic hideKeyboard on
-# iPad can tap the Sign up link where it expects the keyboard dismiss key.
+# iPad can tap a form control where it expects the keyboard dismiss key.
 - tapOn:
     point: '50%,8%'
 - extendedWaitUntil:
     notVisible:
-      id: sign-in-stremio
+      id: jellyfin-server
     timeout: 10000
 - assertVisible:
     id: detail-play
