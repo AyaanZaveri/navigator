@@ -153,7 +153,11 @@ struct TitleScreen: View {
     // MARK: Hero
 
     private func hero(_ page: TitlePageGeometry) -> some View {
-        TitleIdentity(
+        let softWash = Wordmark.treatment(logoAnalysis, light: colorScheme == .light) == .color
+        // A lighter wash needs room to ease into the page, so the backdrop
+        // runs on behind the facts for those titles.
+        let runOn = softWash ? CGFloat(TitleLayout.softWashExtension) : 0
+        return TitleIdentity(
             header: header,
             url: logoURL,
             title: model.item.name,
@@ -169,15 +173,15 @@ struct TitleScreen: View {
                 header: header,
                 url: backdropURL(page),
                 identity: model.item.id,
-                softWash: Wordmark.treatment(logoAnalysis, light: colorScheme == .light) == .color,
-                height: page.artworkHeight + page.overlap - 4
+                softWash: softWash,
+                height: page.artworkHeight + page.overlap + runOn - 4
             )
         }
         .overlay(alignment: .bottom) {
             // Hides the seam where the artwork's fade meets the page.
             Palette.background
                 .frame(height: 5)
-                .offset(y: page.overlap)
+                .offset(y: page.overlap + runOn)
                 .allowsHitTesting(false)
         }
         .zIndex(-1)

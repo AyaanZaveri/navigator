@@ -216,11 +216,15 @@ struct ArtworkScrim: View {
         }
         if light {
             let locations: [CGFloat] = quality == .carousel ? [0, 0.30, 0.44, 0.59, 0.84, 0.98, 1] : [0, 0.34, 0.49, 0.67, 0.90, 0.98, 1]
-            // The hero's copy sits higher than the title page's, whose logo
-            // sits at the foot of the artwork, so the title page holds the
-            // lighter wash further down.
-            let soft: [Double] = quality == .carousel ? [0.06, 0.06, 0.10, 0.25, 0.80, 1, 1] : [0.06, 0.06, 0.08, 0.16, 0.45, 0.88, 1]
-            let alphas: [Double] = self.soft ? soft : [0.12, 0.12, 0.29, 0.62, 0.86, 1, 1]
+            if soft, quality != .carousel {
+                // The title page's logo sits at the foot of its artwork, so
+                // the page extends the backdrop under the facts
+                // (`TitleLayout.softWashExtension`) and the wash eases to
+                // white over that extra room instead of in a hard band.
+                let eased: [(Double, CGFloat)] = [(0.06, 0), (0.06, 0.34), (0.08, 0.5), (0.14, 0.66), (0.28, 0.78), (0.58, 0.88), (0.86, 0.95), (1, 1)]
+                return eased.map { .init(color: Color.white.opacity($0.0), location: $0.1) }
+            }
+            let alphas: [Double] = soft ? [0.06, 0.06, 0.10, 0.25, 0.80, 1, 1] : [0.12, 0.12, 0.29, 0.62, 0.86, 1, 1]
             return zip(alphas, locations).map { .init(color: Color.white.opacity($0), location: $1) }
         }
         return [
