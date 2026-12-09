@@ -163,25 +163,39 @@ private struct SynopsisPressStyle: ButtonStyle {
 
 // MARK: Credits
 
-/// Genres, Director and Writer beside a compact label column. At large
-/// text sizes the values stack under their labels.
+/// Genres, Creator, Director and Writer beside a label column as wide as
+/// the longest label. The block fills the content column and reads from the
+/// leading edge, even on phones where the facts above it are centered. At
+/// large text sizes the values stack under their labels.
 struct TitleCredits: View {
     let genres: [String]
+    let creators: [String]
     let directors: [String]
     let writers: [String]
     let width: CGFloat
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var fontScale: Double {
-        let metrics = UIFontMetrics(forTextStyle: .subheadline)
+    private var labels: [String] {
+        var labels: [String] = []
+        if !genres.isEmpty { labels.append("Genres") }
+        if !creators.isEmpty { labels.append(creators.count > 1 ? "Creators" : "Creator") }
+        if !directors.isEmpty { labels.append("Director") }
+        if !writers.isEmpty { labels.append("Writer") }
+        return labels
+    }
+
+    /// The longest label at the current text size.
+    private var labelWidth: CGFloat {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
-        return metrics.scaledValue(for: 14, compatibleWith: traits) / 14
+        let font = UIFontMetrics(forTextStyle: .subheadline)
+            .scaledFont(for: TypeRole.caption.uiFont(scaled: false), compatibleWith: traits)
+        return labels.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }.max() ?? 0
     }
 
     var body: some View {
-        let labelWidth = TitleLayout.creditLabelWidth(hasDirector: !directors.isEmpty, fontScale: fontScale)
-        let stacked = labelWidth + 8 > Double(width) * 0.3
+        let labelWidth = labelWidth
+        let stacked = labelWidth + 8 > width * 0.3
         VStack(alignment: .leading, spacing: Spacing.m) {
             if !genres.isEmpty {
                 row("Genres", labelWidth: labelWidth, stacked: stacked, labelTop: 2) {
@@ -190,6 +204,9 @@ struct TitleCredits: View {
                     }
                 }
             }
+            if !creators.isEmpty {
+                row(creators.count > 1 ? "Creators" : "Creator", labelWidth: labelWidth, stacked: stacked) { value(creators) }
+            }
             if !directors.isEmpty {
                 row("Director", labelWidth: labelWidth, stacked: stacked) { value(directors) }
             }
@@ -197,6 +214,7 @@ struct TitleCredits: View {
                 row("Writer", labelWidth: labelWidth, stacked: stacked) { value(writers) }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("title-credits")
     }
 

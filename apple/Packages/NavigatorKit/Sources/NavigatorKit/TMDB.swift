@@ -312,7 +312,14 @@ public struct TMDBClient: Sendable {
             return TitlePerson(id: "\(job):\(id)", name: name, credit: job, publicImage: image(person["profile_path"], "w185"))
         }
         if !cast.isEmpty { title.castNames = cast.map(\.name) }
-        if !cast.isEmpty || !crew.isEmpty { title.people = cast + unique(crew, by: \.id) }
+        // A series names its creators, not a show-level director.
+        let creators = movie ? [] : (row["created_by"]?.rows ?? []).compactMap { person -> TitlePerson? in
+            guard let name = person["name"]?.text else { return nil }
+            let id = person["id"]?.positiveInteger.map(String.init) ?? name
+            return TitlePerson(id: "Creator:\(id)", name: name, credit: "Creator", publicImage: image(person["profile_path"], "w185"))
+        }
+        let credited = unique(creators + crew, by: \.id)
+        if !cast.isEmpty || !credited.isEmpty { title.people = cast + credited }
         if !movie {
             let networks = (row["networks"]?.rows ?? []).compactMap { network -> TitleCompany? in
                 guard let id = network["id"]?.positiveInteger, let name = network["name"]?.text else { return nil }

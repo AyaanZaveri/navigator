@@ -33,12 +33,6 @@ struct TitleLayoutTests {
         #expect(tablet.width == 200)
         #expect(tablet.height == 28)
     }
-
-    @Test func creditLabelsScaleWithText() {
-        #expect(TitleLayout.creditLabelWidth(hasDirector: true, fontScale: 1) == 56)
-        #expect(TitleLayout.creditLabelWidth(hasDirector: false, fontScale: 0.8) == 48)
-        #expect(TitleLayout.creditLabelWidth(hasDirector: false, fontScale: 2) == 96)
-    }
 }
 
 struct ArtworkToolbarTests {

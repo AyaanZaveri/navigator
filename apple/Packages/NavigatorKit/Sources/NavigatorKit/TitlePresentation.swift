@@ -45,11 +45,6 @@ public enum TitleLayout {
         return (inset, width, leadingTablet ? (wide ? 30 : 28) : (wide ? 38 : 36))
     }
 
-    /// The label column for Genres, Director and Writer.
-    public static func creditLabelWidth(hasDirector: Bool, fontScale: Double) -> Double {
-        (hasDirector ? 56 : 48) * max(1, fontScale)
-    }
-
     /// The width of the content column (facts, actions, synopsis).
     public static func contentMaxWidth(roomy: Bool) -> Double? { roomy ? 680 : nil }
 

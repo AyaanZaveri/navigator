@@ -243,10 +243,11 @@ struct TitleScreen: View {
     private func credits(width: CGFloat) -> some View {
         let genres = model.details?.genres ?? model.item.genres
         let crew = model.details?.crew ?? []
+        let creators = Self.names(crew, credit: "Creator")
         let directors = Self.names(crew, credit: "Director")
         let writers = Self.names(crew, credit: "Writer")
-        if !genres.isEmpty || !directors.isEmpty || !writers.isEmpty {
-            TitleCredits(genres: genres, directors: directors, writers: writers, width: width)
+        if !genres.isEmpty || !creators.isEmpty || !directors.isEmpty || !writers.isEmpty {
+            TitleCredits(genres: genres, creators: creators, directors: directors, writers: writers, width: width)
         }
     }
 
