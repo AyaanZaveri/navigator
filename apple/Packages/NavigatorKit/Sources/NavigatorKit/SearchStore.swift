@@ -81,12 +81,14 @@ public final class SearchStore {
 
     private var generation = 0
     private var partial: [CatalogKind: [CatalogEntry]] = [:]
-    private var isSearching = false
+    public private(set) var isSearching = false
 
     public init() {}
 
     public func loadDiscovery(metadata: MetadataClient = .init(), index: JellyfinLibraryIndex? = nil) async throws {
-        discovery = try await metadata.searchDiscovery(index: index)
+        let section = try await metadata.searchDiscovery(index: index)
+        try Task.checkCancellation()
+        discovery = section
     }
 
     public func selectFilter(_ filter: SearchFilter) {

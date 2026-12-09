@@ -38,7 +38,7 @@ struct TitleView: View {
             .ignoresSafeArea(edges: .top)
         }
         .background(Palette.background)
-        .task(id: item.id) {
+        .task(id: model.service.map(ObjectIdentifier.init)) {
             await loadLibraryDetail()
         }
         .task(id: model.metadataSettings.titleRevision) {

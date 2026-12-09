@@ -196,20 +196,23 @@ struct SearchView: View {
                 .accessibilityLabel("Loading movies")
             } else if let discovery = store.discovery, !discovery.items.isEmpty {
                 grid(discovery.items, layout: layout)
+                if discoveryFailed { discoveryRetry(message: "Could not refresh movies.") }
+            } else if discoveryFailed {
+                discoveryRetry(message: "Movies are unavailable.")
             } else {
-                VStack(alignment: .leading, spacing: Spacing.m) {
-                    Text(discoveryFailed ? "Movies are unavailable." : "No movies to show. Search for a title.")
-                        .navigatorFont(.caption)
-                        .foregroundStyle(Palette.mutedForeground)
-                    if discoveryFailed {
-                        Button("Try again") { discoveryAttempt += 1 }
-                            .navigatorButton(.secondary)
-                            .accessibilityIdentifier("search-discovery-retry")
-                    }
-                }
+                Text("No movies to show. Search for a title.")
+                    .navigatorFont(.caption)
+                    .foregroundStyle(Palette.mutedForeground)
             }
         case .results:
             grid(store.results.items(for: store.filter), layout: layout)
+            if store.isSearching {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Spacing.l)
+                    .accessibilityLabel("Finding more titles")
+                    .accessibilityIdentifier("search-loading-more")
+            }
         case .loading:
             VStack(spacing: Spacing.m) {
                 ProgressView()
@@ -222,6 +225,17 @@ struct SearchView: View {
             .accessibilityIdentifier("search-loading")
         case .failed, .filteredEmpty, .empty:
             emptyState(phase)
+        }
+    }
+
+    private func discoveryRetry(message: String) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            Text(message)
+                .navigatorFont(.caption)
+                .foregroundStyle(Palette.mutedForeground)
+            Button("Try again") { discoveryAttempt += 1 }
+                .navigatorButton(.secondary)
+                .accessibilityIdentifier("search-discovery-retry")
         }
     }
 

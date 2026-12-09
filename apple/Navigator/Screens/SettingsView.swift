@@ -116,21 +116,22 @@ private struct SettingsToggleRow: View {
     @Binding var value: Bool
 
     var body: some View {
-        Toggle(isOn: $value) {
+        HStack(spacing: Spacing.l) {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(title)
                     .navigatorFont(.bodyMedium)
+                    .accessibilityHidden(true)
                 SettingsNote(text: detail)
             }
-            .padding(.trailing, Spacing.s)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Toggle(title, isOn: $value)
+                .labelsHidden()
+                #if os(iOS)
+                .toggleStyle(.switch)
+                #endif
+                .tint(Palette.primary)
+                .accessibilityIdentifier(identifier)
         }
-        #if os(iOS)
-        .toggleStyle(.switch)
-        #endif
-        .tint(Palette.primary)
-        .accessibilityLabel(title)
-        .accessibilityHint(detail)
-        .accessibilityIdentifier(identifier)
         .padding(.vertical, Spacing.s)
     }
 }
