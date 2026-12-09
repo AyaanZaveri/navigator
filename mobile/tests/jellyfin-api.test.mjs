@@ -182,6 +182,20 @@ test('resume entries use IMDb IDs and skip items the app cannot open', () => {
   assert.deepEqual(entries[1].target, { id: 'tt0903747', type: 'series', season: 2, episode: 5 });
 });
 
+test('resume keeps the most recent entry for each title', () => {
+  const index = { movie: { tt0063350: 'm1' }, series: { tt0903747: 's1' }, updatedAt: 0 };
+  const entries = parseJellyfinResume({ Items: [
+    { Id: 'e6', Type: 'Episode', SeriesId: 's1', SeriesName: 'Breaking Bad', ParentIndexNumber: 2, IndexNumber: 6, UserData: { PlaybackPositionTicks: 10 } },
+    { Id: 'm1', Type: 'Movie', Name: 'Night of the Living Dead', UserData: { PlaybackPositionTicks: 10 } },
+    { Id: 'e5', Type: 'Episode', SeriesId: 's1', SeriesName: 'Breaking Bad', ParentIndexNumber: 2, IndexNumber: 5, UserData: { PlaybackPositionTicks: 10 } },
+    { Id: 'm1b', Type: 'Movie', Name: 'Night of the Living Dead', ProviderIds: { Imdb: 'tt0063350' }, UserData: { PlaybackPositionTicks: 10 } },
+  ] }, index);
+  assert.deepEqual(entries.map(entry => [entry.type, entry.id, entry.itemId]), [
+    ['series', 'tt0903747', 'e6'],
+    ['movie', 'tt0063350', 'm1'],
+  ]);
+});
+
 test('resume falls back to the older endpoint on older servers', async () => {
   const { fetcher, calls } = fakeServer({ 'GET /stable/Users/u1/Items/Resume': { body: { Items: [] } } });
   assert.deepEqual(await createJellyfinClient(fetcher).loadResume(session, { movie: {}, series: {}, updatedAt: 0 }), []);

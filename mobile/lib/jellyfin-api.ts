@@ -212,7 +212,7 @@ export function jellyfinStreamChoices(session: JellyfinSession, version: string,
 export function parseJellyfinResume(items: unknown, index: JellyfinLibraryIndex): JellyfinResumeEntry[] {
   const seriesImdb = new Map(Object.entries(index.series).map(([imdb, itemId]) => [itemId, imdb]));
   const list = Array.isArray(record(items).Items) ? record(items).Items as Item[] : [];
-  return list.flatMap((item): JellyfinResumeEntry[] => {
+  const entries = list.flatMap((item): JellyfinResumeEntry[] => {
     if (typeof item.Id !== 'string') return [];
     const position = ticksToSeconds(item.UserData?.PlaybackPositionTicks);
     const duration = ticksToSeconds(item.RunTimeTicks);
@@ -231,6 +231,10 @@ export function parseJellyfinResume(items: unknown, index: JellyfinLibraryIndex)
     }
     return [];
   });
+  // Two episodes of a show, or two copies of a movie, are one title. Jellyfin
+  // lists the most recent first, so keep that one.
+  const seen = new Set<string>();
+  return entries.filter(entry => !seen.has(`${entry.type}:${entry.id}`) && !!seen.add(`${entry.type}:${entry.id}`));
 }
 
 /** The reports to send for one progress update. Jellyfin needs a start report
