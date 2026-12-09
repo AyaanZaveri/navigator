@@ -89,26 +89,57 @@ export function seekByDelta(currentTime: number, deltaSeconds: number, duration:
   return clampSeekTime(currentTime + deltaSeconds, duration);
 }
 
+/**
+ * Formats a playback position in the same shape as the video's duration, so a
+ * label keeps one length for the whole video: `0:01:38` in a 2-hour film,
+ * `01:38` in a 45-minute episode and `1:38` in a 3-minute clip.
+ */
+export function formatPlayerClock(seconds: number, duration: number): string {
+  const value = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+  const total = Number.isFinite(duration) ? Math.max(0, Math.floor(duration)) : 0;
+  // Never drop a field when a position runs past a stale duration.
+  const shape = Math.max(value, total);
+  const minutes = Math.floor(value / 60);
+  const rest = String(value % 60).padStart(2, '0');
+  const shapeHours = Math.floor(shape / 3600);
+  if (shapeHours > 0) {
+    const hours = String(Math.floor(value / 3600)).padStart(String(shapeHours).length, '0');
+    return `${hours}:${String(minutes % 60).padStart(2, '0')}:${rest}`;
+  }
+  return `${String(minutes).padStart(String(Math.floor(shape / 60)).length, '0')}:${rest}`;
+}
+
 export function formatRemainingTime(currentTime: number, duration: number): string {
   if (!Number.isFinite(duration) || duration <= 0) return '-0:00';
   const current = Number.isFinite(currentTime) ? Math.max(0, currentTime) : 0;
-  const remaining = Math.max(0, Math.floor(duration - current));
-  const hours = Math.floor(remaining / 3600);
-  const minutes = Math.floor(remaining / 60) % 60;
-  const seconds = String(remaining % 60).padStart(2, '0');
-  return hours ? `-${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `-${minutes}:${seconds}`;
+  return `-${formatPlayerClock(duration - current, duration)}`;
 }
 
-// Reserve room for the longest time label for this video, including its minus
-// sign. Equal, stable columns prevent the track moving during playback or
-// when the remaining/total label is toggled.
-export function playerTimeColumnWidth(duration: number, fontScale: number): number {
-  // At 13pt, Sunghyun Sans Semibold digits advance at most 8.4pt,
-  // colons 3.6pt and minus signs 5.8pt. Reserve a small rounding allowance.
-  const label = formatRemainingTime(0, duration);
-  const width = [...label].reduce((sum, character) =>
-    sum + (character === ':' ? 4 : character === '-' ? 6 : 8.5), 2);
-  return Math.ceil(Math.max(36, width) * fontScale);
+// Advance widths at the 13pt time size, read from Sunghyun Sans SemiBold with
+// tabular figures (`tnum`), so every digit is the same width.
+const TIME_DIGIT_WIDTH = 8.34;
+const TIME_COLON_WIDTH = 3.54;
+const TIME_MINUS_WIDTH = 5.76;
+// Absorbs rounding so a label never wraps inside its fixed column.
+const TIME_LABEL_ALLOWANCE = 2;
+
+function timeLabelWidth(label: string, fontScale: number): number {
+  const width = [...label].reduce((sum, character) => sum
+    + (character === ':' ? TIME_COLON_WIDTH : character === '-' ? TIME_MINUS_WIDTH : TIME_DIGIT_WIDTH), 0);
+  return Math.ceil((width + TIME_LABEL_ALLOWANCE) * fontScale);
+}
+
+/**
+ * Fixed widths for the inline time columns beside the timeline. Each column
+ * fits its own label exactly, so the elapsed and remaining labels sit the same
+ * distance from the track, and neither column changes width during playback
+ * or when the trailing label switches to the total duration.
+ */
+export function playerTimeColumnWidths(duration: number, fontScale: number): { elapsed: number; trailing: number } {
+  return {
+    elapsed: timeLabelWidth(formatPlayerClock(0, duration), fontScale),
+    trailing: timeLabelWidth(formatRemainingTime(0, duration), fontScale),
+  };
 }
 
 export function formatEndTime(currentTime: number, duration: number, nowMs = Date.now(), playbackRate = 1): string | null {

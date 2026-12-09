@@ -8,6 +8,7 @@ import {
   doubleTapSeekZone,
   formatEndTime,
   formatPlayerMetadataLine,
+  formatPlayerClock,
   formatRemainingTime,
   formatTrackDisplay,
   nextVideoFitMode,
@@ -15,7 +16,7 @@ import {
   playerLayoutMetrics,
   PLAYER_SAFE_AREA_SETTLE_MS,
   playerSafeAreaUpdate,
-  playerTimeColumnWidth,
+  playerTimeColumnWidths,
   scrubTooltipOffset,
   scrubPreviewSize,
   seekByDelta,
@@ -43,6 +44,7 @@ test('seek clamping and delta seek stay inside valid playback bounds', () => {
 test('remaining time and end time handle hours, rates, and invalid durations', () => {
   assert.equal(formatRemainingTime(65, 185), '-2:00');
   assert.equal(formatRemainingTime(60, 3725), '-1:01:05');
+  assert.equal(formatRemainingTime(3000, 3725), '-0:12:05', 'remaining time keeps the hour field in the last hour');
   assert.equal(formatRemainingTime(10, 0), '-0:00');
 
   const base = Date.UTC(2026, 10, 29, 20, 0, 0);
@@ -233,17 +235,31 @@ test('responsive layout adapts compact portrait phones, landscape phones, and ta
   assert.equal(largeText.inlineSideTimes, false);
 });
 
-test('matching timeline columns reserve stable room for both short and long time labels', () => {
-  assert.equal(playerTimeColumnWidth(185, 1), 38);
-  assert.equal(playerTimeColumnWidth(7200, 1), 59);
-  assert.equal(playerTimeColumnWidth(7200, 1.25), 74);
-  assert.ok(playerTimeColumnWidth(360000, 1) > playerTimeColumnWidth(7200, 1));
+test('time labels keep the duration shape for the whole video', () => {
+  assert.equal(formatPlayerClock(98, 185), '1:38');
+  assert.equal(formatPlayerClock(98, 2700), '01:38');
+  assert.equal(formatPlayerClock(98, 6814), '0:01:38');
+  assert.equal(formatPlayerClock(6814, 6814), '1:53:34');
+  assert.equal(formatPlayerClock(98, 36000), '00:01:38');
+  assert.equal(formatPlayerClock(98, 0), '1:38', 'an unknown duration falls back to the plain shape');
+  assert.equal(formatPlayerClock(4000, 185), '1:06:40', 'a position past a stale duration keeps every field');
+});
 
-  const layout = playerLayoutMetrics(1000, 449, { top: 0, bottom: 24, left: 67, right: 0 });
-  const sideWidth = playerTimeColumnWidth(7200, 1);
-  const trackLeft = layout.leftInset + sideWidth + PLAYER_TIME_GAP;
-  const trackRight = layout.rightInset + sideWidth + PLAYER_TIME_GAP;
-  assert.equal(trackLeft, trackRight);
+test('timeline columns fit their own labels so both sit the same distance from the track', () => {
+  assert.deepEqual(playerTimeColumnWidths(185, 1), { elapsed: 31, trailing: 37 });
+  assert.deepEqual(playerTimeColumnWidths(6814, 1), { elapsed: 51, trailing: 57 });
+  assert.deepEqual(playerTimeColumnWidths(6814, 1.25), { elapsed: 64, trailing: 71 });
+  assert.ok(playerTimeColumnWidths(360000, 1).elapsed > playerTimeColumnWidths(6814, 1).elapsed);
+
+  // Every label in a column has one character count and tabular digits, so
+  // the space between each label and the track stays constant.
+  for (const duration of [185, 2700, 6814]) {
+    const widths = playerTimeColumnWidths(duration, 1);
+    assert.equal(formatPlayerClock(0, duration).length, formatPlayerClock(duration, duration).length);
+    assert.equal(formatRemainingTime(0, duration).length, formatRemainingTime(duration - 1, duration).length);
+    assert.ok(widths.trailing > widths.elapsed, 'the trailing column also holds the minus sign');
+  }
+  assert.equal(PLAYER_TIME_GAP, 8);
 });
 
 test('player uses iOS Liquid Glass and inexpensive Android chrome, landscape launch, native speed menu, right drawer, and Maestro testIDs', () => {
@@ -317,9 +333,9 @@ test('player uses iOS Liquid Glass and inexpensive Android chrome, landscape lau
   assert.match(overlay, /catalog-player-close/);
   assert.match(overlay, /<Icon as=\{X\}/, 'the full-screen player closes with an X, not a Back chevron');
   assert.doesNotMatch(overlay, /ChevronLeft/);
-  assert.match(overlay, /<PlayerElapsedTime[^>]*width=\{timeColumnWidth\}/);
+  assert.match(overlay, /<PlayerElapsedTime[^>]*width=\{timeColumns.elapsed\}/);
   assert.match(overlay, /width !== undefined && \{ width, textAlign: 'left' \}/);
-  assert.match(overlay, /width=\{layout.inlineSideTimes \? timeColumnWidth : undefined\}/);
+  assert.match(overlay, /width=\{layout.inlineSideTimes \? timeColumns.trailing : undefined\}/);
   assert.match(overlay, /width !== undefined && \{ width, alignItems: 'flex-end' \}/);
   assert.match(overlay, /<Icon as=\{FastForward\}[^>]*fill="#ffffff"/);
   assert.match(overlay, /catalog-player-error/);

@@ -10,13 +10,14 @@ import {
   activeChapterIndex,
   doubleTapSeekZone,
   formatPlayerMetadataLine,
+  formatPlayerClock,
   formatRemainingTime,
   nextVideoFitMode,
   PLAYER_AUTO_HIDE_MS,
   PLAYER_SEEK_STEP_SECONDS,
   PLAYER_TIME_GAP,
   playerLayoutMetrics,
-  playerTimeColumnWidth,
+  playerTimeColumnWidths,
   type SensorHousingSide,
   seekByDelta,
   shouldAutoHideControls,
@@ -78,13 +79,13 @@ export const OVERLAY_EASE = Easing.bezier(0.23, 1, 0.32, 1);
  * fade through black. */
 export const PlayerCoverContext = createContext(false);
 
-const PlayerElapsedTime = memo(function PlayerElapsedTime({ clock, currentTime, progressed, width }: {
-  clock: ScrubClock; currentTime: number; progressed: boolean; width?: number;
+const PlayerElapsedTime = memo(function PlayerElapsedTime({ clock, currentTime, duration, progressed, width }: {
+  clock: ScrubClock; currentTime: number; duration: number; progressed: boolean; width?: number;
 }) {
   const preview = useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getSnapshot);
-  return <Text testID={progressed ? 'catalog-player-progress' : undefined}
+  return <Text testID={progressed ? 'catalog-player-progress' : undefined} numberOfLines={1}
     style={[styles.timeText, width !== undefined && { width, textAlign: 'left' }]}>
-    {formatPlaybackTime(preview ?? currentTime)}
+    {formatPlayerClock(preview ?? currentTime, duration)}
   </Text>;
 });
 
@@ -100,7 +101,7 @@ const PlayerTrailingTime = memo(function PlayerTrailingTime({ clock, currentTime
     accessibilityHint="Tap to switch between remaining time and total duration"
     hitSlop={8} onPress={onPress}
     style={[styles.timeHitArea, width !== undefined && { width, alignItems: 'flex-end' }]}>
-    <Text style={styles.timeText}>{label}</Text>
+    <Text numberOfLines={1} style={styles.timeText}>{label}</Text>
   </Pressable>;
 });
 
@@ -486,7 +487,7 @@ export function PlayerOverlay({
   const nextFit = nextVideoFitMode(controller.videoFit);
   const seekIconSize = Math.round(layout.seekButtonSize * 0.5);
   const playIconSize = Math.round(layout.playButtonSize * 0.42);
-  const timeColumnWidth = playerTimeColumnWidth(controller.duration, fontScale);
+  const timeColumns = playerTimeColumnWidths(controller.duration, fontScale);
 
   const toggleTimeDisplay = useCallback(() => {
     if (!controlsVisible) return;
@@ -496,7 +497,7 @@ export function PlayerOverlay({
   }, [bumpAutoHide, controlsVisible]);
   const trailingTimeControl = <PlayerTrailingTime clock={scrubClock} currentTime={controller.currentTime}
     duration={controller.duration} showTotal={showTotalDuration}
-    width={layout.inlineSideTimes ? timeColumnWidth : undefined} onPress={toggleTimeDisplay} />;
+    width={layout.inlineSideTimes ? timeColumns.trailing : undefined} onPress={toggleTimeDisplay} />;
 
   return (
     <View ref={menuHost.root} collapsable={false} testID="catalog-player" style={styles.root}>
@@ -784,7 +785,7 @@ export function PlayerOverlay({
           >
             {layout.inlineSideTimes ? (
               <View style={styles.inlineTimelineRow}>
-                <PlayerElapsedTime clock={scrubClock} currentTime={controller.currentTime} progressed={progressed} width={timeColumnWidth} />
+                <PlayerElapsedTime clock={scrubClock} currentTime={controller.currentTime} duration={controller.duration} progressed={progressed} width={timeColumns.elapsed} />
                 <View style={styles.timelineFlex}>
                   <PlayerTimeline
                     currentTime={controller.currentTime}
@@ -818,7 +819,7 @@ export function PlayerOverlay({
                   onScrubStateChange={handleScrubStateChange}
                 />
                 <View style={styles.underTimelineTimes}>
-                  <PlayerElapsedTime clock={scrubClock} currentTime={controller.currentTime} progressed={progressed} />
+                  <PlayerElapsedTime clock={scrubClock} currentTime={controller.currentTime} duration={controller.duration} progressed={progressed} />
                   {trailingTimeControl}
                 </View>
               </>
