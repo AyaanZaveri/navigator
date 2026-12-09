@@ -31,7 +31,8 @@ struct MetadataSettingsSection: View {
                     ) { value in
                         var preferences = settings.preferences
                         credential.set(value, in: &preferences)
-                        return await save(preferences, for: .credential(credential), message: credential.message(saved: value != nil))
+                        return await save(preferences, for: .credential(credential),
+                                          message: credential.message(saved: value != nil, provider: preferences.provider))
                     }
                 }
             }
@@ -54,7 +55,7 @@ struct MetadataSettingsSection: View {
                         var updated = settings.preferences
                         updated.provider = provider
                         Task {
-                            await save(updated, for: .source, message: "Using \(provider.title) for title metadata and discovery.")
+                            await save(updated, for: .source, message: provider.selectionMessage)
                         }
                     }
                     .navigatorButton(selected ? .secondary : .outline)
@@ -199,16 +200,23 @@ private enum Credential: String, CaseIterable, Identifiable {
         switch self {
         case .tmdb:
             preferences.tmdbToken = value
-            preferences.provider = value == nil ? .cinemeta : .tmdb
+            // A new token switches Cinemeta to TMDB, as before. Jellyfin stays
+            // the source until it is changed above. Removing the token moves
+            // TMDB back to Jellyfin.
+            if value == nil {
+                if preferences.provider == .tmdb { preferences.provider = .jellyfin }
+            } else if preferences.provider == .cinemeta {
+                preferences.provider = .tmdb
+            }
         case .mdblist:
             preferences.mdbListKey = value
         }
     }
 
-    func message(saved: Bool) -> String {
+    func message(saved: Bool, provider: MetadataProvider) -> String {
         switch (self, saved) {
-        case (.tmdb, true): "TMDB token saved. Using TMDB for title metadata and discovery."
-        case (.tmdb, false): "TMDB token removed. Using Cinemeta for title metadata and discovery."
+        case (.tmdb, true): provider == .tmdb ? "TMDB token saved. Using TMDB for title metadata and discovery." : "TMDB token saved."
+        case (.tmdb, false): "TMDB token removed. \(provider.selectionMessage)"
         case (.mdblist, true): "MDBList key saved. Rotten Tomatoes scores appear when available."
         case (.mdblist, false): "MDBList key removed."
         }
@@ -216,5 +224,16 @@ private enum Credential: String, CaseIterable, Identifiable {
 }
 
 private extension MetadataProvider {
-    var title: String { self == .tmdb ? "TMDB" : "Cinemeta" }
+    var title: String {
+        switch self {
+        case .jellyfin: "Jellyfin"
+        case .tmdb: "TMDB"
+        case .cinemeta: "Cinemeta"
+        }
+    }
+
+    var selectionMessage: String {
+        self == .jellyfin ? "Using Jellyfin for library titles. Other titles use Cinemeta."
+            : "Using \(title) for title metadata and discovery."
+    }
 }

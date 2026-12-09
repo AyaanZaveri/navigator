@@ -30,6 +30,29 @@ struct LibraryDataTests {
         #expect(JellyfinService.exactLibraryMatch([rows[2]], kind: .movie, imdbID: "tt10") == nil)
     }
 
+    @Test func jellyfinSourceGivesLibraryCardsTheServersArtwork() throws {
+        let rows = try decodeItems("""
+        [{"Id":"first","Type":"Movie","Name":"Example","ProviderIds":{"Imdb":"tt10"}}]
+        """)
+        let server = JellyfinService.LibraryArtwork(poster: URL(string: "https://jf.example/Items/first/Images/Primary?tag=p"),
+                                                    backdrop: URL(string: "https://jf.example/Items/first/Images/Backdrop?tag=b"),
+                                                    logo: URL(string: "https://jf.example/Items/first/Images/Logo?tag=l"))
+        let title = try #require(JellyfinService.recentEntries(rows, kind: .movie) { _ in server }.first?.title)
+        #expect(title.poster == server.poster)
+        #expect(title.backdrop == server.backdrop)
+        #expect(title.logo == server.logo)
+        // A row with no server artwork does not fall back to another source.
+        let bare = try #require(JellyfinService.recentEntries(rows, kind: .movie) { _ in nil }.first?.title)
+        #expect(bare.backdrop == nil && bare.logo == nil)
+
+        let resume = try decodeItems("""
+        [{"Id":"first","Type":"Movie","Name":"Example","UserData":{"Key":"k","PlaybackPositionTicks":10}}]
+        """)
+        let entry = try #require(JellyfinService.continueWatching(resume: resume, nextUp: [], index: JellyfinLibraryIndex(movies: ["tt10": "first"])) { _ in server }.first)
+        #expect(entry.entry.title.backdrop == server.backdrop)
+        #expect(entry.entry.title.logo == server.logo)
+    }
+
     @Test func discoveryPreservesRankAndSuppressesShortAndAlreadyShownRows() {
         func movie(_ id: String) -> CatalogEntry { CatalogEntry(title: .init(id: id, kind: .movie, name: id)) }
         let index = JellyfinLibraryIndex(movies: ["tt1": "1", "tt2": "2", "tt3": "3", "tt4": "4"])

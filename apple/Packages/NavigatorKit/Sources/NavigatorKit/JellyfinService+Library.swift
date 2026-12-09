@@ -142,7 +142,22 @@ extension JellyfinService {
         return row.id
     }
 
-    public func loadRecentlyAdded(kind: CatalogKind, limit: Int = 24) async throws -> [CatalogEntry] {
+    /// The server's own poster, backdrop and logo for a library row, used
+    /// when Jellyfin is the metadata source.
+    public struct LibraryArtwork: Hashable, Sendable {
+        public var poster: URL?
+        public var backdrop: URL?
+        public var logo: URL?
+    }
+
+    func libraryArtwork(_ dto: BaseItemDto) -> LibraryArtwork? {
+        guard let item = Self.mediaItem(dto) else { return nil }
+        return LibraryArtwork(poster: item.poster.flatMap { imageURL($0, maxWidth: 780) },
+                              backdrop: item.backdrop.flatMap { imageURL($0, maxWidth: 1920) },
+                              logo: item.logo.flatMap { imageURL($0, maxWidth: 1000) })
+    }
+
+    public func loadRecentlyAdded(kind: CatalogKind, limit: Int = 24, libraryArtwork useLibraryArtwork: Bool = false) async throws -> [CatalogEntry] {
         guard limit > 0 else { return [] }
         var parameters = libraryParameters()
         parameters.includeItemTypes = [kind == .movie ? .movie : .series]
@@ -151,13 +166,16 @@ extension JellyfinService {
         parameters.limit = limit
         parameters.fields = [.providerIDs, .genres, .overview]
         let result = try await client.send(Paths.getItems(parameters: parameters)).value
-        return Self.recentEntries(result.items ?? [], kind: kind)
+        let artwork: ((BaseItemDto) -> LibraryArtwork?)? = useLibraryArtwork ? { self.libraryArtwork($0) } : nil
+        return Self.recentEntries(result.items ?? [], kind: kind, artwork: artwork)
     }
 
-    public func loadContinueWatching(index: JellyfinLibraryIndex, includeNextUp: Bool = true) async throws -> [ContinueWatchingEntry] {
+    public func loadContinueWatching(index: JellyfinLibraryIndex, includeNextUp: Bool = true,
+                                     libraryArtwork useLibraryArtwork: Bool = false) async throws -> [ContinueWatchingEntry] {
         async let resume = loadResumeItems()
         async let next = includeNextUp ? (try? loadNextUpItems()) ?? [] : []
-        let items = try await Self.continueWatching(resume: resume, nextUp: next, index: index)
+        let artwork: ((BaseItemDto) -> LibraryArtwork?)? = useLibraryArtwork ? { self.libraryArtwork($0) } : nil
+        let items = try await Self.continueWatching(resume: resume, nextUp: next, index: index, artwork: artwork)
         try Task.checkCancellation()
         return items
     }
@@ -167,13 +185,16 @@ extension JellyfinService {
     /// discovery row shows in full, as Home does when signed out.
     public func loadLibraryHome(metadata: MetadataClient = .init(), cached: LibraryHomeContent? = nil,
                                 includeNextUp: Bool = true, libraryOnly: Bool = true) async throws -> LibraryHomeContent {
-        async let recentMovies = loadRecentlyAdded(kind: .movie)
-        async let recentSeries = loadRecentlyAdded(kind: .series)
+        // With Jellyfin as the source, library cards show the server's
+        // artwork, as the title pages they open do.
+        let libraryArtwork = metadata.usesLibraryMetadata
+        async let recentMovies = loadRecentlyAdded(kind: .movie, libraryArtwork: libraryArtwork)
+        async let recentSeries = loadRecentlyAdded(kind: .series, libraryArtwork: libraryArtwork)
         async let discovery = try? metadata.discoverySections()
         let index = (try? await loadLibraryIndex()) ?? cached?.index
         async let resume: [ContinueWatchingEntry]? = {
             guard let index else { return nil }
-            return try? await loadContinueWatching(index: index, includeNextUp: includeNextUp)
+            return try? await loadContinueWatching(index: index, includeNextUp: includeNextUp, libraryArtwork: libraryArtwork)
         }()
         let (movies, shows) = try await (recentMovies, recentSeries)
         let librarySections = [
@@ -216,13 +237,21 @@ extension JellyfinService {
         }
     }
 
-    static func recentEntries(_ rows: [BaseItemDto], kind: CatalogKind) -> [CatalogEntry] {
+    static func recentEntries(_ rows: [BaseItemDto], kind: CatalogKind,
+                              artwork: ((BaseItemDto) -> LibraryArtwork?)? = nil) -> [CatalogEntry] {
         unique(rows.compactMap { row -> CatalogEntry? in
             guard row.catalogKind == kind, let imdb = row.imdbID, let id = row.id, let name = row.name?.nonBlank else { return nil }
             var title = CatalogTitle(id: imdb, kind: kind, name: name)
-            title.poster = metahubArtwork("poster", size: "small", id: imdb)
-            title.backdrop = metahubArtwork("background", id: imdb)
-            title.logo = metahubArtwork("logo", id: imdb)
+            if let artwork {
+                let server = artwork(row)
+                title.poster = server?.poster
+                title.backdrop = server?.backdrop
+                title.logo = server?.logo
+            } else {
+                title.poster = metahubArtwork("poster", size: "small", id: imdb)
+                title.backdrop = metahubArtwork("background", id: imdb)
+                title.logo = metahubArtwork("logo", id: imdb)
+            }
             title.overview = row.overview?.nonBlank
             title.year = row.productionYear
             title.releaseInfo = row.productionYear.map(String.init)
@@ -232,7 +261,8 @@ extension JellyfinService {
         }, by: \.id)
     }
 
-    static func continueWatching(resume: [BaseItemDto], nextUp: [BaseItemDto], index: JellyfinLibraryIndex) -> [ContinueWatchingEntry] {
+    static func continueWatching(resume: [BaseItemDto], nextUp: [BaseItemDto], index: JellyfinLibraryIndex,
+                                 artwork: ((BaseItemDto) -> LibraryArtwork?)? = nil) -> [ContinueWatchingEntry] {
         var movieIMDb: [String: String] = [:]
         var seriesIMDb: [String: String] = [:]
         for (imdb, id) in index.movies.sorted(by: { $0.key < $1.key }) { movieIMDb[id] = movieIMDb[id] ?? imdb }
@@ -253,7 +283,14 @@ extension JellyfinService {
                 title = CatalogTitle(id: imdb, kind: .series, name: name)
             } else { return nil }
             var artworkTitle = title
-            artworkTitle.backdrop = metahubArtwork("background", id: title.id)
+            if let artwork {
+                // An episode's row carries its show's backdrop and logo.
+                let server = artwork(dto)
+                artworkTitle.backdrop = server?.backdrop
+                artworkTitle.logo = server?.logo
+            } else {
+                artworkTitle.backdrop = metahubArtwork("background", id: title.id)
+            }
             return ContinueWatchingEntry(entry: CatalogEntry(title: artworkTitle, libraryItemID: titleID), playableItem: item,
                                          coordinates: coordinates, state: state, positionSeconds: state == .resume ? position : 0,
                                          durationSeconds: secondsFromTicks(dto.runTimeTicks))

@@ -6,7 +6,7 @@ public struct MetadataClient: Sendable {
     private let session: URLSession
     private let http: CatalogHTTP
     private let cache: StartupCache?
-    private let titleRevision: Int
+    public let titleRevision: Int
 
     public init(preferences: MetadataPreferences = .init(), session: URLSession? = nil,
                 cache: StartupCache? = nil, titleRevision: Int = 0) {
@@ -17,6 +17,10 @@ public struct MetadataClient: Sendable {
         cinemeta = CinemetaClient(session: session)
         http = CatalogHTTP(session: session ?? CatalogHTTP.providerSession)
     }
+
+    /// Library titles read the server's details and artwork (see
+    /// `MetadataPreferences.usesLibraryMetadata`).
+    public var usesLibraryMetadata: Bool { preferences.usesLibraryMetadata }
 
     private var tmdb: TMDBClient? { preferences.tmdbToken.map { TMDBClient(token: $0, session: session) } }
     private var selectedTMDB: TMDBClient? { preferences.provider == .tmdb ? tmdb : nil }

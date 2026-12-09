@@ -110,6 +110,15 @@ struct MetadataDataTests {
         #expect(throws: CatalogError.invalidCredential) { try validateCredential("invalid token") }
     }
 
+    @Test func jellyfinIsTheDefaultSourceAndKeepsWithoutATMDBToken() {
+        #expect(MetadataPreferences().provider == .jellyfin)
+        #expect(MetadataPreferences().usesLibraryMetadata)
+        #expect(MetadataPreferences(provider: .jellyfin, tmdbToken: nil).provider == .jellyfin)
+        #expect(!MetadataPreferences(provider: .tmdb, tmdbToken: "token").usesLibraryMetadata)
+        #expect(MetadataClient(preferences: .init(provider: .jellyfin)).usesLibraryMetadata)
+        #expect(!MetadataClient(preferences: .init(provider: .cinemeta)).usesLibraryMetadata)
+    }
+
     @Test func credentialErrorsNameTheProviderAsMobileDoes() {
         typealias Failure = MetadataSettings.CredentialError
         #expect(Failure(.tmdb, CatalogError.rejectedCredential).errorDescription == "TMDB did not accept this read access token.")

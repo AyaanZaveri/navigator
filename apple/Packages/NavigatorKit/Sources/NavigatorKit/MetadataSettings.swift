@@ -3,8 +3,11 @@ import Observation
 import Security
 
 public enum MetadataProvider: String, CaseIterable, Codable, Sendable {
-    case cinemeta
+    /// The signed-in library's own details and artwork. Titles outside the
+    /// library, and every title while signed out, use Cinemeta.
+    case jellyfin
     case tmdb
+    case cinemeta
 }
 
 public struct MetadataPreferences: Codable, Equatable, Sendable {
@@ -12,11 +15,15 @@ public struct MetadataPreferences: Codable, Equatable, Sendable {
     public var tmdbToken: String?
     public var mdbListKey: String?
 
-    public init(provider: MetadataProvider = .cinemeta, tmdbToken: String? = nil, mdbListKey: String? = nil) {
+    public init(provider: MetadataProvider = .jellyfin, tmdbToken: String? = nil, mdbListKey: String? = nil) {
         self.tmdbToken = tmdbToken?.nonBlank
         self.mdbListKey = mdbListKey?.nonBlank
-        self.provider = self.tmdbToken == nil ? .cinemeta : provider
+        self.provider = provider == .tmdb && self.tmdbToken == nil ? .cinemeta : provider
     }
+
+    /// Each title page and card reads one source. Library titles use the
+    /// server's details and artwork, never a mix of server and provider.
+    public var usesLibraryMetadata: Bool { provider == .jellyfin }
 }
 
 @MainActor
@@ -54,7 +61,7 @@ public final class MetadataSettings {
         var raw: CFTypeRef?
         let result = SecItemCopyMatching(query as CFDictionary, &raw)
         if result == errSecItemNotFound {
-            apply(.init(preferences: .init(), titleRevision: 0, tmdbRevision: 0, ratingsRevision: 0))
+            apply(.init(version: Record.currentVersion, preferences: .init(), titleRevision: 0, tmdbRevision: 0, ratingsRevision: 0))
         } else if result == errSecSuccess, let data = raw as? Data,
                   let saved = try? JSONDecoder().decode(Record.self, from: data) {
             apply(saved)
@@ -78,6 +85,7 @@ public final class MetadataSettings {
         try Task.checkCancellation()
 
         let saved = Record(
+            version: Record.currentVersion,
             preferences: next,
             titleRevision: titleRevision + (next.provider != preferences.provider ||
                 (next.provider == .tmdb && next.tmdbToken != preferences.tmdbToken) ? 1 : 0),
@@ -140,6 +148,10 @@ public final class MetadataSettings {
     }
 
     private struct Record: Codable {
+        /// 2 added the Jellyfin source. Older records chose Cinemeta only
+        /// because it was the default, so they move to Jellyfin.
+        static let currentVersion = 2
+        var version: Int?
         let preferences: MetadataPreferences
         let titleRevision: Int
         let tmdbRevision: Int
@@ -155,9 +167,11 @@ public final class MetadataSettings {
     }
 
     private func apply(_ record: Record) {
-        preferences = MetadataPreferences(provider: record.preferences.provider, tmdbToken: record.preferences.tmdbToken,
-                                          mdbListKey: record.preferences.mdbListKey)
-        titleRevision = max(0, record.titleRevision)
+        let migrates = (record.version ?? 1) < 2 && record.preferences.provider == .cinemeta
+        preferences = MetadataPreferences(provider: migrates ? .jellyfin : record.preferences.provider,
+                                          tmdbToken: record.preferences.tmdbToken, mdbListKey: record.preferences.mdbListKey)
+        // A moved source must not reuse caches saved for the old one.
+        titleRevision = max(0, record.titleRevision) + (migrates ? 1 : 0)
         tmdbRevision = max(0, record.tmdbRevision)
         ratingsRevision = max(0, record.ratingsRevision)
         status = .ready

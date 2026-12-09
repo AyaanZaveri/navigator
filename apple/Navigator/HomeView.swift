@@ -237,6 +237,9 @@ extension CatalogEntry {
     /// title page.
     @MainActor
     func loadHomeDetail(metadata: MetadataClient, _ update: (CatalogTitle) -> Void) async {
+        // With Jellyfin as the source, a library title already carries the
+        // server's copy and artwork. A provider copy would replace them.
+        if metadata.usesLibraryMetadata, libraryItemID != nil { return }
         if let cached = await metadata.cachedTitle(kind: title.kind, imdbID: title.id), !Task.isCancelled {
             update(cached)
         }

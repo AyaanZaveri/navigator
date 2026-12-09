@@ -5,8 +5,10 @@ import SwiftUI
 /// and episodes, saved progress, related titles and the local like.
 ///
 /// The page draws the summary it was opened with on the first frame, then
-/// fills in Jellyfin details, then provider metadata (ratings, cast,
-/// networks), as the mobile title cache does.
+/// the details from one source. With Jellyfin as the source, a library
+/// title shows the server's details and artwork only. With Cinemeta or
+/// TMDB, the server's details wait for the provider's, so the page never
+/// draws one source's logo, backdrop or genres and then swaps to another.
 ///
 /// A catalog title (signed out, or not in the library) has no Jellyfin
 /// details: the page fills from Cinemeta or TMDB alone, as mobile does.
@@ -29,6 +31,11 @@ final class TitleModel {
     let catalog: CatalogEntry?
     private(set) var loadingCatalog = false
     private(set) var liked: Bool
+    /// The library title uses the server's details only (Jellyfin source).
+    private(set) var usesLibraryMetadata = false
+    /// The metadata revision the details came from. A new source or token
+    /// clears them, so the old source's art does not stay on screen.
+    private var loadedRevision: Int?
 
     /// A season picked in the season menu.
     var chosenSeason: Int?
@@ -120,31 +127,51 @@ final class TitleModel {
     // MARK: Loading
 
     func load(service: JellyfinService, metadata: MetadataClient) async {
-        async let library: Void = loadLibrary(service: service)
+        if loadedRevision != metadata.titleRevision {
+            if loadedRevision != nil {
+                details = nil
+                loadFailed = false
+                seasonFacts = [:]
+            }
+            loadedRevision = metadata.titleRevision
+        }
+        usesLibraryMetadata = metadata.usesLibraryMetadata
+        async let library: Void = loadLibrary(service: service, metadata: usesLibraryMetadata ? nil : metadata)
         async let seriesData: Void = isSeries ? loadSeries(service: service) : ()
         _ = await (library, seriesData)
-        guard let details else { return }
-        async let full: Void = loadMetadata(service: service, metadata: metadata)
+        guard details != nil else { return }
+        // A Rotten Tomatoes score adds a badge. It never replaces the
+        // server's details, so it can load after them.
+        async let rating: Void = usesLibraryMetadata ? loadRating(metadata: metadata) : ()
         async let similar: Void = loadRelated(service: service)
-        _ = await (full, similar)
-        if isSeries, let tmdbID = self.details?.metadata?.tmdbID ?? details.tmdbID {
+        _ = await (rating, similar)
+        if isSeries, let tmdbID {
             await loadSeasonFacts(metadata: metadata, tmdbID: tmdbID, season: season)
         }
     }
 
-    private func loadLibrary(service: JellyfinService) async {
+    /// One publish per source: the server's details alone (Jellyfin), or
+    /// with the provider's title, Rotten Tomatoes score and cast already
+    /// merged (Cinemeta or TMDB).
+    private func loadLibrary(service: JellyfinService, metadata: MetadataClient?) async {
         do {
-            let loaded = try await service.loadTitleDetails(id: summary.id)
-            if details == nil { details = loaded }
+            var loaded = try await service.loadTitleDetails(id: summary.id, metadata: metadata)
+            // A reload whose provider request failed keeps the provider copy
+            // already on screen instead of falling back to the server's.
+            if metadata != nil, loaded.metadata == nil, details?.metadata != nil { return }
+            loaded.rottenTomatoesRating = loaded.rottenTomatoesRating ?? details?.rottenTomatoesRating
+            details = loaded
             loadFailed = false
         } catch {
             if details == nil && !Task.isCancelled { loadFailed = true }
         }
     }
 
-    private func loadMetadata(service: JellyfinService, metadata: MetadataClient) async {
-        guard let full = try? await service.loadTitleDetails(id: summary.id, metadata: metadata), full.metadata != nil || full.rottenTomatoesRating != nil else { return }
-        details = full
+    private func loadRating(metadata: MetadataClient) async {
+        guard let imdbID = details?.imdbID else { return }
+        let kind: CatalogKind = isSeries ? .series : .movie
+        guard let rating = try? await metadata.rottenTomatoesRating(kind: kind, imdbID: imdbID), !Task.isCancelled else { return }
+        details?.rottenTomatoesRating = rating
     }
 
     private func loadRelated(service: JellyfinService) async {
@@ -171,6 +198,9 @@ final class TitleModel {
     }
 
     func loadSeasonFacts(metadata: MetadataClient, tmdbID: Int, season: Int) async {
+        // TMDB episode facts apply to provider episodes. Library episodes
+        // keep the server's.
+        guard isCatalog || !usesLibraryMetadata else { return }
         guard seasonFacts[season] == nil, let facts = try? await metadata.seasonFacts(tmdbID: tmdbID, season: season) else { return }
         seasonFacts[season] = facts
     }
