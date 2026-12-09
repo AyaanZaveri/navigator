@@ -38,10 +38,11 @@ enum LicenseGroup: String, CaseIterable, Sendable {
 }
 
 /// Open source software in the native app, with its license text from
-/// `DesignSystem/Licenses`. List only what the app target links or bundles:
-/// add AetherEngine and its codec libraries under `.playback` (with their
-/// texts, as in `mobile/lib/open-source-licenses.json`) when the player
-/// package links them.
+/// `DesignSystem/Licenses`. List only what the app target links or bundles,
+/// and update versions with `Package.resolved`. The playback entries follow
+/// `FFmpegBuild/LICENSES/README.md`; AetherEngine's line-art scaler is
+/// generated from Anime4K. SMBClient, swift-system and LibTrueHD resolve
+/// but are not linked.
 struct BundledLicense: Identifiable, Sendable {
     let id: String
     let name: String
@@ -54,6 +55,13 @@ struct BundledLicense: Identifiable, Sendable {
 
     static let all: [BundledLicense] = [
         BundledLicense(id: "navigator", name: "Navigator", license: "GPL-3.0-only", url: URL(string: "https://github.com/AyaanZaveri/navigator"), group: .app, resources: ["Navigator-LICENSE"]),
+        BundledLicense(id: "aetherengine", name: "AetherEngine", version: "7.79.1", license: "LGPL-3.0 with App Store exception", url: URL(string: "https://github.com/superuser404notfound/AetherEngine/tree/7.79.1"), group: .playback, resources: ["AetherEngine-LICENSE", "Navigator-LICENSE"]),
+        BundledLicense(id: "anime4k", name: "Anime4K", license: "MIT", url: URL(string: "https://github.com/bloc97/Anime4K"), group: .playback, resources: ["Anime4K-LICENSE"]),
+        BundledLicense(id: "dav1d", name: "dav1d", version: "1.5.5", license: "BSD-2-Clause", url: URL(string: "https://github.com/superuser404notfound/FFmpegBuild/tree/4.0.1"), group: .playback, resources: ["dav1d-LICENSE"]),
+        BundledLicense(id: "ffmpeg", name: "FFmpeg", version: "n9.1 (FFmpegBuild 4.0.1)", license: "LGPL-2.1-or-later", url: URL(string: "https://github.com/superuser404notfound/FFmpegBuild/tree/4.0.1"), group: .playback, resources: ["FFmpeg-LGPL-2.1"]),
+        BundledLicense(id: "libdovi", name: "libdovi (dovi_tool)", version: "LibDovi 2.2.0", license: "MIT", url: URL(string: "https://github.com/quietvoid/dovi_tool"), group: .playback, resources: ["dovi_tool-LICENSE", "LibDovi-LICENSE"]),
+        BundledLicense(id: "libzvbi", name: "libzvbi", version: "0.2.46", license: "LGPL-2.0-or-later and MIT", url: URL(string: "https://github.com/superuser404notfound/FFmpegBuild/tree/4.0.1"), group: .playback, resources: ["FFmpeg-LGPL-2.1", "libzvbi-ure-LICENSE"]),
+        BundledLicense(id: "zimg", name: "zimg", version: "3.0.6", license: "WTFPL", url: URL(string: "https://github.com/superuser404notfound/FFmpegBuild/tree/4.0.1"), group: .playback, resources: ["zimg-LICENSE"]),
         BundledLicense(id: "lucide", name: "Lucide", version: "1.82.0", license: "ISC", url: URL(string: "https://github.com/lucide-icons/lucide"), group: .design, resources: ["Lucide-LICENSE"]),
         BundledLicense(id: "sunghyun-sans", name: "Sunghyun Sans", license: "OFL-1.1", url: URL(string: "https://github.com/anaclumos/sunghyun-sans"), group: .design, resources: ["SunghyunSans-LICENSE"]),
         BundledLicense(id: "get", name: "Get", version: "2.2.1", license: "MIT", url: URL(string: "https://github.com/kean/Get"), group: .packages, resources: ["Get-LICENSE"]),
