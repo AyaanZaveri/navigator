@@ -34,6 +34,7 @@ struct NavigatorApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                .environment(model.metadataSettings)
                 .environment(settings)
                 .environment(haptics)
                 .environment(playback)
