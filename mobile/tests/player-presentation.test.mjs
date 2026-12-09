@@ -355,32 +355,36 @@ test('player uses iOS Liquid Glass and inexpensive Android chrome, landscape lau
   assert.match(catalog, /GlassAvailabilityProvider/);
   assert.match(catalog, /nativeControls=\{false\}/);
   assert.match(catalog, /surfaceType="surfaceView"/);
-  assert.match(catalog, /orientation:\s*'landscape'/);
+  // Pressing Play turns to landscape at once. iOS asks in the first layout pass.
+  assert.match(catalog, /setOptions\?\.\(\{ gestureEnabled: false, autoHideHomeIndicator: true, orientation: 'landscape' \}\)/);
+  assert.match(catalog, /useState\(Platform.OS !== 'android'\);\n\s*const \[rotationBackgroundReady/);
+  assert.match(catalog, /if \(rotationBackgroundReady && !closing\) setRotationRequested\(true\)/);
+  // The light artwork cover shows at once. Starting the video engine holds the
+  // main thread, so playback mounts only after the window has turned.
+  assert.match(catalog, /\{!playbackReady && !closing && \(\s*<View style=\{StyleSheet.absoluteFill\}>\s*<PlayerLoadingArtwork metadata=\{resolvedMetadata\} visible still \/>/);
+  assert.match(catalog, /\{playbackReady && !closing && \(\s*<GlassAvailabilityProvider>/);
+  assert.match(catalog, /bounds.width <= bounds.height\) return;\s*let paintFrame = 0;/);
+  assert.match(catalog, /setTimeout\(\(\) => setPlaybackReady\(true\), 1200\)/);
+  assert.doesNotMatch(catalog, /initialLandscape|withTiming|setTimeout\(\(\) => setPlaybackReady\(true\), 180\)/,
+    'no settle delay after the turn and no fade on open or close');
+  assert.match(catalog, /<PlayerInstantLoaderContext.Provider value>/);
+  assert.match(overlay, /useSharedValue\(visible && \(still \|\| instant\) \? 1 : 0\)/);
+  assert.match(overlay, /loadingLogoStill: \{ opacity: 0.72, transform: \[\{ scale: 0.985 \}\] \}/);
   // Closing the player returns to the app orientation: portrait on phones.
   assert.match(catalog, /screenOrientation=\{restoringOrientation \? appOrientation : 'landscape'\}/);
-  assert.match(catalog, /restoringOrientation \? \{ orientation: appOrientation \} : \{ orientation: 'landscape' \}/);
-  assert.match(catalog, /<StatusBar style="light" hidden/);
-  assert.match(catalog, /<Screen activityState=\{2\} statusBarHidden=\{!barsRestored\} navigationBarHidden=\{!barsRestored\}/);
+  assert.match(catalog, /navigation.setOptions\?\.\(\{ orientation: appOrientation \}\)/);
+  assert.match(catalog, /<StatusBar style="light" hidden=\{!closing\} \/>/);
+  assert.match(catalog, /<Screen activityState=\{2\} statusBarHidden=\{!closing\} navigationBarHidden=\{!closing\}/);
   assert.match(catalog, /autoHideHomeIndicator: true/);
   assert.match(catalog, /autoHideHomeIndicator: false/);
-  assert.match(catalog, /setBarsRestored\(true\)/);
-  assert.match(catalog, /initialLandscape.current !== null && \(bounds.width > bounds.height\) !== initialLandscape.current/);
-  assert.match(catalog, /ready && !videoCovered &&/);
-  // The title artwork, not a black screen, covers each rotation.
-  assert.match(catalog, /<PlayerLoadingArtwork metadata=\{resolvedMetadata\} visible still progress=\{!closing\} \/>/);
-  assert.match(catalog, /<PlayerCoverContext.Provider value>/);
-  assert.match(catalog, /if \(!opened \|\| !hasLayout \|\| !rotationBackgroundReady/);
-  assert.match(catalog, /withTiming\(1, COVER_OVER_VIDEO, \(\) => scheduleOnRN\(setVideoCovered, true\)\)/);
-  assert.match(catalog, /withTiming\(0, COVER_OUT, \(\) => scheduleOnRN\(completeClose\)\)/);
-  assert.doesNotMatch(catalog, /playerRoot: \{[^}]*backgroundColor/, 'the root stays clear while the cover fades in and out');
-  assert.match(overlay, /useSharedValue\(visible && \(still \|\| covered\) \? 1 : 0\)/);
+  // Closing shows the title page at once. The rotation is the transition.
+  assert.match(catalog, /styles.playerRoot, !closing && styles.playerRootOpaque/);
+  assert.match(catalog, /onCoveredChangeRef.current\?\.\(!closing\)/);
   assert.match(catalog, /SystemUI\.setBackgroundColorAsync\('#000000'\)/);
   assert.match(catalog, /SystemUI\.getBackgroundColorAsync\(\)/);
   assert.match(catalog, /SystemUI\.setBackgroundColorAsync\(previousBackground\)/);
-  assert.match(catalog, /!hasLayout \|\| !rotationBackgroundReady/);
-  assert.match(catalog, /requestAnimationFrame\(\(\) => \{\s*paintFrame = requestAnimationFrame\(\(\) => setRotationRequested\(true\)\)/);
   assert.match(catalog, /requestAnimationFrame\(\(\) => \{\s*paintFrame = requestAnimationFrame\(\(\) => setRestoringOrientation\(true\)\)/);
-  assert.match(catalog, /bounds.width <= bounds.height/);
+  assert.match(catalog, /requestAnimationFrame\(\(\) => \{\s*paintFrame = requestAnimationFrame\(\(\) => onCloseRef.current\(\)\)/);
   assert.match(catalog, /onFirstFrameRender=\{\(\) => setFirstFrame\(true\)\}/);
   assert.equal([...catalog.matchAll(/setFirstFrame\(true\)/g)].length, 1, 'Only the rendered-frame callback may dismiss the loader');
   assert.match(overlay, /visible=\{!controller.firstFrame && !controller.failed\}/);

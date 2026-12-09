@@ -55,7 +55,7 @@ export type CatalogPlayerProps = {
   metadata?: PlayerMetadata;
   source: import('expo-video').VideoSourceObject;
   onClose: () => void;
-  /** True once the player fully hides the screen behind it, false when it
-   * starts to fade out and reveal that screen again. */
+  /** True while the player hides the screen behind it, false once closing
+   * starts and shows that screen again. */
   onCoveredChange?: (covered: boolean) => void;
 };

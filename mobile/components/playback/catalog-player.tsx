@@ -14,14 +14,12 @@ import { X } from 'lucide-react-native';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, BackHandler, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
 import { usePlayerSafeArea } from './use-player-safe-area';
 import { Screen, ScreenContainer } from 'react-native-screens';
 import { appOrientation } from '@/lib/app-orientation';
 import { PlayerChromeButton } from './player-chrome-button';
 import { PlayerBackContext } from './player-back-context';
-import { OVERLAY_EASE, PlayerCoverContext, PlayerLoadingArtwork, PlayerOverlay } from './player-overlay';
+import { PlayerInstantLoaderContext, PlayerLoadingArtwork, PlayerOverlay } from './player-overlay';
 import { extractExpoThumbnail } from './expo-thumbnail';
 import type { CatalogPlayerProps, PlayerController } from './player-types';
 
@@ -286,11 +284,6 @@ function UnavailablePlayerMessage({ message, onClose }: { message: string; onClo
   );
 }
 
-// Opacity only, so reduced motion keeps these cross-fades.
-const COVER_IN = { duration: 220, easing: OVERLAY_EASE, reduceMotion: ReduceMotion.Never };
-const COVER_OVER_VIDEO = { duration: 180, easing: OVERLAY_EASE, reduceMotion: ReduceMotion.Never };
-const COVER_OUT = { duration: 220, easing: OVERLAY_EASE, reduceMotion: ReduceMotion.Never };
-
 function CatalogVideoSession({
   source,
   metadata,
@@ -338,21 +331,20 @@ function CatalogVideoSession({
 export function CatalogPlayer({ title, metadata, source, resumePosition, onProgress, onClose, onCoveredChange }: CatalogPlayerProps) {
   const navigation = useNavigation<{ setOptions?: (options: Record<string, unknown>) => void }>();
   const [attempt, setAttempt] = useState(0);
+  // The system rotation is the only transition. Pressing Play shows the title
+  // artwork and asks for landscape at once. Closing removes the video and shows
+  // the title page at once, then turns it back.
   const [closing, setClosing] = useState(false);
-  // The title artwork covers each window rotation instead of a black screen.
-  // It fades in over the detail page, hands off to the overlay's matching
-  // loader, fades in over the video on close and fades out to the detail page.
-  const [opened, setOpened] = useState(false);
-  const [videoCovered, setVideoCovered] = useState(false);
-  const coverOpacity = useSharedValue(0);
-  const coverStyle = useAnimatedStyle(() => ({ opacity: coverOpacity.get() }));
-  const [rotationRequested, setRotationRequested] = useState(false);
-  const [restoringOrientation, setRestoringOrientation] = useState(false);
-  const [barsRestored, setBarsRestored] = useState(false);
-  const [rotationBackgroundReady, setRotationBackgroundReady] = useState(Platform.OS !== 'android');
-  const [ready, setReady] = useState(false);
+  // Starting the video engine holds the main thread for a few hundred ms, and
+  // a rotation request waits behind it. Start playback once the window has
+  // turned, and show the light artwork cover until then.
+  const [playbackReady, setPlaybackReady] = useState(false);
   const [bounds, setBounds] = useState({ width: 0, height: 0 });
-  const initialLandscape = useRef<boolean | null>(null);
+  const [restoringOrientation, setRestoringOrientation] = useState(false);
+  // iOS asks for landscape in the first layout pass. Android first prepares
+  // the window background that its rotation can expose.
+  const [rotationRequested, setRotationRequested] = useState(Platform.OS !== 'android');
+  const [rotationBackgroundReady, setRotationBackgroundReady] = useState(Platform.OS !== 'android');
   const playerBackHandler = useRef<(() => boolean) | null>(null);
   const resolvedMetadata = useMemo<PlayerMetadata>(
     () => metadata ?? { title },
@@ -361,15 +353,8 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
   useAndroidBackPreviewBlocked(true);
   const onCoveredChangeRef = useRef(onCoveredChange);
   useLayoutEffect(() => { onCoveredChangeRef.current = onCoveredChange; }, [onCoveredChange]);
-
-  useEffect(() => {
-    coverOpacity.set(withTiming(1, COVER_IN, finished => {
-      if (finished) scheduleOnRN(setOpened, true);
-    }));
-  }, [coverOpacity]);
-  useEffect(() => {
-    if (opened) onCoveredChangeRef.current?.(true);
-  }, [opened]);
+  const onCloseRef = useRef(onClose);
+  useLayoutEffect(() => { onCloseRef.current = onClose; }, [onClose]);
 
   // Android can expose the Activity decor during the system rotation, outside
   // the current React layout bounds. Prepare that native background before
@@ -396,94 +381,68 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
       if (changedBackground) void SystemUI.setBackgroundColorAsync(previousBackground).catch(() => {});
     };
   }, []);
-
-  // onLayout arrives before the first draw. Keep the opaque cover for a full
-  // frame before asking Android to capture and rotate the window snapshot.
-  const hasLayout = bounds.width > 0 && bounds.height > 0;
   useEffect(() => {
-    if (!opened || !hasLayout || !rotationBackgroundReady || rotationRequested || closing) return;
+    if (rotationBackgroundReady && !closing) setRotationRequested(true);
+  }, [closing, rotationBackgroundReady]);
+
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    navigation.setOptions?.({ gestureEnabled: false, autoHideHomeIndicator: true, orientation: 'landscape' });
+    return () => navigation.setOptions?.({ gestureEnabled: true, orientation: appOrientation, autoHideHomeIndicator: false });
+  }, [navigation]);
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'ios' || !restoringOrientation) return;
+    navigation.setOptions?.({ orientation: appOrientation });
+  }, [navigation, restoringOrientation]);
+
+  // Both platforms run the rotation animation outside the app's main thread
+  // once it starts. Wait for the landscape layout to paint, then start playback.
+  // The fallback lets iPad multitasking and Android multi-window layouts that
+  // decline landscape play in their actual bounds.
+  useEffect(() => {
+    if (!rotationRequested || playbackReady || closing || bounds.width <= bounds.height) return;
     let paintFrame = 0;
     const frame = requestAnimationFrame(() => {
-      paintFrame = requestAnimationFrame(() => setRotationRequested(true));
+      paintFrame = requestAnimationFrame(() => setPlaybackReady(true));
     });
     return () => { cancelAnimationFrame(frame); cancelAnimationFrame(paintFrame); };
-  }, [closing, hasLayout, opened, rotationBackgroundReady, rotationRequested]);
+  }, [bounds, closing, playbackReady, rotationRequested]);
+  useEffect(() => {
+    if (!rotationRequested || playbackReady || closing) return;
+    const timer = setTimeout(() => setPlaybackReady(true), 1200);
+    return () => clearTimeout(timer);
+  }, [closing, playbackReady, rotationRequested]);
 
-  // The overlay's loader replaces the cover when playback mounts. Start the
-  // next cover from transparent so it can fade in over the video.
-  useEffect(() => {
-    if (ready) coverOpacity.set(0);
-  }, [coverOpacity, ready]);
+  // The player covers the title page until closing starts. Android stops
+  // drawing the covered page during playback.
+  useLayoutEffect(() => {
+    onCoveredChangeRef.current?.(!closing);
+  }, [closing]);
 
-  // Match that handoff on exit. Fade the cover in over the video, remove the
-  // video and paint before allowing the OS to restore the original orientation.
+  // Android rotates a capture of the window. Let the title page draw before
+  // the orientation changes, so the rotation turns that page, not the video.
   useEffect(() => {
-    if (!closing) return;
-    coverOpacity.set(withTiming(1, COVER_OVER_VIDEO, () => scheduleOnRN(setVideoCovered, true)));
-  }, [closing, coverOpacity]);
-  useEffect(() => {
-    if (!videoCovered || restoringOrientation) return;
+    if (!closing || restoringOrientation) return;
+    if (Platform.OS !== 'android') {
+      setRestoringOrientation(true);
+      return;
+    }
     let paintFrame = 0;
     const frame = requestAnimationFrame(() => {
       paintFrame = requestAnimationFrame(() => setRestoringOrientation(true));
     });
     return () => { cancelAnimationFrame(frame); cancelAnimationFrame(paintFrame); };
-  }, [videoCovered, restoringOrientation]);
-
-  useLayoutEffect(() => {
-    if (Platform.OS !== 'ios') return;
-    navigation.setOptions?.({ gestureEnabled: false, autoHideHomeIndicator: true });
-    return () => navigation.setOptions?.({ gestureEnabled: true, orientation: appOrientation, autoHideHomeIndicator: false });
-  }, [navigation]);
-
-  useLayoutEffect(() => {
-    if (Platform.OS !== 'ios' || !rotationRequested) return;
-    navigation.setOptions?.(restoringOrientation ? { orientation: appOrientation } : { orientation: 'landscape' });
-  }, [navigation, restoringOrientation, rotationRequested]);
-
-  // Mount playback only after the landscape layout has stopped changing. The
-  // bounded fallback allows iPad multitasking and Android multi-window layouts
-  // that decline a landscape request to continue playing in their actual bounds.
-  useEffect(() => {
-    if (!rotationRequested || ready || closing || bounds.width <= bounds.height) return;
-    const timer = setTimeout(() => setReady(true), 180);
-    return () => clearTimeout(timer);
-  }, [bounds, closing, ready, rotationRequested]);
-  useEffect(() => {
-    if (!rotationRequested || ready || closing) return;
-    const timer = setTimeout(() => setReady(true), 1200);
-    return () => clearTimeout(timer);
-  }, [closing, ready, rotationRequested]);
-
-  // Keep the cover over the detail screen during the return rotation, then
-  // fade it out to reveal the detail screen.
-  const onCloseRef = useRef(onClose);
-  useLayoutEffect(() => { onCloseRef.current = onClose; }, [onClose]);
-  const closeCompleted = useRef(false);
-  const finishClose = useCallback(() => {
-    if (closeCompleted.current) return;
-    closeCompleted.current = true;
-    setBarsRestored(true);
-  }, []);
-  const completeClose = useCallback(() => onCloseRef.current(), []);
-  useEffect(() => {
-    if (!barsRestored) return;
-    onCoveredChangeRef.current?.(false);
-    coverOpacity.set(withTiming(0, COVER_OUT, () => scheduleOnRN(completeClose)));
-  }, [barsRestored, completeClose, coverOpacity]);
-  useEffect(() => {
-    if (!restoringOrientation || !hasLayout) return;
-    // Do not dismiss the cover on the still-landscape layout during a return
-    // to portrait. Rotation may have started before its new bounds arrive.
-    if (initialLandscape.current !== null && (bounds.width > bounds.height) !== initialLandscape.current) return;
-    const timer = setTimeout(finishClose, 180);
-    return () => clearTimeout(timer);
-  }, [bounds, hasLayout, restoringOrientation, finishClose]);
+  }, [closing, restoringOrientation]);
+  // Unmount after the orientation request reaches the native screen. The
+  // Android bridge must request the app orientation before it unmounts.
   useEffect(() => {
     if (!restoringOrientation) return;
-    const timer = setTimeout(finishClose, 1200);
-    return () => clearTimeout(timer);
-  }, [restoringOrientation, finishClose]);
+    let paintFrame = 0;
+    const frame = requestAnimationFrame(() => {
+      paintFrame = requestAnimationFrame(() => onCloseRef.current());
+    });
+    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(paintFrame); };
+  }, [restoringOrientation]);
 
   const handleClose = useCallback(() => setClosing(true), []);
   useEffect(() => {
@@ -494,30 +453,30 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
     return () => subscription.remove();
   }, [handleClose]);
 
-  const coverMounted = !ready || closing;
-  const opaque = (opened || videoCovered) && !barsRestored;
   return (
     <GestureHandlerRootView
-      style={[styles.playerRoot, opaque && styles.playerRootOpaque]}
+      style={[styles.playerRoot, !closing && styles.playerRootOpaque]}
       collapsable={false}
-      accessibilityViewIsModal
+      accessibilityViewIsModal={!closing}
       onLayout={({ nativeEvent: { layout } }) => {
-        if (initialLandscape.current === null && layout.width > 0 && layout.height > 0) {
-          initialLandscape.current = layout.width > layout.height;
-        }
         setBounds(previous => previous.width === layout.width && previous.height === layout.height
           ? previous : { width: layout.width, height: layout.height });
       }}
     >
-      <StatusBar style="light" hidden={!barsRestored} />
+      <StatusBar style="light" hidden={!closing} />
       {Platform.OS === 'android' && rotationRequested && (
         <ScreenContainer pointerEvents="none" style={styles.orientationBridge}>
-          <Screen activityState={2} statusBarHidden={!barsRestored} navigationBarHidden={!barsRestored} screenOrientation={restoringOrientation ? appOrientation : 'landscape'} />
+          <Screen activityState={2} statusBarHidden={!closing} navigationBarHidden={!closing} screenOrientation={restoringOrientation ? appOrientation : 'landscape'} />
         </ScreenContainer>
       )}
-      {ready && !videoCovered && (
+      {!playbackReady && !closing && (
+        <View style={StyleSheet.absoluteFill}>
+          <PlayerLoadingArtwork metadata={resolvedMetadata} visible still />
+        </View>
+      )}
+      {playbackReady && !closing && (
         <GlassAvailabilityProvider>
-          <PlayerCoverContext.Provider value>
+          <PlayerInstantLoaderContext.Provider value>
           <PlayerBackContext.Provider value={playerBackHandler}>
             <CatalogVideoSession
               key={attempt}
@@ -529,14 +488,8 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
               onRetry={() => setAttempt(value => value + 1)}
             />
           </PlayerBackContext.Provider>
-          </PlayerCoverContext.Provider>
+          </PlayerInstantLoaderContext.Provider>
         </GlassAvailabilityProvider>
-      )}
-      {coverMounted && (
-        // Block the fading controls while the cover hides them on close.
-        <Animated.View pointerEvents={closing ? 'auto' : 'none'} style={[StyleSheet.absoluteFill, coverStyle]}>
-          <PlayerLoadingArtwork metadata={resolvedMetadata} visible still progress={!closing} />
-        </Animated.View>
       )}
     </GestureHandlerRootView>
   );
