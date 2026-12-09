@@ -9,6 +9,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useColorScheme } from 'nativewind';
 import { THEME } from '@/lib/theme';
 import { Keyboard, View } from 'react-native';
+import { isStoreBuild } from '@/lib/distribution';
 
 type Action = 'source' | 'addon' | 'tmdb' | 'mdblist';
 type Feedback = { action: Action; text: string; error?: boolean };
@@ -127,7 +128,8 @@ export function MetadataSettings() {
           </View>
           {feedback?.action === 'source' && <Text selectable accessibilityLiveRegion="polite" variant="muted" className={feedback.error ? 'text-destructive' : undefined}>{feedback.text}</Text>}
         </View>
-        <View className="gap-1">
+        {/* The store build has no add-ons. */}
+        {!isStoreBuild && <View className="gap-1">
           <Host matchContents={{ vertical: true }} colorScheme={colorScheme} seedColor={theme.primary}>
             <Switch label="Prefer add-on metadata" testID="metadata-prefer-addon"
               disabled={busy} value={settings.preferAddonMetadata}
@@ -135,7 +137,7 @@ export function MetadataSettings() {
           </Host>
           <Text variant="muted">Use posters and title information from installed add-ons when available.</Text>
           {feedback?.action === 'addon' && <Text selectable accessibilityLiveRegion="polite" variant="muted" className={feedback.error ? 'text-destructive' : undefined}>{feedback.text}</Text>}
-        </View>
+        </View>}
         <CredentialField
           id="tmdb"
           label="TMDB API Read Access Token"

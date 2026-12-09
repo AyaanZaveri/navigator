@@ -52,8 +52,11 @@ export default function SettingsScreen() {
         <MetadataSettings />
         <Text role="heading" className="text-lg font-nav-medium pt-4">About</Text>
         <Button testID="open-licenses" variant="outline" className="justify-between" onPress={() => router.push('/licenses')}><Text>Open source licenses</Text><Icon as={ChevronRight} size={18} /></Button>
-        <Button testID="open-design-system" variant="outline" className="justify-between" onPress={() => router.push('/design-system')}><Text>Design system</Text><Icon as={ChevronRight} size={18} /></Button>
-        <Button testID="open-playback-lab" variant="outline" className="justify-between" onPress={() => router.push('/playback-lab')}><Text>Playback lab</Text><Icon as={ChevronRight} size={18} /></Button>
+        {/* Developer tools stay out of a released store build. */}
+        {(!isStoreBuild || __DEV__) && <>
+          <Button testID="open-design-system" variant="outline" className="justify-between" onPress={() => router.push('/design-system')}><Text>Design system</Text><Icon as={ChevronRight} size={18} /></Button>
+          <Button testID="open-playback-lab" variant="outline" className="justify-between" onPress={() => router.push('/playback-lab')}><Text>Playback lab</Text><Icon as={ChevronRight} size={18} /></Button>
+        </>}
         <Text variant="muted">Navigator Mobile</Text>
         <View className="gap-2">
           <Image source={TMDB_LOGO} style={{ width: 68, height: 20 }} contentFit="contain" contentPosition="left center" accessibilityLabel="TMDB" accessible />
