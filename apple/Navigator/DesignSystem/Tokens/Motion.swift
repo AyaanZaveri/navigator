@@ -1,0 +1,36 @@
+import SwiftUI
+
+/// Shared curves and durations from the mobile app. Views that move check
+/// `accessibilityReduceMotion` and skip movement, not the whole change.
+enum Motion {
+    /// The ease-out curve used across the app: cubic-bezier(0.23, 1, 0.32, 1).
+    static func easeOut(_ duration: Double) -> Animation {
+        .timingCurve(0.23, 1, 0.32, 1, duration: duration)
+    }
+
+    /// Cold artwork, wordmarks and backdrop composites fade in over 300 ms.
+    static let reveal = easeOut(0.3)
+    /// Episode composites and late detail backdrops use a gentler 500 ms.
+    static let revealGentle = Animation.timingCurve(0.4, 0, 0.2, 1, duration: 0.5)
+    /// Late blur planes and glass dissolve over 180 ms.
+    static let layerDissolve = Animation.timingCurve(0.4, 0, 0.2, 1, duration: 0.18)
+    /// Direct dot taps and other small selection moves.
+    static let select = easeOut(0.22)
+    /// Media card press: a 120 ms critically damped spring.
+    static let pressIn = Animation.spring(duration: 0.12, bounce: 0)
+    /// Media card release: a 300 ms critically damped spring.
+    static let pressOut = Animation.spring(duration: 0.3, bounce: 0)
+    /// Button press on solid fallbacks: 110 ms in.
+    static let buttonPressIn = Animation.timingCurve(0.33, 1, 0.68, 1, duration: 0.11)
+    /// Button release on solid fallbacks: 150 ms out.
+    static let buttonPressOut = Animation.timingCurve(0.33, 1, 0.68, 1, duration: 0.15)
+    /// Segmented selection glide (Search filter, tab indicator): 240 ms.
+    static let segment = Animation.spring(duration: 0.24, bounce: 0)
+    /// Synopsis expand and collapse.
+    static let expand = easeOut(0.3)
+
+    /// Poster press scale.
+    static let cardPressScale: CGFloat = 0.97
+    /// Episode and stream card press scale.
+    static let episodePressScale: CGFloat = 0.985
+}

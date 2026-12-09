@@ -1,0 +1,370 @@
+# Navigator design system (Apple)
+
+The native app looks and feels like the Expo app in `mobile/`. This guide
+lists the shared tokens, components and shell APIs, and the rules every
+screen follows. The code lives in `Navigator/DesignSystem`, `Navigator/Shell`
+and `Packages/NavigatorKit`.
+
+## Rules
+
+- Lay out from the window size, never the device. Read `LayoutMetrics` from
+  a `GeometryReader` and branch on its width. Do not check
+  `UIDevice.userInterfaceIdiom`. iPad split view, Stage Manager and rotation
+  then work with no extra code.
+- Use Sunghyun Sans for every piece of text. Apply a type role with
+  `.navigatorFont(_:)`. Do not use `.font(.system(...))` or `Font.system`.
+- Use Lucide icons for in-app icons, through `LucideIcon`. SF Symbols appear
+  only where mobile uses them too: the tab bar and native context menus.
+- Gate iOS 26 and tvOS 26 APIs with `#available(iOS 26, tvOS 26, *)` and give
+  them a fallback. The components below already do this for Liquid Glass.
+- Keep accessibility identifiers stable. Maestro flows and other agents rely
+  on them. Each component lists the identifiers it sets.
+- On tvOS, let the focus engine drive. Buttons use the system focus styles
+  there, and nothing depends on touch gestures alone.
+- Clip filled artwork with `.clipped()` and also give it
+  `.contentShape(Rectangle())`. `clipped()` only clips drawing. Without the
+  content shape, an overflowing image takes taps meant for its neighbors.
+  `ArtworkImage` does this for you.
+
+## Tokens
+
+All tokens live in `Navigator/DesignSystem/Tokens`.
+
+### Palette
+
+`Palette` mirrors the CSS variables in `mobile/global.css`, with a light and
+a dark value for each color.
+
+| Token | Use |
+| --- | --- |
+| `background`, `foreground` | Page fill and text |
+| `card`, `popover` | Raised surfaces |
+| `primary`, `primaryForeground` | Accent fills (teal) |
+| `secondary`, `secondaryForeground` | Quiet fills such as chips |
+| `muted`, `mutedForeground` | Placeholders and helper text |
+| `accent`, `destructive`, `border`, `input`, `ring` | As on mobile |
+
+Nested groups hold colors for specific places:
+
+- `Palette.OnArtwork`: text drawn on artwork (`title`, `metadata`,
+  `separator`, `description`, `dotActive`, `dotInactive`).
+- `Palette.Action.colors(for:)`: the View and Play pills. The pill inverts
+  the theme: light glass with dark text in dark mode, and the reverse.
+- `Palette.Resume`: Continue Watching cards, which stay dark in both themes.
+- `Palette.scrim` and `Palette.wordmarkOutline` for artwork scrims and logo
+  outlines.
+
+### Spacing, radii and control sizes
+
+| `Spacing` | Points | | `Radius` | Points |
+| --- | --- | --- | --- | --- |
+| `xxs` | 2 | | `small` | 6 |
+| `xs` | 4 | | `medium` | 8 |
+| `s` | 8 | | `large` | 10 |
+| `m` | 12 | | `card` | 12 |
+| `l` | 16 | | `largeButton` | 14 |
+| `xl` | 20 | | `surface` | 16 |
+| `xxl` | 24 | | `plate` | 22 |
+| `xxxl` | 32 | | | |
+| `huge` | 48 | | | |
+
+`ControlMetrics` holds control sizes: `minHeight` 48 (every touch target),
+`compactHeight` 40, `railHeight` 44, `pillMinWidth` 128, `pillPadding` 24,
+`iconSize` 20 and `chipHeight` 24.
+
+### Motion
+
+`Motion` holds the shared curves: `reveal` (300 ms ease-out for artwork),
+`revealGentle`, `layerDissolve`, `select`, `pressIn` and `pressOut` (card
+press springs), `buttonPressIn` and `buttonPressOut`, `segment` and `expand`.
+`cardPressScale` is 0.97. Check `accessibilityReduceMotion` before you
+animate; the components here already do.
+
+### LayoutMetrics
+
+`LayoutMetrics(size:)` or `LayoutMetrics(container: proxy)` turns a window
+size into layout values. `init(container:)` adds the vertical safe areas back,
+so a full-bleed hero measures the whole window.
+
+| Property | Meaning |
+| --- | --- |
+| `isRoomy` | Width of 720 points or more. Bigger section titles. |
+| `isWide` | Width of 768 or more, or landscape at 720 or more. Leading hero copy. |
+| `gutter` | Side margin for the current width |
+| `heroHeight`, `heroCopyWidth`, `logoSize` | Hero geometry |
+| `heroPadding`, `heroBottomGap`, `heroIdentityGap` | Hero spacing |
+| `posterWidth`, `continueWidth`, `railSpacing` | Rail card sizes |
+| `sectionTitleRole` | `.title` when roomy, `.sectionTitle` otherwise |
+| `LayoutMetrics.isTV` | True on tvOS |
+
+## Typography
+
+Navigator uses Sunghyun Sans everywhere, the same four faces as mobile:
+`NavigatorFace.regular`, `.medium`, `.semibold` and `.bold` match
+`font-nav`, `font-nav-medium`, `font-nav-semibold` and `font-nav-bold`. The
+font files and their license ship in `DesignSystem/Fonts` and
+`DesignSystem/Licenses`.
+
+### Applying a role
+
+```swift
+Text(item.name)
+    .navigatorFont(.cardTitle)
+```
+
+`.navigatorFont(_:)` is the one way to style text. It sets the face and size,
+the letter spacing and the line height, and scales all three with Dynamic
+Type along the role's text style. The line height works as it does in React
+Native and CSS: lines sit `lineHeight` apart, and half the extra leading sits
+above the first line and below the last. A one-line label is as tall as it is
+on mobile. Apply it to a `Text` or a one-line label. A container gets the
+outer leading once, not once per child.
+
+For a run inside an interpolated `Text`, use the role's `font`:
+
+```swift
+Text("\(verb) \(Text(detail).font(TypeRole.actionDetail.font))")
+```
+
+`RootView` sets `TypeRole.body.font` as the default, so text without a role
+still uses Sunghyun Sans.
+
+### Roles
+
+Sizes and line heights come from `mobile/tailwind.config.js` (Tailwind 3.4
+defaults through NativeWind) or from the inline mobile style.
+
+| Role | Face | Size / line height | Tracking (em) | Mobile source |
+| --- | --- | --- | --- | --- |
+| `largeTitle` | SemiBold | 30 / 36 | -0.025 | Settings and Search titles, `text-3xl` |
+| `pageHeading` | SemiBold | 28 / 34 | | "Sign in to Jellyfin" |
+| `title` | SemiBold | 24 / 32 | -0.025 | Section titles on roomy windows, `text-2xl` |
+| `sectionTitle` | SemiBold | 20 / 28 | -0.025 | Section titles on compact windows, `text-xl` |
+| `headline` | Medium | 18 / 28 | | Settings group titles, `text-lg` |
+| `body` | Regular | 16 / 24 | | The `Text` default, `text-base` |
+| `bodyMedium` | Medium | 16 / 24 | | List labels |
+| `heroDescription` | Regular | 16 / 22 | | Hero overview on wide windows |
+| `synopsis` | Regular | 15 / 23 | | Title page overview |
+| `notice` | Regular | 15 / 20 | | Inline errors |
+| `action` | SemiBold | 17 / natural | | View and Play pills, `text-[17px]` |
+| `actionDetail` | Medium | 17 / natural | | "S1 E3" after the verb |
+| `control` | Medium | 14 / 20 | | Ordinary buttons, `text-sm` |
+| `cardTitle` | Medium | 14 / 20 | | Poster titles |
+| `cardSubtitle` | Regular | 12 / 16 | | Poster year and type, `text-xs` |
+| `metadata` | Medium | 14 / 20 | | Hero facts, compact |
+| `metadataWide` | Medium | 15 / 20 | | Hero facts, wide |
+| `footnote` | Regular | 13 / 18 | | Continue Watching captions |
+| `caption` | Regular | 14 / 20 | | `variant="muted"` helper text |
+| `chip` | Medium | 12 / 16 | | Badges and chips |
+| `wordmarkFallback` | Bold | 30 / 36 | -0.025 | Hero title without a logo |
+| `detailWordmarkFallback` | SemiBold | 32 / 37 | -0.025 | Title page title without a logo |
+| `resumeWordmarkFallback` | SemiBold | 20 / 24 | | Continue card title without a logo |
+| `navigationTitle` | SemiBold | 17 / natural | | Navigation bar titles |
+| `tabLabel` | SemiBold | 10 / natural | | Tab bar labels |
+
+"Natural" means the face's own line height, 1.2 times the size. Mobile gets
+the same from an arbitrary size such as `text-[17px]`.
+
+Derive a variant with `role.face(.bold)` or `role.size(18)`. `size(_:)` keeps
+the line height ratio. On tvOS every role scales by 1.7 for the viewing
+distance, so do not pass TV sizes yourself.
+
+### Bars
+
+`BarAppearance.apply()` runs once at launch on iOS. It sets Sunghyun Sans on
+navigation bar titles, large titles, bar button text and tab bar labels. The
+Liquid Glass tab bar ignores the `UITabBarItem` proxy, so the fonts go on a
+`UITabBarAppearance`. tvOS keeps the system tab bar font for now.
+
+## Icons
+
+Icons are Lucide icons from `lucide-react-native` 1.82.0, the version in
+`mobile/package-lock.json`. Each icon is drawn as a SwiftUI shape, so the
+stroke width stays live:
+
+```swift
+LucideIcon(.play, size: 20, filled: true)
+LucideIcon(.arrowRight, size: 20, strokeWidth: 2.25)
+```
+
+- `size` is the frame in points. The 24 point Lucide grid scales to fit.
+- `strokeWidth` is in grid units, as in Lucide, so it thickens with the size.
+  The default is the icon's own (2, or 1.75 for the seek glyphs).
+- `filled` also fills the outline, like mobile's `fill={color}`.
+- The color comes from `foregroundStyle`.
+- Icons hide from VoiceOver. Label the control that holds them.
+
+`Lucide` (in NavigatorKit) has one case per icon that mobile imports,
+including the player's icons and the custom `seek10Backward` and
+`seek10Forward` glyphs from `mobile/components/playback/player-icons.tsx`.
+
+### Adding icons
+
+`scripts/generate-lucide-icons.mjs` regenerates
+`Packages/NavigatorKit/Sources/NavigatorKit/LucideIcons.swift`. It scans
+every `lucide-react-native` import in `mobile/app`, `mobile/components` and
+`mobile/lib`, checks that the installed package matches the locked version,
+and copies Lucide's ISC license to `DesignSystem/Licenses/Lucide-LICENSE.txt`.
+
+Run it from the repository root:
+
+```sh
+node apple/scripts/generate-lucide-icons.mjs [path/to/lucide-react-native]
+```
+
+The package path defaults to `mobile/node_modules/lucide-react-native`, or to
+`LUCIDE_DIR` when you set it.
+
+To add an icon that mobile does not import yet, add its name to
+`EXTRA_ICONS` in the script. `SVGPath` in NavigatorKit parses the path data
+(every SVG command, including arcs) into a `CGPath`.
+
+## Components
+
+### Glass
+
+- `.glassSurface(in:tint:interactive:appearance:fallback:)` draws native
+  Liquid Glass on iOS 26 and tvOS 26. It falls back to a solid fill on older
+  systems, with Reduce Transparency, or when the Liquid Glass setting is off.
+  Use `interactive: true` only on controls.
+- `GlassGroup { ... }` wraps nearby glass shapes in a `GlassEffectContainer`
+  so they blend.
+- The `usesLiquidGlass` environment value tells you which look is active.
+  `RootView` sets it from `LiquidGlassPolicy`.
+
+### Buttons
+
+| API | Use |
+| --- | --- |
+| `.pillButton(.action, minWidth:)` | The View and Play pill: 48 points high, inverted glass |
+| `.pillButton(.secondary)` | The quieter glass pill next to Play |
+| `ViewActionLabel()` | "View" with a trailing arrow |
+| `PlayActionLabel(verb:detail:isLoading:)` | Play icon, verb, optional detail, spinner |
+| `.navigatorButton(_ variant:, size:)` | Ordinary buttons from `mobile/components/ui/button.tsx` |
+| `.glassIconButton(compact:)` | Round glass icon buttons such as Back |
+| `.cardButton(pressScale:scale:)` | Media cards: the 97% press scale |
+
+`navigatorButton` variants are `primary`, `secondary`, `outline`, `ghost`,
+`destructive` and `link`. Sizes are `regular`, `small`, `large`, `icon`,
+`compact` and `compactIcon`. On tvOS all of these use the system focus
+styles.
+
+### Artwork
+
+- `ArtworkImage(url:)` or `ArtworkImage(sources:)` loads server artwork into
+  its frame. Cold images fade in over 300 ms. A failed load retries twice and
+  then shows a film icon (`symbol: false` turns the icon off).
+- `ProgressiveArtwork(url:quality:identity:)` draws a backdrop that sharpens
+  toward the top, with precomputed blur planes and the theme scrim. Use
+  `.full` for title headers, `.carousel` for hero slides and `.resume` for
+  Continue Watching.
+- `TitleWordmark(url:title:slot:alignment:canvasWidth:fallbackRole:fallbackColor:)`
+  fits a title logo in its slot the way mobile does, and falls back to text
+  in `fallbackRole` when there is no logo.
+- `ImagePipeline.shared` owns decoding, the memory cache and the blur and
+  wordmark analysis. Views rarely need it directly.
+
+### Labels
+
+| API | Use |
+| --- | --- |
+| `MetadataLine(parts:)` or `MetadataLine(facts:)` | Facts joined by bold dots. A `MetadataFact` can carry a Lucide icon. |
+| `Badge(text:variant:icon:)` | Small rounded labels |
+| `DetailChip(text:icon:filledIcon:)` | Glass fact chips on title pages |
+| `ShimmerText(text:role:)` | Loading text with a moving highlight |
+| `SectionHeader(title:metrics:)` | Rail headings in the right role for the width |
+| `PageDots(count:index:select:)` | The hero dot rail on glass. Supports scrubbing. Sets `hero-dots`. |
+
+### Media
+
+- `MediaCard(item:width:showType:titleLines:)` is a poster card. It opens the
+  title page with a zoom transition. Sets `poster-<id>`.
+- `ContinueCard(item:width:)` is a dark 16:9 resume card with a progress row
+  and time left. Tapping it plays. Sets `continue-<id>`.
+- `HorizontalRail(items:metrics:card:)` lays out a horizontal rail.
+- `MediaSection(title:id:metrics:items:card:)` adds the heading. Sets
+  `rail-<id>`.
+
+### Inputs and layout
+
+- `.navigatorField(focused:)` styles a `TextField` or `SecureField` like
+  `mobile/components/ui/input.tsx`.
+- `FlowLayout(spacing:lineSpacing:alignment:)` wraps views onto new lines.
+
+## Haptics
+
+Read `HapticsService` from the environment and play a `HapticFeedback`:
+
+```swift
+@Environment(HapticsService.self) private var haptics
+haptics.play(.impact)
+```
+
+The kinds are `selection`, `impact`, `carousel`, `railPress` and `railDot`.
+`.haptic(_:trigger:)` plays one when a value changes. Nothing plays while
+the Haptic feedback setting is off, and tvOS has no haptics.
+
+## Settings
+
+`AppSettings` (NavigatorKit) is in the environment. It holds `appearance`
+(system, light or dark), `hapticsEnabled` and `liquidGlassEnabled`, all
+saved in `UserDefaults`. `NavigatorApp` applies the appearance to the whole
+window.
+
+## Shell and navigation
+
+### Tabs
+
+`MainTabView` uses the system `TabView` with Home, Search and Settings. On
+iOS, mobile uses native tabs (`NativeTabs`), which are the floating Liquid
+Glass tab bar on iOS 26; the custom floating pill is Android only. The system
+`TabView` is that same bar. It becomes the top tab bar on iPad and Apple TV.
+`.tabViewStyle(.tabBarOnly)` keeps iPad from turning it into a sidebar.
+
+The tab items set `tab-home`, `tab-search` and `tab-settings`. The tab roots
+set `home`, `search` and `settings`.
+
+### Routes and the router
+
+Every destination is a `Route` (NavigatorKit): `.movie`, `.series`,
+`.episode`, `.licenses`, `.license(id:)` and `.player`. Screens never build
+`NavigationLink`s to concrete views. They ask the router:
+
+```swift
+@Environment(AppRouter.self) private var router
+router.open(.title(for: item), zoomSourceID: "poster-\(item.id)")
+```
+
+- `open(_:zoomSourceID:)` pushes on the selected tab. `.player` presents the
+  full-screen player through `PlaybackController` instead.
+- `popToRoot(_:)` pops a tab. `reset()` clears every stack on sign out.
+- `tab` is the selected tab.
+
+Each tab owns a `NavigationStack`. `RouteDestination` maps a `RoutePush` to
+its screen, hides the tab bar on iOS and draws `Palette.background` behind
+the page with `.navigationBackground()`.
+
+### Zoom transitions
+
+Mark the tapped view with `.zoomSource(id, cornerRadius:)` and pass the same
+ID to `router.open`. The destination zooms out of it on iOS. tvOS and Reduce
+Motion skip the zoom.
+
+### Licenses
+
+`LicensesView` lists `BundledLicense.all` and `LicenseView` shows one
+license's text from the bundle. To add a license, put its text file in
+`DesignSystem/Licenses` and add a `BundledLicense` entry.
+
+## Testing
+
+Maestro flows live in `apple/maestro`:
+
+- `sign-in-demo.yaml` signs in to the public demo server.
+- `sign-in-server.yaml` signs in to any server. Pass the address, user and
+  password with `-e NAV_SERVER=...`, `-e NAV_USER=...` and
+  `-e NAV_PASSWORD="$(cat <file>)"`. Never write a password into a flow.
+- `rotate-home.yaml`, `title-rotate.yaml` and `rotate-hero-page.yaml` check
+  rotation.
+- `play-title.yaml` opens the first hero title and plays it. Playing records
+  progress on the server, so run it only against the demo server.

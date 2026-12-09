@@ -10,6 +10,14 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<!-- Sunghyun Sans, the Navigator typeface. Files live in DesignSystem/Fonts. -->
+	<key>UIAppFonts</key>
+	<array>
+		<string>SunghyunSans-Regular.otf</string>
+		<string>SunghyunSans-Medium.otf</string>
+		<string>SunghyunSans-SemiBold.otf</string>
+		<string>SunghyunSans-Bold.otf</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Navigator connects to your Jellyfin server on the local network.</string>
 </dict>

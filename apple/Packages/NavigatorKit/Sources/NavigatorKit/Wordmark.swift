@@ -1,0 +1,183 @@
+import CoreGraphics
+import Foundation
+
+/// The visible ink of a title logo, as fractions of its image canvas.
+public struct WordmarkBounds: Equatable, Sendable {
+    public var left: Double
+    public var top: Double
+    public var width: Double
+    public var height: Double
+
+    public init(left: Double, top: Double, width: Double, height: Double) {
+        self.left = left
+        self.top = top
+        self.width = width
+        self.height = height
+    }
+
+    public static let full = WordmarkBounds(left: 0, top: 0, width: 1, height: 1)
+
+    /// Out-of-range or degenerate bounds fall back to the full canvas.
+    var normalized: WordmarkBounds {
+        let values = [left, top, width, height]
+        guard values.allSatisfy(\.isFinite), left >= 0, top >= 0, width >= 0.01, height >= 0.01,
+              left + width <= 1 + 1e-9, top + height <= 1 + 1e-9 else { return .full }
+        return self
+    }
+}
+
+/// What the app learns from one decoded logo: where its ink is and whether it
+/// needs a soft outline on light artwork.
+public struct WordmarkAnalysis: Equatable, Sendable {
+    /// Pixel aspect ratio of the whole canvas, width over height.
+    public var aspect: Double
+    public var bounds: WordmarkBounds
+    /// Average opacity over the whole canvas, 0...1.
+    public var coverage: Double
+    /// Relative luminance of the visible ink, 0...1.
+    public var luminance: Double
+
+    public init(aspect: Double, bounds: WordmarkBounds, coverage: Double, luminance: Double) {
+        self.aspect = aspect
+        self.bounds = bounds
+        self.coverage = coverage
+        self.luminance = luminance
+    }
+
+    /// Width over height of the visible ink, not the padded canvas.
+    public var opticalAspect: Double {
+        Wordmark.opticalAspect(aspect: aspect, bounds: bounds) ?? aspect
+    }
+}
+
+/// Logo fitting from the mobile app (`lib/detail-presentation.ts` and
+/// `lib/wordmark-alpha.ts`). The mobile app estimates the ink from a
+/// ThumbHash; the native app measures the decoded logo itself.
+public enum Wordmark {
+    /// Mobile measures at most 400 by 400 pixels. Callers downsample first.
+    public static let maxMeasuredPixels = 400 * 400
+
+    /// Measures a premultiplied RGBA8 buffer. Returns nil for an empty or
+    /// invalid buffer.
+    public static func analyze(rgba: [UInt8], width: Int, height: Int, threshold: UInt8 = 32) -> WordmarkAnalysis? {
+        guard width > 0, height > 0, rgba.count >= width * height * 4 else { return nil }
+        var alpha = [UInt8](repeating: 0, count: width * height)
+        var red = 0.0, green = 0.0, blue = 0.0, opacity = 0.0
+        for index in 0..<(width * height) {
+            let a = rgba[index * 4 + 3]
+            alpha[index] = a
+            red += Double(rgba[index * 4])
+            green += Double(rgba[index * 4 + 1])
+            blue += Double(rgba[index * 4 + 2])
+            opacity += Double(a)
+        }
+        let coverage = opacity / Double(width * height) / 255
+        // Premultiplied sums over total alpha give the average ink color, 0...1.
+        let luminance: Double = if opacity > 0 {
+            relativeLuminance(red: red / opacity, green: green / opacity, blue: blue / opacity)
+        } else {
+            0
+        }
+        return WordmarkAnalysis(
+            aspect: Double(width) / Double(height),
+            bounds: alphaBounds(alpha: alpha, width: width, height: height, threshold: threshold) ?? .full,
+            coverage: coverage,
+            luminance: luminance
+        )
+    }
+
+    /// Bounds of the visible ink. A row or column counts when a few pixels
+    /// are clearly visible, so faint glows and stray pixels do not.
+    public static func alphaBounds(alpha: [UInt8], width: Int, height: Int, threshold: UInt8 = 32) -> WordmarkBounds? {
+        guard width > 0, height > 0, alpha.count >= width * height else { return nil }
+        var rows = [Int](repeating: 0, count: height)
+        var columns = [Int](repeating: 0, count: width)
+        for y in 0..<height {
+            for x in 0..<width where alpha[y * width + x] >= threshold {
+                rows[y] += 1
+                columns[x] += 1
+            }
+        }
+        func range(_ counts: [Int], minimum: Int) -> ClosedRange<Int>? {
+            guard let start = counts.firstIndex(where: { $0 >= minimum }),
+                  let end = counts.lastIndex(where: { $0 >= minimum }) else { return nil }
+            return start...end
+        }
+        let rowMinimum = max(1, Int((Double(width) * 0.005).rounded()))
+        let columnMinimum = max(1, Int((Double(height) * 0.01).rounded()))
+        guard let vertical = range(rows, minimum: rowMinimum),
+              let horizontal = range(columns, minimum: columnMinimum) else { return nil }
+        return WordmarkBounds(
+            left: Double(horizontal.lowerBound) / Double(width),
+            top: Double(vertical.lowerBound) / Double(height),
+            width: Double(horizontal.count) / Double(width),
+            height: Double(vertical.count) / Double(height)
+        )
+    }
+
+    /// Width over height of the visible ink.
+    public static func opticalAspect(aspect: Double?, bounds: WordmarkBounds?) -> Double? {
+        guard let aspect, aspect.isFinite, aspect > 0 else { return nil }
+        let visible = (bounds ?? .full).normalized
+        let optical = aspect * (visible.width / visible.height)
+        return optical.isFinite && optical > 0 ? optical : aspect
+    }
+
+    /// Places the whole logo image so its visible ink fits the slot, aligned
+    /// by `alignment` (0 is leading or top, 1 is trailing or bottom). The image
+    /// never grows past `canvasWidth`, so thin edge details stay on screen.
+    /// The returned frame is in the slot's coordinates and may extend past it
+    /// where the canvas has transparent margins.
+    public static func fit(slot: CGSize, aspect: Double, bounds: WordmarkBounds, alignment: CGPoint = CGPoint(x: 0.5, y: 0.5), canvasWidth: Double? = nil) -> CGRect {
+        let widthLimit = slot.width.isFinite && slot.width > 0 ? Double(slot.width) : 1
+        let heightLimit = slot.height.isFinite && slot.height > 0 ? Double(slot.height) : 1
+        let original = aspect.isFinite && aspect > 0 ? aspect : 1
+        let visible = bounds.normalized
+        let horizontalLimit = canvasWidth.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? widthLimit
+        let height = min(heightLimit / visible.height, widthLimit / (original * visible.width), horizontalLimit / original)
+        let width = height * original
+        let visibleWidth = width * visible.width
+        let visibleHeight = height * visible.height
+        func clamp(_ value: Double) -> Double { value.isFinite ? max(0, min(1, value)) : 0.5 }
+        let x = clamp(Double(alignment.x))
+        let minLeft = (widthLimit - horizontalLimit) * x
+        let maxLeft = minLeft + horizontalLimit - width
+        let opticalLeft = (widthLimit - visibleWidth) * x - width * visible.left
+        return CGRect(
+            x: max(minLeft, min(maxLeft, opticalLeft)),
+            y: (heightLimit - visibleHeight) * clamp(Double(alignment.y)) - height * visible.top,
+            width: width,
+            height: height
+        )
+    }
+
+    /// The title page wordmark slot. Wide marks (visible aspect at least 3:1)
+    /// get more width; others keep a bounded height.
+    public static func detailSize(availableWidth: Double, roomy: Bool, aspect: Double?, bounds: WordmarkBounds?) -> CGSize {
+        let optical = opticalAspect(aspect: aspect, bounds: bounds)
+        let wide = (optical ?? 0) >= 3
+        let safeWidth = availableWidth.isFinite ? max(1, availableWidth) : 1
+        let maxWidth = min(safeWidth * (wide ? 0.92 : 0.90), roomy ? (wide ? 480 : 440) : (wide ? 400 : 340))
+        let maxHeight: Double = roomy ? (wide ? 144 : 120) : (wide ? 120 : 100)
+        guard let optical else { return CGSize(width: maxWidth, height: maxHeight) }
+        let height = min(maxHeight, maxWidth / optical)
+        return CGSize(width: height * optical, height: height)
+    }
+
+    /// Opacity of the soft dark outline a pale transparent logo gets on light
+    /// artwork. Opaque tiles, dark marks and dark mode get none.
+    public static func outlineOpacity(_ analysis: WordmarkAnalysis?, light: Bool) -> Double {
+        guard light, let analysis else { return 0 }
+        if analysis.coverage == 0 || analysis.coverage >= 0.95 { return 0 }
+        return min(0.95, max(0, (analysis.luminance - 0.24) / 0.52 * 0.95))
+    }
+
+    /// WCAG relative luminance of an sRGB color given in 0...1.
+    static func relativeLuminance(red: Double, green: Double, blue: Double) -> Double {
+        func linear(_ channel: Double) -> Double {
+            let value = min(1, max(0, channel))
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+    }
+}

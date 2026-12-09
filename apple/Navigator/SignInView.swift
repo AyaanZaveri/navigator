@@ -18,41 +18,41 @@ struct SignInView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
-                VStack(spacing: 12) {
-                    Image(systemName: "play.tv")
-                        .font(.system(size: LayoutMetrics.isTV ? 72 : 44, weight: .regular))
-                        .accessibilityHidden(true)
+                VStack(spacing: Spacing.m) {
+                    LucideIcon(.tv, size: LayoutMetrics.isTV ? 72 : 44, strokeWidth: 1.75)
+                        .foregroundStyle(Palette.foreground)
                     Text("Sign in to Jellyfin")
-                        .font(.system(size: LayoutMetrics.isTV ? 44 : 22, weight: .semibold))
+                        .navigatorFont(.pageHeading)
+                        .foregroundStyle(Palette.foreground)
                         .accessibilityAddTraits(.isHeader)
                 }
 
-                VStack(spacing: 12) {
-                    field("Server address", systemImage: "server.rack", text: $address, field: .address)
+                VStack(spacing: Spacing.m) {
+                    field("Server address", icon: .server, text: $address, field: .address)
                         #if os(iOS)
                         .keyboardType(.URL)
                         .textContentType(.URL)
                         #endif
-                    field("Username", systemImage: "person", text: $username, field: .username)
+                    field("Username", icon: .user, text: $username, field: .username)
                         .textContentType(.username)
                     secureField
                 }
 
                 Button(action: submit) {
-                    HStack(spacing: 8) {
-                        if working { ProgressView().tint(.black) }
+                    HStack(spacing: Spacing.s) {
+                        if working { ProgressView() }
                         Text("Sign in")
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .pillButton()
+                .pillButton(.action)
                 .disabled(working)
                 .accessibilityIdentifier("sign-in-submit")
 
                 if let error {
                     Text(error)
-                        .font(.callout)
-                        .foregroundStyle(.red)
+                        .navigatorFont(.notice)
+                        .foregroundStyle(Palette.destructive)
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier("sign-in-error")
                 }
@@ -63,15 +63,13 @@ struct SignInView: View {
             .padding(.vertical, LayoutMetrics.isTV ? 80 : 48)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .background(Color.black)
+        .background(Palette.background)
     }
 
-    private func field(_ title: String, systemImage: String, text: Binding<String>, field: Field) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .foregroundStyle(.secondary)
-                .frame(width: 22)
-                .accessibilityHidden(true)
+    private func field(_ title: String, icon: Lucide, text: Binding<String>, field: Field) -> some View {
+        HStack(spacing: Spacing.m) {
+            LucideIcon(icon, size: 18)
+                .foregroundStyle(Palette.mutedForeground)
             TextField(title, text: text)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -80,15 +78,13 @@ struct SignInView: View {
                 .onSubmit { focus = field == .address ? .username : .password }
                 .accessibilityIdentifier("sign-in-\(field)")
         }
-        .fieldSurface()
+        .navigatorField(focused: focus == field)
     }
 
     private var secureField: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "lock")
-                .foregroundStyle(.secondary)
-                .frame(width: 22)
-                .accessibilityHidden(true)
+        HStack(spacing: Spacing.m) {
+            LucideIcon(.lock, size: 18)
+                .foregroundStyle(Palette.mutedForeground)
             SecureField("Password", text: $password)
                 .textContentType(.password)
                 .focused($focus, equals: .password)
@@ -96,7 +92,7 @@ struct SignInView: View {
                 .onSubmit(submit)
                 .accessibilityIdentifier("sign-in-password")
         }
-        .fieldSurface()
+        .navigatorField(focused: focus == .password)
     }
 
     private func submit() {
@@ -121,21 +117,5 @@ struct SignInView: View {
                 self.error = error.localizedDescription
             }
         }
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func fieldSurface() -> some View {
-        #if os(tvOS)
-        self
-        #else
-        self
-            .font(.system(size: 17))
-            .padding(.horizontal, 18)
-            .frame(minHeight: 52)
-            .background(Color.white.opacity(0.08), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-        #endif
     }
 }
