@@ -23,6 +23,9 @@ struct TitleScreen: View {
     var access: CatalogAccess?
     /// Checks the library again after a failed check.
     var retry: () -> Void = {}
+    /// The art the tapped hero or card already shows. It wins over the
+    /// details' art, so the page never redraws it.
+    var artwork: TitleArtwork?
 
     @Environment(AppModel.self) private var app
     @Environment(AppRouter.self) private var router
@@ -38,16 +41,18 @@ struct TitleScreen: View {
     @State private var logoAnalysis: WordmarkAnalysis?
     @State private var showsSignIn = false
 
-    init(item: MediaItem, episode: EpisodeCoordinates? = nil) {
+    init(item: MediaItem, episode: EpisodeCoordinates? = nil, artwork: TitleArtwork? = nil) {
         self.item = item
         self.episode = episode
+        self.artwork = artwork
         _model = State(initialValue: TitleModel(summary: item, episode: episode))
     }
 
     /// A catalog title's page.
-    init(catalog: CatalogEntry, access: CatalogAccess, retry: @escaping () -> Void) {
+    init(catalog: CatalogEntry, access: CatalogAccess, artwork: TitleArtwork? = nil, retry: @escaping () -> Void) {
         item = catalog.title.mediaSummary
         self.access = access
+        self.artwork = artwork
         self.retry = retry
         _model = State(initialValue: TitleModel(summary: catalog.title.mediaSummary, catalog: catalog))
     }
@@ -127,18 +132,19 @@ struct TitleScreen: View {
         .accessibilityIdentifier("title-\(item.id)")
     }
 
-    /// The metadata source's logo (Cinemeta or TMDB, as Settings chooses),
-    /// then the server's, as mobile merges the provider's title over the
-    /// library summary.
+    /// The handed-over logo, then the metadata source's (Cinemeta or TMDB,
+    /// as Settings chooses), then the server's, as mobile merges the
+    /// provider's title over the library summary.
     private var logoURL: URL? {
-        model.details?.metadata?.logo ?? model.item.logo.flatMap { app.service?.imageURL($0, maxWidth: 1280) }
+        artwork?.logo ?? model.details?.metadata?.logo ?? model.item.logo.flatMap { app.service?.imageURL($0, maxWidth: 1280) }
     }
 
-    /// The metadata source's backdrop, then the server's backdrop or poster,
-    /// then the catalog poster.
+    /// The handed-over backdrop, then the metadata source's, then the
+    /// server's backdrop or poster, then the catalog poster.
     private func backdropURL(_ page: TitlePageGeometry) -> URL? {
         let backdrop = model.item.backdrop ?? model.item.poster
-        return model.details?.metadata?.backdrop
+        return artwork?.backdrop
+            ?? model.details?.metadata?.backdrop
             ?? app.artworkURL(backdrop, points: max(page.metrics.width, page.artworkHeight * 16 / 9), scale: displayScale)
             ?? model.details?.metadata?.poster
     }
@@ -150,6 +156,8 @@ struct TitleScreen: View {
             header: header,
             url: logoURL,
             title: model.item.name,
+            // No text title while the details may still bring a logo.
+            waitsForLogo: logoURL == nil && model.isLoadingDetails,
             page: page
         )
         .padding(.top, page.topInset + 48)
@@ -429,6 +437,7 @@ private struct TitleIdentity: View {
     let header: TitleHeaderState
     let url: URL?
     let title: String
+    let waitsForLogo: Bool
     let page: TitlePageGeometry
 
     var body: some View {
@@ -436,6 +445,7 @@ private struct TitleIdentity: View {
         TitleWordmark(
             url: url,
             title: title,
+            waitsForLogo: waitsForLogo,
             slot: page.wordmarkSlot,
             alignment: page.roomy ? .bottomLeading : .bottom,
             canvasWidth: min(page.metrics.width * 0.96, page.roomy ? 520 : page.metrics.width),

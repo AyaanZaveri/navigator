@@ -30,10 +30,30 @@ enum AppTab: String, Hashable, CaseIterable {
     var accessibilityIdentifier: String { "tab-\(rawValue)" }
 }
 
-/// One pushed route plus the card it zooms out of, if any.
+/// One pushed route plus the card it zooms out of, if any, and the artwork
+/// the tapped hero or card already shows.
 struct RoutePush: Hashable {
     let route: Route
     var zoomSourceID: String?
+    var artwork: TitleArtwork?
+}
+
+/// The backdrop and logo a hero or card already shows for a title. The
+/// title page draws them from its first frame, from the image cache, and
+/// keeps them. It does not wait for its details, fetch the art again, or
+/// swap to another source's art once the details arrive.
+typealias TitleArtwork = PlayerArtwork
+
+extension PlayerArtwork {
+    /// A catalog title's art as the Home hero draws it: the first hero
+    /// candidate already in the image cache (the one on screen), else the
+    /// first candidate, and the title's logo.
+    @MainActor
+    static func catalog(_ title: CatalogTitle) -> TitleArtwork {
+        let sources = ArtworkURL.hero(title)
+        return TitleArtwork(backdrop: sources.first { ImagePipeline.shared.cached($0) != nil } ?? sources.first,
+                            logo: title.logo)
+    }
 }
 
 /// Owns navigation: the selected tab, one path per tab, and full-screen
@@ -41,7 +61,7 @@ struct RoutePush: Hashable {
 /// ask the router to open a `Route`:
 ///
 ///     @Environment(AppRouter.self) private var router
-///     router.open(.title(for: item), zoomSourceID: zoomID)
+///     router.open(.title(for: item), zoomSourceID: zoomID, artwork: artwork)
 ///
 /// `.player` routes present the full-screen player instead of pushing.
 @MainActor
@@ -56,12 +76,13 @@ final class AppRouter {
     }
 
     /// Pushes `route` on the selected tab, or presents the player.
-    func open(_ route: Route, zoomSourceID: String? = nil) {
+    /// `artwork` hands a title page the art its hero or card already shows.
+    func open(_ route: Route, zoomSourceID: String? = nil, artwork: TitleArtwork? = nil) {
         if case let .player(item, mediaSourceID, artwork) = route {
             playback.play(item, mediaSourceID: mediaSourceID, artwork: artwork)
             return
         }
-        paths[tab, default: NavigationPath()].append(RoutePush(route: route, zoomSourceID: zoomSourceID))
+        paths[tab, default: NavigationPath()].append(RoutePush(route: route, zoomSourceID: zoomSourceID, artwork: artwork))
     }
 
     /// Pops the tab back to its root screen.
@@ -208,14 +229,14 @@ struct RouteDestination: View {
     private var content: some View {
         switch push.route {
         case let .movie(item), let .series(item):
-            TitleScreen(item: item)
+            TitleScreen(item: item, artwork: push.artwork)
         case let .episode(series, season, episode):
             // The show's page with that season shown and the episode set for Play.
-            TitleScreen(item: series, episode: EpisodeCoordinates(season: season, episode: episode))
+            TitleScreen(item: series, episode: EpisodeCoordinates(season: season, episode: episode), artwork: push.artwork)
         case let .catalogTitle(entry):
             // A Search title from the public catalog, which need not be in
             // the library or have a signed-in server behind it.
-            CatalogTitleView(entry: entry)
+            CatalogTitleView(entry: entry, artwork: push.artwork ?? .catalog(entry.title))
         case .licenses:
             LicensesView()
         case let .license(id):

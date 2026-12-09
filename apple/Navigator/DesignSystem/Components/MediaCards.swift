@@ -128,7 +128,8 @@ struct MediaCard: View {
     private func open() {
         haptics.play(.selection)
         onOpen?()
-        router.open(catalog.map(Route.catalogTitle) ?? .title(for: item), zoomSourceID: zoomID)
+        router.open(catalog.map(Route.catalogTitle) ?? .title(for: item), zoomSourceID: zoomID,
+                    artwork: catalog.map { .catalog($0.title) })
     }
 
     private var subtitle: String {
@@ -340,7 +341,11 @@ struct ContinueCard: View {
 
     private func open() {
         haptics.play(.selection)
-        router.open(.title(for: item), zoomSourceID: zoomID)
+        // The card's logo is already decoded; the backdrop is the full-size
+        // one the title page draws, not the card's 16:9 crop.
+        var artwork = TitleArtwork.catalog(catalog)
+        artwork.logo = logo
+        router.open(.title(for: item), zoomSourceID: zoomID, artwork: artwork)
     }
 
     private func resume() {

@@ -10,10 +10,14 @@ import UIKit
 ///   300 ms, even on a disk hit. Reduce Motion skips the fade.
 /// - Pale transparent logos get a soft #171717 outline in light mode.
 /// - The title text shows only when there is no logo or every load failed.
+///   With `waitsForLogo`, a missing URL shows nothing until the caller knows
+///   no logo is coming, so the text never flashes before a late logo.
 /// - VoiceOver reads it as one heading with the title's name.
 struct TitleWordmark: View {
     let url: URL?
     let title: String
+    /// True while a logo URL may still arrive (the details are loading).
+    var waitsForLogo = false
     let slot: CGSize
     /// Where the visible ink sits in the slot. `.bottomLeading` on wide
     /// layouts, `.bottom` when centered.
@@ -38,6 +42,7 @@ struct TitleWordmark: View {
     init(
         url: URL?,
         title: String,
+        waitsForLogo: Bool = false,
         slot: CGSize,
         alignment: UnitPoint = .bottom,
         canvasWidth: CGFloat? = nil,
@@ -46,6 +51,7 @@ struct TitleWordmark: View {
     ) {
         self.url = url
         self.title = title
+        self.waitsForLogo = waitsForLogo
         self.slot = slot
         self.alignment = alignment
         self.canvasWidth = canvasWidth
@@ -57,7 +63,7 @@ struct TitleWordmark: View {
             ImagePipeline.shared.cached(url).map { Loaded(image: $0, analysis: ImagePipeline.shared.cachedWordmark(url)) }
         }
         _loaded = State(initialValue: seeded)
-        _visible = State(initialValue: seeded != nil || url == nil)
+        _visible = State(initialValue: seeded != nil || (url == nil && !waitsForLogo))
     }
 
     var body: some View {
@@ -66,7 +72,7 @@ struct TitleWordmark: View {
             .overlay(alignment: .topLeading) {
                 if let loaded {
                     logo(loaded)
-                } else if failed || url == nil {
+                } else if failed || (url == nil && !waitsForLogo) {
                     fallback
                 }
             }
@@ -75,6 +81,10 @@ struct TitleWordmark: View {
             .accessibilityLabel(title)
             .accessibilityAddTraits(.isHeader)
             .task(id: url) { await load() }
+            .onChange(of: waitsForLogo) {
+                // The details came without a logo: show the title text.
+                if !waitsForLogo, url == nil { reveal() }
+            }
     }
 
     private func logo(_ loaded: Loaded) -> some View {
@@ -109,7 +119,7 @@ struct TitleWordmark: View {
     private func load() async {
         guard let url else {
             failed = true
-            visible = true
+            if !waitsForLogo { visible = true }
             return
         }
         // A new URL for the same title (a sharper size, a refreshed logo)

@@ -12,6 +12,9 @@ struct CatalogTitleView: View {
     @Environment(AppModel.self) private var model
 
     let entry: CatalogEntry
+    /// The card's art. The library page that replaces the catalog page keeps
+    /// it, so the backdrop and logo do not go blank and load again.
+    let artwork: TitleArtwork
 
     @State private var availability: LibraryAvailability?
     @State private var libraryItem: MediaItem?
@@ -20,9 +23,9 @@ struct CatalogTitleView: View {
 
     var body: some View {
         if let libraryItem {
-            TitleScreen(item: libraryItem)
+            TitleScreen(item: libraryItem, artwork: artwork)
         } else {
-            TitleScreen(catalog: entry, access: access) { attempt += 1 }
+            TitleScreen(catalog: entry, access: access, artwork: artwork) { attempt += 1 }
                 .task(id: "\(model.service.map { ObjectIdentifier($0).hashValue } ?? 0)-\(attempt)") {
                     await resolveLibraryItem()
                 }

@@ -189,7 +189,10 @@ struct HeroCarousel: View {
     /// page's lower content fades over the rails.
     private func openCurrent() {
         haptics.play(.impact)
-        router.open(.title(for: merged(current).homeItem))
+        // The page draws the hero's backdrop and logo from the image cache on
+        // its first frame instead of fetching them again.
+        let entry = merged(current)
+        router.open(.title(for: entry.homeItem), artwork: .catalog(entry.title))
     }
 
     private var indicators: some View {
