@@ -24,14 +24,6 @@ struct SettingsView: View {
                     identifier: "settings-haptics",
                     value: $settings.hapticsEnabled
                 )
-                if LiquidGlass.isSupported {
-                    SettingsToggleRow(
-                        title: "Liquid Glass",
-                        detail: "Use translucent surfaces when Reduce Transparency is off.",
-                        identifier: "settings-liquid-glass",
-                        value: $settings.liquidGlassEnabled
-                    )
-                }
                 JellyfinSettingsSection()
                     .padding(.top, Spacing.l)
                 MetadataSettingsSection(settings: model.metadataSettings)
