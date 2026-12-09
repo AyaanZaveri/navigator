@@ -192,7 +192,7 @@ struct HeroCarousel: View {
 
     private var indicators: some View {
         #if os(iOS)
-        PageDots(count: items.count, index: selected, weights: visible.weights, titles: items.map(\.title.name),
+        PageDots(count: items.count, index: selected, weights: dotWeights, titles: items.map(\.title.name),
                  select: pick, scrub: scrub, release: finishScrub, cancel: { finishScrub(selected) })
         #else
         PageDots(count: items.count, index: selected, weights: visible.weights, titles: items.map(\.title.name),
@@ -285,8 +285,16 @@ struct HeroCarousel: View {
 
     private struct RailScrub {
         var detent: Int
-        var target: Double
         var position: Double
+    }
+
+    /// The dots sit under the finger during a scrub, even over slides whose
+    /// artwork has not loaded. After a release onto such a slide, they stay
+    /// on it until its artwork is ready and the settle begins.
+    private var dotWeights: [Double] {
+        if let railScrub { return HeroFrame.rail(count: items.count, position: railScrub.position).weights }
+        if let pending, pending.mode.isScrub { return HeroFrame(count: items.count, selected: pending.index).weights }
+        return visible.weights
     }
 
     private struct Settle {
@@ -294,6 +302,10 @@ struct HeroCarousel: View {
             case swipe(velocity: Double)
             case tap
             case scrub
+
+            var isScrub: Bool {
+                if case .scrub = self { true } else { false }
+            }
 
             var duration: Double {
                 switch self {
@@ -375,15 +387,7 @@ struct HeroCarousel: View {
     }
 
     private func advanceFrame(_ delta: Double) {
-        if var railScrub {
-            let step = min(0.15, delta * 9)
-            railScrub.position += min(step, max(-step, railScrub.target - railScrub.position))
-            let preview = HeroFrame.rail(count: items.count, position: railScrub.position)
-            if items.indices.allSatisfy({ preview.weights[$0] == 0 || ready.contains(items[$0].id) }) {
-                frame = preview
-            }
-            self.railScrub = railScrub
-        } else if var swipe {
+        if var swipe {
             let index = wrapped(swipe.anchor + (swipe.target < 0 ? -1 : 1))
             let target = ready.contains(items[index].id) ? swipe.target : 0
             let step = min(0.15, delta * 9)
@@ -415,22 +419,25 @@ struct HeroCarousel: View {
         }
     }
 
+    /// The rail follows the finger directly, with no rate limit, as on mobile.
+    /// A fast scrub reaches the end dots in the same frame as the finger.
     private func scrub(_ position: Double) {
+        var scrub = railScrub ?? RailScrub(detent: selected, position: Double(selected))
         if railScrub == nil {
-            railScrub = RailScrub(detent: selected, target: position, position: Double(selected))
             swipe = nil
             settle = nil
             pending = nil
-            clock.start(advanceFrame)
+            clock.stop()
         }
-        guard var scrub = railScrub else { return }
         let detent = Int(position >= Double(scrub.detent) ? floor(position) : ceil(position))
         if detent != scrub.detent {
             haptics.play(.railDot)
             scrub.detent = detent
         }
-        scrub.target = position
+        scrub.position = position
         railScrub = scrub
+        let loaded = Set(items.indices.filter { ready.contains(items[$0].id) })
+        frame = HeroFrame.rail(count: items.count, position: position, ready: loaded, fallback: selected)
     }
 
     private func finishScrub(_ index: Int) {

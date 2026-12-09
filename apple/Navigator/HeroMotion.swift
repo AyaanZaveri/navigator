@@ -47,10 +47,28 @@ struct HeroFrame: Equatable {
         return Self(weights: nextWeights, offsets: copyOffsets, copyWeights: nextCopyWeights)
     }
 
-    static func rail(count: Int, position: Double) -> Self {
+    /// The rail mix under the finger. With `ready`, the blend uses only the
+    /// nearest ready slide on each side, as `railWeights` does on mobile, so
+    /// the artwork never waits for a slide that has not loaded. The dots pass
+    /// no `ready` and stay under the finger.
+    static func rail(count: Int, position: Double, ready: Set<Int>? = nil, fallback: Int = 0) -> Self {
         let lower = floor(position)
         let biased = lower + HeroMotion.magnetic(position - lower)
-        let weights = (0..<count).map { max(0, 1 - abs(Double($0) - biased)) }
+        var before = Int(floor(biased))
+        var after = Int(ceil(biased))
+        if let ready {
+            while before >= 0, !ready.contains(before) { before -= 1 }
+            while after < count, !ready.contains(after) { after += 1 }
+        }
+        let weights: [Double]
+        if before < 0, after >= count {
+            weights = Self(count: count, selected: fallback).weights
+        } else if before < 0 || after >= count || before == after {
+            weights = Self(count: count, selected: before < 0 ? after : before).weights
+        } else {
+            let fraction = (biased - Double(before)) / Double(after - before)
+            weights = (0..<count).map { $0 == before ? 1 - fraction : $0 == after ? fraction : 0 }
+        }
         let offsets = weights.enumerated().map { index, weight in
             (Double(index) < biased ? -1.0 : 1.0) * (1 - weight)
         }
