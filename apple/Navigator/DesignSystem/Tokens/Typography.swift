@@ -115,6 +115,22 @@ extension TypeRole {
     static let footnote = TypeRole(face: .regular, size: 13, lineHeight: 18, textStyle: .footnote)
     /// Muted helper text. `variant="muted"`: `text-sm`.
     static let caption = TypeRole(face: .regular, size: 14, lineHeight: 20, textStyle: .subheadline)
+    /// The "EPISODE 3" eyebrow on episode cards. 12/15 `font-nav-medium`, 0.4 letter spacing.
+    static let episodeEyebrow = TypeRole(face: .medium, size: 12, lineHeight: 15, textStyle: .caption, tracking: 0.4 / 12)
+    /// Episode card titles. 16/20 `font-nav-medium`.
+    static let episodeTitle = TypeRole(face: .medium, size: 16, lineHeight: 20, textStyle: .callout)
+    /// Episode card synopses. 14/18 `font-nav`.
+    static let episodeSynopsis = TypeRole(face: .regular, size: 14, lineHeight: 18, textStyle: .subheadline)
+    /// Season menu labels and title page rail headings. `text-xl font-nav-semibold`.
+    static let railTitle = TypeRole(face: .semibold, size: 20, lineHeight: 28, textStyle: .title3)
+    /// Cast names. 15/19 `font-nav-semibold`.
+    static let castName = TypeRole(face: .semibold, size: 15, lineHeight: 19, textStyle: .subheadline)
+    /// Cast roles. 14/19 `font-nav`, muted.
+    static let castRole = TypeRole(face: .regular, size: 14, lineHeight: 19, textStyle: .subheadline)
+    /// Stream card headings ("2160p"). `text-[15px] font-nav-semibold`.
+    static let streamHeading = TypeRole(face: .semibold, size: 15, lineHeight: 20, textStyle: .subheadline)
+    /// The episode title beside the iPad stream list. 36/42 `font-nav-semibold tracking-tight`.
+    static let streamEpisodeTitle = TypeRole(face: .semibold, size: 36, lineHeight: 42, textStyle: .largeTitle, tracking: -0.025)
     /// Chips and badges. `text-xs font-nav-medium`.
     static let chip = TypeRole(face: .medium, size: 12, lineHeight: 16, textStyle: .caption)
     /// Hero wordmark fallback when a title has no logo. `text-3xl font-nav-bold tracking-tight`.
