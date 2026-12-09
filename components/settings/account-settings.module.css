@@ -394,7 +394,8 @@
   text-wrap: pretty;
 }
 
-/* Actions on the artwork. Sign in is the solid white action. Sign out is quieter frosted glass. */
+/* Actions on the artwork match the hero's: a solid white action and a borderless frosted one.
+ * They keep the 12px Settings corner, because pills mark playback. */
 .solidAction,
 .glassAction {
   flex: none;
@@ -407,9 +408,10 @@
   color: oklch(0.145 0 0);
 }
 
+/* The border stays transparent, so forced-colors mode still draws an edge. */
 .glassAction {
-  border-color: rgb(255 255 255 / 22%);
-  background: rgb(255 255 255 / 16%);
+  border-color: transparent;
+  background: rgb(255 255 255 / 14%);
   color: #fff;
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
@@ -423,7 +425,8 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .glassAction:hover { background: rgb(255 255 255 / 24%); }
+  .glassAction:hover { background: rgb(255 255 255 / 20%); }
+  .solidAction:hover { background: rgb(255 255 255 / 92%); opacity: 1; }
 }
 
 @container settings-panel (max-width: 24rem) {
