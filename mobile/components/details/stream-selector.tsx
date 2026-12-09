@@ -53,6 +53,8 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
   const [screenClosing, setScreenClosing] = useState(false);
   const closingScreen = useRef(false);
   const completedDismissal = useRef(false);
+  /** Set when sign-in succeeds. The sign-in sheet closes first, then the streams open. */
+  const showStreamsAfterSignIn = useRef(false);
   const preferredPresentation = signInPresentation(width, insets);
   const [accountPresentation, setAccountPresentation] = useState<'sheet' | 'dialog'>(preferredPresentation);
   const [tabletClosing, setTabletClosing] = useState(false);
@@ -88,6 +90,14 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
   }, []);
   const dismissed = useCallback(() => {
     if (completedDismissal.current) return;
+    if (showStreamsAfterSignIn.current) {
+      showStreamsAfterSignIn.current = false;
+      visible.current = false;
+      setTabletClosing(false);
+      setSnapshot(emptyStreamSnapshot(true));
+      setRetry(value => value + 1);
+      return;
+    }
     completedDismissal.current = true;
     visible.current = false;
     cancelRequests();
@@ -159,6 +169,11 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     return () => sub.remove();
   }, [open, screenVisible, close]);
 
+  const signedIn = useCallback(() => {
+    showStreamsAfterSignIn.current = true;
+    close();
+  }, [close]);
+
   const select = useCallback((playback: StreamPlayback) => {
     if (pendingPlayback.current || closingScreen.current || completedDismissal.current || !open) return;
     pendingPlayback.current = playback;
@@ -170,7 +185,7 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
   if (snapshot.signedIn !== true) {
     const AccountScrollView = accountDialog ? ScrollView : BottomSheetScrollView;
     const account = snapshot.signedIn === false ? (isStoreBuild
-      ? <JellyfinSignIn onClose={close} onSuccess={reload} presentation={accountDialog ? 'dialog' : 'sheet'} />
+      ? <JellyfinSignIn onClose={close} onSuccess={signedIn} presentation={accountDialog ? 'dialog' : 'sheet'} />
       : <StreamSignIn onClose={close} onSuccess={close} presentation={accountDialog ? 'dialog' : 'sheet'} />) : (
       <AccountScrollView accessibilityViewIsModal accessible={false} onAccessibilityEscape={close} contentContainerStyle={styles.body}>
         {snapshot.complete ? <>
