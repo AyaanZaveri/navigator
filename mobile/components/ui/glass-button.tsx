@@ -32,9 +32,12 @@ export function GlassButton({ surfaceStyle, glassAppearance, glassTintColor, and
         style={[styles.compactSurface, props.size === 'icon-compact' ? styles.compactIcon : styles.compactPill, surfaceStyle]}
         fallbackStyle={{ backgroundColor: glassTintColor ?? theme.secondary, borderWidth: 0 }}>{content}</GlassSurface>} />;
   }
-  return <GlassSurface isInteractive={!props.disabled && !props.loading} appearance={glassAppearance} tintColor={glassTintColor} style={[{ borderRadius: 999, padding: 0 }, surfaceStyle]}
+  // Button skips its disabled opacity under native glass. Here the label is a
+  // child of the glass, so fade only the label, as Android fades the button.
+  const inert = props.disabled || props.loading;
+  return <GlassSurface isInteractive={!inert} appearance={glassAppearance} tintColor={glassTintColor} style={[{ borderRadius: 999, padding: 0 }, surfaceStyle]}
     fallbackStyle={{ backgroundColor: glassTintColor ?? theme.secondary, borderWidth: 0 }}>
-    <Button {...props} variant="ghost" nativePressFeedback={nativeGlass} className={materialClassName} style={[{ backgroundColor: 'transparent', borderWidth: 0 }, props.style]} />
+    <Button {...props} variant="ghost" nativePressFeedback={nativeGlass} className={cn(materialClassName, nativeGlass && inert && 'opacity-50')} style={[{ backgroundColor: 'transparent', borderWidth: 0 }, props.style]} />
   </GlassSurface>;
 }
 

@@ -59,12 +59,16 @@ export function DetailActions({ item, episode, resumePosition, episodes, onShuff
     <View className="flex-row items-center gap-2" testID="detail-actions">
       <View className="flex-1">
         {missing ? (
-          // A status, not a control: a flat muted capsule in the Play button's
-          // slot and shape. It has no glass, border or press feedback.
-          <View testID="detail-not-in-library" accessible accessibilityRole="text" className="min-h-12 flex-row items-center justify-center gap-2 rounded-full bg-muted px-4">
-            <Icon as={ServerOff} size={18} color={theme.mutedForeground} accessible={false} />
-            <Text className="shrink text-[15px] font-nav-medium text-muted-foreground">Not in your Jellyfin library</Text>
-          </View>
+          // The same glass button as Like, disabled: there is nothing to play.
+          <GlassButton
+            testID="detail-not-in-library"
+            accessibilityLabel="Not in your Jellyfin library"
+            accessibilityHint="Add this title to your Jellyfin server to play it"
+            className="rounded-full min-h-12"
+            disabled>
+            <Icon as={ServerOff} size={20} />
+            <Text className="shrink text-[17px] font-nav-semibold" numberOfLines={1}>Not in your Jellyfin library</Text>
+          </GlassButton>
         ) : <GlassButton
           testID="detail-play"
           accessibilityLabel={detail ? `${verb} ${detail}` : verb}
