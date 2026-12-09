@@ -2,8 +2,6 @@ import { ArtworkScrim, ProgressiveArtwork } from '@/components/effects/progressi
 import { useViewport } from '@/lib/viewport';
 import { offerTitleArtworkHandoff } from '@/lib/title-artwork-handoff';
 import { GlassSurface, useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
-import { useMediaZoomEnabled } from '@/components/media/media-zoom-source';
-import { useMediaZoomLayer } from '@/components/media/media-zoom-layer';
 import { GlassButton } from '@/components/ui/glass-button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
@@ -20,10 +18,9 @@ import { rememberDisplayedArtwork, skipCachedArtworkReveal } from '@/lib/artwork
 import { ARTWORK_REVEAL_TIMING } from '@/components/media/revealing-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
-import { Link } from 'expo-router';
 import { ArrowRight } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { I18nManager, PixelRatio, Platform, Pressable, StyleSheet, Text as NativeText, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { interpolateColor, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
@@ -181,20 +178,8 @@ function SlideDot({ index, light, weights }: {
   </View>;
 }
 
-/** The featured View button triggers the link, but UIKit zooms the whole
- * stable hero rectangle rather than the small button. The pan and rail keep
- * their own gesture ownership, outside the link's actual hit target. */
-function HeroZoomTrigger({ children, onPress }: {
-  children: (onPress?: (event: GestureResponderEvent) => void) => ReactElement;
-  onPress?: (event: GestureResponderEvent) => void;
-}) {
-  return <Link.AppleZoom>{children(onPress)}</Link.AppleZoom>;
-}
-
-export const HomeHero = memo(function HomeHero({ focused, items, onOpen, onPrepare, onArtworkChange, scrollY, edgeStretch }: { focused: boolean; items: MediaItem[]; onOpen: (item: MediaItem) => void; onPrepare: (item: MediaItem) => void; onArtworkChange: (uri?: string) => void; scrollY: SharedValue<number>; edgeStretch: SharedValue<number> }) {
+export const HomeHero = memo(function HomeHero({ focused, items, onOpen, onArtworkChange, scrollY, edgeStretch }: { focused: boolean; items: MediaItem[]; onOpen: (item: MediaItem) => void; onArtworkChange: (uri?: string) => void; scrollY: SharedValue<number>; edgeStretch: SharedValue<number> }) {
   const { width, height, insets: { top, left, right } } = useViewport();
-  const zoomEnabled = useMediaZoomEnabled();
-  const zoomLayer = useMediaZoomLayer(zoomEnabled);
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
   const light = colorScheme !== 'dark';
@@ -259,7 +244,7 @@ export const HomeHero = memo(function HomeHero({ focused, items, onOpen, onPrepa
   });
   const fullArtwork = slides.map(({ key, index, uri }) => <ArtworkLayer key={'full:' + key} background={uri} index={index} current={index === selection} light={light} weights={fullArtworkWeights} cacheComposite={android && focused} onArtworkReady={onArtworkReady} onArtworkError={onArtworkError} />);
   const renderHero = (onPress?: (event: GestureResponderEvent) => void) => (
-    <View collapsable={false} testID="home-hero" style={{ minHeight: layout.height, paddingTop: top + 24, paddingBottom: layout.bottomGap, backgroundColor: theme.background, zIndex: Platform.OS === 'ios' ? (zoomLayer.raised ? 10 : 1) : undefined }} className="relative justify-end">
+    <View collapsable={false} testID="home-hero" style={{ minHeight: layout.height, paddingTop: top + 24, paddingBottom: layout.bottomGap, backgroundColor: theme.background, zIndex: Platform.OS === 'ios' ? 1 : undefined }} className="relative justify-end">
       {/* Clip only the artwork. Native glass shadows must fall naturally
           beyond the hero so they do not end in a visible horizontal seam. */}
       <Animated.View pointerEvents="none" onLayout={onArtworkLayout} style={[styles.artworkStage, artworkMotion]}>
@@ -317,11 +302,11 @@ export const HomeHero = memo(function HomeHero({ focused, items, onOpen, onPrepa
       </View>
     </View>
   );
-  if (!zoomEnabled) return renderHero(() => { offerTitleArtworkHandoff(mediaKey(entry), activeArtwork); onOpen(entry); });
-  return <Link href={{ pathname: entry.type === 'movie' ? '/movie/[id]' : '/series/[id]', params: { id: entry.id } }} push asChild
-    onPress={() => { offerTitleArtworkHandoff(mediaKey(entry), activeArtwork); zoomLayer.activate(); onPrepare(entry); }}>
-    <HeroZoomTrigger>{renderHero}</HeroZoomTrigger>
-  </Link>;
+  // The hero spans the full width from the top edge, so a UIKit zoom back to
+  // it cannot scale. It only clips the title page to the hero's height and
+  // fades the page text over the rails. Featured titles use the standard push
+  // and pop instead; catalog and resume cards keep the zoom.
+  return renderHero(() => { offerTitleArtworkHandoff(mediaKey(entry), activeArtwork); onOpen(entry); });
 });
 
 const styles = StyleSheet.create({

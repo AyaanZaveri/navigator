@@ -20,7 +20,6 @@ test('the hero hands only its latest, recent artwork to the matching title', () 
 
 test('the hero offers its displayed artwork and the title page draws it from the first frame', () => {
   const hero = readFileSync(new URL('../components/home/home-hero.tsx', import.meta.url), 'utf8');
-  assert.match(hero, /onPress=\{\(\) => \{ offerTitleArtworkHandoff\(mediaKey\(entry\), activeArtwork\); zoomLayer\.activate\(\); onPrepare\(entry\); \}\}/);
   assert.match(hero, /renderHero\(\(\) => \{ offerTitleArtworkHandoff\(mediaKey\(entry\), activeArtwork\); onOpen\(entry\); \}\)/);
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   assert.match(detail, /useState\(\(\) => titleArtworkHandoff\(`\$\{type\}:\$\{id\}`\)\)/);

@@ -144,7 +144,7 @@ export default function HomeScreen() {
   const showCatalogPlaceholder = !sections.length && (accountPending || (libraryMode ? libraryQuery.isPending : (!!tmdbToken && tmdb.pending) || query.isPending));
   const discoveryFailed = !libraryMode && !!tmdbToken && tmdb.failed;
   const hasCatalogFooter = showCatalogPlaceholder || discoveryFailed;
-  const hero = hasHero ? <HomeHero focused={focused} items={featured} onOpen={open} onPrepare={prepareTitle} onArtworkChange={setArtworkUri} scrollY={scrollY} edgeStretch={edgeStretch} />
+  const hero = hasHero ? <HomeHero focused={focused} items={featured} onOpen={open} onArtworkChange={setArtworkUri} scrollY={scrollY} edgeStretch={edgeStretch} />
     : heroPending ? <HomeLoadingHero layout={heroGeometry} /> : <View className="items-center justify-center gap-4 px-8" style={{ minHeight: 380, paddingTop: insets.top + 64 }}>
         {heroFailed ? <>
           <Text className="text-center text-xl font-nav-semibold">{libraryMode ? 'Could not load your library' : 'Featured titles are unavailable'}</Text><Text className="text-center text-muted-foreground">Check your connection and try again.</Text>

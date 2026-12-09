@@ -69,7 +69,7 @@ test('the active zoom card, real list cell and every Home ancestor outrank the h
   const hero = source('components/home/home-hero.tsx');
   const rail = source('components/media/horizontal-rail.tsx');
   const search = source('app/(tabs)/search.tsx');
-  const heroZ = Number(hero.match(/zIndex: Platform\.OS === 'ios' \? \(zoomLayer.raised \? \d+ : (\d+)/)?.[1]);
+  const heroZ = Number(hero.match(/zIndex: Platform\.OS === 'ios' \? (\d+)/)?.[1]);
   const zoomZ = Number(layer.match(/raised: \{ zIndex: (\d+) \}/)?.[1]);
   assert.ok(zoomZ > heroZ);
   assert.match(layer, /active\?\.cell === id/);
@@ -96,16 +96,14 @@ test('the active zoom card, real list cell and every Home ancestor outrank the h
   }
 });
 
-test('featured title View links share the native interactive zoom with catalog and resume cards', () => {
+test('featured title View pushes the standard page instead of zooming from the full-width hero', () => {
   const hero = source('components/home/home-hero.tsx');
   const home = source('app/(tabs)/index.tsx');
-  assert.match(hero, /const zoomEnabled = useMediaZoomEnabled\(\)/);
-  assert.match(hero, /function HeroZoomTrigger[\s\S]*?return <Link\.AppleZoom>\{children\(onPress\)\}<\/Link\.AppleZoom>/);
+  // A zoom back to a full-width, top-anchored hero cannot scale; it only clips the page.
+  assert.doesNotMatch(hero, /Link\.AppleZoom|HeroZoomTrigger|useMediaZoomLayer|useMediaZoomEnabled/);
+  assert.match(hero, /return renderHero\(\(\) => \{ offerTitleArtworkHandoff\(mediaKey\(entry\), activeArtwork\); onOpen\(entry\); \}\);/);
   assert.match(hero, /const renderHero = \(onPress[^\n]*\) => \(\s*<View collapsable=\{false\} testID="home-hero"/);
-  assert.match(hero, /if \(!zoomEnabled\) return renderHero\(\(\) => \{ offerTitleArtworkHandoff\(mediaKey\(entry\), activeArtwork\); onOpen\(entry\); \}\)/);
-  assert.match(hero, /return <Link href=\{\{ pathname: entry.type === 'movie' \? '\/movie\/\[id\]' : '\/series\/\[id\]', params: \{ id: entry.id \} \}\} push asChild/);
-  assert.match(hero, /onPress=\{\(\) => \{ offerTitleArtworkHandoff\(mediaKey\(entry\), activeArtwork\); zoomLayer.activate\(\); onPrepare\(entry\); \}\}/);
-  assert.match(hero, /<HeroZoomTrigger>\{renderHero\}<\/HeroZoomTrigger>/);
   assert.match(hero, /<GlassButton testID="hero-primary"[\s\S]*?onPress=\{onPress\}/);
-  assert.match(home, /<HomeHero[^>]*onPrepare=\{prepareTitle\}/);
+  assert.match(home, /<HomeHero[^>]*onOpen=\{open\}/);
+  assert.doesNotMatch(home, /onPrepare=/);
 });
