@@ -1,0 +1,115 @@
+name: Native iOS IPA
+
+# Builds the unsigned Release IPA of the native Swift app (apple/) for
+# iPhone and iPad. Each phase is its own step, so the log shows its time.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/native-ios-ipa]
+
+concurrency:
+  group: native-ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DERIVED_DATA: ${{ github.workspace }}/.ci/derived-data
+  SPM_CHECKOUTS: ${{ github.workspace }}/.ci/spm
+  # Xcode 27 compilation cache, outside DerivedData so it can be restored on
+  # its own. Keys are content hashes, so a fresh checkout still hits.
+  CAS_PATH: ${{ github.workspace }}/.ci/compilation-cache
+
+jobs:
+  ipa:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Select Xcode 27.2
+        id: toolchain
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+          echo "id=$(xcodebuild -version | tr '\n' '-' | tr -d ' ')" >> "$GITHUB_OUTPUT"
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+
+      - name: Restore SwiftPM checkouts and binary artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.SPM_CHECKOUTS }}
+          key: spm-${{ steps.toolchain.outputs.id }}-${{ hashFiles('apple/**/Package.resolved') }}
+
+      - name: Restore the compilation cache
+        id: cas
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CAS_PATH }}
+          key: cas-release-iphoneos-${{ steps.toolchain.outputs.id }}-${{ github.sha }}
+          restore-keys: |
+            cas-release-iphoneos-${{ steps.toolchain.outputs.id }}-
+
+      - name: Resolve packages from Package.resolved
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project apple/Navigator.xcodeproj -scheme Navigator \
+            -clonedSourcePackagesDirPath "$SPM_CHECKOUTS" \
+            -onlyUsePackageVersionsFromResolvedFile
+
+      - name: Build the unsigned Release app
+        # `archive` is not needed for an unsigned IPA. Xcode can print a
+        # spurious `error:` line and still succeed, so trust the exit code.
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project apple/Navigator.xcodeproj -scheme Navigator \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$DERIVED_DATA" \
+            -clonedSourcePackagesDirPath "$SPM_CHECKOUTS" \
+            -disableAutomaticPackageResolution \
+            -skipPackagePluginValidation -skipMacroValidation \
+            -showBuildTimingSummary \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$CAS_PATH" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' \
+            | tee "$RUNNER_TEMP/build.log" | grep -E '^(\*\*|error:|warning: .*Navigator/)|Build Timing Summary|^[A-Za-z]+ \([0-9]+ tasks?\)' || true
+          echo "Cache hits: $(grep -c 'Cache hit' "$RUNNER_TEMP/build.log" || true)"
+          echo "Cache misses: $(grep -c 'Cache miss' "$RUNNER_TEMP/build.log" || true)"
+          test -d "$DERIVED_DATA/Build/Products/Release-iphoneos/Navigator.app"
+
+      - name: Save the compilation cache
+        if: always() && steps.cas.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CAS_PATH }}
+          key: cas-release-iphoneos-${{ steps.toolchain.outputs.id }}-${{ github.sha }}
+
+      - name: Package and verify the IPA
+        run: |
+          app="$DERIVED_DATA/Build/Products/Release-iphoneos/Navigator.app"
+          info="$app/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$info")" = app.navigator.apple.prototype
+          test "$(lipo -archs "$app/Navigator")" = arm64
+          test -s "$app/NavigatorKit_NavigatorKit.bundle/NetworkMarks.json"
+          for library in avcodec avformat avutil swresample swscale avfilter dav1d zimg zvbi; do
+            test -f "$app/Frameworks/AetherLib${library}.framework/AetherLib${library}"
+          done
+          test ! -e "$app/embedded.mobileprovision"
+          output="$RUNNER_TEMP/ipa"
+          mkdir -p "$output/Payload"
+          ditto "$app" "$output/Payload/Navigator.app"
+          ipa="$output/Navigator-Swift-iOS-${GITHUB_SHA::8}-unsigned.ipa"
+          (cd "$output" && ditto -c -k --keepParent Payload "$(basename "$ipa")")
+          unzip -tq "$ipa"
+          ls -l "$ipa"
+          echo "IPA=$ipa" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ env.IPA }}
+          archive: false
+          if-no-files-found: error

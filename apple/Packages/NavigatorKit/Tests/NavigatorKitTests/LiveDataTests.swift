@@ -61,14 +61,22 @@ struct LiveDataTests {
     }
 }
 
+/// Reads the owner's test server. Set NAVIGATOR_LIVE_OWNER=1 and pass the
+/// server in NAVIGATOR_OWNER_ADDRESS, NAVIGATOR_OWNER_USER and
+/// NAVIGATOR_OWNER_PASSWORD_FILE. Keep these values out of the repository.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["NAVIGATOR_LIVE_OWNER"] == "1" &&
+    ProcessInfo.processInfo.environment["NAVIGATOR_OWNER_ADDRESS"] != nil &&
+    ProcessInfo.processInfo.environment["NAVIGATOR_OWNER_USER"] != nil &&
     ProcessInfo.processInfo.environment["NAVIGATOR_OWNER_PASSWORD_FILE"] != nil))
 struct LiveOwnerDataTests {
     @Test func readsF1VersionsAndSeveranceEpisodes() async throws {
         let file = try #require(ProcessInfo.processInfo.environment["NAVIGATOR_OWNER_PASSWORD_FILE"])
         let password = try String(contentsOf: URL(filePath: file), encoding: .utf8).trimmingCharacters(in: .newlines)
-        let session = try await JellyfinService.signIn(address: "https://aiometadata.stremio.ru/jellyfin/01590c0e-6bb9-413b-90d2-792b569ede81",
-                                                     username: "Duck", password: password, deviceID: "navigator-owner-data-tests", clientInfo: liveClient)
+        let environment = ProcessInfo.processInfo.environment
+        let address = try #require(environment["NAVIGATOR_OWNER_ADDRESS"])
+        let user = try #require(environment["NAVIGATOR_OWNER_USER"])
+        let session = try await JellyfinService.signIn(address: address,
+                                                     username: user, password: password, deviceID: "navigator-owner-data-tests", clientInfo: liveClient)
         let service = JellyfinService(session: session, clientInfo: liveClient)
         let index = try await service.loadLibraryIndex()
         let movieID = try #require(try await service.findLibraryItem(kind: .movie, imdbID: "tt16311594", index: index))
