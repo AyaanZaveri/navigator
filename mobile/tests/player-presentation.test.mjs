@@ -317,7 +317,9 @@ test('player uses iOS Liquid Glass and inexpensive Android chrome, landscape lau
   assert.match(catalog, /nativeControls=\{false\}/);
   assert.match(catalog, /surfaceType="surfaceView"/);
   assert.match(catalog, /orientation:\s*'landscape'/);
-  assert.match(catalog, /screenOrientation=\{restoringOrientation \? 'default' : 'landscape'\}/);
+  // Closing the player returns to the app orientation: portrait on phones.
+  assert.match(catalog, /screenOrientation=\{restoringOrientation \? appOrientation : 'landscape'\}/);
+  assert.match(catalog, /restoringOrientation \? \{ orientation: appOrientation \} : \{ orientation: 'landscape' \}/);
   assert.match(catalog, /<StatusBar style="light" hidden/);
   assert.match(catalog, /<Screen activityState=\{2\} statusBarHidden=\{!barsRestored\} navigationBarHidden=\{!barsRestored\}/);
   assert.match(catalog, /autoHideHomeIndicator: true/);
