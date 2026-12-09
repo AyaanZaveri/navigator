@@ -1,0 +1,46 @@
+# Signs in to any Jellyfin server through the sign-in form, signing out
+# first when a session is already open. Pass the address, user and password
+# as environment values; keep the password out of files and logs:
+#   maestro test -e NAV_SERVER=<address> -e NAV_USER=<user> \
+#     -e NAV_PASSWORD="$(cat <password file>)" apple/maestro/sign-in-server.yaml
+# Maestro writes environment values to ~/.maestro/tests/<run>/maestro.log
+# even with --debug-output set, so delete that run folder afterwards.
+appId: app.navigator.apple.prototype
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "home-hero|sign-in-address"
+    timeout: 30000
+# Sign out sits in the footer at the end of Home.
+- runFlow:
+    when:
+      visible:
+        id: home-hero
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: sign-out
+          direction: DOWN
+          timeout: 20000
+      - tapOn:
+          id: sign-out
+      - extendedWaitUntil:
+          visible:
+            id: sign-in-address
+          timeout: 10000
+- tapOn:
+    id: sign-in-address
+- inputText: ${NAV_SERVER}
+- tapOn:
+    id: sign-in-username
+- inputText: ${NAV_USER}
+- tapOn:
+    id: sign-in-password
+- inputText: ${NAV_PASSWORD}
+- tapOn:
+    id: sign-in-submit
+- extendedWaitUntil:
+    visible:
+      id: home-hero
+    timeout: 60000

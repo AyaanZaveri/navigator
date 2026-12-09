@@ -44,14 +44,15 @@ Build settings today: `SUPPORTED_PLATFORMS` covers iphoneos and appletvos, `TARG
 | Server address candidates (`ServerAddress`) | NavigatorKit | NavigatorKit |
 | Home layout rules (`HomeLayout`) | NavigatorKit | NavigatorKit |
 | Persistence (Home and title cache, library index) | none | NavigatorKit |
-| Playback state (resume, reporting, track choice) | none | NavigatorKit |
+| Playback state (resume, reporting, track choice) | NavigatorKit (`PlaybackSession`, `PlaybackReportSchedule`) | NavigatorKit |
 | Settings (appearance, haptics, subtitle style) | none | NavigatorKit, read by the app |
-| `PlayerEngine` protocol and AVPlayer adapter | in `PlayerView.swift` | NavigatorKit |
+| `PlayerEngine` protocol, AetherEngine and AVPlayer adapters | NavigatorPlayer package | NavigatorPlayer package |
+| Player chrome, gestures, drawer, subtitles | `Navigator/Player/` | app target |
 | Screens, focus, gestures, haptics | app target | app target |
 
 Platform UI stays in the app target:
 
-- `#if os(tvOS)` for TV-only code, such as `onExitCommand` in `PlayerView`.
+- `#if os(tvOS)` for TV-only code, such as `onExitCommand` in `PlayerScreen`.
 - tvOS uses the focus engine: `focusable`, `@FocusState`, `focusSection`, button styles that lift on focus. No touch gestures.
 - iOS-only items (status bar, haptics, PiP flags, orientation) sit behind `#if os(iOS)`.
 - Keep shared views small so most `#if` blocks stay at the edges.
@@ -87,7 +88,6 @@ Facts verified 2026-12-08:
 
 ### Not built yet
 
-- Playback reporting (`/Sessions/Playing`, `/Progress`, `/Stopped`). The mobile app does this (`jellyfinReportsFor` in `mobile/lib/jellyfin-api.ts`, `saveResumePosition` in `mobile/lib/jellyfin-session.ts`). Without it, resume points and Continue Watching do not update.
 - Mark played, remove from Continue Watching, favorites.
 - Search, library browsing, people.
 - Quick Connect and multiple servers or users.
@@ -111,21 +111,24 @@ Context:
 ### Decision
 
 1. AetherEngine is the primary engine. It keeps one engine across mobile, desktop and the new app, runs on tvOS, and covers MKV, ASS and HDR.
-2. AVPlayer stays for the prototype and as a fallback. Today `PlayerView` uses `AVPlayerViewController` with the device profile above.
+2. AVPlayer stays as a fallback. `PlayerModel` opens AetherEngine first and falls back to AVPlayer on the server's HLS when AetherEngine fails to load.
 3. mpv through MPVUI is the option to evaluate if AetherEngine stalls.
 
 ### `PlayerEngine` protocol
 
-A small protocol in NavigatorKit so screens and tests do not depend on one engine:
+A small `Observable` protocol in the NavigatorPlayer package (`PlayerEngine.swift`) so screens and tests do not depend on one engine:
 
-- `load(url:headers:start:)`, `play()`, `pause()`, `seek(to:)`, `rate`
-- published `state`, `position`, `duration`, `buffered`
-- `audioTracks`, `subtitleTracks`, `select(audio:)`, `select(subtitle:)`
-- `subtitleCues` stream for host-drawn text subtitles
-- `thumbnail(at:)` for scrub previews
-- `deviceProfile` so the server knows what the engine plays
+- `load(_:)`, `play()`, `pause()`, `seek(to:)`, `setRate(_:)`, `stop()`
+- observed `status`, `position`, `duration`, `buffered`, `hasFirstFrame`, `isBuffering`, `rate`
+- `audioTracks`, `subtitleTracks`, `selectAudioTrack(_:)`, `selectSubtitleTrack(_:)`
+- `subtitleText` and `subtitleBitmaps` for host-drawn subtitles
+- `chapters`, `videoFit`, `thumbnail(at:maxWidth:)` and `prewarmThumbnails()` for scrub and chapter previews when the origin cannot be read
+- `makeVideoView()`, `pictureRect(in:)` and the Picture in Picture hooks
+- `client` (a NavigatorKit `PlaybackClient`) picks the device profile, so the server knows what the engine plays
 
-The app target supplies the video view for each engine. The player chrome is Navigator's own on iOS. tvOS can start with the system transport bar on AVPlayer and move to custom chrome with AetherEngine.
+Scrub and chapter previews come first from `OriginPreviewSession`, which reads keyframes from the file's origin with HTTP range requests and decodes them in hardware, as the mobile and desktop apps do. It needs no engine, so it works the same under AetherEngine and AVPlayer.
+
+Pure rules (timeline math, clocks, layout metrics, track names, WebVTT, preview planning) live in `NavigatorPlayerCore`, which has no engine dependency and carries the unit tests. The player chrome is Navigator's own on every platform, including tvOS.
 
 ## 5. Feature inventory and parity phases
 
@@ -140,13 +143,15 @@ Sources: `mobile/DESIGN.md`, `mobile/MOBILE-ROADMAP.md`, `mobile/app/`, `mobile/
 | Rails: Continue Watching, recent movies, recent shows | `HomeView.swift` |
 | Title page with Play and overview | `TitleView.swift` |
 | Series Play picks the first unwatched episode | `JellyfinService.playTarget` |
-| AVPlayer playback with resume start and PiP flag | `PlayerView.swift` |
+| AVPlayer playback with resume start and PiP flag | `PlayerView.swift`, since replaced by `Navigator/Player/` |
 | Rotation and window resize re-layout | `LayoutMetrics.swift` |
 | Sign out | `HomeView.swift` |
 
 ### Phase 2: core parity
 
 Goal: a Jellyfin user can browse, pick an episode, and watch with correct resume.
+
+Done: playback reporting, AetherEngine behind `PlayerEngine`, the player chrome, the loading state, track selection, host-drawn subtitles, external VTT subtitles and phones in landscape inside the player. Version choice has its API: `JellyfinService.mediaVersions(for:)` lists the versions and `PlaybackController.play(_:mediaSourceID:)` plays one; the picker belongs to the title page. Also done ahead of their phases: chapters drawer and notches, scrub previews and the speed menu (Phase 3), Picture in Picture with AetherEngine and Now Playing (Phase 4).
 
 | Feature | Mobile source |
 |---|---|
@@ -254,6 +259,7 @@ Maestro drives native apps. Flows in `apple/maestro`, app ID `app.navigator.appl
 | `rotate-hero-page.yaml` | Third hero page stays selected across turns |
 | `title-rotate.yaml` | Title page survives turns |
 | `play-title.yaml` | Title page Play opens the player; clock screenshots ten seconds apart |
+| `player-controls.yaml` | The clock advances, chrome comes back on a tap and the tracks drawer opens and closes (iPhone landscape) |
 
 Accessibility identifiers in place:
 
@@ -262,7 +268,7 @@ Accessibility identifiers in place:
 | Sign-in | `sign-in-address`, `sign-in-username`, `sign-in-password`, `sign-in-submit`, `sign-in-error` |
 | Home | `home`, `home-hero`, `hero-view-<id>`, `hero-play-<id>`, `hero-dots`, `rail-continue`, `rail-movies`, `rail-shows`, `poster-<id>`, `continue-<id>`, `sign-out` |
 | Title | `title-<id>`, `title-play`, `title-overview` |
-| Player | `player`, `player-video`, `player-close` |
+| Player | `player`, `player-video`, `player-close`, `player-play-pause`, `player-back-10`, `player-forward-10`, `player-timeline`, `player-elapsed`, `player-remaining`, `player-tracks`, `player-chapters`, `player-speed`, `player-fit`, `player-pip`, `player-title`, `player-metadata`, `player-loading`, `player-first-frame`, `player-progressed`, `player-scrub-preview`, `player-subtitle`, `player-drawer-tracks`, `player-drawer-chapters`; full list in `README.md` |
 
 Every new control gets an identifier before its flow is written.
 
@@ -280,7 +286,7 @@ Every new control gets an identifier before its flow is written.
 
 ### Test data
 
-Only the public demo server: demo.jellyfin.org/stable, user `demo`, empty password. It resets daily at 06:00 ET.
+Automated checks use the public demo server: demo.jellyfin.org/stable, user `demo`, empty password. It resets daily at 06:00 ET. Its titles are MP4 with H.264 and AAC only, so Matroska, HEVC, Dolby Vision, several tracks, subtitles and chapters were checked by hand on a private server of the owner's (`sign-in-server.yaml`).
 
 ## 8. Verified so far
 
@@ -288,7 +294,14 @@ Only the public demo server: demo.jellyfin.org/stable, user `demo`, empty passwo
 - Window resize from 1032x1376 to 375x685 and back re-layouts live during the drag. No jump after release.
 - With the hero paged to its third title, the same resize keeps that title whole and selected. No frame lands between pages.
 - The compact hero at 375 points lays out correctly.
-- Playback on the iPad simulator: title page Play opens `AVPlayerViewController`, resumes at 0:22:06 and keeps advancing. The first frame takes about 14 seconds on the demo server. The prototype close button overlaps the system PiP and AirPlay buttons; the custom player chrome replaces both.
+- Native player with AetherEngine on the iPhone 17 Pro simulator, then one pass on an iPad Air 11-inch (M4) simulator (2026-12-09):
+  - On the owner's server, F1 (2025), a 4K Dolby Vision Matroska file with TrueHD and about 50 media sources, direct plays from the first source. Severance S1E1 (1080p H.264, DTS) plays with its episode line.
+  - Scrub previews read from the origin: a far drag on F1 shows the frame at 2:04:12 within about 2 seconds. Chapter thumbnails fill for every Severance chapter.
+  - Embedded SRT (two F1 tracks, one Severance track), external WebVTT and PGS subtitles draw. Audio switching, the chapters drawer and chapter jumps work.
+  - On the demo server, `testClockAdvancesAndScrubSeeks`, `testPlaysRequestedItem` and `testSeekThenCloseReportsProgress` pass. After the close test the server's resume list has Dracula at 2233 of 4466 seconds, the point the test seeked to.
+  - Close returns to the title page, and Home shows Continue Watching after the reload. Close used to activate across the whole top bar, because SwiftUI merged the bar's spacers into its accessibility frame; the bar is now an accessibility container.
+  - On the iPad, F1 and Severance S1E1 pass `testPlaysRequestedItem`: subtitles draw, the tracks and chapters drawers open with chapter thumbnails, and a far scrub shows its preview before the seek lands.
+  - `player-controls.yaml` stalled on the demo server after the first frame. The demo was serving about 120 KB/s, below Dracula's bitrate; the XCUITests with the same steps passed just before.
 - tvOS builds for `generic/platform=tvOS Simulator`. No tvOS simulator runtime is installed, so focus and Siri Remote behavior are unverified.
 
 ## 9. Open risks and questions
@@ -302,19 +315,18 @@ Only the public demo server: demo.jellyfin.org/stable, user `demo`, empty passwo
 | swift-nio from jellyfin-sdk-swift | Build time and size. Revisit if it hurts. |
 | Full build scope | Stremio, Cinemeta and TMDB. See section 5. |
 | Hand-written `project.pbxproj` | Fine for now. Move to XcodeGen or Tuist if merges or new targets get painful. |
-| No playback reporting | Resume and Continue Watching do not update yet. First Phase 2 item. |
-| iPhone layout unchecked | `LayoutMetrics` has compact values, but no iPhone run yet. Phones should lock to portrait outside the player. |
-| Engine versions | AetherEngine needs Swift 6.4 and Xcode 27; NavigatorKit uses tools version 6.1. Check the toolchain when adding it. |
+| iPhone layout partly checked | The player runs on iPhone in landscape and phones stay portrait outside it. Home and the title page still need a compact pass. |
+| Engine versions | AetherEngine 7.79.1 builds with Xcode 27.2 and Swift 6.4.2. NavigatorKit and NavigatorPlayer use tools version 6.1. Bump the exact pin on purpose and rerun the player checks. |
+| Demo server media | Every demo title is MP4 with H.264 and AAC and no subtitles, chapters or second audio track. Those paths were checked by hand on the owner's server; automated runs cover them only through unit tests. |
+| Demo server throughput | At times the demo serves about 120 KB/s, less than its titles need, so playback stalls and timed checks fail. Rerun later rather than raising timeouts further. |
+| Simulator decoding | On the simulator AetherEngine decodes video in software. Hardware decoding and 4K Dolby Vision output need a device check. |
 
 ## 10. Next steps
 
-1. Add playback reporting (start, progress, stopped) to `JellyfinService` with tests.
-2. Run the existing flows on an iPhone simulator and fix compact layout and portrait lock.
-3. Install a tvOS runtime and check focus on Home, title page and player.
-4. Define `PlayerEngine` in NavigatorKit. Move the AVPlayer code behind it.
-5. Add AetherEngine as a second `PlayerEngine` with its own device profile. Port the engine calls from `NavigatorAether.swift`.
-6. Build the player chrome, track selection and host subtitles.
-7. Build the series page with the season menu and episode rail.
-8. Add the tab shell, Search and Settings.
-9. Get the owner's answer on the full build and on App Store licensing.
-10. Start the Android app once Phase 2 passes on iPhone, iPad and Apple TV.
+1. Run the existing flows on an iPhone simulator and fix compact layout on Home and the title page.
+2. Install a tvOS runtime and check focus on Home, title page and player.
+3. Check the player on a device: hardware decoding, Dolby Vision output, Picture in Picture and AirPlay.
+4. Build the series page with the season menu and episode rail.
+5. Add the tab shell, Search and Settings.
+6. Get the owner's answer on the full build and on App Store licensing.
+7. Start the Android app once Phase 2 passes on iPhone, iPad and Apple TV.
