@@ -52,7 +52,7 @@ extension PlayerArtwork {
     static func catalog(_ title: CatalogTitle) -> TitleArtwork {
         let sources = ArtworkURL.hero(title)
         return TitleArtwork(backdrop: sources.first { ImagePipeline.shared.cached($0) != nil } ?? sources.first,
-                            logo: title.logo)
+                            logo: title.logo, imdbID: title.id, tmdbID: title.tmdbID)
     }
 }
 

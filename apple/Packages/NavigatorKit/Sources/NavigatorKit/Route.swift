@@ -73,9 +73,15 @@ public enum Route: Hashable, Sendable {
 public struct PlayerArtwork: Hashable, Sendable {
     public var backdrop: URL?
     public var logo: URL?
+    /// The title's IMDb and TMDB IDs, when the hero or card knows them, so a
+    /// title page can draw the light-mode plain logo from its first frame.
+    public var imdbID: String?
+    public var tmdbID: Int?
 
-    public init(backdrop: URL?, logo: URL?) {
+    public init(backdrop: URL?, logo: URL?, imdbID: String? = nil, tmdbID: Int? = nil) {
         self.backdrop = backdrop
         self.logo = logo
+        self.imdbID = imdbID
+        self.tmdbID = tmdbID
     }
 }

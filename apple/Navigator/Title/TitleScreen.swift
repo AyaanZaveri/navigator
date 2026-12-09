@@ -87,7 +87,8 @@ struct TitleScreen: View {
                     page: page,
                     title: model.item.name,
                     logoURL: logoURL,
-                    plainTitle: model.plainLogoTitle,
+                    plainTitle: plainLogoTitle,
+                    waitsForPlainTitle: plainLogoTitle == nil && model.isLoadingDetails,
                     back: { dismiss() }
                 )
                 .accessibilityHidden(streams != nil)
@@ -140,6 +141,14 @@ struct TitleScreen: View {
         artwork?.logo ?? model.details?.metadata?.logo ?? model.item.logo.flatMap { app.service?.imageURL($0, maxWidth: 1280) }
     }
 
+    /// The title's identity for its light-mode plain logo: the hero's or
+    /// card's first, so the page draws that logo from its first frame, then
+    /// the details'.
+    private var plainLogoTitle: PlainLogoTitle? {
+        PlainLogoTitle(kind: model.isSeries ? .series : .movie, imdbID: artwork?.imdbID, tmdbID: artwork?.tmdbID)
+            ?? model.plainLogoTitle
+    }
+
     /// The handed-over backdrop, then the metadata source's, then the
     /// server's backdrop or poster, then the catalog poster.
     private func backdropURL(_ page: TitlePageGeometry) -> URL? {
@@ -157,7 +166,8 @@ struct TitleScreen: View {
             header: header,
             url: logoURL,
             title: model.item.name,
-            plainTitle: model.plainLogoTitle,
+            plainTitle: plainLogoTitle,
+            waitsForPlainTitle: plainLogoTitle == nil && model.isLoadingDetails,
             // No text title while the details may still bring a logo.
             waitsForLogo: logoURL == nil && model.isLoadingDetails,
             page: page
@@ -441,6 +451,7 @@ private struct TitleIdentity: View {
     let url: URL?
     let title: String
     let plainTitle: PlainLogoTitle?
+    let waitsForPlainTitle: Bool
     let waitsForLogo: Bool
     let page: TitlePageGeometry
 
@@ -450,6 +461,7 @@ private struct TitleIdentity: View {
             url: url,
             title: title,
             plainTitle: plainTitle,
+            waitsForPlainTitle: waitsForPlainTitle,
             waitsForLogo: waitsForLogo,
             slot: page.wordmarkSlot,
             alignment: page.roomy ? .bottomLeading : .bottom,
@@ -472,6 +484,7 @@ private struct TitleToolbar: View {
     let title: String
     let logoURL: URL?
     let plainTitle: PlainLogoTitle?
+    let waitsForPlainTitle: Bool
     let back: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -510,6 +523,7 @@ private struct TitleToolbar: View {
                 url: logoURL,
                 title: title,
                 plainTitle: plainTitle,
+                waitsForPlainTitle: waitsForPlainTitle,
                 slot: CGSize(width: page.compact.width, height: page.compact.height),
                 alignment: page.tablet ? .leading : .center,
                 fallbackRole: TypeRole.bodyMedium.face(.semibold)

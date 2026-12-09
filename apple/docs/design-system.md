@@ -274,6 +274,10 @@ styles.
   with the primary logo, and a colored logo stays hidden until it answers
   (at most 4 s), so neither the colored logo nor the text title shows
   first. It needs a TMDB token.
+- The hero and cards hand their title's IMDb ID to the title page in
+  `TitleArtwork`, so the page finds the saved plain logo on its first
+  frame. A page opened without it passes `waitsForPlainTitle` while its
+  details load, and a colored logo stays hidden until the ID arrives.
 - TMDB logos are PNG only: an SVG (Severance's best voted logo) cannot be
   decoded.
 - With no plain logo or no token, a colored logo keeps

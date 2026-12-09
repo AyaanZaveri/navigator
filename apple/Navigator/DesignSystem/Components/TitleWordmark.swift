@@ -23,6 +23,9 @@ struct TitleWordmark: View {
     let title: String
     /// The title the logo belongs to, so light mode can use its plain logo.
     var plainTitle: PlainLogoTitle?
+    /// True while `plainTitle` is nil but may still arrive (the details are
+    /// loading). A colored logo stays hidden until then in light mode.
+    var waitsForPlainTitle = false
     /// True while a logo URL may still arrive (the details are loading).
     var waitsForLogo = false
     let slot: CGSize
@@ -54,6 +57,7 @@ struct TitleWordmark: View {
         url: URL?,
         title: String,
         plainTitle: PlainLogoTitle? = nil,
+        waitsForPlainTitle: Bool = false,
         waitsForLogo: Bool = false,
         slot: CGSize,
         alignment: UnitPoint = .bottom,
@@ -64,6 +68,7 @@ struct TitleWordmark: View {
         self.url = url
         self.title = title
         self.plainTitle = plainTitle
+        self.waitsForPlainTitle = waitsForPlainTitle
         self.waitsForLogo = waitsForLogo
         self.slot = slot
         self.alignment = alignment
@@ -76,9 +81,13 @@ struct TitleWordmark: View {
         _loaded = State(initialValue: seeded)
         let seededPlain = plainTitle.flatMap { PlainLogos.shared.cached($0) }.flatMap(Self.cachedLogo)
         _plain = State(initialValue: seededPlain)
-        _failed = State(initialValue: url == nil && !waitsForLogo && plainTitle == nil)
-        // With no logo URL, the text waits while a plain logo may still come.
-        _visible = State(initialValue: seeded != nil || seededPlain != nil || (url == nil && !waitsForLogo && plainTitle == nil))
+        let lookupPossible = waitsForPlainTitle || plainTitle.map { !PlainLogos.shared.isKnown($0) } ?? false
+        _failed = State(initialValue: url == nil && !waitsForLogo && !lookupPossible && seededPlain == nil)
+        // A colored logo in memory waits for the task while a plain logo may
+        // still replace it: in dark mode the task shows it at once. With no
+        // logo URL, the text waits the same way.
+        let seededShows = seeded.map { !lookupPossible || !Self.wantsPlain($0) } ?? false
+        _visible = State(initialValue: seededShows || seededPlain != nil || (url == nil && !waitsForLogo && !lookupPossible))
     }
 
     var body: some View {
@@ -98,7 +107,9 @@ struct TitleWordmark: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title)
             .accessibilityAddTraits(.isHeader)
-            .task(id: LoadKey(url: url, light: colorScheme == .light)) { await load() }
+            .task(id: LoadKey(url: url, light: colorScheme == .light, plainKey: plainTitle?.key, waitsForPlainTitle: waitsForPlainTitle)) {
+                await load()
+            }
             .onChange(of: waitsForLogo) {
                 // The details came without a logo: show the title text.
                 if !waitsForLogo, url == nil { reveal() }
@@ -108,6 +119,8 @@ struct TitleWordmark: View {
     private struct LoadKey: Hashable {
         let url: URL?
         let light: Bool
+        let plainKey: String?
+        let waitsForPlainTitle: Bool
     }
 
     private static func cachedLogo(_ url: URL) -> Loaded? {
@@ -167,6 +180,7 @@ struct TitleWordmark: View {
         }
         // A new URL for the same title (a sharper size, a refreshed logo)
         // keeps the current mark until the replacement is ready.
+        let inMemory = ImagePipeline.shared.cached(url) != nil
         var attempt = 0
         while !Task.isCancelled {
             if let image = await ImagePipeline.shared.image(for: url) {
@@ -183,7 +197,11 @@ struct TitleWordmark: View {
                 guard !Task.isCancelled else { return }
                 loaded = primary
                 failed = false
-                reveal()
+                // The identity is still loading: stay hidden, and look up the
+                // plain logo when it arrives.
+                if colorScheme == .light, plain == nil, plainTitle == nil, waitsForPlainTitle,
+                   Self.wantsPlain(primary) { return }
+                reveal(animated: !inMemory)
                 return
             }
             guard loaded == nil, plain == nil else { return }
@@ -230,9 +248,10 @@ struct TitleWordmark: View {
         }
     }
 
-    private func reveal() {
+    /// Shows the slot. A logo that was already in memory appears at once.
+    private func reveal(animated: Bool = true) {
         guard !visible else { return }
-        withAnimation(reduceMotion ? nil : Motion.reveal) { visible = true }
+        withAnimation(reduceMotion || !animated ? nil : Motion.reveal) { visible = true }
     }
 }
 
