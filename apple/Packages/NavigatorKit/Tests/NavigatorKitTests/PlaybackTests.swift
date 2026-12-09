@@ -90,6 +90,41 @@ struct PlaybackMappingTests {
         #expect(several.map(\.title) == ["[B&W]", "Dracula"])
     }
 
+    @Test func manyVersionsKeepServerOrderAndTrimNames() {
+        // Shaped like a Stremio-backed server's movie: dozens of releases
+        // with multi-line names, one of them without an ID.
+        var sources = (0..<50).map { index in
+            source(id: "s\(index)", name: "4K DV\n▫ BluRay Remux · \(60 + index) GB \n", streams: hdrStreams)
+        }
+        sources.insert(MediaSourceInfo(name: "broken"), at: 3)
+        let versions = JellyfinService.versions(sources, itemName: "F1")
+        #expect(versions.count == 50)
+        #expect(versions.map(\.id) == (0..<50).map { "s\($0)" })
+        #expect(versions[0].title == "4K DV\n▫ BluRay Remux · 60 GB")
+        #expect(versions[0].technicalLine != nil)
+    }
+
+    @Test func sourceChoiceFallsBackToTheFirstPlayable() {
+        let sources = [MediaSourceInfo(name: "no id"), source(id: "a", streams: []), source(id: "b", streams: [])]
+        #expect(JellyfinService.source(in: sources, id: "b")?.id == "b")
+        #expect(JellyfinService.source(in: sources, id: nil)?.id == "a")
+        #expect(JellyfinService.source(in: sources, id: "gone")?.id == "a")
+        #expect(JellyfinService.source(in: [], id: "a") == nil)
+    }
+
+    @Test func nextEpisodeSkipsSpecialsAndPlayedEpisodes() {
+        func episode(_ id: String, season: Int?, played: Bool = false) -> BaseItemDto {
+            BaseItemDto(id: id, parentIndexNumber: season, userData: UserItemDataDto(isPlayed: played, key: id))
+        }
+        let show = [episode("sneak", season: 0), episode("e1", season: 1, played: true), episode("e2", season: 1)]
+        #expect(JellyfinService.nextEpisode(show)?.id == "e2")
+        let watched = [episode("sneak", season: 0), episode("e1", season: 1, played: true)]
+        #expect(JellyfinService.nextEpisode(watched)?.id == "e1")
+        #expect(JellyfinService.nextEpisode([episode("s1", season: 0, played: true), episode("s2", season: 0)])?.id == "s2")
+        #expect(JellyfinService.nextEpisode([episode("x", season: nil)])?.id == "x")
+        #expect(JellyfinService.nextEpisode([]) == nil)
+    }
+
     @Test func authorizationHeaderQuotesEveryField() {
         let header = JellyfinService.authorization(client: "Navigator", device: "iPad \"Pro\"", deviceID: "abc", version: "0.1.0", token: "tok")
         #expect(header == #"MediaBrowser Client="Navigator", Device="iPad Pro", DeviceId="abc", Version="0.1.0", Token="tok""#)

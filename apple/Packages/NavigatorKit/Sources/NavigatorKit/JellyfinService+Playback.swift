@@ -11,7 +11,11 @@ extension JellyfinService {
     /// AetherEngine always direct plays the original file, as the mobile app
     /// does. AVPlayer direct plays what Apple decodes and takes the server's
     /// HLS transcode otherwise.
-    public func playbackSession(for item: MediaItem, client playerClient: PlaybackClient, versionID: String? = nil) async throws -> PlaybackSession {
+    ///
+    /// `mediaSourceID` picks one of the item's versions (see
+    /// `mediaVersions(for:)`). Nil, or an ID the server no longer lists,
+    /// plays the server's first source, which is its default.
+    public func playbackSession(for item: MediaItem, client playerClient: PlaybackClient, mediaSourceID: String? = nil) async throws -> PlaybackSession {
         let body = PlaybackInfoDto(
             deviceProfile: DeviceProfiles.profile(for: playerClient),
             enableDirectPlay: true,
@@ -25,8 +29,8 @@ extension JellyfinService {
         let info = try await infoRequest
         let detail = await detailRequest
 
-        let sources = (info.mediaSources ?? []).filter { $0.id != nil }
-        guard let source = sources.first(where: { $0.id == versionID }) ?? sources.first, let sourceID = source.id else {
+        let sources = info.mediaSources ?? []
+        guard let source = Self.source(in: sources, id: mediaSourceID), let sourceID = source.id else {
             throw ServiceError.noPlayableSource
         }
 
@@ -71,6 +75,23 @@ extension JellyfinService {
             versions: Self.versions(sources, itemName: item.name),
             technicalLine: Self.technicalLine(streams)
         )
+    }
+
+    /// The item's file versions, in the server's order, for a version
+    /// picker. Pass a version's `id` to `playbackSession(for:client:mediaSourceID:)`.
+    /// An item can have many: a Stremio-backed server lists dozens of
+    /// releases for one movie.
+    public func mediaVersions(for item: MediaItem) async throws -> [MediaVersion] {
+        let info = try await client.send(Paths.getPlaybackInfo(itemID: item.id, userID: session.userID)).value
+        return Self.versions(info.mediaSources ?? [], itemName: item.name)
+    }
+
+    /// The requested source, or the server's first when the ID is nil or
+    /// gone. Sources without an ID cannot be played and are skipped.
+    static func source(in sources: [MediaSourceInfo], id: String?) -> MediaSourceInfo? {
+        let playable = sources.filter { $0.id != nil }
+        if let id, let match = playable.first(where: { $0.id == id }) { return match }
+        return playable.first
     }
 
     /// The item with chapters and the latest resume point. Playback still
@@ -233,12 +254,14 @@ extension JellyfinService {
     /// Each file version becomes one choice. A version is named only when the
     /// item has more than one.
     static func versions(_ sources: [MediaSourceInfo], itemName: String) -> [MediaVersion] {
-        sources.compactMap { source in
+        let playable = sources.filter { $0.id != nil }
+        return playable.compactMap { source in
             guard let id = source.id else { return nil }
             let line = technicalLine(streams(source))
+            let name = source.name?.trimmingCharacters(in: .whitespacesAndNewlines)
             return MediaVersion(
                 id: id,
-                title: sources.count > 1 ? (source.name ?? itemName) : nil,
+                title: playable.count > 1 ? (name?.isEmpty == false ? name : itemName) : nil,
                 technicalLine: line.isEmpty ? nil : line,
                 filename: basename(source.path),
                 size: source.size.flatMap { $0 > 0 ? $0 : nil }
