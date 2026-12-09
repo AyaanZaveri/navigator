@@ -29,6 +29,7 @@ struct TitleScreen: View {
 
     @Environment(AppModel.self) private var app
     @Environment(AppRouter.self) private var router
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
@@ -168,6 +169,7 @@ struct TitleScreen: View {
                 header: header,
                 url: backdropURL(page),
                 identity: model.item.id,
+                softWash: Wordmark.treatment(logoAnalysis, light: colorScheme == .light) == .color,
                 height: page.artworkHeight + page.overlap - 4
             )
         }
@@ -403,6 +405,7 @@ private struct TitleBackdrop: View {
     let header: TitleHeaderState
     let url: URL?
     let identity: String
+    let softWash: Bool
     let height: CGFloat
 
     @Environment(\.colorScheme) private var colorScheme
@@ -410,7 +413,7 @@ private struct TitleBackdrop: View {
 
     var body: some View {
         let pull = max(0, -header.offset)
-        ProgressiveArtwork(url: url, quality: .full, identity: identity)
+        ProgressiveArtwork(url: url, quality: .full, identity: identity, softWash: softWash)
             .overlay {
                 if colorScheme == .dark {
                     LinearGradient(stops: [

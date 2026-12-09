@@ -170,21 +170,11 @@ struct WordmarkTests {
         let dark = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.05)
         #expect(Wordmark.treatment(white, light: true) == .ink)
         #expect(Wordmark.treatment(white, light: false) == .none)
-        guard case let .tone(darken, contour) = Wordmark.treatment(gold, light: true) else {
-            Issue.record("A gold mark keeps its hue")
-            return
-        }
-        // Highlights land at the ceiling, and the gold is not crushed.
-        #expect(abs(0.67 * darken - 0.35) < 0.001)
-        #expect(contour > 0 && contour < 0.4)
-        // A very pale colored mark stops at the floor.
-        #expect(Wordmark.treatment(paleColor, light: true) == .tone(darken: 0.45, contour: 0.6))
-        // A deep color already stands off white: only a faint contour.
-        guard case let .tone(redDarken, _) = Wordmark.treatment(deepRed, light: true) else {
-            Issue.record("A deep red mark gets at most a contour")
-            return
-        }
-        #expect(redDarken == 1)
+        // Pale colored marks keep their colors and ask for the lighter wash.
+        #expect(Wordmark.treatment(gold, light: true) == .color)
+        #expect(Wordmark.treatment(paleColor, light: true) == .color)
+        // A deep color already stands off white.
+        #expect(Wordmark.treatment(deepRed, light: true) == .none)
         #expect(Wordmark.treatment(opaqueTile, light: true) == .none)
         #expect(Wordmark.treatment(dark, light: true) == .none)
     }

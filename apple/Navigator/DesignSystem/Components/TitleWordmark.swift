@@ -9,8 +9,9 @@ import UIKit
 /// - A logo that was not in memory when the view appeared fades in over
 ///   300 ms, even on a disk hit. Reduce Motion skips the fade.
 /// - In light mode, over the white wash, a pale colorless logo (white, gray,
-///   cream) draws inverted in near-black ink, and a pale colored logo keeps
-///   its hue but is darkened until its highlights stand off the wash. See `Wordmark.treatment(_:light:)`.
+///   cream) draws inverted in near-black ink. A colored logo with pale
+///   highlights draws as it is, and its backdrop uses the lighter wash
+///   (`ProgressiveArtwork(softWash:)`). See `Wordmark.treatment(_:light:)`.
 /// - The title text shows only when there is no logo or every load failed.
 ///   With `waitsForLogo`, a missing URL shows nothing until the caller knows
 ///   no logo is coming, so the text never flashes before a late logo.
@@ -156,7 +157,7 @@ private struct WordmarkTreatment: ViewModifier {
 
     func body(content: Content) -> some View {
         switch treatment {
-        case .none:
+        case .none, .color:
             content
         case .ink:
             // Gray first so a cream tint does not invert to blue, then invert
@@ -164,15 +165,7 @@ private struct WordmarkTreatment: ViewModifier {
             content
                 .saturation(0)
                 .colorInvert()
-        case let .tone(darken, contour):
-            // Multiplying by a gray scales the colors and keeps their hue. The
-            // gray is sRGB-encoded, so its square-ish power is the luminance
-            // factor. Darker colors read duller, so saturation comes back up
-            // in step. Then a tight edge for the letter shapes.
-            content
-                .colorMultiply(Color(white: pow(darken, 1 / 2.2)))
-                .saturation(1 + (1 - darken) * 0.5)
-                .shadow(color: Palette.wordmarkOutline.opacity(contour), radius: 0.8)
         }
     }
 }
+
