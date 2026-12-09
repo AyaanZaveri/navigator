@@ -44,6 +44,10 @@ struct TitleScreen: View {
     /// came from that source, so a later Settings change drops it.
     @State private var openedRevision: Int?
     @State private var streams: StreamRequest?
+    /// The top inset from before the stream page opened. The stream page
+    /// hides the tab bar, which removes the iPad bar's inset; holding the
+    /// old value keeps the title page under it from shifting.
+    @State private var openTopInset: CGFloat = 0
     @State private var resolving = false
     @State private var playError: String?
     @State private var logoAnalysis: WordmarkAnalysis?
@@ -72,7 +76,8 @@ struct TitleScreen: View {
     var body: some View {
         GeometryReader { proxy in
             let metrics = LayoutMetrics(container: proxy)
-            let page = TitlePageGeometry(metrics: metrics, topInset: proxy.safeAreaInsets.top, logo: logoAnalysis)
+            let topInset = streams == nil ? proxy.safeAreaInsets.top : openTopInset
+            let page = TitlePageGeometry(metrics: metrics, topInset: topInset, logo: logoAnalysis)
             ZStack(alignment: .top) {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -123,7 +128,14 @@ struct TitleScreen: View {
         }
         .background(Palette.background)
         #if os(iOS)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { top in
+            if streams == nil { openTopInset = top }
+        }
         .toolbar(.hidden, for: .navigationBar)
+        // The stream page is a focused task with its own Back control, like a
+        // modal, so the tab bar does not show over it. The back swipe is off
+        // while it is open, so the hidden bar never has to follow a pop.
+        .toolbarVisibility(streams == nil ? .automatic : .hidden, for: .tabBar)
         .background { InteractivePopGesture(isEnabled: streams == nil) }
         #endif
         // Reloads when Settings changes the metadata source, so the artwork follows it.
