@@ -346,7 +346,10 @@ struct EpisodeCard: View {
     }
 
     private var copy: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        // Spacing 0: a stack puts its spacing on both sides of a spacer, which
+        // pushed the facts 6 points into the bottom padding. The spacer's
+        // minimum is the 6-point gap mobile keeps above the facts.
+        VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("EPISODE \(episode.coordinates.episode)")
                     .navigatorFont(.episodeEyebrow)
@@ -366,7 +369,7 @@ struct EpisodeCard: View {
             .shadow(color: .black.opacity(0.5), radius: 1.5)
             // The copy keeps all its lines; the space above the facts gives way.
             .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+            Spacer(minLength: 6)
             EpisodeFactsLine(facts: facts, progress: episode.timeLeft == nil ? nil : episode.userData.progress)
         }
         .multilineTextAlignment(.leading)
@@ -433,14 +436,19 @@ struct EpisodeFact: Hashable {
     }
 }
 
-/// Episode facts in one line: 13-point text, bold middle dots, the IMDb
-/// wordmark or a star before a rating, and a progress track before the
-/// time left.
+/// Episode facts in one line, as mobile's `MetadataLine` at 13 points:
+/// medium text and bold middle dots in one 18-point line box, the IMDb
+/// wordmark in IMDb yellow or a star before a rating, and a progress track
+/// before the time left.
 struct EpisodeFactsLine: View {
     let facts: [EpisodeFact]
     var progress: Double?
     var color = Color(hex: 0xDEDEDE)
     var separatorColor = Color(hex: 0xC7C7C7)
+    var imdbColor = Color(hex: 0xF5C518)
+
+    private static let text = TypeRole(face: .medium, size: 13, lineHeight: 18, textStyle: .footnote)
+    private static let separator = TypeRole(face: .bold, size: 14, lineHeight: 18, textStyle: .footnote)
 
     var body: some View {
         HStack(spacing: 0) {
@@ -456,22 +464,24 @@ struct EpisodeFactsLine: View {
             ForEach(Array(facts.enumerated()), id: \.element) { index, fact in
                 if index > 0 {
                     Text("\u{2004}·\u{2004}")
-                        .font(TypeRole.footnote.face(.bold).size(14).font)
+                        .navigatorFont(Self.separator)
                         .foregroundStyle(separatorColor)
                 }
                 switch fact.mark {
                 case .imdb:
-                    IMDbWordmark().fill(color).frame(width: 13 * 2.47 * 0.8, height: 13 * 0.8).padding(.trailing, Spacing.xs)
+                    IMDbWordmark().fill(imdbColor).frame(width: 13 * 0.82 * 2.47, height: 13 * 0.82).padding(.trailing, Spacing.xs)
                 case .star:
                     LucideIcon(.star, size: 12, filled: true).padding(.trailing, Spacing.xs)
                 case nil:
                     EmptyView()
                 }
-                Text(fact.text).monospacedDigit()
+                Text(fact.text)
+                    .monospacedDigit()
+                    .navigatorFont(Self.text)
             }
         }
-        .navigatorFont(.footnote)
         .foregroundStyle(color)
+        .shadow(color: .black.opacity(0.5), radius: 1.5)
         .lineLimit(1)
         .accessibilityHidden(true)
     }
