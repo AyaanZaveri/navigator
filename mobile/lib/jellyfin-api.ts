@@ -83,6 +83,26 @@ export function normalizeJellyfinServer(input: string): string {
   return url.href.replace(/\/+$/, '');
 }
 
+const DEFAULT_HTTP_PORT = '8096';
+
+/** The addresses to try for what the user typed, most preferred first. Like
+ * the official Jellyfin SDKs, an address without a scheme tries HTTPS first,
+ * then plain HTTP, then Jellyfin's default HTTP port. An address with a
+ * scheme is used as typed. */
+export function jellyfinServerCandidates(input: string): string[] {
+  const server = normalizeJellyfinServer(input);
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(input.trim())) return [server];
+  const url = new URL(server);
+  const candidates = [new URL(url), url];
+  candidates[0].protocol = 'https:';
+  if (!url.port) {
+    const local = new URL(url);
+    local.port = DEFAULT_HTTP_PORT;
+    candidates.push(local);
+  }
+  return [...new Set(candidates.map(candidate => candidate.href.replace(/\/+$/, '')))];
+}
+
 const quote = (value: string) => `"${value.replace(/["\\\r\n]/g, '')}"`;
 
 /** Jellyfin identifies each client and device in one header, with the token once signed in. */
@@ -252,16 +272,56 @@ export function createJellyfinClient(fetcher: JellyfinFetch = (...args) => fetch
   const call = <T>(session: JellyfinSession, path: string, options: Parameters<typeof request>[3] = {}) =>
     request<T>(session.server, session.deviceId, path, { ...options, token: session.token }).then(result => result.data);
 
-  /** Signs in with a username and password. Returns null when Jellyfin rejects them. */
-  async function signIn(address: string, username: string, password: string, deviceId: string, signal?: AbortSignal): Promise<JellyfinSession | null> {
-    const server = normalizeJellyfinServer(address);
-    // Confirm the address is a Jellyfin server before sending a password.
-    const { data: info, url } = await request<Record<string, unknown>>(server, deviceId, '/System/Info/Public', { signal });
-    // A password goes only to the host the user typed, never to a host it redirects to.
-    if (url && new URL(url).host !== new URL(server).host) throw new JellyfinError('This address redirects to a different server.');
+  /** Confirms that one address is a Jellyfin server, before any password is sent. */
+  async function probeServer(candidate: string, deviceId: string, signal?: AbortSignal) {
+    const { data: info, url } = await request<Record<string, unknown>>(candidate, deviceId, '/System/Info/Public', { signal });
+    let server = candidate;
+    if (url) {
+      const final = new URL(url), typed = new URL(candidate);
+      // A password goes only to the host the user typed, never to a host it redirects to.
+      if (final.host !== typed.host) throw new JellyfinError('This address redirects to a different server.');
+      // Keep an upgrade from HTTP to HTTPS, so later requests do not repeat the redirect.
+      if (final.protocol === 'https:' && typed.protocol === 'http:' && final.pathname.endsWith('/System/Info/Public')) {
+        final.search = '';
+        final.hash = '';
+        final.pathname = final.pathname.slice(0, -'/System/Info/Public'.length);
+        server = final.href.replace(/\/+$/, '');
+      }
+    }
     if (typeof info?.Id !== 'string' || (typeof info.ProductName === 'string' && !/jellyfin/i.test(info.ProductName))) {
       throw new JellyfinError('This address is not a Jellyfin server.');
     }
+    return { server, info: info as Record<string, unknown> & { Id: string } };
+  }
+
+  /** Tries each address at the same time and keeps the most preferred one that
+   * answers, then cancels the others. When none answers, reports the error of
+   * the most preferred one. */
+  async function findServer(candidates: string[], deviceId: string, signal?: AbortSignal) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) throw abortError();
+    signal?.addEventListener('abort', abort, { once: true });
+    const probes = candidates.map(candidate => probeServer(candidate, deviceId, controller.signal).then(
+      value => ({ value }), (error: unknown) => ({ error })));
+    try {
+      let first: unknown;
+      for (const probe of probes) {
+        const result = await probe;
+        if (signal?.aborted) throw abortError();
+        if ('value' in result) return result.value;
+        first ??= result.error;
+      }
+      throw first;
+    } finally {
+      controller.abort();
+      signal?.removeEventListener('abort', abort);
+    }
+  }
+
+  /** Signs in with a username and password. Returns null when Jellyfin rejects them. */
+  async function signIn(address: string, username: string, password: string, deviceId: string, signal?: AbortSignal): Promise<JellyfinSession | null> {
+    const { server, info } = await findServer(jellyfinServerCandidates(address), deviceId, signal);
     let result: Record<string, unknown>;
     try {
       ({ data: result } = await request<Record<string, unknown>>(server, deviceId, '/Users/AuthenticateByName', {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  createJellyfinClient, jellyfinAuthorization, jellyfinStreamChoices, normalizeJellyfinServer, parseJellyfinResume, technicalLine,
+  createJellyfinClient, jellyfinAuthorization, jellyfinServerCandidates, jellyfinStreamChoices, normalizeJellyfinServer, parseJellyfinResume, technicalLine,
 } from '../lib/jellyfin-api.ts';
 
 const session = {
@@ -30,6 +30,35 @@ test('server addresses keep their path and drop the web client path', () => {
   assert.throws(() => normalizeJellyfinServer(''), /Enter your Jellyfin server address/);
   assert.throws(() => normalizeJellyfinServer('ftp://example.com'), /valid server address/);
   assert.throws(() => normalizeJellyfinServer('https://user:pass@example.com'), /valid server address/);
+});
+
+test('an address without a scheme tries HTTPS, then HTTP, then the default port', () => {
+  assert.deepEqual(jellyfinServerCandidates('demo.jellyfin.org/stable'),
+    ['https://demo.jellyfin.org/stable', 'http://demo.jellyfin.org/stable', 'http://demo.jellyfin.org:8096/stable']);
+  assert.deepEqual(jellyfinServerCandidates('192.168.1.20:8096'), ['https://192.168.1.20:8096', 'http://192.168.1.20:8096']);
+  assert.deepEqual(jellyfinServerCandidates('http://192.168.1.20'), ['http://192.168.1.20']);
+  assert.deepEqual(jellyfinServerCandidates('HTTPS://jf.example.com/'), ['https://jf.example.com']);
+});
+
+test('sign-in keeps the most preferred address that answers', async () => {
+  // Only plain HTTP answers, and it upgrades to HTTPS on the same host.
+  const calls = [];
+  const fetcher = async (href, init) => {
+    const url = new URL(href);
+    calls.push(url.href);
+    if (url.pathname === '/System/Info/Public') {
+      if (url.protocol === 'https:') throw new TypeError('TLS failed');
+      if (url.port === '8096') return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+      return { ok: true, status: 200, json: async () => ({ Id: 's1', ServerName: 'Home' }), url: 'https://jf.example.com/System/Info/Public' };
+    }
+    return { ok: true, status: 200, json: async () => ({ AccessToken: 't', ServerId: 's1', User: { Id: 'u1', Name: 'demo' } }), url: href };
+  };
+  const result = await createJellyfinClient(fetcher).signIn('jf.example.com', 'demo', '', 'd');
+  assert.equal(result.server, 'https://jf.example.com', 'the HTTPS upgrade is kept');
+  assert.equal(calls.at(-1), 'https://jf.example.com/Users/AuthenticateByName');
+
+  const offline = async () => { throw new TypeError('offline'); };
+  await assert.rejects(createJellyfinClient(offline).signIn('jf.example.com', 'demo', '', 'd'), /Could not connect/);
 });
 
 test('the authorization header names the client and strips quotes', () => {
