@@ -106,9 +106,6 @@ struct SearchView: View {
             )
             .font(TypeRole.body.size(17).font)
             .focused($editing)
-            #if os(iOS)
-            .textInputAutocapitalization(.never)
-            #endif
             .autocorrectionDisabled()
             .submitLabel(.search)
             .onSubmit { editing = false }
