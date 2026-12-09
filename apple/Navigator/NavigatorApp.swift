@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct NavigatorApp: App {
+    @UIApplicationDelegateAdaptor(NavigatorAppDelegate.self) private var appDelegate
     @State private var model: AppModel
     @State private var settings: AppSettings
     @State private var haptics: HapticsService
@@ -53,6 +54,14 @@ extension AppearancePreference {
     }
 }
 
+/// What the player opens: an item and, optionally, one of its versions.
+struct PlaybackRequest: Identifiable, Hashable {
+    let item: MediaItem
+    let mediaSourceID: String?
+
+    var id: String { "\(item.id)/\(mediaSourceID ?? "")" }
+}
+
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(AppSettings.self) private var settings
@@ -83,8 +92,9 @@ struct RootView: View {
         .onChange(of: model.phase) { _, phase in
             if phase != .signedIn { router.reset() }
         }
-        .fullScreenCover(item: $playback.request) { item in
-            PlayerView(item: item)
+        .modifier(PlayerLaunchHook())
+        .fullScreenCover(item: $playback.request) { request in
+            PlayerScreen(request: request)
         }
     }
 }

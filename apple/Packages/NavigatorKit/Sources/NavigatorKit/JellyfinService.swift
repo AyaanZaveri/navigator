@@ -156,10 +156,17 @@ public final class JellyfinService: Sendable {
         parameters.enableUserData = true
         parameters.fields = Self.listFields
         let result = try await client.send(Paths.getEpisodes(seriesID: item.id, parameters: parameters)).value
-        let episodes = (result.items ?? [])
-        let next = episodes.first { $0.userData?.isPlayed != true } ?? episodes.first
-        guard let next, let episode = Self.mediaItem(next) else { throw ServiceError.noPlayableSource }
+        guard let next = Self.nextEpisode(result.items ?? []), let episode = Self.mediaItem(next) else { throw ServiceError.noPlayableSource }
         return episode
+    }
+
+    /// The first unplayed episode in the server's order. Specials (season 0)
+    /// count only when a show has nothing else: servers list them first, and
+    /// extras such as sneak peeks often have no file.
+    static func nextEpisode(_ episodes: [BaseItemDto]) -> BaseItemDto? {
+        let regular = episodes.filter { ($0.parentIndexNumber ?? 1) != 0 }
+        let pool = regular.isEmpty ? episodes : regular
+        return pool.first { $0.userData?.isPlayed != true } ?? pool.first
     }
 
     // MARK: Playback

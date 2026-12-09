@@ -88,10 +88,15 @@ final class AppRouter {
 @MainActor
 @Observable
 final class PlaybackController {
-    var request: MediaItem?
+    var request: PlaybackRequest?
 
-    func play(_ item: MediaItem) {
-        request = item
+    /// Plays an item. `mediaSourceID` picks one of its versions from
+    /// `JellyfinService.mediaVersions(for:)`; nil plays the server's default.
+    /// The player fades in over the app, as on mobile, instead of sliding up.
+    func play(_ item: MediaItem, mediaSourceID: String? = nil) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { request = PlaybackRequest(item: item, mediaSourceID: mediaSourceID) }
     }
 }
 
