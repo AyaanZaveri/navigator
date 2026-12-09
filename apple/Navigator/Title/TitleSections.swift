@@ -164,15 +164,14 @@ private struct SynopsisPressStyle: ButtonStyle {
 // MARK: Credits
 
 /// Genres, Creator, Director and Writer beside a label column as wide as
-/// the longest label. Each person shows a small portrait, or their initials
-/// when the provider has no photo. The block fills the content column and reads from the
+/// the longest label. The block fills the content column and reads from the
 /// leading edge, even on phones where the facts above it are centered. At
 /// large text sizes the values stack under their labels.
 struct TitleCredits: View {
     let genres: [String]
-    let creators: [TitlePerson]
-    let directors: [TitlePerson]
-    let writers: [TitlePerson]
+    let creators: [String]
+    let directors: [String]
+    let writers: [String]
     let width: CGFloat
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -219,20 +218,11 @@ struct TitleCredits: View {
         .accessibilityIdentifier("title-credits")
     }
 
-    /// People as portrait and name pairs that wrap like the genre chips. The
-    /// portrait is one text line tall, so it sits beside the name like an icon.
-    private func value(_ people: [TitlePerson]) -> some View {
-        FlowLayout(spacing: Spacing.m, lineSpacing: Spacing.s, alignment: .leading) {
-            ForEach(people) { person in
-                HStack(spacing: 6) {
-                    PersonAvatar(person: person, size: 20, initialsSize: 8)
-                    Text(person.name)
-                        .navigatorFont(.caption)
-                        .foregroundStyle(Palette.foreground)
-                        .lineLimit(1)
-                }
-            }
-        }
+    private func value(_ names: [String]) -> some View {
+        Text(names.joined(separator: ", "))
+            .navigatorFont(.caption)
+            .foregroundStyle(Palette.foreground)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -289,6 +279,8 @@ private struct CastCell: View {
     let person: TitlePerson
     let layout: CastRailLayout
 
+    @Environment(AppModel.self) private var model
+    @Environment(\.displayScale) private var displayScale
     @State private var nameLines = 2
 
     var body: some View {
@@ -318,26 +310,11 @@ private struct CastCell: View {
     }
 
     private var avatar: some View {
-        PersonAvatar(person: person, size: layout.avatarSize, initialsSize: 20)
-    }
-}
-
-/// A round portrait over the person's initials, which show while the photo
-/// loads and when the provider has none.
-struct PersonAvatar: View {
-    let person: TitlePerson
-    let size: CGFloat
-    let initialsSize: CGFloat
-
-    @Environment(AppModel.self) private var model
-    @Environment(\.displayScale) private var displayScale
-
-    var body: some View {
         Circle()
             .fill(Palette.muted)
             .overlay {
                 Text(initials)
-                    .font(TypeRole.body.face(.medium).size(initialsSize).font)
+                    .font(TypeRole.body.face(.medium).size(20).font)
                     .foregroundStyle(Palette.mutedForeground)
             }
             .overlay {
@@ -346,12 +323,11 @@ struct PersonAvatar: View {
                 }
             }
             .clipShape(Circle())
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+            .frame(width: layout.avatarSize, height: layout.avatarSize)
     }
 
     private var imageURL: URL? {
-        if let image = person.image { return model.artworkURL(image, points: size, scale: displayScale) }
+        if let image = person.image { return model.artworkURL(image, points: layout.avatarSize, scale: displayScale) }
         return person.publicImage
     }
 
