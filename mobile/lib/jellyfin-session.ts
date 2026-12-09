@@ -5,7 +5,7 @@ import Constants from 'expo-constants';
 import { fetch as nativeFetch } from 'expo/fetch';
 import type { ResumeItem } from './continue-watching';
 import type { MediaItem } from './home-catalog';
-import { createJellyfinClient, type JellyfinLibraryIndex, type JellyfinSession } from './jellyfin-api';
+import { createJellyfinClient, jellyfinReportsFor, type JellyfinLibraryIndex, type JellyfinSession } from './jellyfin-api';
 import { streamTargetId } from './stream-api';
 import type { StreamSnapshot, StreamTarget } from './stream-selection';
 
@@ -173,22 +173,15 @@ export const jellyfinSource = {
     });
   },
 
-  async saveResumePosition(item: MediaItem, target: StreamTarget, position: number, duration: number, ended: boolean) {
+  async saveResumePosition(item: MediaItem, target: StreamTarget, position: number, duration: number, ended: boolean, closed = false) {
     if (!Number.isFinite(position) || position <= 0 || !Number.isFinite(duration) || duration <= 0 || item.id !== target.id) return;
     const session = await readJellyfinSession();
     const played = playedItems.get(streamTargetId(target));
     if (!session || !played) return;
     const state = { itemId: played.itemId, mediaSourceId: played.mediaSourceId ?? played.itemId, position: Math.min(position, duration) };
-    if (ended) {
-      await client.reportPlayback(session, 'stop', state);
-      played.started = false;
-      return;
-    }
-    if (!played.started) {
-      played.started = true;
-      await client.reportPlayback(session, 'start', state);
-    }
-    await client.reportPlayback(session, 'progress', state);
+    const reports = jellyfinReportsFor(played.started, ended, closed);
+    played.started = !(ended || closed);
+    for (const event of reports) await client.reportPlayback(session, event, state);
   },
 
   async clearResumePosition(item: { id: string; type: 'movie' | 'series'; target: StreamTarget }) {

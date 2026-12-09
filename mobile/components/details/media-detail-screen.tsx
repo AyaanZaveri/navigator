@@ -240,9 +240,9 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
       void Linking.openURL(selection.uri).catch(() => Alert.alert('Could not open the link'));
     }
   }, [playbackMetadata, playbackTitle, resumePosition, streamRequest, episode]);
-  const reportProgress = useCallback((position: number, duration: number, ended: boolean) => {
+  const reportProgress = useCallback((position: number, duration: number, ended: boolean, closed = false) => {
     if (!item || !playback?.target) return;
-    void mediaSource.saveResumePosition(item, playback.target, position, duration, ended)
+    void mediaSource.saveResumePosition(item, playback.target, position, duration, ended, closed)
       .then(() => queryClient.invalidateQueries({ queryKey: continueWatchingKey }))
       .catch(() => {});
   }, [item, playback?.target, queryClient]);

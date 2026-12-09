@@ -18,7 +18,7 @@ export function AetherCatalogPlayer({
   headers?: Record<string, string>;
   metadata: PlayerMetadata;
   resumePosition?: number;
-  onProgress?: (position: number, duration: number, ended: boolean) => void;
+  onProgress?: (position: number, duration: number, ended: boolean, closed?: boolean) => void;
   onClose: () => void;
   onRetry: () => void;
 }) {

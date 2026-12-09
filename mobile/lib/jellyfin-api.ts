@@ -232,6 +232,14 @@ export function parseJellyfinResume(items: unknown, index: JellyfinLibraryIndex)
   });
 }
 
+/** The reports to send for one progress update. Jellyfin needs a start report
+ * before progress, and a stop report to end the session and save the position.
+ * A player that closes, or a title that ends, sends one stop report only. */
+export function jellyfinReportsFor(started: boolean, ended: boolean, closed: boolean): JellyfinPlaybackEvent[] {
+  if (ended || closed) return started ? ['stop'] : [];
+  return started ? ['progress'] : ['start', 'progress'];
+}
+
 export function createJellyfinClient(fetcher: JellyfinFetch = (...args) => fetch(...args), version = '1.0.0') {
   async function request<T>(server: string, deviceId: string, path: string, options: {
     method?: 'GET' | 'POST'; body?: unknown; token?: string; query?: Query; signal?: AbortSignal; timeoutMs?: number;

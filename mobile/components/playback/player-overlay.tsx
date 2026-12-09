@@ -106,7 +106,7 @@ export function PlayerOverlay({
   controller: PlayerController;
   metadata: PlayerMetadata;
   resumePosition?: number;
-  onProgress?: (position: number, duration: number, ended: boolean) => void;
+  onProgress?: (position: number, duration: number, ended: boolean, closed?: boolean) => void;
   onClose: () => void;
   onRetry: () => void;
 }) {
@@ -146,9 +146,10 @@ export function PlayerOverlay({
       onProgress(controller.currentTime, controller.duration, controller.ended);
     }
   }, [controller.currentTime, controller.duration, controller.firstFrame, controller.ended, onProgress, resumePosition]);
+  // The last report says the player closed, so a media server can end its playback session.
   useEffect(() => () => {
     const progress = lastProgress.current;
-    if (progress) progressCallback.current?.(progress.position, progress.duration, progress.ended);
+    if (progress) progressCallback.current?.(progress.position, progress.duration, progress.ended, true);
   }, []);
 
   const [chromeVisible, setChromeVisible] = useState(true);

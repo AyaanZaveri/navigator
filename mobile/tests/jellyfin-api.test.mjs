@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  createJellyfinClient, jellyfinAuthorization, jellyfinServerCandidates, jellyfinStreamChoices, normalizeJellyfinServer, parseJellyfinResume, technicalLine,
+  createJellyfinClient, jellyfinAuthorization, jellyfinReportsFor, jellyfinServerCandidates, jellyfinStreamChoices, normalizeJellyfinServer, parseJellyfinResume, technicalLine,
 } from '../lib/jellyfin-api.ts';
 
 const session = {
@@ -190,6 +190,16 @@ test('playback reports send the position in ticks', async () => {
   await createJellyfinClient(fetcher).reportPlayback(session, 'progress', { itemId: 'm1', mediaSourceId: 'src1', position: 61.5, paused: true });
   assert.deepEqual(calls[0].body, { ItemId: 'm1', MediaSourceId: 'src1', PositionTicks: 615_000_000, IsPaused: true, PlayMethod: 'DirectPlay', CanSeek: true });
   assert.match(calls[0].init.headers.Authorization, /Token="secret"/);
+});
+
+test('a closed player or an ended title sends one stop report', () => {
+  assert.deepEqual(jellyfinReportsFor(false, false, false), ['start', 'progress']);
+  assert.deepEqual(jellyfinReportsFor(true, false, false), ['progress']);
+  // Without a stop report, Jellyfin keeps the session playing until it times out.
+  assert.deepEqual(jellyfinReportsFor(true, false, true), ['stop']);
+  assert.deepEqual(jellyfinReportsFor(true, true, false), ['stop']);
+  // The player also reports on close after the title ends. Do not stop twice.
+  assert.deepEqual(jellyfinReportsFor(false, true, true), []);
 });
 
 test('stream choices without a source ID are skipped', () => {

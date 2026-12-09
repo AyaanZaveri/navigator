@@ -13,7 +13,8 @@ export type MediaSource = {
   signOut(): Promise<void>;
   loadStreamSnapshot(target: StreamTarget, signal?: AbortSignal, onUpdate?: (snapshot: StreamSnapshot) => void): Promise<StreamSnapshot>;
   loadContinueWatching(signal?: AbortSignal): Promise<ResumeItem[]>;
-  saveResumePosition(item: MediaItem, target: StreamTarget, position: number, duration: number, ended: boolean): Promise<void>;
+  /** `closed` is true for the last report, when the player closes. */
+  saveResumePosition(item: MediaItem, target: StreamTarget, position: number, duration: number, ended: boolean, closed?: boolean): Promise<void>;
   clearResumePosition(item: { id: string; type: 'movie' | 'series'; target: StreamTarget }): Promise<boolean>;
 };
 
@@ -26,7 +27,7 @@ const stremioSource: MediaSource = {
   signOut: () => stremioStreams.signOut(),
   loadStreamSnapshot: (target, signal, onUpdate) => stremioStreams.loadStreamSnapshot(target, signal, onUpdate),
   loadContinueWatching: signal => stremioStreams.loadContinueWatching(signal),
-  saveResumePosition: (...args) => stremioStreams.saveResumePosition(...args),
+  saveResumePosition: (item, target, position, duration, ended) => stremioStreams.saveResumePosition(item, target, position, duration, ended),
   clearResumePosition: item => stremioStreams.clearResumePosition(item),
 };
 

@@ -46,7 +46,7 @@ function ExpoCatalogSession({
   source: VideoSourceObject;
   metadata: PlayerMetadata;
   resumePosition?: number;
-  onProgress?: (position: number, duration: number, ended: boolean) => void;
+  onProgress?: (position: number, duration: number, ended: boolean, closed?: boolean) => void;
   onClose: () => void;
   onRetry: () => void;
 }) {
@@ -294,7 +294,7 @@ function CatalogVideoSession({
   source: VideoSourceObject;
   metadata: PlayerMetadata;
   resumePosition?: number;
-  onProgress?: (position: number, duration: number, ended: boolean) => void;
+  onProgress?: (position: number, duration: number, ended: boolean, closed?: boolean) => void;
   onClose: () => void;
   onRetry: () => void;
 }) {
