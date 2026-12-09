@@ -29,6 +29,36 @@ struct LiveDataTests {
         #expect(episodes.allSatisfy { $0.coordinates.season == season.number })
         _ = try await service.loadNextUpEpisode(seriesID: series.id)
     }
+
+    /// The Continue Watching card's Remove action, end to end on the demo
+    /// server only: it saves a position if the demo user has none, then
+    /// removes the first resume card and checks the server no longer lists it.
+    @MainActor
+    @Test func continueWatchingRemoveClearsTheResumeCard() async throws {
+        let session = try await JellyfinService.signIn(address: "demo.jellyfin.org/stable", username: "demo", password: "",
+                                                     deviceID: "navigator-live-data-tests", clientInfo: liveClient)
+        let service = JellyfinService(session: session, clientInfo: liveClient)
+        let directory = FileManager.default.temporaryDirectory.appending(path: "navigator-live-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = HomeStore(library: service, cache: StartupCache(directory: directory), includeNextUp: false)
+        await store.load(force: true)
+        var resume = store.content?.continueWatching.filter { $0.state == .resume } ?? []
+        if resume.isEmpty {
+            let featured = try #require(store.content?.featured.first { $0.title.kind == .movie && $0.libraryItemID != nil })
+            let item = MediaItem(id: try #require(featured.libraryItemID), kind: .movie, name: featured.title.name)
+            let playback = try await service.playbackSession(for: item, client: .avPlayer)
+            try await service.reportPlayback(.start, session: playback, positionSeconds: 300, isPaused: true)
+            try await service.reportPlayback(.stop, session: playback, positionSeconds: 300, isPaused: true)
+            await store.refresh()
+            resume = store.content?.continueWatching.filter { $0.state == .resume } ?? []
+        }
+        let entry = try #require(resume.first)
+        try await store.removeFromContinueWatching(entry)
+        #expect(store.content?.continueWatching.contains { $0.id == entry.id } == false)
+        let index = try await service.loadLibraryIndex()
+        let server = try await service.loadContinueWatching(index: index, includeNextUp: false)
+        #expect(!server.contains { $0.playableItem.id == entry.playableItem.id })
+    }
 }
 
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["NAVIGATOR_LIVE_OWNER"] == "1" &&
