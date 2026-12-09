@@ -12,6 +12,8 @@ struct TitleActions: View {
     let showsShuffle: Bool
     let canShuffle: Bool
     let liked: Bool
+    /// The signed-in library does not have this title.
+    var missing = false
     let play: () -> Void
     let shuffle: () -> Void
     let like: () -> Void
@@ -20,20 +22,13 @@ struct TitleActions: View {
 
     var body: some View {
         HStack(spacing: Spacing.s) {
-            Button {
-                haptics.play(.impact)
-                play()
-            } label: {
-                PlayActionLabel(verb: verb, detail: detail, isLoading: isLoading)
-                    .frame(maxWidth: .infinity)
+            if missing {
+                notInLibrary
+            } else {
+                playButton
             }
-            .pillButton(.action)
-            .disabled(!canPlay || isLoading)
-            .accessibilityLabel(detail.map { "\(verb) \($0)" } ?? verb)
-            .accessibilityHint(canPlay ? "Find streams" : "No episode is available to select")
-            .accessibilityIdentifier("title-play")
 
-            if showsShuffle {
+            if showsShuffle && !missing {
                 Button {
                     haptics.play(.selection)
                     shuffle()
@@ -60,6 +55,37 @@ struct TitleActions: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("title-actions")
+    }
+
+    private var playButton: some View {
+        Button {
+            haptics.play(.impact)
+            play()
+        } label: {
+            PlayActionLabel(verb: verb, detail: detail, isLoading: isLoading)
+                .frame(maxWidth: .infinity)
+        }
+        .pillButton(.action)
+        .disabled(!canPlay || isLoading)
+        .accessibilityLabel(detail.map { "\(verb) \($0)" } ?? verb)
+        .accessibilityHint(canPlay ? "Find streams" : "No episode is available to select")
+        .accessibilityIdentifier("title-play")
+    }
+
+    /// The same glass as Like, disabled: there is nothing to play.
+    private var notInLibrary: some View {
+        Button {} label: {
+            HStack(spacing: Spacing.s) {
+                LucideIcon(.serverOff, size: ControlMetrics.iconSize)
+                Text("Not in your Jellyfin library")
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .pillButton(.secondary)
+        .disabled(true)
+        .accessibilityHint("Add this title to your Jellyfin server to play it")
+        .accessibilityIdentifier("detail-not-in-library")
     }
 }
 

@@ -7,6 +7,9 @@ import SwiftUI
 /// The page draws the summary it was opened with on the first frame, then
 /// fills in Jellyfin details, then provider metadata (ratings, cast,
 /// networks), as the mobile title cache does.
+///
+/// A catalog title (signed out, or not in the library) has no Jellyfin
+/// details: the page fills from Cinemeta or TMDB alone, as mobile does.
 @MainActor
 @Observable
 final class TitleModel {
@@ -20,6 +23,11 @@ final class TitleModel {
     private(set) var resume: SeriesEpisode?
     private(set) var seasonFacts: [Int: [Int: EpisodeMetadata]] = [:]
     private(set) var related: [MediaItem] = []
+    /// Related catalog titles, for a catalog page.
+    private(set) var relatedCatalog: [CatalogEntry] = []
+    /// The public catalog entry, for a title with no library item.
+    let catalog: CatalogEntry?
+    private(set) var loadingCatalog = false
     private(set) var liked: Bool
 
     /// A season picked in the season menu.
@@ -31,16 +39,24 @@ final class TitleModel {
     /// never move the rail.
     var railFocus: EpisodeCoordinates?
 
-    init(summary: MediaItem, episode: EpisodeCoordinates? = nil) {
+    init(summary: MediaItem, episode: EpisodeCoordinates? = nil, catalog: CatalogEntry? = nil) {
         self.summary = summary
+        self.catalog = catalog
         chosenSeason = episode?.season
         selectedEpisode = episode
         railFocus = episode
         liked = LocalLikes.isLiked(kind: summary.kind, id: summary.id)
+        if let catalog { apply(catalog.title) }
     }
 
     var item: MediaItem { details?.item ?? summary }
     var isSeries: Bool { summary.kind == .series }
+    var isCatalog: Bool { catalog != nil }
+
+    /// Details are still on their way, and there is no synopsis yet.
+    var isLoadingDetails: Bool {
+        isCatalog ? loadingCatalog : details == nil && !loadFailed
+    }
 
     // MARK: Seasons and episodes
 
@@ -146,7 +162,7 @@ final class TitleModel {
 
     /// Loads a season's episodes once. Switching back to a season reuses them.
     func loadEpisodes(service: JellyfinService, season: Int) async {
-        guard episodesBySeason[season] == nil, !loadingSeasons.contains(season) else { return }
+        guard !isCatalog, episodesBySeason[season] == nil, !loadingSeasons.contains(season) else { return }
         loadingSeasons.insert(season)
         defer { loadingSeasons.remove(season) }
         if let episodes = try? await service.loadEpisodes(seriesID: summary.id, season: season) {
@@ -160,4 +176,48 @@ final class TitleModel {
     }
 
     var tmdbID: Int? { details?.metadata?.tmdbID ?? details?.tmdbID }
+
+    // MARK: Catalog
+
+    /// Fills a catalog page: the cached title first, then the provider's,
+    /// its Rotten Tomatoes score, a show's full cast, related titles and the
+    /// shown season's TMDB facts.
+    func loadCatalog(metadata: MetadataClient) async {
+        guard let entry = catalog else { return }
+        let kind = entry.title.kind
+        let imdbID = entry.title.id
+        loadingCatalog = details?.overview?.isEmpty != false
+        defer { loadingCatalog = false }
+        if let cached = await metadata.cachedTitle(kind: kind, imdbID: imdbID) {
+            apply(CatalogTitle.merge(entry.title, cached) ?? entry.title)
+            loadingCatalog = false
+        }
+        async let fresh = try? metadata.title(kind: kind, imdbID: imdbID)
+        async let rating = try? metadata.rottenTomatoesRating(kind: kind, imdbID: imdbID)
+        guard var title = await fresh.flatMap({ CatalogTitle.merge(entry.title, $0) }), !Task.isCancelled else { return }
+        if isSeries, let tmdbID = title.tmdbID,
+           let aggregate = try? await metadata.seriesCast(tmdbID: tmdbID), !aggregate.isEmpty {
+            let regular = title.people ?? []
+            title.people = TitlePerson.mergeCast(aggregate: aggregate, regular: regular.filter { $0.credit == "Actor" },
+                                                 names: title.castNames ?? []) + regular.filter { $0.credit != "Actor" }
+        }
+        apply(title)
+        details?.rottenTomatoesRating = await rating
+        loadingCatalog = false
+        let loaded = title
+        async let similar = try? metadata.related(to: loaded)
+        if isSeries, let tmdbID = loaded.tmdbID {
+            await loadSeasonFacts(metadata: metadata, tmdbID: tmdbID, season: season)
+        }
+        relatedCatalog = (await similar ?? []).map { CatalogEntry(title: $0) }
+    }
+
+    private func apply(_ title: CatalogTitle) {
+        details = TitleDetails(catalog: title, item: title.mediaSummary)
+        guard isSeries else { return }
+        let grouped = SeriesEpisode.catalogSeasons(title)
+        episodesBySeason = grouped
+        let listed = (title.seasons ?? []).filter { grouped[$0.number]?.isEmpty == false }
+        seasons = listed.isEmpty ? (title.seasons ?? []) : listed
+    }
 }

@@ -216,7 +216,7 @@ struct RouteDestination: View {
         case let .catalogTitle(entry):
             // A Search title from the public catalog, which need not be in
             // the library or have a signed-in server behind it.
-            CatalogTitleView(item: entry.title.mediaSummary, catalog: entry)
+            CatalogTitleView(entry: entry)
         case .licenses:
             LicensesView()
         case let .license(id):

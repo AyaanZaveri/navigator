@@ -12,9 +12,17 @@ import SwiftUI
 ///
 /// The episode route opens the same page with that episode's season shown
 /// and the episode selected for Play.
+///
+/// A catalog title (signed out, or not in the library) gets the same page
+/// from Cinemeta or TMDB, as on mobile. Signed out, Play and the episode
+/// cards offer sign in.
 struct TitleScreen: View {
     let item: MediaItem
     var episode: EpisodeCoordinates?
+    /// What Play can do on a catalog page. nil for a library title.
+    var access: CatalogAccess?
+    /// Checks the library again after a failed check.
+    var retry: () -> Void = {}
 
     @Environment(AppModel.self) private var app
     @Environment(AppRouter.self) private var router
@@ -28,11 +36,20 @@ struct TitleScreen: View {
     @State private var resolving = false
     @State private var playError: String?
     @State private var logoAnalysis: WordmarkAnalysis?
+    @State private var showsSignIn = false
 
     init(item: MediaItem, episode: EpisodeCoordinates? = nil) {
         self.item = item
         self.episode = episode
         _model = State(initialValue: TitleModel(summary: item, episode: episode))
+    }
+
+    /// A catalog title's page.
+    init(catalog: CatalogEntry, access: CatalogAccess, retry: @escaping () -> Void) {
+        item = catalog.title.mediaSummary
+        self.access = access
+        self.retry = retry
+        _model = State(initialValue: TitleModel(summary: catalog.title.mediaSummary, catalog: catalog))
     }
 
     private var metadata: MetadataClient { metadataSettings?.client ?? MetadataClient() }
@@ -73,6 +90,14 @@ struct TitleScreen: View {
                         .zIndex(1)
                 }
             }
+            .sheet(isPresented: $showsSignIn) {
+                #if os(iOS)
+                // As Home: a dialog on wide windows and a drawer on phones.
+                SignInView(presentation: metrics.isRoomy ? .dialog : .sheet)
+                #else
+                SignInView()
+                #endif
+            }
         }
         .background(Palette.background)
         #if os(iOS)
@@ -81,8 +106,15 @@ struct TitleScreen: View {
         #endif
         // Reloads when Settings changes the metadata source, so the artwork follows it.
         .task(id: "\(item.id)-\(metadataSettings?.titleRevision ?? 0)") {
+            if model.isCatalog {
+                await model.loadCatalog(metadata: metadata)
+                return
+            }
             guard let service = app.service else { return }
             await model.load(service: service, metadata: metadata)
+        }
+        .onChange(of: app.phase) {
+            if app.phase == .signedIn { showsSignIn = false }
         }
         .task(id: logoURL) {
             guard let logoURL else { return }
@@ -100,11 +132,13 @@ struct TitleScreen: View {
         model.details?.metadata?.logo ?? model.item.logo.flatMap { app.service?.imageURL($0, maxWidth: 1280) }
     }
 
-    /// The metadata source's backdrop, then the server's backdrop or poster.
+    /// The metadata source's backdrop, then the server's backdrop or poster,
+    /// then the catalog poster.
     private func backdropURL(_ page: TitlePageGeometry) -> URL? {
         let backdrop = model.item.backdrop ?? model.item.poster
         return model.details?.metadata?.backdrop
             ?? app.artworkURL(backdrop, points: max(page.metrics.width, page.artworkHeight * 16 / 9), scale: displayScale)
+            ?? model.details?.metadata?.poster
     }
 
     // MARK: Hero
@@ -155,7 +189,7 @@ struct TitleScreen: View {
                 }
                 if let overview = model.details?.overview ?? model.item.overview, !overview.isEmpty {
                     Synopsis(text: overview)
-                } else if model.details == nil && !model.loadFailed {
+                } else if model.isLoadingDetails {
                     ProgressView()
                         .tint(Palette.mutedForeground)
                         .accessibilityLabel("Loading title details")
@@ -184,6 +218,8 @@ struct TitleScreen: View {
             }
             if !model.related.isEmpty {
                 RelatedRail(items: model.related, metrics: metrics)
+            } else if !model.relatedCatalog.isEmpty {
+                RelatedRail(catalog: model.relatedCatalog, metrics: metrics)
             }
             if model.isSeries, let networks = model.details?.networks, !networks.isEmpty {
                 NetworkCredits(networks: networks, metrics: metrics)
@@ -217,13 +253,14 @@ struct TitleScreen: View {
             "from \(TitleFormat.playbackTime(seconds: resume))"
         } else { nil }
         return TitleActions(
-            verb: verb,
-            detail: detail,
-            isLoading: resolving,
-            canPlay: model.playTarget != nil,
+            verb: access == .unknown ? "Try again" : verb,
+            detail: access == .unknown ? nil : detail,
+            isLoading: resolving || access == .checking,
+            canPlay: model.playTarget != nil || access == .signedOut || access == .unknown,
             showsShuffle: model.isSeries,
             canShuffle: !model.seasonEpisodes.isEmpty,
             liked: model.liked,
+            missing: access == .missing,
             play: { request(model.playTarget) },
             shuffle: shuffle,
             like: model.toggleLike
@@ -234,9 +271,9 @@ struct TitleScreen: View {
 
     private func selectSeason(_ season: Int) {
         model.choose(season: season)
-        guard let service = app.service else { return }
+        let service = app.service
         Task {
-            await model.loadEpisodes(service: service, season: season)
+            if let service { await model.loadEpisodes(service: service, season: season) }
             if let tmdbID = model.tmdbID { await model.loadSeasonFacts(metadata: metadata, tmdbID: tmdbID, season: season) }
         }
     }
@@ -256,8 +293,21 @@ struct TitleScreen: View {
     }
 
     /// Opens the stream page when the title has several versions, or plays
-    /// the only one.
+    /// the only one. A catalog page offers sign in, or checks the library
+    /// again after a failed check.
     private func request(_ target: MediaItem?) {
+        switch access {
+        case .signedOut?:
+            showsSignIn = true
+            return
+        case .unknown?:
+            retry()
+            return
+        case .checking?, .missing?:
+            return
+        case nil:
+            break
+        }
         guard let target, let service = app.service, !resolving else { return }
         resolving = true
         playError = nil
@@ -460,10 +510,24 @@ private struct TitleToolbar: View {
 
 // MARK: Related
 
-/// "More like this": library titles similar to this one, as poster cards.
+/// "More like this": titles similar to this one, as poster cards. A
+/// catalog page lists catalog titles, which open their own catalog page.
 private struct RelatedRail: View {
-    let items: [MediaItem]
+    private let items: [MediaItem]
+    private let catalog: [CatalogEntry]
     let metrics: LayoutMetrics
+
+    init(items: [MediaItem], metrics: LayoutMetrics) {
+        self.items = items
+        catalog = []
+        self.metrics = metrics
+    }
+
+    init(catalog: [CatalogEntry], metrics: LayoutMetrics) {
+        items = []
+        self.catalog = catalog
+        self.metrics = metrics
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
@@ -472,11 +536,31 @@ private struct RelatedRail: View {
                 .foregroundStyle(Palette.foreground)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, metrics.gutter)
-            HorizontalRail(items: items, metrics: metrics) { item in
-                MediaCard(item: item, width: metrics.posterWidth)
+            if catalog.isEmpty {
+                HorizontalRail(items: items, metrics: metrics) { item in
+                    MediaCard(item: item, width: metrics.posterWidth)
+                }
+            } else {
+                HorizontalRail(items: catalog, metrics: metrics) { entry in
+                    MediaCard(item: entry.title.mediaSummary, width: metrics.posterWidth, catalog: entry)
+                }
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("title-recommendations")
     }
+}
+
+// MARK: Catalog access
+
+/// What Play can do on a catalog title's page.
+enum CatalogAccess: Equatable {
+    /// No server: Play and the episode cards offer sign in.
+    case signedOut
+    /// Looking for the title in the signed-in library.
+    case checking
+    /// The library does not have the title.
+    case missing
+    /// The library could not be checked. Play tries again.
+    case unknown
 }

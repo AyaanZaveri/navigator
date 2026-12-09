@@ -120,6 +120,28 @@ struct MetadataDataTests {
         #expect(Failure(.tmdb, CatalogError.httpStatus(500)).errorDescription == "TMDB could not complete this request. Try again.")
     }
 
+
+    @Test func catalogTitleFillsTheLibraryTitlePageShapes() throws {
+        func episode(_ season: Int, _ number: Int) throws -> CatalogEpisode {
+            CatalogEpisode(id: "tt1:\(season):\(number)", coordinates: try #require(EpisodeCoordinates(season: season, episode: number)),
+                           name: "E\(number)", overview: nil, thumbnail: nil, releaseDate: "2025-11-08",
+                           runtimeLabel: nil, imdbRating: nil, rating: nil, ratingSource: nil)
+        }
+        var title = CatalogTitle(id: "tt1234567", kind: .series, name: "Show")
+        title.imdbRating = 8.1
+        title.certification = "TV-MA"
+        title.episodes = [try episode(2, 1), try episode(1, 2), try episode(1, 1), try episode(1, 1)]
+        let details = TitleDetails(catalog: title, item: MediaItem(id: title.id, kind: .series, name: title.name))
+        #expect(details.imdbID == "tt1234567")
+        #expect(details.communityRating == 8.1)
+        #expect(details.certification == "TV-MA")
+        #expect(!details.isPlayable)
+        let seasons = SeriesEpisode.catalogSeasons(title)
+        #expect(seasons[1]?.map(\.coordinates.episode) == [1, 2])
+        #expect(seasons[2]?.map(\.coordinates.episode) == [1])
+        #expect(seasons[1]?.first?.item.seriesID == "tt1234567")
+        #expect(seasons[1]?.first?.userData.positionSeconds == 0)
+    }
     private func provider(_ json: String) throws -> ProviderJSON {
         try ProviderJSON.decode(Data(json.utf8))
     }
