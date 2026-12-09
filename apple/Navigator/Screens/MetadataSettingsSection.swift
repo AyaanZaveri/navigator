@@ -1,191 +1,245 @@
 import NavigatorKit
 import SwiftUI
 
+/// The metadata source, as a list of options with a checkmark, and a row per
+/// API key that opens `MetadataCredentialView`.
 struct MetadataSettingsSection: View {
     @Environment(HapticsService.self) private var haptics
-    @State private var feedback: Feedback?
+    @State private var pending: MetadataProvider?
+    @State private var error: String?
 
     let settings: MetadataSettings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.l) {
-            SettingsHeading(title: "Metadata")
-            switch settings.status {
-            case .loading:
-                SettingsNote(text: "Loading metadata settings…")
-            case .unavailable:
-                VStack(alignment: .leading, spacing: Spacing.s) {
-                    SettingsNote(text: "Could not open secure storage for metadata settings.")
-                    Button("Try again") { settings.restore() }
-                        .navigatorButton(.secondary)
-                        .accessibilityIdentifier("metadata-retry")
+        switch settings.status {
+        case .loading:
+            Section {
+                HStack(spacing: Spacing.s) {
+                    ProgressView()
+                    Text("Loading metadata settings")
+                        .foregroundStyle(Palette.mutedForeground)
                 }
-            case .ready:
-                sourcePicker
-                ForEach(Credential.allCases) { credential in
-                    CredentialField(
-                        credential: credential,
-                        saved: credential.value(in: settings.preferences) != nil,
-                        busy: settings.isSaving,
-                        feedback: feedback(for: .credential(credential))
-                    ) { value in
-                        var preferences = settings.preferences
-                        credential.set(value, in: &preferences)
-                        return await save(preferences, for: .credential(credential),
-                                          message: credential.message(saved: value != nil, provider: preferences.provider))
-                    }
-                }
+            } header: {
+                ListHeader("Metadata source")
+            }
+            .groupedRows()
+        case .unavailable:
+            Section {
+                Button("Try again") { settings.restore() }
+                    .accessibilityIdentifier("metadata-retry")
+            } header: {
+                ListHeader("Metadata source")
+            } footer: {
+                ListFooter("Could not open secure storage for metadata settings.", isError: true)
+            }
+            .groupedRows()
+        case .ready:
+            sources
+            keys
+        }
+    }
+
+    private var sources: some View {
+        Section {
+            ForEach(MetadataProvider.allCases, id: \.self) { provider in
+                sourceRow(provider)
+            }
+        } header: {
+            ListHeader("Metadata source")
+        } footer: {
+            if let error {
+                ListFooter(error, isError: true)
+            } else {
+                ListFooter(settings.preferences.provider.selectionMessage)
             }
         }
-        .accessibilityElement(children: .contain)
+        .groupedRows()
         .accessibilityIdentifier("metadata-settings")
     }
 
-    private var sourcePicker: some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
-            Text("Metadata and discovery source")
-                .navigatorFont(.bodyMedium)
-            FlowLayout(spacing: Spacing.s) {
-                ForEach(MetadataProvider.allCases, id: \.self) { provider in
-                    let selected = settings.preferences.provider == provider
-                    let needsToken = provider == .tmdb && settings.preferences.tmdbToken == nil
-                    Button(provider.title) {
-                        guard !selected, !settings.isSaving else { return }
-                        haptics.play(.selection)
-                        var updated = settings.preferences
-                        updated.provider = provider
-                        Task {
-                            await save(updated, for: .source, message: provider.selectionMessage)
-                        }
-                    }
-                    .navigatorButton(selected ? .secondary : .outline)
-                    .disabled(settings.isSaving || needsToken)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityHint(needsToken ? "Save a TMDB token to enable this option" : "")
-                    .accessibilityIdentifier("metadata-source-\(provider.rawValue)")
+    private func sourceRow(_ provider: MetadataProvider) -> some View {
+        let selected = settings.preferences.provider == provider
+        let needsToken = provider == .tmdb && settings.preferences.tmdbToken == nil
+        return Button {
+            select(provider)
+        } label: {
+            HStack(spacing: Spacing.m) {
+                if needsToken {
+                    SubtitleRow(title: provider.title, subtitle: "Needs a TMDB token")
+                } else {
+                    Text(provider.title)
+                        .foregroundStyle(Palette.foreground)
+                }
+                Spacer(minLength: Spacing.s)
+                if pending == provider {
+                    ProgressView()
+                } else if selected {
+                    LucideIcon(.check, size: 20, strokeWidth: 2.5)
+                        .foregroundStyle(Palette.primary)
                 }
             }
-            if let feedback = feedback(for: .source) {
-                SettingsNote(text: feedback.message, isError: feedback.isError)
-            }
+            .contentShape(Rectangle())
         }
+        .disabled(settings.isSaving || needsToken)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityHint(needsToken ? "Save a TMDB token to enable this option" : "")
+        .accessibilityIdentifier("metadata-source-\(provider.rawValue)")
     }
 
-    private func feedback(for action: Action) -> Feedback? {
-        feedback?.action == action ? feedback : nil
+    private var keys: some View {
+        Section {
+            ForEach(MetadataCredential.allCases) { credential in
+                NavigationLink(value: RoutePush(route: .metadataCredential(id: credential.rawValue))) {
+                    LabeledContent(credential.title) {
+                        Text(credential.value(in: settings.preferences) == nil ? "Not set" : "Saved")
+                    }
+                }
+                .accessibilityIdentifier("metadata-\(credential.rawValue)")
+            }
+        } header: {
+            ListHeader("API keys")
+        } footer: {
+            ListFooter("TMDB adds catalogs, title details and artwork. MDBList adds Rotten Tomatoes scores. Keys stay on this device.")
+        }
+        .groupedRows()
     }
 
-    @discardableResult
-    private func save(_ preferences: MetadataPreferences, for action: Action, message: String) async -> Bool {
-        guard !settings.isSaving else { return false }
-        feedback = Feedback(action: action, message: "Updating settings…")
-        do {
-            try await settings.save(preferences)
-            feedback = Feedback(action: action, message: message)
-            return true
-        } catch {
-            feedback = Feedback(action: action, message: error.localizedDescription, isError: true)
-            return false
+    private func select(_ provider: MetadataProvider) {
+        guard settings.preferences.provider != provider, !settings.isSaving else { return }
+        haptics.play(.selection)
+        var updated = settings.preferences
+        updated.provider = provider
+        pending = provider
+        error = nil
+        Task {
+            defer { pending = nil }
+            do {
+                try await settings.save(updated)
+            } catch {
+                self.error = error.localizedDescription
+            }
         }
     }
 }
 
-private struct CredentialField: View {
-    let credential: Credential
-    let saved: Bool
-    let busy: Bool
-    let feedback: Feedback?
-    let update: @MainActor (String?) async -> Bool
-
-    @Environment(\.formScrollProxy) private var scrollProxy
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+/// One API key, pushed from Settings: a secure field with Save in the
+/// navigation bar, and Remove in red once a key is saved. Saving or
+/// removing returns to Settings.
+struct MetadataCredentialView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(HapticsService.self) private var haptics
+    @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
+    @State private var error: String?
     @FocusState private var editing: Bool
 
+    let id: String
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
-            Text(credential.label)
-                .navigatorFont(.bodyMedium)
-            SettingsNote(text: credential.help)
-            SecureField(saved ? "Replace saved credential" : credential.label, text: $draft, prompt: navigatorPrompt(saved ? "Replace saved credential" : credential.label))
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .focused($editing)
-                .submitLabel(.done)
-                .onSubmit(commit)
-                .navigatorField(focused: editing)
-                .disabled(busy)
-                .accessibilityLabel(credential.label)
-                .accessibilityIdentifier("metadata-\(credential.rawValue)-input")
-            FlowLayout(spacing: Spacing.s) {
-                Button(credential.saveLabel, action: commit)
-                    .navigatorButton(.secondary)
-                    .disabled(busy || value.isEmpty)
-                    .accessibilityIdentifier("metadata-\(credential.rawValue)-save")
-                if saved {
-                    Button(credential.removeLabel) {
-                        Task { if await update(nil) { draft = "" } }
-                    }
-                    .navigatorButton(.ghost)
-                    .disabled(busy)
-                    .accessibilityIdentifier("metadata-\(credential.rawValue)-remove")
-                }
-            }
-            if let feedback {
-                SettingsNote(text: feedback.message, isError: feedback.isError)
-            } else if saved {
-                SettingsNote(text: "Saved on this device.")
-            }
-        }
-        .id(credential)
-        .onChange(of: editing) { _, editing in
-            guard editing, let scrollProxy else { return }
-            // Keep the field and its Save button above the keyboard.
-            Task {
-                try? await Task.sleep(for: .milliseconds(300))
-                withAnimation(reduceMotion ? nil : .smooth) { scrollProxy.scrollTo(credential, anchor: .center) }
-            }
+        if let credential = MetadataCredential(rawValue: id) {
+            form(credential)
+        } else {
+            Text("This setting is not available.")
+                .foregroundStyle(Palette.mutedForeground)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Palette.groupedBackground)
         }
     }
 
+    private var settings: MetadataSettings { model.metadataSettings }
     private var value: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private func commit() {
-        let value = value
-        guard !busy, !value.isEmpty else { return }
-        Task {
-            if await update(value) {
-                draft = ""
-                editing = false
+    private func form(_ credential: MetadataCredential) -> some View {
+        let saved = credential.value(in: settings.preferences) != nil
+        return Form {
+            Section {
+                SecureField(credential.label, text: $draft, prompt: Text(saved ? "Replace the saved \(credential.noun)" : credential.placeholder))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($editing)
+                    .submitLabel(.done)
+                    .onSubmit { commit(credential) }
+                    .disabled(settings.isSaving)
+                    .accessibilityLabel(credential.label)
+                    .accessibilityIdentifier("metadata-\(credential.rawValue)-input")
+            } header: {
+                ListHeader(credential.label)
+            } footer: {
+                if let error {
+                    ListFooter(error, isError: true)
+                } else {
+                    ListFooter(saved ? "\(credential.help) Saved on this device." : credential.help)
+                }
             }
+            .groupedRows()
+
+            if saved {
+                Section {
+                    Button(credential.removeLabel, role: .destructive) {
+                        Task { await update(credential, value: nil) }
+                    }
+                    .disabled(settings.isSaving)
+                    .accessibilityIdentifier("metadata-\(credential.rawValue)-remove")
+                }
+                .groupedRows()
+            }
+        }
+        .groupedList()
+        .navigationTitle(credential.title)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                if settings.isSaving {
+                    ProgressView()
+                } else {
+                    Button("Save") { commit(credential) }
+                        .disabled(value.isEmpty)
+                        .accessibilityIdentifier("metadata-\(credential.rawValue)-save")
+                }
+            }
+        }
+        .onAppear { editing = !saved }
+    }
+
+    private func commit(_ credential: MetadataCredential) {
+        let value = value
+        guard !settings.isSaving, !value.isEmpty else { return }
+        Task { await update(credential, value: value) }
+    }
+
+    private func update(_ credential: MetadataCredential, value: String?) async {
+        guard !settings.isSaving else { return }
+        var preferences = settings.preferences
+        credential.set(value, in: &preferences)
+        error = nil
+        do {
+            try await settings.save(preferences)
+            haptics.play(.selection)
+            editing = false
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }
 
-private enum Action: Equatable {
-    case source
-    case credential(Credential)
-}
-
-private struct Feedback {
-    let action: Action
-    let message: String
-    var isError = false
-}
-
-private enum Credential: String, CaseIterable, Identifiable {
+enum MetadataCredential: String, CaseIterable, Identifiable {
     case tmdb
     case mdblist
 
     var id: Self { self }
-    var label: String { self == .tmdb ? "TMDB API Read Access Token" : "MDBList API key" }
-    var saveLabel: String { self == .tmdb ? "Save TMDB token" : "Save MDBList key" }
+    var title: String { self == .tmdb ? "TMDB" : "MDBList" }
+    var label: String { self == .tmdb ? "API Read Access Token" : "API key" }
+    var noun: String { self == .tmdb ? "token" : "key" }
+    var placeholder: String { self == .tmdb ? "Paste your token" : "Paste your key" }
     var removeLabel: String { self == .tmdb ? "Remove token" : "Remove key" }
 
     var help: String {
         switch self {
-        case .tmdb: "Save a TMDB token to use its Home catalogs, title details and artwork."
-        case .mdblist: "Add Rotten Tomatoes critic scores to movie and TV details."
+        case .tmdb: "A TMDB token turns on TMDB catalogs on Home, title details and artwork."
+        case .mdblist: "An MDBList key adds Rotten Tomatoes critic scores to movie and TV details."
         }
     }
 
@@ -201,8 +255,8 @@ private enum Credential: String, CaseIterable, Identifiable {
         case .tmdb:
             preferences.tmdbToken = value
             // A new token switches Cinemeta to TMDB, as before. Jellyfin stays
-            // the source until it is changed above. Removing the token moves
-            // TMDB back to Jellyfin.
+            // the source until it is changed in Settings. Removing the token
+            // moves TMDB back to Jellyfin.
             if value == nil {
                 if preferences.provider == .tmdb { preferences.provider = .jellyfin }
             } else if preferences.provider == .cinemeta {
@@ -210,15 +264,6 @@ private enum Credential: String, CaseIterable, Identifiable {
             }
         case .mdblist:
             preferences.mdbListKey = value
-        }
-    }
-
-    func message(saved: Bool, provider: MetadataProvider) -> String {
-        switch (self, saved) {
-        case (.tmdb, true): provider == .tmdb ? "TMDB token saved. Using TMDB for title metadata and discovery." : "TMDB token saved."
-        case (.tmdb, false): "TMDB token removed. \(provider.selectionMessage)"
-        case (.mdblist, true): "MDBList key saved. Rotten Tomatoes scores appear when available."
-        case (.mdblist, false): "MDBList key removed."
         }
     }
 }
@@ -233,7 +278,7 @@ private extension MetadataProvider {
     }
 
     var selectionMessage: String {
-        self == .jellyfin ? "Using Jellyfin for library titles. Other titles use Cinemeta."
-            : "Using \(title) for title metadata and discovery."
+        self == .jellyfin ? "Library titles use Jellyfin. Other titles use Cinemeta."
+            : "Title details and discovery use \(title)."
     }
 }

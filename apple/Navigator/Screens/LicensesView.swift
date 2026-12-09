@@ -87,6 +87,30 @@ struct BundledLicense: Identifiable, Sendable {
         }
     }
 
+    /// License files wrap at about 80 characters. Joins the lines of each
+    /// paragraph so the text wraps to the screen instead, keeping blank
+    /// lines between paragraphs and starting list items on their own line.
+    static func reflow(_ text: String) -> String {
+        let marker = /^([-*•]|\(?[0-9a-zA-Z]{1,3}[.)])\s/
+        return text.components(separatedBy: "\n\n").map { paragraph in
+            var result = ""
+            for raw in paragraph.split(separator: "\n", omittingEmptySubsequences: false) {
+                let line = raw.trimmingCharacters(in: .whitespaces)
+                guard !line.isEmpty else { continue }
+                if result.isEmpty {
+                    result = line
+                } else if line.contains(marker) {
+                    result += "\n" + line
+                } else {
+                    result += " " + line
+                }
+            }
+            return result
+        }
+        .filter { !$0.isEmpty }
+        .joined(separator: "\n\n")
+    }
+
     /// The list sections: groups in order, entries sorted by name inside a group.
     static var sections: [(group: LicenseGroup, entries: [BundledLicense])] {
         LicenseGroup.allCases.compactMap { group in
@@ -97,41 +121,33 @@ struct BundledLicense: Identifiable, Sendable {
     }
 }
 
-/// The open source list, as `mobile/app/licenses/index.tsx` draws it: an
-/// intro line, then a muted heading per group and one row per item with its
-/// version and license. Pushed with `Route.licenses`.
+/// The open source list as a grouped list: one section per group and a row
+/// per item with its version and license. Pushed with `Route.licenses`.
 struct LicensesView: View {
-    @Environment(AppRouter.self) private var router
-
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                Text("Navigator uses the open source software below. Select an item to read its license.")
-                    .navigatorFont(.body)
-                    .foregroundStyle(Palette.foreground)
-                    .padding(.horizontal, Spacing.l)
-                    .padding(.top, Spacing.l)
-                ForEach(BundledLicense.sections, id: \.group) { section in
-                    Text(section.group.title)
-                        .navigatorFont(.metadata)
-                        .foregroundStyle(Palette.mutedForeground)
-                        .accessibilityAddTraits(.isHeader)
-                        .padding(.horizontal, Spacing.l)
-                        .padding(.top, Spacing.xxl)
-                        .padding(.bottom, Spacing.xs)
-                        .accessibilityIdentifier("license-group-\(section.group.rawValue)")
+        Form {
+            ForEach(BundledLicense.sections, id: \.group) { section in
+                Section {
                     ForEach(section.entries) { license in
-                        LicenseRow(license: license) {
-                            router.open(.license(id: license.id))
+                        NavigationLink(value: RoutePush(route: .license(id: license.id))) {
+                            SubtitleRow(title: license.name, subtitle: license.summary)
                         }
+                        .accessibilityLabel("\(license.name), \(license.summary)")
+                        .accessibilityHint("Shows the license text")
+                        .accessibilityIdentifier("license-\(license.id)")
+                    }
+                } header: {
+                    ListHeader(section.group.title)
+                        .accessibilityIdentifier("license-group-\(section.group.rawValue)")
+                } footer: {
+                    if section.group == LicenseGroup.allCases.last {
+                        ListFooter("Navigator uses this open source software. Select an item to read its license.")
                     }
                 }
+                .groupedRows()
             }
-            .padding(.bottom, Spacing.xl)
-            .frame(maxWidth: 680, alignment: .leading)
-            .frame(maxWidth: .infinity)
         }
-        .background(Palette.background)
+        .groupedList()
         .navigationTitle("Open source licenses")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -140,55 +156,8 @@ struct LicensesView: View {
     }
 }
 
-private struct LicenseRow: View {
-    let license: BundledLicense
-    let open: () -> Void
-
-    var body: some View {
-        Button(action: open) {
-            HStack(spacing: Spacing.m) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(license.name)
-                        .navigatorFont(.bodyMedium)
-                        .foregroundStyle(Palette.foreground)
-                    Text(license.summary)
-                        .navigatorFont(.caption)
-                        .foregroundStyle(Palette.mutedForeground)
-                }
-                .lineLimit(1)
-                Spacer(minLength: 0)
-                LucideIcon(.chevronRight, size: 18)
-                    .foregroundStyle(Palette.mutedForeground)
-            }
-            .padding(.horizontal, Spacing.l)
-            .padding(.vertical, 10)
-            .frame(minHeight: 56)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(LicenseRowStyle())
-        .accessibilityLabel("\(license.name), \(license.summary)")
-        .accessibilityHint("Shows the license text")
-        .accessibilityIdentifier("license-\(license.id)")
-    }
-}
-
-/// Mobile's row press: a muted rounded fill inset 8 points from the sides.
-private struct LicenseRowStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background {
-                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                    .fill(Palette.muted)
-                    .padding(.horizontal, Spacing.s)
-                    .padding(.vertical, 2)
-                    .opacity(configuration.isPressed ? 1 : 0)
-            }
-    }
-}
-
-/// One license's full text, as `mobile/app/licenses/[id].tsx` draws it: the
-/// name and summary, a View source code button, then each license file.
-/// Pushed with `Route.license(id:)`.
+/// One license: its version, license and source link, then each license
+/// file in its own section. Pushed with `Route.license(id:)`.
 struct LicenseView: View {
     @Environment(\.openURL) private var openURL
     @Environment(HapticsService.self) private var haptics
@@ -208,9 +177,9 @@ struct LicenseView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, Spacing.xl)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Palette.groupedBackground)
             }
         }
-        .background(Palette.background)
         .navigationTitle(license?.name ?? "License")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -221,17 +190,12 @@ struct LicenseView: View {
 
     private func content(_ license: BundledLicense) -> some View {
         let texts = license.texts
-        return ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.l) {
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    Text(license.name)
-                        .navigatorFont(.title)
-                        .foregroundStyle(Palette.foreground)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(license.summary)
-                        .navigatorFont(.caption)
-                        .foregroundStyle(Palette.mutedForeground)
+        return Form {
+            Section {
+                if let version = license.version {
+                    LabeledContent("Version", value: version)
                 }
+                LabeledContent("License", value: license.license)
                 if let url = license.url {
                     Button {
                         haptics.play(.selection)
@@ -240,34 +204,37 @@ struct LicenseView: View {
                         HStack {
                             Text("View source code")
                             Spacer(minLength: Spacing.s)
-                            LucideIcon(.externalLink, size: 18)
+                            LucideIcon(.externalLink, size: 17)
+                                .foregroundStyle(Palette.mutedForeground)
                         }
                     }
-                    .navigatorButton(.outline)
                     .accessibilityHint("Opens the source code in your browser")
                     .accessibilityIdentifier("license-source")
                 }
+            } footer: {
                 if texts.isEmpty {
-                    Text("This package does not include a license file. Its package details list the \(license.license) license.")
-                        .navigatorFont(.caption)
-                        .foregroundStyle(Palette.mutedForeground)
-                } else {
-                    // A 560-point column keeps lines near 75 characters on iPad.
-                    ForEach(texts.indices, id: \.self) { index in
-                        Text(verbatim: texts[index])
-                            .navigatorFont(.caption)
-                            .foregroundStyle(Palette.foreground)
-                            #if os(iOS)
-                            .textSelection(.enabled)
-                            #endif
-                            .frame(maxWidth: 560, alignment: .leading)
-                    }
+                    ListFooter("This package does not include a license file. Its package details list the \(license.license) license.")
                 }
             }
-            .padding(Spacing.l)
-            .padding(.bottom, Spacing.xl)
-            .frame(maxWidth: 680, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .groupedRows()
+
+            ForEach(texts.indices, id: \.self) { index in
+                Section {
+                    Text(verbatim: BundledLicense.reflow(texts[index]))
+                        .font(TypeRole.listNote.font)
+                        .foregroundStyle(Palette.foreground)
+                        #if os(iOS)
+                        .textSelection(.enabled)
+                        #endif
+                        .padding(.vertical, Spacing.xs)
+                } header: {
+                    if texts.count > 1 {
+                        ListHeader("License file \(index + 1) of \(texts.count)")
+                    }
+                }
+                .groupedRows()
+            }
         }
+        .groupedList()
     }
 }

@@ -19,6 +19,9 @@ public enum Route: Hashable, Sendable {
     case licenses
     /// One license, by its ID in the licenses list.
     case license(id: String)
+    /// The editor for one metadata key in Settings, by its credential ID
+    /// (`tmdb` or `mdblist`).
+    case metadataCredential(id: String)
     /// Full-screen playback of a movie or an episode. `mediaSourceID` picks
     /// one version (media source) of a title that has several, as the
     /// stream page does; nil lets the server choose. `artwork` is the
@@ -60,7 +63,7 @@ public enum Route: Hashable, Sendable {
         switch self {
         case let .movie(item), let .series(item), let .player(item, _, _): item
         case let .episode(series, _, _): series
-        case .catalogTitle, .licenses, .license: nil
+        case .catalogTitle, .licenses, .license, .metadataCredential: nil
         }
     }
 }

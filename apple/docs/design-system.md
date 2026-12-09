@@ -311,6 +311,19 @@ the Haptic feedback setting is off, and tvOS has no haptics.
 saved in `UserDefaults`. `NavigatorApp` applies the appearance to the whole
 window.
 
+The Settings tab, the licenses pages and the metadata key editor are iOS
+grouped lists, as in the Settings app. Build them as a `Form` of `Section`s
+with `.groupedList()` on the form and `.groupedRows()` on each section
+(`DesignSystem/Components/GroupedList.swift`). Use `ListHeader` and
+`ListFooter` for section text in sentence case, `Toggle` for on and off
+values, a menu `Picker` for a short set of choices, and
+`NavigationLink(value: RoutePush(...))` for a row that opens a page, so it
+gets the system chevron. Put explanations in the section footer, not in the
+row. On windows wider than 680 points the rows stay in a 680-point column.
+Settings uses the system large title, not `ScreenHeader`. Sign out sits
+alone at the end in red. A metadata key opens `MetadataCredentialView`
+(`Route.metadataCredential(id:)`), which saves from the navigation bar.
+
 ## Shell and navigation
 
 ### Tabs
@@ -354,10 +367,12 @@ crops the title page to the hero's height.
 
 ### Licenses
 
-`LicensesView` lists `BundledLicense.all` under mobile's group headings
-(Navigator, Playback, Images, Fonts and components, then Swift packages in
-place of JavaScript packages) and `LicenseView` shows one entry's license
-files with a View source code button. List only what the app links or
+`LicensesView` lists `BundledLicense.all` as a grouped list, one section
+per group (Navigator, Playback, Images, Fonts and components, then Swift
+packages in place of JavaScript packages). `LicenseView` shows the version,
+license and a View source code row, then each license file in its own
+section. `BundledLicense.reflow(_:)` joins the hard-wrapped lines of each
+paragraph so the text wraps to the screen. List only what the app links or
 bundles. To add one, put its license text files in `DesignSystem/Licenses`
 and add a `BundledLicense` entry with its group, version and source URL.
 

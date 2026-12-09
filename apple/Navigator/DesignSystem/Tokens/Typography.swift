@@ -141,6 +141,13 @@ extension TypeRole {
     static let detailWordmarkFallback = TypeRole(face: .semibold, size: 32, lineHeight: 37, textStyle: .largeTitle, tracking: -0.025)
     /// Continue Watching wordmark fallback. 20/24 `font-nav-semibold`.
     static let resumeWordmarkFallback = TypeRole(face: .semibold, size: 20, lineHeight: 24, textStyle: .title3)
+    /// Grouped list rows: the system's 17-point body. Use with `.font(_:)`
+    /// so rows keep the list's own row height.
+    static let row = TypeRole(face: .regular, size: 17, textStyle: .body)
+    /// A second line or trailing value in a grouped list row.
+    static let rowDetail = TypeRole(face: .regular, size: 15, textStyle: .subheadline)
+    /// Grouped list section headers and footers: the system's 13-point footnote.
+    static let listNote = TypeRole(face: .regular, size: 13, textStyle: .footnote)
     /// Inline navigation bar titles, the system's 17-point semibold title.
     static let navigationTitle = TypeRole(face: .semibold, size: 17, textStyle: .headline)
     /// Tab bar labels: the system's 10-point semibold label, in Sunghyun Sans.

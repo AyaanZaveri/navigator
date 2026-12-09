@@ -25,6 +25,11 @@ enum Palette {
     static let border = Color(light: 0xE5E5E5, dark: 0x232323)
     static let input = Color(light: 0xE5E5E5, dark: 0x2F2F2F)
     static let ring = primary
+    /// Behind a grouped list (Settings, licenses), as iOS draws its system
+    /// grouped background: a pale gray in light mode, the page black in dark.
+    static let groupedBackground = Color(light: 0xF2F2F2, dark: 0x0A0A0A)
+    /// The rows of a grouped list, raised from `groupedBackground`.
+    static let groupedRow = Color(light: 0xFFFFFF, dark: 0x1A1A1A)
 
     /// Text and controls drawn over artwork (hero and title headers). Light
     /// mode puts dark text on a white wash; dark mode puts white text on a
