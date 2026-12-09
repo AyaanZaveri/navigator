@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A1B2C3D40000000000000101 /* NavigatorKit in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D40000000000000501 /* NavigatorKit */; };
+		A1B2C3D40000000000000102 /* NavigatorPlayer in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D40000000000000503 /* NavigatorPlayer */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -57,6 +58,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1B2C3D40000000000000101 /* NavigatorKit in Frameworks */,
+				A1B2C3D40000000000000102 /* NavigatorPlayer in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -109,6 +111,7 @@
 			name = Navigator;
 			packageProductDependencies = (
 				A1B2C3D40000000000000501 /* NavigatorKit */,
+				A1B2C3D40000000000000503 /* NavigatorPlayer */,
 			);
 			productName = Navigator;
 			productReference = A1B2C3D40000000000000201 /* Navigator.app */;
@@ -165,6 +168,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A1B2C3D40000000000000502 /* XCLocalSwiftPackageReference "Packages/NavigatorKit" */,
+				A1B2C3D40000000000000504 /* XCLocalSwiftPackageReference "Packages/NavigatorPlayer" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A1B2C3D40000000000000402 /* Products */;
@@ -267,6 +271,8 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
+				"EXCLUDED_ARCHS[sdk=appletvsimulator*]" = x86_64;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Navigator/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Navigator;
@@ -275,7 +281,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = NO;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -302,6 +308,8 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
+				"EXCLUDED_ARCHS[sdk=appletvsimulator*]" = x86_64;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Navigator/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Navigator;
@@ -310,7 +318,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = NO;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -401,12 +409,20 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/NavigatorKit;
 		};
+		A1B2C3D40000000000000504 /* XCLocalSwiftPackageReference "Packages/NavigatorPlayer" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/NavigatorPlayer;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		A1B2C3D40000000000000501 /* NavigatorKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = NavigatorKit;
+		};
+		A1B2C3D40000000000000503 /* NavigatorPlayer */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = NavigatorPlayer;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
