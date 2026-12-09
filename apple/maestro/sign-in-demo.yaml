@@ -1,8 +1,25 @@
 # Signs in to Jellyfin's public demo server through the sign-in form.
-# The demo lists the public user "demo" with an empty password.
+# The demo lists the public user "demo" with an empty password. Signs out
+# through Settings first when a session is open.
 appId: app.navigator.apple.prototype
 ---
 - launchApp
+- runFlow: sign-out.yaml
+- runFlow:
+    when:
+      notVisible:
+        id: sign-in-address
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: 'hero-play-.*'
+          timeout: 30000
+      - tapOn:
+          id: 'hero-play-.*'
+- extendedWaitUntil:
+    visible:
+      id: sign-in-address
+    timeout: 20000
 - tapOn:
     id: sign-in-address
 - inputText: demo.jellyfin.org/stable
