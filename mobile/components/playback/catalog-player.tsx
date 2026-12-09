@@ -18,6 +18,7 @@ import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } 
 import { scheduleOnRN } from 'react-native-worklets';
 import { usePlayerSafeArea } from './use-player-safe-area';
 import { Screen, ScreenContainer } from 'react-native-screens';
+import { appOrientation } from '@/lib/app-orientation';
 import { PlayerChromeButton } from './player-chrome-button';
 import { PlayerBackContext } from './player-back-context';
 import { OVERLAY_EASE, PlayerCoverContext, PlayerLoadingArtwork, PlayerOverlay } from './player-overlay';
@@ -432,12 +433,12 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
   useLayoutEffect(() => {
     if (Platform.OS !== 'ios') return;
     navigation.setOptions?.({ gestureEnabled: false, autoHideHomeIndicator: true });
-    return () => navigation.setOptions?.({ gestureEnabled: true, orientation: 'default', autoHideHomeIndicator: false });
+    return () => navigation.setOptions?.({ gestureEnabled: true, orientation: appOrientation, autoHideHomeIndicator: false });
   }, [navigation]);
 
   useLayoutEffect(() => {
     if (Platform.OS !== 'ios' || !rotationRequested) return;
-    navigation.setOptions?.(restoringOrientation ? { orientation: 'default' } : { orientation: 'landscape' });
+    navigation.setOptions?.(restoringOrientation ? { orientation: appOrientation } : { orientation: 'landscape' });
   }, [navigation, restoringOrientation, rotationRequested]);
 
   // Mount playback only after the landscape layout has stopped changing. The
@@ -511,7 +512,7 @@ export function CatalogPlayer({ title, metadata, source, resumePosition, onProgr
       <StatusBar style="light" hidden={!barsRestored} />
       {Platform.OS === 'android' && rotationRequested && (
         <ScreenContainer pointerEvents="none" style={styles.orientationBridge}>
-          <Screen activityState={2} statusBarHidden={!barsRestored} navigationBarHidden={!barsRestored} screenOrientation={restoringOrientation ? 'default' : 'landscape'} />
+          <Screen activityState={2} statusBarHidden={!barsRestored} navigationBarHidden={!barsRestored} screenOrientation={restoringOrientation ? appOrientation : 'landscape'} />
         </ScreenContainer>
       )}
       {ready && !videoCovered && (

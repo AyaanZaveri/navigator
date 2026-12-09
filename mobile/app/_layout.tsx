@@ -26,6 +26,8 @@ import { AppState, Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ViewportProvider } from '@/lib/viewport';
 import { isStoreBuild } from '@/lib/distribution';
+import { appOrientation } from '@/lib/app-orientation';
+import { Screen, ScreenContainer } from 'react-native-screens';
 import { accountStatusKey } from '@/lib/media-source';
 
 export { ErrorBoundary } from 'expo-router';
@@ -96,15 +98,21 @@ export default function RootLayout() {
         <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
         <QueryClientProvider client={queryClient}>
           <BottomSheetModalProvider>
-            {Platform.OS === 'android' ? (
+            {Platform.OS === 'android' ? (<>
               <ExperimentalStack initialRouteName="(tabs)" screenOptions={{ headerShown: false }}>
                 <ExperimentalStack.Screen name="(tabs)" />
                 <ExperimentalStack.Screen name="design-system" options={{ headerShown: true, title: 'Design system' }} />
                 <ExperimentalStack.Screen name="licenses/index" options={{ headerShown: true, title: 'Open source licenses' }} />
                 <ExperimentalStack.Screen name="licenses/[id]" options={{ headerShown: true, title: 'License' }} />
               </ExperimentalStack>
-            ) : (
-              <Stack initialRouteName="(tabs)" screenOptions={{ headerShown: false, headerShadowVisible: false }}>
+              {/* The Android stack has no orientation option. This hidden screen
+                  applies the app orientation to the Activity, as the player's
+                  own bridge does for landscape playback. */}
+              {appOrientation !== 'default' && <ScreenContainer pointerEvents="none" style={{ position: 'absolute', width: 0, height: 0, opacity: 0 }}>
+                <Screen activityState={2} screenOrientation={appOrientation} />
+              </ScreenContainer>}
+            </>) : (
+              <Stack initialRouteName="(tabs)" screenOptions={{ headerShown: false, headerShadowVisible: false, orientation: appOrientation }}>
                 <Stack.Screen name="(tabs)" />
                 <Stack.Screen name="movie/[id]" options={titleGestureOptions} />
                 <Stack.Screen name="series/[id]/index" options={titleGestureOptions} />
