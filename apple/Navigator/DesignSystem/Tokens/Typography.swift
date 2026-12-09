@@ -81,6 +81,8 @@ extension TypeRole {
     static let largeTitle = TypeRole(face: .semibold, size: 30, lineHeight: 36, textStyle: .largeTitle, tracking: -0.025)
     /// Page headings such as "Sign in to Jellyfin". `text-[28px] leading-[34px] font-nav-semibold`.
     static let pageHeading = TypeRole(face: .semibold, size: 28, lineHeight: 34, textStyle: .title)
+    /// The sign-in drawer and dialog heading. `text-[22px] leading-7 font-nav-semibold`.
+    static let sheetHeading = TypeRole(face: .semibold, size: 22, lineHeight: 28, textStyle: .title2)
     /// Section headings on roomy windows (720 points and wider). `text-2xl font-nav-semibold tracking-tight`.
     static let title = TypeRole(face: .semibold, size: 24, lineHeight: 32, textStyle: .title2, tracking: -0.025)
     /// Section headings on compact windows. `text-xl font-nav-semibold tracking-tight`.

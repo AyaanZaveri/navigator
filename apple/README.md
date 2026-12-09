@@ -146,7 +146,7 @@ xcrun simctl launch <udid> app.navigator.apple.prototype -NavigatorOpenTitle ser
 
 Tests and flows find views by these identifiers.
 
-- Sign-in: `sign-in-address`, `sign-in-username`, `sign-in-password`, `sign-in-submit`, `sign-in-error`
+- Sign-in: `sign-in-address`, `sign-in-username`, `sign-in-password`, `sign-in-submit`, `sign-in-error`, `sign-in-close` (drawer and dialog)
 - Home: `home`, `home-hero`, `hero-dots`, `hero-view-<id>`, `hero-play-<id>`, `rail-<id>`, `poster-<id>`, `continue-<id>`
 - Title: `title-<id>`, `title-scroll`, `title-content`, `title-name`, `title-compact-name`, `title-back`, `title-facts`, `title-actions`, `title-play`, `title-shuffle`, `title-like`, `title-overview`, `title-credits`, `title-cast`, `title-recommendations`, `title-networks`
 - Episodes: `season-heading`, `season-picker` (tap its items by season name), `episode-carousel`, `episode-card-<season>-<episode>`

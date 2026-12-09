@@ -1,18 +1,26 @@
 import NavigatorKit
 import SwiftUI
 
-/// The full sign-in page: the Jellyfin heading over `SignInForm`.
+/// The Jellyfin mark and heading over `SignInForm`, from
+/// `mobile/components/details/jellyfin-sign-in.tsx`.
 struct SignInView: View {
-    /// Sizes the view to its form instead of scrolling, for a dialog that
-    /// fits its content (Home's first-launch prompt on wide windows).
-    var fitsContent = false
+    enum Presentation {
+        /// The phone drawer: a glass sheet sized to the form.
+        case sheet
+        /// The wide-window dialog: a form sheet sized to the form.
+        case dialog
+        /// A whole screen (tvOS while signed out).
+        case page
+    }
+
+    var presentation: Presentation = .page
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
-        if fitsContent {
-            content
-                .padding(.vertical, Spacing.xl)
-                .background(Palette.background)
-        } else {
+        switch presentation {
+        case .page:
             ScrollViewReader { proxy in
                 ScrollView {
                     content
@@ -22,23 +30,73 @@ struct SignInView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .background(Palette.background)
+        case .sheet, .dialog:
+            sheet
         }
     }
 
+    /// As in Apple's own sheets, a single-view sheet closes from the leading
+    /// edge of its toolbar and has no grabber, since it does not resize. The
+    /// sheet keeps the system background: Liquid Glass at this height.
+    private var sheet: some View {
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    // No bar above the form: the mark sits about as far from
+                    // the top edge as the button sits from the bottom edge
+                    // (the drawer's bottom includes the home indicator area).
+                    content
+                        .padding(.top, presentation == .dialog ? 28 : 44)
+                        .padding(.bottom, presentation == .dialog ? 24 : 20)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                }
+                .environment(\.formScrollProxy, proxy)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .ignoresSafeArea(.container, edges: .top)
+            .toolbar {
+                #if os(iOS)
+                ToolbarItem(placement: .cancellationAction) {
+                    Group {
+                        if #available(iOS 26, *) {
+                            Button("Close", systemImage: "xmark", role: .close) { dismiss() }
+                        } else {
+                            Button("Close", systemImage: "xmark") { dismiss() }
+                        }
+                    }
+                    .accessibilityIdentifier("sign-in-close")
+                }
+                #endif
+            }
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+        }
+        #if os(iOS)
+        // The dialog fits the form as well, on windows wide enough for one.
+        .frame(idealHeight: contentHeight > 0 ? contentHeight : nil)
+        .presentationSizing(.form.fitted(horizontal: false, vertical: true))
+        // The drawer fits the form; very large text scrolls inside it.
+        .presentationDetents(contentHeight > 0 ? [.height(contentHeight)] : [.medium])
+        .presentationDragIndicator(.hidden)
+        #endif
+    }
+
     private var content: some View {
-        VStack(spacing: Spacing.xxl) {
-            VStack(spacing: Spacing.m) {
-                LucideIcon(.tv, size: LayoutMetrics.isTV ? 72 : 44, strokeWidth: 1.75)
+        VStack(spacing: presentation == .page ? 28 : 24) {
+            VStack(spacing: Spacing.l) {
+                JellyfinMark(size: LayoutMetrics.isTV ? 72 : presentation == .page ? 52 : 44)
                     .foregroundStyle(Palette.foreground)
                 Text("Sign in to Jellyfin")
-                    .navigatorFont(.pageHeading)
+                    .navigatorFont(presentation == .page ? .pageHeading : .sheetHeading)
                     .foregroundStyle(Palette.foreground)
+                    .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
             }
 
             SignInForm()
         }
-        .padding(20)
+        .padding(.horizontal, presentation == .dialog ? 24 : 20)
         .frame(maxWidth: LayoutMetrics.isTV ? 760 : 440)
         .frame(maxWidth: .infinity)
     }
@@ -47,8 +105,8 @@ struct SignInView: View {
 /// The Jellyfin sign-in fields and button, from
 /// `mobile/components/details/jellyfin-sign-in.tsx`. A missing address or
 /// username turns its field red and shakes it once instead of showing a
-/// message; a failed request shows its message above the button. Inline (in
-/// Settings), each field is its own glass capsule.
+/// message; a failed request shows its message above the button. Each field is
+/// its own glass capsule. Inline (in Settings) the form sits closer together.
 struct SignInForm: View {
     var inline = false
 
@@ -125,7 +183,7 @@ struct SignInForm: View {
                 .onChange(of: text.wrappedValue) { edited(field) }
                 .accessibilityIdentifier("sign-in-\(field)")
         }
-        .modifier(SignInFieldShell(inline: inline, focused: focus == field, invalid: missing == field, shakes: missing == field ? shakes : 0))
+        .modifier(SignInFieldShell(focused: focus == field, invalid: missing == field, shakes: missing == field ? shakes : 0))
         .id(field)
     }
 
@@ -140,7 +198,7 @@ struct SignInForm: View {
                 .onChange(of: password) { edited(.password) }
                 .accessibilityIdentifier("sign-in-password")
         }
-        .modifier(SignInFieldShell(inline: inline, focused: focus == .password, invalid: false, shakes: 0))
+        .modifier(SignInFieldShell(focused: focus == .password, invalid: false, shakes: 0))
         .id(Field.password)
     }
 
@@ -192,13 +250,13 @@ struct SignInForm: View {
     }
 }
 
-/// The surface behind one sign-in field. Inline it is an interactive glass
-/// capsule (a translucent fill without glass) that a missing value tints red;
-/// otherwise the ordinary field surface. A missing value shakes it once.
+/// The surface behind one sign-in field: an interactive glass capsule (a
+/// translucent fill without glass) that a missing value tints red, as in the
+/// iOS 27 Apple Account sheet. tvOS keeps the ordinary focusable field. A
+/// missing value shakes it once.
 private struct SignInFieldShell: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let inline: Bool
     let focused: Bool
     let invalid: Bool
     let shakes: Int
@@ -217,7 +275,7 @@ private struct SignInFieldShell: ViewModifier {
 
     @ViewBuilder
     private func shell(_ content: Content) -> some View {
-        if inline && !LayoutMetrics.isTV {
+        if !LayoutMetrics.isTV {
             let dark = colorScheme == .dark
             content
                 .font(TypeRole.body.size(17).font)
