@@ -143,7 +143,7 @@ test('episode long press lifts the exact card and plays its episode without navi
   assert.match(card, /revealImmediately=\{preview\} retainOnBlur=\{preview\}/);
   assert.match(card, /\{face\(false\)\}/);
   assert.doesNotMatch(card, /bottomPadding:/);
-  assert.match(card, /<EpisodeContextMenu onPlay=\{action.run\}>/);
+  assert.match(card, /<EpisodeContextMenu onPlay=\{action.run\} width=\{layout.width\}>/);
   assert.match(nativeMenu, /Platform.OS === 'ios' && requireOptionalNativeModule\('ExpoUI'\)/);
   assert.match(nativeMenu, /<ContextMenu.Trigger><RNHostView matchContents><View style=\{styles.trigger\}>\{children\}<\/View><\/RNHostView><\/ContextMenu.Trigger>/);
   assert.match(nativeMenu, /<Button label="Play" systemImage="play.fill" onPress=\{onPlay\}/);
@@ -157,7 +157,9 @@ test('iOS episode lift has clear space around the native snapshot without changi
   const rail = readFileSync(new URL('../components/details/episode-rail.tsx', import.meta.url), 'utf8');
   assert.match(nativeMenu, /host: \{ margin: -CARD_MENU_PREVIEW_INSET, overflow: 'visible' \}/);
   assert.match(nativeMenu, /trigger: \{ padding: CARD_MENU_PREVIEW_INSET \}/);
-  assert.match(nativeMenu, /<Host matchContents[^>]+style=\{styles.host\}/);
+  // JS owns the width. A SwiftUI width report lost under a full-screen modal
+  // collapsed every cell, so the host matches only its content height.
+  assert.match(nativeMenu, /<Host matchContents=\{\{ vertical: true \}\}[^>]+style=\{\[styles.host, \{ width: width \+ 2 \* CARD_MENU_PREVIEW_INSET \}\]\}/);
   assert.match(rail, /Platform.OS === 'ios' && styles.previewRail/);
   assert.match(rail, /previewRail: \{ overflow: 'visible' \}/);
 });

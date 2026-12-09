@@ -71,7 +71,7 @@ export const EpisodeCard = memo(function EpisodeCard({ episode, layout, fallback
     content: () => ({ actions: [action], label: episode.name, preview: <View style={[styles.card, { width: layout.width }]}>{face(true)}</View> }),
   });
   return (
-    <EpisodeContextMenu onPlay={action.run}>
+    <EpisodeContextMenu onPlay={action.run} width={layout.width}>
       <Pressable testID={`episode-card-${episode.season}-${episode.number}`} style={{ width: layout.width }}
         accessibilityRole="button" accessibilityLabel={label} accessibilityHint="Find streams for this episode"
         {...menuPress}
