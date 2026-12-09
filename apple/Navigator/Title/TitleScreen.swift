@@ -1,0 +1,469 @@
+import NavigatorKit
+import SwiftUI
+
+/// A movie or show page (`mobile/components/details/media-detail-screen.tsx`).
+///
+/// The backdrop runs under the status bar with progressive blur and the
+/// theme scrim; the wordmark sits at its foot. Below come the facts, Play
+/// with Shuffle and Like, the synopsis and credits, then for shows the
+/// season menu and episode rail, the cast, related titles and networks.
+/// A floating header keeps Back in reach and fades in a compact title once
+/// the wordmark scrolls under it.
+///
+/// The episode route opens the same page with that episode's season shown
+/// and the episode selected for Play.
+struct TitleScreen: View {
+    let item: MediaItem
+    var episode: EpisodeCoordinates?
+
+    @Environment(AppModel.self) private var app
+    @Environment(AppRouter.self) private var router
+    @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.displayScale) private var displayScale
+
+    @State private var model: TitleModel
+    @State private var header = TitleHeaderState()
+    @State private var streams: StreamRequest?
+    @State private var resolving = false
+    @State private var playError: String?
+    @State private var logoAnalysis: WordmarkAnalysis?
+
+    init(item: MediaItem, episode: EpisodeCoordinates? = nil) {
+        self.item = item
+        self.episode = episode
+        _model = State(initialValue: TitleModel(summary: item, episode: episode))
+    }
+
+    private var metadata: MetadataClient { metadataSettings?.client ?? MetadataClient() }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let metrics = LayoutMetrics(container: proxy)
+            let page = TitlePageGeometry(metrics: metrics, topInset: proxy.safeAreaInsets.top, logo: logoAnalysis)
+            ZStack(alignment: .top) {
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        hero(page)
+                        details(page)
+                            .padding(.bottom, proxy.safeAreaInsets.bottom + Spacing.xxl)
+                    }
+                    .coordinateSpace(.named(TitleHeaderState.space))
+                }
+                .scrollIndicators(.hidden)
+                .ignoresSafeArea(edges: .top)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
+                    header.offset = offset
+                }
+                .accessibilityIdentifier("title-scroll")
+                .accessibilityHidden(streams != nil)
+
+                TitleToolbar(
+                    header: header,
+                    page: page,
+                    title: model.item.name,
+                    logoURL: logoURL,
+                    back: { dismiss() }
+                )
+                .accessibilityHidden(streams != nil)
+
+                if let streams {
+                    StreamScreen(request: streams, close: { self.streams = nil }, choose: choose)
+                        .id(streams.id)
+                        .zIndex(1)
+                }
+            }
+        }
+        .background(Palette.background)
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        .background { InteractivePopGesture(isEnabled: streams == nil) }
+        #endif
+        .task(id: item.id) {
+            guard let service = app.service else { return }
+            await model.load(service: service, metadata: metadata)
+        }
+        .task(id: logoURL) {
+            guard let logoURL else { return }
+            logoAnalysis = ImagePipeline.shared.cachedWordmark(logoURL)
+            if logoAnalysis == nil { logoAnalysis = await ImagePipeline.shared.wordmark(for: logoURL) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("title-\(item.id)")
+    }
+
+    private var logoURL: URL? {
+        model.item.logo.flatMap { app.service?.imageURL($0, maxWidth: 1280) }
+    }
+
+    // MARK: Hero
+
+    private func hero(_ page: TitlePageGeometry) -> some View {
+        let backdrop = model.item.backdrop ?? model.item.poster
+        return TitleIdentity(
+            header: header,
+            url: logoURL,
+            title: model.item.name,
+            page: page
+        )
+        .padding(.top, page.topInset + 48)
+        .padding(.bottom, page.identityGap)
+        .frame(maxWidth: .infinity, minHeight: page.artworkHeight, alignment: .bottom)
+        .background(alignment: .top) {
+            TitleBackdrop(
+                header: header,
+                url: app.artworkURL(backdrop, points: max(page.metrics.width, page.artworkHeight * 16 / 9), scale: displayScale),
+                identity: model.item.id,
+                height: page.artworkHeight + page.overlap - 4
+            )
+        }
+        .overlay(alignment: .bottom) {
+            // Hides the seam where the artwork's fade meets the page.
+            Palette.background
+                .frame(height: 5)
+                .offset(y: page.overlap)
+                .allowsHitTesting(false)
+        }
+        .zIndex(-1)
+    }
+
+    // MARK: Details
+
+    private func details(_ page: TitlePageGeometry) -> some View {
+        let metrics = page.metrics
+        let roomy = page.roomy
+        return VStack(alignment: .leading, spacing: roomy ? 32 : 20) {
+            VStack(alignment: roomy ? .leading : .center, spacing: 20) {
+                TitleFacts(content: .init(model: model), centered: !roomy)
+                    .frame(maxWidth: .infinity, alignment: roomy ? .leading : .center)
+                actions
+                    .frame(maxWidth: TitleLayout.actionsMaxWidth(roomy: roomy).map { CGFloat($0) })
+                if let playError {
+                    Text(playError)
+                        .navigatorFont(.notice)
+                        .foregroundStyle(Palette.destructive)
+                }
+                if let overview = model.details?.overview ?? model.item.overview, !overview.isEmpty {
+                    Synopsis(text: overview)
+                } else if model.details == nil && !model.loadFailed {
+                    ProgressView()
+                        .tint(Palette.mutedForeground)
+                        .accessibilityLabel("Loading title details")
+                } else {
+                    Synopsis(text: "No description is available.")
+                }
+                credits(width: page.bodyWidth)
+            }
+            .frame(maxWidth: TitleLayout.contentMaxWidth(roomy: roomy).map { CGFloat($0) }, alignment: roomy ? .leading : .center)
+            .frame(maxWidth: .infinity, alignment: roomy ? .leading : .center)
+            .padding(.horizontal, metrics.gutter)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("title-content")
+
+            if model.isSeries, !model.seasons.isEmpty {
+                EpisodeRail(
+                    model: model,
+                    metrics: metrics,
+                    fallback: app.artworkURL(model.item.backdrop, points: 272, scale: displayScale),
+                    play: playEpisode,
+                    selectSeason: selectSeason
+                )
+            }
+            if let cast = model.details?.cast, !cast.isEmpty {
+                CastRail(people: cast, metrics: metrics)
+            }
+            if !model.related.isEmpty {
+                RelatedRail(items: model.related, metrics: metrics)
+            }
+            if model.isSeries, let networks = model.details?.networks, !networks.isEmpty {
+                NetworkCredits(networks: networks, metrics: metrics)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func credits(width: CGFloat) -> some View {
+        let genres = model.details?.genres ?? model.item.genres
+        let crew = model.details?.crew ?? []
+        let directors = Self.names(crew, credit: "Director")
+        let writers = Self.names(crew, credit: "Writer")
+        if !genres.isEmpty || !directors.isEmpty || !writers.isEmpty {
+            TitleCredits(genres: genres, directors: directors, writers: writers, width: width)
+        }
+    }
+
+    private static func names(_ people: [TitlePerson], credit: String) -> [String] {
+        var seen = Set<String>()
+        return people.filter { $0.credit == credit }.map(\.name).filter { seen.insert($0.lowercased()).inserted }
+    }
+
+    private var actions: some View {
+        let episode = model.playEpisode
+        let resume = model.resumeSeconds
+        let verb = resume == nil ? "Play" : "Resume"
+        let detail: String? = if let episode {
+            TitleFormat.episodeCode(season: episode.coordinates.season, episode: episode.coordinates.episode)
+        } else if let resume {
+            "from \(TitleFormat.playbackTime(seconds: resume))"
+        } else { nil }
+        return TitleActions(
+            verb: verb,
+            detail: detail,
+            isLoading: resolving,
+            canPlay: model.playTarget != nil,
+            showsShuffle: model.isSeries,
+            canShuffle: !model.seasonEpisodes.isEmpty,
+            liked: model.liked,
+            play: { request(model.playTarget) },
+            shuffle: shuffle,
+            like: model.toggleLike
+        )
+    }
+
+    // MARK: Playback
+
+    private func selectSeason(_ season: Int) {
+        model.choose(season: season)
+        guard let service = app.service else { return }
+        Task {
+            await model.loadEpisodes(service: service, season: season)
+            if let tmdbID = model.tmdbID { await model.loadSeasonFacts(metadata: metadata, tmdbID: tmdbID, season: season) }
+        }
+    }
+
+    private func playEpisode(_ episode: SeriesEpisode) {
+        model.selectedEpisode = episode.coordinates
+        model.railFocus = nil
+        request(episode.item)
+    }
+
+    private func shuffle() {
+        guard let pick = EpisodeShuffle.choose(from: model.seasonEpisodes, current: model.playEpisode?.coordinates,
+                                               coordinates: \.coordinates, releaseDate: \.releaseDate) else { return }
+        model.selectedEpisode = pick.coordinates
+        model.railFocus = pick.coordinates
+        request(pick.item)
+    }
+
+    /// Opens the stream page when the title has several versions, or plays
+    /// the only one.
+    private func request(_ target: MediaItem?) {
+        guard let target, let service = app.service, !resolving else { return }
+        resolving = true
+        playError = nil
+        Task {
+            defer { resolving = false }
+            do {
+                let selection = try await service.loadMediaSources(for: target)
+                if selection.sources.count > 1 {
+                    streams = StreamRequest(target: target, model: model, selection: selection)
+                } else {
+                    router.open(.player(target, mediaSourceID: selection.sources.first?.id))
+                }
+            } catch {
+                playError = "Could not load streams."
+            }
+        }
+    }
+
+    private func choose(_ request: StreamRequest, _ source: JellyfinMediaSource) {
+        router.open(.player(request.item, mediaSourceID: source.id))
+        // The player covers the page; close the streams under it.
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            streams = nil
+        }
+    }
+}
+
+// MARK: Geometry
+
+/// Sizes for one layout pass of the title page.
+struct TitlePageGeometry {
+    let metrics: LayoutMetrics
+    let topInset: CGFloat
+    let roomy: Bool
+    let tablet: Bool
+    let artworkHeight: CGFloat
+    let overlap: CGFloat
+    let identityGap: CGFloat
+    let bodyWidth: CGFloat
+    let toolbar: ArtworkToolbar
+    let wordmarkSlot: CGSize
+    let compact: (inset: Double, width: Double, height: Double)
+
+    init(metrics: LayoutMetrics, topInset: CGFloat, logo: WordmarkAnalysis?) {
+        self.metrics = metrics
+        self.topInset = topInset
+        let width = Double(metrics.width)
+        roomy = TitleLayout.isRoomy(width: width)
+        tablet = TitleLayout.isTablet(width: width, height: Double(metrics.height))
+        artworkHeight = TitleLayout.artworkHeight(width: width, height: Double(metrics.height), roomy: roomy)
+        overlap = TitleLayout.artworkOverlap(roomy: roomy, height: Double(metrics.height))
+        identityGap = TitleLayout.identityGap(roomy: roomy)
+        let gutter = TitleLayout.gutter(roomy: roomy)
+        bodyWidth = max(1, width - 2 * gutter)
+        toolbar = ArtworkToolbar(topInset: Double(topInset), fontScale: 1, gutter: gutter, tablet: tablet)
+        wordmarkSlot = Wordmark.detailSize(availableWidth: Double(bodyWidth), roomy: roomy, aspect: logo?.aspect, bounds: logo?.bounds)
+        compact = TitleLayout.compactWordmark(safeWidth: width, gutter: gutter, roomy: roomy, aspect: logo?.aspect, bounds: logo?.bounds, leadingTablet: tablet)
+    }
+}
+
+/// The scroll position and the large title's frame, kept apart from the
+/// page so only the backdrop, the wordmark and the header redraw while
+/// scrolling.
+@MainActor
+@Observable
+final class TitleHeaderState {
+    nonisolated static let space = "title-content"
+    var offset: CGFloat = 0
+    var titleFrame: CGRect = .zero
+
+    func progress(toolbarHeight: Double) -> (surface: Double, title: Double) {
+        ArtworkToolbar.progress(scrollY: Double(offset), titleTop: Double(titleFrame.minY),
+                                titleHeight: Double(titleFrame.height), toolbarHeight: toolbarHeight)
+    }
+}
+
+// MARK: Backdrop and identity
+
+/// The title backdrop. A pull past the top stretches it from its bottom
+/// edge, as the Home hero does.
+private struct TitleBackdrop: View {
+    let header: TitleHeaderState
+    let url: URL?
+    let identity: String
+    let height: CGFloat
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let pull = max(0, -header.offset)
+        ProgressiveArtwork(url: url, quality: .full, identity: identity)
+            .overlay {
+                if colorScheme == .dark {
+                    LinearGradient(stops: [
+                        .init(color: .black.opacity(0.44), location: 0),
+                        .init(color: .clear, location: 0.32),
+                        .init(color: .clear, location: 0.62),
+                        .init(color: Palette.background, location: 0.96),
+                        .init(color: Palette.background, location: 1),
+                    ], startPoint: .top, endPoint: .bottom)
+                }
+            }
+            .frame(height: height)
+            .frame(maxWidth: .infinity)
+            .clipped()
+            .scaleEffect(reduceMotion ? 1 : 1 + pull / max(1, height), anchor: .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The wordmark at the foot of the backdrop. It fades out as the compact
+/// title fades in.
+private struct TitleIdentity: View {
+    let header: TitleHeaderState
+    let url: URL?
+    let title: String
+    let page: TitlePageGeometry
+
+    var body: some View {
+        let progress = header.progress(toolbarHeight: page.toolbar.height)
+        TitleWordmark(
+            url: url,
+            title: title,
+            slot: page.wordmarkSlot,
+            alignment: page.roomy ? .bottomLeading : .bottom,
+            canvasWidth: min(page.metrics.width * 0.96, page.roomy ? 520 : page.metrics.width),
+            fallbackRole: .detailWordmarkFallback
+        )
+        .opacity(1 - progress.title)
+        .accessibilityHidden(progress.title >= 0.5)
+        .accessibilityIdentifier("title-name")
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TitleHeaderState.space)) } action: { header.titleFrame = $0 }
+        .padding(.horizontal, page.metrics.gutter)
+        .frame(maxWidth: .infinity, alignment: page.roomy ? .leading : .center)
+    }
+}
+
+/// Back, the header surface and the compact title.
+private struct TitleToolbar: View {
+    let header: TitleHeaderState
+    let page: TitlePageGeometry
+    let title: String
+    let logoURL: URL?
+    let back: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let toolbar = page.toolbar
+        let progress = header.progress(toolbarHeight: toolbar.height)
+        ZStack(alignment: .topLeading) {
+            Palette.background
+                .opacity(progress.surface)
+                .allowsHitTesting(false)
+            compactTitle(progress: progress.title)
+                .padding(.top, toolbar.paddingTop)
+                .padding(.bottom, toolbar.paddingBottom)
+                .padding(.horizontal, page.compact.inset)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: page.tablet ? .leading : .center)
+                .opacity(progress.title)
+                .offset(y: reduceMotion ? 0 : 4 * (1 - progress.title))
+                .allowsHitTesting(false)
+                .accessibilityHidden(progress.title < 0.5)
+            BackControl(action: back)
+                .padding(.leading, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
+                .padding(.top, toolbar.paddingTop)
+        }
+        .frame(height: toolbar.height)
+        .ignoresSafeArea(edges: .top)
+    }
+
+    @ViewBuilder
+    private func compactTitle(progress: Double) -> some View {
+        if logoURL != nil {
+            TitleWordmark(
+                url: logoURL,
+                title: title,
+                slot: CGSize(width: page.compact.width, height: page.compact.height),
+                alignment: page.tablet ? .leading : .center,
+                fallbackRole: TypeRole.bodyMedium.face(.semibold)
+            )
+            .accessibilityIdentifier("title-compact-name")
+        } else {
+            Text(title)
+                .navigatorFont(TypeRole.bodyMedium.face(.semibold))
+                .foregroundStyle(Palette.foreground)
+                .lineLimit(2)
+                .multilineTextAlignment(page.tablet ? .leading : .center)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("title-compact-name")
+        }
+    }
+}
+
+// MARK: Related
+
+/// "More like this": library titles similar to this one, as poster cards.
+private struct RelatedRail: View {
+    let items: [MediaItem]
+    let metrics: LayoutMetrics
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            Text("More like this")
+                .navigatorFont(.railTitle)
+                .foregroundStyle(Palette.foreground)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, metrics.gutter)
+            HorizontalRail(items: items, metrics: metrics) { item in
+                MediaCard(item: item, width: metrics.posterWidth)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("title-recommendations")
+    }
+}

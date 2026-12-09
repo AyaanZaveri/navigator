@@ -208,11 +208,10 @@ struct RouteDestination: View {
     private var content: some View {
         switch push.route {
         case let .movie(item), let .series(item):
-            TitleView(item: item)
-        case let .episode(series, _, _):
-            // The series page with its season and episode belongs to the
-            // series screen work; until then the title page shows the show.
-            TitleView(item: series)
+            TitleScreen(item: item)
+        case let .episode(series, season, episode):
+            // The show's page with that season shown and the episode set for Play.
+            TitleScreen(item: series, episode: EpisodeCoordinates(season: season, episode: episode))
         case .licenses:
             LicensesView()
         case let .license(id):
