@@ -19,7 +19,8 @@ struct SearchView: View {
 
     var body: some View {
         let discovery = DiscoveryRequest(revision: model.metadataSettings.titleRevision, attempt: discoveryAttempt)
-        let request = SearchRequest(term: term, discoveryRevision: discovery.revision, attempt: searchAttempt)
+        let request = SearchRequest(term: term, discoveryRevision: discovery.revision,
+                                    service: model.service.map(ObjectIdentifier.init), attempt: searchAttempt)
         GeometryReader { proxy in
             let layout = SearchLayout(metrics: LayoutMetrics(size: proxy.size), textScale: textScale)
             VStack(spacing: 0) {
@@ -301,6 +302,7 @@ struct SearchView: View {
 private struct SearchRequest: Equatable {
     let term: String
     let discoveryRevision: Int
+    let service: ObjectIdentifier?
     let attempt: Int
 }
 

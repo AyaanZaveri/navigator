@@ -66,9 +66,9 @@ struct RootView: View {
             switch model.phase {
             case .launching:
                 Palette.background.ignoresSafeArea()
-            case .signedOut:
+            case .signedOut where !model.keepsTabsAfterSignOut:
                 SignInView()
-            case .signedIn:
+            case .signedIn, .signedOut:
                 MainTabView()
             }
         }
@@ -81,7 +81,13 @@ struct RootView: View {
         ))
         .task { model.restore() }
         .onChange(of: model.phase) { _, phase in
-            if phase != .signedIn { router.reset() }
+            if phase == .signedOut {
+                if model.keepsTabsAfterSignOut {
+                    for tab in AppTab.allCases { router.popToRoot(tab) }
+                } else {
+                    router.reset()
+                }
+            }
         }
         .fullScreenCover(item: $playback.request) { item in
             PlayerView(item: item)

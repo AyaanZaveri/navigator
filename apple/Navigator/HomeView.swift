@@ -3,12 +3,18 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(AppModel.self) private var model
+    @Environment(AppRouter.self) private var router
 
     var body: some View {
         GeometryReader { proxy in
             let metrics = LayoutMetrics(container: proxy)
             Group {
                 switch model.homeState {
+                case .idle where model.service == nil:
+                    Button("Sign in to Jellyfin") { router.tab = .settings }
+                        .pillButton(.action)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityIdentifier("home-sign-in")
                 case .idle, .loading:
                     ProgressView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -22,7 +28,7 @@ struct HomeView: View {
             }
         }
         .background(Palette.background)
-        .task { await model.loadHome() }
+        .task(id: model.phase) { await model.loadHome() }
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif

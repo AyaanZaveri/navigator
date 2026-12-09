@@ -16,18 +16,6 @@ struct ScreenHeader: View {
     }
 }
 
-/// The Settings tab. Its contents are built separately; `AppSettings` in
-/// the environment already holds appearance, haptics and Liquid Glass.
-struct SettingsView: View {
-    var body: some View {
-        TabRootScreen(title: "Settings", identifier: "settings") {
-            Text("Appearance, playback and account settings.")
-                .navigatorFont(.caption)
-                .foregroundStyle(Palette.mutedForeground)
-        }
-    }
-}
-
 /// Third-party software bundled with the app. Each license text ships in
 /// `DesignSystem/Licenses` as a `.txt` resource.
 struct BundledLicense: Identifiable, Sendable {
@@ -153,33 +141,5 @@ struct LicenseView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .accessibilityIdentifier("license")
-    }
-}
-
-/// The scroll view, gutter and heading shared by tab roots.
-private struct TabRootScreen<Content: View>: View {
-    let title: String
-    let identifier: String
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        GeometryReader { proxy in
-            let metrics = LayoutMetrics(size: proxy.size)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.l) {
-                    ScreenHeader(title: title)
-                    content
-                }
-                .padding(.horizontal, metrics.gutter)
-                .padding(.top, Spacing.l)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .background(Palette.background)
-        #if os(iOS)
-        .toolbar(.hidden, for: .navigationBar)
-        #endif
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(identifier)
     }
 }

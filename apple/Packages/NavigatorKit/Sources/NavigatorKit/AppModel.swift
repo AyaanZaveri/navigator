@@ -23,6 +23,7 @@ public final class AppModel {
     public private(set) var homeState: HomeState = .idle
     public private(set) var service: JellyfinService?
 
+    public private(set) var keepsTabsAfterSignOut: Bool
     public let metadataSettings = MetadataSettings()
 
     private let keychain: KeychainStore
@@ -33,6 +34,7 @@ public final class AppModel {
         self.keychain = keychain
         self.clientInfo = clientInfo
         self.defaults = defaults
+        keepsTabsAfterSignOut = defaults.bool(forKey: "navigator.keepsTabsAfterSignOut")
     }
 
     /// A stable per-install device ID. Jellyfin uses it to manage sessions.
@@ -63,8 +65,14 @@ public final class AppModel {
     }
 
     public func signOut() async {
+        try? await signOut(keepingTabs: false)
+    }
+
+    public func signOut(keepingTabs: Bool) async throws {
         let current = service
-        try? keychain.delete()
+        try keychain.delete()
+        keepsTabsAfterSignOut = keepingTabs
+        defaults.set(keepingTabs, forKey: "navigator.keepsTabsAfterSignOut")
         service = nil
         homeState = .idle
         phase = .signedOut
@@ -76,10 +84,13 @@ public final class AppModel {
         if case .loaded = homeState, !force { return }
         if case .idle = homeState { homeState = .loading }
         do {
-            homeState = .loaded(try await service.loadHome())
+            let content = try await service.loadHome()
+            guard self.service === service else { return }
+            homeState = .loaded(content)
         } catch is CancellationError {
             return
         } catch {
+            guard self.service === service else { return }
             if case .loaded = homeState { return }
             homeState = .failed(error.localizedDescription)
         }
