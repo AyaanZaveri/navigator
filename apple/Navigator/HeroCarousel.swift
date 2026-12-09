@@ -149,7 +149,9 @@ struct HeroCarousel: View {
             } label: {
                 PlayActionLabel(isLoading: resolving)
             }
-            .pillButton(.action)
+            // Both pills share the minimum width, so the pair reads as equals
+            // in size and only the glass sets the hierarchy.
+            .pillButton(.action, minWidth: ControlMetrics.pillMinWidth)
             .disabled(resolving)
             .accessibilityLabel("Play \(current.title.name)")
             .accessibilityIdentifier("hero-play-\(current.homeItem.id)")
