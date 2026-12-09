@@ -25,7 +25,7 @@ struct SearchView: View {
             let layout = SearchLayout(metrics: LayoutMetrics(size: proxy.size), textScale: textScale)
             VStack(spacing: 0) {
                 toolbar(layout: layout)
-                    .padding(.top, Spacing.m)
+                    .padding(.top, Spacing.m + windowTopInset)
                     .padding(.bottom, Spacing.xxl)
                     .padding(.horizontal, layout.gutter)
                 ScrollView {
@@ -47,6 +47,11 @@ struct SearchView: View {
                 .accessibilityIdentifier("search-results")
             }
         }
+        #if os(iOS)
+        // Mobile pads Search by the window's inset (the status bar) only, so
+        // on iPad the heading sits level with the floating tab bar.
+        .ignoresSafeArea(.container, edges: .top)
+        #endif
         .foregroundStyle(Palette.foreground)
         .background(Palette.background)
         .task(id: discovery) { await loadDiscovery(discovery) }
@@ -68,6 +73,17 @@ struct SearchView: View {
     }
 
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// The window's top safe area, without the iPad tab bar's inset.
+    private var windowTopInset: CGFloat {
+        #if os(iOS)
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        return scene?.keyWindow?.safeAreaInsets.top ?? 0
+        #else
+        0
+        #endif
+    }
 
     private var discoveryTitle: String {
         store.discovery?.name ?? (model.metadataSettings.preferences.provider == .tmdb ? "Trending movies" : "Popular movies")
