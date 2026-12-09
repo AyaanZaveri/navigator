@@ -17,7 +17,9 @@ struct HomeView: View {
             .sheet(isPresented: $showsSignIn, onDismiss: { offeredSignIn = true }) {
                 #if os(iOS)
                 if metrics.isRoomy {
-                    SignInView().presentationSizing(.form)
+                    // Mobile shows a compact dialog sized to the form on wide windows.
+                    SignInView(fitsContent: true)
+                        .presentationSizing(.form.fitted(horizontal: false, vertical: true))
                 } else {
                     SignInView()
                         .presentationDetents([.height(420), .large])
