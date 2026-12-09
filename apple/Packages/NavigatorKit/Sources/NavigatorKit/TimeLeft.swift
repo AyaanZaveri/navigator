@@ -5,14 +5,7 @@ public enum TimeLeft {
     /// `42m left`, `1h left` or `1h 5m left`, and the spoken form for
     /// VoiceOver (`1 hour 5 minutes left`).
     public static func format(minutes: Int) -> (label: String, spoken: String) {
-        let total = max(0, minutes)
-        let hours = total / 60
-        let rest = total % 60
-        let label = hours > 0 ? (rest > 0 ? "\(hours)h \(rest)m" : "\(hours)h") : "\(rest)m"
-        func unit(_ count: Int, _ word: String) -> String { "\(count) \(word)\(count == 1 ? "" : "s")" }
-        let spoken = [hours > 0 ? unit(hours, "hour") : nil, rest > 0 || hours == 0 ? unit(rest, "minute") : nil]
-            .compactMap { $0 }
-            .joined(separator: " ")
-        return ("\(label) left", "\(spoken) left")
+        let duration = TitleFormat.duration(minutes: minutes)
+        return ("\(duration.text) left", "\(duration.spoken) left")
     }
 }

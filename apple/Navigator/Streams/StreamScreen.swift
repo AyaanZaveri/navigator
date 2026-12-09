@@ -51,7 +51,7 @@ extension StreamRequest {
         if let day = TitleFormat.day(catalog?.releaseDate) ?? episode?.releaseDate {
             facts.release = TitleFormat.releaseDate(day)
         }
-        facts.runtime = catalog?.runtimeLabel ?? target.runtimeMinutes.map { "\($0) min" }
+        facts.runtime = TitleFormat.runtime(catalog?.runtimeLabel) ?? target.runtimeMinutes.flatMap { TitleFormat.runtime("\($0)") }
         if let imdb = TitleFormat.rating(catalog?.imdbRating) {
             facts.imdb = imdb
         } else if let rating = TitleFormat.rating(catalog?.rating) {

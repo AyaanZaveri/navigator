@@ -120,6 +120,17 @@ struct EpisodeGlassTests {
 }
 
 struct TitleFormatTests {
+    @Test func runtimesReadInHoursAndMinutes() {
+        #expect(TitleFormat.runtime("152 min")! == ("2h 32m", "2 hours 32 minutes"))
+        #expect(TitleFormat.runtime("120 mins")! == ("2h", "2 hours"))
+        #expect(TitleFormat.runtime(" 45 Min ")! == ("45m", "45 minutes"))
+        #expect(TitleFormat.runtime("98")?.text == "1h 38m")
+        #expect(TitleFormat.runtime("2h 5min")! == ("2h 5min", "2h 5min"))
+        #expect(TitleFormat.runtime("0 min") == nil)
+        #expect(TitleFormat.runtime("  ") == nil)
+        #expect(TitleFormat.runtime(nil) == nil)
+    }
+
     @Test func datesAndYears() throws {
         let date = try #require(TitleFormat.day("2008-01-21"))
         #expect(TitleFormat.releaseDate(date) == "Jan 21, 2008")

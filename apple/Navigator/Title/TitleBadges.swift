@@ -9,7 +9,7 @@ struct TitleFacts: View {
     struct Content: Equatable {
         var release: String?
         var seasons: String?
-        var runtime: String?
+        var runtime: (text: String, spoken: String)?
         var imdb: String?
         /// A non-IMDb episode rating, drawn with a star.
         var rating: (text: String, source: String)?
@@ -17,7 +17,7 @@ struct TitleFacts: View {
         var certification: String?
 
         static func == (lhs: Content, rhs: Content) -> Bool {
-            lhs.release == rhs.release && lhs.seasons == rhs.seasons && lhs.runtime == rhs.runtime && lhs.imdb == rhs.imdb
+            lhs.release == rhs.release && lhs.seasons == rhs.seasons && lhs.runtime?.text == rhs.runtime?.text && lhs.imdb == rhs.imdb
                 && lhs.rating?.text == rhs.rating?.text && lhs.rottenTomatoes == rhs.rottenTomatoes && lhs.certification == rhs.certification
         }
     }
@@ -29,7 +29,11 @@ struct TitleFacts: View {
         FlowLayout(spacing: Spacing.s, alignment: centered ? .center : .leading) {
             if let release = content.release { DetailChip(text: release) }
             if let seasons = content.seasons { DetailChip(text: seasons) }
-            if let runtime = content.runtime { DetailChip(text: runtime) }
+            if let runtime = content.runtime {
+                DetailChip(text: runtime.text)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(runtime.spoken)
+            }
             if let imdb = content.imdb { IMDbChip(rating: imdb) }
             if let rating = content.rating {
                 DetailChip(text: rating.text, icon: .star, filledIcon: true)
@@ -56,7 +60,7 @@ extension TitleFacts.Content {
             seasons = TitleFormat.seasonCount(model.seasons.map(\.number))
                 ?? TitleFormat.seasonCount(details?.metadata?.seasons?.map(\.number) ?? [])
         } else {
-            runtime = details?.runtimeLabel ?? item.runtimeMinutes.map { "\($0) min" }
+            runtime = TitleFormat.runtime(details?.runtimeLabel) ?? item.runtimeMinutes.flatMap { TitleFormat.runtime("\($0)") }
         }
         imdb = TitleFormat.rating(details?.communityRating ?? item.communityRating)
         rottenTomatoes = details?.rottenTomatoesRating

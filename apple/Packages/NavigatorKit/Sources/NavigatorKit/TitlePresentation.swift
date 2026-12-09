@@ -221,6 +221,31 @@ public enum TitleFormat {
         return style
     }()
 
+    /// `45m`, `2h` or `2h 32m`, and the spoken form for VoiceOver
+    /// (`2 hours 32 minutes`).
+    public static func duration(minutes: Int) -> (text: String, spoken: String) {
+        let total = max(0, minutes)
+        let hours = total / 60
+        let rest = total % 60
+        let text = hours > 0 ? (rest > 0 ? "\(hours)h \(rest)m" : "\(hours)h") : "\(rest)m"
+        func unit(_ count: Int, _ word: String) -> String { "\(count) \(word)\(count == 1 ? "" : "s")" }
+        let spoken = [hours > 0 ? unit(hours, "hour") : nil, rest > 0 || hours == 0 ? unit(rest, "minute") : nil]
+            .compactMap { $0 }
+            .joined(separator: " ")
+        return (text, spoken)
+    }
+
+    /// A runtime fact in the hour and minute format. Reads provider labels
+    /// in minutes (`152 min`, `45 mins`, `98`); other text, such as a
+    /// label already in hours, shows as written.
+    public static func runtime(_ label: String?) -> (text: String, spoken: String)? {
+        guard let label = label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { return nil }
+        guard let match = label.wholeMatch(of: /(?i)(\d+)\s*(?:m|min|mins|minutes)?\.?/), let minutes = Int(match.1) else {
+            return (label, label)
+        }
+        return minutes > 0 ? duration(minutes: minutes) : nil
+    }
+
     /// "Jan 21, 2008".
     public static func releaseDate(_ date: Date) -> String {
         date.formatted(dateStyle)

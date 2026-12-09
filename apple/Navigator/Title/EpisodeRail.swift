@@ -424,8 +424,8 @@ struct EpisodeFact: Hashable {
         var facts: [EpisodeFact] = []
         if let left = episode.timeLeft {
             facts.append(EpisodeFact(text: left.label, spoken: left.spoken))
-        } else if let runtime = catalog?.runtimeLabel?.trimmingCharacters(in: .whitespaces), !runtime.isEmpty {
-            facts.append(EpisodeFact(text: runtime, spoken: runtime))
+        } else if let runtime = TitleFormat.runtime(catalog?.runtimeLabel) {
+            facts.append(EpisodeFact(text: runtime.text, spoken: runtime.spoken))
         }
         if let imdb = TitleFormat.rating(catalog?.imdbRating) {
             facts.append(EpisodeFact(text: imdb, mark: .imdb, spoken: "IMDb \(imdb) out of 10"))
