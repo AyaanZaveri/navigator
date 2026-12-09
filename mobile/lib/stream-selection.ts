@@ -49,6 +49,8 @@ export type StreamChoice = {
     proxyHeaders?: { request?: Record<string, string>; response?: Record<string, string> };
   };
   subtitles?: Array<{ id: string; url: string; lang: string; label?: string }>;
+  /** Set for a file on the user's Jellyfin server, so playback can report progress to it. */
+  jellyfin?: { itemId: string; mediaSourceId: string };
 };
 
 export type StreamSnapshot = {

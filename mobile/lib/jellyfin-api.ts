@@ -1,0 +1,386 @@
+// A small Jellyfin client for the mobile app. Jellyfin decides what the user
+// can play and where they stopped. Titles keep their IMDb IDs, so TMDB and
+// Cinemeta still supply metadata and artwork, with the same caches as today.
+import { validEpisode, type StreamChoice, type StreamSnapshot, type StreamTarget } from './stream-selection';
+import { validMediaId, type MediaType } from './home-catalog';
+
+const CLIENT = 'Navigator';
+const TICKS_PER_SECOND = 10_000_000;
+const REQUEST_TIMEOUT_MS = 15_000;
+export const JELLYFIN_SOURCE_ID = 'jellyfin';
+
+export type JellyfinSession = {
+  server: string;
+  token: string;
+  userId: string;
+  userName: string;
+  serverId: string;
+  serverName: string;
+  deviceId: string;
+};
+
+/** The user's movies and shows by IMDb ID. Small enough to keep on disk, so
+ * every card and title page knows at once whether a title is playable. */
+export type JellyfinLibraryIndex = {
+  movie: Record<string, string>;
+  series: Record<string, string>;
+  updatedAt: number;
+};
+
+export type JellyfinResumeEntry = {
+  /** The IMDb ID of the movie or show. */
+  id: string;
+  type: MediaType;
+  name: string;
+  target: StreamTarget;
+  itemId: string;
+  position: number;
+  duration: number;
+  caption?: string;
+};
+
+export type JellyfinPlaybackEvent = 'start' | 'progress' | 'stop';
+
+export class JellyfinError extends Error {
+  constructor(message: string, readonly status = 0) { super(message); this.name = 'JellyfinError'; }
+}
+
+type JellyfinFetch = (url: string, init: RequestInit) => Promise<Pick<Response, 'ok' | 'status' | 'json'> & { url?: string }>;
+type Query = Record<string, string | number | boolean | undefined>;
+type ProviderIds = Record<string, string | undefined>;
+type MediaStream = {
+  Type?: string; Index?: number; Codec?: string; Profile?: string; Width?: number; Height?: number;
+  VideoRangeType?: string; Channels?: number; Language?: string; DisplayTitle?: string; Title?: string;
+  IsExternal?: boolean; IsTextSubtitleStream?: boolean; BitDepth?: number;
+};
+type MediaSource = { Id?: string; Name?: string; Path?: string; Container?: string; Size?: number; MediaStreams?: MediaStream[] };
+type Item = {
+  Id?: string; Name?: string; Type?: string; SeriesId?: string; SeriesName?: string; ProviderIds?: ProviderIds;
+  IndexNumber?: number; IndexNumberEnd?: number; ParentIndexNumber?: number; LocationType?: string;
+  RunTimeTicks?: number; UserData?: { PlaybackPositionTicks?: number };
+};
+
+const record = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : undefined;
+const abortError = () => new DOMException('Request cancelled.', 'AbortError');
+
+/** Accepts `192.168.1.20:8096`, `https://media.example.com/jellyfin/` and
+ * similar input. Keeps a reverse-proxy path. Drops the query, a trailing slash
+ * and the `/web` client path. */
+export function normalizeJellyfinServer(input: string): string {
+  const trimmed = input.trim();
+  if (!trimmed || trimmed.length > 2048) throw new JellyfinError('Enter your Jellyfin server address.');
+  let url: URL;
+  try { url = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`); }
+  catch { throw new JellyfinError('Enter a valid server address, such as 192.168.1.20:8096.'); }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    throw new JellyfinError('Enter a valid server address, such as 192.168.1.20:8096.');
+  }
+  url.search = '';
+  url.hash = '';
+  url.pathname = url.pathname.replace(/\/web(\/.*)?$/i, '').replace(/\/+$/, '');
+  return url.href.replace(/\/+$/, '');
+}
+
+const quote = (value: string) => `"${value.replace(/["\\\r\n]/g, '')}"`;
+
+/** Jellyfin identifies each client and device in one header, with the token once signed in. */
+export function jellyfinAuthorization(deviceId: string, version: string, token?: string) {
+  return `MediaBrowser Client=${quote(CLIENT)}, Device=${quote(CLIENT)}, DeviceId=${quote(deviceId)}, Version=${quote(version)}`
+    + (token ? `, Token=${quote(token)}` : '');
+}
+
+export const ticksToSeconds = (ticks: unknown) => typeof ticks === 'number' && Number.isFinite(ticks) && ticks > 0 ? ticks / TICKS_PER_SECOND : 0;
+const secondsToTicks = (seconds: number) => Math.max(0, Math.round((Number.isFinite(seconds) ? seconds : 0) * TICKS_PER_SECOND));
+
+function imdbId(ids: ProviderIds | undefined): string | undefined {
+  for (const [name, value] of Object.entries(ids ?? {})) {
+    if (name.toLowerCase() === 'imdb' && validMediaId(value)) return value;
+  }
+  return undefined;
+}
+
+function resolution(video: MediaStream | undefined) {
+  const width = video?.Width ?? 0, height = video?.Height ?? 0;
+  if (height >= 1800 || width >= 3400) return '2160p';
+  if (height >= 900 || width >= 1700) return '1080p';
+  if (height >= 650 || width >= 1200) return '720p';
+  if (height >= 540) return '576p';
+  return height > 0 ? '480p' : undefined;
+}
+
+function dynamicRange(video: MediaStream | undefined) {
+  const range = video?.VideoRangeType?.toUpperCase() ?? '';
+  if (range.startsWith('DOVI')) return range.includes('HDR10') ? 'DV HDR10' : 'DV';
+  if (range === 'HDR10PLUS') return 'HDR10+';
+  if (range === 'HDR10') return 'HDR10';
+  if (range === 'HLG') return 'HLG';
+  return undefined;
+}
+
+const VIDEO_CODECS: Record<string, string> = { hevc: 'HEVC', h265: 'HEVC', h264: 'H.264', avc: 'H.264', av1: 'AV1', vp9: 'VP9', mpeg2video: 'MPEG-2' };
+const AUDIO_CODECS: Record<string, string> = { truehd: 'TrueHD', eac3: 'EAC3', ac3: 'AC3', aac: 'AAC', flac: 'FLAC', opus: 'Opus', mp3: 'MP3', pcm_s16le: 'PCM', pcm_s24le: 'PCM' };
+
+function audioLabel(audio: MediaStream | undefined) {
+  if (!audio?.Codec) return undefined;
+  const codec = audio.Codec.toLowerCase(), profile = audio.Profile ?? '';
+  const name = codec === 'dts' ? /x\b|dts:x/i.test(profile) ? 'DTS:X' : /hd|ma/i.test(profile) ? 'DTS-HD' : 'DTS'
+    : AUDIO_CODECS[codec] ?? codec.toUpperCase();
+  const atmos = /atmos/i.test(profile) ? ' Atmos' : '';
+  const channels = audio.Channels === 8 ? ' 7.1' : audio.Channels === 6 ? ' 5.1' : audio.Channels === 2 ? ' 2.0' : '';
+  return `${name}${atmos}${channels}`;
+}
+
+/** A release-style technical line, so stream cards and filters read Jellyfin files like other sources. */
+export function technicalLine(source: MediaSource): string {
+  const streams = source.MediaStreams ?? [];
+  const video = streams.find(stream => stream.Type === 'Video');
+  const audio = streams.find(stream => stream.Type === 'Audio');
+  const codec = video?.Codec ? VIDEO_CODECS[video.Codec.toLowerCase()] ?? video.Codec.toUpperCase() : undefined;
+  const bitDepth = video?.BitDepth && video.BitDepth > 8 ? `${video.BitDepth}bit` : undefined;
+  return [resolution(video), dynamicRange(video), codec, bitDepth, audioLabel(audio)].filter(Boolean).join(' ');
+}
+
+function basename(path: string | undefined) {
+  if (!path) return undefined;
+  if (/^https?:\/\//i.test(path)) {
+    try { path = decodeURIComponent(new URL(path).pathname); } catch { return undefined; }
+  }
+  return path.split(/[\\/]/).pop() || undefined;
+}
+
+/** Each file version of an item becomes one stream choice. The token travels
+ * in a request header, not in the video URL. */
+export function jellyfinStreamChoices(session: JellyfinSession, version: string, itemId: string, itemName: string | undefined, sources: MediaSource[]): StreamChoice[] {
+  const usable = sources.filter(source => typeof source.Id === 'string');
+  const id = encodeURIComponent(itemId);
+  return usable.map(source => {
+    const sourceId = encodeURIComponent(source.Id!);
+    const filename = basename(source.Path);
+    const subtitles = (source.MediaStreams ?? [])
+      .filter(stream => stream.Type === 'Subtitle' && stream.IsExternal && stream.IsTextSubtitleStream && typeof stream.Index === 'number')
+      .map(stream => ({
+        id: `jellyfin-${source.Id}-${stream.Index}`,
+        // Subtitle files load without custom headers, so they carry the key in the URL.
+        url: `${session.server}/Videos/${id}/${sourceId}/Subtitles/${stream.Index}/Stream.vtt?ApiKey=${encodeURIComponent(session.token)}`,
+        lang: stream.Language || 'und',
+        label: stream.DisplayTitle || stream.Title || undefined,
+      }));
+    return {
+      addonId: JELLYFIN_SOURCE_ID,
+      addonName: session.serverName,
+      addonIndex: 0,
+      // Direct play: the server sends the original file without converting it.
+      url: `${session.server}/Videos/${id}/stream?static=true&mediaSourceId=${sourceId}`,
+      name: session.serverName,
+      title: [usable.length > 1 ? source.Name || itemName : itemName, filename].filter(Boolean).join('\n') || undefined,
+      description: technicalLine(source) || undefined,
+      behaviorHints: {
+        ...(filename ? { filename } : {}),
+        ...(typeof source.Size === 'number' && source.Size > 0 ? { videoSize: source.Size } : {}),
+        proxyHeaders: { request: { Authorization: jellyfinAuthorization(session.deviceId, version, session.token) } },
+      },
+      ...(subtitles.length ? { subtitles } : {}),
+      jellyfin: { itemId, mediaSourceId: source.Id! },
+    } satisfies StreamChoice;
+  });
+}
+
+/** Parses an /Items/Resume response. Episodes use their show's IMDb ID from the library index. */
+export function parseJellyfinResume(items: unknown, index: JellyfinLibraryIndex): JellyfinResumeEntry[] {
+  const seriesImdb = new Map(Object.entries(index.series).map(([imdb, itemId]) => [itemId, imdb]));
+  const list = Array.isArray(record(items).Items) ? record(items).Items as Item[] : [];
+  return list.flatMap((item): JellyfinResumeEntry[] => {
+    if (typeof item.Id !== 'string') return [];
+    const position = ticksToSeconds(item.UserData?.PlaybackPositionTicks);
+    const duration = ticksToSeconds(item.RunTimeTicks);
+    if (position <= 0) return [];
+    if (item.Type === 'Movie') {
+      const id = imdbId(item.ProviderIds) ?? Object.entries(index.movie).find(([, value]) => value === item.Id)?.[0];
+      const name = text(item.Name);
+      return id && name ? [{ id, type: 'movie', name, target: { id, type: 'movie' }, itemId: item.Id, position, duration }] : [];
+    }
+    if (item.Type === 'Episode') {
+      const id = typeof item.SeriesId === 'string' ? seriesImdb.get(item.SeriesId) : undefined;
+      const season = item.ParentIndexNumber, episode = item.IndexNumber;
+      const name = text(item.SeriesName);
+      if (!id || !name || typeof season !== 'number' || typeof episode !== 'number' || !validEpisode(season, episode)) return [];
+      return [{ id, type: 'series', name, target: { id, type: 'series', season, episode }, itemId: item.Id, position, duration, caption: `S${season} • E${episode}` }];
+    }
+    return [];
+  });
+}
+
+export function createJellyfinClient(fetcher: JellyfinFetch = (...args) => fetch(...args), version = '1.0.0') {
+  async function request<T>(server: string, deviceId: string, path: string, options: {
+    method?: 'GET' | 'POST'; body?: unknown; token?: string; query?: Query; signal?: AbortSignal; timeoutMs?: number;
+  } = {}): Promise<{ data: T; url?: string }> {
+    const url = new URL(server + path);
+    for (const [key, value] of Object.entries(options.query ?? {})) if (value !== undefined) url.searchParams.set(key, String(value));
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (options.signal?.aborted) throw abortError();
+    options.signal?.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(abort, options.timeoutMs ?? REQUEST_TIMEOUT_MS);
+    let response: Awaited<ReturnType<JellyfinFetch>>;
+    try {
+      response = await fetcher(url.href, {
+        method: options.method ?? 'GET',
+        credentials: 'omit',
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+          Authorization: jellyfinAuthorization(deviceId, version, options.token),
+          ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+      });
+    } catch {
+      if (options.signal?.aborted) throw abortError();
+      if (controller.signal.aborted) throw new JellyfinError('Jellyfin did not respond. Try again.');
+      throw new JellyfinError('Could not connect to Jellyfin. Check the address and your connection.');
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', abort);
+    }
+    if (!response.ok) throw new JellyfinError('Jellyfin rejected the request.', response.status);
+    const data = response.status === 204 ? undefined : await response.json().catch(() => undefined);
+    return { data: data as T, url: response.url };
+  }
+
+  const call = <T>(session: JellyfinSession, path: string, options: Parameters<typeof request>[3] = {}) =>
+    request<T>(session.server, session.deviceId, path, { ...options, token: session.token }).then(result => result.data);
+
+  /** Signs in with a username and password. Returns null when Jellyfin rejects them. */
+  async function signIn(address: string, username: string, password: string, deviceId: string, signal?: AbortSignal): Promise<JellyfinSession | null> {
+    const server = normalizeJellyfinServer(address);
+    // Confirm the address is a Jellyfin server before sending a password.
+    const { data: info, url } = await request<Record<string, unknown>>(server, deviceId, '/System/Info/Public', { signal });
+    // A password goes only to the host the user typed, never to a host it redirects to.
+    if (url && new URL(url).host !== new URL(server).host) throw new JellyfinError('This address redirects to a different server.');
+    if (typeof info?.Id !== 'string' || (typeof info.ProductName === 'string' && !/jellyfin/i.test(info.ProductName))) {
+      throw new JellyfinError('This address is not a Jellyfin server.');
+    }
+    let result: Record<string, unknown>;
+    try {
+      ({ data: result } = await request<Record<string, unknown>>(server, deviceId, '/Users/AuthenticateByName', {
+        method: 'POST', body: { Username: username, Pw: password }, signal,
+      }));
+    } catch (error) {
+      if (error instanceof JellyfinError && [400, 401, 403].includes(error.status)) return null;
+      throw error;
+    }
+    const user = record(result?.User);
+    const token = text(result?.AccessToken), userId = text(user.Id), userName = text(user.Name);
+    if (!token || !userId || !userName) throw new JellyfinError('Jellyfin sent an unexpected sign-in response.');
+    return {
+      server, token, userId, userName, deviceId,
+      serverId: text(result.ServerId) ?? info.Id,
+      serverName: (text(info.ServerName) ?? 'Jellyfin').slice(0, 256),
+    };
+  }
+
+  /** Ends this device's session on the server, so the token stops working. */
+  async function signOut(session: JellyfinSession) {
+    await call(session, '/Sessions/Logout', { method: 'POST' });
+  }
+
+  /** One request maps the user's movies and shows by IMDb ID. */
+  async function loadLibraryIndex(session: JellyfinSession, signal?: AbortSignal): Promise<JellyfinLibraryIndex> {
+    const result = await call<{ Items?: Item[] }>(session, '/Items', {
+      signal, timeoutMs: 30_000,
+      query: {
+        userId: session.userId, recursive: true, includeItemTypes: 'Movie,Series', fields: 'ProviderIds',
+        enableImages: false, enableUserData: false, enableTotalRecordCount: false,
+      },
+    });
+    const index: JellyfinLibraryIndex = { movie: {}, series: {}, updatedAt: Date.now() };
+    for (const item of result?.Items ?? []) {
+      const target = item.Type === 'Movie' ? index.movie : item.Type === 'Series' ? index.series : null;
+      const id = imdbId(item.ProviderIds);
+      if (target && id && typeof item.Id === 'string' && !target[id]) target[id] = item.Id;
+    }
+    return index;
+  }
+
+  /** Some servers list only part of a large catalog. Ask for a missing title by its ID.
+   * Older servers ignore the filter and return other titles, so require one exact match. */
+  async function lookupItemId(session: JellyfinSession, type: MediaType, id: string, signal?: AbortSignal): Promise<string | null> {
+    const result = await call<{ Items?: Item[] }>(session, '/Items', {
+      signal,
+      query: {
+        userId: session.userId, recursive: true, includeItemTypes: type === 'movie' ? 'Movie' : 'Series',
+        anyProviderIdEquals: `imdb.${id}`, fields: 'ProviderIds', limit: 2,
+        enableImages: false, enableUserData: false, enableTotalRecordCount: false,
+      },
+    });
+    const items = result?.Items ?? [];
+    return items.length === 1 && imdbId(items[0].ProviderIds) === id && typeof items[0].Id === 'string' ? items[0].Id : null;
+  }
+
+  /** The Jellyfin item for a title, from the index first. */
+  async function findItemId(session: JellyfinSession, index: JellyfinLibraryIndex, type: MediaType, id: string, signal?: AbortSignal) {
+    return index[type][id] ?? lookupItemId(session, type, id, signal);
+  }
+
+  async function playbackSources(session: JellyfinSession, itemId: string, signal?: AbortSignal): Promise<MediaSource[]> {
+    const result = await call<{ MediaSources?: MediaSource[] }>(session, `/Items/${encodeURIComponent(itemId)}/PlaybackInfo`, {
+      signal, query: { userId: session.userId },
+    });
+    return result?.MediaSources ?? [];
+  }
+
+  /** The playable item for a movie or an episode, or null when the library doesn't have it. */
+  async function findPlayable(session: JellyfinSession, index: JellyfinLibraryIndex, target: StreamTarget, signal?: AbortSignal) {
+    const itemId = await findItemId(session, index, target.type, target.id, signal);
+    if (!itemId) return null;
+    if (target.type === 'movie') {
+      const result = await call<{ Items?: Item[] }>(session, '/Items', { signal, query: { userId: session.userId, ids: itemId, enableImages: false, enableUserData: false } });
+      const item = result?.Items?.[0];
+      return item && item.LocationType !== 'Virtual' ? { itemId, name: text(item.Name) } : null;
+    }
+    const result = await call<{ Items?: Item[] }>(session, `/Shows/${encodeURIComponent(itemId)}/Episodes`, {
+      signal, query: { userId: session.userId, season: target.season, enableImages: false, enableUserData: false },
+    });
+    // One file can hold several episodes, such as a double-length premiere.
+    const episode = (result?.Items ?? []).find(item => item.ParentIndexNumber === target.season && typeof item.IndexNumber === 'number'
+      && item.IndexNumber <= target.episode && target.episode <= (item.IndexNumberEnd ?? item.IndexNumber));
+    return typeof episode?.Id === 'string' && episode.LocationType !== 'Virtual' ? { itemId: episode.Id, name: text(episode.Name) } : null;
+  }
+
+  /** Streams for a title, in the same shape the stream selector already shows. */
+  async function loadStreamSnapshot(session: JellyfinSession, index: JellyfinLibraryIndex, target: StreamTarget, signal?: AbortSignal): Promise<StreamSnapshot> {
+    const addons = [{ id: JELLYFIN_SOURCE_ID, name: session.serverName }];
+    const playable = await findPlayable(session, index, target, signal);
+    const streams = playable ? jellyfinStreamChoices(session, version, playable.itemId, playable.name, await playbackSources(session, playable.itemId, signal)) : [];
+    if (signal?.aborted) throw abortError();
+    return { streams, addons, pending: 0, total: 1, complete: true, signedIn: true };
+  }
+
+  /** Movies and episodes the user started and did not finish, newest first. */
+  async function loadResume(session: JellyfinSession, index: JellyfinLibraryIndex, signal?: AbortSignal) {
+    const query = { userId: session.userId, limit: 24, mediaTypes: 'Video', fields: 'ProviderIds', enableImages: false, enableTotalRecordCount: false };
+    // Jellyfin 10.9 moved this endpoint. Older servers answer only the user path.
+    const result = await call<unknown>(session, '/UserItems/Resume', { signal, query }).catch(error => {
+      if (!(error instanceof JellyfinError) || error.status !== 404) throw error;
+      return call<unknown>(session, `/Users/${encodeURIComponent(session.userId)}/Items/Resume`, { signal, query });
+    });
+    return parseJellyfinResume(result, index);
+  }
+
+  /** Reports playback, so the server, its other apps and sync tools see the position. */
+  async function reportPlayback(session: JellyfinSession, event: JellyfinPlaybackEvent, state: { itemId: string; mediaSourceId: string; position: number; paused?: boolean; playSessionId?: string }) {
+    const path = event === 'start' ? '/Sessions/Playing' : event === 'progress' ? '/Sessions/Playing/Progress' : '/Sessions/Playing/Stopped';
+    await call(session, path, {
+      method: 'POST',
+      body: {
+        ItemId: state.itemId, MediaSourceId: state.mediaSourceId, PositionTicks: secondsToTicks(state.position),
+        IsPaused: state.paused === true, PlayMethod: 'DirectPlay', CanSeek: true,
+        ...(state.playSessionId ? { PlaySessionId: state.playSessionId } : {}),
+      },
+    });
+  }
+
+  return { signIn, signOut, loadLibraryIndex, findItemId, loadStreamSnapshot, loadResume, reportPlayback };
+}
