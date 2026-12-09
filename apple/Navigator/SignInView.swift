@@ -11,12 +11,30 @@ struct SignInView: View {
     @State private var working = false
     @FocusState private var focus: Field?
 
+    /// Sizes the view to its form instead of scrolling, for a dialog that
+    /// fits its content (Home's first-launch prompt on wide windows).
+    var fitsContent = false
+
     enum Field: Hashable {
         case address, username, password
     }
 
     var body: some View {
-        ScrollView {
+        if fitsContent {
+            form
+                .padding(.vertical, Spacing.xl)
+                .background(Palette.background)
+        } else {
+            ScrollView {
+                form
+                    .padding(.vertical, LayoutMetrics.isTV ? 80 : 48)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .background(Palette.background)
+        }
+    }
+
+    private var form: some View {
             VStack(spacing: 24) {
                 VStack(spacing: Spacing.m) {
                     LucideIcon(.tv, size: LayoutMetrics.isTV ? 72 : 44, strokeWidth: 1.75)
@@ -60,10 +78,6 @@ struct SignInView: View {
             .padding(20)
             .frame(maxWidth: LayoutMetrics.isTV ? 760 : 440)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, LayoutMetrics.isTV ? 80 : 48)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .background(Palette.background)
     }
 
     private func field(_ title: String, icon: Lucide, text: Binding<String>, field: Field) -> some View {

@@ -75,10 +75,16 @@ struct RootView: View {
             switch model.phase {
             case .launching:
                 Palette.background.ignoresSafeArea()
-            case .signedOut:
-                SignInView()
-            case .signedIn:
+            case .signedOut, .signedIn:
+                #if os(tvOS)
+                if model.phase == .signedOut {
+                    SignInView()
+                } else {
+                    MainTabView()
+                }
+                #else
                 MainTabView()
+                #endif
             }
         }
         .background(Palette.background)

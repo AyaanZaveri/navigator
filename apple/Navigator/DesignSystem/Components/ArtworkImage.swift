@@ -22,17 +22,20 @@ struct ArtworkImage: View {
     /// Shows a film icon when nothing loads. Off for full-bleed backdrops.
     var symbol = true
 
+    private var onDisplay: ((URL?) -> Void)?
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var image: UIImage?
     @State private var exhausted = false
 
-    init(sources: [URL], contentMode: ContentMode = .fill, placeholder: Color = Palette.muted, reveal: Bool = true, identity: String? = nil, symbol: Bool = true) {
+    init(sources: [URL], contentMode: ContentMode = .fill, placeholder: Color = Palette.muted, reveal: Bool = true, identity: String? = nil, symbol: Bool = true, onDisplay: ((URL?) -> Void)? = nil) {
         self.sources = sources
         self.contentMode = contentMode
         self.placeholder = placeholder
         self.reveal = reveal
         self.identity = identity
         self.symbol = symbol
+        self.onDisplay = onDisplay
         // Seed from memory so a re-created view draws its artwork on the
         // first frame. Later source changes load in `task(id:)`.
         _image = State(initialValue: sources.lazy.compactMap { ImagePipeline.shared.cached($0) }.first)
@@ -66,18 +69,24 @@ struct ArtworkImage: View {
 
     private func load() async {
         exhausted = false
+        guard !sources.isEmpty else { onDisplay?(nil); return }
         var attempt = 0
         while !Task.isCancelled {
             for url in sources {
                 guard let loaded = await ImagePipeline.shared.load(url) else { continue }
                 if Task.isCancelled { return }
-                if loaded.image === image { return }
+                if loaded.image === image {
+                    onDisplay?(url)
+                    return
+                }
                 let animate = reveal && !reduceMotion && !loaded.fromCache && image == nil
                 withAnimation(animate ? Motion.reveal : nil) { image = loaded.image }
+                onDisplay?(url)
                 return
             }
             guard image == nil else { return }
             exhausted = true
+            if attempt == 0 { onDisplay?(nil) }
             guard let delay = ArtworkRetry.delay(attempt: attempt, identity: identity ?? sources.first?.absoluteString ?? "") else { return }
             attempt += 1
             try? await Task.sleep(for: delay)

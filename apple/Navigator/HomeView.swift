@@ -3,120 +3,256 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(AppModel.self) private var model
+    @Environment(PlaybackController.self) private var playback
+    @AppStorage("navigator.jellyfin-sign-in-offered") private var offeredSignIn = false
+    @State private var showsSignIn = false
 
     var body: some View {
         GeometryReader { proxy in
             let metrics = LayoutMetrics(container: proxy)
-            Group {
-                switch model.homeState {
-                case .idle, .loading:
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                case let .failed(message):
-                    HomeMessage(title: "Home did not load", message: message, retry: true)
-                case let .loaded(content) where content.isEmpty:
-                    HomeMessage(title: "Nothing in your library yet", message: nil, retry: true)
-                case let .loaded(content):
-                    HomeContentView(content: content, metrics: metrics)
+            HomeFeed(store: model.homeStore, signedIn: model.service != nil, metrics: metrics,
+                     bottomInset: proxy.safeAreaInsets.bottom) {
+                showsSignIn = true
+            }
+            .sheet(isPresented: $showsSignIn, onDismiss: { offeredSignIn = true }) {
+                #if os(iOS)
+                if metrics.isRoomy {
+                    // Mobile shows a compact dialog sized to the form on wide windows.
+                    SignInView(fitsContent: true)
+                        .presentationSizing(.form.fitted(horizontal: false, vertical: true))
+                } else {
+                    SignInView()
+                        .presentationDetents([.height(420), .large])
+                        .presentationDragIndicator(.visible)
                 }
+                #else
+                SignInView()
+                #endif
             }
         }
-        .background(Palette.background)
-        .task { await model.loadHome() }
+        .background(Palette.background.ignoresSafeArea())
+        .task(id: ObjectIdentifier(model.homeStore)) { await model.homeStore.load() }
+        .task(id: model.phase) {
+            if model.phase == .signedOut, !offeredSignIn {
+                showsSignIn = true
+            } else if model.phase == .signedIn {
+                showsSignIn = false
+            }
+        }
+        .onChange(of: playback.request) { previous, current in
+            guard previous != nil, current == nil, model.phase == .signedIn else { return }
+            Task { await model.homeStore.refresh() }
+        }
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
     }
 }
 
-private struct HomeMessage: View {
-    @Environment(AppModel.self) private var model
+private struct HomeFeed: View {
+    let store: HomeStore
+    let signedIn: Bool
+    let metrics: LayoutMetrics
+    let bottomInset: CGFloat
+    let signIn: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                hero
+                if let content = store.content {
+                    if signedIn, !resumeEntries.isEmpty {
+                        MediaSection(title: "Continue Watching", id: "continue", metrics: metrics, items: resumeEntries,
+                                     gutter: metrics.homeRailGutter, snaps: false) { entry in
+                            ContinueCard(entry: entry, width: metrics.continueWidth, store: store)
+                        }
+                        .padding(.top, firstRailGap)
+                        .padding(.bottom, 16)
+                    }
+                    catalogs(content.sections)
+                } else if store.error == nil {
+                    HomeLoadingRail(metrics: metrics)
+                        .padding(.top, firstRailGap)
+                }
+            }
+            .padding(.bottom, endClearance)
+        }
+        .coordinateSpace(.named(HomeScrollSpace.viewport))
+        .scrollBounceBehavior(.always, axes: .vertical)
+        .scrollIndicators(.hidden)
+        #if os(iOS)
+        .ignoresSafeArea(edges: [.top, .bottom])
+        #endif
+        .accessibilityIdentifier("home")
+    }
+
+    private var resumeEntries: [ContinueWatchingEntry] {
+        store.content?.continueWatching.filter { $0.state == .resume } ?? []
+    }
+
+    /// Mobile's content inset: clear of the floating tab bar at the bottom,
+    /// or just the home indicator when the tabs sit at the top (roomy iPad).
+    private var endClearance: CGFloat {
+        metrics.isRoomy ? max(bottomInset, 16) + 8 : max(bottomInset, 90) + 16
+    }
+
+    private var firstRailGap: CGFloat { metrics.isRoomy ? 16 : 8 }
+    private var railGap: CGFloat { metrics.isRoomy ? 32 : 20 }
+
+    @ViewBuilder private var hero: some View {
+        if let featured = store.content?.featured, !featured.isEmpty {
+            HeroCarousel(items: featured, metrics: metrics, signIn: signIn)
+        } else if store.error != nil {
+            HomeMessage(
+                title: signedIn ? "Could not load your library" : "Featured titles are unavailable",
+                message: "Check your connection and try again."
+            ) {
+                Button("Try again") { Task { await store.refresh() } }
+                    .navigatorButton(.primary)
+                    .accessibilityIdentifier("home-retry")
+            }
+        } else if store.content == nil {
+            HomeLoadingHero(metrics: metrics)
+        } else {
+            HomeMessage(
+                title: signedIn ? "Nothing in your library yet" : "Browse movies and TV shows",
+                message: signedIn ? "Add movies and shows to your Jellyfin server. Navigator shows titles that have an IMDb ID." : nil
+            ) { EmptyView() }
+        }
+    }
+
+    private func catalogs(_ sections: [CatalogSection]) -> some View {
+        VStack(alignment: .leading, spacing: railGap) {
+            ForEach(sections) { section in
+                MediaSection(title: section.name, id: railID(section), metrics: metrics,
+                             items: section.items, gutter: metrics.homeRailGutter, snaps: false) { entry in
+                    MediaCard(item: entry.homeItem, width: metrics.posterWidth,
+                              catalogPoster: entry.title.poster, preferPressScale: true,
+                              zoomSource: "\(section.id)-\(entry.id)")
+                }
+                // Mobile rails keep 4 points under the cards for the press lift.
+                .padding(.bottom, 4)
+            }
+        }
+        .padding(.top, sections.isEmpty ? 0 : firstRailGap)
+        .padding(.bottom, Spacing.s)
+    }
+
+    private func railID(_ section: CatalogSection) -> String {
+        switch section.id {
+        case "jellyfin:recent-movies": "movies"
+        case "jellyfin:recent-shows": "shows"
+        default: section.id
+        }
+    }
+
+}
+
+enum HomeScrollSpace: Hashable {
+    case viewport
+}
+
+private struct HomeMessage<Action: View>: View {
     let title: String
     let message: String?
-    let retry: Bool
+    @ViewBuilder let action: Action
 
     var body: some View {
         VStack(spacing: Spacing.l) {
             Text(title)
-                .navigatorFont(.title)
-                .foregroundStyle(Palette.foreground)
-                .multilineTextAlignment(.center)
+                .navigatorFont(.sectionTitle)
+                .accessibilityAddTraits(.isHeader)
             if let message {
                 Text(message)
                     .navigatorFont(.caption)
                     .foregroundStyle(Palette.mutedForeground)
-                    .multilineTextAlignment(.center)
             }
-            HStack(spacing: Spacing.m) {
-                if retry {
-                    Button("Try again") { Task { await model.loadHome(force: true) } }
-                        .navigatorButton(.primary)
-                }
-                Button("Sign out") { Task { await model.signOut() } }
-                    .navigatorButton(.outline)
-            }
+            action
         }
-        .padding(Spacing.xxxl)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, Spacing.xxxl)
+        .padding(.top, 64)
+        .frame(maxWidth: .infinity, minHeight: 380)
     }
 }
 
-private struct HomeContentView: View {
-    @Environment(AppModel.self) private var model
-    let content: HomeContent
+private struct HomeLoadingHero: View {
     let metrics: LayoutMetrics
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: LayoutMetrics.isTV ? 56 : Spacing.xxxl) {
-                if !content.featured.isEmpty {
-                    HeroCarousel(items: content.featured, metrics: metrics)
-                }
-                if !content.continueWatching.isEmpty {
-                    MediaSection(title: "Continue Watching", id: "continue", metrics: metrics, items: content.continueWatching) { item in
-                        ContinueCard(item: item, width: metrics.continueWidth)
-                    }
-                }
-                if !content.recentMovies.isEmpty {
-                    MediaSection(title: "Recently added movies", id: "movies", metrics: metrics, items: content.recentMovies) { item in
-                        MediaCard(item: item, width: metrics.posterWidth)
-                    }
-                }
-                if !content.recentShows.isEmpty {
-                    MediaSection(title: "Recently added shows", id: "shows", metrics: metrics, items: content.recentShows) { item in
-                        MediaCard(item: item, width: metrics.posterWidth)
-                    }
-                }
-                AccountFooter(metrics: metrics)
-            }
-            .padding(.bottom, 40)
+        VStack(alignment: metrics.isWide ? .leading : .center, spacing: 18) {
+            placeholder(min(metrics.logoSize.width, 240), height: 64, radius: 12)
+            placeholder(min(metrics.logoSize.width, 190), height: 12, radius: 6)
+            placeholder(128, height: 48, radius: 24)
+            placeholder(142, height: 28, radius: 14)
         }
-        .scrollIndicators(.hidden)
-        .ignoresSafeArea(edges: .top)
-        .refreshable { await model.loadHome(force: true) }
-        .accessibilityIdentifier("home")
+        .padding(.horizontal, metrics.heroPadding)
+        .padding(.bottom, 28)
+        .frame(maxWidth: .infinity)
+        .frame(height: metrics.heroHeight, alignment: metrics.isWide ? .bottomLeading : .bottom)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading featured titles")
+        .accessibilityIdentifier("home-loading-hero")
+    }
+
+    private func placeholder(_ width: CGFloat, height: CGFloat, radius: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: radius)
+            .fill(Color(hex: colorScheme == .light ? 0xDEDEDE : 0x242424))
+            .frame(width: width, height: height)
     }
 }
 
-private struct AccountFooter: View {
-    @Environment(AppModel.self) private var model
+private struct HomeLoadingRail: View {
     let metrics: LayoutMetrics
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var shade: Color { Color(hex: colorScheme == .light ? 0xDEDEDE : 0x242424) }
 
     var body: some View {
-        HStack(spacing: Spacing.l) {
-            if let session = model.service?.session {
-                Text("\(session.userName) on \(session.serverName ?? session.server.host() ?? "Jellyfin")")
-                    .navigatorFont(.footnote)
-                    .foregroundStyle(Palette.mutedForeground)
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            RoundedRectangle(cornerRadius: 5).fill(shade)
+                .frame(width: 144, height: 18)
+            HStack(spacing: metrics.railSpacing) {
+                ForEach(0..<Int(ceil(metrics.width / (metrics.posterWidth + metrics.railSpacing))), id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: Spacing.s) {
+                        RoundedRectangle(cornerRadius: Radius.medium).fill(shade)
+                            .frame(width: metrics.posterWidth, height: metrics.posterWidth * 1.5)
+                        RoundedRectangle(cornerRadius: Spacing.xs).fill(shade)
+                            .frame(width: metrics.posterWidth * 0.8, height: 12)
+                    }
+                }
             }
-            Spacer(minLength: 0)
-            Button("Sign out") { Task { await model.signOut() } }
-                .navigatorButton(.secondary, size: .compact)
-                .accessibilityIdentifier("sign-out")
+            .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.horizontal, metrics.gutter)
-        #if os(tvOS)
-        .focusSection()
-        #endif
+        .padding(.leading, metrics.homeRailGutter)
+        .frame(width: metrics.width, alignment: .leading)
+        .clipped()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading catalogs")
+        .accessibilityIdentifier("home-loading-catalogs")
+    }
+}
+
+extension CatalogEntry {
+    /// The title's public metadata, as mobile's title query reads it: the
+    /// cached copy at once, then a fresh one. Home copy (genres, logo) comes
+    /// from this, not from the library summary.
+    @MainActor
+    func loadHomeDetail(_ update: (CatalogTitle) -> Void) async {
+        let metadata = MetadataClient(cache: .shared)
+        if let cached = await metadata.cachedTitle(kind: title.kind, imdbID: title.id), !Task.isCancelled {
+            update(cached)
+        }
+        if let fresh = try? await metadata.title(kind: title.kind, imdbID: title.id), !Task.isCancelled {
+            update(fresh)
+        }
+    }
+
+    /// The router still accepts the library summary used by the title and player screens.
+    var homeItem: MediaItem {
+        MediaItem(id: libraryItemID ?? title.id, kind: title.kind == .movie ? .movie : .series,
+                  name: title.name, overview: title.overview, year: title.year, officialRating: title.certification,
+                  communityRating: title.imdbRating, genres: title.genres ?? [])
     }
 }
