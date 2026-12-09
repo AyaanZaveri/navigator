@@ -1,0 +1,36 @@
+# Opens the selected hero title and plays it. The two control screenshots
+# show the elapsed clock ten seconds apart. Run while recording video.
+appId: app.navigator.apple.prototype
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: home-hero
+    timeout: 30000
+- tapOn:
+    id: "hero-view-.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: title-play
+    timeout: 15000
+- tapOn:
+    id: title-play
+- extendedWaitUntil:
+    visible:
+      id: player-video
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: player-1
+- tapOn:
+    point: 50%, 50%
+- takeScreenshot: player-controls-1
+# Maestro has no sleep; wait on an element that never appears.
+- extendedWaitUntil:
+    visible:
+      id: never-present
+    timeout: 10000
+    optional: true
+- tapOn:
+    point: 50%, 50%
+- takeScreenshot: player-controls-2

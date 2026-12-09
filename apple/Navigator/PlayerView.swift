@@ -51,6 +51,8 @@ struct PlayerView: View {
         #endif
         .task { await start() }
         .onDisappear { player?.pause() }
+        // Keep the children's own identifiers (player-video, player-close).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("player")
     }
 
