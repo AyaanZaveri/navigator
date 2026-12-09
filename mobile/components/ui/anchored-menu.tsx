@@ -1,3 +1,4 @@
+import { AndroidBlurMaterial, androidBlurAvailable } from '@/components/effects/android-blur-material';
 import { useLiquidGlassSurfaceAvailable } from '@/components/effects/glass-surface';
 import { useViewport } from '@/lib/viewport';
 import { Icon } from '@/components/ui/icon';
@@ -8,7 +9,6 @@ import { androidButtonRipple } from '@/lib/interaction-policy';
 import { anchoredMenuAnchorInOverlay, anchoredMenuLayout, type AnchoredMenuAnchor, type AnchoredMenuVariant } from '@/lib/anchored-menu';
 import { THEME } from '@/lib/theme';
 import { Portal } from '@rn-primitives/portal';
-import { BlurView } from 'expo-blur';
 import { GlassView } from 'expo-glass-effect';
 import { Check, ChevronsUpDown } from 'lucide-react-native';
 import { useColorScheme } from 'nativewind';
@@ -100,7 +100,7 @@ export function AnchoredMenu<Value extends string | number>({ options, value, on
   const canChoose = options.length > (staticWhenSingle ? 1 : 0);
   const open = canChoose && anchor !== null;
   const nativeGlass = glassAtOpen && glassAvailable;
-  const canBlur = blurEnabled && android && Number(Platform.Version) >= 31;
+  const canBlur = blurEnabled && androidBlurAvailable;
   useAndroidBackPreviewBlocked(open);
   // A rotated or resized window needs a fresh trigger measurement.
   useEffect(() => {
@@ -200,10 +200,7 @@ export function AnchoredMenu<Value extends string | number>({ options, value, on
             glassEffectStyle={{ style: glassShown ? 'regular' : 'none', animate: !reduceMotion, animationDuration: glassShown ? 0.19 : 0.13 }} />}
           <Animated.View style={[styles.content, !nativeGlass && [styles.solidMaterial, { backgroundColor: canBlur ? 'transparent' : theme.popover }], android && styles.androidMaterial, menuAnimation,
             { maxHeight: layout.maxHeight, transformOrigin: [compact ? layout.anchorCenterX : I18nManager.isRTL ? '100%' : 0, layout.opensBelow ? 0 : '100%', 0] }]}>
-            {canBlur && <View pointerEvents="none" style={styles.androidBlur}>
-              <BlurView blurTarget={overlayHost.blurTarget} blurMethod="dimezisBlurViewSdk31Plus" tint={appearance} intensity={45} style={StyleSheet.absoluteFill} />
-              <View style={[StyleSheet.absoluteFill, { backgroundColor: appearance === 'dark' ? '#171717cc' : '#ffffffcc' }]} />
-            </View>}
+            {canBlur && <AndroidBlurMaterial blurTarget={overlayHost.blurTarget} appearance={appearance} style={styles.androidBlur} />}
             <ScrollView bounces={false} style={{ maxHeight: layout.maxHeight }} contentContainerStyle={{ padding: layout.padding }}
               showsVerticalScrollIndicator={(!android || compact) && layout.scrollable}
               persistentScrollbar={android && compact && layout.scrollable}>

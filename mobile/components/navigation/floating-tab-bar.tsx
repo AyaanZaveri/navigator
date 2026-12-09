@@ -1,4 +1,5 @@
 import { useCardMenuPrepared } from '@/components/media/card-menu';
+import { TabScreensBlurTarget } from '@/components/effects/android-blur-material';
 import { BlurTargetView, BlurView } from 'expo-blur';
 import { TabList, TabSlot, TabTrigger, Tabs, type TabTriggerSlotProps } from 'expo-router/ui';
 import { House, Search, Settings, type LucideIcon } from 'lucide-react-native';
@@ -52,9 +53,12 @@ export function FloatingTabs() {
   const tab = { position, target, dark };
   return (
     <Tabs style={{ flex: 1, backgroundColor: theme.background }}>
-      <BlurTargetView ref={blurTarget} style={styles.screens}>
-        <TabSlot />
-      </BlurTargetView>
+      {/* Drawers opened from a tab blur the same screens as the bar. */}
+      <TabScreensBlurTarget.Provider value={blurTarget}>
+        <BlurTargetView ref={blurTarget} style={styles.screens}>
+          <TabSlot />
+        </BlurTargetView>
+      </TabScreensBlurTarget.Provider>
       <TabList role="tablist" style={[styles.bar, {
         bottom: floatingTabBarOffset(bottom),
         borderColor: dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.08)',

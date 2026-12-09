@@ -204,11 +204,11 @@ export function StreamSelector({ target, episodeLabel, identity, onScreenVisibil
     );
     if (tabletSheet) return <StreamTabletSheet {...tabletProps}>{account}</StreamTabletSheet>;
     if (accountDialog) return <SignInDialog visible={open && ready} onClose={close}>{account}</SignInDialog>;
-    // The edge-to-edge Android portal keeps its full height. Let Gorhom lift
-    // the compact form above the IME rather than assuming the portal resized.
+    // The edge-to-edge Android portal keeps its full height. FloatingSheet
+    // lifts the compact form above the IME rather than assuming it resized.
     return <FloatingSheet ref={sheet} layout={signInSheetLayout(width, height, insets)}
       onDismiss={dismissed} contentSized blurTarget={blurTarget} solidSurface={!isStoreBuild} legibleGlass keyboardClearance={8}
-      keyboardBehavior="interactive" keyboardBlurBehavior="restore" android_keyboardInputMode="adjustPan" enableBlurKeyboardOnGesture>
+      keyboardBehavior="interactive" keyboardBlurBehavior="restore" enableBlurKeyboardOnGesture>
       {account}
     </FloatingSheet>;
   }

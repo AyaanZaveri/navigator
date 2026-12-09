@@ -176,7 +176,13 @@ test('Android uses a screen-local portal with the same clipped blur material as 
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   assert.match(detail, /<PortalHost name=\{menuHost\.name\}/);
   assert.match(menu, /<Portal hostName=\{overlayHost\.name\}/);
-  assert.match(menu, /<BlurView blurTarget=\{overlayHost\.blurTarget\} blurMethod="dimezisBlurViewSdk31Plus"/);
+  const material = readFileSync(new URL('../components/effects/android-blur-material.tsx', import.meta.url), 'utf8');
+  const sheet = readFileSync(new URL('../components/ui/floating-sheet.tsx', import.meta.url), 'utf8');
+  assert.match(menu, /<AndroidBlurMaterial blurTarget=\{overlayHost\.blurTarget\} appearance=\{appearance\} style=\{styles\.androidBlur\} \/>/);
+  assert.match(sheet, /<AndroidBlurMaterial blurTarget=\{blurTarget\}/);
+  assert.match(material, /blurMethod="dimezisBlurViewSdk31Plus" tint=\{appearance\} intensity=\{45\}/);
+  assert.match(material, /appearance === 'dark' \? '#171717cc' : '#ffffffcc'/);
+  assert.match(material, /Number\(Platform\.Version\) >= 31/);
   assert.match(menu, /androidBlur: \{[^\n]*borderRadius: androidMenuRadius, overflow: 'hidden'/);
   assert.match(menu, /BackHandler\.addEventListener\('hardwareBackPress'/);
   assert.match(menu, /onVisibilityChange\(false\)/);
@@ -245,4 +251,25 @@ test('season selection uses the iOS native action menu and preserves the Android
   assert.doesNotMatch(season, /<Popover|<Picker/);
   assert.match(season, /if \(value !== season\) onSeason\(value\)/);
   assert.match(season, /return <AnchoredMenu/);
+});
+
+test('a page scroll closes the open Android season menu, as on iOS', () => {
+  const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
+  assert.match(detail, /dismissMenuOnScroll = menuHost\.isOpen \? \(\) => \{ menuHost\.dismiss\(\); \} : undefined/);
+  assert.match(detail, /onScrollBeginDrag=\{dismissMenuOnScroll\}/);
+});
+
+test('Android drawers blur the screen behind them and own their keyboard lift', () => {
+  const sheet = readFileSync(new URL('../components/ui/floating-sheet.tsx', import.meta.url), 'utf8');
+  const home = readFileSync(new URL('../components/home/home-sign-in.tsx', import.meta.url), 'utf8');
+  const tabs = readFileSync(new URL('../components/navigation/floating-tab-bar.tsx', import.meta.url), 'utf8');
+  assert.match(tabs, /<TabScreensBlurTarget\.Provider value=\{blurTarget\}>/);
+  assert.match(home, /useContext\(TabScreensBlurTarget\)/);
+  assert.match(home, /blurTarget=\{blurTarget\}/);
+  // Gorhom ignores the keyboard in resize mode; FloatingSheet reads every event.
+  assert.match(sheet, /android_keyboardInputMode=\{android && keyboardClearance > 0 \? 'adjustResize'/);
+  assert.match(sheet, /Keyboard\.addListener\('keyboardDidShow', show\)/);
+  assert.match(sheet, /Keyboard\.addListener\('keyboardDidHide', \(\) => move\(0\)\)/);
+  assert.match(sheet, /androidKeyboardHeight\(event\) \+ amount - bottomInset/);
+  assert.match(sheet, /keyboardClearance > 0 && !android && <SheetKeyboardClearance/);
 });

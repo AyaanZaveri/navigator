@@ -387,9 +387,12 @@ export function MediaDetailScreen({ type, id, episode, resumePosition, autoPlay,
   const credits = useMemo(() => mergeCastCredits(aggregateCast, item?.castMembers, item?.cast), [aggregateCast, item?.castMembers, item?.cast]);
   const castArtwork = useCallback((person: MediaCastMember) => artworkCandidates([person.image], 'portrait')[0], []);
   const castReadAhead = useRailArtworkReadAhead(credits ?? [], castArtwork);
+  // As on iOS, a scroll closes an open Android season menu instead of
+  // moving the page out from under it.
+  const dismissMenuOnScroll = menuHost.isOpen ? () => { menuHost.dismiss(); } : undefined;
   const detailScroll = (
       <Animated.ScrollView testID="title-detail-scroll" contentContainerStyle={{ paddingBottom: bottom + 24 }} style={{ flex: 1, backgroundColor: theme.background }}
-        showsVerticalScrollIndicator={false} scrollEnabled={!cardMenuOpen} onScroll={scrollHandler} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
+        showsVerticalScrollIndicator={false} scrollEnabled={!cardMenuOpen} onScroll={scrollHandler} onScrollBeginDrag={dismissMenuOnScroll} onLayout={onScrollLayout} onContentSizeChange={onContentSizeChange} scrollEventThrottle={16}
         contentInsetAdjustmentBehavior="never" overScrollMode={heroArt ? 'never' : 'auto'} alwaysBounceVertical={!!heroArt && !nativeZoomEnabled}>
         <Animated.View testID="title-detail-scroll-content" collapsable={false} style={contentMotion}>
         {item ? <>
