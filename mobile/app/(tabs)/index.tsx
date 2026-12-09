@@ -31,6 +31,9 @@ import { useTabBarClearance } from '@/components/navigation/floating-tab-bar';
 import { useColorScheme } from 'nativewind';
 import { THEME } from '@/lib/theme';
 import { HomeLoadingHero, HomeLoadingRail } from '@/components/home/home-loading';
+import { JellyfinWelcome } from '@/components/home/jellyfin-welcome';
+import { jellyfinHomeQuery } from '@/lib/jellyfin-queries';
+import { libraryDiscoverySections } from '@/lib/jellyfin-home';
 
 const EMPTY_FEATURED: MediaItem[] = [];
 
@@ -57,7 +60,8 @@ export default function HomeScreen() {
   const heroQuery = useQuery({
     queryKey: ['home-tmdb-hero', metadata.titleRevision],
     queryFn: ({ signal }) => loadTMDBHomeHero(tmdbToken!, signal),
-    enabled: !!tmdbToken,
+    // The store build features the Jellyfin library instead.
+    enabled: !!tmdbToken && !isStoreBuild,
     staleTime: 5 * 60 * 1000,
     retry: false,
   });
@@ -79,14 +83,23 @@ export default function HomeScreen() {
     <Text variant="muted">Could not load Continue Watching.</Text>
     <Button variant="secondary" className="self-start" onPress={() => void resumeQuery.refetch()}><Text>Try again</Text></Button>
   </View> : null;
+  const libraryQuery = useQuery({ ...jellyfinHomeQuery, enabled: isStoreBuild && accountQuery.data === true });
+  const library = libraryQuery.data;
   const addonQuery = useQuery({ queryKey: ['home-addon-catalogs', metadata.titleRevision], queryFn: ({ signal }) => stremioStreams.loadHomeCatalogs(signal), enabled: !isStoreBuild && focused && metadata.status !== 'loading' && accountQuery.data === true, staleTime: 0, retry: false });
   const discoverySections = tmdbToken && tmdb.sections.length ? tmdb.sections : query.data?.sections ?? [];
-  const sections = useMemo(() => [...discoverySections, ...(addonQuery.data ?? [])], [discoverySections, addonQuery.data]);
+  // The store build plays only from Jellyfin, so Home leads with the library.
+  // Discovery rows stay only where they point at titles the library has.
+  const sections = useMemo(() => isStoreBuild
+    ? library ? [...library.sections, ...libraryDiscoverySections(discoverySections, library.index, library.sections)] : []
+    : [...discoverySections, ...(addonQuery.data ?? [])], [discoverySections, addonQuery.data, library]);
   // Featured titles use the web's independent watch-availability feeds. Do
   // not promote titles from trending, provider or add-on rows into the hero.
-  const featured = tmdbToken && heroQuery.data?.length ? heroQuery.data : query.data?.featured ?? EMPTY_FEATURED;
-  const heroPending = !featured.length && (metadata.status === 'loading' || (!!tmdbToken && heroQuery.isPending) || query.isPending);
-  const heroFailed = !featured.length && (query.isError || (!!tmdbToken && heroQuery.isError));
+  const featured = isStoreBuild ? library?.featured ?? EMPTY_FEATURED
+    : tmdbToken && heroQuery.data?.length ? heroQuery.data : query.data?.featured ?? EMPTY_FEATURED;
+  const heroPending = !featured.length && (isStoreBuild ? accountQuery.isPending || (accountQuery.data === true && libraryQuery.isPending)
+    : metadata.status === 'loading' || (!!tmdbToken && heroQuery.isPending) || query.isPending);
+  const heroFailed = !featured.length && (isStoreBuild ? libraryQuery.isError : query.isError || (!!tmdbToken && heroQuery.isError));
+  const libraryEmpty = isStoreBuild && !!library && !featured.length;
   const railTitles = useMemo(() => sections.slice(0, 2).flatMap(section => section.mediaItems.slice(0, 3)), [sections]);
   useTitlePrefetch(focused ? railTitles : [], 6);
   const prepareTitle = useCallback((item: MediaItem) => {
@@ -120,18 +133,22 @@ export default function HomeScreen() {
   const scrollHandler = useComposedEventHandler([onScroll, onEdgeScroll]);
   const catalogGap = roomy ? 32 : 20;
   const heroGap = hasHero ? (roomy ? 16 : 8) : 0;
-  const showCatalogPlaceholder = !sections.length && ((!!tmdbToken && tmdb.pending) || query.isPending);
-  const hasCatalogFooter = showCatalogPlaceholder || (!!tmdbToken && tmdb.failed);
+  const showCatalogPlaceholder = !sections.length && (isStoreBuild ? libraryQuery.isPending && accountQuery.data === true : (!!tmdbToken && tmdb.pending) || query.isPending);
+  const discoveryFailed = !isStoreBuild && !!tmdbToken && tmdb.failed;
+  const hasCatalogFooter = showCatalogPlaceholder || discoveryFailed;
   const hero = hasHero ? <HomeHero focused={focused} items={featured} onOpen={open} onPrepare={prepareTitle} onArtworkChange={setArtworkUri} scrollY={scrollY} edgeStretch={edgeStretch} />
     : heroPending ? <HomeLoadingHero layout={heroGeometry} /> : <View className="items-center justify-center gap-4 px-8" style={{ minHeight: 380, paddingTop: insets.top + 64 }}>
         {heroFailed ? <>
-          <Text className="text-center text-xl font-nav-semibold">Featured titles are unavailable</Text><Text className="text-center text-muted-foreground">Check your connection and try again.</Text>
-          <Button onPress={() => { void query.refetch(); if (tmdbToken) void heroQuery.refetch(); }}><Text>Try again</Text></Button>
+          <Text className="text-center text-xl font-nav-semibold">{isStoreBuild ? 'Could not load your library' : 'Featured titles are unavailable'}</Text><Text className="text-center text-muted-foreground">Check your connection and try again.</Text>
+          <Button onPress={() => { if (isStoreBuild) { void libraryQuery.refetch(); return; } void query.refetch(); if (tmdbToken) void heroQuery.refetch(); }}><Text>Try again</Text></Button>
+        </> : libraryEmpty ? <>
+          <Text className="text-center text-xl font-nav-semibold">Nothing in your library yet</Text>
+          <Text className="text-center text-muted-foreground">Add movies and shows to your Jellyfin server. Navigator shows titles that have an IMDb ID.</Text>
         </> : <Text className="text-xl font-nav-semibold">Browse movies and TV shows</Text>}
       </View>;
   const catalogFooter = <>
     {showCatalogPlaceholder && <HomeLoadingRail />}
-    {tmdbToken && tmdb.failed && <View className="items-center gap-2 px-4 py-2"><Text variant="muted">Some TMDB catalogs are unavailable.</Text><Button variant="secondary" onPress={() => void queryClient.refetchQueries({ queryKey: ['home-tmdb', metadata.titleRevision], type: 'active' })}><Text>Try again</Text></Button></View>}
+    {discoveryFailed && <View className="items-center gap-2 px-4 py-2"><Text variant="muted">Some TMDB catalogs are unavailable.</Text><Button variant="secondary" onPress={() => void queryClient.refetchQueries({ queryKey: ['home-tmdb', metadata.titleRevision], type: 'active' })}><Text>Try again</Text></Button></View>}
   </>;
   // Retain loaded vertical sections. A virtualized outer list can replace a
   // whole rail with an empty spacer while a fast fling outruns JS batching.
@@ -175,6 +192,10 @@ export default function HomeScreen() {
         </Animated.View>
     </Animated.ScrollView>
   );
+  if (isStoreBuild && accountQuery.data === false) return <>
+    <FocusedHomeStatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
+    <JellyfinWelcome />
+  </>;
   return (
     <>
     <FocusedHomeStatusBar style={statusStyle} />

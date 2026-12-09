@@ -1,5 +1,5 @@
 import type { MediaItem } from './home-catalog';
-import { knownJellyfinAvailability, loadJellyfinAvailability, readJellyfinSession } from './jellyfin-session';
+import { knownJellyfinAvailability, loadJellyfinAvailability, loadJellyfinHome, readJellyfinSession } from './jellyfin-session';
 
 /** The signed-in Jellyfin server and user on this device, without the token. */
 export const jellyfinSessionKey = ['jellyfin-session'] as const;
@@ -23,3 +23,11 @@ export function jellyfinAvailabilityQuery(item: Pick<MediaItem, 'id' | 'type'>) 
     staleTime: 60_000,
   };
 }
+
+/** Home rows from the library. Under the session key, so a sign-in or
+ * sign-out refreshes them. */
+export const jellyfinHomeQuery = {
+  queryKey: [...jellyfinSessionKey, 'home'] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) => loadJellyfinHome(signal),
+  staleTime: 60_000,
+};

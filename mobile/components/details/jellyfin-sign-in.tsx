@@ -18,7 +18,7 @@ const jellyfinLogo = require('@/assets/images/jellyfin.svg');
 type Presentation = 'sheet' | 'dialog' | 'page';
 
 /** Signs in to a Jellyfin server with an address, a username and a password. */
-export function JellyfinSignIn({ onClose, onSuccess, presentation }: { onClose?: () => void; onSuccess?: () => void; presentation: Presentation }) {
+export function JellyfinSignIn({ onClose, onSuccess, presentation, showHeader = presentation !== 'page' }: { onClose?: () => void; onSuccess?: () => void; presentation: Presentation; showHeader?: boolean }) {
   const queryClient = useQueryClient();
   const { colorScheme } = useColorScheme();
   const theme = THEME[colorScheme ?? 'light'];
@@ -88,7 +88,7 @@ export function JellyfinSignIn({ onClose, onSuccess, presentation }: { onClose?:
   }];
 
   const body = <>
-    {presentation !== 'page' && <View className="gap-4">
+    {showHeader && <View className="gap-4">
       <Image source={jellyfinLogo} style={styles.logo} contentFit="contain" accessible={false} />
       <View className="gap-1">
         <Text role="heading" className="text-[22px] leading-7 font-nav-semibold">Sign in to Jellyfin</Text>
@@ -108,7 +108,7 @@ export function JellyfinSignIn({ onClose, onSuccess, presentation }: { onClose?:
     </Button>
   </>;
 
-  if (presentation === 'page') return <View style={styles.page}>{body}</View>;
+  if (presentation === 'page') return <View style={[styles.page, showHeader && styles.pageWithHeader]}>{body}</View>;
   // A bottom sheet needs its own scroll view and inputs to track the keyboard.
   const FormScrollView = presentation === 'sheet' ? BottomSheetScrollView : ScrollView;
   return <FormScrollView accessibilityViewIsModal accessible={false} onAccessibilityEscape={close} keyboardShouldPersistTaps="handled"
@@ -123,6 +123,7 @@ const styles = StyleSheet.create({
   dialogScroll: { flexGrow: 0 },
   dialogContent: { paddingTop: 24, paddingHorizontal: 24, paddingBottom: 20, gap: 24 },
   page: { gap: 16 },
+  pageWithHeader: { gap: 24 },
   logo: { width: 44, height: 44 },
   input: { minHeight: 50, borderRadius: 25, paddingHorizontal: 20, paddingVertical: 12, fontSize: 17, fontFamily: 'SunghyunSans-Regular' },
 });

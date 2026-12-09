@@ -2,7 +2,7 @@
 // can play and where they stopped. Titles keep their IMDb IDs, so TMDB and
 // Cinemeta still supply metadata and artwork, with the same caches as today.
 import { validEpisode, type StreamChoice, type StreamSnapshot, type StreamTarget } from './stream-selection';
-import { validMediaId, type MediaType } from './home-catalog';
+import { cinemetaPoster, validMediaId, type MediaItem, type MediaType } from './home-catalog';
 
 const CLIENT = 'Navigator';
 const TICKS_PER_SECOND = 10_000_000;
@@ -58,6 +58,7 @@ type Item = {
   Id?: string; Name?: string; Type?: string; SeriesId?: string; SeriesName?: string; ProviderIds?: ProviderIds;
   IndexNumber?: number; IndexNumberEnd?: number; ParentIndexNumber?: number; LocationType?: string;
   RunTimeTicks?: number; UserData?: { PlaybackPositionTicks?: number };
+  Overview?: string; ProductionYear?: number; OfficialRating?: string; Genres?: string[];
 };
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -237,6 +238,31 @@ export function parseJellyfinResume(items: unknown, index: JellyfinLibraryIndex)
   return entries.filter(entry => !seen.has(`${entry.type}:${entry.id}`) && !!seen.add(`${entry.type}:${entry.id}`));
 }
 
+/** Library titles as app media items. The app opens titles by IMDb ID, so a
+ * title without one is left out. Artwork comes from the same public sources
+ * as other cards, so library rows and discovery rows look the same. */
+export function parseJellyfinLibraryItems(items: unknown, type: MediaType): MediaItem[] {
+  const list = Array.isArray(record(items).Items) ? record(items).Items as Item[] : [];
+  const seen = new Set<string>();
+  return list.flatMap((item): MediaItem[] => {
+    const id = imdbId(item.ProviderIds);
+    const name = text(item.Name);
+    if (item.Type !== (type === 'movie' ? 'Movie' : 'Series') || !id || !name || seen.has(id)) return [];
+    seen.add(id);
+    const genres = Array.isArray(item.Genres) ? item.Genres.filter((genre): genre is string => typeof genre === 'string' && !!genre.trim()) : [];
+    return [{
+      id, type, name,
+      poster: cinemetaPoster(id),
+      background: `https://images.metahub.space/background/medium/${id}/img`,
+      logo: `https://images.metahub.space/logo/medium/${id}/img`,
+      ...(text(item.Overview) ? { description: text(item.Overview) } : {}),
+      ...(typeof item.ProductionYear === 'number' ? { year: item.ProductionYear, releaseInfo: String(item.ProductionYear) } : {}),
+      ...(text(item.OfficialRating) ? { contentRating: text(item.OfficialRating) } : {}),
+      ...(genres.length ? { genres } : {}),
+    }];
+  });
+}
+
 /** The reports to send for one progress update. Jellyfin needs a start report
  * before progress, and a stop report to end the session and save the position.
  * A player that closes, or a title that ends, sends one stop report only. */
@@ -377,6 +403,20 @@ export function createJellyfinClient(fetcher: JellyfinFetch = (...args) => fetch
     return index;
   }
 
+  /** The newest movies or shows in the library, newest first. */
+  async function loadRecentlyAdded(session: JellyfinSession, type: MediaType, signal?: AbortSignal, limit = 24): Promise<MediaItem[]> {
+    const result = await call<unknown>(session, '/Items', {
+      signal,
+      query: {
+        userId: session.userId, recursive: true, includeItemTypes: type === 'movie' ? 'Movie' : 'Series',
+        sortBy: 'DateCreated', sortOrder: 'Descending', limit,
+        fields: 'ProviderIds,Genres,Overview,ProductionYear,OfficialRating',
+        enableImages: false, enableUserData: false, enableTotalRecordCount: false,
+      },
+    });
+    return parseJellyfinLibraryItems(result, type);
+  }
+
   /** Some servers list only part of a large catalog. Ask for a missing title by its ID.
    * Older servers ignore the filter and return other titles, so require one exact match. */
   async function lookupItemId(session: JellyfinSession, type: MediaType, id: string, signal?: AbortSignal): Promise<string | null> {
@@ -462,5 +502,5 @@ export function createJellyfinClient(fetcher: JellyfinFetch = (...args) => fetch
     });
   }
 
-  return { signIn, signOut, loadLibraryIndex, findItemId, loadStreamSnapshot, loadResume, reportPlayback, clearResume };
+  return { signIn, signOut, loadLibraryIndex, loadRecentlyAdded, findItemId, loadStreamSnapshot, loadResume, reportPlayback, clearResume };
 }

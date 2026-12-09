@@ -6,6 +6,7 @@ import { fetch as nativeFetch } from 'expo/fetch';
 import type { ResumeItem } from './continue-watching';
 import type { MediaItem } from './home-catalog';
 import { createJellyfinClient, jellyfinReportsFor, type JellyfinLibraryIndex, type JellyfinSession } from './jellyfin-api';
+import { jellyfinFeatured, jellyfinHomeSections, type JellyfinHome } from './jellyfin-home';
 import { streamTargetId } from './stream-api';
 import type { StreamSnapshot, StreamTarget } from './stream-selection';
 
@@ -124,6 +125,18 @@ export async function loadJellyfinAvailability(item: Pick<MediaItem, 'id' | 'typ
     if (signal?.aborted) throw error;
     return 'unknown';
   }
+}
+
+/** Home for the signed-in library, or null on a signed-out device. */
+export async function loadJellyfinHome(signal?: AbortSignal): Promise<JellyfinHome | null> {
+  const session = await readJellyfinSession();
+  if (!session) return null;
+  const [movies, shows, index] = await Promise.all([
+    client.loadRecentlyAdded(session, 'movie', signal),
+    client.loadRecentlyAdded(session, 'series', signal),
+    jellyfinLibraryIndex(session),
+  ]);
+  return { featured: jellyfinFeatured(movies, shows), sections: jellyfinHomeSections(movies, shows), index };
 }
 
 // Remembers which Jellyfin item each title or episode played, so progress
