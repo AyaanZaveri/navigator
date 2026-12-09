@@ -33,10 +33,16 @@ public final class JellyfinService: Sendable {
 
     public let session: StoredSession
     let client: JellyfinClient
+    let libraryIndexMemory = LibraryIndexMemory()
 
     public init(session: StoredSession, clientInfo: ClientInfo) {
         self.session = session
         self.client = Self.makeClient(url: session.server, token: session.accessToken, deviceID: session.deviceID, info: clientInfo)
+    }
+
+    init(session: StoredSession, client: JellyfinClient) {
+        self.session = session
+        self.client = client
     }
 
     static func makeClient(url: URL, token: String?, deviceID: String, info: ClientInfo) -> JellyfinClient {

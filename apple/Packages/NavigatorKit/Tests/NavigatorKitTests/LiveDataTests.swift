@@ -1,0 +1,58 @@
+import Foundation
+import NavigatorKit
+import Testing
+
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["NAVIGATOR_LIVE_DEMO"] == "1"))
+struct LiveDataTests {
+    @Test func readsLibraryDetailsSeriesAndVersions() async throws {
+        let session = try await JellyfinService.signIn(address: "demo.jellyfin.org/stable", username: "demo", password: "",
+                                                     deviceID: "navigator-live-data-tests", clientInfo: liveClient)
+        let service = JellyfinService(session: session, clientInfo: liveClient)
+        let index = try await service.loadLibraryIndex()
+        let resume = try await service.loadContinueWatching(index: index)
+        #expect(resume.count <= 24)
+
+        let home = try await service.loadHome()
+        let movie = try #require(home.recentMovies.first)
+        let details = try await service.loadTitleDetails(id: movie.id)
+        #expect(details.item.kind == .movie)
+        let media = try await service.loadMediaSources(for: details.item)
+        #expect(!media.sources.isEmpty)
+        #expect(media.sources.allSatisfy { $0.itemID == movie.id })
+        _ = try await service.loadRelatedItems(id: movie.id)
+
+        let series = try #require(home.recentShows.first)
+        let seasons = try await service.loadSeasons(seriesID: series.id)
+        let season = try #require(seasons.first)
+        let episodes = try await service.loadEpisodes(seriesID: series.id, season: season.number)
+        #expect(!episodes.isEmpty)
+        #expect(episodes.allSatisfy { $0.coordinates.season == season.number })
+        _ = try await service.loadNextUpEpisode(seriesID: series.id)
+    }
+}
+
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["NAVIGATOR_LIVE_OWNER"] == "1" &&
+    ProcessInfo.processInfo.environment["NAVIGATOR_OWNER_PASSWORD_FILE"] != nil))
+struct LiveOwnerDataTests {
+    @Test func readsF1VersionsAndSeveranceEpisodes() async throws {
+        let file = try #require(ProcessInfo.processInfo.environment["NAVIGATOR_OWNER_PASSWORD_FILE"])
+        let password = try String(contentsOf: URL(filePath: file), encoding: .utf8).trimmingCharacters(in: .newlines)
+        let session = try await JellyfinService.signIn(address: "https://aiometadata.stremio.ru/jellyfin/01590c0e-6bb9-413b-90d2-792b569ede81",
+                                                     username: "Duck", password: password, deviceID: "navigator-owner-data-tests", clientInfo: liveClient)
+        let service = JellyfinService(session: session, clientInfo: liveClient)
+        let index = try await service.loadLibraryIndex()
+        let movieID = try #require(try await service.findLibraryItem(kind: .movie, imdbID: "tt16311594", index: index))
+        let movie = try await service.loadTitleDetails(id: movieID)
+        let versions = try await service.loadMediaSources(for: movie.item)
+        #expect(versions.sources.count > 1)
+        print("F1 versions:", versions.sources.count)
+        #expect(versions.sources.contains { $0.resolution != nil })
+        let seriesID = try #require(try await service.findLibraryItem(kind: .series, imdbID: "tt11280740", index: index))
+        let seasons = try await service.loadSeasons(seriesID: seriesID)
+        let season = try #require(seasons.first { $0.number > 0 })
+        let episodes = try await service.loadEpisodes(seriesID: seriesID, season: season.number)
+        #expect(!episodes.isEmpty)
+    }
+}
+
+private let liveClient = JellyfinService.ClientInfo(name: "Navigator", version: "0.1.0", deviceName: "Swift data tests")
