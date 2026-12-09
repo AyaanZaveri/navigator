@@ -122,11 +122,19 @@ struct HeroCarousel: View {
             .accessibilityHidden(true)
     }
 
+    /// Swiping changes the slide. A tap on the artwork, logo or text (the
+    /// copy lets taps through) opens the title, as View does. VoiceOver uses
+    /// View instead, so this layer stays hidden.
     private var swipeSurface: some View {
         Color.clear
             .contentShape(Rectangle())
             #if os(iOS)
             .gesture(HeroHorizontalPan(handle: handlePan))
+            .onTapGesture {
+                // A tap that stops a moving carousel only stops it.
+                guard swipe == nil, settle == nil, pending == nil, railScrub == nil else { return }
+                openCurrent()
+            }
             #endif
             .accessibilityHidden(true)
     }
@@ -168,16 +176,18 @@ struct HeroCarousel: View {
             .accessibilityLabel("Play \(current.title.name)")
             .accessibilityIdentifier("hero-play-\(current.homeItem.id)")
 
-            Button {
-                haptics.play(.impact)
-                router.open(.title(for: merged(current).homeItem), zoomSourceID: zoomID)
-            } label: {
+            Button(action: openCurrent) {
                 LucideIcon(.info, size: ControlMetrics.iconSize)
             }
             .glassIconButton()
             .accessibilityLabel("View \(current.title.name)")
             .accessibilityIdentifier("hero-view-\(current.homeItem.id)")
         }
+    }
+
+    private func openCurrent() {
+        haptics.play(.impact)
+        router.open(.title(for: merged(current).homeItem), zoomSourceID: zoomID)
     }
 
     private var indicators: some View {
