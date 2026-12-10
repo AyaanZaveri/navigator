@@ -359,10 +359,10 @@ private struct QuickConnectPanel: View {
             // drawer does not shrink and grow again. An error takes its place.
             ZStack {
                 codeView(code?.code ?? "000000", shown: code != nil && error == nil, failed: error != nil)
-                    // Optical: the heading's descender space adds 4 points,
-                    // so the code's top sits 24 points under the heading's
-                    // baseline, the same as the mark-to-heading gap.
-                    .padding(.top, -Spacing.xs)
+                    // The heading's descender space adds about 4 points, so
+                    // the code's top sits 32 points under the heading's
+                    // baseline: room around the largest thing on the sheet.
+                    .padding(.top, 3)
 
                 if let error {
                     Text(error)
@@ -413,10 +413,11 @@ private struct QuickConnectPanel: View {
     /// stay in one place from the first frame ("Getting a code", then
     /// "Waiting for approval"); the code and hint rise in above it.
     ///
-    /// Measured from baseline to cap top: 24 points between groups
-    /// (heading, code, status) and 18 from the large code to its hint. Text
-    /// metrics add about 5 points to the hint gap, and the spinner rises 9
-    /// points above the hint's baseline, so their paddings are 13 and 15.
+    /// Measured from baseline to cap top: 32 points from the heading to the
+    /// code, 18 from the code to its hint, and 28 from the hint to the
+    /// status line. Text metrics add about 5 points to the hint gap, and the
+    /// spinner rises about 8 points above the hint's baseline, so their
+    /// paddings are 13 and 20.
     private func codeView(_ digits: String, shown: Bool, failed: Bool) -> some View {
         VStack(spacing: 0) {
             Text(digits)
@@ -455,7 +456,7 @@ private struct QuickConnectPanel: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("quick-connect-status")
-            .padding(.top, 15)
+            .padding(.top, 20)
             .opacity(failed ? 0 : 1)
             .animation(Motion.easeOut(0.15), value: failed)
             .accessibilityHidden(failed)
