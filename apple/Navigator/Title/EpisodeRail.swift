@@ -16,7 +16,13 @@ struct EpisodeRail: View {
     let fallback: URL?
     let play: (SeriesEpisode) -> Void
     let selectSeason: (Int) -> Void
-    var download: ((SeriesEpisode) -> Void)? = nil
+    #if os(iOS)
+    /// Download controls for the season and its episodes; nil hides them.
+    var downloadState: TitleDownloadState?
+    @Environment(AppModel.self) private var app
+    @Environment(DownloadManager.self) private var downloads
+    @Environment(HapticsService.self) private var haptics
+    #endif
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var scrolledID: String?
@@ -25,8 +31,20 @@ struct EpisodeRail: View {
         let layout = EpisodeCardLayout(availableWidth: metrics.width, fontScale: TypeRole.body.fontScale(at: dynamicTypeSize))
         let episodes = model.seasonEpisodes
         VStack(alignment: .leading, spacing: 0) {
-            SeasonMenu(seasons: model.seasons, selected: model.season, choose: selectSeason)
-                .padding(.horizontal, metrics.gutter)
+            HStack(spacing: Spacing.s) {
+                SeasonMenu(seasons: model.seasons, selected: model.season, choose: selectSeason)
+                Spacer(minLength: 0)
+                #if os(iOS)
+                if let downloadState, !episodes.isEmpty, !model.isLoadingEpisodes {
+                    SeasonDownloadButton(
+                        episodes: episodes,
+                        seasonName: model.seasons.first { $0.number == model.season }?.name ?? "Season \(model.season)",
+                        state: downloadState
+                    )
+                }
+                #endif
+            }
+            .padding(.horizontal, metrics.gutter)
             if model.isLoadingEpisodes {
                 ProgressView()
                     .tint(Palette.foreground)
@@ -40,15 +58,8 @@ struct EpisodeRail: View {
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: EpisodeCardLayout.gap) {
                         ForEach(episodes) { episode in
-                            EpisodeCard(
-                                episode: episode,
-                                catalog: model.catalogEpisode(episode),
-                                layout: layout,
-                                fallback: fallback,
-                                play: { play(episode) },
-                                download: download.map { action in { action(episode) } }
-                            )
-                            .id(episode.id)
+                            card(episode, layout: layout)
+                                .id(episode.id)
                         }
                     }
                     .scrollTargetLayout()
@@ -66,6 +77,26 @@ struct EpisodeRail: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("episode-carousel")
+    }
+
+    private func card(_ episode: SeriesEpisode, layout: EpisodeCardLayout) -> EpisodeCard {
+        var card = EpisodeCard(
+            episode: episode,
+            catalog: model.catalogEpisode(episode),
+            layout: layout,
+            fallback: fallback,
+            play: { play(episode) }
+        )
+        #if os(iOS)
+        if let downloadState, episode.isPlayable {
+            card.downloadPhase = downloadState.phase(for: episode.item.id, account: app.downloadAccount, downloads: downloads)
+            card.download = { [app, downloads, haptics] in
+                guard let service = app.service else { return }
+                downloadState.download(episode.item, service: service, downloads: downloads, haptics: haptics)
+            }
+        }
+        #endif
+        return card
     }
 
     private func focus(_ episodes: [SeriesEpisode]) {
@@ -265,7 +296,12 @@ struct EpisodeCard: View {
     let layout: EpisodeCardLayout
     let fallback: URL?
     let play: () -> Void
-    var download: (() -> Void)? = nil
+    #if os(iOS)
+    /// The download ring in the still's corner; nil or `.none` hides it.
+    var downloadPhase: DownloadPhase?
+    /// Offered in the context menu while the episode is not saved.
+    var download: (() -> Void)?
+    #endif
 
     @Environment(AppModel.self) private var model
     @Environment(HapticsService.self) private var haptics
@@ -292,7 +328,7 @@ struct EpisodeCard: View {
         #if os(iOS)
         .contextMenu {
             Button("Play", systemImage: "play.fill", action: play)
-            if let download {
+            if let download, downloadPhase == DownloadPhase.none {
                 Button("Download episode", systemImage: "arrow.down.circle", action: download)
             }
         }
@@ -309,6 +345,16 @@ struct EpisodeCard: View {
             copy
         }
         .frame(width: size.width, height: size.height)
+        #if os(iOS)
+        .overlay(alignment: .topTrailing) {
+            if let downloadPhase, downloadPhase != .none {
+                EpisodeDownloadBadge(phase: downloadPhase)
+                    .padding(Spacing.s)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.5, anchor: .topTrailing).combined(with: .opacity))
+            }
+        }
+        .animation(Motion.easeOut(0.2), value: downloadPhase == nil || downloadPhase == DownloadPhase.none)
+        #endif
         .clipShape(shape)
         .overlay { shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1) }
         .contentShape(shape)
@@ -401,8 +447,12 @@ struct EpisodeCard: View {
     var facts: [EpisodeFact] { EpisodeFact.facts(episode: episode, catalog: catalog) }
 
     private var accessibilityText: String {
-        ([TitleFormat.episodeCode(season: episode.coordinates.season, episode: episode.coordinates.episode), title]
-            + facts.map(\.spoken) + [overview].compactMap { $0 }).joined(separator: ", ")
+        var download: String?
+        #if os(iOS)
+        if let downloadPhase, downloadPhase != .none { download = downloadPhase.spokenValue }
+        #endif
+        return ([TitleFormat.episodeCode(season: episode.coordinates.season, episode: episode.coordinates.episode), title]
+            + [download].compactMap { $0 } + facts.map(\.spoken) + [overview].compactMap { $0 }).joined(separator: ", ")
     }
 
     private func loadMaterial() async {

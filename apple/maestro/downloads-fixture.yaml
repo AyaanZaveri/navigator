@@ -33,9 +33,16 @@ env:
     visible:
       id: "download-version-33333333333333333333333333333333"
     timeout: 20000
+# Choosing a version starts it and closes the list. The Download pill
+# then shows the progress.
 - tapOn:
     id: "download-version-33333333333333333333333333333333"
-- tapOn: "Done"
+- extendedWaitUntil:
+    notVisible:
+      id: download-version-picker
+    timeout: 20000
+- assertVisible:
+    id: title-download
 - tapOn:
     id: tab-downloads
 - extendedWaitUntil:
@@ -46,7 +53,8 @@ env:
     visible: "Resume download"
     timeout: 10000
 - tapOn: "Resume download"
+# A finished movie moves from Downloading to Movies after its ring closes.
 - extendedWaitUntil:
-    visible: "Available offline"
+    visible: "Movies"
     timeout: 60000
-- assertVisible: "Play offline"
+- assertVisible: "Fixture.*"

@@ -2,29 +2,32 @@
 import NavigatorKit
 import SwiftUI
 
-/// A title can have several original files. Show the exact version and size
-/// before enqueueing, including when there is only one file.
+/// Opens when a title has several original files. Each row names the
+/// version in one clean line and its size. Choosing one starts it and
+/// closes the list; the Download pill on the title page then shows the
+/// progress.
 struct DownloadVersionSheet: View {
     let item: MediaItem
+    /// The versions the title page already loaded. Nil loads them here.
+    var selection: StreamSelection?
 
     @Environment(AppModel.self) private var app
     @Environment(DownloadManager.self) private var downloads
+    @Environment(HapticsService.self) private var haptics
     @Environment(\.dismiss) private var dismiss
 
-    @State private var selection: StreamSelection?
-    @State private var isLoading = true
+    @State private var loaded: StreamSelection?
     @State private var loadRevision = 0
     @State private var preparingID: String?
     @State private var loadError: String?
     @State private var downloadError: String?
 
+    private var sources: [JellyfinMediaSource]? { (loaded ?? selection)?.sources }
+
     var body: some View {
         NavigationStack {
             Group {
-                if isLoading {
-                    ProgressView("Loading versions")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let loadError {
+                if let loadError {
                     ContentUnavailableView {
                         Label("Could not load versions", systemImage: "exclamationmark.circle")
                     } description: {
@@ -33,33 +36,37 @@ struct DownloadVersionSheet: View {
                         Button("Try again") { loadRevision += 1 }
                             .pillButton(.secondary)
                     }
-                } else if let selection, !selection.sources.isEmpty {
+                } else if let sources, !sources.isEmpty {
                     Form {
                         Section {
-                            ForEach(selection.sources) { source in
+                            ForEach(sources) { source in
                                 version(source)
                             }
-                        } header: {
-                            ListHeader(item.name)
                         } footer: {
-                            ListFooter("Save an original file for offline viewing. Downloads use Wi-Fi. Manage your files in Downloads.")
+                            ListFooter("Saves the original file to watch offline. Downloads use Wi-Fi.")
                         }
                         .groupedRows()
                     }
                     .groupedList()
-                } else {
+                } else if sources != nil {
                     ContentUnavailableView("No versions available", systemImage: "film",
                         description: Text("Jellyfin did not return an original file for this item."))
+                } else {
+                    ShimmerText(text: "Finding versions")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Palette.groupedBackground)
                 }
             }
-            .navigationTitle("Download")
+            .navigationTitle("Choose a version")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
                 }
             }
-            .task(id: loadRevision) { await load() }
+            .task(id: loadRevision) {
+                if selection == nil || loadRevision > 0 { await load() }
+            }
             .alert("Could not download", isPresented: Binding(
                 get: { downloadError != nil },
                 set: { if !$0 { downloadError = nil } }
@@ -70,72 +77,64 @@ struct DownloadVersionSheet: View {
             }
             .accessibilityIdentifier("download-version-picker")
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 
     private func version(_ source: JellyfinMediaSource) -> some View {
         let existing = downloadRecord(item: item, source: source, app: app, downloads: downloads)
+        let phase = DownloadPhase(existing, preparing: preparingID == source.id)
+        let heading = source.resolution ?? source.source ?? source.versionTitle ?? source.name ?? "Original file"
+        let parts = source.versionSummary.parts(badgeLimit: 3).filter { $0 != heading }
         return Button {
             prepare(source)
         } label: {
             HStack(spacing: Spacing.m) {
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    Text(source.versionTitle ?? source.name ?? source.resolution ?? source.container?.uppercased() ?? "Original file")
-                        .foregroundStyle(Palette.foreground)
-                        .navigatorFont(.bodyMedium)
-                    if let details = source.technicalLine, !details.isEmpty {
-                        Text(details)
-                            .navigatorFont(.caption)
-                            .foregroundStyle(Palette.mutedForeground)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                        Text(heading)
+                            .navigatorFont(.bodyMedium)
+                            .foregroundStyle(Palette.foreground)
+                        Spacer(minLength: 0)
+                        Text(source.sizeLabel ?? "Size unknown")
+                            .navigatorFont(TypeRole.metadata.face(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Palette.foreground)
                     }
-                    if let filename = source.filename, !filename.isEmpty, filename != source.name {
-                        Text(filename)
+                    if !parts.isEmpty {
+                        Text(parts.joined(separator: " · "))
                             .navigatorFont(.footnote)
                             .foregroundStyle(Palette.mutedForeground)
                     }
-                    Text(source.sizeLabel ?? "Size unknown")
-                        .navigatorFont(.footnote)
-                        .monospacedDigit()
-                        .foregroundStyle(Palette.mutedForeground)
-                    if let existing {
-                        Text(DownloadDisplay.state(existing))
-                            .navigatorFont(.caption)
-                            .foregroundStyle(Palette.foreground)
+                    if existing != nil {
+                        DownloadStatusText(phase: phase, text: phase == .ready ? "On this device" : nil)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if preparingID == source.id {
-                    ProgressView()
-                        .accessibilityHidden(true)
-                } else {
-                    Image(systemName: existing.map(downloadSymbol) ?? "arrow.down.circle")
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(Palette.foreground)
-                        .accessibilityHidden(true)
-                }
+                DownloadRing(phase: phase, diameter: 28)
             }
             .frame(minHeight: ControlMetrics.minHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(existing != nil || preparingID != nil)
-        .accessibilityHint(existing == nil ? "Download this version" : "Manage this version in Downloads")
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(existing == nil ? "" : phase.spokenValue)
+        .accessibilityHint(existing == nil ? "Downloads this version" : "Manage this version in Downloads")
         .accessibilityIdentifier("download-version-\(source.id)")
     }
 
     private func load() async {
         guard let service = app.service else {
             loadError = "Sign in to Jellyfin and try again."
-            isLoading = false
             return
         }
-        isLoading = true
         loadError = nil
-        defer { isLoading = false }
         do {
             let result = try await service.loadMediaSources(for: item)
             guard !Task.isCancelled else { return }
-            selection = result
+            loaded = result
         } catch is CancellationError {
         } catch {
             loadError = "Check your server connection and try again."
@@ -145,11 +144,12 @@ struct DownloadVersionSheet: View {
     private func prepare(_ source: JellyfinMediaSource) {
         guard let service = app.service, preparingID == nil else { return }
         preparingID = source.id
+        haptics.play(.impact)
         Task {
             defer { preparingID = nil }
             do {
-                let plan = try await service.downloadPlan(for: item, mediaSourceID: source.id)
-                try downloads.enqueue(plan)
+                try await downloads.start(item, sourceID: source.id, service: service)
+                dismiss()
             } catch {
                 downloadError = error.localizedDescription
             }
@@ -157,14 +157,16 @@ struct DownloadVersionSheet: View {
     }
 }
 
-/// A distinct secondary button on the stream page; the stream card itself
-/// remains a Play button and shows the source size.
+/// The download control beside each stream card. The card itself stays a
+/// Play button; this ring saves that exact version and shows its progress.
 struct StreamDownloadAction: View {
     let item: MediaItem
     let source: JellyfinMediaSource
 
     @Environment(AppModel.self) private var app
     @Environment(DownloadManager.self) private var downloads
+    @Environment(AppRouter.self) private var router
+    @Environment(HapticsService.self) private var haptics
 
     @State private var preparing = false
     @State private var errorMessage: String?
@@ -172,34 +174,33 @@ struct StreamDownloadAction: View {
     var body: some View {
         if let service = app.service {
             let existing = downloadRecord(item: item, source: source, app: app, downloads: downloads)
+            let phase = DownloadPhase(existing, preparing: preparing)
             Button {
-                guard !preparing, existing == nil else { return }
+                if existing != nil {
+                    router.tab = .downloads
+                    return
+                }
+                guard !preparing else { return }
                 preparing = true
+                haptics.play(.impact)
                 Task {
                     defer { preparing = false }
                     do {
-                        let plan = try await service.downloadPlan(for: item, mediaSourceID: source.id)
-                        try downloads.enqueue(plan)
+                        try await downloads.start(item, sourceID: source.id, service: service)
                     } catch {
                         errorMessage = error.localizedDescription
                     }
                 }
             } label: {
-                Group {
-                    if preparing {
-                        ProgressView()
-                    } else {
-                        Image(systemName: existing.map(downloadSymbol) ?? "arrow.down.circle")
-                            .font(.system(size: ControlMetrics.iconSize, weight: .medium))
-                    }
-                }
-                .frame(width: ControlMetrics.iconSize, height: ControlMetrics.iconSize)
+                DownloadRing(phase: phase, diameter: ControlMetrics.iconSize + 2)
             }
             .glassIconButton()
-            .disabled(preparing || existing != nil)
-            .accessibilityLabel("Download \(source.versionTitle ?? source.name ?? source.resolution ?? "version")")
-            .accessibilityValue(preparing ? "Preparing" : existing.map(DownloadDisplay.state) ?? "")
-            .accessibilityHint(existing == nil ? "Save this original file" : "Manage this version in Downloads")
+            .disabled(preparing)
+            .accessibilityLabel(existing == nil
+                ? "Download \(source.resolution ?? source.versionTitle ?? source.name ?? "version")"
+                : "Show in Downloads")
+            .accessibilityValue(phase == .none ? "" : phase.spokenValue)
+            .accessibilityHint(existing == nil ? "Saves this original file" : "")
             .accessibilityIdentifier("stream-download-\(source.id)")
             .alert("Could not download", isPresented: Binding(
                 get: { errorMessage != nil },
@@ -220,19 +221,8 @@ private func downloadRecord(
     app: AppModel,
     downloads: DownloadManager
 ) -> DownloadRecord? {
-    guard let session = app.service?.session else { return nil }
-    let account = DownloadAccount(server: session.server, userID: session.userID)
-    return downloads.records.first {
-        $0.account == account && $0.item.id == item.id && $0.mediaSourceID == source.id
-    }
-}
-
-private func downloadSymbol(_ record: DownloadRecord) -> String {
-    switch record.state {
-    case .ready: "checkmark.circle"
-    case .paused: "pause.circle"
-    case .failed: "exclamationmark.circle"
-    case .queued, .waiting, .transferring: "clock"
+    downloads.records(for: app.downloadAccount).first {
+        $0.item.id == item.id && $0.mediaSourceID == source.id
     }
 }
 #endif

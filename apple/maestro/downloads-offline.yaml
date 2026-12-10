@@ -12,9 +12,10 @@ appId: app.navigator.apple.downloadlab
 - tapOn:
     id: tab-downloads
 - extendedWaitUntil:
-    visible: "Available offline"
+    visible: "Movies"
     timeout: 15000
-- tapOn: "Play offline"
+# Tapping a saved row plays it offline.
+- tapOn: "Fixture.*"
 - extendedWaitUntil:
     visible:
       id: player-first-frame

@@ -1,0 +1,314 @@
+#if os(iOS)
+import NavigatorKit
+import SwiftUI
+
+/// Where one title's download stands. The ring, button labels and VoiceOver
+/// all read this, so every surface names a state the same way.
+enum DownloadPhase: Equatable {
+    /// Not saved: the ring shows an arrow.
+    case none
+    /// Between the tap and the first byte, while the app checks permission
+    /// and resolves the file.
+    case preparing
+    case queued
+    case waiting
+    /// The fraction is nil while the server has not reported a length.
+    case transferring(Double?)
+    case paused(Double?)
+    case failed
+    case ready
+
+    init(_ record: DownloadRecord?, preparing: Bool = false) {
+        guard let record else {
+            self = preparing ? .preparing : .none
+            return
+        }
+        let fraction = DownloadDisplay.fraction(record)
+        switch record.state {
+        case .queued: self = .queued
+        case .waiting: self = .waiting
+        case .transferring: self = .transferring(fraction)
+        case .paused: self = .paused(fraction)
+        case .failed: self = .failed
+        case .ready: self = .ready
+        }
+    }
+
+    /// The filled part of the ring. Nil means the length of the wait is
+    /// unknown, so the ring spins instead.
+    var fraction: Double? {
+        switch self {
+        case .none, .failed: 0
+        case .preparing, .queued, .waiting: nil
+        case let .transferring(fraction): fraction
+        case let .paused(fraction): fraction ?? 0
+        case .ready: 1
+        }
+    }
+
+    /// Whole percent, rounded down and held at 99 until the file is ready,
+    /// so the ring never reads 100 before the check appears.
+    var percent: Int? {
+        switch self {
+        case let .transferring(fraction?), let .paused(fraction?):
+            min(99, Int((fraction * 100).rounded(.down)))
+        default: nil
+        }
+    }
+
+    /// The short status, in sentence case.
+    var label: String {
+        switch self {
+        case .none: "Download"
+        case .preparing: "Preparing"
+        case .queued: "Queued"
+        case .waiting: "Waiting for network"
+        case .transferring: "Downloading"
+        case .paused: "Paused"
+        case .failed: "Download failed"
+        case .ready: "Downloaded"
+        }
+    }
+
+    /// Shimmer marks a wait whose length is unknown. The ring takes over
+    /// once there is real progress.
+    var shimmers: Bool {
+        switch self {
+        case .preparing, .queued, .waiting, .transferring(nil): true
+        default: false
+        }
+    }
+
+    /// The status VoiceOver reads, with the percent when there is one.
+    var spokenValue: String {
+        percent.map { "\(label), \($0) percent" } ?? label
+    }
+
+    var isActive: Bool {
+        switch self {
+        case .preparing, .queued, .waiting, .transferring: true
+        default: false
+        }
+    }
+}
+
+/// The one download control: a ring that fills with the transfer and holds
+/// a glyph for each state (arrow, percent, pause, retry, check). The same
+/// ring appears on the title button, episode cards, stream rows and in
+/// Downloads.
+///
+/// Rings 32 points and larger show the percent inside; smaller rings stay
+/// empty and the surrounding label carries the number. When a download
+/// finishes while the ring is on screen, the ring closes, turns the primary
+/// color and gives one soft glow. Reduce Motion keeps the color change,
+/// cross-fades the glyph without scale, blur or glow, and fills the arc
+/// without easing.
+///
+/// The ring is decorative for VoiceOver: label the control that holds it and
+/// use `DownloadPhase.spokenValue` for its value.
+struct DownloadRing: View {
+    let phase: DownloadPhase
+    var diameter: CGFloat = 36
+    /// The arc and glyph color before the file is ready.
+    var tint: Color = Palette.foreground
+    /// The faint full circle behind the arc.
+    var track: Color?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var finishes = 0
+
+    private var lineWidth: CGFloat { diameter >= 32 ? 2.5 : 2 }
+    private var showsNumber: Bool { diameter >= 32 }
+    private var iconSize: CGFloat { (diameter * 0.5).rounded() }
+
+    /// Lucide strokes are in 24-unit grid space. This draws a glyph at 80%
+    /// of the ring's line, so the arrow, pause and check read at the ring's
+    /// weight instead of thinning out at small sizes.
+    private func glyphStroke(_ size: CGFloat) -> CGFloat {
+        lineWidth * 0.8 * 24 / size
+    }
+
+    private var arcColor: Color {
+        switch phase {
+        case .ready: Palette.primary
+        case .failed: Palette.destructive
+        case .paused: tint.opacity(0.45)
+        default: tint
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(track ?? tint.opacity(0.18), lineWidth: lineWidth)
+            if let fraction = phase.fraction {
+                Circle()
+                    .trim(from: 0, to: fraction)
+                    .stroke(arcColor, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    // Progress arrives every half second. A linear fill of
+                    // the same length keeps the arc moving without steps.
+                    .animation(reduceMotion ? nil : .linear(duration: 0.5), value: fraction)
+                    .animation(Motion.easeOut(0.3), value: phase == .ready)
+            } else {
+                RingSpinner(color: arcColor, lineWidth: lineWidth)
+            }
+            glyph
+        }
+        .padding(lineWidth / 2)
+        .frame(width: diameter, height: diameter)
+        .background { glow }
+        .onChange(of: phase == .ready) { wasReady, isReady in
+            if isReady, !wasReady { finishes += 1 }
+        }
+        .accessibilityHidden(true)
+    }
+
+    // MARK: Glyph
+
+    private enum Glyph: Hashable {
+        case arrow, number, pause, retry, check, empty
+    }
+
+    private var glyphKind: Glyph {
+        switch phase {
+        case .none: .arrow
+        case .transferring(_?): showsNumber ? .number : .empty
+        case .paused: .pause
+        case .failed: .retry
+        case .ready: .check
+        case .preparing, .queued, .waiting, .transferring(nil): .empty
+        }
+    }
+
+    private var glyph: some View {
+        ZStack {
+            switch glyphKind {
+            case .arrow:
+                LucideIcon(.arrowDown, size: iconSize, strokeWidth: glyphStroke(iconSize))
+                    .foregroundStyle(tint)
+                    .transition(swap)
+            case .number:
+                Text(phase.percent.map(String.init) ?? "")
+                    .navigatorFont(TypeRole.chip.face(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(tint)
+                    .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
+                    .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: phase.percent)
+                    // The ring keeps its size; the number must fit inside.
+                    .dynamicTypeSize(...DynamicTypeSize.large)
+                    .minimumScaleFactor(0.7)
+                    .lineLimit(1)
+                    .transition(swap)
+            case .pause:
+                LucideIcon(.pause, size: iconSize * 0.8, strokeWidth: glyphStroke(iconSize * 0.8), filled: true)
+                    .foregroundStyle(tint)
+                    .transition(swap)
+            case .retry:
+                LucideIcon(.rotateCcw, size: iconSize * 0.9, strokeWidth: glyphStroke(iconSize * 0.9))
+                    .foregroundStyle(Palette.destructive)
+                    .transition(swap)
+            case .check:
+                LucideIcon(.check, size: iconSize, strokeWidth: glyphStroke(iconSize))
+                    .foregroundStyle(Palette.primary)
+                    .transition(swap)
+            case .empty:
+                Color.clear
+            }
+        }
+        .animation(reduceMotion ? Motion.easeOut(0.2) : .spring(duration: 0.3, bounce: 0), value: glyphKind)
+    }
+
+    /// The contextual icon swap: scale from 0.25, fade and unblur.
+    private var swap: AnyTransition {
+        reduceMotion ? .opacity : .modifier(active: GlyphSwap(hidden: true), identity: GlyphSwap(hidden: false))
+    }
+
+    // MARK: Finish glow
+
+    @ViewBuilder
+    private var glow: some View {
+        if !reduceMotion {
+            Circle()
+                .fill(Palette.primary)
+                .blur(radius: diameter * 0.22)
+                .keyframeAnimator(initialValue: Bloom(), trigger: finishes) { content, value in
+                    content
+                        .scaleEffect(value.scale)
+                        .opacity(value.opacity)
+                } keyframes: { _ in
+                    KeyframeTrack(\.opacity) {
+                        LinearKeyframe(0, duration: 0)
+                        CubicKeyframe(0.55, duration: 0.15)
+                        CubicKeyframe(0, duration: 0.65)
+                    }
+                    KeyframeTrack(\.scale) {
+                        LinearKeyframe(0.8, duration: 0)
+                        CubicKeyframe(1.6, duration: 0.8)
+                    }
+                }
+                .allowsHitTesting(false)
+        }
+    }
+
+    private struct Bloom {
+        var scale: CGFloat = 0.8
+        var opacity: Double = 0
+    }
+}
+
+/// The hidden side of the glyph swap.
+private struct GlyphSwap: ViewModifier {
+    let hidden: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(hidden ? 0.25 : 1)
+            .opacity(hidden ? 0 : 1)
+            .blur(radius: hidden ? 4 : 0)
+    }
+}
+
+/// A quarter arc that turns once a second while the wait has no length.
+/// It is a loading indicator, so it keeps turning under Reduce Motion, as
+/// the system spinner does.
+private struct RingSpinner: View {
+    let color: Color
+    let lineWidth: CGFloat
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 60)) { context in
+            let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
+            arc(angle: .degrees(turn * 360))
+        }
+    }
+
+    private func arc(angle: Angle) -> some View {
+        Circle()
+            .trim(from: 0, to: 0.25)
+            .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+            .rotationEffect(angle - .degrees(90))
+    }
+}
+
+/// The status text beside a ring: shimmer while the wait has no length,
+/// plain text once the ring shows real progress.
+struct DownloadStatusText: View {
+    let phase: DownloadPhase
+    var text: String?
+    var role: TypeRole = .footnote
+    var color: Color = Palette.mutedForeground
+
+    var body: some View {
+        let value = text ?? phase.label
+        if phase.shimmers {
+            ShimmerText(text: value, role: role, color: color)
+        } else {
+            Text(value)
+                .navigatorFont(role)
+                .monospacedDigit()
+                .foregroundStyle(color)
+        }
+    }
+}
+#endif

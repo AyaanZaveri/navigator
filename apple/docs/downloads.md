@@ -13,9 +13,24 @@ The original-file path preserves the source's video and embedded tracks. No lowe
 
 ## User experience
 
-1. Open a movie or episode. Choose Download, then select a file version and size. A stream version also has its own download control.
-2. Open Downloads to see queued, active, waiting, paused, failed and ready files. Pause, resume, retry or remove a download there.
-3. Play a ready file without opening a server playback session. The local resume point survives app relaunch. When the app can contact the server again, it reconciles local progress against the last-played timestamp. It does not overwrite a newer server update that it observes.
+One ring control (`Navigator/Downloads/DownloadRing.swift`) shows download state everywhere: the title page Download pill, episode cards, the season row, stream rows and the Downloads tab. It has one glyph for each state:
+
+| State | Ring |
+| --- | --- |
+| Not saved | Arrow |
+| Preparing, queued, waiting for network | Turning quarter arc, with shimmer text beside it |
+| Downloading | The arc fills. Rings 32 points and larger show the percent as a number, with no percent sign. Smaller rings stay empty, and the label beside them shows the percent. |
+| Paused | Dimmed arc and a pause glyph |
+| Failed | Retry glyph in the destructive color |
+| Ready | Closed ring and a check in the primary color |
+
+Shimmer means that the app does not know how long the wait will be. The ring means that it knows how far the download has gone. The two never run together.
+
+1. Open a movie or episode and choose Download. With one version, the download starts at once. With several versions, a short list shows each version in one clean line, for example "2160p · Remux · Dolby Vision" and its size. Choosing a version starts it and closes the list. The pill becomes the progress: its ring fills and the label counts up ("Downloading 42%"). When the file is ready, the pill shows "Downloaded" and opens a menu to play, pause, resume or remove the file.
+2. Episode cards show a small ring in the corner while they download and after they are saved. Touch and hold a card to download that episode. The button beside the season menu downloads every episode in the season that is not saved yet, using its default version, after a confirmation. Its ring shows the combined progress of the season.
+3. The Downloads tab lists transfers first, under Downloading. Saved files follow: movies first, then one section for each show, in season and episode order. Episodes show their own still, and movies show their poster. Tap a saved row to play it offline. Tap a ring to pause, resume or retry. Swipe left, or touch and hold, to remove a file. A bar on the artwork shows the watch position, never download progress. The footer shows the space used and the space available on the device.
+4. When a file finishes, its ring closes, turns the primary color and gives one soft glow. The row stays under Downloading for two seconds, then moves to its section. The app plays one success haptic (if Haptic feedback is on) and VoiceOver announces the finished title. The Downloads tab shows a badge with the number of files still on their way. Reduce Motion keeps the color change and replaces the scale, blur and glow with a fade.
+5. Play a ready file without opening a server playback session. The local resume point survives app relaunch. When the app can contact the server again, it reconciles local progress against the last-played timestamp. It does not overwrite a newer server update that it observes.
 
 Downloads use Wi-Fi by default and respect Low Data Mode. Several independent media files can be submitted to the same background session. iOS controls the actual scheduling and connection count. The first implementation does not use within-file parallel ranges.
 
@@ -85,4 +100,4 @@ Physical-device checks for suspension, system termination, force-quit, network c
 
 ## Future work
 
-Season batches, cellular policy control, reduced-quality downloads, recovery of missing optional sidecars, and adaptive concurrency tuning are separate features. Only consider range sharding after a real permitted network bottleneck is measured. It adds disk and recovery complexity.
+Cellular policy control, a local notification when a background download finishes, reduced-quality downloads, recovery of missing optional sidecars, and adaptive concurrency tuning are separate features. Only consider range sharding after a real permitted network bottleneck is measured. It adds disk and recovery complexity.

@@ -55,7 +55,9 @@ struct TitleScreen: View {
     @State private var logoAnalysis: WordmarkAnalysis?
     @State private var showsSignIn = false
     #if os(iOS)
-    @State private var downloadTarget: MediaItem?
+    @State private var downloadState = TitleDownloadState()
+    @Environment(DownloadManager.self) private var downloads
+    @Environment(HapticsService.self) private var haptics
     #endif
 
     init(item: MediaItem, episode: EpisodeCoordinates? = nil, artwork: TitleArtwork? = nil) {
@@ -144,8 +146,16 @@ struct TitleScreen: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .background { InteractivePopGesture(isEnabled: true) }
-        .sheet(item: $downloadTarget) { target in
-            DownloadVersionSheet(item: target)
+        .sheet(item: Binding(get: { downloadState.versionChoice }, set: { downloadState.versionChoice = $0 })) { choice in
+            DownloadVersionSheet(item: choice.item, selection: choice.selection)
+        }
+        .alert("Could not download", isPresented: Binding(
+            get: { downloadState.errorMessage != nil },
+            set: { if !$0 { downloadState.errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { downloadState.errorMessage = nil }
+        } message: {
+            Text(downloadState.errorMessage ?? "")
         }
         #endif
         // The stream page is a system push that zooms out of the Play button,
@@ -286,7 +296,7 @@ struct TitleScreen: View {
                     actions
                     #if os(iOS)
                     if access == nil, app.service != nil, let target = model.playTarget {
-                        downloadButton(target)
+                        TitleDownloadButton(item: target, state: downloadState)
                     }
                     #endif
                 }
@@ -314,14 +324,7 @@ struct TitleScreen: View {
             .accessibilityIdentifier("title-content")
 
             if model.isSeries, !model.seasons.isEmpty {
-                EpisodeRail(
-                    model: model,
-                    metrics: metrics,
-                    fallback: app.artworkURL(model.item.backdrop, points: 272, scale: displayScale),
-                    play: playEpisode,
-                    selectSeason: selectSeason,
-                    download: episodeDownloadAction
-                )
+                episodeRail(metrics: metrics)
             }
             if let cast = model.details?.cast, !cast.isEmpty {
                 CastRail(people: cast, metrics: metrics)
@@ -396,35 +399,20 @@ struct TitleScreen: View {
         )
     }
 
-    #if os(iOS)
-    private func downloadButton(_ target: MediaItem) -> some View {
-        Button {
-            downloadTarget = target
-        } label: {
-            HStack(spacing: Spacing.s) {
-                Image(systemName: "arrow.down.circle")
-                    .font(.system(size: ControlMetrics.iconSize, weight: .medium))
-                    .accessibilityHidden(true)
-                ViewThatFits(in: .horizontal) {
-                    Text(target.kind == .episode ? "Download episode" : "Download")
-                    Text("Download")
-                }
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .pillButton(.secondary)
-        .accessibilityHint("Choose an original file to download")
-        .accessibilityIdentifier("title-download")
-    }
-    #endif
-
-    private var episodeDownloadAction: ((SeriesEpisode) -> Void)? {
+    private func episodeRail(metrics: LayoutMetrics) -> EpisodeRail {
+        var rail = EpisodeRail(
+            model: model,
+            metrics: metrics,
+            fallback: app.artworkURL(model.item.backdrop, points: 272, scale: displayScale),
+            play: playEpisode,
+            selectSeason: selectSeason
+        )
         #if os(iOS)
-        guard access == nil, app.service != nil else { return nil }
-        return { episode in downloadTarget = episode.item }
-        #else
-        return nil
+        // Downloads on the episode cards and season row: library titles
+        // only, while signed in.
+        rail.downloadState = access == nil && app.service != nil ? downloadState : nil
         #endif
+        return rail
     }
 
     private func toggleWatched() {
