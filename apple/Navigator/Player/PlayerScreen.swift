@@ -28,12 +28,19 @@ struct PlayerScreen: View {
         .persistentSystemOverlays(.hidden)
         #endif
         .onAppear {
-            withAnimation(.easeOut(duration: 0.25)) { shown = true }
             PlayerOrientation.enterPlayer()
             guard model == nil else { return }
             let model = PlayerModel(request: request, appModel: appModel)
             self.model = model
-            model.start()
+            // Start the engine once the fade has finished. Its first
+            // creation and the video surface do main-thread work that
+            // dropped frames from the fade on iPad. The loading screen covers
+            // the wait, and the request takes longer than the fade anyway.
+            withAnimation(.easeOut(duration: 0.25)) {
+                shown = true
+            } completion: {
+                model.start()
+            }
         }
         .onDisappear {
             model?.close()
@@ -187,7 +194,7 @@ private struct PlayerContent: View {
             errorOverlay(layout: layout)
         }
 
-        PlayerLoadingView(metadata: model.metadata)
+        PlayerLoadingView(metadata: model.metadata, active: !model.firstFrame && !model.failed)
             .opacity(!model.firstFrame && !model.failed ? 1 : 0)
             // Never takes touches, so a tap during its fade reaches the picture.
             .allowsHitTesting(false)
