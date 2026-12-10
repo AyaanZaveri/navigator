@@ -366,6 +366,11 @@ row. On windows wider than 680 points the rows stay in a 680-point column.
 Settings uses the system large title, not `ScreenHeader`. Sign out sits
 alone at the end in red. A metadata key opens `MetadataCredentialView`
 (`Route.metadataCredential(id:)`), which saves from the navigation bar.
+The Playback sections (`PlaybackSettingsSection`) sit between General and
+Metadata. Autoplay next episode is saved on the Jellyfin server and shows
+only when signed in; a failed save puts the old value back. The skip and
+still watching menus and online skip timings use `PlaybackPreferences`.
+Each online provider row reuses its logo and name from `BundledLicense`.
 
 ## Shell and navigation
 

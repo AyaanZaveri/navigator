@@ -2,8 +2,8 @@ import NavigatorKit
 import SwiftUI
 
 /// The Settings tab: a grouped list as in the iOS Settings app. The Jellyfin
-/// account comes first, then general preferences, metadata, About, and Sign
-/// out at the end, as on an Apple Account page.
+/// account comes first, then general preferences, playback, metadata, About,
+/// and Sign out at the end, as on an Apple Account page.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(AppSettings.self) private var settings
@@ -37,6 +37,8 @@ struct SettingsView: View {
             }
             .groupedRows()
             .onChange(of: settings.appearance) { haptics.play(.selection) }
+
+            PlaybackSettingsSection()
 
             MetadataSettingsSection(settings: model.metadataSettings)
 
