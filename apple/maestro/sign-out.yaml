@@ -1,0 +1,23 @@
+# Signs out through the Settings tab when a session is open, then returns to
+# Home. Home has no Sign out, as in the mobile app. Used by the sign-in flows.
+appId: app.navigator.apple.prototype
+---
+- runFlow:
+    when:
+      visible:
+        id: home
+    commands:
+      - tapOn:
+          text: Settings
+      - scrollUntilVisible:
+          element:
+            id: jellyfin-sign-out
+          timeout: 10000
+      - tapOn:
+          id: jellyfin-sign-out
+      - extendedWaitUntil:
+          notVisible:
+            id: jellyfin-sign-out
+          timeout: 15000
+      - tapOn:
+          text: Home

@@ -1,0 +1,14 @@
+# Turns the iPad to landscape and back on Home. Run while recording video.
+appId: app.navigator.apple.prototype
+---
+- assertVisible:
+    id: home-hero
+- waitForAnimationToEnd
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd
+- assertVisible:
+    id: rail-continue
+- setOrientation: PORTRAIT
+- waitForAnimationToEnd
+- assertVisible:
+    id: home-hero

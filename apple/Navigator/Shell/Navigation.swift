@@ -1,0 +1,277 @@
+import NavigatorKit
+import SwiftUI
+
+/// The three top-level tabs, as in `mobile/app/(tabs)/_layout.tsx`.
+enum AppTab: String, Hashable, CaseIterable {
+    case home
+    case search
+    case settings
+
+    var title: String {
+        switch self {
+        case .home: "Home"
+        case .search: "Search"
+        case .settings: "Settings"
+        }
+    }
+
+    /// The SF Symbol for each state. The tab bar is the one place besides
+    /// native menus that uses SF Symbols, as mobile's native tabs do. Only
+    /// Home fills when selected.
+    func systemImage(selected: Bool) -> String {
+        switch self {
+        case .home: selected ? "house.fill" : "house"
+        case .search: "magnifyingglass"
+        case .settings: "gearshape"
+        }
+    }
+
+    /// `tab-home`, `tab-search`, `tab-settings`.
+    var accessibilityIdentifier: String { "tab-\(rawValue)" }
+}
+
+/// One pushed route plus the card it zooms out of, if any, and the artwork
+/// the tapped hero or card already shows.
+struct RoutePush: Hashable {
+    let route: Route
+    var zoomSourceID: String?
+    var artwork: TitleArtwork?
+}
+
+/// The backdrop and logo a hero or card already shows for a title. The
+/// title page draws them from its first frame, from the image cache, and
+/// keeps them. It does not wait for its details, fetch the art again, or
+/// swap to another source's art once the details arrive.
+typealias TitleArtwork = PlayerArtwork
+
+extension PlayerArtwork {
+    /// A catalog title's art as the Home hero draws it: the first hero
+    /// candidate already in the image cache (the one on screen), else the
+    /// first candidate, and the title's logo.
+    @MainActor
+    static func catalog(_ title: CatalogTitle) -> TitleArtwork {
+        let sources = ArtworkURL.hero(title)
+        return TitleArtwork(backdrop: sources.first { ImagePipeline.shared.cached($0) != nil } ?? sources.first,
+                            logo: title.logo, imdbID: title.id, tmdbID: title.tmdbID)
+    }
+}
+
+/// Owns navigation: the selected tab, one path per tab, and full-screen
+/// playback. Screens never build `NavigationLink`s to concrete views; they
+/// ask the router to open a `Route`:
+///
+///     @Environment(AppRouter.self) private var router
+///     router.open(.title(for: item), zoomSourceID: zoomID, artwork: artwork)
+///
+/// `.player` routes present the full-screen player instead of pushing.
+@MainActor
+@Observable
+final class AppRouter {
+    var tab: AppTab = .home
+    private var paths: [AppTab: NavigationPath] = [:]
+    @ObservationIgnored let playback: PlaybackController
+
+    init(playback: PlaybackController) {
+        self.playback = playback
+    }
+
+    /// Pushes `route` on the selected tab, or presents the player.
+    /// `artwork` hands a title page the art its hero or card already shows.
+    func open(_ route: Route, zoomSourceID: String? = nil, artwork: TitleArtwork? = nil) {
+        if case let .player(item, mediaSourceID, artwork) = route {
+            playback.play(item, mediaSourceID: mediaSourceID, artwork: artwork)
+            return
+        }
+        paths[tab, default: NavigationPath()].append(RoutePush(route: route, zoomSourceID: zoomSourceID, artwork: artwork))
+    }
+
+    /// Pops the tab back to its root screen.
+    func popToRoot(_ tab: AppTab? = nil) {
+        paths[tab ?? self.tab] = NavigationPath()
+    }
+
+    /// Clears every stack, for sign out.
+    func reset() {
+        paths = [:]
+        tab = .home
+    }
+
+    func path(for tab: AppTab) -> Binding<NavigationPath> {
+        Binding(
+            get: { self.paths[tab] ?? NavigationPath() },
+            set: { self.paths[tab] = $0 }
+        )
+    }
+}
+
+/// Owns the full-screen player so any screen can start playback. The
+/// router's `.player` route calls `play(_:mediaSourceID:)`.
+@MainActor
+@Observable
+final class PlaybackController {
+    var request: PlaybackRequest?
+
+    /// Plays an item. `mediaSourceID` picks one of its versions from
+    /// `JellyfinService.mediaVersions(for:)`; nil plays the server's default.
+    /// The player fades in over the app, as on mobile, instead of sliding up.
+    func play(_ item: MediaItem, mediaSourceID: String? = nil, artwork: PlayerArtwork? = nil) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { request = PlaybackRequest(item: item, mediaSourceID: mediaSourceID, artwork: artwork) }
+    }
+}
+
+// MARK: Zoom transitions
+
+extension EnvironmentValues {
+    /// The namespace card zoom transitions use. Each tab's stack sets its own.
+    @Entry var zoomNamespace: Namespace.ID?
+}
+
+extension View {
+    /// Marks the view a pushed title page zooms out of (iOS 18 and later).
+    /// The zoom clips to `cornerRadius` so it matches the card. A no-op on
+    /// tvOS, without a namespace, or with no ID.
+    ///
+    /// The clip also applies at rest. A pill or round button passes half its
+    /// height with the `.circular` style, which draws an exact capsule; a
+    /// continuous corner that large cannot fit and draws pointed ends.
+    ///
+    /// A Liquid Glass button passes `clipsContent: false`. Its glass grows
+    /// past its bounds when pressed, and the clip would hold the capsule at
+    /// its resting size while only the label scaled. The zoom then starts
+    /// from a clear shape behind the button, with the same frame and corners.
+    func zoomSource(
+        _ id: String?,
+        cornerRadius: CGFloat = Radius.large,
+        style: RoundedCornerStyle = .continuous,
+        clipsContent: Bool = true
+    ) -> some View {
+        modifier(ZoomSourceModifier(id: id, cornerRadius: cornerRadius, style: style, clipsContent: clipsContent))
+    }
+
+    /// The destination side of the zoom. `RouteDestination` applies it.
+    func zoomDestination(_ id: String?) -> some View {
+        modifier(ZoomDestinationModifier(id: id))
+    }
+}
+
+/// True where cards zoom into title pages: iOS, inside a tab stack, without
+/// Reduce Motion. Cards drop their own press scale while the zoom owns the
+/// tap, as on mobile.
+struct MediaZoom {
+    static func isEnabled(namespace: Namespace.ID?, reduceMotion: Bool) -> Bool {
+        #if os(iOS)
+        namespace != nil && !reduceMotion
+        #else
+        false
+        #endif
+    }
+}
+
+private struct ZoomSourceModifier: ViewModifier {
+    @Environment(\.zoomNamespace) private var namespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let id: String?
+    let cornerRadius: CGFloat
+    let style: RoundedCornerStyle
+    let clipsContent: Bool
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if let id, let namespace, MediaZoom.isEnabled(namespace: namespace, reduceMotion: reduceMotion) {
+            if clipsContent {
+                content.matchedTransitionSource(id: id, in: namespace) { source in
+                    source.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: style))
+                }
+            } else {
+                content.background {
+                    Color.clear.matchedTransitionSource(id: id, in: namespace) { source in
+                        source.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: style))
+                    }
+                }
+            }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+private struct ZoomDestinationModifier: ViewModifier {
+    @Environment(\.zoomNamespace) private var namespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let id: String?
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if let id, let namespace, MediaZoom.isEnabled(namespace: namespace, reduceMotion: reduceMotion) {
+            content.navigationTransition(.zoom(sourceID: id, in: namespace))
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+// MARK: Destinations
+
+extension View {
+    /// Paints the navigation container with the page background, so the
+    /// system background never shows around a screen or during a zoom.
+    /// tvOS has no navigation container background; it uses a plain one.
+    @ViewBuilder
+    func navigationBackground() -> some View {
+        #if os(iOS)
+        containerBackground(Palette.background, for: .navigation)
+        #else
+        background(Palette.background)
+        #endif
+    }
+}
+
+/// The screen for a pushed route. The tab bar stays visible, as in Photos and
+/// the TV app. `.toolbar(.hidden, for: .tabBar)` does not follow the back
+/// swipe: the bar disappears for the whole swipe and snaps back only when the
+/// pop ends.
+struct RouteDestination: View {
+    let push: RoutePush
+
+    var body: some View {
+        content
+            // Our background, not the system one, shows wherever the screen
+            // does not draw, including during and after a zoom.
+            .navigationBackground()
+            .zoomDestination(push.zoomSourceID)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch push.route {
+        case let .movie(item), let .series(item):
+            TitleScreen(item: item, artwork: push.artwork)
+        case let .episode(series, season, episode):
+            // The show's page with that season shown and the episode set for Play.
+            TitleScreen(item: series, episode: EpisodeCoordinates(season: season, episode: episode), artwork: push.artwork)
+        case let .catalogTitle(entry):
+            // A Search title from the public catalog, which need not be in
+            // the library or have a signed-in server behind it.
+            CatalogTitleView(entry: entry, artwork: push.artwork ?? .catalog(entry.title))
+        case .licenses:
+            LicensesView()
+        case let .license(id):
+            LicenseView(id: id)
+        case let .metadataCredential(id):
+            MetadataCredentialView(id: id)
+        case .authorizeDevice:
+            AuthorizeDeviceView()
+        case .player:
+            // The router presents the player full screen; it is never pushed.
+            EmptyView()
+        }
+    }
+}
