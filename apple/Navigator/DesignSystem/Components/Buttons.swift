@@ -71,9 +71,10 @@ private struct PillBody<Label: View>: View {
 /// A filled 20-point Lucide play icon, the verb ("Play", "Resume") and an optional quieter
 /// detail such as "S1 E3" or a time. Shows a spinner while `isLoading`.
 ///
-/// With `progress`, as in the Apple TV app, the verb gives way to a short
-/// progress bar and the time left ("37m left"). Where the button is narrow,
-/// "left" and then the detail drop out.
+/// With `progress`, as in the Apple TV app, the verb and detail give way to
+/// a progress bar and the time left ("37m left"), in the quieter detail
+/// style. The bar takes the room the button has. Where the button is
+/// narrow, "left" drops out. Callers keep the detail for VoiceOver.
 ///
 /// The icon and spinner cross-fade in place: scale 0.25 to 1, opacity and a
 /// 4-point blur on a 0.3-second spring with no bounce. Reduce Motion keeps
@@ -108,9 +109,8 @@ struct PlayActionLabel: View {
             .accessibilityHidden(true)
             if let progress {
                 ViewThatFits(in: .horizontal) {
-                    resumed(progress, detail: detail, left: progress.left)
-                    resumed(progress, detail: detail, left: Self.shortened(progress.left))
-                    resumed(progress, detail: nil, left: Self.shortened(progress.left))
+                    resumed(progress, left: progress.left)
+                    resumed(progress, left: Self.shortened(progress.left))
                 }
             } else if let detail {
                 Text("\(verb) \(Text(detail).font(TypeRole.actionDetail.font).monospacedDigit().foregroundStyle(pillDetail ?? Palette.Action.colors(for: colorScheme).detail))")
@@ -124,17 +124,14 @@ struct PlayActionLabel: View {
 
     /// Fits at its shortest bar; once chosen, the bar grows into the room
     /// the button has.
-    private func resumed(_ progress: (fraction: Double, left: String), detail: String?, left: String) -> some View {
+    private func resumed(_ progress: (fraction: Double, left: String), left: String) -> some View {
         HStack(spacing: Spacing.s) {
-            if let detail {
-                Text(detail)
-                    .monospacedDigit()
-                    .fixedSize()
-            }
             ProgressTrack(fraction: progress.fraction, color: labelColor)
                 .frame(minWidth: ProgressTrack.minWidth, maxWidth: ProgressTrack.maxWidth)
             Text(left)
+                .font(TypeRole.actionDetail.font)
                 .monospacedDigit()
+                .foregroundStyle(pillDetail ?? Palette.Action.colors(for: colorScheme).detail)
                 .fixedSize()
         }
     }
@@ -146,9 +143,9 @@ struct PlayActionLabel: View {
 }
 
 /// A 4-point capsule filled to `fraction`, in the button's label color.
-/// It is 20 to 96 points wide, as the button allows.
+/// It is 32 to 96 points wide, as the button allows.
 private struct ProgressTrack: View {
-    static let minWidth: CGFloat = 20
+    static let minWidth: CGFloat = 32
     static let maxWidth: CGFloat = 96
 
     let fraction: Double
