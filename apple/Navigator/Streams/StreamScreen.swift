@@ -128,12 +128,12 @@ struct StreamScreen: View {
         }
         .background(Palette.background)
         // A pushed page: the system back swipe, swipe down and pinch close
-        // it (the zoom from the tapped control). It keeps its own Back.
-        // The tab bar stays, as on every pushed page (see `RouteDestination`):
-        // a hidden tab bar only snaps back after the pop ends.
+        // it (the zoom from the tapped control). It keeps its own Back and
+        // hides the tab bar, which returns as soon as a pop starts.
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         .background { InteractivePopGesture(isEnabled: !filterPane) }
+        .background { TabBarHiddenWhileShown() }
         #endif
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { back() }
