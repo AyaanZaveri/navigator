@@ -161,8 +161,6 @@ struct DetailChip: View {
     var icon: Lucide?
     /// Fills the icon, as mobile does for the rating star.
     var filledIcon = false
-    /// Draws the icon in the muted color, so the text leads.
-    var mutedIcon = false
     var material = true
 
     /// The icon grows with the chip text.
@@ -173,7 +171,6 @@ struct DetailChip: View {
             if let icon {
                 // 2.25 grid units match the stem of the medium chip text.
                 LucideIcon(icon, size: iconSize, strokeWidth: 2.25, filled: filledIcon)
-                    .foregroundStyle(mutedIcon ? Palette.mutedForeground : Palette.secondaryForeground)
             }
             Text(text)
         }

@@ -260,12 +260,12 @@ struct TitleCredits: View {
         VStack(alignment: .leading, spacing: Spacing.s) {
             ForEach(rows, id: \.label) { row in
                 if row.chips {
-                    // Genres are chips with a muted icon each, like the fact
-                    // pills above; the names stay plain text.
+                    // Genres are chips, like the fact pills above; the names
+                    // stay plain text.
                     self.row(row.label, labelWidth: labelWidth, stacked: stacked, labelTop: Self.chipLabelInset) {
                         FlowLayout(spacing: 6, alignment: .leading) {
                             ForEach(row.values, id: \.self) {
-                                DetailChip(text: $0, icon: GenreIcon.icon(for: $0), mutedIcon: true, material: false)
+                                DetailChip(text: $0, material: false)
                             }
                         }
                     }
