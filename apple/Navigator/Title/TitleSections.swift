@@ -12,11 +12,16 @@ struct TitleActions: View {
     let showsShuffle: Bool
     let canShuffle: Bool
     let liked: Bool
+    /// How far into what Play starts, once started.
+    var progress: (fraction: Double, left: TimeLeftLabel)?
+    /// Whether the title is marked watched. Nil hides the button.
+    var watched: Bool?
     /// The signed-in library does not have this title.
     var missing = false
     let play: () -> Void
     let shuffle: () -> Void
     let like: () -> Void
+    var toggleWatched: () -> Void = {}
 
     @Environment(HapticsService.self) private var haptics
     @Environment(\.colorScheme) private var colorScheme
@@ -44,6 +49,20 @@ struct TitleActions: View {
                 .accessibilityIdentifier("title-shuffle")
             }
 
+            if let watched, !missing {
+                Button {
+                    haptics.play(.selection)
+                    toggleWatched()
+                } label: {
+                    LucideIcon(.check, size: ControlMetrics.iconSize)
+                        .foregroundStyle(watched ? Palette.primary : Palette.foreground)
+                }
+                .glassIconButton()
+                .accessibilityLabel(watched ? "Mark as unwatched" : "Mark as watched")
+                .accessibilityAddTraits(watched ? .isSelected : [])
+                .accessibilityIdentifier("title-watched")
+            }
+
             Button {
                 haptics.play(.selection)
                 like()
@@ -66,7 +85,7 @@ struct TitleActions: View {
             // Loading keeps the button enabled and ignores taps instead:
             // disabled native glass turns grey for the moment it loads.
             .disabled(!canPlay)
-            .accessibilityLabel(detail.map { "\(verb) \($0)" } ?? verb)
+            .accessibilityLabel(([detail.map { "\(verb) \($0)" } ?? verb] + [progress?.left.spoken].compactMap { $0 }).joined(separator: ", "))
             .accessibilityValue(isLoading ? "Loading" : "")
             .accessibilityHint(canPlay ? "Find streams" : "No episode is available to select")
             .accessibilityIdentifier("title-play")
@@ -79,7 +98,8 @@ struct TitleActions: View {
             haptics.play(.impact)
             play()
         } label: {
-            PlayActionLabel(verb: verb, detail: detail, isLoading: isLoading)
+            PlayActionLabel(verb: verb, detail: detail, isLoading: isLoading,
+                            progress: progress.map { ($0.fraction, $0.left.label) })
                 .frame(maxWidth: .infinity)
         }
 

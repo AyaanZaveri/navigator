@@ -335,9 +335,12 @@ struct TitleScreen: View {
         let episode = model.playEpisode
         let resume = model.resumeSeconds
         let verb = resume == nil ? "Play" : "Resume"
+        // A started title shows its progress and time left instead of the
+        // resume time.
+        let progress = access == .unknown ? nil : model.resumeProgress
         let detail: String? = if let episode {
             TitleFormat.episodeCode(season: episode.coordinates.season, episode: episode.coordinates.episode)
-        } else if let resume {
+        } else if let resume, progress == nil {
             "from \(TitleFormat.playbackTime(seconds: resume))"
         } else { nil }
         return TitleActions(
@@ -348,11 +351,26 @@ struct TitleScreen: View {
             showsShuffle: model.isSeries,
             canShuffle: !model.seasonEpisodes.isEmpty,
             liked: model.liked,
+            progress: progress,
+            watched: model.canMarkWatched ? model.isWatched : nil,
             missing: access == .missing,
             play: { request(model.playTarget, from: StreamZoom.play) },
             shuffle: shuffle,
-            like: model.toggleLike
+            like: model.toggleLike,
+            toggleWatched: toggleWatched
         )
+    }
+
+    private func toggleWatched() {
+        guard let service = app.service else { return }
+        let watched = !model.isWatched
+        Task {
+            do {
+                try await model.setWatched(watched, service: service, metadata: metadata)
+            } catch {
+                playError = watched ? "Could not mark as watched." : "Could not mark as unwatched."
+            }
+        }
     }
 
     private var streamsShown: Binding<Bool> {

@@ -71,6 +71,10 @@ private struct PillBody<Label: View>: View {
 /// A filled 20-point Lucide play icon, the verb ("Play", "Resume") and an optional quieter
 /// detail such as "S1 E3" or a time. Shows a spinner while `isLoading`.
 ///
+/// With `progress`, as in the Apple TV app, the verb gives way to a short
+/// progress bar and the time left ("37m left"). Where the button is narrow,
+/// "left" and then the detail drop out.
+///
 /// The icon and spinner cross-fade in place: scale 0.25 to 1, opacity and a
 /// 4-point blur on a 0.3-second spring with no bounce. Reduce Motion keeps
 /// only the fade.
@@ -83,6 +87,8 @@ struct PlayActionLabel: View {
     var verb = "Play"
     var detail: String?
     var isLoading = false
+    /// How far into the title, and the time left, once started.
+    var progress: (fraction: Double, left: String)?
 
     var body: some View {
         HStack(spacing: Spacing.s) {
@@ -100,12 +106,57 @@ struct PlayActionLabel: View {
             .frame(width: ControlMetrics.iconSize, height: ControlMetrics.iconSize)
             .animation(.spring(duration: 0.3, bounce: 0), value: isLoading)
             .accessibilityHidden(true)
-            if let detail {
+            if let progress {
+                ViewThatFits(in: .horizontal) {
+                    resumed(progress, detail: detail, left: progress.left)
+                    resumed(progress, detail: detail, left: Self.shortened(progress.left))
+                    resumed(progress, detail: nil, left: Self.shortened(progress.left))
+                }
+            } else if let detail {
                 Text("\(verb) \(Text(detail).font(TypeRole.actionDetail.font).monospacedDigit().foregroundStyle(pillDetail ?? Palette.Action.colors(for: colorScheme).detail))")
             } else {
                 Text(verb)
             }
         }
+    }
+
+    private var labelColor: Color { pillLabel ?? Palette.Action.colors(for: colorScheme).label }
+
+    private func resumed(_ progress: (fraction: Double, left: String), detail: String?, left: String) -> some View {
+        HStack(spacing: Spacing.s) {
+            if let detail {
+                Text(detail)
+                    .monospacedDigit()
+            }
+            ProgressTrack(fraction: progress.fraction, color: labelColor)
+            Text(left)
+                .monospacedDigit()
+        }
+        .fixedSize()
+    }
+
+    /// "37m left" becomes "37m".
+    private static func shortened(_ left: String) -> String {
+        left.hasSuffix(" left") ? String(left.dropLast(5)) : left
+    }
+}
+
+/// A 32 by 4 point capsule filled to `fraction`, in the button's label color.
+private struct ProgressTrack: View {
+    let fraction: Double
+    let color: Color
+
+    var body: some View {
+        Capsule()
+            .fill(color.opacity(0.3))
+            .overlay(alignment: .leading) {
+                Capsule()
+                    .fill(color)
+                    // Even a moment in shows as a dot, as in the Apple TV app.
+                    .frame(width: max(4, 32 * min(1, max(0, fraction))))
+            }
+            .frame(width: 32, height: 4)
+            .accessibilityHidden(true)
     }
 }
 

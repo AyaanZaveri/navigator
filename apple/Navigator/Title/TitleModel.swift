@@ -131,6 +131,37 @@ final class TitleModel {
         isSeries ? playEpisode?.item : (details?.item ?? summary)
     }
 
+    /// How far into what Play starts, and the time left, once started.
+    var resumeProgress: (fraction: Double, left: TimeLeftLabel)? {
+        let position = resumeSeconds ?? 0
+        let duration = isSeries ? playEpisode?.durationSeconds ?? 0 : details?.durationSeconds ?? 0
+        guard position > 0, duration > position else { return nil }
+        return (position / duration, TimeLeftLabel(seconds: duration - position))
+    }
+
+    // MARK: Watched
+
+    /// True when the server marks the whole title played. A change shows at
+    /// once and stays until the server's copy reloads.
+    var isWatched: Bool { watchedOverride ?? details?.userData.isPlayed ?? false }
+    /// A library title with its details loaded can be marked watched.
+    var canMarkWatched: Bool { !isCatalog && details != nil }
+    private var watchedOverride: Bool?
+
+    /// Marks the movie or series played or unplayed on the server, then
+    /// reloads the page so progress, episodes and Play follow.
+    func setWatched(_ watched: Bool, service: JellyfinService, metadata: MetadataClient) async throws {
+        watchedOverride = watched
+        do {
+            try await service.setPlayed(watched, itemID: summary.id)
+        } catch {
+            watchedOverride = nil
+            throw error
+        }
+        await load(service: service, metadata: metadata, warmOnly: true)
+        watchedOverride = nil
+    }
+
     // MARK: Likes
 
     func toggleLike() {
