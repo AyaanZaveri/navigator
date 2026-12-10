@@ -132,8 +132,12 @@ extension View {
     /// Marks the view a pushed title page zooms out of (iOS 18 and later).
     /// The zoom clips to `cornerRadius` so it matches the card. A no-op on
     /// tvOS, without a namespace, or with no ID.
-    func zoomSource(_ id: String?, cornerRadius: CGFloat = Radius.large) -> some View {
-        modifier(ZoomSourceModifier(id: id, cornerRadius: cornerRadius))
+    ///
+    /// The clip also applies at rest. A pill or round button passes half its
+    /// height with the `.circular` style, which draws an exact capsule; a
+    /// continuous corner that large cannot fit and draws pointed ends.
+    func zoomSource(_ id: String?, cornerRadius: CGFloat = Radius.large, style: RoundedCornerStyle = .continuous) -> some View {
+        modifier(ZoomSourceModifier(id: id, cornerRadius: cornerRadius, style: style))
     }
 
     /// The destination side of the zoom. `RouteDestination` applies it.
@@ -160,12 +164,13 @@ private struct ZoomSourceModifier: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let id: String?
     let cornerRadius: CGFloat
+    let style: RoundedCornerStyle
 
     func body(content: Content) -> some View {
         #if os(iOS)
         if let id, let namespace, MediaZoom.isEnabled(namespace: namespace, reduceMotion: reduceMotion) {
             content.matchedTransitionSource(id: id, in: namespace) { source in
-                source.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                source.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: style))
             }
         } else {
             content
