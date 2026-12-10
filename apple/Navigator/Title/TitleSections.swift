@@ -244,13 +244,17 @@ struct TitleCredits: View {
     /// Centers the label line on the first row of chips.
     private static let chipLabelInset = (ControlMetrics.chipHeight - (TypeRole.caption.lineHeight ?? 20)) / 2
 
+    /// Medium labels: muted gray at regular weight read thin beside the
+    /// medium chips. Same size and line as the names.
+    private static let labelRole = TypeRole.metadata
+
     private var labels: [String] { rows.map(\.label) }
 
     /// The longest label at the current text size.
     private var labelWidth: CGFloat {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
         let font = UIFontMetrics(forTextStyle: .subheadline)
-            .scaledFont(for: TypeRole.caption.uiFont(scaled: false), compatibleWith: traits)
+            .scaledFont(for: Self.labelRole.uiFont(scaled: false), compatibleWith: traits)
         return labels.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }.max() ?? 0
     }
 
@@ -291,7 +295,7 @@ struct TitleCredits: View {
 
     @ViewBuilder
     private func row<Value: View>(_ label: String, labelWidth: Double, stacked: Bool, labelTop: CGFloat = 0, @ViewBuilder value: () -> Value) -> some View {
-        let title = Text(label).navigatorFont(.caption).foregroundStyle(Palette.mutedForeground)
+        let title = Text(label).navigatorFont(Self.labelRole).foregroundStyle(Palette.mutedForeground)
         if stacked {
             VStack(alignment: .leading, spacing: Spacing.xs) { title; value() }
                 .accessibilityElement(children: .combine)
