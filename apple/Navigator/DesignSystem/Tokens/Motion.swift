@@ -33,4 +33,17 @@ enum Motion {
     static let cardPressScale: CGFloat = 0.97
     /// Episode and stream card press scale.
     static let episodePressScale: CGFloat = 0.985
+
+    /// How far a hero backdrop lags behind the page as it scrolls up: at
+    /// 0.3 the image moves at 70 percent of the scroll speed, so it reads
+    /// as a layer behind the content. The image slides inside its clip,
+    /// under fades that stay fixed to the hero. A pull past the top
+    /// stretches it instead.
+    static let backdropParallax: CGFloat = 0.3
+
+    /// The backdrop's downward offset for a scroll position. Zero at rest
+    /// and during a pull past the top.
+    static func backdropParallaxOffset(scrolled: CGFloat) -> CGFloat {
+        max(0, scrolled) * backdropParallax
+    }
 }

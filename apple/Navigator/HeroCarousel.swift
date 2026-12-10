@@ -109,13 +109,21 @@ struct HeroCarousel: View {
         Palette.background
             .overlay(alignment: .top) {
                 ZStack {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
-                        if warmRail || isNeighbor(index) || isPending(index) || visible.weights[index] > 0 {
-                            // The provider's backdrop, as on the title page it opens.
-                            HeroArtwork(entry: merged(entry), reveal: !warmRail && index == selected) { artworkReady(entry.id) }
-                                .compositingGroup()
-                                .opacity(visible.artworkOpacity(at: index))
+                    ZStack {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
+                            if warmRail || isNeighbor(index) || isPending(index) || visible.weights[index] > 0 {
+                                // The provider's backdrop, as on the title page it opens.
+                                HeroArtwork(entry: merged(entry), reveal: !warmRail && index == selected) { artworkReady(entry.id) }
+                                    .compositingGroup()
+                                    .opacity(visible.artworkOpacity(at: index))
+                            }
                         }
+                    }
+                    // Scrolling up moves the images slower than the page,
+                    // under the blend, which stays fixed to the hero.
+                    .visualEffect { [backdropStretch] content, proxy in
+                        let top = proxy.frame(in: .named(HomeScrollSpace.viewport)).minY
+                        return content.offset(y: backdropStretch ? Motion.backdropParallaxOffset(scrolled: -top) : 0)
                     }
                     HeroBlend(wide: metrics.isWide, light: colorScheme == .light)
                 }
