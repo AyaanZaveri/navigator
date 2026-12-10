@@ -9,7 +9,8 @@ import SwiftUI
 /// poster on focus and keeps the caption still below it.
 ///
 /// A TMDB or Cinemeta title draws a textless TMDB poster with its logo
-/// near the bottom over a soft blur, so every card reads the same way.
+/// near the bottom over a soft blur, so every card reads the same way. The
+/// first genre sits under the logo, as on Apple TV.
 /// TMDB rows carry that poster. A Cinemeta title looks it up when a TMDB
 /// token is set. Without one, or for a Jellyfin library poster, the card
 /// shows the ordinary poster.
@@ -96,16 +97,27 @@ struct MediaCard: View {
             if let composed {
                 ProgressiveArtwork(sources: [composed.poster], quality: .poster, identity: item.id)
                     .overlay(alignment: .bottom) {
-                        TitleWordmark(
-                            url: composed.logo,
-                            title: item.name,
-                            slot: CGSize(width: (width * 0.8).rounded(), height: (width * 0.34).rounded()),
-                            alignment: .bottom,
-                            fallbackRole: .resumeWordmarkFallback,
-                            fallbackColor: .white
-                        )
+                        VStack(spacing: (width * 0.03).rounded()) {
+                            TitleWordmark(
+                                url: composed.logo,
+                                title: item.name,
+                                slot: CGSize(width: (width * 0.8).rounded(), height: (width * 0.3).rounded()),
+                                alignment: .bottom,
+                                fallbackRole: .resumeWordmarkFallback,
+                                fallbackColor: .white
+                            )
+                            if let genre {
+                                // The card has a fixed size, so the label
+                                // grows with Dynamic Type only so far.
+                                Text(genre)
+                                    .navigatorFont(.chip)
+                                    .foregroundStyle(.white.opacity(0.8))
+                                    .lineLimit(1)
+                                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                            }
+                        }
                         .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
-                        .padding(.bottom, (width * 0.1).rounded())
+                        .padding(.bottom, (width * (genre == nil ? 0.1 : 0.07)).rounded())
                     }
                     .environment(\.colorScheme, .dark)
                     .transition(.opacity)
@@ -205,7 +217,13 @@ struct MediaCard: View {
     }
 
     private var accessibilityText: String {
-        subtitle.isEmpty ? item.name : "\(item.name), \(subtitle)"
+        let details = [subtitle, composed == nil ? nil : genre].compactMap { $0 }.filter { !$0.isEmpty }
+        return ([item.name] + details).joined(separator: ", ")
+    }
+
+    /// The first genre, drawn under the logo on a composed poster.
+    private var genre: String? {
+        artworkTitle?.genres?.first { !$0.isEmpty }
     }
 
     private var caption: some View {
