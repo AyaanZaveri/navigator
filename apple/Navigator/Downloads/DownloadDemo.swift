@@ -62,7 +62,7 @@ enum DownloadDemo {
                                 overview: String, minutes: Int, bytes: Int64, state: DownloadState = .ready, received: Double = 1,
                                 watched: Double = 0, isPlayed: Bool = false) -> DownloadPreviewSample {
         var artwork = artwork(imdb)
-        artwork[.still] = artwork[.backdrop]
+        artwork[.still] = URL(string: "https://episodes.metahub.space/\(imdb)/\(season)/\(number)/w780.jpg")
         return DownloadPreviewSample(
             item: MediaItem(id: "demo-\(imdb)-\(season)-\(number)", kind: .episode, name: name, overview: overview, runtimeMinutes: minutes,
                             genres: genres, seriesID: "demo-\(imdb)", seriesName: show, seasonNumber: season,
