@@ -62,6 +62,10 @@ private struct PlayerContent: View {
 
     @State private var pip = PlayerPictureInPicture()
     @State private var sensorHousing: SensorHousingSide?
+    /// Distances from the window bottom to the top of the visible title text
+    /// and of the utility glass circles. Subtitles lift just above them.
+    @State private var identityTop: Double?
+    @State private var utilityCircleTop: Double?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -73,6 +77,7 @@ private struct PlayerContent: View {
                 stage(layout: layout, size: proxy.size)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
+            .coordinateSpace(.named(Self.stageSpace))
         }
         .ignoresSafeArea()
         // Lets a faded control wake the chrome instead of acting, for the
@@ -106,6 +111,8 @@ private struct PlayerContent: View {
         }
         .onDisappear { pip.stop() }
     }
+
+    nonisolated private static let stageSpace = "player-stage"
 
     private func metrics(_ proxy: GeometryProxy) -> PlayerLayoutMetrics {
         let insets = proxy.safeAreaInsets
@@ -205,7 +212,10 @@ private struct PlayerContent: View {
     // MARK: Subtitles
 
     private func subtitles(_ text: String, layout: PlayerLayoutMetrics, size: CGSize) -> some View {
-        let raised = max(layout.subtitleRaisedBottom, model.bottomChromeHeight + 8)
+        let raised = PlayerSubtitleStyle.raisedBottom(
+            visibleChromeTops: [identityTop, utilityCircleTop].compactMap { $0 },
+            estimate: layout.subtitleRaisedBottom
+        )
         let lift = max(0, raised - layout.subtitleBaseBottom)
         return VStack {
             Spacer(minLength: 0)
@@ -393,15 +403,19 @@ private struct PlayerContent: View {
                     if layout.stackTitleAndTools {
                         VStack(alignment: .leading, spacing: 4) {
                             identity(layout: layout, stacked: true)
+                                .onGeometryChange(for: Double?.self, of: { Self.distanceToStageBottom($0) }) { identityTop = $0 }
                             utilities(engine: engine, layout: layout)
+                                .onGeometryChange(for: Double?.self, of: { [size = layout.chromeButtonSize] in Self.circleTop($0, circleSize: size) }) { utilityCircleTop = $0 }
                                 .padding(.trailing, -slack)
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                         }
                     } else {
                         HStack(alignment: .bottom, spacing: 12) {
                             identity(layout: layout, stacked: false)
+                                .onGeometryChange(for: Double?.self, of: { Self.distanceToStageBottom($0) }) { identityTop = $0 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             utilities(engine: engine, layout: layout)
+                                .onGeometryChange(for: Double?.self, of: { [size = layout.chromeButtonSize] in Self.circleTop($0, circleSize: size) }) { utilityCircleTop = $0 }
                                 .padding(.trailing, -slack)
                                 .fixedSize()
                         }
@@ -436,13 +450,22 @@ private struct PlayerContent: View {
             }
             .padding(.horizontal, layout.horizontalInset)
             .padding(.bottom, layout.bottomPadding)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                model.bottomChromeHeight = height + layout.bottomPadding
-            }
         }
         .allowsHitTesting(controls || secondary)
         .accessibilityHidden(model.drawer != nil)
         .zIndex(20)
+    }
+
+    /// Distance from this view's top edge to the bottom of the player stage.
+    nonisolated private static func distanceToStageBottom(_ proxy: GeometryProxy) -> Double? {
+        guard let stage = proxy.bounds(of: .named(Self.stageSpace)), proxy.size.height > 0 else { return nil }
+        return stage.maxY
+    }
+
+    /// The utility circles are centered in taller touch targets. Measure to
+    /// the top of the circle the viewer sees.
+    nonisolated private static func circleTop(_ proxy: GeometryProxy, circleSize: Double) -> Double? {
+        distanceToStageBottom(proxy).map { $0 - max(0, (proxy.size.height - circleSize) / 2) }
     }
 
     private var fontScale: Double {

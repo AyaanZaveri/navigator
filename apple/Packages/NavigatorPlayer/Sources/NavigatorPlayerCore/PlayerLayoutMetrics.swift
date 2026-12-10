@@ -139,6 +139,20 @@ public enum PlayerSubtitleStyle {
         max(bottomInset + 8, (height * 0.1).rounded())
     }
 
+    /// Space between a lifted cue and the top of the visible bottom chrome.
+    public static let chromeGap: Double = 12
+
+    /// How far above the window bottom cues sit while the chrome shows.
+    /// `visibleChromeTops` are the distances from the window bottom to the top
+    /// of what the viewer sees: the title text and the utility glass circles.
+    /// Their layout boxes carry touch target slack, so the chrome's own box
+    /// would push cues up to the transport buttons. The fixed `estimate` is
+    /// used only until the chrome is measured.
+    public static func raisedBottom(visibleChromeTops: [Double], estimate: Double) -> Double {
+        guard let top = visibleChromeTops.filter({ $0 > 0 }).max() else { return estimate }
+        return top + chromeGap
+    }
+
     /// Eight evenly spaced offsets for the exterior half of the web's stroke.
     public static let outlineOffsets: [(x: Double, y: Double)] = (0..<8).map { index in
         let radians = Double(index) * .pi / 4

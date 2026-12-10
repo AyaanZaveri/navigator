@@ -44,7 +44,6 @@ final class PlayerModel {
     private(set) var speedBoost = false
     var showTotalDuration = false
     private(set) var progressed = false
-    var bottomChromeHeight: CGFloat = 0
 
     let scrubPreviews = ScrubPreviewLoader()
     let chapterPreviews = ChapterPreviewLoader()

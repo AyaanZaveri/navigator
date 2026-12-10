@@ -170,6 +170,15 @@ struct PlayerSubtitleTests {
         }
     }
 
+    @Test func liftClearsTheVisibleChromeOnly() {
+        // Before the chrome is measured, use the fixed estimate.
+        #expect(PlayerSubtitleStyle.raisedBottom(visibleChromeTops: [], estimate: 158) == 158)
+        // The higher of the title top and the circle top, plus the gap.
+        #expect(PlayerSubtitleStyle.raisedBottom(visibleChromeTops: [120, 112], estimate: 158) == 132)
+        // An unlaid-out view reports zero and is ignored.
+        #expect(PlayerSubtitleStyle.raisedBottom(visibleChromeTops: [0, 96], estimate: 158) == 108)
+    }
+
     @Test func webVTTParsesCuesAndStripsTags() {
         let text = """
         WEBVTT
