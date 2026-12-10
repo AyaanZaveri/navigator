@@ -646,7 +646,8 @@ final class TitleHeaderState {
 // MARK: Backdrop and identity
 
 /// The title backdrop. A pull past the top stretches it from its bottom
-/// edge, as the Home hero does.
+/// edge, as the Home hero does. Scrolling up moves the image slower than
+/// the page, under the fixed fade.
 struct TitleBackdrop: View {
     let header: TitleHeaderState
     let url: URL?
@@ -659,6 +660,9 @@ struct TitleBackdrop: View {
     var body: some View {
         let pull = max(0, -header.offset)
         ProgressiveArtwork(url: url, quality: .full, identity: identity)
+            .frame(height: height)
+            .frame(maxWidth: .infinity)
+            .offset(y: reduceMotion ? 0 : Motion.backdropParallaxOffset(scrolled: header.offset))
             .overlay {
                 if colorScheme == .dark {
                     LinearGradient(stops: [
@@ -670,8 +674,6 @@ struct TitleBackdrop: View {
                     ], startPoint: .top, endPoint: .bottom)
                 }
             }
-            .frame(height: height)
-            .frame(maxWidth: .infinity)
             .clipped()
             .scaleEffect(reduceMotion ? 1 : 1 + pull / max(1, height), anchor: .bottom)
             .allowsHitTesting(false)

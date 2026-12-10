@@ -623,7 +623,8 @@ private struct TabletIdentity: View {
 
 // MARK: Artwork
 
-/// The phone header artwork. A pull past the top stretches it. Both themes
+/// The phone header artwork. A pull past the top stretches it, and
+/// scrolling up moves it slower than the page, under the fixed fade. Both themes
 /// blur it and fade it into the page under the large title, with the same
 /// stops. Dark mode darkens the top behind the white status bar and back
 /// button. Light mode lays a lighter wash over it from the top instead, so
@@ -641,6 +642,8 @@ private struct StreamArtworkStage: View {
             let pull = max(0, -header.offset)
             let height = proxy.size.height
             ProgressiveArtwork(url: url, quality: .full, identity: identity)
+                .frame(width: proxy.size.width, height: height)
+                .offset(y: reduceMotion ? 0 : Motion.backdropParallaxOffset(scrolled: header.offset))
                 .overlay {
                     LinearGradient(stops: colorScheme == .dark ? Self.darkStops : Self.lightStops, startPoint: .top, endPoint: .bottom)
                 }
