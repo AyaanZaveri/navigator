@@ -55,8 +55,12 @@ struct SignInView: View {
                         .padding(.top, presentation == .dialog ? 28 : 44)
                         // A drawer ending on the code step's thin status line,
                         // not a button, sits 8 points lower so the line does
-                        // not float above the home indicator area.
-                        .padding(.bottom, presentation == .dialog ? 24 : usingQuickConnect ? 12 : 20)
+                        // not float above the home indicator area. A dialog
+                        // (iPad) has no home indicator below it, so its code
+                        // step ends 32 points under the status line: the
+                        // same gap as inside the step, so the line does not
+                        // press on the card's edge.
+                        .padding(.bottom, presentation == .dialog ? (usingQuickConnect ? Spacing.xxxl : 24) : usingQuickConnect ? 12 : 20)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                 }
                 .environment(\.formScrollProxy, proxy)
