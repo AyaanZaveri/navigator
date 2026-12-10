@@ -229,14 +229,15 @@ struct TitleCredits: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var labels: [String] {
-        var labels: [String] = []
-        if !genres.isEmpty { labels.append("Genres") }
-        if !creators.isEmpty { labels.append(creators.count > 1 ? "Creators" : "Creator") }
-        if !directors.isEmpty { labels.append("Director") }
-        if !writers.isEmpty { labels.append("Writer") }
-        return labels
+    /// Each row's label and values, in order. A label is plural for more
+    /// than one value.
+    private var rows: [(label: String, values: [String])] {
+        [("Genre", genres), ("Creator", creators), ("Director", directors), ("Writer", writers)]
+            .filter { !$0.1.isEmpty }
+            .map { ($0.1.count > 1 ? "\($0.0)s" : $0.0, $0.1) }
     }
+
+    private var labels: [String] { rows.map(\.label) }
 
     /// The longest label at the current text size.
     private var labelWidth: CGFloat {
@@ -249,22 +250,11 @@ struct TitleCredits: View {
     var body: some View {
         let labelWidth = labelWidth
         let stacked = labelWidth + 8 > width * 0.3
-        VStack(alignment: .leading, spacing: Spacing.m) {
-            if !genres.isEmpty {
-                row("Genres", labelWidth: labelWidth, stacked: stacked, labelTop: 2) {
-                    FlowLayout(spacing: 6, alignment: .leading) {
-                        ForEach(genres, id: \.self) { DetailChip(text: $0, material: false) }
-                    }
-                }
-            }
-            if !creators.isEmpty {
-                row(creators.count > 1 ? "Creators" : "Creator", labelWidth: labelWidth, stacked: stacked) { value(creators) }
-            }
-            if !directors.isEmpty {
-                row("Director", labelWidth: labelWidth, stacked: stacked) { value(directors) }
-            }
-            if !writers.isEmpty {
-                row("Writer", labelWidth: labelWidth, stacked: stacked) { value(writers) }
+        // Genres are plain text like the names: chips here looked tappable
+        // and competed with the fact pills above.
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            ForEach(rows, id: \.label) { row in
+                self.row(row.label, labelWidth: labelWidth, stacked: stacked) { value(row.values) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -279,14 +269,14 @@ struct TitleCredits: View {
     }
 
     @ViewBuilder
-    private func row<Value: View>(_ label: String, labelWidth: Double, stacked: Bool, labelTop: CGFloat = 0, @ViewBuilder value: () -> Value) -> some View {
+    private func row<Value: View>(_ label: String, labelWidth: Double, stacked: Bool, @ViewBuilder value: () -> Value) -> some View {
         let title = Text(label).navigatorFont(.caption).foregroundStyle(Palette.mutedForeground)
         if stacked {
             VStack(alignment: .leading, spacing: Spacing.xs) { title; value() }
                 .accessibilityElement(children: .combine)
         } else {
             HStack(alignment: .top, spacing: Spacing.s) {
-                title.frame(width: labelWidth, alignment: .leading).padding(.top, labelTop)
+                title.frame(width: labelWidth, alignment: .leading)
                 value()
             }
             .accessibilityElement(children: .combine)
