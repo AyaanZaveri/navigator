@@ -24,7 +24,7 @@ struct SearchView: View {
         GeometryReader { proxy in
             let layout = SearchLayout(metrics: LayoutMetrics(size: proxy.size), textScale: textScale)
             VStack(spacing: 0) {
-                toolbar(layout: layout)
+                toolbar(layout: layout, phase: phase(for: request))
                     .padding(.top, Spacing.m + windowTopInset)
                     .padding(.bottom, Spacing.xxl)
                     .padding(.horizontal, layout.gutter)
@@ -96,7 +96,7 @@ struct SearchView: View {
         return store.phase
     }
 
-    private func toolbar(layout: SearchLayout) -> some View {
+    private func toolbar(layout: SearchLayout, phase: SearchStore.Phase) -> some View {
         let toolbarLayout = layout.horizontalToolbar
             ? AnyLayout(HStackLayout(spacing: Spacing.xl))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.l))
@@ -106,6 +106,13 @@ struct SearchView: View {
                 field.frame(width: layout.fieldWidth)
                 if !term.isEmpty, store.results.term == term, [.results, .empty, .filteredEmpty].contains(store.phase) {
                     filters.frame(width: layout.filterWidth)
+                } else if phase == .loading {
+                    // A skeleton the filters' own size, so the results grid
+                    // does not drop when the filters arrive.
+                    filters.frame(width: layout.filterWidth)
+                        .hidden()
+                        .overlay { Capsule().fill(Palette.skeleton) }
+                        .accessibilityHidden(true)
                 }
             }
         }
@@ -201,15 +208,7 @@ struct SearchView: View {
         switch phase {
         case .idle:
             if !discoveryReady {
-                HStack(spacing: layout.gap) {
-                    ForEach(0..<layout.columns, id: \.self) { _ in
-                        RoundedRectangle(cornerRadius: Radius.large)
-                            .fill(Palette.muted)
-                            .frame(width: layout.cardWidth, height: layout.cardWidth * 1.5)
-                    }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Loading movies")
+                skeletons(layout: layout, label: "Loading movies", identifier: "search-loading-discovery")
             } else if let discovery = store.discovery, !discovery.items.isEmpty {
                 grid(discovery.items, layout: layout)
                 if discoveryFailed { discoveryRetry(message: "Could not refresh movies.") }
@@ -221,24 +220,20 @@ struct SearchView: View {
                     .foregroundStyle(Palette.mutedForeground)
             }
         case .results:
-            grid(store.results.items(for: store.filter), layout: layout)
+            let entries = store.results.items(for: store.filter)
+            // While more results arrive, skeleton cards finish the last row
+            // and add one more, in the grid itself, so nothing shifts.
+            grid(entries, layout: layout,
+                 placeholders: store.isSearching ? (layout.columns - entries.count % layout.columns) % layout.columns + layout.columns : 0)
             if store.isSearching {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, Spacing.l)
+                Color.clear
+                    .frame(height: 0)
+                    .accessibilityElement()
                     .accessibilityLabel("Finding more titles")
                     .accessibilityIdentifier("search-loading-more")
             }
         case .loading:
-            VStack(spacing: Spacing.m) {
-                ProgressView()
-                    .accessibilityHidden(true)
-                Text("Searching titles…")
-                    .navigatorFont(.caption)
-                    .foregroundStyle(Palette.mutedForeground)
-            }
-            .frame(maxWidth: .infinity, minHeight: 260)
-            .accessibilityIdentifier("search-loading")
+            skeletons(layout: layout, label: "Searching titles", identifier: "search-loading")
         case .failed, .filteredEmpty, .empty:
             emptyState(phase)
         }
@@ -255,7 +250,7 @@ struct SearchView: View {
         }
     }
 
-    private func grid(_ entries: [CatalogEntry], layout: SearchLayout) -> some View {
+    private func grid(_ entries: [CatalogEntry], layout: SearchLayout, placeholders: Int = 0) -> some View {
         LazyVGrid(
             columns: Array(repeating: GridItem(.fixed(layout.cardWidth), spacing: layout.gap, alignment: .topLeading), count: layout.columns),
             alignment: .leading,
@@ -265,7 +260,21 @@ struct SearchView: View {
                 MediaCard(item: entry.title.mediaSummary, width: layout.cardWidth, showType: layout.cardWidth >= 132,
                           titleLines: 2, catalog: entry, onOpen: { editing = false }, artworkTitle: entry.title)
             }
+            ForEach(0..<placeholders, id: \.self) { _ in
+                PosterCardSkeleton(width: layout.cardWidth)
+                    .accessibilityHidden(true)
+            }
         }
+    }
+
+    /// A full grid of skeleton cards, enough rows to fill the screen, in the
+    /// results grid's own columns and spacing, so the cards land in place.
+    private func skeletons(layout: SearchLayout, label: String, identifier: String) -> some View {
+        grid([], layout: layout, placeholders: layout.columns * layout.skeletonRows)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityIdentifier(identifier)
     }
 
     private func emptyState(_ phase: SearchStore.Phase) -> some View {
@@ -362,6 +371,12 @@ private struct SearchLayout {
     }
 
     var cardWidth: CGFloat { (width - CGFloat(columns - 1) * gap) / CGFloat(columns) }
+
+    /// Rows of skeleton cards that fill a screen below the search field.
+    var skeletonRows: Int {
+        let row = cardWidth * 1.5 + 48 + Spacing.xxl
+        return max(3, Int(ceil(metrics.height / row)))
+    }
 
     var horizontalToolbar: Bool { width >= 720 && textScale <= 1.3 }
     var filterWidth: CGFloat {

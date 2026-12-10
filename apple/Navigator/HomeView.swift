@@ -236,7 +236,6 @@ private struct HomeMessage<Action: View>: View {
 
 private struct HomeLoadingHero: View {
     let metrics: LayoutMetrics
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: metrics.isWide ? .leading : .center, spacing: 18) {
@@ -256,16 +255,15 @@ private struct HomeLoadingHero: View {
 
     private func placeholder(_ width: CGFloat, height: CGFloat, radius: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: radius)
-            .fill(Color(hex: colorScheme == .light ? 0xDEDEDE : 0x242424))
+            .fill(Palette.skeleton)
             .frame(width: width, height: height)
     }
 }
 
 private struct HomeLoadingRail: View {
     let metrics: LayoutMetrics
-    @Environment(\.colorScheme) private var colorScheme
 
-    private var shade: Color { Color(hex: colorScheme == .light ? 0xDEDEDE : 0x242424) }
+    private var shade: Color { Palette.skeleton }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {

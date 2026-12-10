@@ -266,6 +266,35 @@ struct MediaCard: View {
     }
 }
 
+/// A loading stand-in the size of a `MediaCard`: the poster, a title bar
+/// on the title's line and, with `subtitle`, a shorter bar on the year's
+/// line, so real cards replace it without moving.
+struct PosterCardSkeleton: View {
+    let width: CGFloat
+    var subtitle = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
+            RoundedRectangle(cornerRadius: Radius.large, style: .continuous)
+                .fill(Palette.skeleton)
+                .frame(width: width, height: width * 1.5)
+                .padding(.bottom, Spacing.s - Spacing.xxs)
+            bar(width: width * 0.8, height: 12, line: TypeRole.cardTitle.lineHeight ?? 20)
+            if subtitle {
+                bar(width: width * 0.45, height: 10, line: TypeRole.cardSubtitle.lineHeight ?? 16)
+            }
+        }
+        .frame(width: width, alignment: .leading)
+    }
+
+    private func bar(width: CGFloat, height: CGFloat, line: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: height / 2)
+            .fill(Palette.skeleton)
+            .frame(width: width, height: height)
+            .frame(height: line)
+    }
+}
+
 /// Card artwork lookups for titles without a textless poster, shared by
 /// every card, so a title in several rows looks up once.
 actor CardArtworkCache {

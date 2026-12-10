@@ -33,6 +33,9 @@ enum Palette {
     static let groupedBackground = Color(light: 0xF2F2F2, dark: 0x0A0A0A)
     /// The rows of a grouped list, raised from `groupedBackground`.
     static let groupedRow = Color(light: 0xFFFFFF, dark: 0x1A1A1A)
+    /// Loading skeletons: a step darker than `muted` in light mode so the
+    /// shapes show on white, as mobile's skeleton shade.
+    static let skeleton = Color(light: 0xDEDEDE, dark: 0x242424)
 
     /// Text and controls drawn over artwork (hero and title headers). Light
     /// mode puts dark text on a white wash; dark mode puts white text on a
