@@ -10,8 +10,9 @@ import SwiftUI
 /// logo reads as the title, not as a loader.
 struct PlayerLoadingView: View {
     let metadata: PlayerMetadata
-    /// False once the first frame shows. The loop pauses, because the view
-    /// stays in the tree (at zero opacity) through playback.
+    /// False once the first frame shows. The loop pauses after the view
+    /// has faded out, because the view stays in the tree (at zero opacity)
+    /// through playback.
     var active = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -19,10 +20,14 @@ struct PlayerLoadingView: View {
     @State private var logoFailed = false
     @State private var revealed = false
     @State private var showsBar = false
+    /// Trails `active`, so the bar keeps its stride while the view fades
+    /// instead of freezing mid-sweep as the picture appears.
+    @State private var running: Bool
 
     init(metadata: PlayerMetadata, active: Bool = true) {
         self.metadata = metadata
         self.active = active
+        _running = State(initialValue: active)
         // A wordmark the title page already drew shows on the first frame.
         let cached = metadata.logo.flatMap { ImagePipeline.shared.cached($0) }
         _logo = State(initialValue: cached)
@@ -47,7 +52,7 @@ struct PlayerLoadingView: View {
                         // Fades in from 97% once there is something to show.
                         .opacity(revealed ? 1 : 0)
                         .scaleEffect(revealed || reduceMotion ? 1 : 0.97)
-                    LoadingBar(width: min(max(shortSide * 0.3, 112), 160), reduceMotion: reduceMotion, active: active)
+                    LoadingBar(width: min(max(shortSide * 0.3, 112), 160), reduceMotion: reduceMotion, active: running)
                         .opacity(showsBar ? 1 : 0)
                 }
             }
@@ -65,6 +70,15 @@ struct PlayerLoadingView: View {
         .task {
             try? await Task.sleep(for: .milliseconds(400))
             withAnimation(.easeOut(duration: 0.3)) { showsBar = true }
+        }
+        .task(id: active) {
+            guard !active else {
+                running = true
+                return
+            }
+            // Longer than the player's fade out.
+            guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+            running = false
         }
         .task(id: metadata.logo) {
             guard logo == nil, let url = metadata.logo else { return }

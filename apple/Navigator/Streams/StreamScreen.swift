@@ -406,7 +406,7 @@ struct StreamScreen: View {
                             // shows the file.
                             let phase = downloadPhase(source)
                             StreamCard(source: source, downloadPhase: phase == .none ? nil : phase) { select(source) }
-                                .contextMenu {
+                                .menu {
                                     Button("Play", systemImage: "play.fill") { select(source) }
                                     if let download {
                                         Button(phase == .none ? "Download" : phase.label, systemImage: "arrow.down.circle") {

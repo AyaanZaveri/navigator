@@ -54,6 +54,32 @@ struct StreamCard: View {
         .accessibilityIdentifier("stream-card-\(source.id)")
     }
 
+    #if os(iOS)
+    /// Touch and hold offers `items` over a still copy of the card.
+    ///
+    /// The menu cannot lift the live card: its interactive glass samples
+    /// the page behind it, and the snapshot the system takes of it comes
+    /// out empty. The card then blinks out on press and nothing returns
+    /// on release. The copy sits on the solid fill the card uses without
+    /// glass, so the menu lifts it and shrinks it back into place.
+    func menu<Items: View>(@ViewBuilder _ items: @escaping () -> Items) -> some View {
+        StreamCardMenu(card: self, items: items)
+    }
+
+    /// The card's face on a solid plate, at the card's measured width.
+    fileprivate func menuPreview(width: CGFloat, colorScheme: ColorScheme) -> some View {
+        content
+            .padding(Spacing.l)
+            .frame(width: width, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(
+                colorScheme == .dark ? Palette.card : Palette.muted,
+                in: RoundedRectangle(cornerRadius: Radius.surface, style: .continuous)
+            )
+            .environment(\.colorScheme, colorScheme)
+    }
+    #endif
+
     private var content: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
             VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -140,6 +166,27 @@ struct StreamCard: View {
             .joined(separator: ", ") + (source.badges.isEmpty ? "" : ", " + source.badges.joined(separator: ", "))
     }
 }
+
+#if os(iOS)
+private struct StreamCardMenu<Items: View>: View {
+    let card: StreamCard
+    let items: () -> Items
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        card
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.surface, style: .continuous))
+            .contextMenu {
+                items()
+            } preview: {
+                card.menuPreview(width: width, colorScheme: colorScheme)
+            }
+    }
+}
+#endif
 
 /// A small glass format badge: the format's logo where one is bundled,
 /// otherwise its name.
