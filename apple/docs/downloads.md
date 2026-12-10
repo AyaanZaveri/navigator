@@ -14,6 +14,8 @@ The original-file path preserves the source's video and embedded tracks. No lowe
 ## User experience
 
 1. Open a movie or episode. Choose Download, then select a file version and size. A stream version also has its own download control.
+   On a series page, touch and hold Download for the episode, selected season, unwatched episodes, or all episodes. The batch sheet confirms the number of new episodes before preparing the server’s default original file for each. It skips virtual episodes and any episode already in Downloads. Unwatched episodes include partially watched episodes that the server has not marked as played.
+   Stop to cancel preparation of the remaining episodes. Already queued transfers continue. The sheet reports failures and lets you retry them. Each episode uses the same permission, account and storage checks as an individual download.
 2. Open Downloads to see queued, active, waiting, paused, failed and ready files. Pause, resume, retry or remove a download there.
 3. Play a ready file without opening a server playback session. The local resume point survives app relaunch. When the app can contact the server again, it reconciles local progress against the last-played timestamp. It does not overwrite a newer server update that it observes.
 
@@ -85,4 +87,4 @@ Physical-device checks for suspension, system termination, force-quit, network c
 
 ## Future work
 
-Season batches, cellular policy control, reduced-quality downloads, recovery of missing optional sidecars, and adaptive concurrency tuning are separate features. Only consider range sharding after a real permitted network bottleneck is measured. It adds disk and recovery complexity.
+Cellular policy control, reduced-quality downloads, recovery of missing optional sidecars, and adaptive concurrency tuning are separate features. Only consider range sharding after a real permitted network bottleneck is measured. It adds disk and recovery complexity.

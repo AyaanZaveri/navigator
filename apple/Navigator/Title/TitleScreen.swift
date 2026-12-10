@@ -55,7 +55,7 @@ struct TitleScreen: View {
     @State private var logoAnalysis: WordmarkAnalysis?
     @State private var showsSignIn = false
     #if os(iOS)
-    @State private var downloadTarget: MediaItem?
+    @State private var downloadTarget: TitleDownloadRequest?
     #endif
 
     init(item: MediaItem, episode: EpisodeCoordinates? = nil, artwork: TitleArtwork? = nil) {
@@ -145,7 +145,10 @@ struct TitleScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .background { InteractivePopGesture(isEnabled: true) }
         .sheet(item: $downloadTarget) { target in
-            DownloadVersionSheet(item: target)
+            switch target {
+            case .single(let item): DownloadVersionSheet(item: item)
+            case .episodes(let request): DownloadEpisodesSheet(request: request)
+            }
         }
         #endif
         // The stream page is a system push that zooms out of the Play button,
@@ -371,7 +374,7 @@ struct TitleScreen: View {
         // resume time.
         let progress = access == .unknown ? nil : model.resumeProgress
         let detail: String? = if let episode, progress != nil {
-            // The button shows only the bar and time; VoiceOver reads this.
+            // The progress label omits the episode code; VoiceOver reads it.
             "S\(episode.coordinates.season) E\(episode.coordinates.episode)"
         } else if let episode {
             TitleFormat.episodeCode(season: episode.coordinates.season, episode: episode.coordinates.episode)
@@ -397,9 +400,40 @@ struct TitleScreen: View {
     }
 
     #if os(iOS)
+    @ViewBuilder
     private func downloadButton(_ target: MediaItem) -> some View {
+        if model.isSeries, target.kind == .episode {
+            downloadControl(target)
+                .contentShape(.contextMenuPreview, Capsule())
+                .contextMenu {
+                    Button("Download episode", systemImage: "arrow.down.circle") {
+                        downloadTarget = .single(target)
+                    }
+                    Button(model.season == 0 ? "Download specials" : "Download season \(model.season)", systemImage: "rectangle.stack") {
+                        openEpisodeDownload(.season(model.season))
+                    }
+                    Button("Download unwatched episodes", systemImage: "eye.slash") {
+                        openEpisodeDownload(.unwatched)
+                    }
+                    Button("Download all episodes", systemImage: "arrow.down.to.line") {
+                        openEpisodeDownload(.all)
+                    }
+                }
+                .accessibilityHint("Choose a file version, or touch and hold for more download options")
+        } else {
+            downloadControl(target)
+                .accessibilityHint("Choose an original file to download")
+        }
+    }
+
+    private func openEpisodeDownload(_ scope: EpisodeDownloadScope) {
+        guard let account = app.service?.downloadAccount else { return }
+        downloadTarget = .episodes(.init(series: model.item, scope: scope, account: account))
+    }
+
+    private func downloadControl(_ target: MediaItem) -> some View {
         Button {
-            downloadTarget = target
+            downloadTarget = .single(target)
         } label: {
             HStack(spacing: Spacing.s) {
                 Image(systemName: "arrow.down.circle")
@@ -413,7 +447,6 @@ struct TitleScreen: View {
             .frame(maxWidth: .infinity)
         }
         .pillButton(.secondary)
-        .accessibilityHint("Choose an original file to download")
         .accessibilityIdentifier("title-download")
     }
     #endif
@@ -421,7 +454,7 @@ struct TitleScreen: View {
     private var episodeDownloadAction: ((SeriesEpisode) -> Void)? {
         #if os(iOS)
         guard access == nil, app.service != nil else { return nil }
-        return { episode in downloadTarget = episode.item }
+        return { episode in downloadTarget = .single(episode.item) }
         #else
         return nil
         #endif
