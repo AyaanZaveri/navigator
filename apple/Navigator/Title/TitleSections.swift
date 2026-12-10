@@ -19,6 +19,8 @@ struct TitleActions: View {
     let like: () -> Void
 
     @Environment(HapticsService.self) private var haptics
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.usesLiquidGlass) private var usesLiquidGlass
 
     var body: some View {
         HStack(spacing: Spacing.s) {
@@ -59,20 +61,43 @@ struct TitleActions: View {
     }
 
     private var playButton: some View {
-        Button {
+        styledPlayButton
+            .zoomSource(StreamZoom.play, cornerRadius: ControlMetrics.minHeight / 2, style: .circular)
+            .disabled(!canPlay || isLoading)
+            .accessibilityLabel(detail.map { "\(verb) \($0)" } ?? verb)
+            .accessibilityHint(canPlay ? "Find streams" : "No episode is available to select")
+            .accessibilityIdentifier("title-play")
+    }
+
+    @ViewBuilder
+    private var styledPlayButton: some View {
+        let button = Button {
             haptics.play(.impact)
             play()
         } label: {
             PlayActionLabel(verb: verb, detail: detail, isLoading: isLoading)
                 .frame(maxWidth: .infinity)
         }
-        // Scale the capsule and its label together on press.
-        .pillButton(.action, usesNativePressFeedback: false)
-        .zoomSource(StreamZoom.play, cornerRadius: ControlMetrics.minHeight / 2, style: .circular)
-        .disabled(!canPlay || isLoading)
-        .accessibilityLabel(detail.map { "\(verb) \($0)" } ?? verb)
-        .accessibilityHint(canPlay ? "Find streams" : "No episode is available to select")
-        .accessibilityIdentifier("title-play")
+
+        #if os(iOS)
+        if #available(iOS 26, *), usesLiquidGlass {
+            let colors = Palette.Action.colors(for: colorScheme)
+            button
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .navigatorFont(.action)
+                .lineLimit(1)
+                .foregroundStyle(colors.label)
+                .tint(colors.fill)
+                .environment(\.pillDetail, colors.detail)
+                .environment(\.colorScheme, colors.glassScheme)
+        } else {
+            button.pillButton(.action)
+        }
+        #else
+        button.pillButton(.action)
+        #endif
     }
 
     /// The same glass as Like, disabled: there is nothing to play.
