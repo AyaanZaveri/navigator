@@ -236,7 +236,7 @@ function findKeyboard(node) {
   ts.forEachChild(node, findKeyboard);
 }
 findKeyboard(parsed);
-class MenuElement { closest(selector) { assert.ok(selector.includes('[role="menu"]')); return this; } }
+class MenuElement { closest(selector) { return selector.includes('[role="menu"]') ? this : null; } }
 const keyboard = { exports: {}, disabled: false, rootImplProps: {}, Element: MenuElement,
   mediaRef: { get current() { throw Error('Menu typeahead must not reach playback shortcuts'); } } };
 vm.runInNewContext(ts.transpileModule(`exports.handle = ${keyboardHandler};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, keyboard);
