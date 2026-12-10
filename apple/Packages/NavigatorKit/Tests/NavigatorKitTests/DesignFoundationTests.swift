@@ -163,6 +163,20 @@ struct WordmarkTests {
         #expect(abs(long.width - 340.4) < 0.01)
     }
 
+    @Test func posterCardLogosKeepClearSidesAndMatchInWeight() {
+        let long = Wordmark.posterCardSize(cardWidth: 200, aspect: 6, bounds: nil)
+        let stacked = Wordmark.posterCardSize(cardWidth: 200, aspect: 1.2, bounds: nil)
+        let medium = Wordmark.posterCardSize(cardWidth: 200, aspect: 3, bounds: nil)
+        let tall = Wordmark.posterCardSize(cardWidth: 200, aspect: 0.8, bounds: nil)
+        // A long mark stops short of the edges; a tall one stops at the
+        // height cap.
+        #expect(abs(long.width - 144) < 0.01)
+        #expect(tall.height == 60)
+        // Between those, ink area stays close, so no logo shouts.
+        let areas = [long, stacked, medium].map { $0.width * $0.height }
+        #expect(areas.max()! / areas.min()! < 1.6)
+    }
+
     @Test func logoSizeFollowsShapeWithoutJumps() {
         // Narrower marks are taller, wider marks shorter, with no step at
         // any aspect, so two similar logos never get very different sizes.

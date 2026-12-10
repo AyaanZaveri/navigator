@@ -106,7 +106,10 @@ struct MediaCard: View {
                                 slot: CGSize(width: (width * 0.8).rounded(), height: (width * 0.3).rounded()),
                                 alignment: .bottom,
                                 fallbackRole: .resumeWordmarkFallback,
-                                fallbackColor: .white
+                                fallbackColor: .white,
+                                opticalSize: { [width] aspect, bounds in
+                                    Wordmark.posterCardSize(cardWidth: Double(width), aspect: aspect, bounds: bounds)
+                                }
                             )
                             if let genre {
                                 // The card has a fixed size, so the label

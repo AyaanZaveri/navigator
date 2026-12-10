@@ -218,6 +218,20 @@ public enum Wordmark {
         return CGSize(width: height * optical, height: height)
     }
 
+    /// The logo size on a 2:3 poster card `cardWidth` wide, sized by
+    /// `opticalHeight` so a long mark and a stacked one look alike. Long
+    /// marks stop at 72% of the card, which keeps clear sides; stacked
+    /// marks stop at 30% of the width in height.
+    public static func posterCardSize(cardWidth: Double, aspect: Double?, bounds: WordmarkBounds?) -> CGSize {
+        let width = cardWidth.isFinite ? max(1, cardWidth) : 1
+        let maxWidth = width * 0.72, maxHeight = width * 0.3
+        guard let optical = opticalAspect(aspect: aspect, bounds: bounds) else {
+            return CGSize(width: maxWidth, height: maxHeight)
+        }
+        let height = min(opticalHeight(aspect: optical, reference: width * 0.17, minimum: 1, maximum: maxHeight), maxWidth / optical)
+        return CGSize(width: height * optical, height: height)
+    }
+
     /// The chroma (0...1) above which a pixel counts as colored.
     public static let colorfulChroma = 0.15
 

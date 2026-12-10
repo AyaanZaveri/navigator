@@ -37,6 +37,9 @@ struct TitleWordmark: View {
     var canvasWidth: CGFloat?
     var fallbackRole: TypeRole = .wordmarkFallback
     var fallbackColor: Color = Palette.OnArtwork.title
+    /// The ink size for a logo's aspect and bounds, placed in the slot by
+    /// `alignment`. Nil fits every logo to the whole slot.
+    var opticalSize: ((Double?, WordmarkBounds?) -> CGSize)?
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -63,7 +66,8 @@ struct TitleWordmark: View {
         alignment: UnitPoint = .bottom,
         canvasWidth: CGFloat? = nil,
         fallbackRole: TypeRole = .wordmarkFallback,
-        fallbackColor: Color = Palette.OnArtwork.title
+        fallbackColor: Color = Palette.OnArtwork.title,
+        opticalSize: ((Double?, WordmarkBounds?) -> CGSize)? = nil
     ) {
         self.url = url
         self.title = title
@@ -75,6 +79,7 @@ struct TitleWordmark: View {
         self.canvasWidth = canvasWidth
         self.fallbackRole = fallbackRole
         self.fallbackColor = fallbackColor
+        self.opticalSize = opticalSize
         // A logo already decoded in memory draws on the first frame with no
         // fade, as when returning to a title.
         let seeded = url.flatMap(Self.cachedLogo)
@@ -136,13 +141,21 @@ struct TitleWordmark: View {
     private func logo(_ loaded: Loaded) -> some View {
         let size = loaded.image.size
         let aspect = loaded.analysis?.aspect ?? (size.height > 0 ? size.width / size.height : 1)
-        let frame = Wordmark.fit(
-            slot: slot,
+        let bounds = loaded.analysis?.bounds ?? .full
+        // An optical size sits inside the slot at the same alignment.
+        let box = opticalSize.map { optical in
+            let wanted = optical(aspect, bounds)
+            return CGSize(width: min(slot.width, wanted.width), height: min(slot.height, wanted.height))
+        } ?? slot
+        let inset = CGPoint(x: (slot.width - box.width) * alignment.x, y: (slot.height - box.height) * alignment.y)
+        let fitted = Wordmark.fit(
+            slot: box,
             aspect: aspect,
-            bounds: loaded.analysis?.bounds ?? .full,
+            bounds: bounds,
             alignment: CGPoint(x: alignment.x, y: alignment.y),
             canvasWidth: canvasWidth.map(Double.init)
         )
+        let frame = fitted.offsetBy(dx: inset.x, dy: inset.y)
         return Image(uiImage: loaded.image)
             .resizable()
             .interpolation(.high)
