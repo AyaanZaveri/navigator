@@ -63,8 +63,11 @@ struct TitleActions: View {
     private var playButton: some View {
         styledPlayButton
             .zoomSource(StreamZoom.play, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
-            .disabled(!canPlay || isLoading)
+            // Loading keeps the button enabled and ignores taps instead:
+            // disabled native glass turns grey for the moment it loads.
+            .disabled(!canPlay)
             .accessibilityLabel(detail.map { "\(verb) \($0)" } ?? verb)
+            .accessibilityValue(isLoading ? "Loading" : "")
             .accessibilityHint(canPlay ? "Find streams" : "No episode is available to select")
             .accessibilityIdentifier("title-play")
     }
@@ -72,6 +75,7 @@ struct TitleActions: View {
     @ViewBuilder
     private var styledPlayButton: some View {
         let button = Button {
+            guard !isLoading else { return }
             haptics.play(.impact)
             play()
         } label: {
@@ -90,6 +94,7 @@ struct TitleActions: View {
                 .lineLimit(1)
                 .foregroundStyle(colors.label)
                 .tint(colors.fill)
+                .environment(\.pillLabel, colors.label)
                 .environment(\.pillDetail, colors.detail)
                 .environment(\.colorScheme, colors.glassScheme)
         } else {

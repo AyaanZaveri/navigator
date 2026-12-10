@@ -50,6 +50,7 @@ private struct PillBody<Label: View>: View {
             .lineLimit(1)
             .foregroundStyle(action ? colors.label : Palette.foreground)
             .tint(action ? colors.label : Palette.foreground)
+            .environment(\.pillLabel, action ? colors.label : Palette.foreground)
             .environment(\.pillDetail, action ? colors.detail : nil)
             .opacity(isEnabled ? 1 : 0.5)
             .padding(.horizontal, ControlMetrics.pillPadding)
@@ -69,9 +70,15 @@ private struct PillBody<Label: View>: View {
 
 /// A filled 20-point Lucide play icon, the verb ("Play", "Resume") and an optional quieter
 /// detail such as "S1 E3" or a time. Shows a spinner while `isLoading`.
+///
+/// The icon and spinner cross-fade in place: scale 0.25 to 1, opacity and a
+/// 4-point blur on a 0.3-second spring with no bounce. Reduce Motion keeps
+/// only the fade.
 struct PlayActionLabel: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.pillLabel) private var pillLabel
     @Environment(\.pillDetail) private var pillDetail
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var verb = "Play"
     var detail: String?
@@ -79,14 +86,15 @@ struct PlayActionLabel: View {
 
     var body: some View {
         HStack(spacing: Spacing.s) {
-            Group {
-                if isLoading {
-                    ProgressView()
-                } else {
-                    LucideIcon(.play, size: ControlMetrics.iconSize, filled: true)
-                }
+            ZStack {
+                LucideIcon(.play, size: ControlMetrics.iconSize, filled: true)
+                    .modifier(IconSwap(shown: !isLoading, reduceMotion: reduceMotion))
+                ProgressView()
+                    .tint(pillLabel ?? Palette.Action.colors(for: colorScheme).label)
+                    .modifier(IconSwap(shown: isLoading, reduceMotion: reduceMotion))
             }
             .frame(width: ControlMetrics.iconSize, height: ControlMetrics.iconSize)
+            .animation(.spring(duration: 0.3, bounce: 0), value: isLoading)
             .accessibilityHidden(true)
             if let detail {
                 Text("\(verb) \(Text(detail).font(TypeRole.actionDetail.font).monospacedDigit().foregroundStyle(pillDetail ?? Palette.Action.colors(for: colorScheme).detail))")
@@ -97,7 +105,24 @@ struct PlayActionLabel: View {
     }
 }
 
+/// One side of the play icon and spinner cross-fade.
+private struct IconSwap: ViewModifier {
+    let shown: Bool
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .scaleEffect(shown || reduceMotion ? 1 : 0.25)
+            .blur(radius: shown || reduceMotion ? 0 : 4)
+    }
+}
+
 extension EnvironmentValues {
+    /// The label color of the pill around a label, so its spinner matches
+    /// the text inside native glass, which forces its own appearance.
+    @Entry var pillLabel: Color?
+
     /// The detail color of the action pill around a label. The pill resolves
     /// it from the page's scheme, because inside the pill the glass forces
     /// its own, inverted appearance.
