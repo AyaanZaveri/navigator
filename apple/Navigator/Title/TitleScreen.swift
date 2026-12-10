@@ -337,7 +337,10 @@ struct TitleScreen: View {
         let directors = Self.names(crew, credit: "Director")
         let writers = Self.names(crew, credit: "Writer")
         if !creators.isEmpty || !directors.isEmpty || !writers.isEmpty {
+            // A short credits block reads with the synopsis above it, so it
+            // sits 12 points under it, not the section's 20.
             TitleCredits(creators: creators, directors: directors, writers: writers, width: width)
+                .padding(.top, -Spacing.s)
         }
     }
 
