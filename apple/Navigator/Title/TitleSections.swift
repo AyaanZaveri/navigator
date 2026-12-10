@@ -231,21 +231,17 @@ struct TitleCredits: View {
 
     /// Each row's label and values, in order. A label is plural for more
     /// than one value.
-    private var rows: [(label: String, values: [String], chips: Bool)] {
+    private var rows: [(label: String, values: [String], dotted: Bool)] {
         [("Genre", genres, true), ("Creator", creators, false), ("Director", directors, false), ("Writer", writers, false)]
             .filter { !$0.1.isEmpty }
             .map { ($0.1.count > 1 ? "\($0.0)s" : $0.0, $0.1, $0.2) }
     }
 
-    /// The gap between the label column and the values. The genre pills and
-    /// the names share the one leading edge it makes.
+    /// The gap between the label column and the values.
     private static let columnGap = Spacing.s
 
-    /// Centers the label line on the first row of chips.
-    private static let chipLabelInset = (ControlMetrics.chipHeight - (TypeRole.caption.lineHeight ?? 20)) / 2
-
-    /// Medium labels: muted gray at regular weight read thin beside the
-    /// medium chips. Same size and line as the names.
+    /// Medium labels: muted gray at regular weight reads thin. Same size and
+    /// line as the values.
     private static let labelRole = TypeRole.metadata
 
     private var labels: [String] { rows.map(\.label) }
@@ -263,41 +259,41 @@ struct TitleCredits: View {
         let stacked = labelWidth + Self.columnGap > width * 0.3
         VStack(alignment: .leading, spacing: Spacing.s) {
             ForEach(rows, id: \.label) { row in
-                if row.chips {
-                    // Genres are chips, like the fact pills above; the names
-                    // stay plain text.
-                    self.row(row.label, labelWidth: labelWidth, stacked: stacked, labelTop: Self.chipLabelInset) {
-                        FlowLayout(spacing: 6, alignment: .leading) {
-                            ForEach(row.values, id: \.self) {
-                                DetailChip(text: $0, material: false)
-                            }
-                        }
-                    }
-                } else {
-                    self.row(row.label, labelWidth: labelWidth, stacked: stacked) { value(row.values) }
-                }
+                self.row(row.label, labelWidth: labelWidth, stacked: stacked) { value(row.values, dotted: row.dotted) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("title-credits")
     }
 
-    private func value(_ names: [String]) -> some View {
-        Text(names.joined(separator: ", "))
+    /// The values in one run of text. Genres are a list of tags, so muted
+    /// dots part them; names read as a list, so commas part them. A
+    /// no-break space keeps each dot on the line of the genre before it.
+    private func value(_ values: [String], dotted: Bool) -> some View {
+        var text = AttributedString()
+        for (index, value) in values.enumerated() {
+            if index > 0 {
+                var separator = AttributedString(dotted ? "\u{00A0}\u{00B7} " : ", ")
+                if dotted { separator.foregroundColor = Palette.mutedForeground }
+                text += separator
+            }
+            text += AttributedString(value)
+        }
+        return Text(text)
             .navigatorFont(.caption)
             .foregroundStyle(Palette.foreground)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
-    private func row<Value: View>(_ label: String, labelWidth: Double, stacked: Bool, labelTop: CGFloat = 0, @ViewBuilder value: () -> Value) -> some View {
+    private func row<Value: View>(_ label: String, labelWidth: Double, stacked: Bool, @ViewBuilder value: () -> Value) -> some View {
         let title = Text(label).navigatorFont(Self.labelRole).foregroundStyle(Palette.mutedForeground)
         if stacked {
             VStack(alignment: .leading, spacing: Spacing.xs) { title; value() }
                 .accessibilityElement(children: .combine)
         } else {
             HStack(alignment: .top, spacing: Self.columnGap) {
-                title.frame(width: labelWidth, alignment: .leading).padding(.top, labelTop)
+                title.frame(width: labelWidth, alignment: .leading)
                 value()
             }
             .accessibilityElement(children: .combine)
