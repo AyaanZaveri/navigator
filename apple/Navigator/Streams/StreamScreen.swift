@@ -86,7 +86,6 @@ struct StreamScreen: View {
     let choose: (StreamRequest, JellyfinMediaSource) -> Void
 
     @Environment(AppModel.self) private var app
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -224,20 +223,14 @@ struct StreamScreen: View {
 
     private func phoneHeader(_ page: StreamPageGeometry) -> some View {
         let artwork = request.artwork != nil && !page.fullBackdrop
-        // Light mode sets episode text below the artwork, on the page
-        // background, instead of over the half-washed, blurred lower band.
-        // The artwork keeps most of its height so its blur has room to fade.
-        let artworkAbove: CGFloat? = artwork && colorScheme == .light && !request.isMovie
-            ? max(page.toolbar.height + 24, (page.artworkHeight * 0.8).rounded())
-            : nil
         return StreamLargeTitle(request: request, header: header, page: page, logoURL: logoURL, space: Self.space)
             .padding(.horizontal, page.sidePadding)
-            .padding(.top, artworkAbove.map { $0 - StreamArtworkStage.textOverlap } ?? page.toolbar.height + 12)
+            .padding(.top, page.toolbar.height + 12)
             .padding(.bottom, request.isMovie ? 24 : 16)
             .frame(maxWidth: .infinity, minHeight: page.artworkHeight, alignment: .bottom)
             .background(alignment: .top) {
                 if artwork {
-                    StreamArtworkStage(header: header, url: artworkURL(page), identity: request.item.id, artworkHeight: artworkAbove)
+                    StreamArtworkStage(header: header, url: artworkURL(page), identity: request.item.id)
                 }
             }
     }
@@ -553,21 +546,15 @@ private struct TabletIdentity: View {
 
 // MARK: Artwork
 
-/// The phone header artwork with its scrim. A pull past the top stretches it.
-/// Dark mode darkens the top behind the white status bar and back button.
-/// Light mode leaves the top to the artwork's own white wash, as the title
-/// page does, so the black status bar text does not sit on a dark band.
-/// With `artworkHeight` set (light-mode episodes), the artwork stops there
-/// and its own wash fades it to white just above the text.
+/// The phone header artwork. A pull past the top stretches it. Both themes
+/// blur it and fade it into the page under the large title, with the same
+/// stops. Dark mode darkens the top behind the white status bar and back
+/// button. Light mode lays a lighter wash over it from the top instead, so
+/// the black status bar text does not sit on a dark band.
 private struct StreamArtworkStage: View {
     let header: TitleHeaderState
     let url: URL?
     let identity: String
-    var artworkHeight: CGFloat?
-
-    /// How far the shortened artwork runs under the top of the text. Its
-    /// wash is nearly opaque white there.
-    static let textOverlap: CGFloat = 8
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -575,28 +562,36 @@ private struct StreamArtworkStage: View {
     var body: some View {
         GeometryReader { proxy in
             let pull = max(0, -header.offset)
-            let height = min(proxy.size.height, artworkHeight ?? proxy.size.height)
-            let top: [Gradient.Stop] = colorScheme == .dark
-                ? [.init(color: .black.opacity(0xA6 / 255), location: 0), .init(color: .black.opacity(0x70 / 255), location: 0.12)]
-                : [.init(color: .clear, location: 0)]
+            let height = proxy.size.height
             ProgressiveArtwork(url: url, quality: .full, identity: identity)
                 .overlay {
-                    if artworkHeight == nil {
-                        LinearGradient(stops: top + [
-                            .init(color: .clear, location: 0.46),
-                            .init(color: Palette.background, location: 0.88),
-                            .init(color: Palette.background, location: 1),
-                        ], startPoint: .top, endPoint: .bottom)
-                    }
+                    LinearGradient(stops: colorScheme == .dark ? Self.darkStops : Self.lightStops, startPoint: .top, endPoint: .bottom)
                 }
                 .frame(width: proxy.size.width, height: height)
                 .clipped()
                 .scaleEffect(reduceMotion ? 1 : 1 + pull / max(1, height), anchor: .bottom)
-                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+
+    private static let darkStops: [Gradient.Stop] = [
+        .init(color: .black.opacity(0xA6 / 255), location: 0),
+        .init(color: .black.opacity(0x70 / 255), location: 0.12),
+        .init(color: .clear, location: 0.46),
+        .init(color: Palette.background, location: 0.88),
+        .init(color: Palette.background, location: 1),
+    ]
+
+    /// The dark stops with a light wash in place of the dark top: it starts
+    /// at the top and never clears, so the whole image reads lighter.
+    private static let lightStops: [Gradient.Stop] = [
+        .init(color: Palette.background.opacity(0.38), location: 0),
+        .init(color: Palette.background.opacity(0.24), location: 0.12),
+        .init(color: Palette.background.opacity(0.16), location: 0.46),
+        .init(color: Palette.background, location: 0.88),
+        .init(color: Palette.background, location: 1),
+    ]
 }
 
 /// The iPad backdrop behind both columns, under a scrim that darkens (or
