@@ -18,6 +18,9 @@ struct SignInView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.usesLiquidGlass) private var usesLiquidGlass
     @State private var contentHeight: CGFloat = 0
+    /// True on the Quick Connect step. A sheet then shows Back in place of
+    /// Close, as the HIG asks for the later steps of a multi-step sheet.
+    @State private var usingQuickConnect = false
 
     var body: some View {
         switch presentation {
@@ -66,13 +69,19 @@ struct SignInView: View {
                 #if os(iOS)
                 ToolbarItem(placement: .cancellationAction) {
                     Group {
-                        if #available(iOS 26, *) {
+                        if usingQuickConnect {
+                            Button("Back", systemImage: "chevron.backward") {
+                                withAnimation(Motion.easeOut(0.3)) { usingQuickConnect = false }
+                            }
+                            .accessibilityIdentifier("quick-connect-back")
+                        } else if #available(iOS 26, *) {
                             Button("Close", systemImage: "xmark", role: .close) { dismiss() }
+                                .accessibilityIdentifier("sign-in-close")
                         } else {
                             Button("Close", systemImage: "xmark") { dismiss() }
+                                .accessibilityIdentifier("sign-in-close")
                         }
                     }
-                    .accessibilityIdentifier("sign-in-close")
                 }
                 #endif
             }
@@ -105,7 +114,9 @@ struct SignInView: View {
                     .accessibilityAddTraits(.isHeader)
             }
 
-            SignInForm()
+            // A page has no toolbar, so its code step keeps a way back in
+            // the form itself.
+            SignInForm(usingQuickConnect: $usingQuickConnect, backInBody: presentation == .page)
         }
         .padding(.horizontal, presentation == .dialog ? 24 : 20)
         .frame(maxWidth: LayoutMetrics.isTV ? 760 : 440)
@@ -120,6 +131,11 @@ struct SignInView: View {
 /// its own glass capsule. Inline (in Settings) the form sits closer together.
 struct SignInForm: View {
     var inline = false
+    /// True while the Quick Connect code shows in place of the fields.
+    @Binding var usingQuickConnect: Bool
+    /// Whether the code step shows its own way back. A sheet shows Back in
+    /// its toolbar instead.
+    var backInBody = true
 
     @Environment(AppModel.self) private var model
     @Environment(HapticsService.self) private var haptics
@@ -135,8 +151,6 @@ struct SignInForm: View {
     @State private var shakes = 0
     /// The server behind the typed address, when it offers Quick Connect.
     @State private var quickConnectServer: ResolvedServer?
-    /// True while the Quick Connect code shows in place of the fields.
-    @State private var usingQuickConnect = false
     @FocusState private var focus: Field?
 
     enum Field: Hashable {
@@ -148,9 +162,9 @@ struct SignInForm: View {
         // while the incoming one rises in, and the drawer resizes once.
         ZStack(alignment: .top) {
             if usingQuickConnect, let quickConnectServer {
-                QuickConnectPanel(server: quickConnectServer) {
+                QuickConnectPanel(server: quickConnectServer, back: backInBody ? {
                     withAnimation(Motion.easeOut(0.3)) { usingQuickConnect = false }
-                }
+                } : nil)
                 .transition(.reveal(reduceMotion: reduceMotion))
             } else {
                 passwordForm
@@ -325,7 +339,8 @@ struct SignInForm: View {
 /// a new code.
 private struct QuickConnectPanel: View {
     let server: ResolvedServer
-    let cancel: () -> Void
+    /// Returns to the password form, when the panel shows its own way back.
+    let back: (() -> Void)?
 
     @Environment(AppModel.self) private var model
     @Environment(HapticsService.self) private var haptics
@@ -338,16 +353,9 @@ private struct QuickConnectPanel: View {
     var body: some View {
         VStack(spacing: 24) {
             // The code block keeps its height from the first frame, so the
-            // drawer does not shrink to a spinner and grow again. The spinner,
-            // the code and an error swap inside it.
+            // drawer does not shrink and grow again. An error takes its place.
             ZStack {
-                codeView(code?.code ?? "000000", shown: code != nil && error == nil)
-
-                ProgressView()
-                    .opacity(code == nil && error == nil ? 1 : 0)
-                    .animation(Motion.easeOut(0.15), value: code == nil && error == nil)
-                    .accessibilityLabel("Getting a code")
-                    .accessibilityHidden(code != nil || error != nil)
+                codeView(code?.code ?? "000000", shown: code != nil && error == nil, failed: error != nil)
 
                 if let error {
                     Text(error)
@@ -360,37 +368,44 @@ private struct QuickConnectPanel: View {
                 }
             }
 
-            VStack(spacing: Spacing.m) {
-                if error != nil {
-                    Button {
-                        haptics.play(.impact)
-                        attempt += 1
-                    } label: {
-                        Text("Get a new code")
-                            .frame(maxWidth: .infinity, minHeight: LayoutMetrics.isTV ? nil : 52)
+            if error != nil || back != nil {
+                VStack(spacing: Spacing.m) {
+                    if error != nil {
+                        Button {
+                            haptics.play(.impact)
+                            attempt += 1
+                        } label: {
+                            Text("Get a new code")
+                                .frame(maxWidth: .infinity, minHeight: LayoutMetrics.isTV ? nil : 52)
+                        }
+                        .pillButton(.action)
+                        .accessibilityIdentifier("quick-connect-retry")
+                        .transition(.reveal(reduceMotion: reduceMotion))
                     }
-                    .pillButton(.action)
-                    .accessibilityIdentifier("quick-connect-retry")
-                    .transition(.reveal(reduceMotion: reduceMotion))
-                }
 
-                Button {
-                    haptics.play(.selection)
-                    cancel()
-                } label: {
-                    Text("Cancel")
-                        .frame(maxWidth: .infinity, minHeight: LayoutMetrics.isTV ? nil : 52)
+                    if let back {
+                        Button {
+                            haptics.play(.selection)
+                            back()
+                        } label: {
+                            Text("Sign in with a password")
+                                .frame(maxWidth: .infinity, minHeight: LayoutMetrics.isTV ? nil : 52)
+                        }
+                        .pillButton(.secondary)
+                        .accessibilityIdentifier("quick-connect-back")
+                    }
                 }
-                .pillButton(.secondary)
-                .accessibilityIdentifier("quick-connect-cancel")
+                .transition(.reveal(reduceMotion: reduceMotion))
             }
         }
         .task(id: attempt) { await run() }
     }
 
-    /// The code, the hint and the waiting line. Laid out before the code
-    /// arrives to hold the drawer's height, then revealed one after another.
-    private func codeView(_ digits: String, shown: Bool) -> some View {
+    /// The code, the hint and the status line. Laid out before the code
+    /// arrives to hold the drawer's height. The status line and its spinner
+    /// stay in one place from the first frame ("Getting a code", then
+    /// "Waiting for approval"); the code and hint rise in above it.
+    private func codeView(_ digits: String, shown: Bool, failed: Bool) -> some View {
         VStack(spacing: Spacing.s) {
             Text(digits)
                 .navigatorFont(.code)
@@ -404,27 +419,35 @@ private struct QuickConnectPanel: View {
                 .accessibilityLabel("Quick Connect code")
                 .accessibilityValue(QuickConnect.spokenCode(digits))
                 .accessibilityIdentifier("quick-connect-code")
+                .accessibilityHidden(!shown)
                 .modifier(Reveal(shown: shown, delay: 0))
 
             Text("Enter this code in Jellyfin on a device that is signed in.")
                 .navigatorFont(.caption)
-                .foregroundStyle(Palette.mutedForeground)
+                // The system's secondary style stays readable over the
+                // sheet's glass, where a fixed grey does not.
+                .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, Spacing.s)
+                .accessibilityHidden(!shown)
                 .modifier(Reveal(shown: shown, delay: 0.1))
 
             HStack(spacing: Spacing.s) {
                 ProgressView()
-                Text("Waiting for approval")
+                Text(shown ? "Waiting for approval" : "Getting a code")
                     .navigatorFont(.caption)
-                    .foregroundStyle(Palette.mutedForeground)
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.opacity)
+                    .animation(Motion.easeOut(0.2), value: shown)
             }
             .accessibilityElement(children: .combine)
-            .modifier(Reveal(shown: shown, delay: 0.2))
+            .accessibilityIdentifier("quick-connect-status")
+            .opacity(failed ? 0 : 1)
+            .animation(Motion.easeOut(0.15), value: failed)
+            .accessibilityHidden(failed)
         }
         .frame(maxWidth: .infinity)
-        .accessibilityHidden(!shown)
     }
 
     private func run() async {

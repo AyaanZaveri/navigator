@@ -151,7 +151,7 @@ xcrun simctl launch <udid> app.navigator.apple.prototype -NavigatorOpenTitle ser
 Tests and flows find views by these identifiers.
 
 - Sign-in: `sign-in-address`, `sign-in-username`, `sign-in-password`, `sign-in-submit`, `sign-in-error`, `sign-in-close` (drawer and dialog), `sign-in-quick-connect`
-- Quick Connect sign-in: `quick-connect-code`, `quick-connect-cancel`, `quick-connect-error`, `quick-connect-retry`
+- Quick Connect sign-in: `quick-connect-code`, `quick-connect-status`, `quick-connect-back`, `quick-connect-error`, `quick-connect-retry`
 - Settings: `settings-authorize-device`; on the Authorize a device page `authorize-code`, `authorize-submit`, `authorize-success`, `authorize-error`
 - Home: `home`, `home-hero`, `hero-dots`, `hero-view-<id>`, `hero-play-<id>`, `rail-<id>`, `poster-<id>`, `continue-<id>`
 - Title: `title-<id>`, `title-scroll`, `title-content`, `title-name`, `title-compact-name`, `title-back`, `title-facts`, `title-actions`, `title-play`, `title-shuffle`, `title-like`, `title-overview`, `title-credits`, `title-cast`, `title-recommendations`, `title-networks`
