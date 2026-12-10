@@ -213,7 +213,7 @@ Footer under online skip timings: "Navigator sends the show's IDs, season and ep
 
 Add TheIntroDB, SkipDB and IntroDB to the "Data and services" group on the licenses screen, with these notices:
 
-- **IntroDB:** "Contains data from IntroDB (introdb.app), available under the ODbL." Its terms ask apps not to copy its branding, so show its name on the neutral fallback tile instead of its logo. The desktop app currently ships `public/logo/credits/introdb.svg`; review that too.
+- **IntroDB:** "Contains data from IntroDB (introdb.app), available under the ODbL." Use the same logo as the web credits (`public/logo/credits/introdb.svg`) only to identify the service. Its design policy asks apps not to clone the IntroDB website or branding.
 - **SkipDB:** ODbL 1.0 with its reciprocity clause; read-only display is exempt. The logo is `skipdb_256.png`.
 - **TheIntroDB:** the logo is CC BY-SA 4.0 from `TheIntroDB/theintrodb-assets`. Its data license is in section 4 of its terms (`theintrodb.org/docs/terms`, updated 2026-09-20):
   - A limited, revocable license for client-side, non-commercial apps. Requests must come from the viewer's device.

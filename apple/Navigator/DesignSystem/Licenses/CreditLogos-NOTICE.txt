@@ -6,7 +6,8 @@ uses. Their use does not mean that any owner endorses Navigator.
 
 Navigator uses each vector file as published, except as noted: it removes
 editor data, writes styles as plain attributes and crops to the mark. The
-bitmap files are resized to 180 pixels.
+bitmap files are resized to 180 pixels, except where the original web
+asset is reused.
 
 Sources:
 
@@ -26,6 +27,11 @@ IMDb: Public domain (Wikimedia Commons)
   https://commons.wikimedia.org/wiki/File:IMDB_Logo_2016.svg
   IMDb, IMDbPro, STARmeter and all related logos are trademarks of
   IMDb.com, Inc. or its affiliates.
+IntroDB: IntroDB logo, IntroDB trademark
+  https://introdb.app/
+  Same artwork as public/logo/credits/introdb.svg. Styles and gradient
+  references are expanded for the native asset catalog. Used only to
+  identify the service, not to reproduce the website or brand Navigator.
 Jellyfin and jellyfin-sdk-swift: CC BY-SA 4.0, (c) the Jellyfin contributors
   https://github.com/jellyfin/jellyfin-ux/blob/master/branding/SVG/icon-transparent.svg
   https://creativecommons.org/licenses/by-sa/4.0/
@@ -57,5 +63,3 @@ TMDB: TMDB square logo, TMDB trademark
 
 Entries with no logo of their own (Anime4K, libdovi, libzvbi, zimg,
 Sunghyun Sans and Network logos) show a letter or a Lucide icon instead.
-IntroDB shows a letter too: its terms ask apps not to copy its logos or
-branding (https://introdb.app/docs/terms).

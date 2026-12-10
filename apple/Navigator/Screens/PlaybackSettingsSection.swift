@@ -196,8 +196,8 @@ private struct OnlineSkipTimingsSection: View {
     @Environment(PlaybackPreferences.self) private var preferences
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// The logo column, the same size as on the licenses screen.
-    private static let logoSize: CGFloat = LicensesView.logoSize
+    /// Match the 20-point service icons in the web credits.
+    private static let logoSize: CGFloat = 20
 
     var body: some View {
         Section {
@@ -235,10 +235,11 @@ private struct OnlineSkipTimingsSection: View {
             HStack(spacing: Spacing.m) {
                 if let logo = credit?.logo {
                     CreditLogoView(logo: logo, size: Self.logoSize)
+                        .frame(width: LicensesView.logoSize)
                 }
                 Text(verbatim: name)
                     #if os(iOS)
-                    // A letter tile is text too: start the separator at the name.
+                    // Start the separator at the provider name.
                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                     #endif
             }

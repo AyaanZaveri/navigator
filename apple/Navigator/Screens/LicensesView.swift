@@ -123,10 +123,10 @@ struct BundledLicense: Identifiable, Sendable {
                  dataLicense: "Non-commercial use", licenseURL: "https://theintrodb.org/docs/terms", logo: .color("credit-theintrodb"),
                  note: "When online skip timings are on, Navigator gets skip timings from TheIntroDB. TheIntroDB licenses its data for non-commercial use in apps that run on your device. Its logo is licensed under CC BY-SA 4.0 by TheIntroDB."),
         .service("skipdb", "SkipDB", use: "Skip timings", url: "https://skipdb.tv",
-                 dataLicense: "ODbL 1.0", licenseURL: "https://skipdb.tv/license", logo: .color("credit-skipdb"),
+                 dataLicense: "ODbL 1.0", licenseURL: "https://skipdb.tv/license", logo: .appIcon("credit-skipdb"),
                  note: "When online skip timings are on, Navigator gets skip timings from SkipDB. SkipDB data is available under the ODbL 1.0 with SkipDB's service provider reciprocity terms. Navigator only shows the timings. It does not add them to a skip database."),
         .service("introdb", "IntroDB", use: "Skip timings", url: "https://introdb.app",
-                 dataLicense: "ODbL", licenseURL: "https://introdb.app/docs/terms", logo: .monogram("I"),
+                 dataLicense: "ODbL", licenseURL: "https://introdb.app/docs/terms", logo: .color("credit-introdb"),
                  note: "When online skip timings are on, Navigator gets skip timings from IntroDB. Contains data from IntroDB (introdb.app), available under the ODbL."),
     ]
 
