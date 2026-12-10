@@ -53,12 +53,25 @@ final class ImagePipeline {
     func load(_ url: URL) async -> LoadedImage? {
         if let image = cached(url) { return LoadedImage(image: image, fromCache: true) }
         if let task = inFlight[url] { return await task.value }
-        let task = Task { await Self.fetch(url) }
+        let task: Task<LoadedImage?, Never> = if let source = PosterCrop.source(of: url) {
+            Task { await self.posterCrop(of: source) }
+        } else {
+            Task { await Self.fetch(url) }
+        }
         inFlight[url] = task
         let loaded = await task.value
         inFlight[url] = nil
         if let loaded { images.setObject(loaded.image, forKey: url as NSURL, cost: loaded.image.memoryCost) }
         return loaded
+    }
+
+    /// Crops a backdrop to a poster (`PosterCrop`). Only the crop is kept in
+    /// memory: the whole backdrop comes from memory when a page already
+    /// shows it, else from the disk cache or the network.
+    private func posterCrop(of source: URL) async -> LoadedImage? {
+        let backdrop = if let image = cached(source) { LoadedImage(image: image, fromCache: true) } else { await Self.fetch(source) }
+        guard let backdrop else { return nil }
+        return await PosterCrop.crop(backdrop)
     }
 
     func image(for url: URL) async -> UIImage? {

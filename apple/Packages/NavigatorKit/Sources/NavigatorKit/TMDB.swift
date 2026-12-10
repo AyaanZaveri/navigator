@@ -20,10 +20,13 @@ public struct MovieCollection: Hashable, Codable, Sendable {
 /// The art a poster card draws: a textless poster with the logo over it.
 public struct CardArtwork: Hashable, Sendable {
     public var textlessPoster: URL?
+    /// A backdrop with no language, for a card when no textless poster exists.
+    public var textlessBackdrop: URL?
     public var logo: URL?
 
-    public init(textlessPoster: URL? = nil, logo: URL? = nil) {
+    public init(textlessPoster: URL? = nil, textlessBackdrop: URL? = nil, logo: URL? = nil) {
         self.textlessPoster = textlessPoster
+        self.textlessBackdrop = textlessBackdrop
         self.logo = logo
     }
 }
@@ -99,18 +102,24 @@ public struct TMDBClient: Sendable {
         let data = try await request("\(kind.tmdbPath)/\(id)/images", ["include_image_language": "en,null"])
         guard data["id"]?.integer == id else { throw CatalogError.invalidResponse }
         return CardArtwork(textlessPoster: Self.textlessPoster(data["posters"]?.rows ?? []),
+                           textlessBackdrop: Self.textless(data["backdrops"]?.rows ?? [], size: "w1280"),
                            logo: Self.logo(data["logos"]?.rows ?? []))
     }
 
     /// The best voted poster with no language, as TMDB marks textless art.
     static func textlessPoster(_ rows: [ProviderJSON]) -> URL? {
-        let candidates = rows.filter { ($0["iso_639_1"] == nil || $0["iso_639_1"]?.isNull == true) && image($0["file_path"], "w500") != nil }
+        textless(rows, size: "w500")
+    }
+
+    /// The best voted image with no language, at `size`.
+    static func textless(_ rows: [ProviderJSON], size: String) -> URL? {
+        let candidates = rows.filter { ($0["iso_639_1"] == nil || $0["iso_639_1"]?.isNull == true) && image($0["file_path"], size) != nil }
         let ranked = candidates.enumerated().sorted { lhs, rhs in
             let keys = ["vote_average", "vote_count"]
             let left = keys.map { lhs.element[$0]?.number ?? 0 }, right = keys.map { rhs.element[$0]?.number ?? 0 }
             return left == right ? lhs.offset < rhs.offset : left.lexicographicallyPrecedes(right, by: >)
         }
-        return image(ranked.first?.element["file_path"], "w500")
+        return image(ranked.first?.element["file_path"], size)
     }
 
     // PNG only: an SVG logo (Severance's best voted) cannot be decoded.
@@ -320,6 +329,11 @@ public struct TMDBClient: Sendable {
         ])
         guard detail["id"]?.integer == id, let imdb = detail["external_ids"]?["imdb_id"]?.string, imdb.isIMDbID else { return nil }
         guard var title = Self.parseTitle(row, kind: kind, imdbID: imdb) else { return nil }
+        // A list row has only genre IDs; the details name them.
+        if title.genres == nil {
+            let genres = (detail["genres"]?.rows ?? []).compactMap { $0["name"]?.text }
+            if !genres.isEmpty { title.genres = Array(genres.prefix(4)) }
+        }
         let images = detail["images"]
         title.logo = title.logo ?? Self.logo(images?["logos"]?.rows ?? [])
         title.textlessPoster = Self.textlessPoster(images?["posters"]?.rows ?? [])

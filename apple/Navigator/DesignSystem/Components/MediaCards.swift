@@ -12,8 +12,10 @@ import SwiftUI
 /// near the bottom over a soft blur, so every card reads the same way. The
 /// first genre sits under the logo, as on Apple TV.
 /// TMDB rows carry that poster. A Cinemeta title looks it up when a TMDB
-/// token is set. Without one, or for a Jellyfin library poster, the card
-/// shows the ordinary poster.
+/// token is set. With no textless poster, a textless backdrop cropped
+/// around its subject (`PosterCrop`) stands in under the logo. Without
+/// either, or for a Jellyfin library poster, the card shows the ordinary
+/// poster.
 struct MediaCard: View {
     @Environment(AppModel.self) private var model
     @Environment(AppRouter.self) private var router
@@ -131,30 +133,46 @@ struct MediaCard: View {
     }
 
     /// The textless poster and logo, when the title has them or a lookup
-    /// found them.
+    /// found them. With no textless poster, a textless backdrop cropped to
+    /// 2:3 stands in, but only under a logo: a scene with the title in plain
+    /// text reads worse than the studio poster.
     private var composed: (poster: URL, logo: URL?)? {
         guard let title = artworkTitle else { return nil }
         if let poster = title.textlessPoster { return (poster, title.logo ?? foundArtwork?.logo) }
-        if let poster = foundArtwork?.textlessPoster { return (poster, foundArtwork?.logo ?? title.logo) }
+        let logo = foundArtwork?.logo ?? title.logo
+        if let poster = foundArtwork?.textlessPoster { return (poster, logo) }
+        if let logo, let crop = croppedBackdrop { return (crop, logo) }
         return nil
     }
 
+    private var croppedBackdrop: URL? {
+        (foundArtwork?.textlessBackdrop ?? artworkTitle?.textlessBackdrop).flatMap(PosterCrop.url(backdrop:))
+    }
+
+    /// A TMDB title carries its textless art. A Cinemeta title looks it up.
+    private var needsArtworkLookup: Bool {
+        guard let title = artworkTitle else { return false }
+        return title.textlessPoster == nil && title.textlessBackdrop == nil
+    }
+
     private var artworkLookupID: String? {
-        guard let title = artworkTitle, title.textlessPoster == nil else { return nil }
+        guard let title = artworkTitle, needsArtworkLookup else { return nil }
         let settings = model.metadataSettings
         return "\(title.kind.rawValue):\(title.id)-\(settings.titleRevision)-\(settings.tmdbRevision)"
     }
 
     private func findArtwork() async {
-        guard let title = artworkTitle, title.textlessPoster == nil else { return }
+        guard let title = artworkTitle, needsArtworkLookup else { return }
         let settings = model.metadataSettings
         let client = settings.client
         guard client.findsCardArtwork else { foundArtwork = nil; return }
         let key = "\(title.kind.rawValue):\(title.id)-\(settings.tmdbRevision)"
         let found = await CardArtworkCache.shared.artwork(key: key) { try? await client.cardArtwork(for: title) }
-        // Swap in the textless poster only once it can draw on the first
-        // frame, so the card never blanks between the two posters.
-        if let poster = found?.textlessPoster, ImagePipeline.shared.cached(poster) == nil {
+        // Swap in the textless poster or crop only once it can draw on the
+        // first frame, so the card never blanks between the two posters.
+        let poster = found?.textlessPoster
+            ?? found.flatMap { $0.logo == nil ? nil : $0.textlessBackdrop.flatMap(PosterCrop.url(backdrop:)) }
+        if let poster, ImagePipeline.shared.cached(poster) == nil {
             guard await ImagePipeline.shared.load(poster) != nil else { return }
         }
         guard !Task.isCancelled else { return }

@@ -123,12 +123,26 @@ struct DataServiceTests {
         #expect(results.first?.textlessPoster == URL(string: "https://image.tmdb.org/t/p/w500/plain.jpg"))
         #expect(results.first?.logo == URL(string: "https://image.tmdb.org/t/p/original/logo.png"))
         #expect(results.last?.textlessPoster == nil)
+        // List rows carry only genre IDs, so the names come from the details.
+        #expect(results.first?.genres == ["Drama", "Thriller"])
     }
 
     @Test func cardArtworkNeedsATMDBToken() async throws {
         let metadata = MetadataClient(preferences: .init(provider: .cinemeta), session: mockSession())
         #expect(!metadata.findsCardArtwork)
         #expect(try await metadata.cardArtwork(for: CatalogTitle(id: "tt40", kind: .movie, name: "Base")) == CardArtwork())
+    }
+
+    @Test func cardArtworkFallsBackToTheBestTextlessBackdrop() async throws {
+        let metadata = MetadataClient(preferences: .init(provider: .cinemeta, tmdbToken: "fixture-token"), session: mockSession())
+        var title = CatalogTitle(id: "tt41", kind: .movie, name: "Second")
+        title.tmdbID = 41
+        let artwork = try await metadata.cardArtwork(for: title)
+        // Every poster carries text, so the card crops the best voted
+        // backdrop with no language.
+        #expect(artwork.textlessPoster == nil)
+        #expect(artwork.textlessBackdrop == URL(string: "https://image.tmdb.org/t/p/w1280/scene-better.jpg"))
+        #expect(artwork.logo == URL(string: "https://image.tmdb.org/t/p/original/logo41.png"))
     }
 
     @Test func providerFallbackAndSearchLibraryMappingUseTheStoreRules() async throws {
@@ -243,7 +257,7 @@ private final class DataFixtureProtocol: URLProtocol, @unchecked Sendable {
             case "/3/search/tv" where value("query") == "a+b/c":
                 return (200, #"{"results":[]}"#)
             case "/3/movie/40" where value("append_to_response") == "external_ids,images":
-                return (200, #"{"id":40,"external_ids":{"imdb_id":"tt40"},"images":{"posters":[{"file_path":"/titled.jpg","iso_639_1":"en","vote_average":9},{"file_path":"/plain.jpg","iso_639_1":null,"vote_average":5}],"logos":[{"file_path":"/logo.png","iso_639_1":"en"}]}}"#)
+                return (200, #"{"id":40,"genres":[{"id":18,"name":"Drama"},{"id":53,"name":"Thriller"}],"external_ids":{"imdb_id":"tt40"},"images":{"posters":[{"file_path":"/titled.jpg","iso_639_1":"en","vote_average":9},{"file_path":"/plain.jpg","iso_639_1":null,"vote_average":5}],"logos":[{"file_path":"/logo.png","iso_639_1":"en"}]}}"#)
             case "/3/movie/41" where value("append_to_response") == "external_ids,images":
                 return (200, #"{"id":41,"external_ids":{"imdb_id":"tt41"}}"#)
             case "/3/movie/42" where value("append_to_response") == "external_ids,images":
@@ -253,6 +267,8 @@ private final class DataFixtureProtocol: URLProtocol, @unchecked Sendable {
             case "/3/movie/40" where value("append_to_response") == "credits,images,external_ids,release_dates":
                 return (200, #"{"id":40,"title":"Enriched","external_ids":{"imdb_id":"tt40"}}"#)
             case "/3/movie/40/recommendations": return (503, "{}")
+            case "/3/movie/41/images" where value("include_image_language") == "en,null":
+                return (200, #"{"id":41,"posters":[{"file_path":"/titled.jpg","iso_639_1":"en"}],"backdrops":[{"file_path":"/scene-en.jpg","iso_639_1":"en","vote_average":9},{"file_path":"/scene.jpg","iso_639_1":null,"vote_average":4},{"file_path":"/scene-better.jpg","iso_639_1":null,"vote_average":6}],"logos":[{"file_path":"/logo41.png","iso_639_1":"en"}]}"#)
             default: return (422, "{}")
             }
         case "v3-cinemeta.strem.io":
