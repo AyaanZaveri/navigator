@@ -73,7 +73,7 @@ public enum QuickConnectError: LocalizedError, Equatable, Sendable {
         case .disabled: "Quick Connect is turned off on this server."
         case .expired: "This code expired. Get a new code to try again."
         case .unknownCode: "No device is waiting with that code. Check the code and try again."
-        case .notAllowed: "Your account cannot authorize that device."
+        case .notAllowed: "Your account cannot authorize that device. Ask a server administrator for access."
         case .incompleteCode: "Enter the 6-digit code."
         case .rejected: "The server did not accept the request. Try again."
         case .unreachable: "Navigator could not reach the server. Check your connection and try again."
