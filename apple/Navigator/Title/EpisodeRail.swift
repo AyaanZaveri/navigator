@@ -26,6 +26,10 @@ struct EpisodeRail: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var scrolledID: String?
+    #if os(iOS)
+    /// The episodes a confirmed season download saves.
+    @State private var seasonDownload: [MediaItem]?
+    #endif
 
     var body: some View {
         let layout = EpisodeCardLayout(availableWidth: metrics.width, fontScale: TypeRole.body.fontScale(at: dynamicTypeSize))
@@ -34,15 +38,6 @@ struct EpisodeRail: View {
             HStack(spacing: Spacing.s) {
                 SeasonMenu(seasons: model.seasons, selected: model.season, choose: selectSeason)
                 Spacer(minLength: 0)
-                #if os(iOS)
-                if let downloadState, !episodes.isEmpty, !model.isLoadingEpisodes {
-                    SeasonDownloadButton(
-                        episodes: episodes,
-                        seasonName: model.seasons.first { $0.number == model.season }?.name ?? "Season \(model.season)",
-                        state: downloadState
-                    )
-                }
-                #endif
             }
             .padding(.horizontal, metrics.gutter)
             if model.isLoadingEpisodes {
@@ -77,6 +72,26 @@ struct EpisodeRail: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("episode-carousel")
+        #if os(iOS)
+        .confirmationDialog(
+            "Download \(seasonName)?",
+            isPresented: Binding { seasonDownload != nil } set: { if !$0 { seasonDownload = nil } },
+            titleVisibility: .visible,
+            presenting: seasonDownload
+        ) { items in
+            Button("Download ^[\(items.count) episode](inflect: true)") {
+                guard let downloadState, let service = app.service else { return }
+                downloadState.download(episodes: items, service: service, downloads: downloads, haptics: haptics)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Saves the default version of each episode that is not on this device yet. Downloads use Wi-Fi.")
+        }
+        #endif
+    }
+
+    private var seasonName: String {
+        model.seasons.first { $0.number == model.season }?.name ?? "Season \(model.season)"
     }
 
     private func card(_ episode: SeriesEpisode, layout: EpisodeCardLayout) -> EpisodeCard {
@@ -93,6 +108,15 @@ struct EpisodeRail: View {
             card.download = { [app, downloads, haptics] in
                 guard let service = app.service else { return }
                 downloadState.download(episode.item, service: service, downloads: downloads, haptics: haptics)
+            }
+            // The whole season is offered on every card while another
+            // episode of it is missing from the device.
+            let account = app.downloadAccount
+            let missing = model.seasonEpisodes.filter {
+                $0.isPlayable && downloadState.phase(for: $0.item.id, account: account, downloads: downloads) == .none
+            }
+            if missing.contains(where: { $0.id != episode.id }) {
+                card.downloadSeason = ("Download \(seasonName)", { seasonDownload = missing.map(\.item) })
             }
         }
         #endif
@@ -306,6 +330,8 @@ struct EpisodeCard: View {
     var downloadPhase: DownloadPhase?
     /// Offered in the context menu while the episode is not saved.
     var download: (() -> Void)?
+    /// Downloads the rest of the season, from the context menu.
+    var downloadSeason: (title: String, action: () -> Void)?
     /// The context menu's first item, when a tap does something other than
     /// play, as on a download that is still on its way.
     var primary: (title: String, systemImage: String)?
@@ -343,6 +369,9 @@ struct EpisodeCard: View {
             Button(primary?.title ?? "Play", systemImage: primary?.systemImage ?? "play.fill", action: play)
             if let download, downloadPhase == DownloadPhase.none {
                 Button("Download episode", systemImage: "arrow.down.circle", action: download)
+            }
+            if let downloadSeason {
+                Button(downloadSeason.title, systemImage: "square.and.arrow.down.on.square", action: downloadSeason.action)
             }
             if let remove {
                 Button(remove.title, systemImage: "trash", role: .destructive, action: remove.action)
