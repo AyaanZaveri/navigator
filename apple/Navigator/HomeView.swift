@@ -6,11 +6,24 @@ struct HomeView: View {
     @Environment(PlaybackController.self) private var playback
     @AppStorage("navigator.jellyfin-sign-in-offered") private var offeredSignIn = false
     @State private var showsSignIn = false
+    /// The store on screen. Signing in or out, or a setting that changes the
+    /// rows, swaps in a new store with nothing to show yet. Home keeps the
+    /// old rows until the new store has content or an error, instead of
+    /// dropping to the loading skeleton and back.
+    @State private var shownStore: HomeStore?
+
+    private var displayedStore: HomeStore {
+        let next = model.homeStore
+        guard let shownStore, shownStore !== next, shownStore.content != nil,
+              next.content == nil, next.error == nil else { return next }
+        return shownStore
+    }
 
     var body: some View {
         GeometryReader { proxy in
             let metrics = LayoutMetrics(container: proxy)
-            HomeFeed(store: model.homeStore, signedIn: model.service != nil, metrics: metrics,
+            let store = displayedStore
+            HomeFeed(store: store, signedIn: model.service != nil && store === model.homeStore, metrics: metrics,
                      bottomInset: proxy.safeAreaInsets.bottom) {
                 showsSignIn = true
             }
@@ -25,6 +38,7 @@ struct HomeView: View {
         }
         .background(Palette.background.ignoresSafeArea())
         .task(id: ObjectIdentifier(model.homeStore)) { await model.homeStore.load() }
+        .onChange(of: ObjectIdentifier(displayedStore), initial: true) { shownStore = displayedStore }
         .task(id: model.phase) {
             if model.phase == .signedOut, !offeredSignIn {
                 showsSignIn = true
