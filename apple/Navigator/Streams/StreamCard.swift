@@ -67,17 +67,21 @@ struct StreamCard: View {
                     }
                     .layoutPriority(1)
                     Spacer(minLength: 0)
-                    if let size = source.sizeLabel {
-                        Text(size)
-                            .navigatorFont(TypeRole.metadata.face(.semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(Palette.foreground)
+                    // The size and the ring read as one pair, so they sit
+                    // closer together than the gap that separates the name.
+                    HStack(spacing: Spacing.s) {
+                        if let size = source.sizeLabel {
+                            Text(size)
+                                .navigatorFont(TypeRole.metadata.face(.semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(Palette.foreground)
+                        }
+                        #if os(iOS)
+                        if let downloadPhase {
+                            DownloadRing(phase: downloadPhase, diameter: 18, tint: Palette.foreground, stroke: 1.5)
+                        }
+                        #endif
                     }
-                    #if os(iOS)
-                    if let downloadPhase {
-                        DownloadRing(phase: downloadPhase, diameter: 18, tint: Palette.foreground, stroke: 1.5)
-                    }
-                    #endif
                 }
                 if !source.stars.isEmpty {
                     HStack(spacing: Spacing.xxs) {
@@ -113,13 +117,15 @@ struct StreamCard: View {
         }
     }
 
-    /// The version's name as one run of text, so the source sits a word
-    /// space after the resolution ("2160p Remux"): the same size, a lighter
-    /// weight and the muted color.
+    /// The version's name as one run of text, so the source sits just over a
+    /// word space after the resolution ("2160p Remux"): the same size, a
+    /// lighter weight and the muted color.
     private var name: some View {
         var text = Text(heading).foregroundStyle(Palette.foreground)
         if source.resolution != nil, let label = source.source {
-            text = text + Text(" ") + Text(label)
+            // A word space plus 2 points: about 6 points at 15, between a
+            // plain space and the 8-point gap between separate items.
+            text = text + Text(" ").tracking(2) + Text(label)
                 .font(TypeRole.streamHeading.face(.medium).font)
                 .foregroundStyle(Palette.mutedForeground)
         }
