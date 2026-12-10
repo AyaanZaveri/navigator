@@ -24,6 +24,8 @@ public final class AppModel {
     public private(set) var service: JellyfinService?
 
     public let metadataSettings = MetadataSettings()
+    /// Skip segment actions, online skip timings and the still watching check.
+    public let playbackPreferences = PlaybackPreferences()
 
     /// Signed in, Home's discovery rows show only titles in the library
     /// (the mobile store build's Home). Off, they show every title, and the
