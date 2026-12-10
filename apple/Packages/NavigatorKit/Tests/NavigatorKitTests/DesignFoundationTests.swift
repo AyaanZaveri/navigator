@@ -170,8 +170,8 @@ struct WordmarkTests {
         let tall = Wordmark.posterCardSize(cardWidth: 200, aspect: 0.8, bounds: nil)
         // A long mark stops short of the edges; a tall one stops at the
         // height cap.
-        #expect(abs(long.width - 144) < 0.01)
-        #expect(tall.height == 60)
+        #expect(abs(long.width - 160) < 0.01)
+        #expect(abs(tall.height - 68) < 0.01)
         // Between those, ink area stays close, so no logo shouts.
         let areas = [long, stacked, medium].map { $0.width * $0.height }
         #expect(areas.max()! / areas.min()! < 1.6)

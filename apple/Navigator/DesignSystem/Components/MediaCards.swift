@@ -103,7 +103,7 @@ struct MediaCard: View {
                             TitleWordmark(
                                 url: composed.logo,
                                 title: item.name,
-                                slot: CGSize(width: (width * 0.8).rounded(), height: (width * 0.3).rounded()),
+                                slot: CGSize(width: (width * 0.8).rounded(), height: (width * 0.34).rounded()),
                                 alignment: .bottom,
                                 fallbackRole: .resumeWordmarkFallback,
                                 fallbackColor: .white,
