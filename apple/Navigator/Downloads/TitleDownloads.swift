@@ -35,10 +35,11 @@ final class TitleDownloadState {
     func download(_ item: MediaItem, zoomSource: String? = nil, service: JellyfinService, downloads: DownloadManager,
                   haptics: HapticsService) {
         guard preparing.insert(item.id).inserted else { return }
+        // Set with `preparing`, so the pill never shows "Starting" first.
+        findingVersions.insert(item.id)
         haptics.play(.impact)
         Task {
             defer { preparing.remove(item.id) }
-            findingVersions.insert(item.id)
             defer { findingVersions.remove(item.id) }
             do {
                 let selection = try await service.loadMediaSources(for: item)
@@ -171,9 +172,23 @@ struct TitleDownloadButton: View {
 
     private func label(_ phase: DownloadPhase, speed: String? = nil) -> some View {
         HStack(spacing: Spacing.s) {
-            DownloadRing(phase: phase, diameter: ControlMetrics.iconSize + 2)
+            // A wait of unknown length takes the system spinner; the ring
+            // appears once there is progress to show.
+            ZStack {
+                if phase.shimmers {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    DownloadRing(phase: phase, diameter: ControlMetrics.iconSize + 2)
+                }
+            }
+            .frame(width: ControlMetrics.iconSize + 2, height: ControlMetrics.iconSize + 2)
             text(phase, speed: speed)
         }
+        // The status changes in place, as a system button's does. A fade
+        // would show the old and new labels over each other at different
+        // widths. The percent and the ring keep their own animations.
+        .transaction { $0.animation = nil }
         .frame(maxWidth: .infinity)
     }
 
