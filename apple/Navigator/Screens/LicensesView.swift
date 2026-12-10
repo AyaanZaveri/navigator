@@ -196,8 +196,10 @@ struct LicensesView: View {
                             HStack(spacing: Spacing.m) {
                                 CreditLogoView(logo: license.logo, size: Self.logoSize)
                                 SubtitleRow(title: license.name, subtitle: license.summary)
+                                    #if os(iOS)
                                     // A letter tile is text too: start the separator at the name.
                                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+                                    #endif
                             }
                         }
                         .accessibilityLabel("\(license.name), \(license.summary)")
