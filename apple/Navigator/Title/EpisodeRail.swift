@@ -55,7 +55,7 @@ struct EpisodeRail: View {
                 .contentMargins(.horizontal, metrics.gutter, for: .scrollContent)
                 .scrollIndicators(.hidden)
                 .scrollClipDisabled()
-                .scrollTargetBehavior(.viewAligned)
+                .scrollTargetBehavior(.cardAligned)
                 .scrollPosition(id: $scrolledID, anchor: .leading)
                 .id(model.season)
                 .onAppear { focus(episodes) }

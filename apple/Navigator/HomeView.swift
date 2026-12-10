@@ -112,7 +112,7 @@ private struct HomeFeed: View {
                 if let content = store.content {
                     if signedIn, !resumeEntries.isEmpty {
                         MediaSection(title: "Continue Watching", id: "continue", metrics: metrics, items: resumeEntries,
-                                     gutter: metrics.homeRailGutter, snaps: false) { entry in
+                                     gutter: metrics.homeRailGutter) { entry in
                             ContinueCard(entry: entry, width: metrics.continueWidth, store: store)
                         }
                         .padding(.top, firstRailGap)
@@ -173,7 +173,6 @@ private struct HomeFeed: View {
     private func catalogs(_ sections: [CatalogSection]) -> some View {
         VStack(alignment: .leading, spacing: railGap) {
             ForEach(sections) { section in
-                // Catalog rails snap to cards, like the rails on a title page.
                 MediaSection(title: section.name, id: railID(section), metrics: metrics,
                              items: section.items, gutter: metrics.homeRailGutter) { entry in
                     // A title the library lacks opens the provider's title page.

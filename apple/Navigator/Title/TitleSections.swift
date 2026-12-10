@@ -300,7 +300,7 @@ struct CastRail: View {
             }
             .contentMargins(.horizontal, metrics.gutter, for: .scrollContent)
             .scrollIndicators(.hidden)
-            .scrollTargetBehavior(.viewAligned)
+            .scrollTargetBehavior(.cardAligned)
             .frame(height: layout.height)
         }
         .accessibilityElement(children: .contain)

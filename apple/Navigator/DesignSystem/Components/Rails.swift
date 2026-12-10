@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// A horizontally scrolling row of cards that starts at the gutter, snaps to
-/// cards (unless `snaps` is off, as for Continue Watching on Home), and lets
-/// lifted or zooming cards draw past its edges.
+/// cards unless `snaps` is off, and lets lifted or zooming cards draw past
+/// its edges.
 struct HorizontalRail<Item: Identifiable, Card: View>: View {
     let items: [Item]
     let metrics: LayoutMetrics
@@ -26,12 +26,19 @@ struct HorizontalRail<Item: Identifiable, Card: View>: View {
     }
 }
 
+extension ScrollTargetBehavior where Self == ViewAlignedScrollTargetBehavior {
+    /// How every card rail snaps, as in Apple's apps: a fling keeps all its
+    /// momentum, then the rail settles with the nearest card at the gutter.
+    /// The default limit caps a fling at a few cards on iPhone.
+    static var cardAligned: Self { .viewAligned(limitBehavior: .never) }
+}
+
 private struct CardSnapping: ViewModifier {
     let enabled: Bool
 
     func body(content: Content) -> some View {
         if enabled {
-            content.scrollTargetBehavior(.viewAligned)
+            content.scrollTargetBehavior(.cardAligned)
         } else {
             content
         }
