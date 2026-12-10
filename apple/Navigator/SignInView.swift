@@ -144,13 +144,17 @@ struct SignInForm: View {
     }
 
     var body: some View {
-        Group {
+        // One place for both, so the outgoing view fades where it stands
+        // while the incoming one rises in, and the drawer resizes once.
+        ZStack(alignment: .top) {
             if usingQuickConnect, let quickConnectServer {
                 QuickConnectPanel(server: quickConnectServer) {
-                    usingQuickConnect = false
+                    withAnimation(Motion.easeOut(0.3)) { usingQuickConnect = false }
                 }
+                .transition(.reveal(reduceMotion: reduceMotion))
             } else {
                 passwordForm
+                    .transition(.reveal(reduceMotion: reduceMotion))
             }
         }
         .task(id: address) { await findQuickConnect() }
@@ -196,7 +200,7 @@ struct SignInForm: View {
                         error = nil
                         missing = nil
                         focus = nil
-                        usingQuickConnect = true
+                        withAnimation(Motion.easeOut(0.3)) { usingQuickConnect = true }
                     } label: {
                         Text("Use Quick Connect")
                             .frame(maxWidth: .infinity, minHeight: LayoutMetrics.isTV ? nil : 52)
@@ -325,6 +329,7 @@ private struct QuickConnectPanel: View {
 
     @Environment(AppModel.self) private var model
     @Environment(HapticsService.self) private var haptics
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var code: QuickConnectCode?
     @State private var error: String?
     /// Bumped by "Get a new code" to start the task again.
@@ -332,19 +337,27 @@ private struct QuickConnectPanel: View {
 
     var body: some View {
         VStack(spacing: 24) {
-            if let error {
-                Text(error)
-                    .navigatorFont(.notice)
-                    .foregroundStyle(Palette.destructive)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityIdentifier("quick-connect-error")
-            } else if let code {
-                codeView(code.code)
-            } else {
+            // The code block keeps its height from the first frame, so the
+            // drawer does not shrink to a spinner and grow again. The spinner,
+            // the code and an error swap inside it.
+            ZStack {
+                codeView(code?.code ?? "000000", shown: code != nil && error == nil)
+
                 ProgressView()
-                    .frame(minHeight: 52)
+                    .opacity(code == nil && error == nil ? 1 : 0)
+                    .animation(Motion.easeOut(0.15), value: code == nil && error == nil)
                     .accessibilityLabel("Getting a code")
+                    .accessibilityHidden(code != nil || error != nil)
+
+                if let error {
+                    Text(error)
+                        .navigatorFont(.notice)
+                        .foregroundStyle(Palette.destructive)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityIdentifier("quick-connect-error")
+                        .transition(.reveal(reduceMotion: reduceMotion))
+                }
             }
 
             VStack(spacing: Spacing.m) {
@@ -358,6 +371,7 @@ private struct QuickConnectPanel: View {
                     }
                     .pillButton(.action)
                     .accessibilityIdentifier("quick-connect-retry")
+                    .transition(.reveal(reduceMotion: reduceMotion))
                 }
 
                 Button {
@@ -374,7 +388,9 @@ private struct QuickConnectPanel: View {
         .task(id: attempt) { await run() }
     }
 
-    private func codeView(_ digits: String) -> some View {
+    /// The code, the hint and the waiting line. Laid out before the code
+    /// arrives to hold the drawer's height, then revealed one after another.
+    private func codeView(_ digits: String, shown: Bool) -> some View {
         VStack(spacing: Spacing.s) {
             Text(digits)
                 .navigatorFont(.code)
@@ -388,6 +404,7 @@ private struct QuickConnectPanel: View {
                 .accessibilityLabel("Quick Connect code")
                 .accessibilityValue(QuickConnect.spokenCode(digits))
                 .accessibilityIdentifier("quick-connect-code")
+                .modifier(Reveal(shown: shown, delay: 0))
 
             Text("Enter this code in Jellyfin on a device that is signed in.")
                 .navigatorFont(.caption)
@@ -395,6 +412,7 @@ private struct QuickConnectPanel: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, Spacing.s)
+                .modifier(Reveal(shown: shown, delay: 0.1))
 
             HStack(spacing: Spacing.s) {
                 ProgressView()
@@ -403,13 +421,17 @@ private struct QuickConnectPanel: View {
                     .foregroundStyle(Palette.mutedForeground)
             }
             .accessibilityElement(children: .combine)
+            .modifier(Reveal(shown: shown, delay: 0.2))
         }
         .frame(maxWidth: .infinity)
+        .accessibilityHidden(!shown)
     }
 
     private func run() async {
-        error = nil
-        code = nil
+        withAnimation(Motion.easeOut(0.15)) {
+            error = nil
+            code = nil
+        }
         do {
             let issued = try await model.initiateQuickConnect(on: server)
             code = issued
@@ -419,10 +441,53 @@ private struct QuickConnectPanel: View {
             // Cancel or the view going away stopped polling.
         } catch {
             guard !Task.isCancelled else { return }
-            code = nil
-            self.error = error.localizedDescription
+            withAnimation(Motion.easeOut(0.3)) {
+                code = nil
+                self.error = error.localizedDescription
+            }
             AccessibilityNotification.Announcement(error.localizedDescription).post()
         }
+    }
+}
+
+/// The sign-in sheet's entrance for content that arrives late: opacity, a
+/// 4-point blur and a 12-point rise over 300 ms, ease-out. It leaves with a
+/// 150 ms fade. Under Reduce Motion it only fades.
+private struct Reveal: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let shown: Bool
+    let delay: Double
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(RevealEffect(hidden: !shown, reduceMotion: reduceMotion))
+            .animation(shown ? Motion.easeOut(0.3).delay(delay) : Motion.easeOut(0.15), value: shown)
+    }
+}
+
+private struct RevealEffect: ViewModifier {
+    let hidden: Bool
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        let move = hidden && !reduceMotion
+        content
+            .opacity(hidden ? 0 : 1)
+            .blur(radius: move ? 4 : 0)
+            .offset(y: move ? 12 : 0)
+    }
+}
+
+private extension AnyTransition {
+    /// `Reveal` as an insertion, with a 150 ms fade as the removal.
+    static func reveal(reduceMotion: Bool) -> AnyTransition {
+        .asymmetric(
+            insertion: .modifier(
+                active: RevealEffect(hidden: true, reduceMotion: reduceMotion),
+                identity: RevealEffect(hidden: false, reduceMotion: reduceMotion)
+            ).animation(Motion.easeOut(0.3)),
+            removal: .opacity.animation(Motion.easeOut(0.15))
+        )
     }
 }
 

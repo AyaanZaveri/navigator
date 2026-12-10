@@ -74,7 +74,7 @@ The player is Navigator's own chrome over AetherEngine, ported from the Expo pla
 
 ## Quick Connect
 
-When the typed server has Quick Connect on, the sign-in form offers Use Quick Connect. It shows a 6-digit code, checks every 4 seconds until a signed-in device approves it, and then saves the session as password sign-in does. Signed in, Settings has Authorize a device, which approves another device's code. The rules (code format, polling, error mapping) are in `QuickConnect.swift` in NavigatorKit. The demo server has Quick Connect on.
+When the typed server has Quick Connect on, the sign-in form offers Use Quick Connect. It shows a 6-digit code, checks every 1.5 seconds until a signed-in device approves it, and then saves the session as password sign-in does. Signed in, Settings has Authorize a device, which approves another device's code. The rules (code format, polling, error mapping) are in `QuickConnect.swift` in NavigatorKit. The demo server has Quick Connect on.
 
 ## Demo data
 

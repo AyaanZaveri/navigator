@@ -76,9 +76,10 @@ private actor Counter {
 struct QuickConnectPollingTests {
     let polling = QuickConnectPolling(interval: .seconds(4), maxConsecutiveFailures: 3, lifetime: .seconds(20))
 
-    @Test func standardPollsEveryFourSecondsForTenMinutes() {
-        #expect(QuickConnectPolling.standard.interval == .seconds(4))
-        #expect(QuickConnectPolling.standard.maxAttempts == 150)
+    @Test func standardPollsEveryOneAndAHalfSecondsForTenMinutes() {
+        #expect(QuickConnectPolling.standard.interval == .milliseconds(1500))
+        #expect(QuickConnectPolling.standard.maxAttempts == 400)
+        #expect(QuickConnectPolling.standard.maxConsecutiveFailures == 8)
     }
 
     @Test func returnsOnceApproved() async throws {

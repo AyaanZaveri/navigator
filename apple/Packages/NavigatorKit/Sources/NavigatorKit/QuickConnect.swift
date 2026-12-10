@@ -125,7 +125,10 @@ public struct QuickConnectPolling: Sendable {
     /// How long a code lives. Jellyfin drops a request after 10 minutes.
     public var lifetime: Duration
 
-    public static let standard = QuickConnectPolling(interval: .seconds(4), maxConsecutiveFailures: 3, lifetime: .seconds(600))
+    /// A check every 1.5 seconds, so approval lands within about the time
+    /// the drawer takes to close. Each check is one small request. Eight
+    /// failures in a row (about 12 seconds) ride out a brief network drop.
+    public static let standard = QuickConnectPolling(interval: .milliseconds(1500), maxConsecutiveFailures: 8, lifetime: .seconds(600))
 
     public init(interval: Duration, maxConsecutiveFailures: Int, lifetime: Duration) {
         self.interval = interval
