@@ -186,8 +186,8 @@ private struct PlayerContent: View {
             transport(layout: layout)
         }
 
-        if live, let feedback = model.seekFeedback {
-            seekFeedback(feedback, size: size)
+        if live {
+            PlayerSeekFeedback(feedback: model.seekFeedback, layout: layout, size: size)
         }
 
         if model.failed {
@@ -279,19 +279,6 @@ private struct PlayerContent: View {
                 }
             }
         }
-    }
-
-    private func seekFeedback(_ feedback: PlayerModel.SeekFeedback, size: CGSize) -> some View {
-        PlayerStatusPill {
-            PlayerIconView(icon: feedback.forward ? .chevronsRight : .chevronsLeft, size: 16)
-            PlayerStatusText(text: feedback.forward ? "+\(feedback.amount)s" : "-\(feedback.amount)s")
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: feedback.forward ? .topTrailing : .topLeading)
-        .padding(.top, size.height * 0.28)
-        .padding(feedback.forward ? .trailing : .leading, size.width * 0.14)
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("player-seek-feedback")
     }
 
     // MARK: Error
