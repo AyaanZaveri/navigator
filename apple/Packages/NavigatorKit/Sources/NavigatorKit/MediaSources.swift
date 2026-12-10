@@ -177,13 +177,16 @@ public struct StreamSelection: Equatable, Sendable {
 }
 
 extension JellyfinService {
-    public func loadMediaSources(itemID: String, itemName: String? = nil) async throws -> StreamSelection {
-        let response = try await client.send(Paths.getPlaybackInfo(itemID: itemID, userID: session.userID)).value
+    /// `reload` skips the local URL cache, so Refresh asks the server again.
+    public func loadMediaSources(itemID: String, itemName: String? = nil, reload: Bool = false) async throws -> StreamSelection {
+        let response = try await client.send(Paths.getPlaybackInfo(itemID: itemID, userID: session.userID)) { request in
+            if reload { request.cachePolicy = .reloadIgnoringLocalCacheData }
+        }.value
         return Self.streamSelection(response.mediaSources ?? [], itemID: itemID, itemName: itemName, serverName: session.serverName ?? "Jellyfin")
     }
 
-    public func loadMediaSources(for item: MediaItem) async throws -> StreamSelection {
-        try await loadMediaSources(itemID: item.id, itemName: item.name)
+    public func loadMediaSources(for item: MediaItem, reload: Bool = false) async throws -> StreamSelection {
+        try await loadMediaSources(itemID: item.id, itemName: item.name, reload: reload)
     }
 
     public func loadMediaSources(for entry: CatalogEntry, episode: EpisodeCoordinates? = nil,

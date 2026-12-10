@@ -92,6 +92,8 @@ struct StreamScreen: View {
     let request: StreamRequest
     let close: () -> Void
     let choose: (StreamRequest, JellyfinMediaSource) -> Void
+    /// Saves a version from the touch and hold menu, in play mode.
+    var download: ((StreamRequest, JellyfinMediaSource) -> Void)?
 
     @Environment(AppModel.self) private var app
     #if os(iOS)
@@ -112,10 +114,12 @@ struct StreamScreen: View {
     @State private var logoAnalysis: WordmarkAnalysis?
     private static let space = "stream-content"
 
-    init(request: StreamRequest, close: @escaping () -> Void, choose: @escaping (StreamRequest, JellyfinMediaSource) -> Void) {
+    init(request: StreamRequest, close: @escaping () -> Void, choose: @escaping (StreamRequest, JellyfinMediaSource) -> Void,
+         download: ((StreamRequest, JellyfinMediaSource) -> Void)? = nil) {
         self.request = request
         self.close = close
         self.choose = choose
+        self.download = download
         _selection = State(initialValue: request.selection)
     }
 
@@ -390,15 +394,27 @@ struct StreamScreen: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(results) { source in
                     #if os(iOS)
-                    HStack(spacing: Spacing.s) {
+                    Group {
                         if request.purpose == .download {
                             // The whole card downloads, so its ring sits
-                            // after the size instead of beside the card.
+                            // after the size.
                             StreamCard(source: source, hint: "Downloads this file",
                                        downloadPhase: downloadPhase(source)) { select(source) }
                         } else {
-                            StreamCard(source: source) { select(source) }
-                            StreamDownloadAction(item: request.item, source: source)
+                            // A tap plays. Touch and hold offers Play or
+                            // Download; once saved, the ring after the size
+                            // shows the file.
+                            let phase = downloadPhase(source)
+                            StreamCard(source: source, downloadPhase: phase == .none ? nil : phase) { select(source) }
+                                .contextMenu {
+                                    Button("Play", systemImage: "play.fill") { select(source) }
+                                    if let download {
+                                        Button(phase == .none ? "Download" : phase.label, systemImage: "arrow.down.circle") {
+                                            download(request, source)
+                                        }
+                                        .disabled(phase != .none)
+                                    }
+                                }
                         }
                     }
                     .padding(.bottom, Spacing.m)
@@ -460,7 +476,7 @@ struct StreamScreen: View {
         refreshing = true
         Task {
             defer { refreshing = false }
-            guard let fresh = try? await service.loadMediaSources(for: request.item) else { return }
+            guard let fresh = try? await service.loadMediaSources(for: request.item, reload: true) else { return }
             selection = fresh
             let available = Set(fresh.filterGroups.flatMap { $0.options.map(\.id) })
             filters.formIntersection(available)
@@ -789,6 +805,53 @@ private struct StreamToolbar: View {
     }
 }
 
+/// The Refresh arrows turn while streams load, instead of giving way to a
+/// spinner, so the control keeps its shape. A turn takes 0.8 seconds on a
+/// linear clock. When the load ends, the arrows finish the turn they are
+/// on and stop upright, so even a fast refresh shows one full turn. With
+/// Reduce Motion the arrows dim instead.
+private struct RefreshGlyph: View {
+    let spinning: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var start: Date?
+    @State private var stop: Date?
+
+    static let turn: TimeInterval = 0.8
+
+    var body: some View {
+        TimelineView(.animation(paused: start == nil)) { context in
+            LucideIcon(.refreshCw, size: 18)
+                .rotationEffect(.degrees(angle(at: context.date)))
+                .opacity(reduceMotion && spinning ? 0.45 : 1)
+        }
+        .onChange(of: spinning, initial: true) { _, now in
+            guard !reduceMotion else { return }
+            if now {
+                if start == nil { start = .now }
+                stop = nil
+            } else if let start {
+                let turns = (Date.now.timeIntervalSince(start) / Self.turn).rounded(.up)
+                let end = start.addingTimeInterval(max(1, turns) * Self.turn)
+                stop = end
+                Task {
+                    try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
+                    if stop == end {
+                        self.start = nil
+                        self.stop = nil
+                    }
+                }
+            }
+        }
+    }
+
+    private func angle(at date: Date) -> Double {
+        guard let start else { return 0 }
+        let now = min(date, stop ?? date)
+        return now.timeIntervalSince(start) / Self.turn * 360
+    }
+}
+
 /// Refresh and Filters in one compact glass capsule. With filters on, the
 /// count follows the Filters icon.
 private struct StreamControlGroup: View {
@@ -809,15 +872,12 @@ private struct StreamControlGroup: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Button(action: refresh) {
-                Group {
-                    if refreshing {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        LucideIcon(.refreshCw, size: 18)
-                    }
-                }
-                .frame(width: Self.segment, height: ControlMetrics.compactHeight)
+            Button {
+                haptics.play(.selection)
+                refresh()
+            } label: {
+                RefreshGlyph(spinning: refreshing)
+                    .frame(width: Self.segment, height: ControlMetrics.compactHeight)
                 .contentShape(Rectangle())
             }
             .disabled(refreshing)

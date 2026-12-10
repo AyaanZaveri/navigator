@@ -196,12 +196,7 @@ struct TitleScreen: View {
         // Shuffle or the episode card, so the standard back swipe, swipe down
         // and pinch close it and it zooms back into its source.
         .navigationDestination(isPresented: streamsShown) {
-            if let streams {
-                StreamScreen(request: streams, close: { self.streams = nil }, choose: choose)
-                    .id(streams.id)
-                    .navigationBackground()
-                    .zoomDestination(streamSource)
-            }
+            if let streams { streamPage(streams) }
         }
         // Reloads when Settings changes the metadata source, so the artwork follows it.
         .task(id: "\(item.id)-\(metadataSettings?.titleRevision ?? 0)") {
@@ -555,6 +550,27 @@ struct TitleScreen: View {
                 playError = "Could not load streams."
             }
         }
+    }
+
+    private func streamPage(_ streams: StreamRequest) -> some View {
+        StreamScreen(request: streams, close: { self.streams = nil }, choose: choose, download: streamDownload)
+            .id(streams.id)
+            .navigationBackground()
+            .zoomDestination(streamSource)
+    }
+
+    /// Download from the Streams page's touch and hold menu. The page
+    /// stays open, and the card's ring shows the transfer.
+    private var streamDownload: ((StreamRequest, JellyfinMediaSource) -> Void)? {
+        #if os(iOS)
+        guard access == nil, app.service != nil else { return nil }
+        return { request, source in
+            guard let service = app.service else { return }
+            downloadState.download(request.item, source: source, service: service, downloads: downloads, haptics: haptics)
+        }
+        #else
+        return nil
+        #endif
     }
 
     private func choose(_ request: StreamRequest, _ source: JellyfinMediaSource) {

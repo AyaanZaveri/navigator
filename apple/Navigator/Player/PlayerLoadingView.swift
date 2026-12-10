@@ -101,7 +101,7 @@ struct PlayerLoadingView: View {
     }
 }
 
-/// A 3-point track with one segment that travels left to right every 1.6
+/// A 3-point track with one segment that travels left to right every 1.3
 /// seconds and never stops. Its front leads on an ease-out and its back
 /// follows on an ease-in, so the segment stretches across the middle and
 /// shrinks into each end: a steady flow with no dwell at the edges, which
@@ -112,7 +112,7 @@ private struct LoadingBar: View {
     let reduceMotion: Bool
     var active = true
 
-    static let period = 1.6
+    static let period = 1.3
     /// The front pulls away early and eases into the far end.
     static let head = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.25, y: 0.1), endControlPoint: UnitPoint(x: 0.25, y: 1))
     /// The back holds, then catches up. The pair mirror each other, so the
