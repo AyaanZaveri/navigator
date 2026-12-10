@@ -272,6 +272,23 @@ struct SkipTimingCacheTests {
         #expect(await future.entry(for: hit) == nil)
     }
 
+    @Test func theIntroDBAnswersLastOneDay() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let clock = TestClock(Date(timeIntervalSince1970: 1_000_000))
+        let cache = SkipTimingCache(directory: directory, now: clock.read)
+        let hit = SkipTimingCache.Key(source: .theIntroDB, id: "tvdb:1", season: 1, episode: 1, durationSeconds: 1300)
+        let miss = SkipTimingCache.Key(source: .theIntroDB, id: "tvdb:1", season: 1, episode: 2, durationSeconds: 1300)
+        try await cache.save(Data("{}".utf8), for: hit, hasSegments: true)
+        try await cache.save(nil, for: miss, hasSegments: false)
+        clock.advance(by: 86_400 - 1)
+        #expect(await cache.entry(for: hit) != nil)
+        #expect(await cache.entry(for: miss) != nil)
+        clock.advance(by: 2)
+        #expect(await cache.entry(for: hit) == nil)
+        #expect(await cache.entry(for: miss) == nil)
+    }
+
     @Test func boundsEntriesAndIgnoresBrokenFiles() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -111,7 +111,7 @@ Port the desktop fixtures and cases as Swift Testing tests:
 - Each request has a 5 s timeout.
 - Results arrive one by one. The plan re-merges as each provider answers, so a slow one never delays the first pill.
 - Disk cache:
-  - Hits are kept 30 days, misses 3 days.
+  - Hits are kept 30 days, misses 3 days. TheIntroDB answers last one day, because its terms allow only temporary caching.
   - The key is the provider, the ID, season, episode, and the runtime rounded to 10 s.
 - Respect 429 responses and `X-RateLimit-Reset`.
 - No API keys.

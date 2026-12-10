@@ -42,6 +42,15 @@ public actor SkipTimingCache {
     public static let shared = SkipTimingCache(directory: URL.cachesDirectory.appending(path: "Navigator/SkipTimings"))
     public static let hitLifetime: TimeInterval = 30 * 24 * 60 * 60
     public static let missLifetime: TimeInterval = 3 * 24 * 60 * 60
+    /// TheIntroDB's terms allow only temporary client-side caching for
+    /// performance, so its answers last one day, found or not.
+    public static let theIntroDBLifetime: TimeInterval = 24 * 60 * 60
+
+    /// How long an answer from this source stays valid.
+    public static func lifetime(source: SkipSegment.Source, hasSegments: Bool) -> TimeInterval {
+        if source == .theIntroDB { return theIntroDBLifetime }
+        return hasSegments ? hitLifetime : missLifetime
+    }
 
     static let maxEntries = 500
     static let maxBodyBytes = 16 * 1024
@@ -67,7 +76,7 @@ public actor SkipTimingCache {
     /// The saved answer for this key, or nil when there is none or it expired.
     public func entry(for key: Key) -> Entry? {
         let time = now()
-        return load().first { $0.key == key && Self.valid($0.entry, now: time) }?.entry
+        return load().first { $0.key == key && Self.valid($0, now: time) }?.entry
     }
 
     /// Saves an answer. A body over 16 KB is not saved. Keeps the newest
@@ -75,7 +84,7 @@ public actor SkipTimingCache {
     public func save(_ body: Data?, for key: Key, hasSegments: Bool) throws {
         if let body, body.count > Self.maxBodyBytes { return }
         let time = now()
-        var saved = load().filter { $0.key != key && Self.valid($0.entry, now: time) }
+        var saved = load().filter { $0.key != key && Self.valid($0, now: time) }
         saved.insert(Record(key: key, entry: Entry(body: body, hasSegments: hasSegments, savedAt: time)), at: 0)
         saved = Array(saved.prefix(Self.maxEntries))
         let encoder = JSONEncoder()
@@ -94,8 +103,9 @@ public actor SkipTimingCache {
         if FileManager.default.fileExists(atPath: file.path()) { try FileManager.default.removeItem(at: file) }
     }
 
-    private static func valid(_ entry: Entry, now: Date) -> Bool {
-        let lifetime = entry.hasSegments ? hitLifetime : missLifetime
+    private static func valid(_ record: Record, now: Date) -> Bool {
+        let entry = record.entry
+        let lifetime = lifetime(source: record.key.source, hasSegments: entry.hasSegments)
         return entry.savedAt > now.addingTimeInterval(-lifetime) && entry.savedAt <= now.addingTimeInterval(60)
     }
 
