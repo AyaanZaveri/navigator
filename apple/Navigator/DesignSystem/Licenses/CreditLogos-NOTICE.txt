@@ -39,13 +39,23 @@ Navigator: the Navigator app icon, GPL-3.0-only
 Rotten Tomatoes: Tomatometer Fresh icon, Rotten Tomatoes trademark
   https://www.rottentomatoes.com/assets/pizza-pie/images/icons/tomatometer/tomatometer-fresh.149b5e8adc3.svg
   See https://www.rottentomatoes.com/help_desk/licensing
+SkipDB: SkipDB logo (skipdb_256.png), SkipDB trademark
+  https://skipdb.tv/skipdb_256.png
 Swift packages (swift-atomics, swift-collections, swift-nio,
 swift-nio-transport-services): Swift logo, Apple Inc. trademark
   https://github.com/swiftlang/swift-org-website/blob/main/assets/images/swift.svg
   Cropped to the icon. Swift and the Swift logo are trademarks of Apple Inc.
+TheIntroDB: CC BY-SA 4.0, (c) TheIntroDB
+  https://github.com/TheIntroDB/theintrodb-assets/blob/main/logo.svg
+  https://creativecommons.org/licenses/by-sa/4.0/
+  Changed: one open subpath is closed, the path data is on one line and
+  the gradient is written in user space units. This version is also
+  licensed under CC BY-SA 4.0.
 TMDB: TMDB square logo, TMDB trademark
   https://www.themoviedb.org/about/logos-attribution
   This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 Entries with no logo of their own (Anime4K, libdovi, libzvbi, zimg,
 Sunghyun Sans and Network logos) show a letter or a Lucide icon instead.
+IntroDB shows a letter too: its terms ask apps not to copy its logos or
+branding (https://introdb.app/docs/terms).
