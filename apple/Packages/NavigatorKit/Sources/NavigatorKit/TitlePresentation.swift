@@ -67,14 +67,40 @@ public struct ArtworkToolbar: Equatable, Sendable {
     public let height: Double
     public let backGutter: Double
 
+    /// The iPadOS floating tab bar: 8 points below the status bar, 44 tall.
+    public static let tabBarTopGap: Double = 8
+    public static let tabBarHeight: Double = 44
+    /// Half the width of the three-tab floating bar (about 270 points),
+    /// with room for larger text.
+    public static let tabBarHalfWidth: Double = 150
+
     /// `tablet` moves Back toward the leading edge and lowers the controls,
     /// as the mobile iPad header does.
-    public init(topInset: Double, fontScale: Double, gutter: Double, tablet: Bool) {
+    ///
+    /// `windowTopInset` is the window's own top inset (the status bar). When
+    /// the page's `topInset` is larger, the floating tab bar sits at the top,
+    /// and Back moves up into the tab bar's row, as a navigation bar does on
+    /// iPadOS. Back then lines up with the content gutter.
+    public init(topInset: Double, fontScale: Double, gutter: Double, tablet: Bool, windowTopInset: Double? = nil) {
+        let controlHeight = max(48, 42 * fontScale)
+        if Self.sharesTabBarRow(topInset: topInset, windowTopInset: windowTopInset, tablet: tablet), let windowTopInset {
+            paddingTop = windowTopInset + Self.tabBarTopGap + (Self.tabBarHeight - controlHeight) / 2
+            paddingBottom = 16
+            height = paddingTop + controlHeight + paddingBottom
+            backGutter = gutter
+            return
+        }
         let topGap: Double = tablet ? 8 : topInset > 0 ? 0 : 4
         paddingTop = topInset + topGap
         paddingBottom = 24 - topGap
-        height = paddingTop + max(48, 42 * fontScale) + paddingBottom
+        height = paddingTop + controlHeight + paddingBottom
         backGutter = tablet ? min(gutter, 16) : gutter
+    }
+
+    /// Whether Back shares the row of the iPad floating tab bar.
+    public static func sharesTabBarRow(topInset: Double, windowTopInset: Double?, tablet: Bool) -> Bool {
+        guard tablet, let windowTopInset else { return false }
+        return topInset > windowTopInset + tabBarHeight / 2
     }
 
     /// How far the toolbar surface and the compact title have faded in, each

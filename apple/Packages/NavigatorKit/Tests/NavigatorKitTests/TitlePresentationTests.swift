@@ -51,6 +51,21 @@ struct ArtworkToolbarTests {
         #expect(tablet.backGutter == 16)
     }
 
+    @Test func tabletBackSharesTheFloatingTabBarRow() {
+        // Status bar 24, tab bar 32 to 76, page safe area below it.
+        let row = ArtworkToolbar(topInset: 96, fontScale: 1, gutter: 32, tablet: true, windowTopInset: 24)
+        // The 48-point Back target is centered on the tab bar at 54.
+        #expect(row.paddingTop + 24 == 24 + 8 + 22)
+        #expect(row.backGutter == 32)
+        #expect(row.height == 30 + 48 + 16)
+        // No tab bar inset (the stream page hides the bar): unchanged.
+        let hidden = ArtworkToolbar(topInset: 24, fontScale: 1, gutter: 32, tablet: true, windowTopInset: 24)
+        #expect(hidden == ArtworkToolbar(topInset: 24, fontScale: 1, gutter: 32, tablet: true))
+        // Phones never move.
+        let phone = ArtworkToolbar(topInset: 62, fontScale: 1, gutter: 16, tablet: false, windowTopInset: 24)
+        #expect(phone == ArtworkToolbar(topInset: 62, fontScale: 1, gutter: 16, tablet: false))
+    }
+
     @Test func progressIsReversibleAndBounded() {
         let rest = ArtworkToolbar.progress(scrollY: 0, titleTop: 400, titleHeight: 100, toolbarHeight: 134)
         #expect(rest.surface == 0 && rest.title == 0)

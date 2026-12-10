@@ -75,11 +75,23 @@ struct TitleScreen: View {
 
     private var metadata: MetadataClient { metadataSettings?.client ?? MetadataClient() }
 
+    /// The window's top safe area (the status bar), without the inset the
+    /// iPad floating tab bar adds. Back moves into the tab bar's row.
+    private var windowTopInset: CGFloat? {
+        #if os(iOS)
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        return scene?.keyWindow?.safeAreaInsets.top
+        #else
+        nil
+        #endif
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let metrics = LayoutMetrics(container: proxy)
             let topInset = streams == nil ? proxy.safeAreaInsets.top : openTopInset
-            let page = TitlePageGeometry(metrics: metrics, topInset: topInset, logo: logoAnalysis)
+            let page = TitlePageGeometry(metrics: metrics, topInset: topInset, windowTopInset: windowTopInset, logo: logoAnalysis)
             ZStack(alignment: .top) {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -433,7 +445,7 @@ struct TitlePageGeometry {
     let wordmarkSlot: CGSize
     let compact: (inset: Double, width: Double, height: Double)
 
-    init(metrics: LayoutMetrics, topInset: CGFloat, logo: WordmarkAnalysis?) {
+    init(metrics: LayoutMetrics, topInset: CGFloat, windowTopInset: CGFloat? = nil, logo: WordmarkAnalysis?) {
         self.metrics = metrics
         self.topInset = topInset
         let width = Double(metrics.width)
@@ -444,9 +456,17 @@ struct TitlePageGeometry {
         identityGap = TitleLayout.identityGap(roomy: roomy)
         let gutter = TitleLayout.gutter(roomy: roomy)
         bodyWidth = max(1, width - 2 * gutter)
-        toolbar = ArtworkToolbar(topInset: Double(topInset), fontScale: 1, gutter: gutter, tablet: tablet)
+        let windowTop = windowTopInset.map(Double.init)
+        toolbar = ArtworkToolbar(topInset: Double(topInset), fontScale: 1, gutter: gutter, tablet: tablet, windowTopInset: windowTop)
         wordmarkSlot = Wordmark.detailSize(availableWidth: Double(bodyWidth), roomy: roomy, aspect: logo?.aspect, bounds: logo?.bounds)
-        compact = TitleLayout.compactWordmark(safeWidth: width, gutter: gutter, roomy: roomy, aspect: logo?.aspect, bounds: logo?.bounds, leadingTablet: tablet)
+        var compact = TitleLayout.compactWordmark(safeWidth: width, gutter: gutter, roomy: roomy, aspect: logo?.aspect, bounds: logo?.bounds, leadingTablet: tablet)
+        if ArtworkToolbar.sharesTabBarRow(topInset: Double(topInset), windowTopInset: windowTop, tablet: tablet) {
+            // The compact title shares the row with the centered tab bar, so
+            // it stops 12 points before the bar.
+            let room = width / 2 - ArtworkToolbar.tabBarHalfWidth - Spacing.m - compact.inset
+            compact.width = max(80, min(compact.width, room))
+        }
+        self.compact = compact
     }
 }
 
