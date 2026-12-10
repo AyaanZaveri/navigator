@@ -291,7 +291,10 @@ struct StreamScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             listControls
         }
-        .padding(.bottom, Spacing.xs)
+        // The 40-point glass sits 4 points inside its 48-point row, so
+        // this leaves 16 visible points over the first card: more than the
+        // 12 between cards, so the controls read as part of the heading.
+        .padding(.bottom, Spacing.m)
     }
 
     /// Refresh, then Filters: an icon until a filter is on, then the
