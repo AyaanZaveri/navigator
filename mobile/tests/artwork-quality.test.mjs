@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { artworkCandidates, artworkSourcesExhausted, artworkSampleSource, carouselArtworkCandidates, detailLogoSources, displayArtworkUrl, episodeArtworkSampleUrl, heroArtworkCandidates, heroLogoFallback, retryExhaustedArtwork } from '../lib/artwork-quality.ts';
+import { artworkCandidates, artworkSourcesExhausted, artworkSampleSource, carouselArtworkCandidates, detailBackdropCandidates, detailLogoSources, displayArtworkUrl, episodeArtworkSampleUrl, heroArtworkCandidates, heroLogoFallback, retryExhaustedArtwork } from '../lib/artwork-quality.ts';
 import { artworkUrl } from '../lib/home-catalog.ts';
 import { artworkRetryDelay } from '../lib/artwork-retry.ts';
 
@@ -115,7 +115,8 @@ test('episode glass requests only a bounded trusted JPEG of the same artwork', (
 test('all display surfaces and prefetch paths select artwork through the shared policy', () => {
   const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
   assert.match(read('components/home/home-hero.tsx'), /heroArtworkCandidates\(item, android\)/);
-  assert.match(read('components/details/media-detail-screen.tsx'), /artworkCandidates\(\[item\?\.background, canonicalBackdrop, item\?\.poster\], 'full'\)/);
+  assert.match(read('components/details/media-detail-screen.tsx'), /detailBackdropCandidates\(item, id, metadataSettled\)/);
+  assert.match(read('lib/artwork-quality.ts'), /artworkCandidates\(\[item\?\.background, canonical, item\?\.poster\], 'full'\)/);
   assert.match(read('components/details/stream-results-screen.tsx'), /artworkCandidates\(\[identity\.artwork, identity\.fallbackArtwork\], 'full'\)/);
   assert.match(read('components/details/episode-card.tsx'), /artworkCandidates\(\[episode\.thumbnail, fallback\], 'episode'\)/);
   assert.match(read('lib/episode-card.ts'), /displayArtworkUrl\(episode\.thumbnail, 'episode'\)/);
@@ -130,4 +131,14 @@ test('detail pages wait for title metadata before choosing a Cinemeta logo', () 
   assert.deepEqual(detailLogoSources(undefined, 'tt2085059', false), {});
   assert.deepEqual(detailLogoSources(provider, 'tt2085059', false), { uri: provider, fallback: cinemeta });
   assert.deepEqual(detailLogoSources(cinemeta, 'tt2085059', true), { uri: cinemeta, fallback: cinemeta });
+});
+
+test('detail pages wait for title metadata before choosing a Cinemeta backdrop', () => {
+  assert.deepEqual(detailBackdropCandidates({ background: backdrop, poster }, 'tt2085059', false), []);
+  assert.deepEqual(detailBackdropCandidates({ poster }, 'tt2085059', false), []);
+  assert.deepEqual(detailBackdropCandidates(undefined, 'tt2085059', false), []);
+  // A provider backdrop on the card is the one the metadata keeps.
+  assert.equal(detailBackdropCandidates({ background: tmdb, poster }, 'tt2085059', false)[0], tmdb.replace('/w1280/', '/original/'));
+  assert.deepEqual(detailBackdropCandidates({ background: backdrop, poster }, 'tt2085059', true),
+    artworkCandidates([backdrop, backdrop, poster], 'full'));
 });

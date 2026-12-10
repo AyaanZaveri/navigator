@@ -73,6 +73,8 @@ import type { PlayerController, PlayerDrawerPanel } from './player-types';
 import { useChapterPreviews } from './use-chapter-previews';
 
 const OVERLAY_EASE = Easing.bezier(0.23, 1, 0.32, 1);
+// Space between the lifted subtitle box and the top of the bottom chrome.
+const PLAYER_SUBTITLE_CHROME_GAP = 12;
 
 /** True when the player opens straight into its loader. The loader then
  * appears at full opacity, so pressing Play never shows a black screen. */
@@ -166,6 +168,11 @@ export function PlayerOverlay({
   const [openDrawer, setOpenDrawer] = useState<PlayerDrawerPanel | null>(null);
   const [showTotalDuration, setShowTotalDuration] = useState(false);
   const [bottomChromeHeight, setBottomChromeHeight] = useState(0);
+  // Top edges, in the above-timeline row, of what the viewer sees: the title
+  // text and the utility glass circles. Their layout boxes include touch
+  // target slack, so the bottom chrome box is taller than the visible chrome.
+  const [identityTop, setIdentityTop] = useState<number | null>(null);
+  const [utilityCircleTop, setUtilityCircleTop] = useState<number | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
   const scrubActive = useRef(false);
   const scrubClock = useMemo(createScrubClock, []);
@@ -280,7 +287,14 @@ export function PlayerOverlay({
     }));
   }, [reduceMotion, secondaryChromeVisible, secondaryOpacity]);
 
-  const raisedSubtitleBottom = Math.max(layout.subtitleRaisedBottom, bottomChromeHeight + 8);
+  // Lift subtitles just clear of the visible bottom chrome. The fixed
+  // estimate and the chrome's layout box both reach above the title and the
+  // glass circles, which pushed cues up to the transport buttons. Use the
+  // estimate only before the chrome is measured.
+  const visibleChromeTops = [identityTop, utilityCircleTop].filter((top): top is number => top !== null);
+  const raisedSubtitleBottom = bottomChromeHeight > 0 && visibleChromeTops.length > 0
+    ? bottomChromeHeight - Math.min(...visibleChromeTops) + PLAYER_SUBTITLE_CHROME_GAP
+    : layout.subtitleRaisedBottom;
   const liftDistance = Math.max(0, raisedSubtitleBottom - layout.subtitleBaseBottom);
   useEffect(() => {
     const target = controlsVisible && controller.firstFrame && !controller.failed ? -liftDistance : 0;
@@ -695,6 +709,7 @@ export function PlayerOverlay({
               pointerEvents={secondaryChromeVisible ? 'auto' : 'none'}
               accessibilityElementsHidden={!secondaryChromeVisible}
               importantForAccessibility={secondaryChromeVisible ? 'auto' : 'no-hide-descendants'}
+              onLayout={event => setIdentityTop(event.nativeEvent.layout.y)}
               style={[styles.identityBlock, layout.stackTitleAndTools && styles.stackedIdentity, secondaryFadeStyle]}
             >
               {!!metadataLine && (
@@ -716,6 +731,11 @@ export function PlayerOverlay({
                 out by that slack so the last circle's edge lines up with the time label. */}
             <View
               pointerEvents={secondaryChromeVisible ? 'box-none' : 'none'}
+              onLayout={event => {
+                const { y, height } = event.nativeEvent.layout;
+                // The circles are centered in their touch targets.
+                setUtilityCircleTop(height > 0 ? y + Math.max(0, (height - layout.chromeButtonSize) / 2) : null);
+              }}
               style={[
                 styles.utilityGroup,
                 layout.stackTitleAndTools && styles.stackedUtilityGroup,

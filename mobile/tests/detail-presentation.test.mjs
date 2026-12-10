@@ -59,7 +59,7 @@ test('the spacious tablet backdrop fades farther below the logo without changing
   assert.equal(detailArtworkOverlap(false, 844), 0);
   const detail = readFileSync(new URL('../components/details/media-detail-screen.tsx', import.meta.url), 'utf8');
   assert.match(detail, /const artworkHeight = artHeight \+ artworkOverlap - 4/);
-  assert.match(detail, /minHeight: heroArt \? artHeight : top \+ 112/);
+  assert.match(detail, /minHeight: heroSlot \? artHeight : top \+ 112/);
   assert.match(detail, /bottom: 4 - artworkOverlap, overflow: 'hidden'/);
   assert.match(detail, /bottom: -artworkOverlap, height: 5, backgroundColor: theme.background/);
 });

@@ -230,7 +230,9 @@ export function StreamResultsScreen({ dismissGeometry, identity, episodeLabel, s
     height: toolbarHeight, paddingTop: toolbarPaddingTop, paddingBottom: toolbarPaddingBottom,
     paddingLeft: left + gutter, paddingRight: right + gutter,
   }]}>
-    {!tabletColumns && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: fullBackdrop ? (dark ? '#0a0a0ae0' : '#fffffff0') : theme.background }, surfaceStyle]} />}
+    {/* The filter pane has no artwork to blend into, so its surface ends at
+        the control row, like a standard navigation bar. */}
+    {!tabletColumns && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: fullBackdrop ? (dark ? '#0a0a0ae0' : '#fffffff0') : theme.background }, filterPane && { bottom: toolbarPaddingBottom }, surfaceStyle]} />}
     <View pointerEvents="box-none" style={{ marginStart: backGutter - gutter, marginEnd: gutter - backGutter }}>
       <BackControl testID="stream-selector-close" accessibilityLabel={filterPane ? 'Back to streams' : 'Back to title'}
         onBack={back} collapsed={!contrastBack} collapsedSurfaceStyle={hasArtwork && !filterPane ? surfaceStyle : undefined} />
@@ -356,7 +358,7 @@ export function StreamResultsScreen({ dismissGeometry, identity, episodeLabel, s
         marginStart: -glassPressInset, marginEnd: -trailingMargin,
         paddingTop: Math.max(0, top + 8 - glassRailVerticalInset),
       }] : styles.fill}>
-    {filterPane ? <ScrollView style={{ flex: 1 }} contentContainerStyle={[body, { flexGrow: 1, paddingTop: tabletColumns ? 8 + glassRailVerticalInset : toolbarHeight + 12, paddingBottom: bottom + 24, gap: 20 }]} keyboardShouldPersistTaps="handled">
+    {filterPane ? <ScrollView style={{ flex: 1 }} contentContainerStyle={[body, { flexGrow: 1, paddingTop: tabletColumns ? 8 + glassRailVerticalInset : toolbarHeight - toolbarPaddingBottom + 16, paddingBottom: bottom + 24, gap: 20 }]} keyboardShouldPersistTaps="handled">
       {tabletColumns && <Text role="heading" className="text-xl font-nav-semibold">Filters</Text>}
       {availableFilterGroups.length === 0 && <Text variant="muted">{snapshot.complete ? 'No quality filters available for these streams.' : 'Waiting for stream details…'}</Text>}
       {availableFilterGroups.map(group => <View key={group.label} style={{ gap: 8 }}>

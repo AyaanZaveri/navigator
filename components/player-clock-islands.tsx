@@ -58,18 +58,44 @@ export function ClockedSkipSegments(props: Omit<ComponentProps<typeof PlayerSkip
 
 const emptyEndTime = () => "";
 export function PlayerEndTime({ duration, mediaRef }: { duration: number; mediaRef: RefObject<HTMLVideoElement | null> }) {
+    const endTimestamp = useCallback(() => {
+        const time = mediaRef.current?.currentTime;
+        if (!Number.isFinite(duration) || !(duration > 0) || time === undefined || !Number.isFinite(time) || time < 0) return null;
+        return Date.now() + Math.max(0, duration - time) * 1000;
+    }, [duration, mediaRef]);
     const subscribe = useCallback((notify: () => void) => {
         const node = mediaRef.current;
-        const events = ["timeupdate", "seeked", "loadedmetadata"];
-        events.forEach(event => node?.addEventListener(event, notify));
-        return () => events.forEach(event => node?.removeEventListener(event, notify));
-    }, [mediaRef]);
+        const events = ["timeupdate", "seeked", "loadedmetadata", "pause", "play", "playing", "ended"];
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const schedule = () => {
+            if (timer !== undefined) clearTimeout(timer);
+            timer = undefined;
+            // Playback sends regular time updates. Only a paused player needs
+            // a timer, aligned to the next minute of the estimated end time.
+            if (!node?.paused) return;
+            const end = endTimestamp();
+            if (end !== null) timer = setTimeout(refresh, Math.ceil(60_000 - end % 60_000));
+        };
+        const refresh = () => {
+            schedule();
+            notify();
+        };
+        events.forEach(event => node?.addEventListener(event, refresh));
+        schedule();
+        // Background tabs throttle timers. Refresh and realign on return.
+        const visible = () => { if (document.visibilityState === "visible") refresh(); };
+        document.addEventListener("visibilitychange", visible);
+        return () => {
+            events.forEach(event => node?.removeEventListener(event, refresh));
+            clearTimeout(timer);
+            document.removeEventListener("visibilitychange", visible);
+        };
+    }, [endTimestamp, mediaRef]);
     const snapshot = useCallback(() => {
-        const time = mediaRef.current?.currentTime;
-        if (!Number.isFinite(duration) || !(duration > 0) || time === undefined || !Number.isFinite(time) || time < 0) return "";
-        const end = new Date(Date.now() + Math.max(0, duration - time) * 1000);
-        return end.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true });
-    }, [duration, mediaRef]);
+        const end = endTimestamp();
+        if (end === null) return "";
+        return new Date(end).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true });
+    }, [endTimestamp]);
     const text = useSyncExternalStore(subscribe, snapshot, emptyEndTime);
     if (!text) return null;
     return <div data-player-end-time="" className="translate-y-1.5 text-sm text-white/70 ml-4 whitespace-nowrap">

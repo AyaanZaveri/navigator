@@ -77,7 +77,80 @@ assert.ok(listeners.has('seeking') && listeners.has('seeked') && listeners.has('
 disconnectSkip();assert.equal(listeners.size, 0);
 node.readyState = 1; node.currentTime = 0;
 assert.equal(readSkipTime(), null, 'Metadata alone does not activate Skip');
-console.log('PASS: 500 clock events without root updates, stable caption subscriptions, preprocessed long files, timing, gaps, backward seeks and overlap semantics');
+
+// A paused player sends no time updates. Its clock must follow the estimated
+// end time's minute boundary, not the wall clock's minute boundary.
+{
+    let now = Date.UTC(2026, 0, 1, 15, 0, 30);
+    class FakeDate extends Date {
+        constructor(...args) { super(...(args.length ? args : [now])); }
+        static now() { return now; }
+    }
+    const timers = new Map(), docListeners = new Map(), mediaListeners = new Map();
+    let timerId = 0, endStore;
+    const doc = { visibilityState: 'visible', addEventListener: (event, fn) => docListeners.set(event, fn), removeEventListener: event => docListeners.delete(event) };
+    const endNode = { currentTime: 580, paused: false, addEventListener: (event, fn) => mediaListeners.set(event, fn), removeEventListener: event => mediaListeners.delete(event) };
+    const endHost = hooks();
+    const { PlayerEndTime } = load('components/player-clock-islands.tsx', {
+        react: { ...endHost.react, useSyncExternalStore(subscribe, snapshot) { endStore = { subscribe, snapshot }; return snapshot(); } },
+        'react/jsx-runtime': endHost.jsx, '@/components/subtitle-text': { SubtitleText: 'subtitle' }, '@/components/player-skip-segments': { PlayerSkipSegments: 'skip' },
+    }, {
+        Date: FakeDate,
+        setTimeout: (fn, ms) => { const id = ++timerId; timers.set(id, { fn, at: now + ms }); return id; },
+        clearTimeout: id => timers.delete(id),
+        document: doc,
+    });
+    const endProps = { duration: 3600, mediaRef: { current: endNode } };
+    endHost.render(PlayerEndTime, endProps);
+    let refreshed = 0;
+    const stop = endStore.subscribe(() => refreshed++);
+    assert.equal(timers.size, 0, 'Playing uses media time updates, not timers');
+    endNode.paused = true; mediaListeners.get('pause')();
+    assert.equal(refreshed, 1, 'Pause refreshes immediately');
+    const before = endStore.snapshot();
+    assert.equal(timers.size, 1, 'A pause schedules a clock refresh');
+    const nextTimer = () => {
+        assert.equal(timers.size, 1, 'There is exactly one timer');
+        return [...timers][0];
+    };
+    const [id, next] = nextTimer();
+    assert.equal(next.at - now, 10_000, 'At 15:00:30 with 50:20 left, the clock changes in 10 seconds');
+    now = next.at; timers.delete(id); next.fn();
+    assert.equal(refreshed, 2);
+    assert.notEqual(endStore.snapshot(), before, 'The end time advances without a timeupdate event');
+    assert.equal(nextTimer()[1].at - now, 60_000, 'The timer repeats at the following end-time minute');
+
+    endNode.currentTime = 610; mediaListeners.get('seeked')();
+    assert.equal(refreshed, 3, 'Seeking while paused refreshes immediately');
+    assert.equal(nextTimer()[1].at - now, 30_000, 'Seeking realigns the clock to the new remaining duration');
+    doc.visibilityState = 'hidden'; docListeners.get('visibilitychange')();
+    assert.equal(refreshed, 3, 'A hidden tab does not request a visibility refresh');
+    now += 5 * 60_000 + 10_000;
+    doc.visibilityState = 'visible'; docListeners.get('visibilitychange')();
+    assert.equal(refreshed, 4, 'Returning to a throttled tab refreshes immediately');
+    assert.equal(nextTimer()[1].at - now, 20_000, 'Returning to the tab replaces the old timer');
+    endNode.paused = false; mediaListeners.get('play')();
+    assert.equal(refreshed, 5);
+    assert.equal(timers.size, 0, 'Resuming playback cancels the timer');
+    endNode.paused = true; mediaListeners.get('pause')();
+    stop();
+    assert.equal(timers.size, 0, 'Unsubscribing stops the clock');
+    assert.equal(docListeners.size, 0);
+    assert.equal(mediaListeners.size, 0);
+
+    // Metadata can change after the player first mounts.
+    endHost.render(PlayerEndTime, { ...endProps, duration: 0 });
+    const disconnectMissingDuration = endStore.subscribe(() => {});
+    assert.equal(endStore.snapshot(), '');
+    assert.equal(timers.size, 0, 'A missing duration does not schedule a timer');
+    disconnectMissingDuration();
+    endHost.render(PlayerEndTime, { ...endProps, duration: 3605 });
+    const disconnectNewDuration = endStore.subscribe(() => {});
+    assert.equal(nextTimer()[1].at - now, 15_000, 'A duration change recalculates the next refresh');
+    disconnectNewDuration();
+    assert.equal(timers.size, 0);
+}
+console.log('PASS: 500 clock events without root updates, stable caption subscriptions, preprocessed long files, timing, gaps, backward seeks, overlap semantics and paused end-time refreshes');
 
 async function checkReplacementClock(platform) {
     const { createMediaStore } = require('media-chrome/media-store/media-store');

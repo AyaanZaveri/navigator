@@ -586,7 +586,7 @@ function MediaPlayerRootImpl(props: MediaPlayerRootProps) {
       "media-player-fullscreen", "media-player-play-button",
       "media-player-seek-backward", "media-player-seek-forward",
       "media-player-volume-trigger", "media-player-loop", "media-player-pip",
-      "media-player-captions", "media-player-download",
+      "media-player-captions", "media-player-download", "media-player-time-toggle",
     ].includes(slot ?? "")) return;
     // Cancel only mouse focus, not the click action. Space then controls
     // playback instead of activating the last clicked transport button.
@@ -2885,6 +2885,16 @@ function MediaPlayerTime(props: MediaPlayerTimeProps) {
 
   const previewTime = useStoreSelector((state) => state.seekPreviewTime);
   const displayTime = previewTime ?? mediaCurrentTime;
+  const [showRemaining, setShowRemaining] = React.useState(() => {
+    try { return globalThis.localStorage?.getItem("navigator-player-time-remaining") === "1"; }
+    catch { return false; }
+  });
+  const toggleRemaining = () => {
+    const next = !showRemaining;
+    setShowRemaining(next);
+    try { globalThis.localStorage?.setItem("navigator-player-time-remaining", next ? "1" : "0"); }
+    catch { /* The clock can still switch modes when storage is unavailable. */ }
+  };
 
   const times = React.useMemo(() => {
     const hasDuration = Number.isFinite(duration) && duration > 0;
@@ -2904,6 +2914,7 @@ function MediaPlayerTime(props: MediaPlayerTimeProps) {
 
     return {
       current: timeUtils.formatTime(displayTime, hasDuration ? duration : undefined),
+      remaining: hasDuration ? `-${timeUtils.formatTime(Math.max(0, duration - displayTime), duration)}` : "--:--",
       duration: formattedDuration,
     };
   }, [variant, displayTime, duration]);
@@ -2939,7 +2950,12 @@ function MediaPlayerTime(props: MediaPlayerTimeProps) {
       <span role="separator" aria-hidden="true" tabIndex={-1}>
         /
       </span>
-      <span className="tabular-nums">{times.duration}</span>
+      <button type="button" data-slot="media-player-time-toggle"
+        aria-label={showRemaining ? `Time remaining ${times.remaining}. Show total duration` : `Total duration ${times.duration}. Show time remaining`}
+        onClick={toggleRemaining}
+        className="cursor-pointer rounded-sm tabular-nums">
+        {showRemaining ? times.remaining : times.duration}
+      </button>
     </TimePrimitive>
   );
 }

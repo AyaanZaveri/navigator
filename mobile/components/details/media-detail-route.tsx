@@ -52,8 +52,8 @@ export function MediaDetailRoute(props: MediaDetailParams) {
   const query = useTitleQuery(props.type, props.id, cached);
   const item = useMemo(() => mergeTitleDetails(cached, query.data), [cached, query.data]);
   // The card summary is placeholder data. Wait for the title metadata before
-  // drawing a Cinemeta logo that the provider's logo would replace.
-  const metadataSettled = !query.isPlaceholderData || query.isError || !validMediaId(props.id);
+  // drawing a Cinemeta logo or backdrop that the provider's art would replace.
+  const metadataSettled = query.metadataSettled || query.isError || !validMediaId(props.id);
   const logoSources = item ? detailLogoSources(item.logo, item.id, metadataSettled) : {};
   const logoState = useTitleLogoState(logoSources.uri, logoSources.fallback);
   const secondaryReady = useSecondaryDetailReady();
@@ -90,7 +90,7 @@ export function MediaDetailRoute(props: MediaDetailParams) {
   // Align to the persistent viewport, not a hero that can scroll offscreen.
   return <Link.AppleZoomTarget><View collapsable={false} testID="title-detail-arrival" onLayout={onLayout} className="flex-1 bg-background">
     <CardMenuHost>
-      <Detail {...props} item={item} query={query} cached={cached} secondaryReady={secondaryReady} logoState={logoState} artworkReady={ready} nativeGestureReady={nativeGestureReady} />
+      <Detail {...props} item={item} query={query} cached={cached} secondaryReady={secondaryReady} logoState={logoState} metadataSettled={metadataSettled} artworkReady={ready} nativeGestureReady={nativeGestureReady} />
     </CardMenuHost>
   </View></Link.AppleZoomTarget>;
 }

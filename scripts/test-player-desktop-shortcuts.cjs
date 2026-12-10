@@ -43,6 +43,9 @@ function mount({ native = true, autoFocus = true, platform = 'windows', scrubClo
   const timer = {
     setTimeout(fn, delay) { timers.set(++timerId, { fn, delay }); return timerId; },
     clearTimeout(id) { timers.delete(id); },
+    // Preview warmup intervals are independent of the keyboard hold timers.
+    setInterval() { return 0; },
+    clearInterval() {},
   };
   const { createPlaybackSpeedHold } = load('lib/media/playback-speed-hold.ts', {}, timer);
   const state = { controlsVisible: true, dragging: false, seekMode: null, menuOpen: false, seekPreviewTime: null, volumeIndicatorVisible: false };
@@ -300,7 +303,7 @@ for (const native of [true, false]) {
 for (const options of [{ platform: 'windows' }, { platform: 'macos' }, { native: false }]) {
   const player = mount(options);
   player.rerender(); // Media ref is ready, including the browser video path.
-  for (const slot of ['fullscreen', 'play-button', 'seek-backward', 'seek-forward', 'volume-trigger', 'loop', 'pip', 'captions', 'download']) {
+  for (const slot of ['fullscreen', 'play-button', 'seek-backward', 'seek-forward', 'volume-trigger', 'loop', 'pip', 'captions', 'download', 'time-toggle']) {
     const button = new player.Element('button');
     button.inPlayer = true;
     button.getAttribute = name => name === 'data-slot' ? `media-player-${slot}` : null;
@@ -321,6 +324,7 @@ for (const options of [{ platform: 'windows' }, { platform: 'macos' }, { native:
     player.document.activeElement = button;
     const keyboardBefore = player.sent.length;
     assert.equal(player.key(' ', button).defaultPrevented, false);
+    assert.equal(player.key('Enter', button).defaultPrevented, false);
     assert.equal(player.sent.length, keyboardBefore, `${slot}: preserve keyboard button activation`);
   }
   for (const kind of ['input', '[role="slider"]', 'button']) {

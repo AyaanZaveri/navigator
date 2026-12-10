@@ -23,7 +23,7 @@
     <a href="desktop/THIRD-PARTY.md"><img src="https://img.shields.io/badge/Desktop-AGPL--3.0-blue" alt="Desktop license: AGPL-3.0" /></a>
   </p>
 
-  <p><a href="desktop/README.md">Desktop</a> · <a href="mobile/README.md">Mobile (work in progress)</a></p>
+  <p><a href="desktop/README.md">Desktop</a> · <a href="mobile/README.md">Expo mobile</a> · <a href="apple/README.md">Native Apple prototype</a></p>
 </div>
 
 ## Demo
@@ -46,6 +46,8 @@ For the desktop app (Windows and macOS), add your own TMDB key after installatio
 ## Mobile app
 
 A mobile app for iPhone, iPad and Android is a work in progress. It is a separate Expo app in [`mobile/`](mobile/README.md). It is not ready for daily use yet. It uses Media3 ExoPlayer on Android and AetherEngine on iOS.
+
+The [native Apple prototype](apple/README.md) in [`apple/`](apple/) is a separate SwiftUI app for iPhone, iPad and Apple TV. It connects to Jellyfin servers and includes native playback. It does not replace the Expo app yet.
 
 The older WebView apps for Android and iOS are retired. Their source remains in the Git history.
 

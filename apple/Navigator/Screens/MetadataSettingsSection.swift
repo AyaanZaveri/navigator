@@ -57,19 +57,29 @@ struct MetadataSettingsSection: View {
         .accessibilityIdentifier("metadata-settings")
     }
 
+    @ViewBuilder
     private func sourceRow(_ provider: MetadataProvider) -> some View {
+        if provider == .tmdb && settings.preferences.tmdbToken == nil {
+            // Without a token, TMDB cannot be selected. The row opens the
+            // token page instead, so the fix is one tap away.
+            NavigationLink(value: RoutePush(route: .metadataCredential(id: MetadataCredential.tmdb.rawValue))) {
+                SubtitleRow(title: provider.title, subtitle: "Needs a TMDB token")
+            }
+            .accessibilityHint("Opens the TMDB token page")
+            .accessibilityIdentifier("metadata-source-\(provider.rawValue)")
+        } else {
+            selectableSourceRow(provider)
+        }
+    }
+
+    private func selectableSourceRow(_ provider: MetadataProvider) -> some View {
         let selected = settings.preferences.provider == provider
-        let needsToken = provider == .tmdb && settings.preferences.tmdbToken == nil
         return Button {
             select(provider)
         } label: {
             HStack(spacing: Spacing.m) {
-                if needsToken {
-                    SubtitleRow(title: provider.title, subtitle: "Needs a TMDB token")
-                } else {
-                    Text(provider.title)
-                        .foregroundStyle(Palette.foreground)
-                }
+                Text(provider.title)
+                    .foregroundStyle(Palette.foreground)
                 Spacer(minLength: Spacing.s)
                 if pending == provider {
                     ProgressView()
@@ -80,9 +90,8 @@ struct MetadataSettingsSection: View {
             }
             .contentShape(Rectangle())
         }
-        .disabled(settings.isSaving || needsToken)
+        .disabled(settings.isSaving)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityHint(needsToken ? "Save a TMDB token to enable this option" : "")
         .accessibilityIdentifier("metadata-source-\(provider.rawValue)")
     }
 

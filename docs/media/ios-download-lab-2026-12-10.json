@@ -1,0 +1,701 @@
+{
+  "fixture_bytes": 33554432,
+  "rate_mib_per_second": 8.0,
+  "sha256": "323c3a85b526bb94e0cd0fed772803d06024e710a34847cb0398ac3e2f05ccd7",
+  "swift_version": "Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)\nTarget: arm64-apple-macosx27.3.0",
+  "platform": "27.3",
+  "runs": [
+    {
+      "mode": "unrestricted",
+      "strategy": "single",
+      "seconds": 0.014168,
+      "mib_per_second": 2258.610954263128,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": null,
+          "status": 200,
+          "bytes_sent": 33554432
+        }
+      ]
+    },
+    {
+      "mode": "unrestricted",
+      "strategy": "split2",
+      "seconds": 0.023749,
+      "mib_per_second": 1347.4251547433576,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=0-16777215",
+          "status": 206,
+          "bytes_sent": 16777216
+        },
+        {
+          "range": "bytes=16777216-33554431",
+          "status": 206,
+          "bytes_sent": 16777216
+        }
+      ]
+    },
+    {
+      "mode": "unrestricted",
+      "strategy": "split4",
+      "seconds": 0.026716,
+      "mib_per_second": 1197.7840994160802,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=8388608-16777215",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=25165824-33554431",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=0-8388607",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=16777216-25165823",
+          "status": 206,
+          "bytes_sent": 8388608
+        }
+      ]
+    },
+    {
+      "mode": "unrestricted",
+      "strategy": "single",
+      "seconds": 0.01547,
+      "mib_per_second": 2068.519715578539,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": null,
+          "status": 200,
+          "bytes_sent": 33554432
+        }
+      ]
+    },
+    {
+      "mode": "unrestricted",
+      "strategy": "split2",
+      "seconds": 0.025654,
+      "mib_per_second": 1247.3688313713262,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=0-16777215",
+          "status": 206,
+          "bytes_sent": 16777216
+        },
+        {
+          "range": "bytes=16777216-33554431",
+          "status": 206,
+          "bytes_sent": 16777216
+        }
+      ]
+    },
+    {
+      "mode": "unrestricted",
+      "strategy": "split4",
+      "seconds": 0.023895,
+      "mib_per_second": 1339.192299644277,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=8388608-16777215",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=25165824-33554431",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=0-8388607",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=16777216-25165823",
+          "status": 206,
+          "bytes_sent": 8388608
+        }
+      ]
+    },
+    {
+      "mode": "unrestricted",
+      "strategy": "single",
+      "seconds": 0.012778,
+      "mib_per_second": 2504.304272969166,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": null,
+          "status": 200,
+          "bytes_sent": 33554432
+        }
+      ]
+    },
+    {
+      "mode": "unrestricted",
+      "strategy": "split2",
+      "seconds": 0.021019,
+      "mib_per_second": 1522.4320852561968,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=16777216-33554431",
+          "status": 206,
+          "bytes_sent": 16777216
+        },
+        {
+          "range": "bytes=0-16777215",
+          "status": 206,
+          "bytes_sent": 16777216
+        }
+      ]
+    },
+    {
+      "mode": "unrestricted",
+      "strategy": "split4",
+      "seconds": 0.021804,
+      "mib_per_second": 1467.620620069712,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=16777216-25165823",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=0-8388607",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=25165824-33554431",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=8388608-16777215",
+          "status": 206,
+          "bytes_sent": 8388608
+        }
+      ]
+    },
+    {
+      "mode": "shared",
+      "strategy": "single",
+      "seconds": 4.009465,
+      "mib_per_second": 7.981114687371009,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": null,
+          "status": 200,
+          "bytes_sent": 33554432
+        }
+      ]
+    },
+    {
+      "mode": "shared",
+      "strategy": "split2",
+      "seconds": 4.026365,
+      "mib_per_second": 7.947615280780555,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=16777216-33554431",
+          "status": 206,
+          "bytes_sent": 16777216
+        },
+        {
+          "range": "bytes=0-16777215",
+          "status": 206,
+          "bytes_sent": 16777216
+        }
+      ]
+    },
+    {
+      "mode": "shared",
+      "strategy": "split4",
+      "seconds": 4.021688,
+      "mib_per_second": 7.956857916377402,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=16777216-25165823",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=8388608-16777215",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=0-8388607",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=25165824-33554431",
+          "status": 206,
+          "bytes_sent": 8388608
+        }
+      ]
+    },
+    {
+      "mode": "shared",
+      "strategy": "single",
+      "seconds": 4.009476,
+      "mib_per_second": 7.9810927911777,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": null,
+          "status": 200,
+          "bytes_sent": 33554432
+        }
+      ]
+    },
+    {
+      "mode": "shared",
+      "strategy": "split2",
+      "seconds": 4.018878,
+      "mib_per_second": 7.96242135242722,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=0-16777215",
+          "status": 206,
+          "bytes_sent": 16777216
+        },
+        {
+          "range": "bytes=16777216-33554431",
+          "status": 206,
+          "bytes_sent": 16777216
+        }
+      ]
+    },
+    {
+      "mode": "shared",
+      "strategy": "split4",
+      "seconds": 4.02231,
+      "mib_per_second": 7.955627487687424,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=8388608-16777215",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=0-8388607",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=16777216-25165823",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=25165824-33554431",
+          "status": 206,
+          "bytes_sent": 8388608
+        }
+      ]
+    },
+    {
+      "mode": "shared",
+      "strategy": "single",
+      "seconds": 4.008096,
+      "mib_per_second": 7.983840706410225,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": null,
+          "status": 200,
+          "bytes_sent": 33554432
+        }
+      ]
+    },
+    {
+      "mode": "shared",
+      "strategy": "split2",
+      "seconds": 4.020497,
+      "mib_per_second": 7.959214992574301,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=16777216-33554431",
+          "status": 206,
+          "bytes_sent": 16777216
+        },
+        {
+          "range": "bytes=0-16777215",
+          "status": 206,
+          "bytes_sent": 16777216
+        }
+      ]
+    },
+    {
+      "mode": "shared",
+      "strategy": "split4",
+      "seconds": 4.021607,
+      "mib_per_second": 7.9570181770620545,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=0-8388607",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=25165824-33554431",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=16777216-25165823",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=8388608-16777215",
+          "status": 206,
+          "bytes_sent": 8388608
+        }
+      ]
+    },
+    {
+      "mode": "per-request",
+      "strategy": "single",
+      "seconds": 4.012261,
+      "mib_per_second": 7.975552936361818,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": null,
+          "status": 200,
+          "bytes_sent": 33554432
+        }
+      ]
+    },
+    {
+      "mode": "per-request",
+      "strategy": "split2",
+      "seconds": 2.024992,
+      "mib_per_second": 15.802531565556801,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=16777216-33554431",
+          "status": 206,
+          "bytes_sent": 16777216
+        },
+        {
+          "range": "bytes=0-16777215",
+          "status": 206,
+          "bytes_sent": 16777216
+        }
+      ]
+    },
+    {
+      "mode": "per-request",
+      "strategy": "split4",
+      "seconds": 1.060666,
+      "mib_per_second": 30.169723551051884,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=0-8388607",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=16777216-25165823",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=8388608-16777215",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=25165824-33554431",
+          "status": 206,
+          "bytes_sent": 8388608
+        }
+      ]
+    },
+    {
+      "mode": "per-request",
+      "strategy": "single",
+      "seconds": 4.013547,
+      "mib_per_second": 7.972997450883221,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": null,
+          "status": 200,
+          "bytes_sent": 33554432
+        }
+      ]
+    },
+    {
+      "mode": "per-request",
+      "strategy": "split2",
+      "seconds": 2.021507,
+      "mib_per_second": 15.82977451970238,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=16777216-33554431",
+          "status": 206,
+          "bytes_sent": 16777216
+        },
+        {
+          "range": "bytes=0-16777215",
+          "status": 206,
+          "bytes_sent": 16777216
+        }
+      ]
+    },
+    {
+      "mode": "per-request",
+      "strategy": "split4",
+      "seconds": 1.029195,
+      "mib_per_second": 31.092261427620613,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=0-8388607",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=25165824-33554431",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=16777216-25165823",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=8388608-16777215",
+          "status": 206,
+          "bytes_sent": 8388608
+        }
+      ]
+    },
+    {
+      "mode": "per-request",
+      "strategy": "single",
+      "seconds": 4.011576,
+      "mib_per_second": 7.976914808544074,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": null,
+          "status": 200,
+          "bytes_sent": 33554432
+        }
+      ]
+    },
+    {
+      "mode": "per-request",
+      "strategy": "split2",
+      "seconds": 2.021747,
+      "mib_per_second": 15.827895379590029,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=16777216-33554431",
+          "status": 206,
+          "bytes_sent": 16777216
+        },
+        {
+          "range": "bytes=0-16777215",
+          "status": 206,
+          "bytes_sent": 16777216
+        }
+      ]
+    },
+    {
+      "mode": "per-request",
+      "strategy": "split4",
+      "seconds": 1.033259,
+      "mib_per_second": 30.969969775245126,
+      "verified_sha256": true,
+      "resume_data_bytes": null,
+      "requests": [
+        {
+          "range": "bytes=25165824-33554431",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=16777216-25165823",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=8388608-16777215",
+          "status": 206,
+          "bytes_sent": 8388608
+        },
+        {
+          "range": "bytes=0-8388607",
+          "status": 206,
+          "bytes_sent": 8388608
+        }
+      ]
+    },
+    {
+      "mode": "per-request",
+      "strategy": "pause",
+      "seconds": 4.054586,
+      "mib_per_second": 7.892297758636764,
+      "verified_sha256": true,
+      "resume_data_bytes": 8321,
+      "requests": [
+        {
+          "range": null,
+          "status": 200,
+          "bytes_sent": 2490368
+        },
+        {
+          "range": "bytes=2359296-",
+          "status": 206,
+          "bytes_sent": 31195136
+        }
+      ]
+    },
+    {
+      "mode": "no-validator",
+      "strategy": "pause",
+      "seconds": 4.308861,
+      "mib_per_second": 7.426556577248604,
+      "verified_sha256": true,
+      "resume_data_bytes": 0,
+      "requests": [
+        {
+          "range": null,
+          "status": 200,
+          "bytes_sent": 2359296
+        },
+        {
+          "range": null,
+          "status": 200,
+          "bytes_sent": 33554432
+        }
+      ]
+    },
+    {
+      "mode": "ignore-range",
+      "strategy": "split2",
+      "rejected": true,
+      "reason": "Range response or validator mismatch (HTTP 200)",
+      "requests": [
+        {
+          "range": "bytes=16777216-33554431",
+          "status": 200,
+          "bytes_sent": 33554432
+        },
+        {
+          "range": "bytes=0-16777215",
+          "status": 200,
+          "bytes_sent": 33554432
+        }
+      ]
+    },
+    {
+      "mode": "wrong-range",
+      "strategy": "split2",
+      "rejected": true,
+      "reason": "Range response or validator mismatch (HTTP 206)",
+      "requests": [
+        {
+          "range": "bytes=0-16777215",
+          "status": 206,
+          "bytes_sent": 16777216
+        },
+        {
+          "range": "bytes=16777216-33554431",
+          "status": 206,
+          "bytes_sent": 16777216
+        }
+      ]
+    },
+    {
+      "mode": "changed",
+      "strategy": "split2",
+      "rejected": true,
+      "reason": "Range response or validator mismatch (HTTP 200)",
+      "requests": [
+        {
+          "range": "bytes=0-16777215",
+          "status": 200,
+          "bytes_sent": 33554432
+        },
+        {
+          "range": "bytes=16777216-33554431",
+          "status": 200,
+          "bytes_sent": 33554432
+        }
+      ]
+    },
+    {
+      "mode": "not-found",
+      "strategy": "single",
+      "rejected": true,
+      "reason": "Unexpected HTTP 404",
+      "requests": [
+        {
+          "range": null,
+          "status": 404,
+          "bytes_sent": 21
+        }
+      ]
+    }
+  ]
+}
