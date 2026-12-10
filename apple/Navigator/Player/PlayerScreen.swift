@@ -537,21 +537,27 @@ private struct PlayerContent: View {
                     ) { rate in
                         model.setSpeed(rate)
                     }
+                    .equatable()
                 }
 
                 if model.hasTracks {
+                    // White while subtitles are on: the glyph is the same in
+                    // both states, so a faint tint over a bright picture
+                    // could not show it.
+                    let subtitlesOn = engine.selectedSubtitleTrackID != nil
                     PlayerChromeButton(
                         accessibilityLabel: "Audio & subtitles",
                         identifier: "player-tracks",
                         size: layout.chromeButtonSize,
                         visible: visible,
-                        active: model.drawer == .tracks || engine.selectedSubtitleTrackID != nil
+                        active: model.drawer == .tracks,
+                        on: subtitlesOn
                     ) {
                         model.toggleDrawer(.tracks)
                     } label: {
-                        PlayerIconView(icon: .captions, size: layout.chromeIconSize + 1)
+                        PlayerIconView(icon: .captions, size: layout.chromeIconSize + 1, color: PlayerChromeButtonStyle.glyphColor(on: subtitlesOn))
                     }
-                    .accessibilityValue(model.drawer == .tracks ? "Expanded" : "Collapsed")
+                    .accessibilityValue("\(subtitlesOn ? "Subtitles on" : "Subtitles off"), \(model.drawer == .tracks ? "Expanded" : "Collapsed")")
                 }
             }
         }

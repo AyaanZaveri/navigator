@@ -9,7 +9,11 @@ struct PlayerChromeButton<Label: View>: View {
     var identifier: String?
     var size: CGFloat = 36
     var visible = true
+    /// A panel this control opens is showing: a faint white tint.
     var active = false
+    /// A setting this control toggles is on, such as subtitles: white glass.
+    /// The label draws its glyph in `PlayerChromeButtonStyle.glyphColor(on:)`.
+    var on = false
     var prominent = false
     var disabled = false
     var pill = false
@@ -39,7 +43,7 @@ struct PlayerChromeButton<Label: View>: View {
                 .padding(.horizontal, pill ? 14 : 0)
                 .contentShape(Capsule())
         }
-        .buttonStyle(PlayerChromeButtonStyle(visible: visible, active: active, prominent: prominent, pill: pill))
+        .buttonStyle(PlayerChromeButtonStyle(visible: visible, active: active, on: on, prominent: prominent, pill: pill))
         // A 48-point target around the smaller circle.
         .frame(minWidth: max(48, size), minHeight: max(48, size))
         .contentShape(Rectangle())
@@ -56,8 +60,12 @@ struct PlayerChromeButton<Label: View>: View {
 struct PlayerChromeButtonStyle: ButtonStyle {
     var visible: Bool
     var active: Bool
-    var prominent: Bool
-    var pill: Bool
+    var on = false
+    var prominent = false
+    var pill = false
+
+    /// Black on the white glass of a control that is on, white otherwise.
+    static func glyphColor(on: Bool) -> Color { on ? .black : .white }
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -68,15 +76,17 @@ struct PlayerChromeButtonStyle: ButtonStyle {
         // The Siri Remote moves focus between controls: the focused one
         // brightens and lifts.
         configuration.label
-            .modifier(TVChromeFocus(visible: visible, active: active, pressed: configuration.isPressed))
+            .modifier(TVChromeFocus(visible: visible, active: active, on: on, pressed: configuration.isPressed))
         #else
         if #available(iOS 26, *), !reduceTransparency {
             configuration.label
-                .glassEffect(visible ? Self.glass(tint: tint) : .identity, in: Capsule())
+                .glassEffect(visible ? Self.glass(tint: tint, on: on) : .identity, in: Capsule())
                 .animation(reduceMotion ? nil : PlayerStyle.ease(visible ? 0.2 : 0.16), value: visible)
+                .animation(PlayerStyle.ease(0.2), value: on)
         } else {
             configuration.label
-                .background(Capsule().fill(active ? Color.white.opacity(0.24) : PlayerStyle.fallbackFill))
+                .background(Capsule().fill(on ? Color.white : active ? Color.white.opacity(0.24) : PlayerStyle.fallbackFill))
+                .animation(PlayerStyle.ease(0.2), value: on)
                 .opacity(visible ? 1 : 0)
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.94 : 1)
                 .animation(PlayerStyle.ease(configuration.isPressed ? 0.1 : 0.15), value: configuration.isPressed)
@@ -87,7 +97,10 @@ struct PlayerChromeButtonStyle: ButtonStyle {
 
     #if os(iOS)
     @available(iOS 26, *)
-    private static func glass(tint: Color?) -> Glass {
+    private static func glass(tint: Color?, on: Bool) -> Glass {
+        // Regular glass with an opaque white tint, as iOS draws a prominent
+        // glass button, reads as on over any picture.
+        if on { return Glass.regular.tint(.white).interactive() }
         var glass = Glass.clear.interactive()
         if let tint { glass = glass.tint(tint) }
         return glass
@@ -153,11 +166,12 @@ struct PlayerStatusText: View {
 private struct TVChromeFocus: ViewModifier {
     let visible: Bool
     let active: Bool
+    let on: Bool
     let pressed: Bool
     @Environment(\.isFocused) private var focused
 
     func body(content: Content) -> some View {
-        let fill = focused ? Color.white.opacity(0.42) : active ? Color.white.opacity(0.24) : PlayerStyle.fallbackFill
+        let fill = on ? Color.white : focused ? Color.white.opacity(0.42) : active ? Color.white.opacity(0.24) : PlayerStyle.fallbackFill
         content
             .background(Capsule().fill(fill).opacity(visible ? 1 : 0))
             .scaleEffect(focused && visible ? (pressed ? 1.04 : 1.12) : 1)
