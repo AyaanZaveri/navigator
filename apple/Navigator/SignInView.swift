@@ -418,8 +418,9 @@ private struct QuickConnectPanel: View {
     ///
     /// Each line is trimmed to its cap top and baseline, so the paddings are
     /// the visible gaps: 32 points from the heading to the code, 24 from the
-    /// code to its hint, and 28 from the hint to the status line. The hint
-    /// sits closer to the code because it explains the code.
+    /// code to its hint, and 32 from the hint to the status line. The hint
+    /// sits closer to the code because it explains the code. The spinner
+    /// rises above the status text, so the status gap needs the full 32.
     private func codeView(_ digits: String, shown: Bool, failed: Bool) -> some View {
         VStack(spacing: 0) {
             Text(digits)
@@ -463,7 +464,7 @@ private struct QuickConnectPanel: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("quick-connect-status")
-            .padding(.top, 28)
+            .padding(.top, Spacing.xxxl)
             .opacity(failed ? 0 : 1)
             .animation(Motion.easeOut(0.15), value: failed)
             .accessibilityHidden(failed)
