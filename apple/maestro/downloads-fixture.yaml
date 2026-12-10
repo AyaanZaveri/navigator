@@ -31,11 +31,12 @@ env:
     id: title-download
 - extendedWaitUntil:
     visible:
-      id: "download-version-33333333333333333333333333333333"
+      id: "stream-card-33333333333333333333333333333333"
     timeout: 20000
 - tapOn:
-    id: "download-version-33333333333333333333333333333333"
-- tapOn: "Done"
+    id: "stream-card-33333333333333333333333333333333"
+- tapOn:
+    id: stream-selector-close
 - tapOn:
     id: tab-downloads
 - extendedWaitUntil:

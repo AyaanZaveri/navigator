@@ -3,8 +3,16 @@ import SwiftUI
 
 /// What the stream page shows: the item that plays, its versions and the
 /// identity at the top of the page.
+/// What choosing a stream does.
+enum StreamPurpose {
+    case play
+    /// Download from the title page's Download button.
+    case download
+}
+
 struct StreamRequest: Identifiable {
     let item: MediaItem
+    var purpose: StreamPurpose = .play
     let selection: StreamSelection
     let title: String
     let isMovie: Bool
@@ -99,6 +107,10 @@ struct StreamScreen: View {
     /// `header` so the page body updates only when it changes.
     @State private var scrollEdgeShown = false
     @State private var logoAnalysis: WordmarkAnalysis?
+    #if os(iOS)
+    @Environment(DownloadManager.self) private var downloads
+    @State private var downloader = StreamDownloads()
+    #endif
     private static let space = "stream-content"
 
     init(request: StreamRequest, close: @escaping () -> Void, choose: @escaping (StreamRequest, JellyfinMediaSource) -> Void) {
@@ -138,6 +150,16 @@ struct StreamScreen: View {
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { back() }
         .accessibilityIdentifier("stream-selector")
+        #if os(iOS)
+        .alert("Could not download", isPresented: Binding(
+            get: { downloader.errorMessage != nil },
+            set: { if !$0 { downloader.errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { downloader.errorMessage = nil }
+        } message: {
+            Text(downloader.errorMessage ?? "")
+        }
+        #endif
         .task(id: logoURL) {
             guard let logoURL else { return }
             logoAnalysis = ImagePipeline.shared.cachedWordmark(logoURL)
@@ -331,7 +353,7 @@ struct StreamScreen: View {
             .padding(.bottom, 24)
         } else {
             LazyVStack(alignment: .leading, spacing: 0) {
-                Text(selection.serverName)
+                Text(request.purpose == .download ? "Choose a version to download" : selection.serverName)
                     .navigatorFont(TypeRole.bodyMedium.face(.bold))
                     .foregroundStyle(Palette.foreground)
                     .accessibilityAddTraits(.isHeader)
@@ -340,7 +362,7 @@ struct StreamScreen: View {
                     #if os(iOS)
                     HStack(spacing: Spacing.s) {
                         StreamCard(source: source) { select(source) }
-                        StreamDownloadAction(item: request.item, source: source)
+                        StreamDownloadAction(item: request.item, source: source, downloader: downloader)
                     }
                     .padding(.bottom, Spacing.m)
                     #else
@@ -370,6 +392,12 @@ struct StreamScreen: View {
     // MARK: Actions
 
     private func select(_ source: JellyfinMediaSource) {
+        #if os(iOS)
+        if request.purpose == .download {
+            downloader.start(item: request.item, source: source, app: app, downloads: downloads)
+            return
+        }
+        #endif
         choose(request, source)
     }
 

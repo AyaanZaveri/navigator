@@ -24,7 +24,7 @@ struct TitleActions: View {
     let chooseStream: () -> Void
     let like: () -> Void
     var toggleWatched: () -> Void = {}
-    /// A control that fills the rest of the second row: Download.
+    /// A last round button in the second row: Download.
     var trailing: AnyView?
 
     @Environment(HapticsService.self) private var haptics
@@ -32,7 +32,9 @@ struct TitleActions: View {
     @Environment(\.usesLiquidGlass) private var usesLiquidGlass
 
     var body: some View {
-        VStack(spacing: Spacing.s) {
+        // One wide primary row, then a quiet row of round buttons, as Infuse
+        // does. Equal-weight slabs in both rows competed with Play.
+        VStack(spacing: Spacing.m) {
             HStack(spacing: Spacing.s) {
                 if missing {
                     notInLibrary
@@ -41,7 +43,7 @@ struct TitleActions: View {
                     streamsButton
                 }
             }
-            HStack(spacing: Spacing.s) {
+            HStack(spacing: Spacing.l) {
                 if let watched, !missing {
                     Button {
                         haptics.play(.selection)

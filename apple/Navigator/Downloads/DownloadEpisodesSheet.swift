@@ -20,18 +20,6 @@ struct EpisodeDownloadRequest: Identifiable {
     }
 }
 
-enum TitleDownloadRequest: Identifiable {
-    case single(MediaItem)
-    case episodes(EpisodeDownloadRequest)
-
-    var id: String {
-        switch self {
-        case .single(let item): "item-" + item.id
-        case .episodes(let request): "batch-" + request.id
-        }
-    }
-}
-
 /// Downloads several episodes as one release. The viewer chooses a version
 /// of the first episode. Navigator matches the same release for the others
 /// ("Match selected release") and flags any episode without a close match.

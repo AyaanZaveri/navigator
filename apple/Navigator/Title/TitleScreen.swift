@@ -57,7 +57,7 @@ struct TitleScreen: View {
     @State private var logoAnalysis: WordmarkAnalysis?
     @State private var showsSignIn = false
     #if os(iOS)
-    @State private var downloadTarget: TitleDownloadRequest?
+    @State private var downloadTarget: EpisodeDownloadRequest?
     #endif
 
     init(item: MediaItem, episode: EpisodeCoordinates? = nil, artwork: TitleArtwork? = nil) {
@@ -146,11 +146,8 @@ struct TitleScreen: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .background { InteractivePopGesture(isEnabled: true) }
-        .sheet(item: $downloadTarget) { target in
-            switch target {
-            case .single(let item): DownloadVersionSheet(item: item)
-            case .episodes(let request): DownloadEpisodesSheet(request: request)
-            }
+        .sheet(item: $downloadTarget) { request in
+            DownloadEpisodesSheet(request: request)
         }
         #endif
         // The stream page is a system push that zooms out of the Play button,
@@ -413,7 +410,7 @@ struct TitleScreen: View {
             // close. The menu grows out of the button itself.
             Menu {
                 Button("Download episode", systemImage: "arrow.down.circle") {
-                    downloadTarget = .single(target)
+                    openDownloadStreams(target)
                 }
                 if let start = model.playEpisode?.coordinates {
                     Button("Download next 3 episodes", systemImage: "text.append") {
@@ -432,20 +429,22 @@ struct TitleScreen: View {
             } label: {
                 downloadLabel(target)
             } primaryAction: {
-                downloadTarget = .single(target)
+                openDownloadStreams(target)
             }
             .menuOrder(.fixed)
-            .pillButton(.secondary)
+            .glassIconButton()
+            .zoomSource(StreamZoom.download, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
             .accessibilityLabel("Download episode")
             .accessibilityIdentifier("title-download")
             .accessibilityHint("Choose a file version, or touch and hold for more download options")
         } else {
             Button {
-                downloadTarget = .single(target)
+                openDownloadStreams(target)
             } label: {
                 downloadLabel(target)
             }
-            .pillButton(.secondary)
+            .glassIconButton()
+            .zoomSource(StreamZoom.download, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
             .accessibilityLabel(target.kind == .episode ? "Download episode" : "Download")
             .accessibilityIdentifier("title-download")
             .accessibilityHint("Choose an original file to download")
@@ -454,22 +453,30 @@ struct TitleScreen: View {
 
     private func openEpisodeDownload(_ scope: EpisodeDownloadScope) {
         guard let account = app.service?.downloadAccount else { return }
-        downloadTarget = .episodes(.init(series: model.item, scope: scope, account: account))
+        downloadTarget = .init(series: model.item, scope: scope, account: account)
+    }
+
+    /// Opens the stream page in download mode: tapping a stream downloads it.
+    private func openDownloadStreams(_ target: MediaItem) {
+        request(target, from: StreamZoom.download, intent: .choose, purpose: .download)
     }
 
     private func downloadLabel(_ target: MediaItem) -> some View {
-        HStack(spacing: Spacing.s) {
+        let loading = resolving && streamSourceRequest == StreamZoom.download
+        return ZStack {
             LucideIcon(.download, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
-            Text("Download")
+                .opacity(loading ? 0 : 1)
+            if loading { ProgressView() }
         }
-        .frame(maxWidth: .infinity)
     }
     #endif
 
     private var episodeDownloadAction: ((SeriesEpisode) -> Void)? {
         #if os(iOS)
         guard access == nil, app.service != nil else { return nil }
-        return { episode in downloadTarget = .single(episode.item) }
+        return { episode in
+            request(episode.item, from: StreamZoom.episode(episode.coordinates), intent: .choose, purpose: .download)
+        }
         #else
         return nil
         #endif
@@ -520,7 +527,8 @@ struct TitleScreen: View {
 
     /// Plays or opens the stream page, as `intent` says. A catalog page
     /// offers sign in, or checks the library again after a failed check.
-    private func request(_ target: MediaItem?, from source: String, intent: StreamIntent = .automatic) {
+    private func request(_ target: MediaItem?, from source: String, intent: StreamIntent = .automatic,
+                         purpose: StreamPurpose = .play) {
         switch access {
         case .signedOut?:
             showsSignIn = true
@@ -547,9 +555,13 @@ struct TitleScreen: View {
             defer { resolving = false }
             do {
                 let selection = try await service.loadMediaSources(for: target)
-                if selection.sources.count > 1 || (intent == .choose && !selection.sources.isEmpty) {
+                if purpose == .download, selection.sources.isEmpty {
+                    playError = "No versions are available to download."
+                } else if selection.sources.count > 1 || (intent == .choose && !selection.sources.isEmpty) {
                     streamSource = source
-                    streams = StreamRequest(target: target, model: model, selection: selection)
+                    var request = StreamRequest(target: target, model: model, selection: selection)
+                    request.purpose = purpose
+                    streams = request
                 } else {
                     router.open(.player(target, mediaSourceID: selection.sources.first?.id))
                 }
@@ -814,6 +826,7 @@ enum CatalogAccess: Equatable {
 /// Zoom source IDs for the stream page: the control the person tapped.
 enum StreamZoom {
     static let play = "streams-play"
+    static let download = "streams-download"
 
     static func episode(_ coordinates: EpisodeCoordinates) -> String {
         "streams-episode-\(coordinates.season)-\(coordinates.episode)"
