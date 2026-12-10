@@ -706,30 +706,28 @@ private struct StreamToolbar: View {
     var body: some View {
         let toolbar = page.toolbar
         let progress = filterPane ? (surface: 1.0, title: 1.0) : header.progress(toolbarHeight: toolbar.height)
-        let centerMovie = request.isMovie && !filterPane
+        // A movie's collapsed title is its logo. It leads after Back, as a
+        // show's text title does, so it never sits off center between Back
+        // and the wider control group.
+        let movieLogo = request.isMovie && !filterPane
         let surface: Color = page.fullBackdrop
             ? (colorScheme == .dark ? Color(hex: 0x0A0A0A).opacity(0xE0 / 255) : Color.white.opacity(0xF0 / 255))
             : Palette.background
         ZStack(alignment: .topLeading) {
             if page.columns == nil {
                 HeaderSurface(color: surface, progress: progress.surface, fade: toolbar.paddingBottom)
-                if centerMovie {
+            }
+            HStack(spacing: Spacing.m) {
+                BackControl(identifier: "stream-selector-close", label: filterPane ? "Back to streams" : "Back to title", action: back)
+                if page.columns == nil && movieLogo {
                     TitleWordmark(url: logoURL, title: request.title, plainTitle: request.plainTitle,
                                   slot: CGSize(width: wordmarkWidth, height: page.compact.height),
-                                  alignment: .center, fallbackRole: TypeRole.bodyMedium.face(.semibold), fallbackColor: Palette.foreground)
-                        .padding(.top, toolbar.paddingTop)
-                        .padding(.bottom, toolbar.paddingBottom)
-                        .padding(.horizontal, page.insets.leading + page.compact.inset)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                  alignment: .leading, fallbackRole: TypeRole.bodyMedium.face(.semibold), fallbackColor: Palette.foreground)
                         .opacity(progress.title)
                         .offset(y: reduceMotion ? 0 : 4 * (1 - progress.title))
                         .allowsHitTesting(false)
                         .accessibilityHidden(progress.title < 0.5)
-                }
-            }
-            HStack(spacing: Spacing.m) {
-                BackControl(identifier: "stream-selector-close", label: filterPane ? "Back to streams" : "Back to title", action: back)
-                if page.columns == nil && !centerMovie {
+                } else if page.columns == nil {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(filterPane ? "Filters" : request.episodeTitle ?? request.title)
                             .navigatorFont(TypeRole.headline.face(.semibold))
@@ -764,12 +762,15 @@ private struct StreamToolbar: View {
         .frame(height: toolbar.height)
     }
 
-    /// The collapsed logo stays centered, so with the controls on the
-    /// trailing edge it narrows to clear them on both sides.
+    /// The room for the collapsed logo between Back and the controls.
     private var wordmarkWidth: Double {
-        guard controls != nil else { return page.compact.width }
-        let clear = page.column.gutter + controlsWidth + Double(Spacing.l)
-        return max(1, min(page.compact.width, Double(page.window.width) - 2 * clear))
+        let toolbar = page.toolbar
+        let leading = Double(page.insets.leading) + toolbar.backGutter - Double(ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2
+            + Double(ControlMetrics.minHeight + Spacing.m)
+        // The row's spacing falls on both sides of the spacer before the
+        // controls, so the logo keeps at least 24 points from them.
+        let trailing = Double(page.insets.trailing) + page.column.gutter + (controls == nil ? 0 : controlsWidth + 2 * Double(Spacing.m))
+        return max(1, min(page.compact.width, Double(page.window.width) - leading - trailing))
     }
 }
 
