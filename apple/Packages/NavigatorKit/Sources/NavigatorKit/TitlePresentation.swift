@@ -90,7 +90,10 @@ public struct ArtworkToolbar: Equatable, Sendable {
             backGutter = gutter
             return
         }
-        let topGap: Double = tablet ? 8 : topInset > 0 ? 0 : 4
+        // Room under the status bar, so the compact logo has air above it
+        // once the page scrolls. The bottom padding gives the same points
+        // back, so the header keeps its height.
+        let topGap: Double = tablet ? 8 : 6
         paddingTop = topInset + topGap
         paddingBottom = 24 - topGap
         height = paddingTop + controlHeight + paddingBottom

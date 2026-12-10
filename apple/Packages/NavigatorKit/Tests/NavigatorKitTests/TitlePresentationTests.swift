@@ -41,8 +41,8 @@ struct TitleLayoutTests {
 struct ArtworkToolbarTests {
     @Test func phoneAndTabletMetrics() {
         let phone = ArtworkToolbar(topInset: 62, fontScale: 1, gutter: 16, tablet: false)
-        #expect(phone.paddingTop == 62)
-        #expect(phone.paddingBottom == 24)
+        #expect(phone.paddingTop == 68)
+        #expect(phone.paddingBottom == 18)
         #expect(phone.height == 134)
         #expect(phone.backGutter == 16)
         let tablet = ArtworkToolbar(topInset: 24, fontScale: 1, gutter: 32, tablet: true)
