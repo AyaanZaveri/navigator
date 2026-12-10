@@ -419,9 +419,10 @@ struct NetworkCredits: View {
     }
 }
 
-/// One credited network: its bundled mark on a 112 × 56 tile with its name
-/// under it, as poster cards carry their titles. Many marks are symbols
-/// alone (the CBC gem), so the name always shows. With no matching mark the
+/// One credited network, as mobile's `network-credits.tsx` draws it: its
+/// bundled mark on a 112 × 56 tile with its name centered under it, small
+/// and muted. Many marks are symbols alone (the CBC gem), so the name always
+/// shows. With no matching mark the
 /// tile shows a muted TV glyph, so every tile keeps the same shape.
 private struct NetworkTile: View {
     let network: TitleCompany
@@ -434,24 +435,25 @@ private struct NetworkTile: View {
 
     var body: some View {
         let surface = colorScheme == .dark ? Palette.card : Palette.secondary
-        VStack(alignment: .leading, spacing: Spacing.s) {
+        VStack(spacing: Spacing.s) {
             Group {
                 if let mark = network.measuredNetworkMark {
                     let size = mark.size(fitting: Self.markLimit)
                     NetworkMark(mark: mark, ink: Palette.foreground, surface: surface)
                         .frame(width: size.width, height: size.height)
                 } else {
-                    LucideIcon(.tv, size: 24)
+                    LucideIcon(.tv, size: 23)
                         .foregroundStyle(Palette.mutedForeground)
                 }
             }
             .frame(width: Self.width, height: 56)
             .background(surface, in: RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
             Text(network.name)
-                .navigatorFont(.cardTitle)
-                .foregroundStyle(Palette.foreground)
+                .navigatorFont(TypeRole.cardSubtitle.face(.medium))
+                .foregroundStyle(Palette.mutedForeground)
+                .multilineTextAlignment(.center)
                 .lineLimit(2)
-                .frame(width: Self.width, alignment: .leading)
+                .frame(width: Self.width)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(network.name)
