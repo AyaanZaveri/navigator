@@ -61,7 +61,7 @@ enum DownloadPhase: Equatable {
     var label: String {
         switch self {
         case .none: "Download"
-        case .preparing: "Preparing"
+        case .preparing: "Starting"
         case .queued: "Queued"
         case .waiting: "Waiting for network"
         case .transferring: "Downloading"
