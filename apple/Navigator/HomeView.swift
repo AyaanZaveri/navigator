@@ -173,8 +173,9 @@ private struct HomeFeed: View {
     private func catalogs(_ sections: [CatalogSection]) -> some View {
         VStack(alignment: .leading, spacing: railGap) {
             ForEach(sections) { section in
+                // Catalog rails snap to cards, like the rails on a title page.
                 MediaSection(title: section.name, id: railID(section), metrics: metrics,
-                             items: section.items, gutter: metrics.homeRailGutter, snaps: false) { entry in
+                             items: section.items, gutter: metrics.homeRailGutter) { entry in
                     // A title the library lacks opens the provider's title page.
                     MediaCard(item: entry.homeItem, width: metrics.posterWidth,
                               catalog: entry.libraryItemID == nil ? entry : nil,

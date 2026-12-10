@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// A horizontally scrolling row of cards that starts at the gutter, snaps to
-/// cards (unless `snaps` is off, as on Home, whose mobile rails scroll
-/// freely), and lets lifted or zooming cards draw past its edges.
+/// cards (unless `snaps` is off, as for Continue Watching on Home), and lets
+/// lifted or zooming cards draw past its edges.
 struct HorizontalRail<Item: Identifiable, Card: View>: View {
     let items: [Item]
     let metrics: LayoutMetrics
