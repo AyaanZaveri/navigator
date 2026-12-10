@@ -55,6 +55,7 @@ struct HapticFeedbackTests {
         (.railDot, .selection),
         (.railPress, .softImpact),
         (.impact, .lightImpact),
+        (.success, .success),
         (.none, nil),
     ])
     func mapsLikeTheMobileApp(feedback: HapticFeedback, effect: HapticEffect?) {
@@ -62,7 +63,7 @@ struct HapticFeedbackTests {
     }
 
     @Test func disabledPreferenceSilencesEverything() {
-        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot] {
+        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot, .success] {
             #expect(feedback.effect(enabled: false) == nil)
         }
     }

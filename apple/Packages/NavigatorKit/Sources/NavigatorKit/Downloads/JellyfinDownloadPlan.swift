@@ -97,6 +97,16 @@ extension JellyfinService {
     }
 
     // Inject only the HEAD transport so metadata requests still use the same SDK.
+    /// The saved artwork. An episode keeps its own still, so it is
+    /// recognizable in Downloads without the server; the series poster is
+    /// the fallback. A movie keeps its poster.
+    static func downloadArtwork(for item: MediaItem, detail: BaseItemDto) -> ImageRef? {
+        if item.kind == .episode, let tag = detail.imageTags?["Primary"] {
+            return ImageRef(itemID: item.id, kind: .primary, tag: tag)
+        }
+        return item.poster ?? mediaItem(detail)?.poster
+    }
+
     func downloadPlan(for item: MediaItem, mediaSourceID: String?, head: DownloadHead) async throws -> JellyfinDownloadPlan {
         guard item.kind == .movie || item.kind == .episode,
               Self.downloadUUID(item.id) != nil else { throw DownloadResolutionError.unsupportedItem }
@@ -190,7 +200,7 @@ extension JellyfinService {
         }
         // Artwork is saved as a local sidecar. Do not retain online image refs
         // in records that must work without a server.
-        let poster = item.poster ?? Self.mediaItem(detail)?.poster
+        let poster = Self.downloadArtwork(for: item, detail: detail)
         let posterRequest = poster.flatMap { image -> URLRequest? in
             guard Self.downloadUUID(image.itemID) != nil,
                   let url = imageURL(image, maxWidth: 480) else { return nil }

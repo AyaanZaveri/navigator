@@ -1,5 +1,6 @@
 import Foundation
 import JellyfinAPI
+import Synchronization
 
 public struct JellyfinMediaSource: Identifiable, Hashable, Sendable {
     public let id: String
@@ -60,6 +61,63 @@ public struct JellyfinMediaSource: Identifiable, Hashable, Sendable {
             path = decoded
         }
         return path.components(separatedBy: CharacterSet(charactersIn: "/\\")).last?.nonBlank
+    }
+}
+
+/// A file version in one short line for compact rows (Downloads, the
+/// version list): the resolution, the release source and the first format
+/// badges. Provider names, emoji, stars and line breaks are left out, so it
+/// renders in any font and never wraps into a list of fragments.
+public struct MediaVersionSummary: Equatable, Sendable {
+    public let resolution: String?
+    public let source: String?
+    public let badges: [String]
+
+    public init(title: String?, technical: String?, filename: String? = nil) {
+        let card = StreamCard(title: title, technical: technical, file: filename, bytes: nil)
+        resolution = card.resolution
+        source = card.source
+        badges = card.badges
+    }
+
+    init(resolution: String?, source: String?, badges: [String]) {
+        self.resolution = resolution
+        self.source = source
+        self.badges = badges
+    }
+
+    /// The parts to join with " · ", with at most `badgeLimit` badges.
+    public func parts(badgeLimit: Int = 2) -> [String] {
+        [resolution, source].compactMap { $0 } + badges.prefix(max(0, badgeLimit))
+    }
+
+    /// Download rows redraw on every progress update. Parsing runs once for
+    /// each distinct version.
+    private static let cache = Mutex([String: MediaVersionSummary]())
+
+    static func cached(title: String?, technical: String?) -> MediaVersionSummary {
+        let key = (title ?? "") + "\u{1F}" + (technical ?? "")
+        if let hit = cache.withLock({ $0[key] }) { return hit }
+        let summary = MediaVersionSummary(title: title, technical: technical)
+        cache.withLock { values in
+            if values.count > 256 { values.removeAll() }
+            values[key] = summary
+        }
+        return summary
+    }
+}
+
+extension JellyfinMediaSource {
+    /// The same short line a saved download shows for this version.
+    public var versionSummary: MediaVersionSummary {
+        MediaVersionSummary(resolution: resolution, source: source, badges: badges)
+    }
+}
+
+extension DownloadRecord {
+    /// The saved version in one clean line, from the stored title and facts.
+    public var versionSummary: MediaVersionSummary {
+        MediaVersionSummary.cached(title: versionTitle, technical: technicalLine)
     }
 }
 

@@ -25,6 +25,8 @@ const EXTRA_ICONS = [
   'BookUser', 'Camera', 'Cctv', 'Compass', 'Dices', 'Drama', 'FingerprintPattern', 'Flame', 'Ghost',
   'HeartCrack', 'Landmark', 'Laugh', 'MicVocal', 'Music', 'Newspaper', 'Palette', 'Rocket', 'Rose',
   'ScrollText', 'Sparkles', 'Swords', 'ToyBrick', 'Trophy', 'UsersRound', 'VenetianMask', 'WandSparkles',
+  // The download ring's ready state.
+  'ArrowDown',
 ];
 
 // Icons from Lucide Lab (github.com/lucide-icons/lucide-lab), Lucide's own
