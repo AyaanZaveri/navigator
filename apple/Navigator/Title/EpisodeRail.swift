@@ -456,7 +456,13 @@ struct EpisodeCard: View {
     private var factsLine: EpisodeFactsLine {
         var line = EpisodeFactsLine(facts: facts, progress: episode.timeLeft == nil ? nil : episode.userData.progress)
         #if os(iOS)
-        line.ring = factsRing
+        // While the file downloads, its ring takes the watch bar's place,
+        // so the line never shows two kinds of progress. The bar and the
+        // time left return when the file is ready.
+        if let factsRing {
+            line.ring = factsRing
+            line.progress = nil
+        }
         #endif
         return line
     }
