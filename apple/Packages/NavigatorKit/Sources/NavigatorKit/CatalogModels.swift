@@ -13,6 +13,9 @@ public struct CatalogTitle: Identifiable, Hashable, Codable, Sendable {
     public var name: String
     public var tmdbID: Int?
     public var poster: URL?
+    /// A TMDB poster with no language: art without the title printed on it.
+    /// Poster cards draw the logo over it.
+    public var textlessPoster: URL?
     public var backdrop: URL?
     public var textlessBackdrop: URL?
     public var logo: URL?
@@ -45,6 +48,7 @@ public struct CatalogTitle: Identifiable, Hashable, Codable, Sendable {
         guard let summary, summary.id == detail.id, summary.kind == detail.kind else { return detail }
         detail.tmdbID = detail.tmdbID ?? summary.tmdbID
         detail.poster = detail.poster ?? summary.poster
+        detail.textlessPoster = detail.textlessPoster ?? summary.textlessPoster
         detail.backdrop = detail.backdrop ?? summary.backdrop
         detail.textlessBackdrop = detail.textlessBackdrop ?? summary.textlessBackdrop
         detail.logo = detail.logo ?? summary.logo

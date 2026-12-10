@@ -7,6 +7,12 @@ import SwiftUI
 /// Tapping opens the title page; on iOS it zooms out of the poster. Without
 /// the zoom (Reduce Motion, tvOS) the card presses to 97%. tvOS lifts the
 /// poster on focus and keeps the caption still below it.
+///
+/// A TMDB or Cinemeta title draws a textless TMDB poster with its logo
+/// near the bottom over a soft blur, so every card reads the same way.
+/// TMDB rows carry that poster. A Cinemeta title looks it up when a TMDB
+/// token is set. Without one, or for a Jellyfin library poster, the card
+/// shows the ordinary poster.
 struct MediaCard: View {
     @Environment(AppModel.self) private var model
     @Environment(AppRouter.self) private var router
@@ -26,8 +32,14 @@ struct MediaCard: View {
     var catalogPoster: URL?
     var preferPressScale = false
     var zoomSource: String?
+    /// The TMDB or Cinemeta title whose textless poster and logo the card
+    /// draws. Nil for Jellyfin library artwork, which stays as the server
+    /// draws it.
+    var artworkTitle: CatalogTitle?
 
     @State private var resolving = false
+    /// A textless poster and logo found for a title that carries none.
+    @State private var foundArtwork: CardArtwork?
     @State private var playError: String?
 
     var body: some View {
@@ -80,9 +92,61 @@ struct MediaCard: View {
     private var zoomID: String { zoomSource ?? "poster-\(catalog?.id ?? item.id)" }
 
     private var poster: some View {
-        ArtworkImage(sources: posterSources, identity: item.id)
-            .frame(width: width, height: (width * 1.5).rounded())
-            .clipShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
+        Group {
+            if let composed {
+                ProgressiveArtwork(sources: [composed.poster], quality: .poster, identity: item.id)
+                    .overlay(alignment: .bottom) {
+                        TitleWordmark(
+                            url: composed.logo,
+                            title: item.name,
+                            slot: CGSize(width: (width * 0.8).rounded(), height: (width * 0.34).rounded()),
+                            alignment: .bottom,
+                            fallbackRole: .resumeWordmarkFallback,
+                            fallbackColor: .white
+                        )
+                        .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
+                        .padding(.bottom, (width * 0.1).rounded())
+                    }
+                    .environment(\.colorScheme, .dark)
+                    .transition(.opacity)
+            } else {
+                ArtworkImage(sources: posterSources, identity: item.id)
+            }
+        }
+        .frame(width: width, height: (width * 1.5).rounded())
+        .clipShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
+        .task(id: artworkLookupID) { await findArtwork() }
+    }
+
+    /// The textless poster and logo, when the title has them or a lookup
+    /// found them.
+    private var composed: (poster: URL, logo: URL?)? {
+        guard let title = artworkTitle else { return nil }
+        if let poster = title.textlessPoster { return (poster, title.logo ?? foundArtwork?.logo) }
+        if let poster = foundArtwork?.textlessPoster { return (poster, foundArtwork?.logo ?? title.logo) }
+        return nil
+    }
+
+    private var artworkLookupID: String? {
+        guard let title = artworkTitle, title.textlessPoster == nil else { return nil }
+        let settings = model.metadataSettings
+        return "\(title.kind.rawValue):\(title.id)-\(settings.titleRevision)-\(settings.tmdbRevision)"
+    }
+
+    private func findArtwork() async {
+        guard let title = artworkTitle, title.textlessPoster == nil else { return }
+        let settings = model.metadataSettings
+        let client = settings.client
+        guard client.findsCardArtwork else { foundArtwork = nil; return }
+        let key = "\(title.kind.rawValue):\(title.id)-\(settings.tmdbRevision)"
+        let found = await CardArtworkCache.shared.artwork(key: key) { try? await client.cardArtwork(for: title) }
+        // Swap in the textless poster only once it can draw on the first
+        // frame, so the card never blanks between the two posters.
+        if let poster = found?.textlessPoster, ImagePipeline.shared.cached(poster) == nil {
+            guard await ImagePipeline.shared.load(poster) != nil else { return }
+        }
+        guard !Task.isCancelled else { return }
+        withAnimation(reduceMotion ? nil : Motion.reveal) { foundArtwork = found }
     }
 
     /// Mobile's `posterCardMenu`: the title page, then Play.
@@ -160,6 +224,28 @@ struct MediaCard: View {
         .padding(.top, Spacing.s)
         .frame(width: width, alignment: .leading)
         .accessibilityHidden(true)
+    }
+}
+
+/// Card artwork lookups for titles without a textless poster, shared by
+/// every card, so a title in several rows looks up once.
+actor CardArtworkCache {
+    static let shared = CardArtworkCache()
+    private var found: [String: CardArtwork] = [:]
+    private var pending: [String: Task<CardArtwork?, Never>] = [:]
+
+    /// A failed lookup is not kept, so the next card tries again.
+    func artwork(key: String, lookup: @escaping @Sendable () async -> CardArtwork?) async -> CardArtwork? {
+        if let artwork = found[key] { return artwork }
+        let task = pending[key] ?? Task { await lookup() }
+        pending[key] = task
+        let artwork = await task.value
+        pending[key] = nil
+        if let artwork {
+            if found.count >= 600 { found.removeAll(keepingCapacity: true) }
+            found[key] = artwork
+        }
+        return artwork
     }
 }
 

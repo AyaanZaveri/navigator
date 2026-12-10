@@ -648,7 +648,7 @@ private struct RelatedRail: View {
                 }
             } else {
                 HorizontalRail(items: catalog, metrics: metrics) { entry in
-                    MediaCard(item: entry.title.mediaSummary, width: metrics.posterWidth, catalog: entry)
+                    MediaCard(item: entry.title.mediaSummary, width: metrics.posterWidth, catalog: entry, artworkTitle: entry.title)
                 }
             }
         }

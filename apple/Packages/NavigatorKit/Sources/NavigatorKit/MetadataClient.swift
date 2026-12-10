@@ -72,6 +72,16 @@ public struct MetadataClient: Sendable {
         return Array(results.filter { $0.id != title.id }.prefix(limit))
     }
 
+    /// Whether `cardArtwork(for:)` can find art: it needs a TMDB token.
+    public var findsCardArtwork: Bool { tmdb != nil }
+
+    /// A textless poster and logo for a poster card whose title has none,
+    /// such as a Cinemeta title. Empty without a TMDB token.
+    public func cardArtwork(for title: CatalogTitle) async throws -> CardArtwork {
+        guard let tmdb else { return CardArtwork() }
+        return try await tmdb.cardArtwork(kind: title.kind, imdbID: title.id, tmdbID: title.tmdbID)
+    }
+
     public func movieCollection(for title: CatalogTitle) async throws -> MovieCollection? {
         try await tmdb?.movieCollection(for: title)
     }

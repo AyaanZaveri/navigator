@@ -263,7 +263,7 @@ struct SearchView: View {
         ) {
             ForEach(entries) { entry in
                 MediaCard(item: entry.title.mediaSummary, width: layout.cardWidth, showType: layout.cardWidth >= 132,
-                          titleLines: 2, catalog: entry) { editing = false }
+                          titleLines: 2, catalog: entry, onOpen: { editing = false }, artworkTitle: entry.title)
             }
         }
     }

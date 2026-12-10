@@ -17,6 +17,17 @@ public struct MovieCollection: Hashable, Codable, Sendable {
     public let parts: [Part]
 }
 
+/// The art a poster card draws: a textless poster with the logo over it.
+public struct CardArtwork: Hashable, Sendable {
+    public var textlessPoster: URL?
+    public var logo: URL?
+
+    public init(textlessPoster: URL? = nil, logo: URL? = nil) {
+        self.textlessPoster = textlessPoster
+        self.logo = logo
+    }
+}
+
 public struct TMDBClient: Sendable {
     private let token: String
     private let http: CatalogHTTP
@@ -76,6 +87,35 @@ public struct TMDBClient: Sendable {
         let data = try await request("\(kind.tmdbPath)/\(id)/images", ["include_image_language": "en,null"])
         guard data["id"]?.integer == id else { throw CatalogError.invalidResponse }
         return Self.rankedLogoPaths(data["logos"]?.rows ?? [])
+    }
+
+    /// A title's textless poster and logo for a poster card, for a title
+    /// from another source (Cinemeta). Two requests at most: the IMDb lookup
+    /// (skipped with a TMDB ID) and the images.
+    public func cardArtwork(kind: CatalogKind, imdbID: String, tmdbID: Int? = nil) async throws -> CardArtwork {
+        let id: Int?
+        if let tmdbID, tmdbID > 0 { id = tmdbID } else { id = try await findID(kind: kind, imdbID: imdbID) }
+        guard let id else { return CardArtwork() }
+        let data = try await request("\(kind.tmdbPath)/\(id)/images", ["include_image_language": "en,null"])
+        guard data["id"]?.integer == id else { throw CatalogError.invalidResponse }
+        return CardArtwork(textlessPoster: Self.textlessPoster(data["posters"]?.rows ?? []),
+                           logo: Self.logo(data["logos"]?.rows ?? []))
+    }
+
+    /// The best voted poster with no language, as TMDB marks textless art.
+    static func textlessPoster(_ rows: [ProviderJSON]) -> URL? {
+        let candidates = rows.filter { ($0["iso_639_1"] == nil || $0["iso_639_1"]?.isNull == true) && image($0["file_path"], "w500") != nil }
+        let ranked = candidates.enumerated().sorted { lhs, rhs in
+            let keys = ["vote_average", "vote_count"]
+            let left = keys.map { lhs.element[$0]?.number ?? 0 }, right = keys.map { rhs.element[$0]?.number ?? 0 }
+            return left == right ? lhs.offset < rhs.offset : left.lexicographicallyPrecedes(right, by: >)
+        }
+        return image(ranked.first?.element["file_path"], "w500")
+    }
+
+    // PNG only: an SVG logo (Severance's best voted) cannot be decoded.
+    private static func logo(_ rows: [ProviderJSON]) -> URL? {
+        rankedLogoPaths(rows).lazy.compactMap { artwork("https://image.tmdb.org/t/p/original\($0)") }.first
     }
 
     static func rankedLogoPaths(_ rows: [ProviderJSON]) -> [String] {
@@ -273,9 +313,21 @@ public struct TMDBClient: Sendable {
 
     private func resolve(_ row: ProviderJSON, kind: CatalogKind) async throws -> CatalogTitle? {
         guard let id = row["id"]?.positiveInteger else { return nil }
-        let external = try await request("\(kind.tmdbPath)/\(id)/external_ids")
-        guard external["id"]?.integer == id, let imdb = external["imdb_id"]?.string, imdb.isIMDbID else { return nil }
-        return Self.parseTitle(row, kind: kind, imdbID: imdb)
+        // One request for the IMDb ID and the images, so a list row also
+        // carries the logo and textless poster its card draws.
+        let detail = try await request("\(kind.tmdbPath)/\(id)", [
+            "language": "en-US", "append_to_response": "external_ids,images", "include_image_language": "en,null",
+        ])
+        guard detail["id"]?.integer == id, let imdb = detail["external_ids"]?["imdb_id"]?.string, imdb.isIMDbID else { return nil }
+        guard var title = Self.parseTitle(row, kind: kind, imdbID: imdb) else { return nil }
+        let images = detail["images"]
+        title.logo = title.logo ?? Self.logo(images?["logos"]?.rows ?? [])
+        title.textlessPoster = Self.textlessPoster(images?["posters"]?.rows ?? [])
+        if title.textlessBackdrop == nil {
+            title.textlessBackdrop = images?["backdrops"]?.rows
+                .filter { $0["iso_639_1"]?.isNull == true }.compactMap { Self.image($0["file_path"], "w1280") }.first
+        }
+        return title
     }
 
     private func request(_ path: String, _ query: [String: String] = [:], timeout: TimeInterval = 4) async throws -> ProviderJSON {
@@ -290,9 +342,8 @@ public struct TMDBClient: Sendable {
         title.tmdbID = row["id"]?.positiveInteger
         title.poster = image(row["poster_path"], "w500")
         title.backdrop = image(row["backdrop_path"], "w1280")
-        let logos = row["images"]?["logos"]?.rows ?? []
-        // PNG only: an SVG logo (Severance's best voted) cannot be decoded.
-        title.logo = rankedLogoPaths(logos).lazy.compactMap { artwork("https://image.tmdb.org/t/p/original\($0)") }.first
+        title.logo = logo(row["images"]?["logos"]?.rows ?? [])
+        title.textlessPoster = textlessPoster(row["images"]?["posters"]?.rows ?? [])
         title.textlessBackdrop = row["images"]?["backdrops"]?.rows
             .filter { $0["iso_639_1"]?.isNull == true }.compactMap { image($0["file_path"], "w1280") }.first
         title.overview = row["overview"]?.text

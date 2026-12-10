@@ -10,6 +10,9 @@ enum ArtworkQuality {
     /// Continue Watching cards: two planes in the lower third and a neutral
     /// charcoal tint under the progress row. Always dark.
     case resume
+    /// Poster cards with a textless poster: two planes in the lower third
+    /// and a dark shade under the logo. Always dark.
+    case poster
 
     /// Blur planes from `mobile/lib/progressive-artwork.ts`. Each plane is the
     /// whole image blurred by `radius` and masked in from `start` (clear) to
@@ -22,6 +25,8 @@ enum ArtworkQuality {
             [BlurLayer(radius: 4, start: 0.42, end: 0.68), BlurLayer(radius: 24, start: 0.72, end: 0.96)]
         case .resume:
             [BlurLayer(radius: 6, start: 0.70, end: 0.86), BlurLayer(radius: 22, start: 0.78, end: 1)]
+        case .poster:
+            [BlurLayer(radius: 6, start: 0.62, end: 0.80), BlurLayer(radius: 20, start: 0.74, end: 0.98)]
         }
     }
 }
@@ -66,9 +71,17 @@ struct ProgressiveArtwork: View {
         _displayedURL = State(initialValue: sources.first { ImagePipeline.shared.cached($0) != nil })
     }
 
+    private var placeholder: Color {
+        switch quality {
+        case .resume: Palette.Resume.surface
+        case .poster: Palette.muted
+        case .full, .carousel: Palette.background
+        }
+    }
+
     var body: some View {
-        let light = quality != .resume && colorScheme == .light
-        ArtworkImage(sources: sources, placeholder: quality == .resume ? Palette.Resume.surface : Palette.background,
+        let light = quality != .resume && quality != .poster && colorScheme == .light
+        ArtworkImage(sources: sources, placeholder: placeholder,
                      reveal: reveal, identity: identity, symbol: false) { url in
             if let url {
                 displayedURL = url
@@ -220,6 +233,16 @@ struct ArtworkScrim: View {
                 .init(color: tint.opacity(0.38), location: 0.89),
                 .init(color: tint.opacity(0.54), location: 0.99),
                 .init(color: tint.opacity(0.56), location: 1),
+            ]
+        }
+        if quality == .poster {
+            // Keeps a white logo readable on a light poster.
+            return [
+                .init(color: .black.opacity(0), location: 0),
+                .init(color: .black.opacity(0), location: 0.56),
+                .init(color: .black.opacity(0.16), location: 0.70),
+                .init(color: .black.opacity(0.40), location: 0.86),
+                .init(color: .black.opacity(0.58), location: 1),
             ]
         }
         if light {

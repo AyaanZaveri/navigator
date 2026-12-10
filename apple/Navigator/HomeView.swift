@@ -98,6 +98,7 @@ extension HomeView {
 }
 
 private struct HomeFeed: View {
+    @Environment(AppModel.self) private var model
     let store: HomeStore
     let signedIn: Bool
     let metrics: LayoutMetrics
@@ -178,7 +179,8 @@ private struct HomeFeed: View {
                     MediaCard(item: entry.homeItem, width: metrics.posterWidth,
                               catalog: entry.libraryItemID == nil ? entry : nil,
                               catalogPoster: entry.title.poster, preferPressScale: true,
-                              zoomSource: "\(section.id)-\(entry.id)")
+                              zoomSource: "\(section.id)-\(entry.id)",
+                              artworkTitle: showsServerArtwork(section) ? nil : entry.title)
                 }
                 // Mobile rails keep 4 points under the cards for the press lift.
                 .padding(.bottom, 4)
@@ -186,6 +188,12 @@ private struct HomeFeed: View {
         }
         .padding(.top, sections.isEmpty ? 0 : firstRailGap)
         .padding(.bottom, Spacing.s)
+    }
+
+    /// With Jellyfin as the source, the library rows show the server's own
+    /// posters as it draws them.
+    private func showsServerArtwork(_ section: CatalogSection) -> Bool {
+        section.id.hasPrefix("jellyfin:") && model.metadataSettings.preferences.usesLibraryMetadata
     }
 
     private func railID(_ section: CatalogSection) -> String {

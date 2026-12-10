@@ -118,6 +118,17 @@ struct DataServiceTests {
         #expect(results.map(\.id) == ["tt40", "tt41"])
         #expect(results.map(\.name) == ["Updated duplicate", "Second"])
         #expect(results.first?.tmdbID == 40)
+        // The row's one detail request brings the card art: the textless
+        // poster (not the better voted English one) and the logo.
+        #expect(results.first?.textlessPoster == URL(string: "https://image.tmdb.org/t/p/w500/plain.jpg"))
+        #expect(results.first?.logo == URL(string: "https://image.tmdb.org/t/p/original/logo.png"))
+        #expect(results.last?.textlessPoster == nil)
+    }
+
+    @Test func cardArtworkNeedsATMDBToken() async throws {
+        let metadata = MetadataClient(preferences: .init(provider: .cinemeta), session: mockSession())
+        #expect(!metadata.findsCardArtwork)
+        #expect(try await metadata.cardArtwork(for: CatalogTitle(id: "tt40", kind: .movie, name: "Base")) == CardArtwork())
     }
 
     @Test func providerFallbackAndSearchLibraryMappingUseTheStoreRules() async throws {
@@ -231,9 +242,12 @@ private final class DataFixtureProtocol: URLProtocol, @unchecked Sendable {
                 return (200, #"{"results":[{"id":40,"title":"First"},{"id":43,"title":"Adult","adult":true},{"id":41,"title":"Second"},{"id":40,"title":"Updated duplicate"},{"id":42,"title":"No match"}]}"#)
             case "/3/search/tv" where value("query") == "a+b/c":
                 return (200, #"{"results":[]}"#)
-            case "/3/movie/40/external_ids": return (200, #"{"id":40,"imdb_id":"tt40"}"#)
-            case "/3/movie/41/external_ids": return (200, #"{"id":41,"imdb_id":"tt41"}"#)
-            case "/3/movie/42/external_ids": return (200, #"{"id":99,"imdb_id":"tt42"}"#)
+            case "/3/movie/40" where value("append_to_response") == "external_ids,images":
+                return (200, #"{"id":40,"external_ids":{"imdb_id":"tt40"},"images":{"posters":[{"file_path":"/titled.jpg","iso_639_1":"en","vote_average":9},{"file_path":"/plain.jpg","iso_639_1":null,"vote_average":5}],"logos":[{"file_path":"/logo.png","iso_639_1":"en"}]}}"#)
+            case "/3/movie/41" where value("append_to_response") == "external_ids,images":
+                return (200, #"{"id":41,"external_ids":{"imdb_id":"tt41"}}"#)
+            case "/3/movie/42" where value("append_to_response") == "external_ids,images":
+                return (200, #"{"id":99,"external_ids":{"imdb_id":"tt42"}}"#)
             case "/3/find/tt40" where value("external_source") == "imdb_id":
                 return (200, #"{"movie_results":[{"id":40}]}"#)
             case "/3/movie/40" where value("append_to_response") == "credits,images,external_ids,release_dates":
