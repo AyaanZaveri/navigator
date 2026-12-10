@@ -43,6 +43,8 @@ public enum Lucide: String, CaseIterable, Sendable {
     case crop = "crop"
     /// Lucide `dices` (`Dices` in the Apple app only).
     case dices = "dices"
+    /// Lucide `download` (`Download` in the Apple app only).
+    case download = "download"
     /// Lucide `drama` (`Drama` in the Apple app only).
     case drama = "drama"
     /// Lucide `external-link` (`ExternalLink` in mobile).
@@ -259,6 +261,12 @@ public enum Lucide: String, CaseIterable, Sendable {
                 .path("M10 14h.01"),
                 .path("M15 6h.01"),
                 .path("M18 9h.01"),
+            ]
+        case .download:
+            [
+                .path("M12 15V3"),
+                .path("M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"),
+                .path("m7 10 5 5 5-5"),
             ]
         case .drama:
             [

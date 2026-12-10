@@ -25,6 +25,8 @@ const EXTRA_ICONS = [
   'BookUser', 'Camera', 'Cctv', 'Compass', 'Dices', 'Drama', 'FingerprintPattern', 'Flame', 'Ghost',
   'HeartCrack', 'Landmark', 'Laugh', 'MicVocal', 'Music', 'Newspaper', 'Palette', 'Rocket', 'Rose',
   'ScrollText', 'Sparkles', 'Swords', 'ToyBrick', 'Trophy', 'UsersRound', 'VenetianMask', 'WandSparkles',
+  // Title page actions.
+  'Download',
 ];
 
 // Icons from Lucide Lab (github.com/lucide-icons/lucide-lab), Lucide's own

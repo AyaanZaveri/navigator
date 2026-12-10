@@ -285,14 +285,7 @@ struct TitleScreen: View {
                     TitleFacts(content: .init(model: model), centered: !roomy)
                 }
                 .frame(maxWidth: .infinity, alignment: roomy ? .leading : .center)
-                VStack(spacing: Spacing.s) {
-                    actions
-                    #if os(iOS)
-                    if access == nil, app.service != nil, let target = model.playTarget {
-                        downloadButton(target)
-                    }
-                    #endif
-                }
+                actions
                 .frame(maxWidth: TitleLayout.actionsMaxWidth(roomy: roomy).map { CGFloat($0) })
                 if let playError {
                     Text(playError)
@@ -395,8 +388,18 @@ struct TitleScreen: View {
             play: { request(model.playTarget, from: StreamZoom.play) },
             shuffle: shuffle,
             like: model.toggleLike,
-            toggleWatched: toggleWatched
+            toggleWatched: toggleWatched,
+            trailing: downloadAction
         )
+    }
+
+    private var downloadAction: AnyView? {
+        #if os(iOS)
+        guard access == nil, app.service != nil, let target = model.playTarget else { return nil }
+        return AnyView(downloadButton(target))
+        #else
+        return nil
+        #endif
     }
 
     #if os(iOS)
@@ -432,6 +435,7 @@ struct TitleScreen: View {
             }
             .menuOrder(.fixed)
             .pillButton(.secondary)
+            .accessibilityLabel("Download episode")
             .accessibilityIdentifier("title-download")
             .accessibilityHint("Choose a file version, or touch and hold for more download options")
         } else {
@@ -441,6 +445,7 @@ struct TitleScreen: View {
                 downloadLabel(target)
             }
             .pillButton(.secondary)
+            .accessibilityLabel(target.kind == .episode ? "Download episode" : "Download")
             .accessibilityIdentifier("title-download")
             .accessibilityHint("Choose an original file to download")
         }
@@ -452,16 +457,8 @@ struct TitleScreen: View {
     }
 
     private func downloadLabel(_ target: MediaItem) -> some View {
-        HStack(spacing: Spacing.s) {
-            Image(systemName: "arrow.down.circle")
-                .font(.system(size: ControlMetrics.iconSize, weight: .medium))
-                .accessibilityHidden(true)
-            ViewThatFits(in: .horizontal) {
-                Text(target.kind == .episode ? "Download episode" : "Download")
-                Text("Download")
-            }
-        }
-        .frame(maxWidth: .infinity)
+        LucideIcon(.download, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
+            .frame(maxWidth: .infinity)
     }
     #endif
 

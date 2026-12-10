@@ -27,56 +27,68 @@ struct TitleActions: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.usesLiquidGlass) private var usesLiquidGlass
 
+    /// A last control in the secondary row, such as Download.
+    var trailing: AnyView?
+
     var body: some View {
-        HStack(spacing: Spacing.s) {
+        // Play is the main action, so it gets the full width. The less
+        // frequent actions share one row of equal-width glass pills below.
+        VStack(spacing: Spacing.s) {
             if missing {
                 notInLibrary
             } else {
                 playButton
             }
+            HStack(spacing: Spacing.s) {
+                if showsShuffle && !missing {
+                    Button {
+                        haptics.play(.selection)
+                        shuffle()
+                    } label: {
+                        secondaryLabel(LucideIcon(.shuffle, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke))
+                    }
+                    .pillButton(.secondary)
+                    .zoomSource(StreamZoom.shuffle, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
+                    .disabled(!canShuffle)
+                    .accessibilityLabel("Choose a random episode")
+                    .accessibilityIdentifier("title-shuffle")
+                }
 
-            if showsShuffle && !missing {
+                if let watched, !missing {
+                    Button {
+                        haptics.play(.selection)
+                        toggleWatched()
+                    } label: {
+                        secondaryLabel(LucideIcon(.check, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
+                            .foregroundStyle(watched ? Palette.primary : Palette.foreground))
+                    }
+                    .pillButton(.secondary)
+                    .accessibilityLabel(watched ? "Mark as unwatched" : "Mark as watched")
+                    .accessibilityAddTraits(watched ? .isSelected : [])
+                    .accessibilityIdentifier("title-watched")
+                }
+
                 Button {
                     haptics.play(.selection)
-                    shuffle()
+                    like()
                 } label: {
-                    LucideIcon(.shuffle, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
+                    secondaryLabel(LucideIcon(.heart, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke, filled: liked)
+                        .foregroundStyle(liked ? Palette.primary : Palette.foreground))
                 }
-                .glassIconButton()
-                .zoomSource(StreamZoom.shuffle, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
-                .disabled(!canShuffle)
-                .accessibilityLabel("Choose a random episode")
-                .accessibilityIdentifier("title-shuffle")
-            }
+                .pillButton(.secondary)
+                .accessibilityLabel(liked ? "Remove local like" : "Like this title")
+                .accessibilityAddTraits(liked ? .isSelected : [])
+                .accessibilityIdentifier("title-like")
 
-            if let watched, !missing {
-                Button {
-                    haptics.play(.selection)
-                    toggleWatched()
-                } label: {
-                    LucideIcon(.check, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
-                        .foregroundStyle(watched ? Palette.primary : Palette.foreground)
-                }
-                .glassIconButton()
-                .accessibilityLabel(watched ? "Mark as unwatched" : "Mark as watched")
-                .accessibilityAddTraits(watched ? .isSelected : [])
-                .accessibilityIdentifier("title-watched")
+                if let trailing, !missing { trailing }
             }
-
-            Button {
-                haptics.play(.selection)
-                like()
-            } label: {
-                LucideIcon(.heart, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke, filled: liked)
-                    .foregroundStyle(liked ? Palette.primary : Palette.foreground)
-            }
-            .glassIconButton()
-            .accessibilityLabel(liked ? "Remove local like" : "Like this title")
-            .accessibilityAddTraits(liked ? .isSelected : [])
-            .accessibilityIdentifier("title-like")
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("title-actions")
+    }
+
+    private func secondaryLabel(_ icon: some View) -> some View {
+        icon.frame(maxWidth: .infinity)
     }
 
     private var playButton: some View {
