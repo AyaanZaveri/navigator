@@ -21,4 +21,14 @@ struct TitleCreditsTests {
         let title = try #require(TMDBClient.parseTitle(row, kind: .movie, imdbID: "tt7"))
         #expect(title.people == nil)
     }
+
+    @Test func genresMatchTheirIconAcrossProviderSpellings() {
+        #expect(GenreIcon.icon(for: "Science Fiction") == .rocket)
+        #expect(GenreIcon.icon(for: "Sci-Fi & Fantasy") == .rocket)
+        #expect(GenreIcon.icon(for: "sci-fi") == .rocket)
+        #expect(GenreIcon.icon(for: "Western") == .cactus)
+        #expect(GenreIcon.icon(for: "War & Politics") == .landmark)
+        #expect(GenreIcon.icon(for: "War") == .swords)
+        #expect(GenreIcon.icon(for: "Unheard Of") == .clapperboard)
+    }
 }

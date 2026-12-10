@@ -20,7 +20,26 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const EXTRA_ICONS = [];
+const EXTRA_ICONS = [
+  // Genre chips on the title page (NavigatorKit `GenreIcon`).
+  'BookUser', 'Camera', 'Cctv', 'Compass', 'Dices', 'Drama', 'FingerprintPattern', 'Flame', 'Ghost',
+  'HeartCrack', 'Landmark', 'Laugh', 'MicVocal', 'Music', 'Newspaper', 'Palette', 'Rocket', 'Rose',
+  'ScrollText', 'Sparkles', 'Swords', 'ToyBrick', 'Trophy', 'UsersRound', 'VenetianMask', 'WandSparkles',
+];
+
+// Icons from Lucide Lab (github.com/lucide-icons/lucide-lab), Lucide's own
+// set for icons drawn to its design guide but not yet in the main package.
+// Same ISC license and copyright as Lucide. Copied from icons/<name>.svg.
+const LAB_ICONS = {
+  Cactus: {
+    node: [
+      ['path', { d: 'M5 8v6a2 2 0 0 0 2 2h2' }],
+      ['path', { d: 'M15 14h2a2 2 0 0 0 2-2V6' }],
+      ['path', { d: 'M9 22V5a3 3 0 1 1 6 0v17' }],
+      ['path', { d: 'M7 22h10' }],
+    ],
+  },
+};
 
 // Navigator's own glyphs on the Lucide grid, from
 // mobile/components/playback/player-icons.tsx (Back 10 and Forward 10).
@@ -159,6 +178,9 @@ for (const name of [...names].sort()) {
   const data = iconData(file);
   icons.push({ name, swift: caseName(name), raw: kebab(name), lucide: data.name, node: data.node, strokeWidth: 2 });
 }
+for (const [name, lab] of Object.entries(LAB_ICONS)) {
+  icons.push({ name, swift: caseName(name), raw: `lab-${kebab(name)}`, lucide: null, lab: kebab(name), node: lab.node, strokeWidth: 2 });
+}
 for (const [name, custom] of Object.entries(CUSTOM_ICONS)) {
   icons.push({ name, swift: caseName(name), raw: `navigator-${kebab(name)}`, lucide: null, source: custom.source, node: custom.node, strokeWidth: custom.strokeWidth });
 }
@@ -169,11 +191,14 @@ lines.push(`// Icon geometry from lucide-react-native ${installed} (ISC License)
 lines.push('');
 lines.push('import Foundation');
 lines.push('');
-lines.push('/// Every Lucide icon the Expo app imports, plus Navigator glyphs drawn on');
-lines.push('/// the Lucide grid. Draw them with the app\'s `LucideIcon` view.');
+lines.push('/// Every Lucide icon the Expo app imports, the extra icons the Apple app');
+lines.push('/// uses, Lucide Lab icons, and Navigator glyphs drawn on the Lucide grid.');
+lines.push('/// Draw them with the app\'s `LucideIcon` view.');
 lines.push('public enum Lucide: String, CaseIterable, Sendable {');
 for (const icon of icons) {
-  const doc = icon.lucide ? `Lucide \`${icon.lucide}\` (\`${icon.name}\` in mobile).` : `Navigator glyph from \`${icon.source}\`.`;
+  const doc = icon.lucide
+    ? `Lucide \`${icon.lucide}\` (\`${icon.name}\` in ${EXTRA_ICONS.includes(icon.name) ? 'the Apple app only' : 'mobile'}).`
+    : icon.lab ? `Lucide Lab \`${icon.lab}\`.` : `Navigator glyph from \`${icon.source}\`.`;
   lines.push(`    /// ${doc}`);
   lines.push(`    case ${icon.swift} = ${swiftString(icon.raw)}`);
 }
