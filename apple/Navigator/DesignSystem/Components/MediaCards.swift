@@ -99,7 +99,7 @@ struct MediaCard: View {
             if let composed {
                 ProgressiveArtwork(sources: [composed.poster], quality: .poster, identity: item.id)
                     .overlay(alignment: .bottom) {
-                        VStack(spacing: (width * 0.03).rounded()) {
+                        VStack(spacing: (width * 0.055).rounded()) {
                             TitleWordmark(
                                 url: composed.logo,
                                 title: item.name,
