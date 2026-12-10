@@ -18,6 +18,10 @@ struct DownloadVersionChoice: Identifiable {
 @Observable
 final class TitleDownloadState {
     private(set) var preparing: Set<String> = []
+    /// Items whose versions are still loading. The pill says "Finding
+    /// versions" then, because a title with several versions opens the
+    /// Streams page next instead of starting a download.
+    private(set) var findingVersions: Set<String> = []
     var versionChoice: DownloadVersionChoice?
     var errorMessage: String?
 
@@ -34,8 +38,11 @@ final class TitleDownloadState {
         haptics.play(.impact)
         Task {
             defer { preparing.remove(item.id) }
+            findingVersions.insert(item.id)
+            defer { findingVersions.remove(item.id) }
             do {
                 let selection = try await service.loadMediaSources(for: item)
+                findingVersions.remove(item.id)
                 if selection.sources.count > 1 {
                     versionChoice = DownloadVersionChoice(item: item, selection: selection, zoomSource: zoomSource)
                     return
@@ -133,7 +140,7 @@ struct TitleDownloadButton: View {
         }
         .pillButton(.secondary)
         // The spoken name starts with the visible text.
-        .accessibilityLabel(phase == .none ? downloadTitle : phase.label)
+        .accessibilityLabel(phase == .none ? downloadTitle : statusText(phase))
         .accessibilityValue(phase.percent.map { "\($0) percent" } ?? "")
         .accessibilityHint(record == nil ? "Saves this title to watch offline" : "Shows download options")
         .accessibilityIdentifier("title-download")
@@ -151,6 +158,11 @@ struct TitleDownloadButton: View {
                  ? "Delete \(record.item.name) from this device? You can download it again later."
                  : "Stop downloading \(record.item.name) and delete the partial file?")
         }
+    }
+
+    /// The status text: while the versions load, it names that step.
+    private func statusText(_ phase: DownloadPhase) -> String {
+        phase == .preparing && state.findingVersions.contains(item.id) ? "Finding versions" : phase.label
     }
 
     private var downloadTitle: String {
@@ -191,7 +203,7 @@ struct TitleDownloadButton: View {
         case .failed, .ready:
             Text(phase.label)
         case .preparing, .queued, .waiting, .transferring(nil):
-            ShimmerText(text: phase.label, role: .action, color: Palette.mutedForeground, highlight: Palette.foreground)
+            ShimmerText(text: statusText(phase), role: .action, color: Palette.mutedForeground, highlight: Palette.foreground)
         }
     }
 
