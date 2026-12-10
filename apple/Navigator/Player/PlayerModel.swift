@@ -133,7 +133,7 @@ final class PlayerModel {
             failed: failed,
             isBuffering: engine?.isBuffering ?? false,
             isScrubbing: scrubbing,
-            hasOpenPanel: drawer != nil,
+            hasOpenPanel: drawer != nil || speedMenuOpen,
             isSpeedBoost: speedBoost
         ))
     }
@@ -383,6 +383,14 @@ final class PlayerModel {
         guard speedBoost else { return }
         speedBoost = false
         engine?.setRate(savedRate)
+        bumpAutoHide()
+    }
+
+    /// The speed menu is open. The chrome stays up under it.
+    private(set) var speedMenuOpen = false
+
+    func setSpeedMenuOpen(_ open: Bool) {
+        speedMenuOpen = open
         bumpAutoHide()
     }
 

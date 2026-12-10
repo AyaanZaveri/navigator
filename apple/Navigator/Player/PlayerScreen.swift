@@ -533,7 +533,8 @@ private struct PlayerContent: View {
                         speeds: engine.supportedSpeeds,
                         visible: visible,
                         size: layout.chromeButtonSize,
-                        iconSize: layout.chromeIconSize
+                        iconSize: layout.chromeIconSize,
+                        onOpenChange: { model.setSpeedMenuOpen($0) }
                     ) { rate in
                         model.setSpeed(rate)
                     }
