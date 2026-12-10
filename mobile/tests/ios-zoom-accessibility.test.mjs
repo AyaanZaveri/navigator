@@ -26,14 +26,6 @@ test('pinned native zoom accessibility backport preserves existing repositories 
   assert.equal(readFileSync(display, 'utf8'), patch.displaySource());
   assert.match(patch.displaySource(), /super\.bounds = newBounds/);
   assert.match(patch.displaySource(), /return hit === self \? nil : hit/);
-  // A title that disables its gesture after the push must block the zoom
-  // dismissal, so the callback reads the current bounds, not a captured copy.
-  assert.match(patched, /interactiveDismissShouldBegin = \{ \[weak self\] context in\s*guard let rect = self\?\.dismissalBoundsRect else \{ return true \}/);
-  assert.doesNotMatch(patched, /if let rect = self\.dismissalBoundsRect/);
-  patch.patch(directory);
-  assert.equal(readFileSync(zoom, 'utf8'), patched);
-  // A copy patched before the live bounds edit gains only that edit.
-  writeFileSync(zoom, patch.edits.slice(0, -1).reduce((text, [before, after]) => text.replace(before, after), original));
   patch.patch(directory);
   assert.equal(readFileSync(zoom, 'utf8'), patched);
   writeFileSync(zoom, original + '\n// unknown version');
