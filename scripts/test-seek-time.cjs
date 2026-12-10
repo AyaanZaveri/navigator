@@ -12,7 +12,14 @@ const code = ts.transpileModule(component.getText(source) + '\nexport { MediaPla
 }).outputText;
 const state = { seekPreviewTime: null };
 const media = { mediaCurrentTime: 10, mediaSeekable: [0, 120] };
-const context = { exports: {}, require, React: { useMemo: fn => fn() },
+const storage = new Map();
+const makeStorage = () => ({ getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) });
+let storedMode;
+const context = { exports: {}, require, React: { useMemo: fn => fn(), useState(initial) {
+    if (storedMode === undefined) storedMode = initial();
+    return [storedMode, next => { storedMode = next; }];
+  } },
+  localStorage: makeStorage(),
   useMediaPlayerContext: () => ({ dir: 'ltr' }),
   useMediaSelector: selector => selector(media), useStoreSelector: selector => selector(state),
   timeUtils: { formatTime: seconds => String(seconds) }, cn: (...parts) => parts.filter(Boolean).join(' '),
@@ -34,4 +41,36 @@ state.seekPreviewTime = null;
 assert.equal(clock('progress'), '10/120', 'Cancelling restores actual playback time');
 media.mediaCurrentTime = 60;
 assert.equal(clock('progress'), '60/120', 'Normal playback resumes using its live clock');
-console.log('PASS: shared seek clock follows fine/fast targets and reversals, preserves duration, and restores on cancellation');
+const toggle = () => context.exports.MediaPlayerTime({ variant: 'progress' }).props.children[2];
+assert.equal(toggle().type, 'button', 'The trailing clock is a native button');
+assert.match(toggle().props['aria-label'], /Total duration 120.*Show time remaining/);
+toggle().props.onClick();
+assert.equal(clock('progress'), '60/-60');
+assert.match(toggle().props['aria-label'], /Time remaining -60.*Show total duration/);
+assert.equal(storage.get('navigator-player-time-remaining'), '1');
+state.seekPreviewTime = 100;
+assert.equal(clock('progress'), '100/-20', 'Remaining time follows the seek target');
+assert.equal(clock('remaining'), '20', 'Standalone remaining variant is unchanged');
+assert.equal(clock('duration'), '120', 'Standalone duration variant is unchanged');
+state.seekPreviewTime = null;
+assert.equal(clock('progress'), '60/-60', 'Cancelling restores the live remaining time');
+storedMode = undefined;
+context.localStorage = makeStorage();
+assert.equal(clock('progress'), '60/-60', 'A new player restores the locally saved mode');
+toggle().props.onClick();
+assert.equal(clock('progress'), '60/120');
+assert.equal(storage.get('navigator-player-time-remaining'), '0');
+storedMode = undefined;
+context.localStorage = makeStorage();
+assert.equal(clock('progress'), '60/120', 'A new player restores total duration too');
+// Blocked storage must not prevent switching between the two clock modes.
+storedMode = undefined;
+context.localStorage = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
+assert.equal(clock('progress'), '60/120');
+toggle().props.onClick();
+assert.equal(clock('progress'), '60/-60');
+media.mediaCurrentTime = 120;
+assert.equal(clock('progress'), '120/-0', 'Remaining time never becomes negative past the end');
+media.mediaSeekable = undefined;
+assert.equal(clock('progress'), '120/--:--', 'Unknown duration does not show a bogus remaining time');
+console.log('PASS: seek clock, trailing time toggle, local persistence across players, unavailable storage, and cancellation');

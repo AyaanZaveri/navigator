@@ -198,7 +198,15 @@ html[data-native-platform="windows"][data-native-playing] [data-slot="media-play
 @media (height < 30rem) {
   [data-player-up-next][data-player-hdr-glass] { top: 50%; bottom: auto; translate: 0 -50%; }
 }
-[data-player-toolbar] button { color: var(--foreground); }
+[data-player-toolbar] button:not([data-slot="media-player-time-toggle"]) { color: var(--foreground); }
+[data-slot="media-player-time-toggle"] {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+}
+[data-slot="media-player-time-toggle"]:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
 /* Android already exposes system volume through its native side control. */
 html[data-native-engine="exoplayer"] [data-slot="media-player-volume-container"] { display: none; }
 [data-slot="media-player-time"], [data-player-end-time] { font-variant-numeric: tabular-nums; }
