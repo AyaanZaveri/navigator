@@ -1,0 +1,283 @@
+import NavigatorKit
+import SwiftUI
+
+/// Playback settings: the server's next-episode autoplay, the still
+/// watching check, what to do with each kind of skip segment, and opt-in
+/// online skip timings. Plan: apple/docs/skip-and-next-episode.md, section 4.
+struct PlaybackSettingsSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let signedIn = model.service != nil
+        if signedIn {
+            AutoplaySection()
+        }
+        StillWatchingSection(showsHeader: !signedIn)
+        SkipActionsSection()
+        OnlineSkipTimingsSection()
+    }
+}
+
+/// "Autoplay next episode", saved on the Jellyfin server so it stays in step
+/// with jellyfin-web and other apps. Loads when it appears; a failed save
+/// puts the old value back.
+private struct AutoplaySection: View {
+    private enum Load: Equatable {
+        case loading
+        case loaded(Bool)
+        case failed
+    }
+
+    @Environment(AppModel.self) private var model
+    @State private var load = Load.loading
+    @State private var saving = false
+    @State private var error: String?
+    /// Bumped by Try again to load once more.
+    @State private var attempt = 0
+    /// The request that produced the shown value. The list stops the task
+    /// when the row scrolls away; this keeps it from loading again on return.
+    @State private var loadedKey: TaskKey?
+
+    var body: some View {
+        Section {
+            row
+        } header: {
+            ListHeader("Playback")
+        } footer: {
+            if let error {
+                ListFooter(error, isError: true)
+                    .accessibilityIdentifier("settings-autoplay-error")
+            } else {
+                ListFooter("Saved to your Jellyfin account, so other Jellyfin apps use it too.")
+            }
+        }
+        .groupedRows()
+        .task(id: TaskKey(token: model.service?.session.accessToken, attempt: attempt)) {
+            await loadValue(TaskKey(token: model.service?.session.accessToken, attempt: attempt))
+        }
+    }
+
+    @ViewBuilder
+    private var row: some View {
+        switch load {
+        case .loading:
+            LabeledContent("Autoplay next episode") {
+                ProgressView()
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Autoplay next episode")
+            .accessibilityValue("Loading")
+            .accessibilityIdentifier("settings-autoplay")
+        case .failed:
+            LabeledContent("Autoplay next episode") {
+                Button("Try again") { attempt += 1 }
+                    .accessibilityIdentifier("settings-autoplay-retry")
+            }
+            .accessibilityIdentifier("settings-autoplay")
+        case .loaded(let enabled):
+            Toggle("Autoplay next episode", isOn: Binding(get: { enabled }, set: save))
+                .disabled(saving)
+                .accessibilityIdentifier("settings-autoplay")
+        }
+    }
+
+    private struct TaskKey: Equatable {
+        var token: String?
+        var attempt: Int
+    }
+
+    private func loadValue(_ key: TaskKey) async {
+        guard let service = model.service, key != loadedKey else { return }
+        load = .loading
+        error = nil
+        do {
+            let enabled = try await service.nextEpisodeAutoplay()
+            load = .loaded(enabled)
+            loadedKey = key
+        } catch {
+            // A row that scrolled away stops its task. That is not a failure.
+            guard !Task.isCancelled else { return }
+            load = .failed
+            self.error = "Could not load this setting from Jellyfin."
+        }
+    }
+
+    private func save(_ enabled: Bool) {
+        guard case .loaded(let previous) = load, previous != enabled, !saving,
+              let service = model.service else { return }
+        load = .loaded(enabled)
+        saving = true
+        error = nil
+        Task {
+            defer { saving = false }
+            do {
+                try await service.setNextEpisodeAutoplay(enabled)
+            } catch {
+                load = .loaded(previous)
+                self.error = "Could not save to Jellyfin. Try again."
+                AccessibilityNotification.Announcement("Could not save autoplay").post()
+            }
+        }
+    }
+}
+
+/// After how many episodes in a row with no input the player asks
+/// "Still watching?". Carries the Playback header when signed out, because
+/// autoplay is then hidden.
+private struct StillWatchingSection: View {
+    @Environment(PlaybackPreferences.self) private var preferences
+    @Environment(HapticsService.self) private var haptics
+    let showsHeader: Bool
+
+    var body: some View {
+        Section {
+            Picker("Ask if still watching", selection: Binding(
+                get: { preferences.stillWatching },
+                set: { value in
+                    guard value != preferences.stillWatching else { return }
+                    haptics.play(.selection)
+                    preferences.stillWatching = value
+                }
+            )) {
+                ForEach(StillWatchingPreset.allCases, id: \.self) { preset in
+                    Text(preset.title).tag(preset)
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("settings-still-watching")
+        } header: {
+            if showsHeader { ListHeader("Playback") }
+        } footer: {
+            ListFooter("Asks before the next episode plays when you have not used the app for a while.")
+        }
+        .groupedRows()
+    }
+}
+
+/// Ask, Skip automatically or Off for intros, recaps, credits and previews.
+/// Commercials keep their default (off): Jellyfin servers rarely mark them.
+private struct SkipActionsSection: View {
+    @Environment(PlaybackPreferences.self) private var preferences
+    @Environment(HapticsService.self) private var haptics
+
+    private static let kinds: [SkipSegment.Kind] = [.intro, .recap, .credits, .preview]
+
+    var body: some View {
+        Section {
+            ForEach(Self.kinds, id: \.self) { kind in
+                Picker(kind.settingsTitle, selection: Binding(
+                    get: { preferences.action(for: kind) },
+                    set: { action in
+                        guard action != preferences.action(for: kind) else { return }
+                        haptics.play(.selection)
+                        preferences.setAction(action, for: kind)
+                    }
+                )) {
+                    ForEach(SkipSegmentAction.allCases, id: \.self) { action in
+                        Text(action.settingsTitle).tag(action)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("settings-skip-\(kind.rawValue)")
+            }
+        } header: {
+            ListHeader("Skipping")
+        } footer: {
+            ListFooter("Ask shows a Skip button. Skip timings come from your Jellyfin server.")
+        }
+        .groupedRows()
+    }
+}
+
+/// The opt-in switch for online skip timings, then one row per provider
+/// with its logo. Names and logos come from the licenses list, so both
+/// screens show the same credit.
+private struct OnlineSkipTimingsSection: View {
+    @Environment(PlaybackPreferences.self) private var preferences
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The logo column, the same size as on the licenses screen.
+    private static let logoSize: CGFloat = LicensesView.logoSize
+
+    var body: some View {
+        Section {
+            Toggle("Online skip timings", isOn: Binding(
+                get: { preferences.onlineSkipTimingsEnabled },
+                set: { enabled in
+                    // Rows slide in and out with the list's own animation.
+                    // Reduce Motion shows or hides them at once.
+                    withAnimation(reduceMotion ? nil : Motion.easeOut(0.3)) {
+                        preferences.onlineSkipTimingsEnabled = enabled
+                    }
+                }
+            ))
+            .accessibilityHint("Gets skip timings from TheIntroDB, SkipDB and IntroDB")
+            .accessibilityIdentifier("settings-online-skips")
+
+            if preferences.onlineSkipTimingsEnabled {
+                ForEach(PlaybackPreferenceValues.onlineSources, id: \.self) { source in
+                    providerRow(source)
+                }
+            }
+        } footer: {
+            ListFooter("Adds skip timings that your Jellyfin server does not have. Navigator sends only the title's IDs and, for a show, the season and episode numbers.")
+        }
+        .groupedRows()
+    }
+
+    private func providerRow(_ source: SkipSegment.Source) -> some View {
+        let credit = BundledLicense.all.first { $0.id == source.creditID }
+        let name = credit?.name ?? source.rawValue
+        return Toggle(isOn: Binding(
+            get: { preferences.isEnabled(source) },
+            set: { preferences.setEnabled($0, for: source) }
+        )) {
+            HStack(spacing: Spacing.m) {
+                if let logo = credit?.logo {
+                    CreditLogoView(logo: logo, size: Self.logoSize)
+                }
+                Text(verbatim: name)
+                    #if os(iOS)
+                    // A letter tile is text too: start the separator at the name.
+                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+                    #endif
+            }
+        }
+        .accessibilityLabel(name)
+        .accessibilityIdentifier("settings-online-\(source.creditID)")
+    }
+}
+
+private extension SkipSegment.Kind {
+    var settingsTitle: String {
+        switch self {
+        case .intro: "Intros"
+        case .recap: "Recaps"
+        case .credits: "Credits"
+        case .preview: "Previews"
+        case .commercial: "Commercials"
+        }
+    }
+}
+
+private extension SkipSegmentAction {
+    var settingsTitle: String {
+        switch self {
+        case .ask: "Ask"
+        case .skip: "Skip automatically"
+        case .off: "Off"
+        }
+    }
+}
+
+private extension SkipSegment.Source {
+    /// The entry's ID in `BundledLicense.all`.
+    var creditID: String {
+        switch self {
+        case .jellyfin: "jellyfin"
+        case .theIntroDB: "theintrodb"
+        case .skipDB: "skipdb"
+        case .introDB: "introdb"
+        }
+    }
+}

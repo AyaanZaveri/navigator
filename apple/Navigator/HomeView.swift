@@ -1,0 +1,318 @@
+import NavigatorKit
+import SwiftUI
+
+struct HomeView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(PlaybackController.self) private var playback
+    @AppStorage("navigator.jellyfin-sign-in-offered") private var offeredSignIn = false
+    @State private var showsSignIn = false
+    /// The store on screen. Signing in or out, or a setting that changes the
+    /// rows, swaps in a new store with nothing to show yet. Home keeps the
+    /// old rows until the new store has content and its first hero backdrop
+    /// is ready (or an error), then crossfades, instead of dropping to the
+    /// loading skeleton or a blank hero and back.
+    @State private var shownStore: HomeStore?
+    /// The new store whose first hero backdrop is warmed, or that gave up
+    /// waiting for it.
+    @State private var readyStore: ObjectIdentifier?
+    @State private var heroSize: CGSize = .zero
+
+    private var displayedStore: HomeStore {
+        let next = model.homeStore
+        guard let shownStore, shownStore !== next, shownStore.content != nil, next.error == nil,
+              next.content == nil || readyStore != ObjectIdentifier(next) else { return next }
+        return shownStore
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let metrics = LayoutMetrics(container: proxy)
+            let store = displayedStore
+            ZStack {
+                HomeFeed(store: store, signedIn: model.service != nil && store === model.homeStore, metrics: metrics,
+                         bottomInset: proxy.safeAreaInsets.bottom) {
+                    showsSignIn = true
+                }
+                .id(ObjectIdentifier(store))
+                .transition(.opacity)
+            }
+            .animation(Motion.easeOut(0.3), value: ObjectIdentifier(store))
+            .onChange(of: CGSize(width: metrics.width, height: metrics.heroHeight), initial: true) { heroSize = $1 }
+            .sheet(isPresented: $showsSignIn, onDismiss: { offeredSignIn = true }) {
+                #if os(iOS)
+                // Mobile shows a dialog on wide windows and a drawer on phones.
+                SignInView(presentation: metrics.isRoomy ? .dialog : .sheet)
+                #else
+                SignInView()
+                #endif
+            }
+        }
+        .background(Palette.background.ignoresSafeArea())
+        .task(id: ObjectIdentifier(model.homeStore)) { await model.homeStore.load() }
+        .onChange(of: ObjectIdentifier(displayedStore), initial: true) { shownStore = displayedStore }
+        .task(id: WarmKey(store: ObjectIdentifier(model.homeStore), hasContent: model.homeStore.content != nil)) {
+            await warmFirstHero()
+        }
+        .task(id: model.phase) {
+            if model.phase == .signedOut, !offeredSignIn {
+                showsSignIn = true
+            } else if model.phase == .signedIn {
+                showsSignIn = false
+            }
+        }
+        .onChange(of: playback.request) { previous, current in
+            guard previous != nil, current == nil, model.phase == .signedIn else { return }
+            Task { await model.homeStore.refresh() }
+        }
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
+    }
+}
+
+private struct WarmKey: Hashable {
+    let store: ObjectIdentifier
+    let hasContent: Bool
+}
+
+extension HomeView {
+    /// Makes the new store's first hero backdrop ready to draw whole, so the
+    /// crossfade lands on artwork and not on a blank hero. Waits at most
+    /// 1.5 seconds, then shows the new rows anyway.
+    fileprivate func warmFirstHero() async {
+        let next = model.homeStore
+        guard let content = next.content, readyStore != ObjectIdentifier(next) else { return }
+        if shownStore !== next, let first = content.featured.first,
+           let url = ArtworkURL.hero(first.title).first, heroSize.width > 0 {
+            let size = heroSize
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { await ProgressiveArtwork.prewarm(url, quality: .carousel, size: size) }
+                group.addTask { try? await Task.sleep(for: .seconds(1.5)) }
+                await group.next()
+                group.cancelAll()
+            }
+        }
+        guard !Task.isCancelled, model.homeStore === next else { return }
+        readyStore = ObjectIdentifier(next)
+    }
+}
+
+private struct HomeFeed: View {
+    @Environment(AppModel.self) private var model
+    let store: HomeStore
+    let signedIn: Bool
+    let metrics: LayoutMetrics
+    let bottomInset: CGFloat
+    let signIn: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                hero
+                if let content = store.content {
+                    if signedIn, !resumeEntries.isEmpty {
+                        MediaSection(title: "Continue Watching", id: "continue", metrics: metrics, items: resumeEntries,
+                                     gutter: metrics.homeRailGutter) { entry in
+                            ContinueCard(entry: entry, width: metrics.continueWidth, store: store)
+                        }
+                        .padding(.top, firstRailGap)
+                        .padding(.bottom, 16)
+                    }
+                    catalogs(content.sections)
+                } else if store.error == nil {
+                    HomeLoadingRail(metrics: metrics)
+                        .padding(.top, firstRailGap)
+                }
+            }
+            .padding(.bottom, endClearance)
+        }
+        .coordinateSpace(.named(HomeScrollSpace.viewport))
+        .scrollBounceBehavior(.always, axes: .vertical)
+        .scrollIndicators(.hidden)
+        #if os(iOS)
+        .ignoresSafeArea(edges: [.top, .bottom])
+        #endif
+        .accessibilityIdentifier("home")
+    }
+
+    private var resumeEntries: [ContinueWatchingEntry] {
+        store.content?.continueWatching.filter { $0.state == .resume } ?? []
+    }
+
+    /// Mobile's content inset: clear of the floating tab bar at the bottom,
+    /// or just the home indicator when the tabs sit at the top (roomy iPad).
+    private var endClearance: CGFloat {
+        metrics.isRoomy ? max(bottomInset, 16) + 8 : max(bottomInset, 90) + 16
+    }
+
+    private var firstRailGap: CGFloat { metrics.isRoomy ? 16 : 8 }
+    private var railGap: CGFloat { metrics.isRoomy ? 32 : 20 }
+
+    @ViewBuilder private var hero: some View {
+        if let featured = store.content?.featured, !featured.isEmpty {
+            HeroCarousel(items: featured, metrics: metrics, signIn: signIn)
+        } else if store.error != nil {
+            HomeMessage(
+                title: signedIn ? "Could not load your library" : "Featured titles are unavailable",
+                message: "Check your connection and try again."
+            ) {
+                Button("Try again") { Task { await store.refresh() } }
+                    .navigatorButton(.primary)
+                    .accessibilityIdentifier("home-retry")
+            }
+        } else if store.content == nil {
+            HomeLoadingHero(metrics: metrics)
+        } else {
+            HomeMessage(
+                title: signedIn ? "Nothing in your library yet" : "Browse movies and TV shows",
+                message: signedIn ? "Add movies and shows to your Jellyfin server. Navigator shows titles that have an IMDb ID." : nil
+            ) { EmptyView() }
+        }
+    }
+
+    private func catalogs(_ sections: [CatalogSection]) -> some View {
+        VStack(alignment: .leading, spacing: railGap) {
+            ForEach(sections) { section in
+                MediaSection(title: section.name, id: railID(section), metrics: metrics,
+                             items: section.items, gutter: metrics.homeRailGutter) { entry in
+                    // A title the library lacks opens the provider's title page.
+                    MediaCard(item: entry.homeItem, width: metrics.posterWidth,
+                              catalog: entry.libraryItemID == nil ? entry : nil,
+                              catalogPoster: entry.title.poster, preferPressScale: true,
+                              zoomSource: "\(section.id)-\(entry.id)",
+                              artworkTitle: showsServerArtwork(section) ? nil : entry.title)
+                }
+                // Mobile rails keep 4 points under the cards for the press lift.
+                .padding(.bottom, 4)
+            }
+        }
+        .padding(.top, sections.isEmpty ? 0 : firstRailGap)
+        .padding(.bottom, Spacing.s)
+    }
+
+    /// With Jellyfin as the source, the library rows show the server's own
+    /// posters as it draws them.
+    private func showsServerArtwork(_ section: CatalogSection) -> Bool {
+        section.id.hasPrefix("jellyfin:") && model.metadataSettings.preferences.usesLibraryMetadata
+    }
+
+    private func railID(_ section: CatalogSection) -> String {
+        switch section.id {
+        case "jellyfin:recent-movies": "movies"
+        case "jellyfin:recent-shows": "shows"
+        default: section.id
+        }
+    }
+
+}
+
+enum HomeScrollSpace: Hashable {
+    case viewport
+}
+
+private struct HomeMessage<Action: View>: View {
+    let title: String
+    let message: String?
+    @ViewBuilder let action: Action
+
+    var body: some View {
+        VStack(spacing: Spacing.l) {
+            Text(title)
+                .navigatorFont(.sectionTitle)
+                .accessibilityAddTraits(.isHeader)
+            if let message {
+                Text(message)
+                    .navigatorFont(.caption)
+                    .foregroundStyle(Palette.mutedForeground)
+            }
+            action
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, Spacing.xxxl)
+        .padding(.top, 64)
+        .frame(maxWidth: .infinity, minHeight: 380)
+    }
+}
+
+private struct HomeLoadingHero: View {
+    let metrics: LayoutMetrics
+
+    var body: some View {
+        VStack(alignment: metrics.isWide ? .leading : .center, spacing: 18) {
+            placeholder(min(metrics.logoSize.width, 240), height: 64, radius: 12)
+            placeholder(min(metrics.logoSize.width, 190), height: 12, radius: 6)
+            placeholder(128, height: 48, radius: 24)
+            placeholder(142, height: 28, radius: 14)
+        }
+        .padding(.horizontal, metrics.heroPadding)
+        .padding(.bottom, 28)
+        .frame(maxWidth: .infinity)
+        .frame(height: metrics.heroHeight, alignment: metrics.isWide ? .bottomLeading : .bottom)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading featured titles")
+        .accessibilityIdentifier("home-loading-hero")
+    }
+
+    private func placeholder(_ width: CGFloat, height: CGFloat, radius: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: radius)
+            .fill(Palette.skeleton)
+            .frame(width: width, height: height)
+    }
+}
+
+private struct HomeLoadingRail: View {
+    let metrics: LayoutMetrics
+
+    private var shade: Color { Palette.skeleton }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            RoundedRectangle(cornerRadius: 5).fill(shade)
+                .frame(width: 144, height: 18)
+            HStack(spacing: metrics.railSpacing) {
+                ForEach(0..<Int(ceil(metrics.width / (metrics.posterWidth + metrics.railSpacing))), id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: Spacing.s) {
+                        RoundedRectangle(cornerRadius: Radius.medium).fill(shade)
+                            .frame(width: metrics.posterWidth, height: metrics.posterWidth * 1.5)
+                        RoundedRectangle(cornerRadius: Spacing.xs).fill(shade)
+                            .frame(width: metrics.posterWidth * 0.8, height: 12)
+                    }
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.leading, metrics.homeRailGutter)
+        .frame(width: metrics.width, alignment: .leading)
+        .clipped()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading catalogs")
+        .accessibilityIdentifier("home-loading-catalogs")
+    }
+}
+
+extension CatalogEntry {
+    /// The title's public metadata, as mobile's title query reads it: the
+    /// cached copy at once, then a fresh one. Home copy (genres, logo) comes
+    /// from this, not from the library summary.
+    /// `metadata` is the selected provider's client, so the copy matches the
+    /// title page.
+    @MainActor
+    func loadHomeDetail(metadata: MetadataClient, _ update: (CatalogTitle) -> Void) async {
+        // With Jellyfin as the source, a library title already carries the
+        // server's copy and artwork. A provider copy would replace them.
+        if metadata.usesLibraryMetadata, libraryItemID != nil { return }
+        if let cached = await metadata.cachedTitle(kind: title.kind, imdbID: title.id), !Task.isCancelled {
+            update(cached)
+        }
+        if let fresh = try? await metadata.title(kind: title.kind, imdbID: title.id), !Task.isCancelled {
+            update(fresh)
+        }
+    }
+
+    /// The router still accepts the library summary used by the title and player screens.
+    var homeItem: MediaItem {
+        MediaItem(id: libraryItemID ?? title.id, kind: title.kind == .movie ? .movie : .series,
+                  name: title.name, overview: title.overview, year: title.year, officialRating: title.certification,
+                  communityRating: title.imdbRating, genres: title.genres ?? [])
+    }
+}

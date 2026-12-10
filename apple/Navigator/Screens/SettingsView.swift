@@ -1,0 +1,242 @@
+import NavigatorKit
+import SwiftUI
+
+/// The Settings tab: a grouped list as in the iOS Settings app. The Jellyfin
+/// account comes first, then general preferences, playback, metadata, About,
+/// and Sign out at the end, as on an Apple Account page.
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(AppSettings.self) private var settings
+    @Environment(HapticsService.self) private var haptics
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var showsSignIn = false
+
+    var body: some View {
+        @Bindable var settings = settings
+        Form {
+            JellyfinSection(showsSignIn: $showsSignIn)
+
+            Section {
+                Picker("Appearance", selection: $settings.appearance) {
+                    ForEach(AppearancePreference.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("settings-appearance")
+                #if !os(tvOS)
+                Toggle("Haptic feedback", isOn: $settings.hapticsEnabled)
+                    .accessibilityIdentifier("settings-haptics")
+                #endif
+            } header: {
+                ListHeader("General")
+            } footer: {
+                #if !os(tvOS)
+                ListFooter("Haptic feedback plays a light tap when you select an item or press a button.")
+                #endif
+            }
+            .groupedRows()
+            .onChange(of: settings.appearance) { haptics.play(.selection) }
+
+            PlaybackSettingsSection()
+
+            MetadataSettingsSection(settings: model.metadataSettings)
+
+            AboutSection()
+
+            if model.service?.session != nil {
+                SignOutSection()
+            }
+        }
+        .groupedList()
+        .navigationTitle("Settings")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.large)
+        #endif
+        .sheet(isPresented: $showsSignIn) {
+            #if os(iOS)
+            SignInView(presentation: sizeClass == .regular ? .dialog : .sheet)
+            #else
+            SignInView()
+            #endif
+        }
+        .onChange(of: model.service != nil) { _, signedIn in
+            if signedIn { showsSignIn = false }
+        }
+        .accessibilityIdentifier("settings")
+    }
+}
+
+/// The Jellyfin account: the server and user, and the Home catalog choice.
+/// Signed out, one row opens the sign-in sheet.
+private struct JellyfinSection: View {
+    @Environment(AppModel.self) private var model
+    @Environment(HapticsService.self) private var haptics
+    @Binding var showsSignIn: Bool
+    /// Whether the server has Quick Connect turned on, so this account can
+    /// authorize another device.
+    @State private var quickConnectEnabled = false
+
+    var body: some View {
+        if let session = model.service?.session {
+            Section {
+                account(session)
+                if quickConnectEnabled {
+                    NavigationLink(value: RoutePush(route: .authorizeDevice)) {
+                        Text("Authorize a device")
+                    }
+                    .accessibilityHint("Approves a Quick Connect code from another device.")
+                    .accessibilityIdentifier("settings-authorize-device")
+                }
+                Toggle("Only library titles on Home", isOn: Binding(
+                    get: { model.homeLibraryOnly },
+                    set: { model.homeLibraryOnly = $0 }
+                ))
+                .accessibilityIdentifier("settings-home-library-only")
+            } header: {
+                ListHeader("Jellyfin")
+            } footer: {
+                ListFooter(model.homeLibraryOnly
+                    ? "Home catalogs show only titles in your library."
+                    : "Home shows full catalogs. Titles that are not in your library open their details.")
+            }
+            .groupedRows()
+            .task(id: session.accessToken) {
+                quickConnectEnabled = await model.service?.isQuickConnectEnabled() ?? false
+            }
+        } else {
+            Section {
+                Button {
+                    haptics.play(.selection)
+                    showsSignIn = true
+                } label: {
+                    HStack(spacing: Spacing.m) {
+                        mark
+                        Text("Sign in to Jellyfin")
+                    }
+                }
+                .accessibilityIdentifier("jellyfin-sign-in")
+            } header: {
+                ListHeader("Jellyfin")
+            } footer: {
+                ListFooter("Sign in to play movies and shows from your own Jellyfin server.")
+            }
+            .groupedRows()
+        }
+    }
+
+    private func account(_ session: StoredSession) -> some View {
+        let server = session.serverName ?? session.server.host() ?? "Jellyfin"
+        return HStack(spacing: Spacing.m) {
+            mark
+            VStack(alignment: .leading, spacing: 2) {
+                Text(server)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("jellyfin-server-name")
+                Text("\(session.userName) · \(session.server.host() ?? session.server.absoluteString)")
+                    .font(TypeRole.rowDetail.font)
+                    .foregroundStyle(Palette.mutedForeground)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityLabel("Signed in as \(session.userName) at \(session.server.absoluteString)")
+                    .accessibilityIdentifier("jellyfin-account")
+            }
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The Jellyfin mark on a rounded tile, the size of a Settings row icon.
+    private var mark: some View {
+        JellyfinMark(size: 20)
+            .foregroundStyle(Palette.background)
+            .frame(width: 30, height: 30)
+            .background(Palette.foreground, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+}
+
+/// Licenses, the app version and the TMDB attribution.
+private struct AboutSection: View {
+    var body: some View {
+        Section {
+            NavigationLink(value: RoutePush(route: .licenses)) {
+                Text("Open source licenses")
+            }
+            .accessibilityIdentifier("open-licenses")
+            LabeledContent("Version", value: Self.version)
+                .accessibilityIdentifier("settings-app-info")
+        } header: {
+            ListHeader("About")
+        } footer: {
+            VStack(alignment: .leading, spacing: Spacing.s) {
+                Image("TMDBLogo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 68, height: 20, alignment: .leading)
+                    .accessibilityLabel("TMDB")
+                ListFooter("Movie and TV data by TMDB. Streaming availability by JustWatch (US). This product uses the TMDB API but is not endorsed or certified by TMDB.")
+            }
+            .padding(.top, Spacing.xs)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("settings-attribution")
+        }
+        .groupedRows()
+    }
+
+    /// "0.1.0 (12)", from the bundle.
+    static let version: String = {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+        guard let build = info?["CFBundleVersion"] as? String, build != short else { return short }
+        return "\(short) (\(build))"
+    }()
+}
+
+/// Sign out, alone at the end of the list in red, as on an Apple Account page.
+private struct SignOutSection: View {
+    @Environment(AppModel.self) private var model
+    @Environment(HapticsService.self) private var haptics
+    @State private var working = false
+    @State private var error: String?
+
+    var body: some View {
+        Section {
+            Button(role: .destructive) {
+                guard !working else { return }
+                haptics.play(.selection)
+                working = true
+                error = nil
+                Task {
+                    defer { working = false }
+                    do {
+                        try await model.signOutReportingFailure()
+                    } catch {
+                        self.error = "Could not sign out on this device. Try again."
+                        AccessibilityNotification.Announcement("Could not sign out").post()
+                    }
+                }
+            } label: {
+                HStack(spacing: Spacing.s) {
+                    if working { ProgressView() }
+                    Text("Sign out")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .disabled(working)
+            .accessibilityLabel("Sign out of \(serverName)")
+            .accessibilityValue(working ? "In progress" : "")
+            .accessibilityIdentifier("jellyfin-sign-out")
+        } footer: {
+            if let error {
+                ListFooter(error, isError: true)
+                    .accessibilityIdentifier("jellyfin-sign-out-error")
+            }
+        }
+        .groupedRows()
+    }
+
+    private var serverName: String {
+        guard let session = model.service?.session else { return "Jellyfin" }
+        return session.serverName ?? session.server.host() ?? "Jellyfin"
+    }
+}

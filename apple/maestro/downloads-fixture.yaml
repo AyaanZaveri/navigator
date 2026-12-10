@@ -1,0 +1,52 @@
+# Use the separate DEBUG lab bundle and the synthetic loopback server.
+# This clears only the lab app's files, never the user's normal Navigator.
+appId: app.navigator.apple.downloadlab
+env:
+  FIXTURE_SERVER: "http://127.0.0.1:18767"
+---
+- launchApp:
+    clearState: true
+    arguments:
+      NavigatorDownloadFixture: "YES"
+      NavigatorDownloadFixtureURL: ${FIXTURE_SERVER}
+- extendedWaitUntil:
+    visible:
+      id: tab-downloads
+    timeout: 30000
+- tapOn:
+    id: tab-downloads
+- extendedWaitUntil:
+    visible: "Browse Home"
+    timeout: 20000
+- launchApp:
+    stopApp: true
+    arguments:
+      NavigatorDownloadFixture: "YES"
+      NavigatorOpenTitle: "movie:22222222222222222222222222222222"
+- extendedWaitUntil:
+    visible:
+      id: title-download
+    timeout: 30000
+- tapOn:
+    id: title-download
+- extendedWaitUntil:
+    visible:
+      id: "download-version-33333333333333333333333333333333"
+    timeout: 20000
+- tapOn:
+    id: "download-version-33333333333333333333333333333333"
+- tapOn: "Done"
+- tapOn:
+    id: tab-downloads
+- extendedWaitUntil:
+    visible: "Pause download"
+    timeout: 10000
+- tapOn: "Pause download"
+- extendedWaitUntil:
+    visible: "Resume download"
+    timeout: 10000
+- tapOn: "Resume download"
+- extendedWaitUntil:
+    visible: "Available offline"
+    timeout: 60000
+- assertVisible: "Play offline"

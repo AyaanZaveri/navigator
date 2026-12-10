@@ -1,0 +1,529 @@
+import NavigatorKit
+import SwiftUI
+
+// MARK: Poster card
+
+/// A 2:3 poster with its title and year (`mobile/components/media/media-card.tsx`).
+/// Tapping opens the title page; on iOS it zooms out of the poster. Without
+/// the zoom (Reduce Motion, tvOS) the card presses to 97%. tvOS lifts the
+/// poster on focus and keeps the caption still below it.
+///
+/// A TMDB or Cinemeta title draws a textless TMDB poster with its logo
+/// near the bottom over a soft blur, so every card reads the same way. The
+/// first genre sits under the logo, as on Apple TV.
+/// TMDB rows carry that poster. A Cinemeta title looks it up when a TMDB
+/// token is set. With no textless poster, a textless backdrop cropped
+/// around its subject (`PosterCrop`) stands in under the logo. Without
+/// either, or for a Jellyfin library poster, the card shows the ordinary
+/// poster.
+struct MediaCard: View {
+    @Environment(AppModel.self) private var model
+    @Environment(AppRouter.self) private var router
+    @Environment(HapticsService.self) private var haptics
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.zoomNamespace) private var zoomNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let item: MediaItem
+    let width: CGFloat
+    /// Adds "Movie" or "TV Series" after the year.
+    var showType = false
+    var titleLines = 1
+    /// A Search or catalog title: opens its catalog route and shows its poster.
+    var catalog: CatalogEntry?
+    var onOpen: (() -> Void)?
+    var catalogPoster: URL?
+    var preferPressScale = false
+    var zoomSource: String?
+    /// The TMDB or Cinemeta title whose textless poster and logo the card
+    /// draws. Nil for Jellyfin library artwork, which stays as the server
+    /// draws it.
+    var artworkTitle: CatalogTitle?
+
+    @State private var resolving = false
+    /// A textless poster and logo found for a title that carries none.
+    @State private var foundArtwork: CardArtwork?
+    @State private var playError: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: open) {
+                VStack(alignment: .leading, spacing: 0) {
+                    poster
+                        .zoomSource(zoomID, cornerRadius: Radius.large)
+                    #if !os(tvOS)
+                    caption
+                    #endif
+                }
+                .contentShape(Rectangle())
+            }
+            .cardButton(pressScale: preferPressScale || !MediaZoom.isEnabled(namespace: zoomNamespace, reduceMotion: reduceMotion))
+            .accessibilityLabel(accessibilityText)
+            .accessibilityHint("Open title details")
+            .accessibilityIdentifier(catalog.map { "media-card-\($0.id)" } ?? "poster-\(item.id)")
+            .prefetchesTitle(catalog?.title, item: catalog == nil ? item : nil,
+                             artwork: catalog.map { .catalog($0.title) })
+            #if os(iOS)
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
+            .contextMenu {
+                menu
+            } preview: {
+                // Mobile lifts the poster and its caption onto a plate.
+                VStack(alignment: .leading, spacing: 0) {
+                    poster
+                    caption
+                }
+                .padding(14)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.plate))
+            }
+            .alert("Could not start playback", isPresented: Binding(
+                get: { playError != nil },
+                set: { if !$0 { playError = nil } }
+            )) {
+                Button("OK") { playError = nil }
+            } message: {
+                Text(playError ?? "")
+            }
+            #endif
+            #if os(tvOS)
+            caption
+            #endif
+        }
+        .frame(width: width, alignment: .leading)
+    }
+
+    private var zoomID: String { zoomSource ?? "poster-\(catalog?.id ?? item.id)" }
+
+    private var poster: some View {
+        Group {
+            if let composed {
+                ProgressiveArtwork(sources: [composed.poster], quality: .poster, identity: item.id)
+                    .overlay(alignment: .bottom) {
+                        VStack(spacing: (width * 0.055).rounded()) {
+                            TitleWordmark(
+                                url: composed.logo,
+                                title: item.name,
+                                slot: CGSize(width: (width * 0.8).rounded(), height: (width * 0.34).rounded()),
+                                alignment: .bottom,
+                                fallbackRole: .resumeWordmarkFallback,
+                                fallbackColor: .white,
+                                opticalSize: { [width] aspect, bounds in
+                                    Wordmark.posterCardSize(cardWidth: Double(width), aspect: aspect, bounds: bounds)
+                                }
+                            )
+                            if let genre {
+                                // The card has a fixed size, so the label
+                                // grows with Dynamic Type only so far.
+                                Text(genre)
+                                    .navigatorFont(.chip)
+                                    .foregroundStyle(.white.opacity(0.8))
+                                    .lineLimit(1)
+                                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                            }
+                        }
+                        .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
+                        .padding(.bottom, (width * (genre == nil ? 0.1 : 0.07)).rounded())
+                    }
+                    .environment(\.colorScheme, .dark)
+                    .transition(.opacity)
+            } else {
+                ArtworkImage(sources: posterSources, identity: item.id)
+            }
+        }
+        .frame(width: width, height: (width * 1.5).rounded())
+        .clipShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
+        .task(id: artworkLookupID) { await findArtwork() }
+    }
+
+    /// The textless poster and logo, when the title has them or a lookup
+    /// found them. With no textless poster, a textless backdrop cropped to
+    /// 2:3 stands in, but only under a logo: a scene with the title in plain
+    /// text reads worse than the studio poster.
+    private var composed: (poster: URL, logo: URL?)? {
+        guard let title = artworkTitle else { return nil }
+        if let poster = title.textlessPoster { return (poster, title.logo ?? foundArtwork?.logo) }
+        let logo = foundArtwork?.logo ?? title.logo
+        if let poster = foundArtwork?.textlessPoster { return (poster, logo) }
+        if let logo, let crop = croppedBackdrop { return (crop, logo) }
+        return nil
+    }
+
+    private var croppedBackdrop: URL? {
+        (foundArtwork?.textlessBackdrop ?? artworkTitle?.textlessBackdrop).flatMap(PosterCrop.url(backdrop:))
+    }
+
+    /// A TMDB title carries its textless art. A Cinemeta title looks it up.
+    private var needsArtworkLookup: Bool {
+        guard let title = artworkTitle else { return false }
+        return title.textlessPoster == nil && title.textlessBackdrop == nil
+    }
+
+    private var artworkLookupID: String? {
+        guard let title = artworkTitle, needsArtworkLookup else { return nil }
+        let settings = model.metadataSettings
+        return "\(title.kind.rawValue):\(title.id)-\(settings.titleRevision)-\(settings.tmdbRevision)"
+    }
+
+    private func findArtwork() async {
+        guard let title = artworkTitle, needsArtworkLookup else { return }
+        let settings = model.metadataSettings
+        let client = settings.client
+        guard client.findsCardArtwork else { foundArtwork = nil; return }
+        let key = "\(title.kind.rawValue):\(title.id)-\(settings.tmdbRevision)"
+        let found = await CardArtworkCache.shared.artwork(key: key) { try? await client.cardArtwork(for: title) }
+        // Swap in the textless poster or crop only once it can draw on the
+        // first frame, so the card never blanks between the two posters.
+        let poster = found?.textlessPoster
+            ?? found.flatMap { $0.logo == nil ? nil : $0.textlessBackdrop.flatMap(PosterCrop.url(backdrop:)) }
+        if let poster, ImagePipeline.shared.cached(poster) == nil {
+            guard await ImagePipeline.shared.load(poster) != nil else { return }
+        }
+        guard !Task.isCancelled else { return }
+        withAnimation(reduceMotion ? nil : Motion.reveal) { foundArtwork = found }
+    }
+
+    /// Mobile's `posterCardMenu`: the title page, then Play.
+    @ViewBuilder private var menu: some View {
+        Button(action: open) {
+            Label(item.kind == .series ? "Go to Series" : "Go to Movie", systemImage: "info.circle")
+        }
+        .accessibilityIdentifier("poster-menu-details")
+
+        Button {
+            Task { await play() }
+        } label: {
+            Label("Play", systemImage: "play.fill")
+        }
+        .disabled(resolving)
+        .accessibilityIdentifier("poster-menu-play")
+    }
+
+    /// Plays the library item as the hero's Play does. Without a server
+    /// session, or for a title outside the library, it opens the title page.
+    private func play() async {
+        // Library items carry Jellyfin IDs; catalog-only titles keep their IMDb ID.
+        guard let service = model.service, !item.id.hasPrefix("tt") else { return open() }
+        haptics.play(.impact)
+        resolving = true
+        defer { resolving = false }
+        do {
+            let target = try await service.playTarget(for: item)
+            guard model.service?.session == service.session else { return }
+            // A Home rail card's summary has no library images.
+            let artwork = catalog.map { PlayerArtwork(backdrop: ArtworkURL.hero($0.title).first, logo: $0.title.logo) }
+            router.open(.player(target, artwork: artwork))
+        } catch {
+            playError = error.localizedDescription
+        }
+    }
+
+    /// The catalog poster at mobile's display size (Metahub medium on
+    /// phones), then the original URL, then the server's own poster.
+    private var posterSources: [URL] {
+        ArtworkURL.candidates([catalogPoster ?? catalog?.title.poster], usage: .poster, pixelWidth: width * displayScale)
+            + [model.artworkURL(item.poster, points: width, scale: displayScale)].compactMap { $0 }
+    }
+
+    private func open() {
+        haptics.play(.selection)
+        onOpen?()
+        router.open(catalog.map(Route.catalogTitle) ?? .title(for: item), zoomSourceID: zoomID,
+                    artwork: catalog.map { .catalog($0.title) })
+    }
+
+    private var subtitle: String {
+        [item.year.map(String.init), showType ? (item.kind == .series ? "TV Series" : "Movie") : nil]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+    }
+
+    private var accessibilityText: String {
+        let details = [subtitle, composed == nil ? nil : genre].compactMap { $0 }.filter { !$0.isEmpty }
+        return ([item.name] + details).joined(separator: ", ")
+    }
+
+    /// The first genre, drawn under the logo on a composed poster.
+    private var genre: String? {
+        artworkTitle?.genres?.first { !$0.isEmpty }
+    }
+
+    private var caption: some View {
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
+            Text(item.name)
+                .navigatorFont(.cardTitle)
+                .foregroundStyle(Palette.foreground)
+                .lineLimit(titleLines)
+            if !subtitle.isEmpty {
+                Text(subtitle)
+                    .navigatorFont(.cardSubtitle)
+                    .foregroundStyle(Palette.mutedForeground)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.top, Spacing.s)
+        .frame(width: width, alignment: .leading)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A loading stand-in the size of a `MediaCard`: the poster, a title bar
+/// on the title's line and, with `subtitle`, a shorter bar on the year's
+/// line, so real cards replace it without moving.
+struct PosterCardSkeleton: View {
+    let width: CGFloat
+    var subtitle = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
+            RoundedRectangle(cornerRadius: Radius.large, style: .continuous)
+                .fill(Palette.skeleton)
+                .frame(width: width, height: width * 1.5)
+                .padding(.bottom, Spacing.s - Spacing.xxs)
+            bar(width: width * 0.8, height: 12, line: TypeRole.cardTitle.lineHeight ?? 20)
+            if subtitle {
+                bar(width: width * 0.45, height: 10, line: TypeRole.cardSubtitle.lineHeight ?? 16)
+            }
+        }
+        .frame(width: width, alignment: .leading)
+    }
+
+    private func bar(width: CGFloat, height: CGFloat, line: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: height / 2)
+            .fill(Palette.skeleton)
+            .frame(width: width, height: height)
+            .frame(height: line)
+    }
+}
+
+/// Card artwork lookups for titles without a textless poster, shared by
+/// every card, so a title in several rows looks up once.
+actor CardArtworkCache {
+    static let shared = CardArtworkCache()
+    private var found: [String: CardArtwork] = [:]
+    private var pending: [String: Task<CardArtwork?, Never>] = [:]
+
+    /// A failed lookup is not kept, so the next card tries again.
+    func artwork(key: String, lookup: @escaping @Sendable () async -> CardArtwork?) async -> CardArtwork? {
+        if let artwork = found[key] { return artwork }
+        let task = pending[key] ?? Task { await lookup() }
+        pending[key] = task
+        let artwork = await task.value
+        pending[key] = nil
+        if let artwork {
+            if found.count >= 600 { found.removeAll(keepingCapacity: true) }
+            found[key] = artwork
+        }
+        return artwork
+    }
+}
+
+// MARK: Continue Watching card
+
+/// A dark 16:9 resume card (`mobile/components/home/continue-watching.tsx`):
+/// the backdrop with a lower blur, the title's logo centered (or its name
+/// when there is none), and a row with the progress track, the episode code
+/// and the time left. Tapping opens the saved title or episode. It presses to 98.5%.
+struct ContinueCard: View {
+    @Environment(AppModel.self) private var model
+    @Environment(AppRouter.self) private var router
+    @Environment(HapticsService.self) private var haptics
+    @Environment(\.displayScale) private var displayScale
+
+    let entry: ContinueWatchingEntry
+    let width: CGFloat
+    let store: HomeStore
+    @State private var detail: CatalogTitle?
+    @State private var detailRevision: Int?
+    @State private var actionError: String?
+    @State private var mutating = false
+
+    private var item: MediaItem { entry.playableItem }
+    private var catalog: CatalogTitle {
+        CatalogTitle.merge(entry.entry.title, detail) ?? entry.entry.title
+    }
+
+    var body: some View {
+        Button(action: open) {
+            face
+                .environment(\.colorScheme, .dark)
+                .zoomSource(zoomID, cornerRadius: Radius.card)
+        }
+        .cardButton(pressScale: true, scale: Motion.episodePressScale)
+        .accessibilityLabel(accessibilityText)
+        .accessibilityIdentifier("continue-\(item.id)")
+        .prefetchesTitle(entry.entry.title, artwork: pageArtwork)
+        .contentShape(.contextMenuPreview, shape)
+        .task(id: "\(entry.id)-\(model.metadataSettings.titleRevision)") {
+            // Drop the old provider's copy before the new one loads.
+            if detailRevision != model.metadataSettings.titleRevision {
+                detail = nil
+                detailRevision = model.metadataSettings.titleRevision
+            }
+            await entry.entry.loadHomeDetail(metadata: model.metadataSettings.client) { detail = $0 }
+        }
+        #if os(iOS)
+        .contextMenu {
+            menu
+        } preview: {
+            face
+                .environment(\.colorScheme, .dark)
+                .padding(14)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.plate))
+        }
+        #else
+        .contextMenu { menu }
+        #endif
+        .alert("Could not update Continue Watching", isPresented: Binding(
+            get: { actionError != nil },
+            set: { if !$0 { actionError = nil } }
+        )) {
+            Button("OK") { actionError = nil }
+        } message: {
+            Text(actionError ?? "")
+        }
+    }
+
+    /// Mobile's `resumeCardMenu`: Resume with the episode and time left, the
+    /// title page, and Remove.
+    @ViewBuilder private var menu: some View {
+        // UIKit reads a second Text as the item's subtitle only when the
+        // label is a plain list of views, not an optional branch inside it.
+        Group {
+            if let subtitle = entry.resumeMenuSubtitle {
+                Button(action: resume) {
+                    Text("Resume")
+                    Text(subtitle)
+                    Image(systemName: "play.fill")
+                }
+            } else {
+                Button(action: resume) {
+                    Label("Resume", systemImage: "play.fill")
+                }
+            }
+        }
+        .accessibilityIdentifier("continue-resume")
+
+        Button(action: open) {
+            Label(item.kind == .episode ? "Go to Series" : "Go to Movie", systemImage: "info.circle")
+        }
+        .accessibilityIdentifier("continue-view-details")
+
+        Button(role: .destructive) {
+            update { try await store.removeFromContinueWatching(entry) }
+        } label: {
+            Label("Remove from Continue Watching", systemImage: "minus.circle")
+        }
+        .disabled(mutating)
+        .accessibilityIdentifier("continue-remove")
+    }
+
+    private var height: CGFloat { (width * 9 / 16).rounded() }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.card, style: .continuous) }
+    private var title: String { catalog.name }
+    private var zoomID: String { "continue-\(item.id)" }
+    /// Mobile's `resumeArtwork`: a textless backdrop first, then the
+    /// ordinary backdrop and poster, at the 16:9 card size.
+    private var artwork: [URL] {
+        let candidates = ArtworkURL.candidates([catalog.textlessBackdrop], usage: .episode)
+            + ArtworkURL.candidates([detail?.backdrop, entry.entry.title.backdrop, detail?.poster, entry.entry.title.poster], usage: .episode)
+        var seen = Set<URL>()
+        return (candidates + [model.artworkURL(item.backdrop, points: width, scale: displayScale)].compactMap { $0 })
+            .filter { seen.insert($0).inserted }
+    }
+    private var logo: URL? {
+        catalog.logo ?? URL(string: "https://images.metahub.space/logo/medium/\(catalog.id)/img")
+            ?? item.logo.flatMap { model.service?.imageURL($0, maxWidth: 960) }
+    }
+
+    private var face: some View {
+        ProgressiveArtwork(sources: artwork, quality: .resume, identity: item.id)
+            .frame(width: width, height: height)
+            .overlay { wordmark }
+            .overlay(alignment: .bottom) { status }
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(Palette.Resume.outline, lineWidth: 1) }
+    }
+
+    private var wordmark: some View {
+        TitleWordmark(
+            url: logo,
+            title: title,
+            slot: CGSize(width: (width * 0.78).rounded(), height: (width * 0.2025).rounded()),
+            alignment: .center,
+            fallbackRole: .resumeWordmarkFallback,
+            fallbackColor: .white
+        )
+        .shadow(color: .black.opacity(0.45), radius: 4, y: 1)
+        .padding(.horizontal, Spacing.l)
+    }
+
+    private var status: some View {
+        HStack(spacing: Spacing.s) {
+            HStack(spacing: 6) {
+                LucideIcon(.play, size: 12, filled: true)
+                if let progress = entry.progress {
+                    Capsule()
+                        .fill(Palette.Resume.track)
+                        .frame(width: 36, height: 4)
+                        .overlay(alignment: .leading) {
+                            Capsule()
+                                .fill(Palette.Resume.fill)
+                                .frame(width: 36 * min(1, max(0, progress)), height: 4)
+                        }
+                }
+                if let code = entry.caption {
+                    Text(code)
+                }
+            }
+            Spacer(minLength: 0)
+            if let remaining = entry.timeLeft {
+                Text(remaining.label)
+                    .monospacedDigit()
+            }
+        }
+        .navigatorFont(.footnote)
+        .foregroundStyle(Palette.Resume.text)
+        .lineLimit(1)
+        .padding(.horizontal, Spacing.m)
+        .padding(.top, 6)
+        .padding(.bottom, Spacing.m)
+    }
+
+    private var accessibilityText: String {
+        var text = "\((entry.progress ?? 0) > 0 ? "Resume" : "Play") \(title)"
+        if let code = entry.caption { text += ", \(code)" }
+        if let remaining = entry.timeLeft { text += ", \(remaining.spoken)" }
+        return text
+    }
+
+    private var pageArtwork: TitleArtwork {
+        var artwork = TitleArtwork.catalog(catalog)
+        artwork.logo = logo
+        return artwork
+    }
+
+    private func open() {
+        haptics.play(.selection)
+        // The card's logo is already decoded; the backdrop is the full-size
+        // one the title page draws, not the card's 16:9 crop.
+        router.open(.title(for: item), zoomSourceID: zoomID, artwork: pageArtwork)
+    }
+
+    private func resume() {
+        haptics.play(.selection)
+        router.open(.player(item))
+    }
+
+    private func update(_ action: @escaping () async throws -> Void) {
+        guard !mutating else { return }
+        mutating = true
+        Task {
+            defer { mutating = false }
+            do {
+                try await action()
+            } catch {
+                actionError = error.localizedDescription
+            }
+        }
+    }
+}

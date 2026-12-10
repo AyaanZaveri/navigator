@@ -1,0 +1,50 @@
+# Plays Pioneer One "Earthfall" on the demo server from 75 seconds before
+# its end, with fake credits over its last minute (Debug launch arguments;
+# the demo server has no segments). Checks that the Up Next card offers
+# "The Man From Mars" from the credits and that Play opens it in the same
+# player. Run sign-in-demo.yaml first.
+#
+# Taps by id miss in the landscape player, so the card's play button is
+# tapped at a point: its center in landscape points on a 912 x 420 iPhone
+# Air with iOS 27.2, where Maestro taps in landscape coordinates. Pass
+# -e PLAY_X=... -e PLAY_Y=... for another size. If the tap misses, the
+# 10-second countdown opens the next episode anyway; the run then checks
+# the automatic advance instead.
+appId: app.navigator.apple.prototype
+env:
+  PLAY_X: "805"
+  PLAY_Y: "263"
+---
+- launchApp:
+    stopApp: true
+    arguments:
+      NavigatorPlayItemID: f717d85df782816c2ab75423e32f740b
+      NavigatorFakeSegments: "credits:-60"
+      NavigatorPlayStart: "end-75"
+- extendedWaitUntil:
+    visible:
+      id: player-first-frame
+    timeout: 90000
+# Credits start 15 seconds in. The card shows with its countdown.
+- extendedWaitUntil:
+    visible:
+      id: player-up-next
+    timeout: 60000
+- assertVisible:
+    id: player-up-next-dismiss
+    text: "Watch credits"
+- takeScreenshot: up-next-card
+- tapOn:
+    point: ${PLAY_X},${PLAY_Y}
+    waitToSettleTimeoutMs: 300
+# The next episode opens behind the loading view, in the same player.
+- extendedWaitUntil:
+    visible:
+      id: player-metadata
+      text: ".*The Man From Mars.*"
+    timeout: 20000
+- extendedWaitUntil:
+    visible:
+      id: player-first-frame
+    timeout: 90000
+- takeScreenshot: up-next-advanced

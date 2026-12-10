@@ -1,0 +1,56 @@
+# Checks the Playback settings: the skip and still watching menus are
+# present, and Online skip timings shows a row per provider while it is
+# on. Leaves Online skip timings off, its default. It does not change the
+# server's autoplay setting.
+appId: app.navigator.apple.prototype
+---
+- launchApp
+- tapOn:
+    id: tab-settings
+- scrollUntilVisible:
+    element:
+      id: settings-still-watching
+    direction: DOWN
+- assertVisible:
+    id: settings-still-watching
+- scrollUntilVisible:
+    element:
+      id: settings-online-skips
+    direction: DOWN
+- assertVisible:
+    id: settings-skip-intro
+- assertVisible:
+    id: settings-skip-preview
+# Start from the default: off, with no provider rows.
+- runFlow:
+    when:
+      visible:
+        id: settings-online-skips
+        checked: true
+    commands:
+      - tapOn:
+          id: settings-online-skips
+- assertNotVisible:
+    id: settings-online-theintrodb
+- tapOn:
+    id: settings-online-skips
+- assertVisible:
+    id: settings-online-skips
+    checked: true
+- scrollUntilVisible:
+    element:
+      id: settings-online-introdb
+    direction: DOWN
+- assertVisible:
+    id: settings-online-theintrodb
+- assertVisible:
+    id: settings-online-skipdb
+- assertVisible:
+    id: settings-online-introdb
+- tapOn:
+    id: settings-online-skips
+- assertVisible:
+    id: settings-online-skips
+    checked: false
+- assertNotVisible:
+    id: settings-online-theintrodb

@@ -1,0 +1,126 @@
+import Foundation
+import Observation
+
+/// A copy of the playback preferences that can cross actors, for the
+/// segment loader and the player.
+public struct PlaybackPreferenceValues: Hashable, Sendable {
+    /// Intro, recap and credits ask. Previews and commercials are off.
+    public static let defaultActions: [SkipSegment.Kind: SkipSegmentAction] = [
+        .intro: .ask, .recap: .ask, .credits: .ask, .preview: .off, .commercial: .off,
+    ]
+    /// The online sources a viewer can turn on.
+    public static let onlineSources: [SkipSegment.Source] = [.theIntroDB, .skipDB, .introDB]
+
+    public var actions: [SkipSegment.Kind: SkipSegmentAction]
+    public var stillWatching: StillWatchingPreset
+    /// The master switch for online skip timings. Off by default.
+    public var onlineSkipTimingsEnabled: Bool
+    /// Providers left on. Used only when the master switch is on.
+    public var enabledOnlineSources: Set<SkipSegment.Source>
+
+    public init(actions: [SkipSegment.Kind: SkipSegmentAction] = defaultActions,
+                stillWatching: StillWatchingPreset = .default,
+                onlineSkipTimingsEnabled: Bool = false,
+                enabledOnlineSources: Set<SkipSegment.Source> = Set(onlineSources)) {
+        self.actions = actions
+        self.stillWatching = stillWatching
+        self.onlineSkipTimingsEnabled = onlineSkipTimingsEnabled
+        self.enabledOnlineSources = enabledOnlineSources
+    }
+
+    public func action(for kind: SkipSegment.Kind) -> SkipSegmentAction {
+        actions[kind] ?? Self.defaultActions[kind] ?? .off
+    }
+
+    /// Kinds the viewer has not turned off.
+    public var wantedKinds: Set<SkipSegment.Kind> {
+        Set(SkipSegment.Kind.allCases.filter { action(for: $0) != .off })
+    }
+
+    /// The online sources to ask: none when the master switch is off.
+    public var activeOnlineSources: Set<SkipSegment.Source> {
+        onlineSkipTimingsEnabled ? enabledOnlineSources.intersection(Self.onlineSources) : []
+    }
+}
+
+/// Playback preferences, saved in `UserDefaults`: what to do with each
+/// kind of segment, the still watching check and online skip timings. The
+/// server's autoplay setting lives on the server; see
+/// `JellyfinService.nextEpisodeAutoplay()`.
+@MainActor
+@Observable
+public final class PlaybackPreferences {
+    public enum Key {
+        public static func action(_ kind: SkipSegment.Kind) -> String { "navigator.playback.skip.\(kind.rawValue)" }
+        public static let stillWatching = "navigator.playback.stillWatching"
+        public static let onlineSkipTimingsEnabled = "navigator.playback.onlineSkipTimings.enabled"
+        public static let onlineSkipTimingSources = "navigator.playback.onlineSkipTimings.sources"
+    }
+
+    /// The action for each kind. Set one with `setAction(_:for:)`.
+    public private(set) var actions: [SkipSegment.Kind: SkipSegmentAction]
+
+    /// After how many episodes the player asks "Still watching?".
+    public var stillWatching: StillWatchingPreset {
+        didSet { defaults.set(stillWatching.rawValue, forKey: Key.stillWatching) }
+    }
+
+    /// The master switch for online skip timings. Off by default, because
+    /// it sends the show's IDs, season and episode to other services.
+    public var onlineSkipTimingsEnabled: Bool {
+        didSet { defaults.set(onlineSkipTimingsEnabled, forKey: Key.onlineSkipTimingsEnabled) }
+    }
+
+    /// Online providers left on. All are on by default; they take effect
+    /// only when the master switch is on.
+    public private(set) var enabledOnlineSources: Set<SkipSegment.Source>
+
+    @ObservationIgnored private let defaults: UserDefaults
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        var actions = PlaybackPreferenceValues.defaultActions
+        for kind in SkipSegment.Kind.allCases {
+            if let saved = defaults.string(forKey: Key.action(kind)).flatMap(SkipSegmentAction.init(rawValue:)) {
+                actions[kind] = saved
+            }
+        }
+        self.actions = actions
+        stillWatching = defaults.string(forKey: Key.stillWatching).flatMap(StillWatchingPreset.init(rawValue:)) ?? .default
+        onlineSkipTimingsEnabled = defaults.object(forKey: Key.onlineSkipTimingsEnabled) as? Bool ?? false
+        if let saved = defaults.stringArray(forKey: Key.onlineSkipTimingSources) {
+            enabledOnlineSources = Set(saved.compactMap(SkipSegment.Source.init(rawValue:)))
+                .intersection(PlaybackPreferenceValues.onlineSources)
+        } else {
+            enabledOnlineSources = Set(PlaybackPreferenceValues.onlineSources)
+        }
+    }
+
+    public func action(for kind: SkipSegment.Kind) -> SkipSegmentAction {
+        actions[kind] ?? PlaybackPreferenceValues.defaultActions[kind] ?? .off
+    }
+
+    public func setAction(_ action: SkipSegmentAction, for kind: SkipSegment.Kind) {
+        actions[kind] = action
+        defaults.set(action.rawValue, forKey: Key.action(kind))
+    }
+
+    public func isEnabled(_ source: SkipSegment.Source) -> Bool {
+        enabledOnlineSources.contains(source)
+    }
+
+    /// Turns one online provider on or off. Jellyfin is always on.
+    public func setEnabled(_ enabled: Bool, for source: SkipSegment.Source) {
+        guard PlaybackPreferenceValues.onlineSources.contains(source) else { return }
+        if enabled { enabledOnlineSources.insert(source) } else { enabledOnlineSources.remove(source) }
+        let saved = PlaybackPreferenceValues.onlineSources.filter(enabledOnlineSources.contains).map(\.rawValue)
+        defaults.set(saved, forKey: Key.onlineSkipTimingSources)
+    }
+
+    /// A copy for the segment loader and the player.
+    public var values: PlaybackPreferenceValues {
+        PlaybackPreferenceValues(actions: actions, stillWatching: stillWatching,
+                                 onlineSkipTimingsEnabled: onlineSkipTimingsEnabled,
+                                 enabledOnlineSources: enabledOnlineSources)
+    }
+}

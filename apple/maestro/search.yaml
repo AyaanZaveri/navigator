@@ -1,0 +1,92 @@
+# Requires a previously signed-in simulator. Preserves the Jellyfin session.
+appId: app.navigator.apple.prototype
+---
+- launchApp
+- tapOn:
+    id: tab-search
+- assertVisible:
+    id: search-input
+- assertVisible:
+    id: search-discovery-heading
+- extendedWaitUntil:
+    visible:
+      id: 'media-card-movie:tt.*'
+    timeout: 30000
+- takeScreenshot: search-empty
+- tapOn:
+    id: search-input
+- inputText: Pluribus
+- takeScreenshot: search-typing
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: 'media-card-series:tt22202452'
+    timeout: 30000
+- assertNotVisible:
+    id: search-discovery-heading
+- assertVisible:
+    id: search-filters
+- assertNotVisible: 'Results for.*'
+- takeScreenshot: search-results
+- runFlow:
+    when:
+      visible:
+        id: search-filter-movie
+    commands:
+      - tapOn:
+          id: search-filter-movie
+- runFlow:
+    when:
+      notVisible:
+        id: search-filter-movie
+    commands:
+      - tapOn:
+          text: "Movies(,.*)?"
+- assertNotVisible:
+    id: 'media-card-series:tt22202452'
+- runFlow:
+    when:
+      visible:
+        id: search-filter-series
+    commands:
+      - tapOn:
+          id: search-filter-series
+- runFlow:
+    when:
+      notVisible:
+        id: search-filter-series
+    commands:
+      - tapOn:
+          text: "TV shows(,.*)?"
+- assertVisible:
+    id: 'media-card-series:tt22202452'
+- takeScreenshot: search-series-filter
+- tapOn:
+    id: 'media-card-series:tt22202452'
+- assertVisible:
+    id: title-tt22202452
+- takeScreenshot: search-open-title
+- tapOn:
+    text: Back
+- assertVisible:
+    id: search-input
+- tapOn:
+    id: search-clear
+- assertVisible:
+    id: search-discovery-heading
+- extendedWaitUntil:
+    visible:
+      id: 'media-card-movie:tt.*'
+    timeout: 30000
+- assertNotVisible:
+    id: 'media-card-series:tt22202452'
+- tapOn:
+    id: search-input
+- inputText: zzzzqqqqxxxx
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "No titles found"
+    timeout: 30000
+- takeScreenshot: search-no-results
+- tapOn:
+    id: search-clear
