@@ -92,6 +92,35 @@ Retries need bounded backoff and jitter for temporary network, 429 and 5xx failu
 
 Source: [Tiercel session](https://github.com/Danie1s/Tiercel/blob/2c025a7937ab65bc5b110c62c35ec1f2f72d4b5d/Sources/General/SessionManager.swift#L265-L286), [reconciliation](https://github.com/Danie1s/Tiercel/blob/2c025a7937ab65bc5b110c62c35ec1f2f72d4b5d/Sources/General/SessionManager.swift#L722-L834), [resume](https://github.com/Danie1s/Tiercel/blob/2c025a7937ab65bc5b110c62c35ec1f2f72d4b5d/Sources/General/DownloadTask.swift#L511-L523), [Alamofire background restriction](https://github.com/Alamofire/Alamofire/blob/e2b7fd322870326a017e5612c99d66862e4256d2/Source/Core/Session.swift#L133-L146), [MZDownloadManager](https://github.com/mzeeshanid/MZDownloadManager/blob/fb63907773715c56ff5c477784eb6d5f746fa3b6/Sources/MZDownloadManager/Classes/MZDownloadManager.swift#L255-L275), [aria2 manual](https://aria2.github.io/manual/en/html/aria2c.html#cmdoption-x) (the default maximum connection count per server for each download is one).
 
+### Should Navigator adopt Tiercel?
+
+**Decision: no, use Foundation directly.** Tiercel 3.3.0 is a useful, maintained MIT-licensed framework with no external package dependencies. It could save generic task orchestration work. It is not a separate faster transfer engine: its tasks still use Apple's background URLSession.
+
+A second source review of [Tiercel 3.3.0, commit 2c025a7](https://github.com/Danie1s/Tiercel/tree/2c025a7937ab65bc5b110c62c35ec1f2f72d4b5d) found several differences from Navigator's intended download contract:
+
+| Feature | Tiercel 3.3.0 | Navigator requirement |
+| --- | --- | --- |
+| Request credentials | Writes the supplied HTTP headers into the persisted task property list. | Keep application-level credentials in Keychain. Resolve fresh authorization on restart; protect opaque system resume data separately. |
+| Task identity | Maps logical tasks by URL inside each manager. | Identify by account, item, exact version and attempt. A URL alone cannot distinguish accounts with different authorization. |
+| Persistent destination | Uses a cache directory by default; custom directories are supported. | Durable account-scoped Application Support storage with capacity, backup and file-protection policies. |
+| Resume | Decodes Apple's private resume-data keys and copies the temporary partial file for recovery. | Prefer opaque resume data and avoid an extra partial-file copy unless its reliability benefit justifies the cost for multi-gigabyte media. |
+| Task persistence and validation | Debounces plist writes; writes without an explicit atomic option. Completion accepts a successful HTTP status; optional checksum validation is a separate step. | Persist identity before starting a transfer, verify the complete expected file, and make publication recoverable before marking a title ready. |
+| Platforms | Swift 5 package declares iOS 12+. | Native iOS/iPadOS targets plus a separate tvOS build and macOS-testable core. |
+
+Evidence: [task encoding, including headers](https://github.com/Danie1s/Tiercel/blob/2c025a7937ab65bc5b110c62c35ec1f2f72d4b5d/Sources/General/Task.swift#L179-L198), [URL-keyed task map](https://github.com/Danie1s/Tiercel/blob/2c025a7937ab65bc5b110c62c35ec1f2f72d4b5d/Sources/General/SessionManager.swift#L682-L705), [cache paths](https://github.com/Danie1s/Tiercel/blob/2c025a7937ab65bc5b110c62c35ec1f2f72d4b5d/Sources/General/Cache.swift#L52-L90), [private resume-data keys](https://github.com/Danie1s/Tiercel/blob/2c025a7937ab65bc5b110c62c35ec1f2f72d4b5d/Sources/General/DownloadResumeData.swift#L17-L48), [task persistence and partial-file backup](https://github.com/Danie1s/Tiercel/blob/2c025a7937ab65bc5b110c62c35ec1f2f72d4b5d/Sources/General/Cache.swift#L282-L338), [transport completion](https://github.com/Danie1s/Tiercel/blob/2c025a7937ab65bc5b110c62c35ec1f2f72d4b5d/Sources/General/DownloadTask.swift#L719-L737), and [package manifest](https://github.com/Danie1s/Tiercel/blob/2c025a7937ab65bc5b110c62c35ec1f2f72d4b5d/Package.swift).
+
+These are integration differences, not claims that Tiercel cannot be used safely in any app. Its [unit tests](https://github.com/Danie1s/Tiercel/blob/2c025a7937ab65bc5b110c62c35ec1f2f72d4b5d/TiercelTests/TiercelTests.swift) offer good examples of stale callback and cancellation cases.
+
+**Local compatibility check:** typechecked the unmodified 3.3.0 Swift sources with Swift 6.4.2 in the package's Swift 5 language mode. This was an isolated source check, not a Navigator app build.
+
+| Target | Result |
+| --- | --- |
+| arm64 macOS 15 | Pass, MD5 deprecation warning |
+| arm64 iOS 18 Simulator, SDK 27.2 | Pass, MD5 and legacy network indicator deprecation warnings |
+| arm64 tvOS 18 Simulator, SDK 27.2 | Fail: [FileManager capacity extension](https://github.com/Danie1s/Tiercel/blob/2c025a7937ab65bc5b110c62c35ec1f2f72d4b5d/Sources/Extensions/FileManager%2BAvailableCapacity.swift#L29-L37) uses an unavailable resource property |
+
+The tvOS result is expected for an iOS-focused package. An iOS-only dependency condition could isolate it, so this alone does not disqualify Tiercel. However, Navigator would still need its own media store, credentials, account handling, validated file publication, offline progress and player integration. Adopting Tiercel would likely require changes to its persistence and recovery layer, which reduces its main advantage. Use it as a reference instead, keep a small transport interface so the implementation is replaceable, and revisit only if the native service becomes hard to maintain. No Tiercel runtime, iOS background lifecycle or comparative speed test has been performed.
+
 ### When parallel ranges are useful
 
 A per-request speed limit can leave link capacity unused. Two or four simultaneous ranges can raise aggregate throughput in that particular situation. If a single connection already fills the available bandwidth, splitting cannot raise the link capacity. It adds requests, temporary files, assembly, retry state and I/O.
