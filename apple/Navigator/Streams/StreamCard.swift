@@ -59,20 +59,10 @@ struct StreamCard: View {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 HStack(alignment: .center, spacing: Spacing.m) {
                     FlowLayout(spacing: Spacing.s, lineSpacing: Spacing.xs) {
-                        Text(heading)
-                            .navigatorFont(.streamHeading)
-                            .foregroundStyle(Palette.foreground)
+                        name
                         if source.hasLightning {
                             LucideIcon(.zap, size: 14, filled: true)
                                 .foregroundStyle(Color(hex: 0xEAB308))
-                        }
-                        // The source finishes the version's name ("2160p
-                        // Remux"): the heading's size, a lighter weight and
-                        // the muted color.
-                        if source.resolution != nil, let label = source.source {
-                            Text(label)
-                                .navigatorFont(TypeRole.streamHeading.face(.medium))
-                                .foregroundStyle(Palette.mutedForeground)
                         }
                     }
                     .layoutPriority(1)
@@ -121,6 +111,19 @@ struct StreamCard: View {
                 }
             }
         }
+    }
+
+    /// The version's name as one run of text, so the source sits a word
+    /// space after the resolution ("2160p Remux"): the same size, a lighter
+    /// weight and the muted color.
+    private var name: some View {
+        var text = Text(heading).foregroundStyle(Palette.foreground)
+        if source.resolution != nil, let label = source.source {
+            text = text + Text(" ") + Text(label)
+                .font(TypeRole.streamHeading.face(.medium).font)
+                .foregroundStyle(Palette.mutedForeground)
+        }
+        return text.navigatorFont(.streamHeading)
     }
 
     private var spokenLabel: String {
