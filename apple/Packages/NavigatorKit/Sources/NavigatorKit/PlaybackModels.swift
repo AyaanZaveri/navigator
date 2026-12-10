@@ -18,8 +18,8 @@ public enum PlaybackMethod: String, Sendable {
 }
 
 /// One audio, video or subtitle stream in a media source.
-public struct PlaybackStream: Identifiable, Hashable, Sendable {
-    public enum Kind: Sendable {
+public struct PlaybackStream: Identifiable, Hashable, Codable, Sendable {
+    public enum Kind: String, Codable, Sendable {
         case video
         case audio
         case subtitle
@@ -88,7 +88,7 @@ public struct PlaybackStream: Identifiable, Hashable, Sendable {
 
 /// A chapter mark from the server. Chapters only have a start; each one ends
 /// where the next starts.
-public struct PlaybackChapter: Hashable, Sendable {
+public struct PlaybackChapter: Hashable, Codable, Sendable {
     public var name: String?
     public var startSeconds: Double
     /// The server's chapter image, when it extracted one.

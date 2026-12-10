@@ -1,3 +1,4 @@
+import NavigatorKit
 import SwiftUI
 import UIKit
 
@@ -48,6 +49,11 @@ enum PlayerOrientation {
 /// Supplies the orientation rule to UIKit, which asks the app delegate.
 final class NavigatorAppDelegate: NSObject, UIApplicationDelegate {
     #if os(iOS)
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        DownloadManager.shared.handleBackgroundEvents(identifier: identifier, completion: completionHandler)
+    }
+
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         PlayerOrientation.mask
     }

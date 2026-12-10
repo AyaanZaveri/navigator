@@ -1,7 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
-/// The signed-in shell: Home, Search and Settings, each with its own
+/// The shell: Home, Search, Downloads on iOS, and Settings, each with its own
 /// navigation stack.
 ///
 /// Why the system `TabView` and not a custom floating bar: the mobile app
@@ -32,6 +32,15 @@ struct MainTabView: View {
                 TabLabel(tab: .search, selected: router.tab == .search)
             }
             .accessibilityIdentifier(AppTab.search.accessibilityIdentifier)
+
+            #if os(iOS)
+            Tab(value: AppTab.downloads) {
+                TabStack(tab: .downloads) { DownloadsScreen() }
+            } label: {
+                TabLabel(tab: .downloads, selected: router.tab == .downloads)
+            }
+            .accessibilityIdentifier(AppTab.downloads.accessibilityIdentifier)
+            #endif
 
             Tab(value: AppTab.settings) {
                 TabStack(tab: .settings) { SettingsView() }

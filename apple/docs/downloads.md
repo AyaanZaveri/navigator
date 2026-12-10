@@ -1,0 +1,88 @@
+# Offline downloads on iOS and iPadOS
+
+Navigator uses Foundation background URLSession download tasks. It does not depend on another download manager. AetherEngine plays the original downloaded file. Downloads do not require FFmpeg conversion on the phone.
+
+## Supported sources
+
+- Movies and individual episodes with an exact, authorized original file version.
+- Original Jellyfin library files use `GET /Items/{fileItemID}/Download`. Multiple file versions have separate IDs. Navigator checks the account policy and selected item's download permission.
+- A Jellyfin-compatible server can also authorize a finite remote file through its official download endpoint. AIOMetadata provides this through `/Items/{itemID}/Download?MediaSourceId={sourceID}`. Navigator checks explicit item permission, resolves the selected source and its authorized HTTPS redirect without forwarding Jellyfin credentials, and checks the upstream file length. [AIOMetadata route, 6108b26](https://github.com/cedya77/aiometadata/blob/6108b26b92ea0afbda9ea30cd77178429d962dad/addon/lib/jellyfin/index.ts#L2424-L2503).
+- Live streams, disc folders, playlist manifests, remote streams that cannot supply a finite length, and sources that require arbitrary upstream request headers are not supported. Navigator never substitutes a playback endpoint to override a download denial.
+
+The original-file path preserves the source's video and embedded tracks. No lower-quality transcode or HLS packaging is performed.
+
+## User experience
+
+1. Open a movie or episode. Choose Download, then select a file version and size. A stream version also has its own download control.
+2. Open Downloads to see queued, active, waiting, paused, failed and ready files. Pause, resume, retry or remove a download there.
+3. Play a ready file without opening a server playback session. The local resume point survives app relaunch. When the app can contact the server again, it reconciles local progress against the last-played timestamp. It does not overwrite a newer server update that it observes.
+
+Downloads use Wi-Fi by default and respect Low Data Mode. Several independent media files can be submitted to the same background session. iOS controls the actual scheduling and connection count. The first implementation does not use within-file parallel ranges.
+
+## Persistence and recovery
+
+`NavigatorKit/Downloads` owns durable records, account scopes, request resolution, native tasks, progress and transfer recovery. A generation identifier is persisted before each transfer. Late callbacks cannot publish a removed or replaced file. A completed file is moved into account-scoped Application Support storage and validated before it becomes playable. Redownloadable files are excluded from device backup.
+
+The app delegate forwards background URLSession completion events. When Navigator relaunches, it reconciles the manifest with pending system tasks and local files. If iOS can resume an interrupted download, Navigator uses the opaque system resume data. If the resource, authorization or signed URL changes, the transfer starts again instead of combining different files.
+
+A server token is not written into the download manifest. Opaque resume data is protected. Downloaded records are visible only to their owning signed-in account. Changing accounts cancels or pauses outstanding transfers from the previous account. Signing out does not delete downloaded media; sign in to the same account to access it again.
+
+Artwork and external WebVTT subtitles are optional, bounded foreground sidecars. They are fetched sequentially per title to avoid concurrent subtitle extraction problems. If iOS suspends the app before an optional sidecar finishes, the video remains playable using its embedded tracks and fallback artwork. Missing sidecar requests are not rebuilt automatically at relaunch in this version.
+
+Native background transfers can continue while the app is suspended or terminated by the system. A user force-quit cancels background execution until the app is launched again. Reconciliation can offer Resume when a task is no longer present. Do not guarantee that a provider's signed link or temporary file remains valid indefinitely.
+
+## Local tests
+
+The fixture server creates two different MP4 files, a poster and an external subtitle. It supports the Jellyfin login, item, playback-info, permission, download and user-data routes needed by the app. It listens only on loopback. It rejects network playback routes, so an offline playback test cannot silently stream the source.
+
+Requires Swift and Python 3.9+, and FFmpeg to generate the synthetic videos.
+
+From the repository root, start the fixture server:
+
+```sh
+python3 apple/scripts/download-fixture.py --port 18767 --rate 128
+```
+
+In a separate terminal:
+
+```sh
+cd apple/Packages/NavigatorKit
+NAVIGATOR_DOWNLOAD_FIXTURE=http://127.0.0.1:18767 swift test
+```
+
+The fixture integration test signs in to the local synthetic server, chooses the alternate version, pauses, resumes, verifies SHA-256, restores the saved file and sidecars, verifies the local playback request and progress conflict behavior, and removes the file. Normal `swift test` also runs the mock-transport and request-resolution tests without needing the fixture.
+
+For iOS simulator testing, build a signed, disposable debug bundle. Use a different bundle ID and the fixture's separate Keychain service so the tests cannot change the normal Navigator account:
+
+```sh
+xcodebuild -project apple/Navigator.xcodeproj -scheme Navigator \
+  -configuration Debug -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath /tmp/navigator-download-lab \
+  CODE_SIGN_IDENTITY=- PRODUCT_BUNDLE_IDENTIFIER=app.navigator.apple.downloadlab build
+```
+
+Install that app on a test simulator. Run `apple/maestro/downloads-fixture.yaml` against the running fixture, then stop the fixture server and run `apple/maestro/downloads-offline.yaml`. The first flow signs in to the synthetic account, downloads an alternate version and exercises pause/resume. The second flow is intended to verify decoded frames and playback progress with the server offline. The debug launch argument `NavigatorDownloadFixture=YES` selects the fixture Keychain only in the lab bundle. The additional `NavigatorDownloadFixtureURL` argument can sign in with the synthetic credentials only at a loopback HTTP address. Release builds ignore both arguments.
+
+The movie ID is `22222222222222222222222222222222`; the alternate is `33333333333333333333333333333333`. The fixture username is `fixture` with an empty password.
+
+For a real, authorized Jellyfin-compatible server, `DownloadServerProbeTests` is an opt-in metadata and HEAD-only test. Provide the server URL, user and password in the `NAVIGATOR_DOWNLOAD_PROBE_SERVER`, `NAVIGATOR_DOWNLOAD_PROBE_USERNAME` and `NAVIGATOR_DOWNLOAD_PROBE_PASSWORD` environment variables, and run:
+
+```sh
+swift test --filter DownloadServerProbeTests
+```
+
+The probe uses a separate session, does not enqueue media, prints only the delivery type and size, and signs out. Do not put credentials in test files or command-line arguments.
+
+Physical-device checks for suspension, system termination, force-quit, network changes and energy use remain separate from macOS and simulator tests.
+
+## Verification on 2026-12-10
+
+- NavigatorKit: 267 tests in 64 suites passed with the synthetic HTTP fixture enabled. The full transfer verified SHA-256 and observed HTTP 206 after pause/resume. The test also restored the offline media, artwork, subtitle and playback position, and checked newer server progress resolution.
+- NavigatorPlayer: 45 tests in 8 suites passed.
+- iOS 27.2 Simulator debug builds (including the separate signed lab) and the tvOS simulator build passed.
+- A separate opt-in live server probe passed against an authorized AIOMetadata instance. The resolved delivery was `authorizedRemote`; a separate provider HEAD reported the actual length of 3,665,478,555 bytes. No full remote media file was downloaded.
+- The Downloads tab was opened on the iPhone 17e simulator. The initial Maestro run exposed a sign-in keyboard timing problem, so the isolated lab now accepts the loopback fixture launch argument. The subsequent lab installation was blocked by `DEVICE_IN_USE`; the final Maestro transfer/playback flows were not completed. They remain available for the next simulator run.
+
+## Future work
+
+Season batches, cellular policy control, reduced-quality downloads, recovery of missing optional sidecars, and adaptive concurrency tuning are separate features. Only consider range sharding after a real permitted network bottleneck is measured. It adds disk and recovery complexity.

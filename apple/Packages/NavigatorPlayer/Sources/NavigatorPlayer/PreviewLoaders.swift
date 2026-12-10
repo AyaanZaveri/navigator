@@ -509,8 +509,7 @@ public final class ChapterPreviewLoader {
     }
 
     private static func download(_ url: URL) async -> CGImage? {
-        guard let (data, response) = try? await URLSession.shared.data(from: url),
-              (response as? HTTPURLResponse)?.statusCode ?? 200 < 400,
+        guard let data = await PlayerResourceData.load(url),
               let source = CGImageSourceCreateWithData(data as CFData, nil)
         else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)

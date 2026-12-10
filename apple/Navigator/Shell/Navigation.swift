@@ -1,16 +1,22 @@
 import NavigatorKit
 import SwiftUI
 
-/// The three top-level tabs, as in `mobile/app/(tabs)/_layout.tsx`.
+/// The top-level tabs, as in `mobile/app/(tabs)/_layout.tsx`.
 enum AppTab: String, Hashable, CaseIterable {
     case home
     case search
+    #if os(iOS)
+    case downloads
+    #endif
     case settings
 
     var title: String {
         switch self {
         case .home: "Home"
         case .search: "Search"
+        #if os(iOS)
+        case .downloads: "Downloads"
+        #endif
         case .settings: "Settings"
         }
     }
@@ -22,11 +28,14 @@ enum AppTab: String, Hashable, CaseIterable {
         switch self {
         case .home: selected ? "house.fill" : "house"
         case .search: "magnifyingglass"
+        #if os(iOS)
+        case .downloads: "arrow.down.circle"
+        #endif
         case .settings: "gearshape"
         }
     }
 
-    /// `tab-home`, `tab-search`, `tab-settings`.
+    /// Stable accessibility IDs, such as `tab-downloads`.
     var accessibilityIdentifier: String { "tab-\(rawValue)" }
 }
 
@@ -119,6 +128,22 @@ final class PlaybackController {
         transaction.disablesAnimations = true
         withTransaction(transaction) { request = PlaybackRequest(item: item, mediaSourceID: mediaSourceID, artwork: artwork) }
     }
+
+    #if os(iOS)
+    /// Open a verified local download without resolving an online stream.
+    func playDownload(_ record: DownloadRecord) {
+        guard DownloadManager.shared.localURL(for: record.id) != nil else { return }
+        let artwork = DownloadManager.shared.artworkURL(for: record.id).map {
+            PlayerArtwork(backdrop: $0, logo: nil)
+        }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            request = PlaybackRequest(item: record.item, mediaSourceID: record.mediaSourceID,
+                                      artwork: artwork, downloadID: record.id)
+        }
+    }
+    #endif
 }
 
 // MARK: Zoom transitions

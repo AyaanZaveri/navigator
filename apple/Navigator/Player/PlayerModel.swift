@@ -27,6 +27,7 @@ final class PlayerModel {
     }
 
     let item: MediaItem
+    private let downloadID: UUID?
     /// The version to play, or nil for the server's default.
     private(set) var mediaSourceID: String?
     let metadata: PlayerMetadata
@@ -101,11 +102,12 @@ final class PlayerModel {
     init(request: PlaybackRequest, appModel: AppModel, run: PlayerRun, prepared: PreparedEpisode? = nil) {
         let item = request.item
         self.item = item
+        downloadID = request.downloadID
         mediaSourceID = request.mediaSourceID
         self.appModel = appModel
         self.run = run
         self.prepared = prepared
-        let service = appModel.service
+        let service = request.downloadID == nil ? appModel.service : nil
         // Library artwork first, then the catalog artwork of the screen that
         // started playback (the Home hero has no library images).
         let artwork = (item.backdrop ?? item.poster).flatMap { service?.imageURL($0, maxWidth: 1920) } ?? request.artwork?.backdrop
@@ -218,6 +220,8 @@ final class PlayerModel {
             self?.startTask = nil
         }
         startLoop()
+        // A downloaded episode must not request an online next episode.
+        guard downloadID == nil else { return }
         startContinuation()
     }
 
@@ -232,6 +236,12 @@ final class PlayerModel {
     }
 
     private func open(preferAether: Bool) async {
+        #if os(iOS)
+        if let downloadID {
+            await openDownloaded(downloadID, preferAether: preferAether)
+            return
+        }
+        #endif
         guard let service = appModel.service else {
             loadFailed = true
             return
@@ -279,6 +289,49 @@ final class PlayerModel {
         }
     }
 
+    #if os(iOS)
+    /// Resolve the media directly from durable storage. An engine failure
+    /// can fall back to AVPlayer, but never to an online HLS stream.
+    private func openDownloaded(_ id: UUID, preferAether: Bool) async {
+        guard let local = DownloadManager.shared.localPlaybackSession(for: id), local.url.isFileURL,
+              !closed, !Task.isCancelled else {
+            loadFailed = true
+            return
+        }
+        let engine: any PlayerEngine
+        if preferAether, let aether = try? AetherPlayerEngine() {
+            engine = aether
+        } else {
+            engine = AVPlayerEngine()
+        }
+        do {
+            session = local
+            schedule = PlaybackReportSchedule(resumePosition: local.startSeconds)
+            self.engine = engine
+            scrubPreviews.attach(engine)
+            let nowPlaying = PlayerNowPlaying(title: metadata.title, subtitle: metadata.metadataLine, artwork: metadata.artwork)
+            try await engine.load(PlayerLoadRequest(session: local, nowPlaying: nowPlaying))
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !closed, !Task.isCancelled else { return }
+            engine.stop()
+            if preferAether, engine.client == .aether {
+                await openDownloaded(id, preferAether: false)
+            } else {
+                loadFailed = true
+            }
+        }
+    }
+
+    private func saveDownloadedProgress(_ id: UUID, sample: PlaybackReportSchedule.Sample) {
+        let played = sample.ended || SkipSegmentPlan.completesItem(
+            position: sample.position, duration: sample.duration
+        )
+        DownloadManager.shared.saveProgress(id: id, position: sample.position, played: played)
+    }
+    #endif
+
     /// Ends playback, reports the stop, and refreshes Continue Watching.
     /// Moving to the next episode passes `advancing`: the item is marked
     /// played when it counts as watched, and Home reloads only after the
@@ -300,6 +353,15 @@ final class PlayerModel {
         let engine = engine
         engine?.stop()
         setIdleTimer(disabled: false)
+        #if os(iOS)
+        if let downloadID {
+            if let sample = final?.sample {
+                saveDownloadedProgress(downloadID, sample: sample)
+            }
+            DownloadProgressSync.shared.flush(service: appModel.service, manager: DownloadManager.shared)
+            return
+        }
+        #endif
         let service = appModel.service
         let session = session
         let appModel = appModel
@@ -390,7 +452,14 @@ final class PlayerModel {
             firstFrame: engine.hasFirstFrame,
             now: now
         )
-        guard !events.isEmpty, let sample = schedule.lastSample, let session, let service = appModel.service else { return }
+        guard !events.isEmpty, let sample = schedule.lastSample else { return }
+        #if os(iOS)
+        if let downloadID {
+            saveDownloadedProgress(downloadID, sample: sample)
+            return
+        }
+        #endif
+        guard let session, let service = appModel.service else { return }
         let previous = reportChain
         reportChain = Task {
             await previous?.value

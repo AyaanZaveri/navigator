@@ -337,8 +337,16 @@ struct StreamScreen: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.vertical, Spacing.s)
                 ForEach(results) { source in
+                    #if os(iOS)
+                    HStack(spacing: Spacing.s) {
+                        StreamCard(source: source) { select(source) }
+                        StreamDownloadAction(item: request.item, source: source)
+                    }
+                    .padding(.bottom, Spacing.m)
+                    #else
                     StreamCard(source: source) { select(source) }
                         .padding(.bottom, Spacing.m)
+                    #endif
                 }
             }
         }

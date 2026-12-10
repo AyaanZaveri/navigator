@@ -54,6 +54,9 @@ struct TitleScreen: View {
     @State private var playError: String?
     @State private var logoAnalysis: WordmarkAnalysis?
     @State private var showsSignIn = false
+    #if os(iOS)
+    @State private var downloadTarget: MediaItem?
+    #endif
 
     init(item: MediaItem, episode: EpisodeCoordinates? = nil, artwork: TitleArtwork? = nil) {
         self.item = item
@@ -141,6 +144,9 @@ struct TitleScreen: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .background { InteractivePopGesture(isEnabled: true) }
+        .sheet(item: $downloadTarget) { target in
+            DownloadVersionSheet(item: target)
+        }
         #endif
         // The stream page is a system push that zooms out of the Play button,
         // Shuffle or the episode card, so the standard back swipe, swipe down
@@ -276,8 +282,15 @@ struct TitleScreen: View {
                     TitleFacts(content: .init(model: model), centered: !roomy)
                 }
                 .frame(maxWidth: .infinity, alignment: roomy ? .leading : .center)
-                actions
-                    .frame(maxWidth: TitleLayout.actionsMaxWidth(roomy: roomy).map { CGFloat($0) })
+                VStack(spacing: Spacing.s) {
+                    actions
+                    #if os(iOS)
+                    if access == nil, app.service != nil, let target = model.playTarget {
+                        downloadButton(target)
+                    }
+                    #endif
+                }
+                .frame(maxWidth: TitleLayout.actionsMaxWidth(roomy: roomy).map { CGFloat($0) })
                 if let playError {
                     Text(playError)
                         .navigatorFont(.notice)
@@ -306,7 +319,8 @@ struct TitleScreen: View {
                     metrics: metrics,
                     fallback: app.artworkURL(model.item.backdrop, points: 272, scale: displayScale),
                     play: playEpisode,
-                    selectSeason: selectSeason
+                    selectSeason: selectSeason,
+                    download: episodeDownloadAction
                 )
             }
             if let cast = model.details?.cast, !cast.isEmpty {
@@ -380,6 +394,37 @@ struct TitleScreen: View {
             like: model.toggleLike,
             toggleWatched: toggleWatched
         )
+    }
+
+    #if os(iOS)
+    private func downloadButton(_ target: MediaItem) -> some View {
+        Button {
+            downloadTarget = target
+        } label: {
+            HStack(spacing: Spacing.s) {
+                Image(systemName: "arrow.down.circle")
+                    .font(.system(size: ControlMetrics.iconSize, weight: .medium))
+                    .accessibilityHidden(true)
+                ViewThatFits(in: .horizontal) {
+                    Text(target.kind == .episode ? "Download episode" : "Download")
+                    Text("Download")
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .pillButton(.secondary)
+        .accessibilityHint("Choose an original file to download")
+        .accessibilityIdentifier("title-download")
+    }
+    #endif
+
+    private var episodeDownloadAction: ((SeriesEpisode) -> Void)? {
+        #if os(iOS)
+        guard access == nil, app.service != nil else { return nil }
+        return { episode in downloadTarget = episode.item }
+        #else
+        return nil
+        #endif
     }
 
     private func toggleWatched() {

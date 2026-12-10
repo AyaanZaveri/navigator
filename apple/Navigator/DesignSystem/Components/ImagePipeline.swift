@@ -43,6 +43,7 @@ final class ImagePipeline {
     /// load is a fast disk hit and no memory is spent until then.
     @concurrent
     nonisolated func download(_ url: URL) async {
+        guard !url.isFileURL else { return }
         let request = URLRequest(url: url)
         guard URLCache.shared.cachedResponse(for: request) == nil else { return }
         _ = try? await URLSession.shared.data(for: request)
@@ -85,7 +86,11 @@ final class ImagePipeline {
         let request = URLRequest(url: url)
         let data: Data
         let fromCache: Bool
-        if let cachedResponse = URLCache.shared.cachedResponse(for: request),
+        if url.isFileURL {
+            guard let body = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+            data = body
+            fromCache = true
+        } else if let cachedResponse = URLCache.shared.cachedResponse(for: request),
            (cachedResponse.response as? HTTPURLResponse)?.statusCode == 200 {
             data = cachedResponse.data
             fromCache = true

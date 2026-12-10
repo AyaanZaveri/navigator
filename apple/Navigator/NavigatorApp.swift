@@ -20,7 +20,14 @@ struct NavigatorApp: App {
         )
         let settings = AppSettings()
         let playback = PlaybackController()
+        #if DEBUG
+        // The synthetic download-lab app must not read or change the real
+        // account's Keychain entry, even on a simulator that shares it.
+        let keychain = DownloadLab.isEnabled ? KeychainStore(service: "app.navigator.apple.session.download-fixture") : KeychainStore()
+        _model = State(initialValue: AppModel(keychain: keychain, clientInfo: info))
+        #else
         _model = State(initialValue: AppModel(clientInfo: info))
+        #endif
         _settings = State(initialValue: settings)
         _haptics = State(initialValue: HapticsService(settings: settings))
         _playback = State(initialValue: playback)
@@ -40,10 +47,35 @@ struct NavigatorApp: App {
                 .environment(haptics)
                 .environment(playback)
                 .environment(router)
+                #if os(iOS)
+                .environment(DownloadManager.shared)
+                #endif
                 .preferredColorScheme(settings.appearance.colorScheme)
         }
     }
 }
+
+#if DEBUG
+/// The lab accepts only the synthetic loopback server, using its own
+/// Keychain entry. A normal Navigator bundle cannot enable this path.
+private enum DownloadLab {
+    static var isEnabled: Bool {
+        Bundle.main.bundleIdentifier == "app.navigator.apple.downloadlab" &&
+            UserDefaults.standard.bool(forKey: "NavigatorDownloadFixture")
+    }
+
+    @MainActor
+    static func signInIfNeeded(_ model: AppModel) async {
+        guard isEnabled, model.service == nil,
+              let address = UserDefaults.standard.string(forKey: "NavigatorDownloadFixtureURL"),
+              let url = URLComponents(string: address),
+              url.scheme == "http", url.host == "127.0.0.1",
+              url.port != nil, url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil else { return }
+        try? await model.signIn(address: address, username: "fixture", password: "")
+    }
+}
+#endif
 
 extension AppearancePreference {
     /// `nil` follows the system.
@@ -62,8 +94,12 @@ struct PlaybackRequest: Identifiable, Hashable {
     let item: MediaItem
     let mediaSourceID: String?
     var artwork: PlayerArtwork?
+    var downloadID: UUID? = nil
 
-    var id: String { "\(item.id)/\(mediaSourceID ?? "")" }
+    var id: String {
+        if let downloadID { return "download/\(downloadID.uuidString)" }
+        return "\(item.id)/\(mediaSourceID ?? "")"
+    }
 }
 
 struct RootView: View {
@@ -72,6 +108,7 @@ struct RootView: View {
     @Environment(PlaybackController.self) private var playback
     @Environment(AppRouter.self) private var router
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         @Bindable var playback = playback
@@ -98,7 +135,30 @@ struct RootView: View {
             reduceTransparency: reduceTransparency,
             enabledInSettings: settings.liquidGlassEnabled
         ))
-        .task { model.restore() }
+        .task {
+            model.restore()
+            #if DEBUG
+            await DownloadLab.signInIfNeeded(model)
+            #endif
+            #if os(iOS)
+            DownloadManager.shared.activate(account: model.service?.downloadAccount)
+            DownloadProgressSync.shared.flush(service: model.service, manager: DownloadManager.shared)
+            #endif
+        }
+        #if os(iOS)
+        .onChange(of: model.service?.downloadAccount) { previous, account in
+            DownloadManager.shared.activate(account: account)
+            DownloadProgressSync.shared.flush(service: model.service, manager: DownloadManager.shared)
+            if previous != account, playback.request?.downloadID != nil {
+                playback.request = nil
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                DownloadProgressSync.shared.flush(service: model.service, manager: DownloadManager.shared)
+            }
+        }
+        #endif
         .onChange(of: model.phase) { _, phase in
             guard phase == .signedOut else { return }
             #if os(tvOS)

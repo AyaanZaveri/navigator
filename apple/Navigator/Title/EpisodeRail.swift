@@ -16,6 +16,7 @@ struct EpisodeRail: View {
     let fallback: URL?
     let play: (SeriesEpisode) -> Void
     let selectSeason: (Int) -> Void
+    var download: ((SeriesEpisode) -> Void)? = nil
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var scrolledID: String?
@@ -44,7 +45,8 @@ struct EpisodeRail: View {
                                 catalog: model.catalogEpisode(episode),
                                 layout: layout,
                                 fallback: fallback,
-                                play: { play(episode) }
+                                play: { play(episode) },
+                                download: download.map { action in { action(episode) } }
                             )
                             .id(episode.id)
                         }
@@ -263,6 +265,7 @@ struct EpisodeCard: View {
     let layout: EpisodeCardLayout
     let fallback: URL?
     let play: () -> Void
+    var download: (() -> Void)? = nil
 
     @Environment(AppModel.self) private var model
     @Environment(HapticsService.self) private var haptics
@@ -289,6 +292,9 @@ struct EpisodeCard: View {
         #if os(iOS)
         .contextMenu {
             Button("Play", systemImage: "play.fill", action: play)
+            if let download {
+                Button("Download episode", systemImage: "arrow.down.circle", action: download)
+            }
         }
         #endif
         .accessibilityLabel(accessibilityText)

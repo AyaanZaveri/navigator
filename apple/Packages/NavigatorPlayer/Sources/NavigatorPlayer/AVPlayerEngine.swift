@@ -319,7 +319,7 @@ public final class AVPlayerEngine: PlayerEngine {
     private func loadExternalSubtitles(_ subtitles: [ExternalSubtitle]) async {
         externalCues = [:]
         for subtitle in subtitles {
-            guard let (data, _) = try? await URLSession.shared.data(from: subtitle.url),
+            guard let data = await PlayerResourceData.load(subtitle.url),
                   let text = String(data: data, encoding: .utf8)
             else { continue }
             let cues = WebVTT.parse(text)

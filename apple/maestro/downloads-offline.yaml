@@ -1,0 +1,27 @@
+# Run downloads-fixture.yaml successfully first, then stop the fixture server.
+appId: app.navigator.apple.downloadlab
+---
+- launchApp:
+    stopApp: true
+    arguments:
+      NavigatorDownloadFixture: "YES"
+- extendedWaitUntil:
+    visible:
+      id: tab-downloads
+    timeout: 30000
+- tapOn:
+    id: tab-downloads
+- extendedWaitUntil:
+    visible: "Available offline"
+    timeout: 15000
+- tapOn: "Play offline"
+- extendedWaitUntil:
+    visible:
+      id: player-first-frame
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: player-progressed
+    timeout: 15000
+- assertNotVisible:
+    id: player-error
