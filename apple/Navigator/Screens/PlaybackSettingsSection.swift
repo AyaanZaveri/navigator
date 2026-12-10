@@ -34,6 +34,9 @@ private struct AutoplaySection: View {
     @State private var error: String?
     /// Bumped by Try again to load once more.
     @State private var attempt = 0
+    /// The request that produced the shown value. The list stops the task
+    /// when the row scrolls away; this keeps it from loading again on return.
+    @State private var loadedKey: TaskKey?
 
     var body: some View {
         Section {
@@ -50,7 +53,7 @@ private struct AutoplaySection: View {
         }
         .groupedRows()
         .task(id: TaskKey(token: model.service?.session.accessToken, attempt: attempt)) {
-            await loadValue()
+            await loadValue(TaskKey(token: model.service?.session.accessToken, attempt: attempt))
         }
     }
 
@@ -83,16 +86,17 @@ private struct AutoplaySection: View {
         var attempt: Int
     }
 
-    private func loadValue() async {
-        guard let service = model.service else { return }
+    private func loadValue(_ key: TaskKey) async {
+        guard let service = model.service, key != loadedKey else { return }
         load = .loading
         error = nil
         do {
             let enabled = try await service.nextEpisodeAutoplay()
             load = .loaded(enabled)
-        } catch is CancellationError {
-            return
+            loadedKey = key
         } catch {
+            // A row that scrolled away stops its task. That is not a failure.
+            guard !Task.isCancelled else { return }
             load = .failed
             self.error = "Could not load this setting from Jellyfin."
         }
