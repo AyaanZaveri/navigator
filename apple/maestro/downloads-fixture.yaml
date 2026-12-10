@@ -29,17 +29,18 @@ env:
     timeout: 30000
 - tapOn:
     id: title-download
+# Several versions open the Streams page in download mode.
 - extendedWaitUntil:
     visible:
-      id: "download-version-33333333333333333333333333333333"
+      id: "stream-card-33333333333333333333333333333333"
     timeout: 20000
-# Choosing a version starts it and closes the list. The Download pill
-# then shows the progress.
+# Choosing a stream card starts that file and closes the page. The
+# Download pill then shows the progress.
 - tapOn:
-    id: "download-version-33333333333333333333333333333333"
+    id: "stream-card-33333333333333333333333333333333"
 - extendedWaitUntil:
     notVisible:
-      id: download-version-picker
+      id: stream-selector
     timeout: 20000
 - assertVisible:
     id: title-download

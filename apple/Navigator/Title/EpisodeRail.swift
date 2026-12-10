@@ -107,7 +107,8 @@ struct EpisodeRail: View {
             card.downloadPhase = downloadState.phase(for: episode.item.id, account: app.downloadAccount, downloads: downloads)
             card.download = { [app, downloads, haptics] in
                 guard let service = app.service else { return }
-                downloadState.download(episode.item, service: service, downloads: downloads, haptics: haptics)
+                downloadState.download(episode.item, zoomSource: StreamZoom.episode(episode.coordinates), service: service,
+                                       downloads: downloads, haptics: haptics)
             }
             // The whole season is offered on every card while another
             // episode of it is missing from the device.

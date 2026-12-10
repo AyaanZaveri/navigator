@@ -18,6 +18,10 @@ struct StreamRequest: Identifiable {
     let logo: ImageRef?
     /// For the plain logo light mode draws (`PlainLogos`).
     let plainTitle: PlainLogoTitle?
+    /// Play opens the player; download saves the chosen file.
+    var purpose = Purpose.play
+
+    enum Purpose { case play, download }
 
     var id: String { item.id }
 }
@@ -331,7 +335,7 @@ struct StreamScreen: View {
             .padding(.bottom, 24)
         } else {
             LazyVStack(alignment: .leading, spacing: 0) {
-                Text(selection.serverName)
+                Text(request.purpose == .download ? "Download from \(selection.serverName)" : selection.serverName)
                     .navigatorFont(TypeRole.bodyMedium.face(.bold))
                     .foregroundStyle(Palette.foreground)
                     .accessibilityAddTraits(.isHeader)
@@ -339,8 +343,13 @@ struct StreamScreen: View {
                 ForEach(results) { source in
                     #if os(iOS)
                     HStack(spacing: Spacing.s) {
-                        StreamCard(source: source) { select(source) }
-                        StreamDownloadAction(item: request.item, source: source)
+                        if request.purpose == .download {
+                            StreamCard(source: source, hint: "Downloads this file") { select(source) }
+                            StreamDownloadAction(item: request.item, source: source) { select(source) }
+                        } else {
+                            StreamCard(source: source) { select(source) }
+                            StreamDownloadAction(item: request.item, source: source)
+                        }
                     }
                     .padding(.bottom, Spacing.m)
                     #else

@@ -154,11 +154,17 @@ struct DownloadedTitleScreen: View {
                 MetadataLine(parts: facts(title), role: roomy ? .metadataWide : .metadata,
                              alignment: roomy ? .leading : .center)
                     .padding(.top, page.metrics.heroIdentityGap - page.identityGap)
-                VStack(spacing: Spacing.s) {
+                // The title page's action row: Play, then one round button.
+                // A movie still on its way has no Play yet, so its Download
+                // pill shows the transfer instead.
+                Group {
                     if let next = title.next {
-                        OfflinePlayButton(record: next, showsEpisode: title.isSeries) { play(next) }
-                    }
-                    if !title.isSeries {
+                        HStack(spacing: Spacing.s) {
+                            OfflinePlayButton(record: next, showsEpisode: title.isSeries) { play(next) }
+                                .frame(width: roomy ? nil : Self.playWidth(title, bodyWidth: page.bodyWidth))
+                            manageButton(title)
+                        }
+                    } else if !title.isSeries {
                         TitleDownloadButton(item: title.lead.item, state: downloadState)
                     }
                 }
@@ -170,6 +176,14 @@ struct DownloadedTitleScreen: View {
                 Synopsis(text: overview)
             }
         }
+    }
+
+    /// Play is as wide as on the title page, where it shares the row with
+    /// Shuffle, Watched and Like for a show, or Watched and Like for a
+    /// movie. The offline row is then centered under the logo.
+    private static func playWidth(_ title: DownloadTitle, bodyWidth: CGFloat) -> CGFloat {
+        let buttons: CGFloat = title.isSeries ? 3 : 2
+        return max(ControlMetrics.minHeight * 3, bodyWidth - buttons * (ControlMetrics.minHeight + Spacing.s))
     }
 
     private func facts(_ title: DownloadTitle) -> [String] {
@@ -213,19 +227,25 @@ struct DownloadedTitleScreen: View {
                     .scrollTargetBehavior(.cardAligned)
                 }
             }
-            if title.records.count > 1 {
-                Button(role: .destructive) {
-                    removal = title
-                } label: {
-                    Text("Remove all episodes")
-                        .foregroundStyle(Palette.destructive)
-                        .frame(maxWidth: .infinity)
-                }
-                .pillButton(.secondary)
-                .padding(.horizontal, metrics.gutter)
-                .accessibilityIdentifier("downloaded-title-remove")
-            }
         }
+    }
+
+    /// The title's download ring beside Play. It shows the combined
+    /// progress, or a check once every file is saved, and opens a menu to
+    /// remove the files.
+    private func manageButton(_ title: DownloadTitle) -> some View {
+        Menu {
+            Button(DownloadRemoval.action(title), systemImage: "trash", role: .destructive) {
+                removal = title
+            }
+        } label: {
+            DownloadRing(phase: title.phase, diameter: ControlMetrics.iconSize + 2)
+        }
+        .menuStyle(.button)
+        .glassIconButton()
+        .accessibilityLabel("Manage download")
+        .accessibilityValue(title.phase.spokenValue)
+        .accessibilityIdentifier("downloaded-title-manage")
     }
 
     /// A ready episode plays when you tap it. One on its way shows its

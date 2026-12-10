@@ -2,10 +2,12 @@
 import NavigatorKit
 import SwiftUI
 
-/// A version list to show when a title has several files.
+/// The versions of a title with several files. The title page opens them
+/// as its Streams page in download mode, zooming from `zoomSource`.
 struct DownloadVersionChoice: Identifiable {
     let item: MediaItem
     let selection: StreamSelection
+    var zoomSource: String?
     var id: String { item.id }
 }
 
@@ -25,8 +27,9 @@ final class TitleDownloadState {
     }
 
     /// Starts a download. One version starts at once; several open the
-    /// version list.
-    func download(_ item: MediaItem, service: JellyfinService, downloads: DownloadManager, haptics: HapticsService) {
+    /// Streams page to choose one.
+    func download(_ item: MediaItem, zoomSource: String? = nil, service: JellyfinService, downloads: DownloadManager,
+                  haptics: HapticsService) {
         guard preparing.insert(item.id).inserted else { return }
         haptics.play(.impact)
         Task {
@@ -34,10 +37,26 @@ final class TitleDownloadState {
             do {
                 let selection = try await service.loadMediaSources(for: item)
                 if selection.sources.count > 1 {
-                    versionChoice = DownloadVersionChoice(item: item, selection: selection)
+                    versionChoice = DownloadVersionChoice(item: item, selection: selection, zoomSource: zoomSource)
                     return
                 }
                 try await downloads.start(item, sourceID: selection.sources.first?.id, service: service)
+            } catch is CancellationError {
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    /// Starts the version chosen on the Streams page.
+    func download(_ item: MediaItem, source: JellyfinMediaSource, service: JellyfinService, downloads: DownloadManager,
+                  haptics: HapticsService) {
+        guard preparing.insert(item.id).inserted else { return }
+        haptics.play(.impact)
+        Task {
+            defer { preparing.remove(item.id) }
+            do {
+                try await downloads.start(item, sourceID: source.id, service: service)
             } catch is CancellationError {
             } catch {
                 errorMessage = error.localizedDescription
@@ -78,6 +97,8 @@ final class TitleDownloadState {
 struct TitleDownloadButton: View {
     let item: MediaItem
     let state: TitleDownloadState
+    /// What the Streams page zooms from when it opens to choose a version.
+    var zoomSource: String?
 
     @Environment(AppModel.self) private var app
     @Environment(DownloadManager.self) private var downloads
@@ -103,7 +124,7 @@ struct TitleDownloadButton: View {
             } else {
                 Button {
                     guard let service = app.service else { return }
-                    state.download(item, service: service, downloads: downloads, haptics: haptics)
+                    state.download(item, zoomSource: zoomSource, service: service, downloads: downloads, haptics: haptics)
                 } label: {
                     label(phase)
                 }

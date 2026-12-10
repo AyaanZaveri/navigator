@@ -146,8 +146,15 @@ struct TitleScreen: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .background { InteractivePopGesture(isEnabled: true) }
-        .sheet(item: Binding(get: { downloadState.versionChoice }, set: { downloadState.versionChoice = $0 })) { choice in
-            DownloadVersionSheet(item: choice.item, selection: choice.selection)
+        // Several versions open the Streams page in download mode, so you
+        // choose a file on the same cards, with the file names, as for Play.
+        .onChange(of: downloadState.versionChoice?.id) {
+            guard let choice = downloadState.versionChoice else { return }
+            downloadState.versionChoice = nil
+            var request = StreamRequest(target: choice.item, model: model, selection: choice.selection)
+            request.purpose = .download
+            streamSource = choice.zoomSource
+            streams = request
         }
         .alert("Could not download", isPresented: Binding(
             get: { downloadState.errorMessage != nil },
@@ -296,7 +303,9 @@ struct TitleScreen: View {
                     actions
                     #if os(iOS)
                     if access == nil, app.service != nil, let target = model.playTarget {
-                        TitleDownloadButton(item: target, state: downloadState)
+                        TitleDownloadButton(item: target, state: downloadState, zoomSource: StreamZoom.download)
+                            .zoomSource(StreamZoom.download, cornerRadius: ControlMetrics.minHeight / 2, style: .circular,
+                                        clipsContent: false)
                     }
                     #endif
                 }
@@ -492,6 +501,16 @@ struct TitleScreen: View {
     }
 
     private func choose(_ request: StreamRequest, _ source: JellyfinMediaSource) {
+        #if os(iOS)
+        if request.purpose == .download {
+            // The Download pill under the page shows the progress.
+            if let service = app.service {
+                downloadState.download(request.item, source: source, service: service, downloads: downloads, haptics: haptics)
+            }
+            streams = nil
+            return
+        }
+        #endif
         router.open(.player(request.item, mediaSourceID: source.id))
         // The player covers the page; close the streams under it.
         Task {
@@ -747,6 +766,7 @@ enum CatalogAccess: Equatable {
 enum StreamZoom {
     static let play = "streams-play"
     static let shuffle = "streams-shuffle"
+    static let download = "streams-download"
 
     static func episode(_ coordinates: EpisodeCoordinates) -> String {
         "streams-episode-\(coordinates.season)-\(coordinates.episode)"

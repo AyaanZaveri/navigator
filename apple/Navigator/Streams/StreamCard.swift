@@ -7,6 +7,7 @@ import SwiftUI
 /// the bundled logos. The whole card is one glass button.
 struct StreamCard: View {
     let source: JellyfinMediaSource
+    var hint = "Play this stream"
     let select: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -40,7 +41,7 @@ struct StreamCard: View {
         .cardButton(pressScale: !usesLiquidGlass, scale: Motion.episodePressScale)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenLabel)
-        .accessibilityHint("Play this stream")
+        .accessibilityHint(hint)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("stream-card-\(source.id)")
     }
