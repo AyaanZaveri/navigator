@@ -78,7 +78,7 @@ extension StreamRequest {
 /// (`mobile/components/details/stream-results-screen.tsx`).
 ///
 /// It covers the title page: on a phone the artwork, the identity, the
-/// Refresh and Filters rail and the cards scroll together under a
+/// heading with Refresh and Filters and the cards scroll together under a
 /// collapsing header; on a roomy, tall window the identity stays in a
 /// column beside the results over the full backdrop. It rises from the
 /// bottom while it settles from 94% (260 ms) and sinks back on close
@@ -208,9 +208,6 @@ struct StreamScreen: View {
                     .padding(.horizontal, page.sidePadding)
                     .padding(.bottom, Spacing.xl)
                 }
-                rail(page)
-                    .padding(.horizontal, page.sidePadding)
-                    .padding(.bottom, Spacing.xs)
                 resultList
                     .padding(.horizontal, page.sidePadding)
             }
@@ -252,8 +249,6 @@ struct StreamScreen: View {
                     filterContent(page, minHeight: page.window.height - page.insets.top - 16 - page.insets.bottom - 20)
                         .padding(.top, 8)
                 } else {
-                    rail(page)
-                        .padding(.bottom, Spacing.xs)
                     resultList
                 }
             }
@@ -284,9 +279,24 @@ struct StreamScreen: View {
         )
     }
 
+    /// The server heading, with Refresh and Filters at its trailing edge:
+    /// the controls sit on the row of the list they act on, so they take
+    /// no row of their own.
+    private var listHeading: some View {
+        HStack(alignment: .center, spacing: Spacing.s) {
+            Text(request.purpose == .download ? "Download from \(selection.serverName)" : selection.serverName)
+                .navigatorFont(TypeRole.bodyMedium.face(.bold))
+                .foregroundStyle(Palette.foreground)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            listControls
+        }
+        .padding(.bottom, Spacing.xs)
+    }
+
     /// Refresh, then Filters: an icon until a filter is on, then the
     /// inverted glass with the count.
-    private func rail(_ page: StreamPageGeometry) -> some View {
+    private var listControls: some View {
         HStack(spacing: filters.isEmpty ? 0 : Spacing.xs) {
             Button(action: refresh) {
                 Group {
@@ -304,13 +314,15 @@ struct StreamScreen: View {
 
             FilterButton(count: filters.count) { setFilterPane(true) }
         }
-        .padding(.leading, -Spacing.xs)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // The glass sits inside a larger hit area, so the outset lines
+        // the visible circle up with the cards' trailing edge.
+        .padding(.trailing, -Spacing.xs)
     }
 
     @ViewBuilder
     private var resultList: some View {
         let results = results
+        listHeading
         if results.isEmpty {
             VStack(spacing: 10) {
                 LucideIcon(.searchX, size: 30)
@@ -338,11 +350,6 @@ struct StreamScreen: View {
             .padding(.bottom, 24)
         } else {
             LazyVStack(alignment: .leading, spacing: 0) {
-                Text(request.purpose == .download ? "Download from \(selection.serverName)" : selection.serverName)
-                    .navigatorFont(TypeRole.bodyMedium.face(.bold))
-                    .foregroundStyle(Palette.foreground)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.vertical, Spacing.s)
                 ForEach(results) { source in
                     #if os(iOS)
                     HStack(spacing: Spacing.s) {
