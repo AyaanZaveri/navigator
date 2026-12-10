@@ -325,6 +325,9 @@ struct EpisodeCard: View {
     /// Facts in place of the time left, rating and date, such as a
     /// download's size.
     var factsOverride: [EpisodeFact]?
+    /// Shorter forms of `factsOverride`, tried in order when it does not
+    /// fit on one line.
+    var factsAlternatives: [[EpisodeFact]] = []
     #if os(iOS)
     /// The download ring in the still's corner; nil or `.none` hides it.
     var downloadPhase: DownloadPhase?
@@ -484,6 +487,7 @@ struct EpisodeCard: View {
 
     private var factsLine: EpisodeFactsLine {
         var line = EpisodeFactsLine(facts: facts, progress: episode.timeLeft == nil ? nil : episode.userData.progress)
+        line.alternatives = factsAlternatives
         #if os(iOS)
         // While the file downloads, its ring takes the watch bar's place,
         // so the line never shows two kinds of progress. The bar and the
@@ -566,6 +570,8 @@ struct EpisodeFactsLine: View {
     var color = Color(hex: 0xDEDEDE)
     var separatorColor = Color(hex: 0xC7C7C7)
     var imdbColor = Color(hex: 0xF5C518)
+    /// Shorter sets of facts, tried in order when `facts` does not fit.
+    var alternatives: [[EpisodeFact]] = []
     #if os(iOS)
     /// A download ring before the facts, such as a transfer's size.
     var ring: DownloadPhase?
@@ -575,6 +581,19 @@ struct EpisodeFactsLine: View {
     private static let separator = TypeRole(face: .bold, size: 14, lineHeight: 18, textStyle: .footnote)
 
     var body: some View {
+        if alternatives.isEmpty {
+            row(facts)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                row(facts)
+                ForEach(Array(alternatives.enumerated()), id: \.offset) { _, facts in
+                    row(facts)
+                }
+            }
+        }
+    }
+
+    private func row(_ facts: [EpisodeFact]) -> some View {
         HStack(spacing: 0) {
             #if os(iOS)
             if let ring {

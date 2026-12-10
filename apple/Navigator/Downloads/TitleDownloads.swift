@@ -97,7 +97,7 @@ struct TitleDownloadButton: View {
                 Menu {
                     menu(record)
                 } label: {
-                    label(phase)
+                    label(phase, speed: DownloadDisplay.speed(record))
                 }
                 .menuStyle(.button)
             } else {
@@ -136,16 +136,16 @@ struct TitleDownloadButton: View {
         item.kind == .episode ? "Download episode" : "Download"
     }
 
-    private func label(_ phase: DownloadPhase) -> some View {
+    private func label(_ phase: DownloadPhase, speed: String? = nil) -> some View {
         HStack(spacing: Spacing.s) {
             DownloadRing(phase: phase, diameter: ControlMetrics.iconSize + 2)
-            text(phase)
+            text(phase, speed: speed)
         }
         .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
-    private func text(_ phase: DownloadPhase) -> some View {
+    private func text(_ phase: DownloadPhase, speed: String?) -> some View {
         switch phase {
         case .none:
             ViewThatFits(in: .horizontal) {
@@ -153,10 +153,17 @@ struct TitleDownloadButton: View {
                 Text("Download")
             }
         case let .transferring(fraction?):
-            Text("Downloading \(DownloadPhase.transferring(fraction).percent ?? 0)%")
-                .monospacedDigit()
-                .contentTransition(reduceMotion ? .identity : .numericText())
-                .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: phase.percent)
+            let percent = "Downloading \(DownloadPhase.transferring(fraction).percent ?? 0)%"
+            // The speed follows the percent while it fits on one line.
+            ViewThatFits(in: .horizontal) {
+                if let speed {
+                    Text("\(percent) · \(speed)")
+                }
+                Text(percent)
+            }
+            .monospacedDigit()
+            .contentTransition(reduceMotion ? .identity : .numericText())
+            .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: phase.percent)
         case .paused:
             Text(phase.percent.map { "Paused · \($0)%" } ?? "Paused")
                 .monospacedDigit()

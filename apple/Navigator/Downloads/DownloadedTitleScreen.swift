@@ -241,7 +241,8 @@ struct DownloadedTitleScreen: View {
             fallback: downloads.artworkURL(for: record.id, kind: .still) ?? title.artwork(.backdrop, in: downloads),
             play: { perform(action, on: record) },
             hint: isReady ? "Plays the downloaded file" : action.title(for: record),
-            factsOverride: Self.facts(record, phase: resuming.contains(record.id) ? .preparing : DownloadPhase(record))
+            factsOverride: Self.facts(record, phase: resuming.contains(record.id) ? .preparing : DownloadPhase(record)),
+            factsAlternatives: Self.shorterFacts(record)
         )
         card.factsRing = isReady ? nil : (resuming.contains(record.id) ? .preparing : DownloadPhase(record))
         card.primary = isReady ? nil : (action.title(for: record), Self.symbol(action, record: record))
@@ -266,7 +267,7 @@ struct DownloadedTitleScreen: View {
             facts.append(fact(DownloadDisplay.bytes(record.receivedBytes)))
             return facts
         case .transferring(_?):
-            return [fact(DownloadDisplay.amount(record))]
+            return [fact(DownloadDisplay.amount(record))] + (DownloadDisplay.speed(record).map { [fact($0)] } ?? [])
         case .paused:
             return [fact("Paused"), fact(DownloadDisplay.amount(record))]
         case .failed:
@@ -274,6 +275,16 @@ struct DownloadedTitleScreen: View {
         case .none, .preparing, .queued, .waiting, .transferring(nil):
             return [fact(phase.label)]
         }
+    }
+
+    /// While bytes arrive, the line first drops the total, then the speed.
+    private static func shorterFacts(_ record: DownloadRecord) -> [[EpisodeFact]] {
+        guard let speed = DownloadDisplay.speed(record) else { return [] }
+        let received = DownloadDisplay.bytes(record.receivedBytes)
+        return [
+            [EpisodeFact(text: received, spoken: received), EpisodeFact(text: speed, spoken: speed)],
+            [EpisodeFact(text: received, spoken: received)],
+        ]
     }
 
     private static func symbol(_ action: DownloadRingAction, record: DownloadRecord) -> String {

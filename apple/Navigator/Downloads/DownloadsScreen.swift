@@ -253,14 +253,12 @@ enum DownloadDisplay {
         return text
     }
 
-    /// The amount with the current speed while bytes are arriving.
-    static func transfer(_ record: DownloadRecord) -> String {
-        var text = amount(record)
+    /// "25.6 MB/s" while bytes are arriving, otherwise nil.
+    static func speed(_ record: DownloadRecord?) -> String? {
+        guard let record, record.state == .transferring else { return nil }
         let speed = record.bytesPerSecond
-        if record.state == .transferring, speed.isFinite, speed > 0, speed < Double(Int64.max) {
-            text += " · \(bytes(Int64(speed)))/s"
-        }
-        return text
+        guard speed.isFinite, speed > 0, speed < Double(Int64.max) else { return nil }
+        return "\(bytes(Int64(speed)))/s"
     }
 }
 #endif
