@@ -49,6 +49,7 @@ extension View {
 private struct GlassSurfaceModifier<S: Shape>: ViewModifier {
     @Environment(\.usesLiquidGlass) private var usesLiquidGlass
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
 
     let shape: S
     let tint: Color?
@@ -68,15 +69,15 @@ private struct GlassSurfaceModifier<S: Shape>: ViewModifier {
         }
     }
 
+    /// One path whether or not `appearance` is set. Branching on it gave a
+    /// surface that toggles its appearance, such as a filter chip, a new
+    /// identity on every toggle: the glass was rebuilt and blinked, and its
+    /// content's animations restarted from the end state.
     @available(iOS 26, tvOS 26, *)
-    @ViewBuilder
     private func nativeGlass(_ content: Content) -> some View {
-        let glass = content.glassEffect(material, in: shape)
-        if let appearance {
-            glass.environment(\.colorScheme, appearance)
-        } else {
-            glass
-        }
+        content
+            .glassEffect(material, in: shape)
+            .environment(\.colorScheme, appearance ?? colorScheme)
     }
 
     @available(iOS 26, tvOS 26, *)
