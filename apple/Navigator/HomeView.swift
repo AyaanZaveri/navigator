@@ -8,14 +8,19 @@ struct HomeView: View {
     @State private var showsSignIn = false
     /// The store on screen. Signing in or out, or a setting that changes the
     /// rows, swaps in a new store with nothing to show yet. Home keeps the
-    /// old rows until the new store has content or an error, instead of
-    /// dropping to the loading skeleton and back.
+    /// old rows until the new store has content and its first hero backdrop
+    /// is ready (or an error), then crossfades, instead of dropping to the
+    /// loading skeleton or a blank hero and back.
     @State private var shownStore: HomeStore?
+    /// The new store whose first hero backdrop is warmed, or that gave up
+    /// waiting for it.
+    @State private var readyStore: ObjectIdentifier?
+    @State private var heroSize: CGSize = .zero
 
     private var displayedStore: HomeStore {
         let next = model.homeStore
-        guard let shownStore, shownStore !== next, shownStore.content != nil,
-              next.content == nil, next.error == nil else { return next }
+        guard let shownStore, shownStore !== next, shownStore.content != nil, next.error == nil,
+              next.content == nil || readyStore != ObjectIdentifier(next) else { return next }
         return shownStore
     }
 
@@ -23,10 +28,16 @@ struct HomeView: View {
         GeometryReader { proxy in
             let metrics = LayoutMetrics(container: proxy)
             let store = displayedStore
-            HomeFeed(store: store, signedIn: model.service != nil && store === model.homeStore, metrics: metrics,
-                     bottomInset: proxy.safeAreaInsets.bottom) {
-                showsSignIn = true
+            ZStack {
+                HomeFeed(store: store, signedIn: model.service != nil && store === model.homeStore, metrics: metrics,
+                         bottomInset: proxy.safeAreaInsets.bottom) {
+                    showsSignIn = true
+                }
+                .id(ObjectIdentifier(store))
+                .transition(.opacity)
             }
+            .animation(Motion.easeOut(0.3), value: ObjectIdentifier(store))
+            .onChange(of: CGSize(width: metrics.width, height: metrics.heroHeight), initial: true) { heroSize = $1 }
             .sheet(isPresented: $showsSignIn, onDismiss: { offeredSignIn = true }) {
                 #if os(iOS)
                 // Mobile shows a dialog on wide windows and a drawer on phones.
@@ -39,6 +50,9 @@ struct HomeView: View {
         .background(Palette.background.ignoresSafeArea())
         .task(id: ObjectIdentifier(model.homeStore)) { await model.homeStore.load() }
         .onChange(of: ObjectIdentifier(displayedStore), initial: true) { shownStore = displayedStore }
+        .task(id: WarmKey(store: ObjectIdentifier(model.homeStore), hasContent: model.homeStore.content != nil)) {
+            await warmFirstHero()
+        }
         .task(id: model.phase) {
             if model.phase == .signedOut, !offeredSignIn {
                 showsSignIn = true
@@ -53,6 +67,33 @@ struct HomeView: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
+    }
+}
+
+private struct WarmKey: Hashable {
+    let store: ObjectIdentifier
+    let hasContent: Bool
+}
+
+extension HomeView {
+    /// Makes the new store's first hero backdrop ready to draw whole, so the
+    /// crossfade lands on artwork and not on a blank hero. Waits at most
+    /// 1.5 seconds, then shows the new rows anyway.
+    fileprivate func warmFirstHero() async {
+        let next = model.homeStore
+        guard let content = next.content, readyStore != ObjectIdentifier(next) else { return }
+        if shownStore !== next, let first = content.featured.first,
+           let url = ArtworkURL.hero(first.title).first, heroSize.width > 0 {
+            let size = heroSize
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { await ProgressiveArtwork.prewarm(url, quality: .carousel, size: size) }
+                group.addTask { try? await Task.sleep(for: .seconds(1.5)) }
+                await group.next()
+                group.cancelAll()
+            }
+        }
+        guard !Task.isCancelled, model.homeStore === next else { return }
+        readyStore = ObjectIdentifier(next)
     }
 }
 
