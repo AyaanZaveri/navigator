@@ -213,6 +213,14 @@ struct WordmarkTests {
         #expect(Wordmark.treatment(paleColor, light: true) == .none)
         #expect(Wordmark.treatment(opaqueTile, light: true) == .none)
         #expect(Wordmark.treatment(dark, light: true) == .none)
+        // On a dark surface, only a near-black colorless mark flips to white.
+        #expect(Wordmark.treatment(dark, light: false) == .ink)
+        #expect(Wordmark.treatment(gray, light: false) == .none)
+        #expect(Wordmark.treatment(gold, light: false) == .none)
+        let darkRed = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.05, colorfulShare: 0.9)
+        #expect(Wordmark.treatment(darkRed, light: false) == .none)
+        let darkWithWhite = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.06, highlightLuminance: 0.9)
+        #expect(Wordmark.treatment(darkWithWhite, light: false) == .none)
         // Colored and mid-gray marks look for a plain version; plain ones do not.
         #expect(Wordmark.wantsPlainVariant(gold))
         #expect(Wordmark.wantsPlainVariant(paleColor))
