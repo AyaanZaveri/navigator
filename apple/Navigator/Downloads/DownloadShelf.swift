@@ -309,12 +309,11 @@ struct DownloadShelfCard: View {
         .accessibilityHidden(true)
     }
 
+    /// The year, as on Home's cards, or how many episodes are saved. File
+    /// sizes live on the title's page and in Settings.
     private var subtitle: Text {
-        let size = DownloadDisplay.bytes(title.receivedBytes)
-        if title.isSeries {
-            return Text("\(DownloadDisplay.episodes(title.records.count)) · \(size)")
-        }
-        return Text([title.year.map(String.init), size].compactMap { $0 }.joined(separator: " · "))
+        if title.isSeries { return Text(DownloadDisplay.episodes(title.records.count)) }
+        return Text(title.year.map(String.init) ?? "")
     }
 
     private var spokenLabel: String {

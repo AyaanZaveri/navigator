@@ -18,7 +18,6 @@ struct DownloadsScreen: View {
     @State private var showsSignIn = false
     @State private var removal: DownloadTitle?
     @State private var errorMessage: String?
-    @State private var availableBytes: Int64?
 
     var body: some View {
         let saved = downloads.records(for: app.downloadAccount)
@@ -27,7 +26,7 @@ struct DownloadsScreen: View {
                 empty
             } else {
                 GeometryReader { proxy in
-                    shelf(DownloadTitle.titles(saved), saved: saved, layout: ShelfLayout(
+                    shelf(DownloadTitle.titles(saved), layout: ShelfLayout(
                         metrics: LayoutMetrics(container: proxy),
                         textScale: dynamicTypeSize.isAccessibilitySize ? 1.5 : 1
                     ))
@@ -42,7 +41,6 @@ struct DownloadsScreen: View {
         .onChange(of: app.service != nil) { _, signedIn in
             if signedIn { showsSignIn = false }
         }
-        .task(id: saved.count) { availableBytes = Self.availableCapacity() }
         .confirmationDialog(removal.map(DownloadRemoval.title) ?? "Remove downloads?", isPresented: Binding(
             get: { removal != nil },
             set: { if !$0 { removal = nil } }
@@ -86,26 +84,25 @@ struct DownloadsScreen: View {
 
     // MARK: Shelf
 
-    private func shelf(_ titles: [DownloadTitle], saved: [DownloadRecord], layout: ShelfLayout) -> some View {
+    /// Only the posters. Storage and the Wi-Fi rule are in Settings, so the
+    /// shelf holds nothing but the titles.
+    private func shelf(_ titles: [DownloadTitle], layout: ShelfLayout) -> some View {
         ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: Spacing.xxl) {
-                LazyVGrid(
-                    columns: Array(repeating: GridItem(.fixed(layout.cardWidth), spacing: layout.gap, alignment: .topLeading),
-                                   count: layout.columns),
-                    alignment: .leading,
-                    spacing: Spacing.xxl
-                ) {
-                    ForEach(titles) { title in
-                        DownloadShelfCard(
-                            title: title,
-                            width: layout.cardWidth,
-                            open: { open(title) },
-                            play: play,
-                            remove: { removal = title }
-                        )
-                    }
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.fixed(layout.cardWidth), spacing: layout.gap, alignment: .topLeading),
+                               count: layout.columns),
+                alignment: .leading,
+                spacing: Spacing.xxl
+            ) {
+                ForEach(titles) { title in
+                    DownloadShelfCard(
+                        title: title,
+                        width: layout.cardWidth,
+                        open: { open(title) },
+                        play: play,
+                        remove: { removal = title }
+                    )
                 }
-                footer(saved)
             }
             .padding(.horizontal, layout.gutter)
             .padding(.top, Spacing.s)
@@ -113,17 +110,6 @@ struct DownloadsScreen: View {
         }
         .scrollIndicators(.hidden)
         .background(Palette.background)
-    }
-
-    private func footer(_ saved: [DownloadRecord]) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.xxs) {
-            Text(storageLine(saved))
-                .monospacedDigit()
-            Text("Downloads use Wi-Fi and pause on a low data connection.")
-        }
-        .navigatorFont(.footnote)
-        .foregroundStyle(Palette.mutedForeground)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: Actions
@@ -149,23 +135,6 @@ struct DownloadsScreen: View {
         if downloads.records.contains(where: { ids.contains($0.id) }) {
             errorMessage = "Could not remove every file. Try again."
         }
-    }
-
-    // MARK: Storage
-
-    private func storageLine(_ records: [DownloadRecord]) -> String {
-        let used = records.reduce(Int64(0)) { total, record in
-            let (sum, overflow) = total.addingReportingOverflow(max(0, record.receivedBytes))
-            return overflow ? Int64.max : sum
-        }
-        let usedText = "\(DownloadDisplay.bytes(used)) used"
-        guard let availableBytes else { return usedText }
-        return "\(usedText) · \(DownloadDisplay.bytes(availableBytes)) available"
-    }
-
-    private static func availableCapacity() -> Int64? {
-        let values = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return values?.volumeAvailableCapacityForImportantUsage
     }
 }
 
