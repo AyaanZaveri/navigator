@@ -16,6 +16,7 @@ struct SignInView: View {
     var presentation: Presentation = .page
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.usesLiquidGlass) private var usesLiquidGlass
     @State private var contentHeight: CGFloat = 0
 
     var body: some View {
@@ -37,7 +38,9 @@ struct SignInView: View {
 
     /// As in Apple's own sheets, a single-view sheet closes from the leading
     /// edge of its toolbar and has no grabber, since it does not resize. The
-    /// sheet keeps the system background: Liquid Glass at this height.
+    /// material is mobile's sign-in surface: Liquid Glass under a 40% theme
+    /// tint, so small text stays readable over a busy hero, and a solid card
+    /// when Liquid Glass is off in Settings or Reduce Transparency is on.
     private var sheet: some View {
         NavigationStack {
             ScrollViewReader { proxy in
@@ -54,6 +57,11 @@ struct SignInView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .ignoresSafeArea(.container, edges: .top)
+            .background {
+                if usesLiquidGlass {
+                    Palette.card.opacity(0.4).ignoresSafeArea()
+                }
+            }
             .toolbar {
                 #if os(iOS)
                 ToolbarItem(placement: .cancellationAction) {
@@ -79,6 +87,9 @@ struct SignInView: View {
         // The drawer fits the form; very large text scrolls inside it.
         .presentationDetents(contentHeight > 0 ? [.height(contentHeight)] : [.medium])
         .presentationDragIndicator(.hidden)
+        .presentationBackground {
+            if !usesLiquidGlass { Palette.card }
+        }
         #endif
     }
 
@@ -364,10 +375,13 @@ private struct QuickConnectPanel: View {
     }
 
     private func codeView(_ digits: String) -> some View {
-        VStack(spacing: Spacing.m) {
+        VStack(spacing: Spacing.s) {
             Text(digits)
                 .navigatorFont(.code)
                 .monospacedDigit()
+                // Hug the digits, so the code sits as far below the heading
+                // as the address field does in the password form.
+                .modifier(DigitBoxTrim(role: .code))
                 .foregroundStyle(Palette.foreground)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
@@ -380,6 +394,7 @@ private struct QuickConnectPanel: View {
                 .foregroundStyle(Palette.mutedForeground)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, Spacing.s)
 
             HStack(spacing: Spacing.s) {
                 ProgressView()
@@ -408,6 +423,26 @@ private struct QuickConnectPanel: View {
             self.error = error.localizedDescription
             AccessibilityNotification.Announcement(error.localizedDescription).post()
         }
+    }
+}
+
+/// Trims a line's empty space above the digits' tops and below their
+/// baseline, so spacing around a large number measures from the ink, not
+/// from the font's ascender and descender.
+private struct DigitBoxTrim: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let role: TypeRole
+
+    func body(content: Content) -> some View {
+        #if canImport(UIKit)
+        let font = role.uiFont
+        let leading = role.metrics(at: dynamicTypeSize).leading / 2
+        content
+            .padding(.top, -(leading + max(0, font.ascender - font.capHeight)))
+            .padding(.bottom, -(leading + max(0, -font.descender)))
+        #else
+        content
+        #endif
     }
 }
 
