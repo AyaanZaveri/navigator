@@ -9,10 +9,11 @@ struct PlayerChromeButton<Label: View>: View {
     var identifier: String?
     var size: CGFloat = 36
     var visible = true
-    /// A panel this control opens is showing: a faint white tint.
-    var active = false
-    /// A setting this control toggles is on, such as subtitles: white glass.
-    /// The label draws its glyph in `PlayerChromeButtonStyle.glyphColor(on:)`.
+    /// A setting this control toggles is on, such as subtitles: white glass
+    /// with a black glyph, the platform's toggled look. Nothing else tints a
+    /// control: a menu shows its value in the label, and an open panel shows
+    /// itself. The label draws its glyph in
+    /// `PlayerChromeButtonStyle.glyphColor(on:)`.
     var on = false
     var prominent = false
     var disabled = false
@@ -43,7 +44,7 @@ struct PlayerChromeButton<Label: View>: View {
                 .padding(.horizontal, pill ? 14 : 0)
                 .contentShape(Capsule())
         }
-        .buttonStyle(PlayerChromeButtonStyle(visible: visible, active: active, on: on, prominent: prominent, pill: pill))
+        .buttonStyle(PlayerChromeButtonStyle(visible: visible, on: on, prominent: prominent, pill: pill))
         // A 48-point target around the smaller circle.
         .frame(minWidth: max(48, size), minHeight: max(48, size))
         .contentShape(Rectangle())
@@ -59,7 +60,6 @@ struct PlayerChromeButton<Label: View>: View {
 
 struct PlayerChromeButtonStyle: ButtonStyle {
     var visible: Bool
-    var active: Bool
     var on = false
     var prominent = false
     var pill = false
@@ -71,12 +71,12 @@ struct PlayerChromeButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        let tint: Color? = active ? .white.opacity(0.24) : prominent ? .white.opacity(0.08) : nil
+        let tint: Color? = prominent ? .white.opacity(0.08) : nil
         #if os(tvOS)
         // The Siri Remote moves focus between controls: the focused one
         // brightens and lifts.
         configuration.label
-            .modifier(TVChromeFocus(visible: visible, active: active, on: on, pressed: configuration.isPressed))
+            .modifier(TVChromeFocus(visible: visible, on: on, pressed: configuration.isPressed))
         #else
         if #available(iOS 26, *), !reduceTransparency {
             configuration.label
@@ -85,7 +85,7 @@ struct PlayerChromeButtonStyle: ButtonStyle {
                 .animation(PlayerStyle.ease(0.2), value: on)
         } else {
             configuration.label
-                .background(Capsule().fill(on ? Color.white : active ? Color.white.opacity(0.24) : PlayerStyle.fallbackFill))
+                .background(Capsule().fill(on ? Color.white : PlayerStyle.fallbackFill))
                 .animation(PlayerStyle.ease(0.2), value: on)
                 .opacity(visible ? 1 : 0)
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.94 : 1)
@@ -165,13 +165,12 @@ struct PlayerStatusText: View {
 #if os(tvOS)
 private struct TVChromeFocus: ViewModifier {
     let visible: Bool
-    let active: Bool
     let on: Bool
     let pressed: Bool
     @Environment(\.isFocused) private var focused
 
     func body(content: Content) -> some View {
-        let fill = on ? Color.white : focused ? Color.white.opacity(0.42) : active ? Color.white.opacity(0.24) : PlayerStyle.fallbackFill
+        let fill = on ? Color.white : focused ? Color.white.opacity(0.42) : PlayerStyle.fallbackFill
         content
             .background(Capsule().fill(fill).opacity(visible ? 1 : 0))
             .scaleEffect(focused && visible ? (pressed ? 1.04 : 1.12) : 1)

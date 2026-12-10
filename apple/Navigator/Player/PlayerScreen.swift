@@ -370,11 +370,11 @@ private struct PlayerContent: View {
                         identifier: "player-pip",
                         size: layout.chromeButtonSize,
                         visible: model.secondaryVisible,
-                        active: pip.isActive
+                        on: pip.isActive
                     ) {
                         pip.toggle()
                     } label: {
-                        PlayerIconView(icon: .pip, size: layout.chromeIconSize)
+                        PlayerIconView(icon: .pip, size: layout.chromeIconSize, color: PlayerChromeButtonStyle.glyphColor(on: pip.isActive))
                     }
                 } else {
                     Color.clear.frame(width: 48, height: 48).accessibilityHidden(true)
@@ -514,7 +514,7 @@ private struct PlayerContent: View {
         return PlayerGlassGroup(spacing: 6) {
             HStack(spacing: 0) {
                 if !model.chapters.isEmpty {
-                    PlayerChromeButton(accessibilityLabel: "Chapters", identifier: "player-chapters", size: layout.chromeButtonSize, visible: visible, active: model.drawer == .chapters) {
+                    PlayerChromeButton(accessibilityLabel: "Chapters", identifier: "player-chapters", size: layout.chromeButtonSize, visible: visible) {
                         model.toggleDrawer(.chapters)
                     } label: {
                         PlayerIconView(icon: .listVideo, size: layout.chromeIconSize)
@@ -526,8 +526,7 @@ private struct PlayerContent: View {
                     accessibilityLabel: "Video framing: \(fit.label). Switch to \(fit.next.label)",
                     identifier: "player-fit",
                     size: layout.chromeButtonSize,
-                    visible: visible,
-                    active: fit != .fit
+                    visible: visible
                 ) {
                     model.cycleVideoFit()
                 } label: {
@@ -558,7 +557,6 @@ private struct PlayerContent: View {
                         identifier: "player-tracks",
                         size: layout.chromeButtonSize,
                         visible: visible,
-                        active: model.drawer == .tracks,
                         on: subtitlesOn
                     ) {
                         model.toggleDrawer(.tracks)

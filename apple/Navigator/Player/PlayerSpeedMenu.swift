@@ -80,7 +80,9 @@ struct PlayerSpeedMenu: View, Equatable {
         } label: {
             glyph.contentShape(Circle())
         }
-        .buttonStyle(PlayerChromeButtonStyle(visible: visible, active: !normal))
+        // Plain glass at every speed: the label already shows a speed
+        // other than 1×. White glass is kept for settings that are on.
+        .buttonStyle(PlayerChromeButtonStyle(visible: visible))
         // The menu grows out of its source view and covers it. The source
         // is a thin strip just above the circle, so the open menu settles
         // above the control instead of on top of it.
@@ -106,7 +108,7 @@ struct PlayerSpeedMenu: View, Equatable {
     private var uiKitMenu: some View {
         ZStack {
             glyph
-                .modifier(SpeedGlass(visible: visible, active: !normal))
+                .modifier(SpeedGlass(visible: visible))
                 .allowsHitTesting(false)
 
             SpeedMenuButton(rate: rate, speeds: speeds, onOpenChange: onOpenChange, onSelect: onSelect)
@@ -126,10 +128,9 @@ struct PlayerSpeedMenu: View, Equatable {
 #if !os(iOS)
 private struct SpeedGlass: ViewModifier {
     let visible: Bool
-    let active: Bool
 
     func body(content: Content) -> some View {
-        content.background(Circle().fill(active ? Color.white.opacity(0.24) : PlayerStyle.fallbackFill).opacity(visible ? 1 : 0))
+        content.background(Circle().fill(PlayerStyle.fallbackFill).opacity(visible ? 1 : 0))
     }
 }
 #endif
