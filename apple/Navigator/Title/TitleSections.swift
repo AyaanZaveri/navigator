@@ -237,9 +237,9 @@ struct TitleCredits: View {
             .map { ($0.1.count > 1 ? "\($0.0)s" : $0.0, $0.1, $0.2) }
     }
 
-    /// The gap between the label column and the values: twice the row gap,
-    /// so the two columns read apart.
-    private static let columnGap = Spacing.l
+    /// The gap between the label column and the values. The genre pills and
+    /// the names share the one leading edge it makes.
+    private static let columnGap = Spacing.m
 
     /// Centers the label line on the first row of chips.
     private static let chipLabelInset = (ControlMetrics.chipHeight - (TypeRole.caption.lineHeight ?? 20)) / 2
@@ -272,10 +272,6 @@ struct TitleCredits: View {
                                 DetailChip(text: $0, material: false)
                             }
                         }
-                        // Hang the pills by half their inner padding: the chip
-                        // text sits just inside the names' edge, and the pill
-                        // keeps clear of the labels.
-                        .padding(.leading, stacked ? 0 : -Spacing.xs)
                     }
                 } else {
                     self.row(row.label, labelWidth: labelWidth, stacked: stacked) { value(row.values) }
