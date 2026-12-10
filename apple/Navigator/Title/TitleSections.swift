@@ -3,7 +3,10 @@ import SwiftUI
 
 // MARK: Actions
 
-/// Play (or Resume), Shuffle for shows and the local Like (`detail-actions.tsx`).
+/// Play (or Resume) with a version chooser beside it, then Shuffle for
+/// shows, Watched and the local Like (`detail-actions.tsx`). Play starts
+/// the server's default version at once; the chevron opens the Streams
+/// page to choose one.
 struct TitleActions: View {
     let verb: String
     let detail: String?
@@ -22,9 +25,13 @@ struct TitleActions: View {
     let shuffle: () -> Void
     let like: () -> Void
     var toggleWatched: () -> Void = {}
-    /// A secondary action, such as Download. When set, Play (with Shuffle)
-    /// takes the first row alone and this leads a second row with Watched
-    /// and Like, so the primary action stands apart from the rest.
+    /// Opens the Streams page. Nil hides the chevron.
+    var chooseStream: (() -> Void)?
+    /// The Streams page is loading after the chevron.
+    var isChoosing = false
+    /// A secondary action, such as Download. When set, Play and the
+    /// chevron take the first row and this leads a second row with
+    /// Shuffle, Watched and Like, so the primary action stands apart.
     var secondary: AnyView?
 
     @Environment(HapticsService.self) private var haptics
@@ -39,10 +46,11 @@ struct TitleActions: View {
                 VStack(spacing: Spacing.m) {
                     HStack(spacing: Spacing.s) {
                         playButton
-                        shuffleButton
+                        chooserButton
                     }
                     HStack(spacing: Spacing.s) {
                         secondary
+                        shuffleButton
                         markButtons
                     }
                 }
@@ -52,6 +60,7 @@ struct TitleActions: View {
                         notInLibrary
                     } else {
                         playButton
+                        chooserButton
                     }
                     shuffleButton
                     markButtons
@@ -60,6 +69,30 @@ struct TitleActions: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("title-actions")
+    }
+
+    @ViewBuilder
+    private var chooserButton: some View {
+        if let chooseStream, !missing {
+            Button {
+                guard !isChoosing else { return }
+                haptics.play(.selection)
+                chooseStream()
+            } label: {
+                ZStack {
+                    LucideIcon(.chevronDown, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
+                        .opacity(isChoosing ? 0 : 1)
+                    if isChoosing { ProgressView() }
+                }
+            }
+            .glassIconButton()
+            // The Streams page zooms out of the chevron and back into it.
+            .zoomSource(StreamZoom.play, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
+            .disabled(!canPlay)
+            .accessibilityLabel("Choose a version")
+            .accessibilityValue(isChoosing ? "Loading" : "")
+            .accessibilityIdentifier("title-streams")
+        }
     }
 
     @ViewBuilder
@@ -110,13 +143,12 @@ struct TitleActions: View {
 
     private var playButton: some View {
         styledPlayButton
-            .zoomSource(StreamZoom.play, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
             // Loading keeps the button enabled and ignores taps instead:
             // disabled native glass turns grey for the moment it loads.
             .disabled(!canPlay)
             .accessibilityLabel(([detail.map { "\(verb) \($0)" } ?? verb] + [progress?.left.spoken].compactMap { $0 }).joined(separator: ", "))
             .accessibilityValue(isLoading ? "Loading" : "")
-            .accessibilityHint(canPlay ? "Find streams" : "No episode is available to select")
+            .accessibilityHint(canPlay ? (chooseStream == nil ? "Find streams" : "Plays the default version") : "No episode is available to select")
             .accessibilityIdentifier("title-play")
     }
 

@@ -98,6 +98,8 @@ struct TitleBatchOptions {
     var next: EpisodeCoordinates?
     /// The selected season.
     var season: Int
+    /// Its name from the season menu ("Season 1", "Specials").
+    var seasonName: String?
 }
 
 /// The Download pill under Play. The pill you press becomes the progress:
@@ -199,7 +201,9 @@ struct TitleDownloadButton: View {
                 state.batch = .upcoming(from: next, count: 3)
             }
         }
-        Button(batch.season == 0 ? "Download specials" : "Download season \(batch.season)", systemImage: "rectangle.stack") {
+        // The season keeps its name from the season menu, so "Season 1"
+        // reads the same in both places.
+        Button("Download \(batch.seasonName ?? (batch.season == 0 ? "Specials" : "Season \(batch.season)"))", systemImage: "rectangle.stack") {
             state.batch = .season(batch.season)
         }
         Button("Download unwatched episodes", systemImage: "eye.slash") {

@@ -51,6 +51,8 @@ struct TitleScreen: View {
     /// old value keeps the title page under it from shifting.
     @State private var openTopInset: CGFloat = 0
     @State private var resolving = false
+    /// The control that started the current version lookup.
+    @State private var resolvingSource: String?
     @State private var playError: String?
     @State private var logoAnalysis: WordmarkAnalysis?
     @State private var showsSignIn = false
@@ -409,7 +411,7 @@ struct TitleScreen: View {
         return TitleActions(
             verb: access == .unknown ? "Try again" : verb,
             detail: access == .unknown ? nil : detail,
-            isLoading: resolving || access == .checking,
+            isLoading: (resolving && resolvingSource != StreamZoom.play) || access == .checking,
             canPlay: model.playTarget != nil || access == .signedOut || access == .unknown,
             showsShuffle: model.isSeries,
             canShuffle: !model.seasonEpisodes.isEmpty,
@@ -417,10 +419,12 @@ struct TitleScreen: View {
             progress: progress,
             watched: model.canMarkWatched ? model.isWatched : nil,
             missing: access == .missing,
-            play: { request(model.playTarget, from: StreamZoom.play) },
+            play: { request(model.playTarget, from: StreamZoom.play, intent: access == nil ? .playDefault : .automatic) },
             shuffle: shuffle,
             like: model.toggleLike,
             toggleWatched: toggleWatched,
+            chooseStream: access == nil ? { request(model.playTarget, from: StreamZoom.play, intent: .choose) } : nil,
+            isChoosing: resolving && resolvingSource == StreamZoom.play,
             secondary: downloadAction
         )
     }
@@ -432,7 +436,8 @@ struct TitleScreen: View {
         return AnyView(
             TitleDownloadButton(item: target, state: downloadState, zoomSource: StreamZoom.download,
                                 batch: model.isSeries && target.kind == .episode
-                                    ? TitleBatchOptions(next: model.playEpisode?.coordinates, season: model.season) : nil)
+                                    ? TitleBatchOptions(next: model.playEpisode?.coordinates, season: model.season,
+                                                      seasonName: model.seasons.first { $0.number == model.season }?.name) : nil)
                 .zoomSource(StreamZoom.download, cornerRadius: ControlMetrics.minHeight / 2, style: .circular,
                             clipsContent: false)
         )
@@ -501,7 +506,19 @@ struct TitleScreen: View {
     /// Opens the stream page when the title has several versions, or plays
     /// the only one. A catalog page offers sign in, or checks the library
     /// again after a failed check.
-    private func request(_ target: MediaItem?, from source: String) {
+    /// What a play request does with the title's versions.
+    private enum StreamIntent {
+        /// Play the server's default version at once (Play).
+        case playDefault
+        /// Always open the Streams page (the chevron beside Play).
+        case choose
+        /// Open the Streams page only when there are several versions.
+        case automatic
+    }
+
+    /// Plays or opens the Streams page, as `intent` says. A catalog page
+    /// offers sign in, or checks the library again after a failed check.
+    private func request(_ target: MediaItem?, from source: String, intent: StreamIntent = .automatic) {
         switch access {
         case .signedOut?:
             showsSignIn = true
@@ -515,13 +532,20 @@ struct TitleScreen: View {
             break
         }
         guard let target, let service = app.service, !resolving else { return }
+        if intent == .playDefault {
+            // The player resolves the server's default version itself.
+            playError = nil
+            router.open(.player(target, mediaSourceID: nil))
+            return
+        }
         resolving = true
+        resolvingSource = source
         playError = nil
         Task {
             defer { resolving = false }
             do {
                 let selection = try await service.loadMediaSources(for: target)
-                if selection.sources.count > 1 {
+                if selection.sources.count > 1 || (intent == .choose && !selection.sources.isEmpty) {
                     streamSource = source
                     streams = StreamRequest(target: target, model: model, selection: selection)
                 } else {
