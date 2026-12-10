@@ -66,7 +66,8 @@ struct TitleActions: View {
             PlayActionLabel(verb: verb, detail: detail, isLoading: isLoading)
                 .frame(maxWidth: .infinity)
         }
-        .pillButton(.action)
+        // Scale the capsule and its label together on press.
+        .pillButton(.action, usesNativePressFeedback: false)
         .zoomSource(StreamZoom.play, cornerRadius: ControlMetrics.minHeight / 2, style: .circular)
         .disabled(!canPlay || isLoading)
         .accessibilityLabel(detail.map { "\(verb) \($0)" } ?? verb)

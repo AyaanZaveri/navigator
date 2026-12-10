@@ -16,18 +16,19 @@ enum PillKind {
 
 /// The Play and View pill from mobile DESIGN.md (Home): 48 points high,
 /// 17-point semibold text, fully rounded, 24 points of side padding. Native
-/// glass owns the press feedback; the solid fallback scales to 97% in 110 ms
-/// and back in 150 ms. A disabled pill fades its label to 50% and its glass
-/// stops reacting.
+/// glass normally owns the press feedback. The fallback and pills that opt
+/// out of native feedback scale to 97% in 110 ms and back in 150 ms. A
+/// disabled pill fades its label to 50% and its glass stops reacting.
 ///
-/// Apply it with `.pillButton(_:minWidth:)`, which picks the system focus
-/// style on tvOS.
+/// Apply it with `.pillButton`, which picks the system focus style on tvOS.
 struct PillButtonStyle: ButtonStyle {
     var kind: PillKind = .action
     var minWidth: CGFloat?
+    var usesNativePressFeedback = true
 
     func makeBody(configuration: Configuration) -> some View {
-        PillBody(label: configuration.label, isPressed: configuration.isPressed, kind: kind, minWidth: minWidth)
+        PillBody(label: configuration.label, isPressed: configuration.isPressed, kind: kind,
+                 minWidth: minWidth, usesNativePressFeedback: usesNativePressFeedback)
     }
 }
 
@@ -41,10 +42,13 @@ private struct PillBody<Label: View>: View {
     let isPressed: Bool
     let kind: PillKind
     let minWidth: CGFloat?
+    let usesNativePressFeedback: Bool
 
     var body: some View {
         let colors = Palette.Action.colors(for: colorScheme)
         let action = kind == .action
+        let usesNativePress = usesLiquidGlass && usesNativePressFeedback
+        let scalesOnPress = isEnabled && !reduceMotion && !usesNativePress
         label
             .navigatorFont(.action)
             .lineLimit(1)
@@ -58,11 +62,11 @@ private struct PillBody<Label: View>: View {
             .glassSurface(
                 in: Capsule(),
                 tint: action ? colors.fill : nil,
-                interactive: isEnabled,
+                interactive: isEnabled && usesNativePress,
                 appearance: action ? colors.glassScheme : nil,
                 fallback: .fill(action ? colors.fill : Palette.secondary)
             )
-            .scaleEffect(usesLiquidGlass || reduceMotion || !isPressed ? 1 : Motion.cardPressScale)
+            .scaleEffect(scalesOnPress && isPressed ? Motion.cardPressScale : 1)
             .animation(isPressed ? Motion.buttonPressIn : Motion.buttonPressOut, value: isPressed)
     }
 }
@@ -108,7 +112,7 @@ extension View {
     /// A View or Play pill. tvOS uses the system bordered capsule so the
     /// focus engine supplies the lift and highlight.
     @ViewBuilder
-    func pillButton(_ kind: PillKind = .action, minWidth: CGFloat? = nil) -> some View {
+    func pillButton(_ kind: PillKind = .action, minWidth: CGFloat? = nil, usesNativePressFeedback: Bool = true) -> some View {
         #if os(tvOS)
         if kind == .action {
             buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
@@ -116,7 +120,7 @@ extension View {
             buttonStyle(.bordered).buttonBorderShape(.capsule)
         }
         #else
-        buttonStyle(PillButtonStyle(kind: kind, minWidth: minWidth))
+        buttonStyle(PillButtonStyle(kind: kind, minWidth: minWidth, usesNativePressFeedback: usesNativePressFeedback))
         #endif
     }
 
