@@ -220,8 +220,11 @@ struct DownloadShelfCard: View {
     }
 
     private var status: some View {
+        // The episode card's facts-line rule, scaled to the 12-point
+        // label: a ring a little taller than the digits, a line about as
+        // heavy as the text's strokes, in the text's own color.
         HStack(spacing: 5) {
-            DownloadRing(phase: phase, diameter: 14, tint: .white, track: .white.opacity(0.3))
+            DownloadRing(phase: phase, diameter: 11, tint: .white.opacity(0.8), track: .white.opacity(0.25), stroke: 1.4)
             Text(statusText)
                 .monospacedDigit()
                 .contentTransition(reduceMotion ? .identity : .numericText())
@@ -233,7 +236,9 @@ struct DownloadShelfCard: View {
         switch phase {
         case let .transferring(fraction?) where fraction > 0: "\(phase.percent ?? 0)%"
         case .transferring, .preparing: "Downloading"
-        case .paused: phase.percent.map { "Paused · \($0)%" } ?? "Paused"
+        // The ring's pause glyph already names the state, and the card's
+        // spoken label still says it.
+        case .paused: phase.percent.map { "\($0)%" } ?? "Paused"
         case .failed: "Failed"
         case .queued: "Queued"
         case .waiting: "Waiting"
