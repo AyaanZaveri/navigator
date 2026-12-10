@@ -356,6 +356,9 @@ private struct QuickConnectPanel: View {
             // drawer does not shrink and grow again. An error takes its place.
             ZStack {
                 codeView(code?.code ?? "000000", shown: code != nil && error == nil, failed: error != nil)
+                    // The large code needs more room under the heading than
+                    // a text field does.
+                    .padding(.top, Spacing.s)
 
                 if let error {
                     Text(error)
@@ -405,8 +408,11 @@ private struct QuickConnectPanel: View {
     /// arrives to hold the drawer's height. The status line and its spinner
     /// stay in one place from the first frame ("Getting a code", then
     /// "Waiting for approval"); the code and hint rise in above it.
+    ///
+    /// Two groups: the code with its hint 12 points under it, then the
+    /// status line 24 points below, twice the gap inside the group.
     private func codeView(_ digits: String, shown: Bool, failed: Bool) -> some View {
-        VStack(spacing: Spacing.s) {
+        VStack(spacing: 0) {
             Text(digits)
                 .navigatorFont(.code)
                 .monospacedDigit()
@@ -429,7 +435,7 @@ private struct QuickConnectPanel: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, Spacing.s)
+                .padding(.top, Spacing.m)
                 .accessibilityHidden(!shown)
                 .modifier(Reveal(shown: shown, delay: 0.1))
 
@@ -443,6 +449,7 @@ private struct QuickConnectPanel: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("quick-connect-status")
+            .padding(.top, Spacing.xxl)
             .opacity(failed ? 0 : 1)
             .animation(Motion.easeOut(0.15), value: failed)
             .accessibilityHidden(failed)
