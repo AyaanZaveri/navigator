@@ -79,6 +79,8 @@ struct PlayerLayoutTests {
         #expect(iPad.inlineSideTimes)
         #expect(iPad.bottomPadding == 32)
         #expect(iPad.drawerBottomInset == 20)
+        #expect(iPad.drawerWidth == 420)
+        #expect(metrics(834, 1194, top: 24, bottom: 20).drawerWidth == 420)
     }
 
     @Test func tinyWindowStillFits() {
@@ -162,8 +164,9 @@ struct PlayerSubtitleTests {
         #expect(PlayerSubtitleStyle.fontSize(width: 393) == 18)
         #expect(PlayerSubtitleStyle.fontSize(width: 1194) == 1194 * 0.021)
         #expect(PlayerSubtitleStyle.fontSize(width: 3000) == 30)
-        #expect(PlayerSubtitleStyle.baseBottom(height: 852, bottomInset: 34) == 85)
-        #expect(PlayerSubtitleStyle.baseBottom(height: 300, bottomInset: 34) == 42)
+        #expect(PlayerSubtitleStyle.baseBottom(height: 852, bottomInset: 34) == 51)
+        #expect(PlayerSubtitleStyle.baseBottom(height: 834, bottomInset: 20) == 50)
+        #expect(PlayerSubtitleStyle.baseBottom(height: 300, bottomInset: 34) == 46)
         #expect(PlayerSubtitleStyle.outlineOffsets.count == 8)
         for offset in PlayerSubtitleStyle.outlineOffsets {
             #expect(abs((offset.x * offset.x + offset.y * offset.y).squareRoot() - 0.75) < 0.0001)

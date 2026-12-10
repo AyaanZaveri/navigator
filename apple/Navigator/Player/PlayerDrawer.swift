@@ -17,10 +17,19 @@ struct PlayerDrawer: View {
     private var width: CGFloat { layout.drawerWidth }
     private var slideOffset: CGFloat { width + layout.drawerTrailingInset + 24 }
 
+    /// A drawer is a large surface, so it moves on a 0.45-second spring with
+    /// no bounce: an overshoot would pull its edge away from the screen edge.
+    /// It closes faster than it opens. The glass itself supplies the
+    /// liquid feel when a control or row is pressed.
+    static let openSpring = Animation.spring(duration: 0.45, bounce: 0)
+    static let closeSpring = Animation.spring(duration: 0.3, bounce: 0)
+
     var body: some View {
         ZStack(alignment: .trailing) {
             Color.black.opacity(0.3)
                 .opacity(shown ? 1 : 0)
+                // A fade, not a spring: an opacity change shows no spring.
+                .animation(reduceMotion ? nil : .easeOut(duration: shown ? 0.3 : 0.2), value: shown)
                 .contentShape(Rectangle())
                 .onTapGesture { dismiss() }
                 .accessibilityElement()
@@ -41,7 +50,7 @@ struct PlayerDrawer: View {
         }
         .ignoresSafeArea()
         .onAppear {
-            withAnimation(reduceMotion ? nil : PlayerStyle.ease(0.24)) { shown = true }
+            withAnimation(reduceMotion ? nil : Self.openSpring) { shown = true }
         }
         #if os(tvOS)
         .onExitCommand { dismiss() }
@@ -189,9 +198,15 @@ struct PlayerDrawer: View {
     // MARK: Dismissal
 
     private func dismiss() {
-        withAnimation(reduceMotion ? nil : PlayerStyle.ease(0.18)) { shown = false }
-        Task {
-            try? await Task.sleep(for: .milliseconds(reduceMotion ? 0 : 180))
+        guard shown else { return }
+        guard !reduceMotion else {
+            shown = false
+            model.closeDrawer()
+            return
+        }
+        withAnimation(Self.closeSpring, completionCriteria: .logicallyComplete) {
+            shown = false
+        } completion: {
             model.closeDrawer()
         }
     }
@@ -208,7 +223,7 @@ struct PlayerDrawer: View {
                 if drag > width * 0.28 || velocity > 650 * 0.25 {
                     dismiss()
                 } else {
-                    withAnimation(.spring(duration: 0.26, bounce: 0)) { drag = 0 }
+                    withAnimation(Self.closeSpring) { drag = 0 }
                 }
             }
     }
@@ -218,6 +233,9 @@ struct PlayerDrawer: View {
 /// One selectable row: a flag, icon or chapter frame, the label and detail,
 /// and a checkmark when selected.
 struct DrawerRow: View {
+    /// Concentric with the drawer: its 24-point corner minus the 8-point inset.
+    static let radius = PlayerLayoutMetrics.drawerRadius - 8
+
     enum Leading {
         case none
         case icon(PlayerIcon)
@@ -267,10 +285,10 @@ struct DrawerRow: View {
             .padding(.vertical, 6)
             .frame(minHeight: 48)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: DrawerRow.radius, style: .continuous)
                     .fill(selected ? Color.white.opacity(0.14) : Color.clear)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: DrawerRow.radius, style: .continuous))
         }
         .buttonStyle(DrawerRowStyle())
         .accessibilityLabel(detail.map { "\(label), \($0)" } ?? label)
@@ -301,7 +319,8 @@ struct DrawerRow: View {
                 PlayerIconView(icon: language == nil ? .circleHelp : .earth, size: 18, color: .white.opacity(0.62)).frame(width: 20)
             }
         case .chapter(let image, let width):
-            let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+            // Concentric with the row: its corner minus the 6-point inset.
+            let shape = RoundedRectangle(cornerRadius: DrawerRow.radius - 6, style: .continuous)
             ZStack {
                 shape.fill(Color.white.opacity(0.08))
                 if let image {
@@ -324,7 +343,7 @@ private struct DrawerRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: DrawerRow.radius, style: .continuous)
                     .fill(Color.white.opacity(configuration.isPressed ? 0.1 : 0))
             )
             #if os(tvOS)
@@ -340,7 +359,7 @@ struct TVFocusLift: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(focused ? 0.2 : 0)))
+            .background(RoundedRectangle(cornerRadius: DrawerRow.radius, style: .continuous).fill(Color.white.opacity(focused ? 0.2 : 0)))
             .scaleEffect(focused ? 1.03 : 1)
             .animation(.easeOut(duration: 0.15), value: focused)
     }

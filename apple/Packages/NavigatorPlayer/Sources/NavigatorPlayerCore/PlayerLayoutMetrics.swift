@@ -90,7 +90,9 @@ public struct PlayerLayoutMetrics: Equatable, Sendable {
         let inCorner = drawerTopInset == margin && drawerTrailingInset == margin
         let displayRadius = iPhone && inCorner ? Self.displayCornerRadius(width: width, height: height, insets: insets) : 0
         drawerTrailingRadius = max(Self.drawerRadius, (displayRadius - margin).rounded())
-        drawerWidth = min(drawerAvailable, tablet ? 340 : 320, max(260, (safeWidth * (landscape ? 0.36 : 0.86)).rounded()))
+        // A tablet drawer holds long track names and larger chapter frames
+        // without wrapping, so it is wider than the phone's.
+        drawerWidth = min(drawerAvailable, tablet ? 420 : 320, max(260, (safeWidth * (landscape ? 0.36 : 0.86)).rounded()))
 
         subtitleBaseBottom = PlayerSubtitleStyle.baseBottom(height: height, bottomInset: insets.bottom)
         subtitleRaisedBottom = bottomPadding + (inlineSideTimes ? 104 : 124) + (stackTitleAndTools ? 48 : 0)
@@ -135,8 +137,11 @@ public enum PlayerSubtitleStyle {
         max(18, min(30, width * 0.021))
     }
 
+    /// How far above the window bottom cues rest while the chrome is hidden:
+    /// 6% of the height, and at least 12 points above the home indicator.
+    /// The web's 10% sat too high on tall windows, most of all on iPad.
     public static func baseBottom(height: Double, bottomInset: Double = 0) -> Double {
-        max(bottomInset + 8, (height * 0.1).rounded())
+        max(bottomInset + 12, (height * 0.06).rounded())
     }
 
     /// Space between a lifted cue and the top of the visible bottom chrome.
