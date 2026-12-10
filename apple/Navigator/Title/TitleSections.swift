@@ -40,7 +40,7 @@ struct TitleActions: View {
                     haptics.play(.selection)
                     shuffle()
                 } label: {
-                    LucideIcon(.shuffle, size: ControlMetrics.iconSize)
+                    LucideIcon(.shuffle, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
                 }
                 .glassIconButton()
                 .zoomSource(StreamZoom.shuffle, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
@@ -54,7 +54,7 @@ struct TitleActions: View {
                     haptics.play(.selection)
                     toggleWatched()
                 } label: {
-                    LucideIcon(.check, size: ControlMetrics.iconSize)
+                    LucideIcon(.check, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
                         .foregroundStyle(watched ? Palette.primary : Palette.foreground)
                 }
                 .glassIconButton()
@@ -67,7 +67,7 @@ struct TitleActions: View {
                 haptics.play(.selection)
                 like()
             } label: {
-                LucideIcon(.heart, size: ControlMetrics.iconSize, filled: liked)
+                LucideIcon(.heart, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke, filled: liked)
                     .foregroundStyle(liked ? Palette.primary : Palette.foreground)
             }
             .glassIconButton()

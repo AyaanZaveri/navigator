@@ -48,6 +48,10 @@ enum ControlMetrics {
     static let pillPadding: CGFloat = 24
     /// Icons inside pills and glass buttons.
     static let iconSize: CGFloat = 20
+    /// The Lucide stroke for icon buttons beside the play button: about
+    /// 2.1 points at 20 points, the stem of its semibold label, so the row
+    /// reads at one weight.
+    static let actionIconStroke: CGFloat = 2.5
     /// Metadata and genre chips.
     static let chipHeight: CGFloat = 24
 }
