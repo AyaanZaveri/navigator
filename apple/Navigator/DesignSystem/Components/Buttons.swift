@@ -72,9 +72,10 @@ private struct PillBody<Label: View>: View {
 /// detail such as "S1 E3" or a time. Shows a spinner while `isLoading`.
 ///
 /// With `progress`, as in the Apple TV app, the verb and detail give way to
-/// a progress bar and the time left ("37m left"), in the quieter detail
-/// style. The bar takes the room the button has. Where the button is
-/// narrow, "left" drops out. Callers keep the detail for VoiceOver.
+/// a progress bar and the time left ("37m left"). The time is the label, so
+/// it keeps the label's color and weight, like the bar's fill; only the
+/// track is quiet. The bar takes the room the button has. Where the button
+/// is narrow, "left" drops out. Callers keep the detail for VoiceOver.
 ///
 /// The icon and spinner cross-fade in place: scale 0.25 to 1, opacity and a
 /// 4-point blur on a 0.3-second spring with no bounce. Reduce Motion keeps
@@ -129,9 +130,7 @@ struct PlayActionLabel: View {
             ProgressTrack(fraction: progress.fraction, color: labelColor)
                 .frame(minWidth: ProgressTrack.minWidth, maxWidth: ProgressTrack.maxWidth)
             Text(left)
-                .font(TypeRole.actionDetail.font)
                 .monospacedDigit()
-                .foregroundStyle(pillDetail ?? Palette.Action.colors(for: colorScheme).detail)
                 .fixedSize()
         }
     }
@@ -142,7 +141,7 @@ struct PlayActionLabel: View {
     }
 }
 
-/// A 4-point capsule filled to `fraction`, in the button's label color.
+/// A 5-point capsule filled to `fraction`, in the button's label color.
 /// It is 32 to 96 points wide, as the button allows.
 private struct ProgressTrack: View {
     static let minWidth: CGFloat = 32
@@ -159,10 +158,10 @@ private struct ProgressTrack: View {
                     Capsule()
                         .fill(color)
                         // Even a moment in shows as a dot, as in the Apple TV app.
-                        .frame(width: max(4, proxy.size.width * min(1, max(0, fraction))))
+                        .frame(width: max(5, proxy.size.width * min(1, max(0, fraction))))
                 }
             }
-            .frame(idealWidth: Self.minWidth, minHeight: 4, maxHeight: 4)
+            .frame(idealWidth: Self.minWidth, minHeight: 5, maxHeight: 5)
             .accessibilityHidden(true)
     }
 }
