@@ -54,9 +54,9 @@ struct SignInView: View {
                     content
                         .padding(.top, presentation == .dialog ? 28 : 44)
                         // A drawer ending on the code step's thin status line,
-                        // not a button, sits 12 points lower so the line does
+                        // not a button, sits 8 points lower so the line does
                         // not float above the home indicator area.
-                        .padding(.bottom, presentation == .dialog ? 24 : usingQuickConnect ? 8 : 20)
+                        .padding(.bottom, presentation == .dialog ? 24 : usingQuickConnect ? 12 : 20)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                 }
                 .environment(\.formScrollProxy, proxy)
@@ -105,13 +105,20 @@ struct SignInView: View {
         #endif
     }
 
+    private var headingRole: TypeRole {
+        presentation == .page ? .pageHeading : .sheetHeading
+    }
+
     private var content: some View {
-        VStack(spacing: presentation == .page ? 28 : 24) {
+        // The heading ends at its baseline, so this spacing is the visible
+        // gap to the code's top or the address field's top.
+        VStack(spacing: Spacing.xxxl) {
             VStack(spacing: Spacing.l) {
                 JellyfinMark(size: LayoutMetrics.isTV ? 72 : presentation == .page ? 52 : 44)
                     .foregroundStyle(Palette.foreground)
                 Text("Sign in to Jellyfin")
-                    .navigatorFont(presentation == .page ? .pageHeading : .sheetHeading)
+                    .navigatorFont(headingRole)
+                    .modifier(TextBoxTrim(role: headingRole, edges: .bottom))
                     .foregroundStyle(Palette.foreground)
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
@@ -359,10 +366,6 @@ private struct QuickConnectPanel: View {
             // drawer does not shrink and grow again. An error takes its place.
             ZStack {
                 codeView(code?.code ?? "000000", shown: code != nil && error == nil, failed: error != nil)
-                    // The heading's descender space adds about 4 points, so
-                    // the code's top sits 32 points under the heading's
-                    // baseline: room around the largest thing on the sheet.
-                    .padding(.top, 3)
 
                 if let error {
                     Text(error)
@@ -413,11 +416,10 @@ private struct QuickConnectPanel: View {
     /// stay in one place from the first frame ("Getting a code", then
     /// "Waiting for approval"); the code and hint rise in above it.
     ///
-    /// Measured from baseline to cap top: 32 points from the heading to the
-    /// code, 18 from the code to its hint, and 28 from the hint to the
-    /// status line. Text metrics add about 5 points to the hint gap, and the
-    /// spinner rises about 8 points above the hint's baseline, so their
-    /// paddings are 13 and 20.
+    /// Each line is trimmed to its cap top and baseline, so the paddings are
+    /// the visible gaps: 32 points from the heading to the code, 24 from the
+    /// code to its hint, and 28 from the hint to the status line. The hint
+    /// sits closer to the code because it explains the code.
     private func codeView(_ digits: String, shown: Bool, failed: Bool) -> some View {
         VStack(spacing: 0) {
             Text(digits)
@@ -425,7 +427,7 @@ private struct QuickConnectPanel: View {
                 .monospacedDigit()
                 // Hug the digits, so the code sits as far below the heading
                 // as the address field does in the password form.
-                .modifier(DigitBoxTrim(role: .code))
+                .modifier(TextBoxTrim(role: .code))
                 .foregroundStyle(Palette.foreground)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
@@ -442,21 +444,26 @@ private struct QuickConnectPanel: View {
                 .foregroundStyle(Palette.glassMutedForeground)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 19)
+                .modifier(TextBoxTrim(role: .caption))
+                .padding(.top, Spacing.xxl)
                 .accessibilityHidden(!shown)
                 .modifier(Reveal(shown: shown, delay: 0.1))
 
             HStack(spacing: Spacing.s) {
+                // A zero-height frame keeps the spinner out of the line's
+                // height and centers it on the text's cap height.
                 ProgressView()
+                    .frame(height: 0)
                 Text(shown ? "Waiting for approval" : "Getting a code")
                     .navigatorFont(.caption)
+                    .modifier(TextBoxTrim(role: .caption))
                     .foregroundStyle(Palette.glassMutedForeground)
                     .contentTransition(.opacity)
                     .animation(Motion.easeOut(0.2), value: shown)
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("quick-connect-status")
-            .padding(.top, 20)
+            .padding(.top, 28)
             .opacity(failed ? 0 : 1)
             .animation(Motion.easeOut(0.15), value: failed)
             .accessibilityHidden(failed)
@@ -528,20 +535,21 @@ private extension AnyTransition {
     }
 }
 
-/// Trims a line's empty space above the digits' tops and below their
-/// baseline, so spacing around a large number measures from the ink, not
-/// from the font's ascender and descender.
-private struct DigitBoxTrim: ViewModifier {
+/// Trims a text's empty space above its cap height and below its baseline,
+/// as CSS `text-box-trim` does, so a padding next to it is the visible gap
+/// between ink, not between the font's ascender and descender.
+private struct TextBoxTrim: ViewModifier {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let role: TypeRole
+    var edges: VerticalEdge.Set = .all
 
     func body(content: Content) -> some View {
         #if canImport(UIKit)
         let font = role.uiFont
         let leading = role.metrics(at: dynamicTypeSize).leading / 2
         content
-            .padding(.top, -(leading + max(0, font.ascender - font.capHeight)))
-            .padding(.bottom, -(leading + max(0, -font.descender)))
+            .padding(.top, edges.contains(.top) ? -(leading + max(0, font.ascender - font.capHeight)) : 0)
+            .padding(.bottom, edges.contains(.bottom) ? -(leading + max(0, -font.descender)) : 0)
         #else
         content
         #endif
