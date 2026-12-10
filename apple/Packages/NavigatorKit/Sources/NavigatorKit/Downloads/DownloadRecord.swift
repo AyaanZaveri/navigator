@@ -190,3 +190,40 @@ struct DownloadAttempt: Equatable, Hashable, Sendable {
         self.init(id: id, generation: generation)
     }
 }
+
+extension SeriesEpisode {
+    /// A downloaded episode as the title page's episode card draws it, from
+    /// the record alone, so the offline page needs no server. Nil when the
+    /// record is not an episode with a season and number.
+    public init?(download record: DownloadRecord) {
+        guard record.item.kind == .episode,
+              let season = record.item.seasonNumber, let number = record.item.episodeNumber,
+              let coordinates = EpisodeCoordinates(season: season, episode: number) else { return nil }
+        item = record.item
+        self.coordinates = coordinates
+        lastEpisodeNumber = number
+        image = nil
+        releaseDate = nil
+        let duration = record.durationSeconds ?? 0
+        userData = LibraryUserData(
+            isPlayed: record.isPlayed,
+            positionSeconds: record.isPlayed ? 0 : record.positionSeconds,
+            progress: duration > 0 && !record.isPlayed ? min(1, record.positionSeconds / duration) : nil
+        )
+        durationSeconds = duration
+        isPlayable = record.state == .ready
+    }
+}
+
+extension LibraryUserData {
+    init(isPlayed: Bool, positionSeconds: Double, progress: Double?) {
+        self.isPlayed = isPlayed
+        isFavorite = false
+        likes = nil
+        playCount = nil
+        unplayedCount = nil
+        self.positionSeconds = positionSeconds
+        self.progress = progress
+        lastPlayed = nil
+    }
+}

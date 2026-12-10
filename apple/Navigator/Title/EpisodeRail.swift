@@ -296,11 +296,24 @@ struct EpisodeCard: View {
     let layout: EpisodeCardLayout
     let fallback: URL?
     let play: () -> Void
+    /// What a tap does, for VoiceOver.
+    var hint = "Find streams for this episode"
+    /// Facts in place of the time left, rating and date, such as a
+    /// download's size.
+    var factsOverride: [EpisodeFact]?
     #if os(iOS)
     /// The download ring in the still's corner; nil or `.none` hides it.
     var downloadPhase: DownloadPhase?
     /// Offered in the context menu while the episode is not saved.
     var download: (() -> Void)?
+    /// The context menu's first item, when a tap does something other than
+    /// play, as on a download that is still on its way.
+    var primary: (title: String, systemImage: String)?
+    /// Removes the saved file, from the context menu.
+    var remove: (title: String, action: () -> Void)?
+    /// A small download ring at the start of the facts line, in place of
+    /// the corner badge.
+    var factsRing: DownloadPhase?
     #endif
 
     @Environment(AppModel.self) private var model
@@ -327,14 +340,17 @@ struct EpisodeCard: View {
         .zoomSource(StreamZoom.episode(episode.coordinates), cornerRadius: Radius.card)
         #if os(iOS)
         .contextMenu {
-            Button("Play", systemImage: "play.fill", action: play)
+            Button(primary?.title ?? "Play", systemImage: primary?.systemImage ?? "play.fill", action: play)
             if let download, downloadPhase == DownloadPhase.none {
                 Button("Download episode", systemImage: "arrow.down.circle", action: download)
+            }
+            if let remove {
+                Button(remove.title, systemImage: "trash", role: .destructive, action: remove.action)
             }
         }
         #endif
         .accessibilityLabel(accessibilityText)
-        .accessibilityHint("Find streams for this episode")
+        .accessibilityHint(hint)
         .accessibilityIdentifier("episode-card-\(episode.coordinates.season)-\(episode.coordinates.episode)")
         .task(id: stillURL) { await loadMaterial() }
     }
@@ -427,7 +443,7 @@ struct EpisodeCard: View {
             // The copy keeps all its lines; the space above the facts gives way.
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 6)
-            EpisodeFactsLine(facts: facts, progress: episode.timeLeft == nil ? nil : episode.userData.progress)
+            factsLine
         }
         .multilineTextAlignment(.leading)
         .padding(.horizontal, Spacing.m)
@@ -437,6 +453,14 @@ struct EpisodeCard: View {
         .padding(.top, layout.artworkHeight)
     }
 
+    private var factsLine: EpisodeFactsLine {
+        var line = EpisodeFactsLine(facts: facts, progress: episode.timeLeft == nil ? nil : episode.userData.progress)
+        #if os(iOS)
+        line.ring = factsRing
+        #endif
+        return line
+    }
+
     private var title: String { episode.item.name.isEmpty ? (catalog?.name ?? "Episode \(episode.coordinates.episode)") : episode.item.name }
 
     private var overview: String? {
@@ -444,7 +468,7 @@ struct EpisodeCard: View {
         return (text?.isEmpty == false ? text : nil) ?? catalog?.overview
     }
 
-    var facts: [EpisodeFact] { EpisodeFact.facts(episode: episode, catalog: catalog) }
+    var facts: [EpisodeFact] { factsOverride ?? EpisodeFact.facts(episode: episode, catalog: catalog) }
 
     private var accessibilityText: String {
         var download: String?
@@ -507,12 +531,22 @@ struct EpisodeFactsLine: View {
     var color = Color(hex: 0xDEDEDE)
     var separatorColor = Color(hex: 0xC7C7C7)
     var imdbColor = Color(hex: 0xF5C518)
+    #if os(iOS)
+    /// A download ring before the facts, such as a transfer's size.
+    var ring: DownloadPhase?
+    #endif
 
     private static let text = TypeRole(face: .medium, size: 13, lineHeight: 18, textStyle: .footnote)
     private static let separator = TypeRole(face: .bold, size: 14, lineHeight: 18, textStyle: .footnote)
 
     var body: some View {
         HStack(spacing: 0) {
+            #if os(iOS)
+            if let ring {
+                DownloadRing(phase: ring, diameter: 14, tint: color, track: Color.white.opacity(0.25))
+                    .padding(.trailing, 6)
+            }
+            #endif
             if let progress {
                 Capsule()
                     .fill(Color.white.opacity(0.25))

@@ -96,4 +96,33 @@ struct DownloadPresentationTests {
         // Nothing reaches the manifest.
         #expect(DownloadManager(directory: directory, configuration: .ephemeral).records.isEmpty)
     }
+
+    @Test func downloadedEpisodesBecomeEpisodeCards() throws {
+        let plan = JellyfinDownloadPlan(
+            account: DownloadAccount(server: URL(string: "https://jellyfin.example.test")!, userID: "user"),
+            item: MediaItem(id: "episode", kind: .episode, name: "Pilot", seriesID: "show", seasonNumber: 2, episodeNumber: 3),
+            mediaSourceID: "source", container: "mkv", technicalLine: nil, expectedBytes: 10, durationSeconds: 600,
+            streams: [], chapters: [], request: URLRequest(url: URL(string: "https://jellyfin.example.test/Items/source/Download")!)
+        )
+        var record = DownloadRecord(plan: plan)
+        record.positionSeconds = 150
+        let transferring = try #require(SeriesEpisode(download: record))
+        #expect(transferring.coordinates == EpisodeCoordinates(season: 2, episode: 3))
+        #expect(!transferring.isPlayable)
+        #expect(transferring.userData.progress == 0.25)
+        #expect(transferring.timeLeft?.label == "8m left")
+
+        record.state = .ready
+        record.isPlayed = true
+        let watched = try #require(SeriesEpisode(download: record))
+        #expect(watched.isPlayable)
+        #expect(watched.timeLeft == nil)
+
+        let movie = JellyfinDownloadPlan(
+            account: plan.account, item: MediaItem(id: "movie", kind: .movie, name: "Film"), mediaSourceID: "source",
+            container: nil, technicalLine: nil, expectedBytes: nil, durationSeconds: nil, streams: [], chapters: [],
+            request: plan.request
+        )
+        #expect(SeriesEpisode(download: DownloadRecord(plan: movie)) == nil)
+    }
 }

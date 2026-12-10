@@ -14,6 +14,7 @@ struct DownloadedTitleScreen: View {
     @Environment(PlaybackController.self) private var playback
     @Environment(HapticsService.self) private var haptics
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var header = TitleHeaderState()
     @State private var scrollEdgeShown = false
@@ -138,6 +139,17 @@ struct DownloadedTitleScreen: View {
     private func details(_ title: DownloadTitle, page: TitlePageGeometry) -> some View {
         let roomy = page.roomy
         return VStack(alignment: .leading, spacing: roomy ? 32 : 24) {
+            summary(title, page: page)
+                .padding(.horizontal, page.metrics.gutter)
+            if title.isSeries {
+                episodes(title, metrics: page.metrics)
+            }
+        }
+    }
+
+    private func summary(_ title: DownloadTitle, page: TitlePageGeometry) -> some View {
+        let roomy = page.roomy
+        return VStack(alignment: .leading, spacing: roomy ? 32 : 24) {
             VStack(alignment: roomy ? .leading : .center, spacing: 20) {
                 MetadataLine(parts: facts(title), role: roomy ? .metadataWide : .metadata,
                              alignment: roomy ? .leading : .center)
@@ -157,11 +169,7 @@ struct DownloadedTitleScreen: View {
             if !title.isSeries, let overview = title.lead.item.overview, !overview.isEmpty {
                 Synopsis(text: overview)
             }
-            if title.isSeries {
-                episodes(title)
-            }
         }
-        .padding(.horizontal, page.metrics.gutter)
     }
 
     private func facts(_ title: DownloadTitle) -> [String] {
@@ -176,27 +184,33 @@ struct DownloadedTitleScreen: View {
 
     // MARK: Episodes
 
-    private func episodes(_ title: DownloadTitle) -> some View {
+    /// The downloaded episodes on the title page's own cards, one rail
+    /// for each season, so episodes 1, 3 and 5 show as those three cards.
+    private func episodes(_ title: DownloadTitle, metrics: LayoutMetrics) -> some View {
+        let layout = EpisodeCardLayout(availableWidth: metrics.width, fontScale: TypeRole.body.fontScale(at: dynamicTypeSize))
         let seasons = Dictionary(grouping: title.records) { $0.item.seasonNumber ?? 0 }
             .sorted { $0.key < $1.key }
         return VStack(alignment: .leading, spacing: Spacing.xxl) {
             ForEach(seasons, id: \.key) { season, records in
-                VStack(alignment: .leading, spacing: Spacing.m) {
+                VStack(alignment: .leading, spacing: Spacing.s) {
                     Text(season == 0 ? "Specials" : "Season \(season)")
                         .navigatorFont(.railTitle)
                         .foregroundStyle(Palette.foreground)
                         .accessibilityAddTraits(.isHeader)
-                    ForEach(records) { record in
-                        DownloadedEpisodeRow(
-                            record: record,
-                            still: downloads.artworkURL(for: record.id, kind: .still)
-                                ?? title.artwork(.backdrop, in: downloads),
-                            resuming: resuming.contains(record.id),
-                            canResume: downloads.canResume(record.id),
-                            perform: { perform($0, on: record) },
-                            remove: { episodeRemoval = record }
-                        )
+                        .padding(.horizontal, metrics.gutter)
+                    ScrollView(.horizontal) {
+                        LazyHStack(alignment: .top, spacing: EpisodeCardLayout.gap) {
+                            ForEach(records) { record in
+                                if let card = card(record, title: title, layout: layout) { card }
+                            }
+                        }
+                        .scrollTargetLayout()
+                        .padding(.bottom, 6)
                     }
+                    .contentMargins(.horizontal, metrics.gutter, for: .scrollContent)
+                    .scrollIndicators(.hidden)
+                    .scrollClipDisabled()
+                    .scrollTargetBehavior(.cardAligned)
                 }
             }
             if title.records.count > 1 {
@@ -208,8 +222,65 @@ struct DownloadedTitleScreen: View {
                         .frame(maxWidth: .infinity)
                 }
                 .pillButton(.secondary)
+                .padding(.horizontal, metrics.gutter)
                 .accessibilityIdentifier("downloaded-title-remove")
             }
+        }
+    }
+
+    /// A ready episode plays when you tap it. One on its way shows its
+    /// ring in the corner, and a tap pauses, resumes or retries it.
+    private func card(_ record: DownloadRecord, title: DownloadTitle, layout: EpisodeCardLayout) -> EpisodeCard? {
+        guard let episode = SeriesEpisode(download: record) else { return nil }
+        let isReady = record.state == .ready
+        let action = DownloadRingAction(record, canResume: downloads.canResume(record.id))
+        var card = EpisodeCard(
+            episode: episode,
+            catalog: nil,
+            layout: layout,
+            fallback: downloads.artworkURL(for: record.id, kind: .still) ?? title.artwork(.backdrop, in: downloads),
+            play: { perform(action, on: record) },
+            hint: isReady ? "Plays the downloaded file" : action.title(for: record),
+            factsOverride: Self.facts(record, phase: resuming.contains(record.id) ? .preparing : DownloadPhase(record))
+        )
+        card.factsRing = isReady ? nil : (resuming.contains(record.id) ? .preparing : DownloadPhase(record))
+        card.primary = isReady ? nil : (action.title(for: record), Self.symbol(action, record: record))
+        card.remove = (isReady ? "Remove download" : "Cancel download", { episodeRemoval = record })
+        return card
+    }
+
+    /// The time left or the runtime and the file size for a ready episode,
+    /// or the transfer for one on its way.
+    private static func facts(_ record: DownloadRecord, phase: DownloadPhase) -> [EpisodeFact] {
+        func fact(_ text: String) -> EpisodeFact { EpisodeFact(text: text, spoken: text) }
+        switch phase {
+        case .ready:
+            var facts: [EpisodeFact] = []
+            if let episode = SeriesEpisode(download: record), let left = episode.timeLeft {
+                facts.append(EpisodeFact(text: left.label, spoken: left.spoken))
+            } else if record.isPlayed {
+                facts.append(fact("Watched"))
+            } else if let duration = record.durationSeconds, duration > 0 {
+                facts.append(fact(runtime(duration)))
+            }
+            facts.append(fact(DownloadDisplay.bytes(record.receivedBytes)))
+            return facts
+        case .transferring(_?):
+            return [fact(DownloadDisplay.amount(record))]
+        case .paused:
+            return [fact("Paused"), fact(DownloadDisplay.amount(record))]
+        case .failed:
+            return [fact("Download failed")]
+        case .none, .preparing, .queued, .waiting, .transferring(nil):
+            return [fact(phase.label)]
+        }
+    }
+
+    private static func symbol(_ action: DownloadRingAction, record: DownloadRecord) -> String {
+        switch action {
+        case .play: "play.fill"
+        case .pause: "pause.fill"
+        case .resume: record.state == .failed ? "arrow.clockwise" : "arrow.down.circle"
         }
     }
 
@@ -304,197 +375,6 @@ private struct OfflinePlayButton: View {
         } else {
             button.pillButton(.action)
         }
-    }
-}
-
-// MARK: Episode row
-
-/// One downloaded episode: its still with the watch bar, the code, the
-/// name and the file. A ready episode plays when you tap it. A transfer
-/// has its ring, which pauses, resumes or retries. Touch and hold to
-/// remove.
-private struct DownloadedEpisodeRow: View {
-    let record: DownloadRecord
-    let still: URL?
-    let resuming: Bool
-    let canResume: Bool
-    let perform: (DownloadRingAction) -> Void
-    let remove: () -> Void
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// Keeps the ring for a moment after the file finishes, so its check
-    /// and glow show.
-    @State private var holdsRing = false
-
-    private var phase: DownloadPhase { resuming ? .preparing : DownloadPhase(record) }
-    private var action: DownloadRingAction { DownloadRingAction(record, canResume: canResume) }
-    private var isReady: Bool { record.state == .ready }
-
-    var body: some View {
-        // The ring is a sibling of the main button, so it keeps its
-        // identity when the file finishes and can close with its glow.
-        HStack(alignment: .center, spacing: Spacing.s) {
-            Button { if isReady { perform(.play) } } label: {
-                info.contentShape(Rectangle())
-            }
-            .cardButton(pressScale: isReady, scale: Motion.episodePressScale)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(spokenLabel)
-            .accessibilityHint(isReady ? action.title(for: record) : "")
-            if !isReady || holdsRing {
-                ring.transition(.opacity)
-            }
-        }
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
-        .contextMenu {
-            Button(action.title(for: record), systemImage: actionSymbol) { perform(action) }
-                .disabled(resuming)
-            Button(isReady ? "Remove download" : "Cancel download", systemImage: "trash", role: .destructive, action: remove)
-        }
-        .onChange(of: record.state) { old, new in
-            guard old != .ready, new == .ready else { return }
-            holdsRing = true
-            Task {
-                try? await Task.sleep(for: .seconds(2))
-                withAnimation(reduceMotion ? nil : Motion.easeOut(0.3)) { holdsRing = false }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("downloaded-episode-\(record.id.uuidString)")
-    }
-
-    private var info: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.m))
-        return layout {
-            thumbnail
-            VStack(alignment: .leading, spacing: 2) {
-                if let code = record.item.episodeCode {
-                    Text(code)
-                        .navigatorFont(.episodeEyebrow)
-                        .foregroundStyle(Palette.mutedForeground)
-                }
-                Text(record.item.name)
-                    .navigatorFont(.episodeTitle)
-                    .foregroundStyle(Palette.foreground)
-                    .lineLimit(2)
-                detail
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private var detail: some View {
-        switch phase {
-        case .ready:
-            Text(readyLine)
-                .navigatorFont(.footnote)
-                .monospacedDigit()
-                .foregroundStyle(Palette.mutedForeground)
-                .lineLimit(1)
-        case .failed:
-            Text(record.errorMessage ?? "Download failed. Try again.")
-                .navigatorFont(.footnote)
-                .foregroundStyle(Palette.destructive)
-                .fixedSize(horizontal: false, vertical: true)
-        case .transferring(_?):
-            // One line: the speed goes first when it does not fit, then
-            // the total.
-            ViewThatFits(in: .horizontal) {
-                DownloadStatusText(phase: phase, text: DownloadDisplay.transfer(record)).lineLimit(1)
-                DownloadStatusText(phase: phase, text: DownloadDisplay.amount(record)).lineLimit(1)
-                DownloadStatusText(phase: phase, text: DownloadDisplay.bytes(record.receivedBytes)).lineLimit(1)
-            }
-        case .transferring(nil):
-            DownloadStatusText(phase: phase, text: "Downloading · \(DownloadDisplay.bytes(record.receivedBytes))")
-                .lineLimit(1)
-        case .paused:
-            ViewThatFits(in: .horizontal) {
-                DownloadStatusText(phase: phase, text: "Paused · \(DownloadDisplay.amount(record))").lineLimit(1)
-                DownloadStatusText(phase: phase, text: "Paused · \(phase.percent ?? 0)%").lineLimit(1)
-            }
-        case .none, .preparing, .queued, .waiting:
-            DownloadStatusText(phase: phase)
-        }
-    }
-
-    private var readyLine: String {
-        var parts: [String] = []
-        if let duration = record.durationSeconds, duration > 0 { parts.append("\(Int((duration / 60).rounded())) min") }
-        parts.append(DownloadDisplay.bytes(record.receivedBytes))
-        if record.isPlayed { parts.append("Watched") }
-        return parts.joined(separator: " · ")
-    }
-
-    private var thumbnail: some View {
-        let width: CGFloat = 128
-        let shape = RoundedRectangle(cornerRadius: Radius.medium, style: .continuous)
-        return ArtworkImage(url: still, reveal: false, identity: record.id.uuidString)
-            .frame(width: width, height: (width * 9 / 16).rounded())
-            .overlay(alignment: .bottom) { watchBar(width: width) }
-            .overlay {
-                if isReady { playBadge }
-            }
-            .clipShape(shape)
-            // A neutral edge, never a tinted gray, so the artwork shows no fringe.
-            .overlay { shape.strokeBorder(Color(light: 0x000000, lightOpacity: 0.1, dark: 0xFFFFFF, darkOpacity: 0.1), lineWidth: 1) }
-            .accessibilityHidden(true)
-    }
-
-    @ViewBuilder
-    private func watchBar(width: CGFloat) -> some View {
-        if isReady, !record.isPlayed, let duration = record.durationSeconds, duration > 0, record.positionSeconds > 0 {
-            let fraction = min(1, record.positionSeconds / duration)
-            ZStack(alignment: .leading) {
-                Capsule().fill(Palette.Resume.track)
-                Capsule().fill(Palette.Resume.fill)
-                    .frame(width: max(3, (width - 12) * fraction))
-            }
-            .frame(width: width - 12, height: 3)
-            .padding(.bottom, 6)
-        }
-    }
-
-    private var playBadge: some View {
-        LucideIcon(.play, size: 12, strokeWidth: 2.5, filled: true)
-            .foregroundStyle(.white)
-            .offset(x: 1)
-            .frame(width: 28, height: 28)
-            .background(Color.black.opacity(0.5), in: Circle())
-    }
-
-    private var ring: some View {
-        Button { perform(action) } label: {
-            DownloadRing(phase: phase, diameter: 36)
-                .frame(width: ControlMetrics.minHeight, height: ControlMetrics.minHeight)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        .disabled(resuming)
-        // A finished ring stays only to show its check.
-        .allowsHitTesting(!isReady)
-        .accessibilityLabel(action.title(for: record))
-        .accessibilityValue(phase.spokenValue)
-        .accessibilityHint(record.item.name)
-        .accessibilityIdentifier("download-ring-\(record.id.uuidString)")
-    }
-
-    private var actionSymbol: String {
-        switch action {
-        case .play: "play.fill"
-        case .pause: "pause.fill"
-        case .resume: record.state == .failed ? "arrow.clockwise" : "arrow.down.circle"
-        }
-    }
-
-    private var spokenLabel: String {
-        let status = isReady ? readyLine : phase.spokenValue
-        return [record.item.episodeCode, record.item.name, status].compactMap { $0 }.joined(separator: ", ")
     }
 }
 #endif

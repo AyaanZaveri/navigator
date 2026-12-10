@@ -18,20 +18,20 @@ enum DownloadDemo {
                   bytes: 21 * gigabyte, watched: 0.64, version: "2160p HEVC Dolby Vision Atmos",
                   overview: "The physicist who led the Manhattan Project faces what his work has made."),
             episode("tt2297757", "Nathan for You", genres: ["Comedy"], season: 1, number: 1, name: "Yogurt Shop/Pizzeria",
-                    minutes: 22, bytes: 410_000_000, isPlayed: true),
+                    overview: "Nathan tries a bold menu idea to bring customers back to a frozen yogurt shop.", minutes: 22, bytes: 410_000_000, isPlayed: true),
             episode("tt2297757", "Nathan for You", genres: ["Comedy"], season: 1, number: 2, name: "Santa/Petting Zoo",
-                    minutes: 22, bytes: 395_000_000, watched: 0.3),
+                    overview: "A mall Santa and a petting zoo each get an unusual plan to stand out.", minutes: 22, bytes: 395_000_000, watched: 0.3),
             movie("tt16311594", "F1", year: 2025, genres: ["Action", "Drama"], minutes: 155,
                   bytes: 14 * gigabyte, version: "2160p HEVC HDR10 Atmos",
                   overview: "A veteran driver comes back to Formula 1 to race beside a young teammate."),
             episode("tt11280740", "Severance", genres: ["Thriller", "Drama"], season: 2, number: 1, name: "Hello, Ms. Cobel",
-                    minutes: 56, bytes: 2_400_000_000, isPlayed: true),
+                    overview: "Mark returns to the severed floor and finds that much has changed.", minutes: 56, bytes: 2_400_000_000, isPlayed: true),
             episode("tt11280740", "Severance", genres: ["Thriller", "Drama"], season: 2, number: 2, name: "Goodbye, Mrs. Selvig",
-                    minutes: 49, bytes: 2_100_000_000, watched: 0.42),
+                    overview: "The team starts a new project while questions about the reintegration grow.", minutes: 49, bytes: 2_100_000_000, watched: 0.42),
             episode("tt14452776", "The Bear", genres: ["Comedy", "Drama"], season: 3, number: 1, name: "Tomorrow",
-                    minutes: 37, bytes: 1_300_000_000, state: .paused, received: 0.48),
+                    overview: "Carmy looks back at the kitchens that shaped him as the restaurant opens.", minutes: 37, bytes: 1_300_000_000, state: .paused, received: 0.48),
             episode("tt11280740", "Severance", genres: ["Thriller", "Drama"], season: 2, number: 3, name: "Who Is Alive?",
-                    minutes: 52, bytes: 2_300_000_000, state: .transferring, received: 0.35),
+                    overview: "An off-site exercise tests the team in ways nobody expected.", minutes: 52, bytes: 2_300_000_000, state: .transferring, received: 0.35),
             movie("tt15239678", "Dune: Part Two", year: 2024, genres: ["Science Fiction", "Adventure"], minutes: 166,
                   bytes: 18 * gigabyte, state: .transferring, received: 0.62, version: "2160p HEVC Dolby Vision Atmos",
                   overview: "Paul Atreides joins the Fremen and moves against the house that destroyed his family."),
@@ -58,12 +58,12 @@ enum DownloadDemo {
     }
 
     private static func episode(_ imdb: String, _ show: String, genres: [String], season: Int, number: Int, name: String,
-                                minutes: Int, bytes: Int64, state: DownloadState = .ready, received: Double = 1,
+                                overview: String, minutes: Int, bytes: Int64, state: DownloadState = .ready, received: Double = 1,
                                 watched: Double = 0, isPlayed: Bool = false) -> DownloadPreviewSample {
         var artwork = artwork(imdb)
         artwork[.still] = artwork[.backdrop]
         return DownloadPreviewSample(
-            item: MediaItem(id: "demo-\(imdb)-\(season)-\(number)", kind: .episode, name: name, runtimeMinutes: minutes,
+            item: MediaItem(id: "demo-\(imdb)-\(season)-\(number)", kind: .episode, name: name, overview: overview, runtimeMinutes: minutes,
                             genres: genres, seriesID: "demo-\(imdb)", seriesName: show, seasonNumber: season,
                             episodeNumber: number),
             state: state, expectedBytes: bytes, received: received, bytesPerSecond: Double(bytes) / 90,
