@@ -162,6 +162,10 @@ public struct PlaybackSession: Sendable {
     public var chapters: [PlaybackChapter]
     public var versions: [MediaVersion]
     public var technicalLine: String?
+    /// The chosen source's `HasSegments` flag. False means the server has no
+    /// media segments for it, so the player skips that request. Nil when the
+    /// server does not say.
+    public var hasSegments: Bool?
 
     public init(
         itemID: String,
@@ -177,7 +181,8 @@ public struct PlaybackSession: Sendable {
         externalSubtitles: [ExternalSubtitle] = [],
         chapters: [PlaybackChapter] = [],
         versions: [MediaVersion] = [],
-        technicalLine: String? = nil
+        technicalLine: String? = nil,
+        hasSegments: Bool? = nil
     ) {
         self.itemID = itemID
         self.mediaSourceID = mediaSourceID
@@ -193,6 +198,7 @@ public struct PlaybackSession: Sendable {
         self.chapters = chapters
         self.versions = versions
         self.technicalLine = technicalLine
+        self.hasSegments = hasSegments
     }
 
     public var audioStreams: [PlaybackStream] { streams.filter { $0.kind == .audio } }

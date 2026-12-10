@@ -73,7 +73,8 @@ extension JellyfinService {
             externalSubtitles: Self.externalSubtitles(streams, server: session.server, itemID: item.id, sourceID: sourceID, apiKey: session.accessToken),
             chapters: Self.chapters(detail?.chapters ?? [], server: session.server, itemID: item.id),
             versions: Self.versions(sources, itemName: item.name),
-            technicalLine: Self.technicalLine(streams)
+            technicalLine: Self.technicalLine(streams),
+            hasSegments: source.hasSegments
         )
     }
 

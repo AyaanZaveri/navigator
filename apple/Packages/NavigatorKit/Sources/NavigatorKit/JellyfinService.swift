@@ -34,6 +34,7 @@ public final class JellyfinService: Sendable {
     public let session: StoredSession
     let client: JellyfinClient
     let libraryIndexMemory = LibraryIndexMemory()
+    let seriesProviderIDMemory = SeriesProviderIDMemory()
 
     public init(session: StoredSession, clientInfo: ClientInfo) {
         self.session = session
