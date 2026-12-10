@@ -29,7 +29,8 @@ struct LucideIcon: View {
         let width = (strokeWidth ?? icon.defaultStrokeWidth) * size / 24
         ZStack {
             if filled {
-                LucideShape(icon: icon).fill()
+                // Even-odd keeps inner shapes open, such as the eye's pupil.
+                LucideShape(icon: icon).fill(style: FillStyle(eoFill: icon == .eye))
             }
             LucideShape(icon: icon)
                 .stroke(style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))

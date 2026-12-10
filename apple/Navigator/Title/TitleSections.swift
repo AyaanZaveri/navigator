@@ -3,14 +3,16 @@ import SwiftUI
 
 // MARK: Actions
 
-/// Play (or Resume), Shuffle for shows and the local Like (`detail-actions.tsx`).
+/// Play (or Resume) with a stream chooser beside it, then Watched, the
+/// local Like and Download. Infuse-style: Play starts the server's default
+/// stream at once, and the chevron opens the stream page.
 struct TitleActions: View {
     let verb: String
     let detail: String?
     let isLoading: Bool
     let canPlay: Bool
-    let showsShuffle: Bool
-    let canShuffle: Bool
+    /// The stream page is loading after the chevron.
+    var isChoosing = false
     let liked: Bool
     /// How far into what Play starts, once started.
     var progress: (fraction: Double, left: TimeLeftLabel)?
@@ -19,51 +21,41 @@ struct TitleActions: View {
     /// The signed-in library does not have this title.
     var missing = false
     let play: () -> Void
-    let shuffle: () -> Void
+    let chooseStream: () -> Void
     let like: () -> Void
     var toggleWatched: () -> Void = {}
+    /// A control two columns wide at the end of the second row: Download.
+    var trailing: AnyView?
 
     @Environment(HapticsService.self) private var haptics
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.usesLiquidGlass) private var usesLiquidGlass
 
-    /// A last control in the secondary row, such as Download.
-    var trailing: AnyView?
-
     var body: some View {
-        // Play is the main action, so it gets the full width. The less
-        // frequent actions share one row of equal-width glass pills below.
         VStack(spacing: Spacing.s) {
-            if missing {
-                notInLibrary
-            } else {
-                playButton
+            HStack(spacing: Spacing.s) {
+                if missing {
+                    notInLibrary
+                } else {
+                    playButton
+                    streamsButton
+                }
             }
             HStack(spacing: Spacing.s) {
-                if showsShuffle && !missing {
-                    Button {
-                        haptics.play(.selection)
-                        shuffle()
-                    } label: {
-                        secondaryLabel(LucideIcon(.shuffle, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke))
-                    }
-                    .pillButton(.secondary)
-                    .zoomSource(StreamZoom.shuffle, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
-                    .disabled(!canShuffle)
-                    .accessibilityLabel("Choose a random episode")
-                    .accessibilityIdentifier("title-shuffle")
-                }
-
                 if let watched, !missing {
                     Button {
                         haptics.play(.selection)
                         toggleWatched()
                     } label: {
-                        secondaryLabel(LucideIcon(.check, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
-                            .foregroundStyle(watched ? Palette.primary : Palette.foreground))
+                        // The eye fills when watched, as Like's heart does.
+                        LucideIcon(.eye, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke, filled: watched)
+                            .foregroundStyle(watched ? Palette.primary : Palette.foreground)
+                            .frame(maxWidth: .infinity)
                     }
                     .pillButton(.secondary)
-                    .accessibilityLabel(watched ? "Mark as unwatched" : "Mark as watched")
+                    .accessibilityLabel("Watched")
+                    .accessibilityValue(watched ? "On" : "Off")
+                    .accessibilityHint(watched ? "Marks as unwatched" : "Marks as watched")
                     .accessibilityAddTraits(watched ? .isSelected : [])
                     .accessibilityIdentifier("title-watched")
                 }
@@ -72,34 +64,60 @@ struct TitleActions: View {
                     haptics.play(.selection)
                     like()
                 } label: {
-                    secondaryLabel(LucideIcon(.heart, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke, filled: liked)
-                        .foregroundStyle(liked ? Palette.primary : Palette.foreground))
+                    LucideIcon(.heart, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke, filled: liked)
+                        .foregroundStyle(liked ? Palette.primary : Palette.foreground)
+                        .frame(maxWidth: .infinity)
                 }
                 .pillButton(.secondary)
                 .accessibilityLabel(liked ? "Remove local like" : "Like this title")
                 .accessibilityAddTraits(liked ? .isSelected : [])
                 .accessibilityIdentifier("title-like")
 
-                if let trailing, !missing { trailing }
+                if let trailing, !missing {
+                    // Two columns: two flexible slots and the gap between.
+                    HStack(spacing: Spacing.s) {
+                        Color.clear
+                        Color.clear
+                    }
+                    .frame(height: ControlMetrics.minHeight)
+                    .accessibilityHidden(true)
+                    .overlay { trailing }
+                }
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("title-actions")
     }
 
-    private func secondaryLabel(_ icon: some View) -> some View {
-        icon.frame(maxWidth: .infinity)
+    private var streamsButton: some View {
+        Button {
+            guard !isChoosing else { return }
+            haptics.play(.selection)
+            chooseStream()
+        } label: {
+            ZStack {
+                LucideIcon(.chevronDown, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
+                    .opacity(isChoosing ? 0 : 1)
+                if isChoosing { ProgressView() }
+            }
+        }
+        .glassIconButton()
+        .fixedSize()
+        .zoomSource(StreamZoom.play, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
+        .disabled(!canPlay)
+        .accessibilityLabel("Choose a stream")
+        .accessibilityValue(isChoosing ? "Loading" : "")
+        .accessibilityIdentifier("title-streams")
     }
 
     private var playButton: some View {
         styledPlayButton
-            .zoomSource(StreamZoom.play, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
             // Loading keeps the button enabled and ignores taps instead:
             // disabled native glass turns grey for the moment it loads.
             .disabled(!canPlay)
             .accessibilityLabel(([detail.map { "\(verb) \($0)" } ?? verb] + [progress?.left.spoken].compactMap { $0 }).joined(separator: ", "))
             .accessibilityValue(isLoading ? "Loading" : "")
-            .accessibilityHint(canPlay ? "Find streams" : "No episode is available to select")
+            .accessibilityHint(canPlay ? "Plays the default stream" : "No episode is available to select")
             .accessibilityIdentifier("title-play")
     }
 

@@ -51,6 +51,8 @@ struct TitleScreen: View {
     /// old value keeps the title page under it from shifting.
     @State private var openTopInset: CGFloat = 0
     @State private var resolving = false
+    /// The control that started the current stream lookup.
+    @State private var streamSourceRequest: String?
     @State private var playError: String?
     @State private var logoAnalysis: WordmarkAnalysis?
     @State private var showsSignIn = false
@@ -377,16 +379,15 @@ struct TitleScreen: View {
         return TitleActions(
             verb: access == .unknown ? "Try again" : verb,
             detail: access == .unknown ? nil : detail,
-            isLoading: resolving || access == .checking,
+            isLoading: access == .checking,
             canPlay: model.playTarget != nil || access == .signedOut || access == .unknown,
-            showsShuffle: model.isSeries,
-            canShuffle: !model.seasonEpisodes.isEmpty,
+            isChoosing: resolving && streamSourceRequest == StreamZoom.play,
             liked: model.liked,
             progress: progress,
             watched: model.canMarkWatched ? model.isWatched : nil,
             missing: access == .missing,
-            play: { request(model.playTarget, from: StreamZoom.play) },
-            shuffle: shuffle,
+            play: { request(model.playTarget, from: StreamZoom.play, intent: .playDefault) },
+            chooseStream: { request(model.playTarget, from: StreamZoom.play, intent: .choose) },
             like: model.toggleLike,
             toggleWatched: toggleWatched,
             trailing: downloadAction
@@ -457,8 +458,11 @@ struct TitleScreen: View {
     }
 
     private func downloadLabel(_ target: MediaItem) -> some View {
-        LucideIcon(.download, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
-            .frame(maxWidth: .infinity)
+        HStack(spacing: Spacing.s) {
+            LucideIcon(.download, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
+            Text("Download")
+        }
+        .frame(maxWidth: .infinity)
     }
     #endif
 
@@ -504,18 +508,19 @@ struct TitleScreen: View {
         request(episode.item, from: StreamZoom.episode(episode.coordinates))
     }
 
-    private func shuffle() {
-        guard let pick = EpisodeShuffle.choose(from: model.seasonEpisodes, current: model.playEpisode?.coordinates,
-                                               coordinates: \.coordinates, releaseDate: \.releaseDate) else { return }
-        model.selectedEpisode = pick.coordinates
-        model.railFocus = pick.coordinates
-        request(pick.item, from: StreamZoom.shuffle)
+    /// What a play request does with the title's versions.
+    private enum StreamIntent {
+        /// Play the server's default version at once (Play).
+        case playDefault
+        /// Always open the stream page (the chevron beside Play).
+        case choose
+        /// Open the stream page only when there are several versions.
+        case automatic
     }
 
-    /// Opens the stream page when the title has several versions, or plays
-    /// the only one. A catalog page offers sign in, or checks the library
-    /// again after a failed check.
-    private func request(_ target: MediaItem?, from source: String) {
+    /// Plays or opens the stream page, as `intent` says. A catalog page
+    /// offers sign in, or checks the library again after a failed check.
+    private func request(_ target: MediaItem?, from source: String, intent: StreamIntent = .automatic) {
         switch access {
         case .signedOut?:
             showsSignIn = true
@@ -529,13 +534,20 @@ struct TitleScreen: View {
             break
         }
         guard let target, let service = app.service, !resolving else { return }
+        if intent == .playDefault {
+            // The player resolves the server's default version itself.
+            playError = nil
+            router.open(.player(target, mediaSourceID: nil))
+            return
+        }
         resolving = true
+        streamSourceRequest = source
         playError = nil
         Task {
             defer { resolving = false }
             do {
                 let selection = try await service.loadMediaSources(for: target)
-                if selection.sources.count > 1 {
+                if selection.sources.count > 1 || (intent == .choose && !selection.sources.isEmpty) {
                     streamSource = source
                     streams = StreamRequest(target: target, model: model, selection: selection)
                 } else {
@@ -802,7 +814,6 @@ enum CatalogAccess: Equatable {
 /// Zoom source IDs for the stream page: the control the person tapped.
 enum StreamZoom {
     static let play = "streams-play"
-    static let shuffle = "streams-shuffle"
 
     static func episode(_ coordinates: EpisodeCoordinates) -> String {
         "streams-episode-\(coordinates.season)-\(coordinates.episode)"

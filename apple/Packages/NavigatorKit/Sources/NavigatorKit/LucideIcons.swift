@@ -21,6 +21,8 @@ public enum Lucide: String, CaseIterable, Sendable {
     case cctv = "cctv"
     /// Lucide `check` (`Check` in mobile).
     case check = "check"
+    /// Lucide `chevron-down` (`ChevronDown` in the Apple app only).
+    case chevronDown = "chevron-down"
     /// Lucide `chevron-left` (`ChevronLeft` in mobile).
     case chevronLeft = "chevron-left"
     /// Lucide `chevron-right` (`ChevronRight` in mobile).
@@ -49,6 +51,8 @@ public enum Lucide: String, CaseIterable, Sendable {
     case drama = "drama"
     /// Lucide `external-link` (`ExternalLink` in mobile).
     case externalLink = "external-link"
+    /// Lucide `eye` (`Eye` in the Apple app only).
+    case eye = "eye"
     /// Lucide `fast-forward` (`FastForward` in mobile).
     case fastForward = "fast-forward"
     /// Lucide `film` (`Film` in mobile).
@@ -202,6 +206,10 @@ public enum Lucide: String, CaseIterable, Sendable {
             [
                 .path("M20 6 9 17l-5-5"),
             ]
+        case .chevronDown:
+            [
+                .path("m6 9 6 6 6-6"),
+            ]
         case .chevronLeft:
             [
                 .path("m15 18-6-6 6-6"),
@@ -284,6 +292,11 @@ public enum Lucide: String, CaseIterable, Sendable {
                 .path("M15 3h6v6"),
                 .path("M10 14 21 3"),
                 .path("M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"),
+            ]
+        case .eye:
+            [
+                .path("M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"),
+                .circle(cx: 12, cy: 12, r: 3),
             ]
         case .fastForward:
             [
