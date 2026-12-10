@@ -503,8 +503,12 @@ struct TitleScreen: View {
     private func choose(_ request: StreamRequest, _ source: JellyfinMediaSource) {
         #if os(iOS)
         if request.purpose == .download {
-            // The Download pill under the page shows the progress.
-            if let service = app.service {
+            // The Download pill under the page shows the progress. A file
+            // already on the device is not saved twice.
+            let saved = downloads.records(for: app.downloadAccount).contains {
+                $0.item.id == request.item.id && $0.mediaSourceID == source.id
+            }
+            if !saved, let service = app.service {
                 downloadState.download(request.item, source: source, service: service, downloads: downloads, haptics: haptics)
             }
             streams = nil

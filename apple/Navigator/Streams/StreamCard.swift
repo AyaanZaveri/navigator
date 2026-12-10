@@ -8,6 +8,11 @@ import SwiftUI
 struct StreamCard: View {
     let source: JellyfinMediaSource
     var hint = "Play this stream"
+    #if os(iOS)
+    /// On the download page: a small ring after the size, since the whole
+    /// card downloads. Nil hides it.
+    var downloadPhase: DownloadPhase?
+    #endif
     let select: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -42,6 +47,9 @@ struct StreamCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenLabel)
         .accessibilityHint(hint)
+        #if os(iOS)
+        .accessibilityValue(downloadPhase.map { $0 == .none ? "" : $0.spokenValue } ?? "")
+        #endif
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("stream-card-\(source.id)")
     }
@@ -58,9 +66,12 @@ struct StreamCard: View {
                             LucideIcon(.zap, size: 14, filled: true)
                                 .foregroundStyle(Color(hex: 0xEAB308))
                         }
+                        // The source finishes the version's name ("2160p
+                        // Remux"): the heading's size, a lighter weight and
+                        // the muted color.
                         if source.resolution != nil, let label = source.source {
                             Text(label)
-                                .navigatorFont(.metadata)
+                                .navigatorFont(TypeRole.streamHeading.face(.medium))
                                 .foregroundStyle(Palette.mutedForeground)
                         }
                     }
@@ -72,6 +83,11 @@ struct StreamCard: View {
                             .monospacedDigit()
                             .foregroundStyle(Palette.foreground)
                     }
+                    #if os(iOS)
+                    if let downloadPhase {
+                        DownloadRing(phase: downloadPhase, diameter: 18, tint: Palette.foreground, stroke: 1.5)
+                    }
+                    #endif
                 }
                 if !source.stars.isEmpty {
                     HStack(spacing: Spacing.xxs) {

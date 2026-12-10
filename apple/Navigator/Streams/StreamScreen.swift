@@ -90,6 +90,9 @@ struct StreamScreen: View {
     let choose: (StreamRequest, JellyfinMediaSource) -> Void
 
     @Environment(AppModel.self) private var app
+    #if os(iOS)
+    @Environment(DownloadManager.self) private var downloads
+    #endif
     @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -344,8 +347,10 @@ struct StreamScreen: View {
                     #if os(iOS)
                     HStack(spacing: Spacing.s) {
                         if request.purpose == .download {
-                            StreamCard(source: source, hint: "Downloads this file") { select(source) }
-                            StreamDownloadAction(item: request.item, source: source) { select(source) }
+                            // The whole card downloads, so its ring sits
+                            // after the size instead of beside the card.
+                            StreamCard(source: source, hint: "Downloads this file",
+                                       downloadPhase: downloadPhase(source)) { select(source) }
                         } else {
                             StreamCard(source: source) { select(source) }
                             StreamDownloadAction(item: request.item, source: source)
@@ -377,6 +382,14 @@ struct StreamScreen: View {
     }
 
     // MARK: Actions
+
+    #if os(iOS)
+    private func downloadPhase(_ source: JellyfinMediaSource) -> DownloadPhase {
+        DownloadPhase(downloads.records(for: app.downloadAccount).first {
+            $0.item.id == request.item.id && $0.mediaSourceID == source.id
+        })
+    }
+    #endif
 
     private func select(_ source: JellyfinMediaSource) {
         choose(request, source)
