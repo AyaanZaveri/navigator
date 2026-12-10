@@ -20,8 +20,10 @@ public enum ArtworkRetry {
 /// Hero copy rules from the mobile app's `lib/hero-presentation.ts`.
 public enum HeroPresentation {
     /// One quiet line: the media type, up to two genres and the age rating.
-    /// Year, runtime and scores stay on the title page.
-    public static func metadata(for item: MediaItem) -> [String] {
+    /// Year, runtime and scores stay on the title page. The title page
+    /// repeats the line under its logo without the rating, which its fact
+    /// chips already show.
+    public static func metadata(for item: MediaItem, rating: Bool = true) -> [String] {
         var seen = Set<String>()
         let genres = item.genres
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -29,8 +31,8 @@ public enum HeroPresentation {
             .prefix(2)
         var parts = [item.kind == .series ? "TV show" : "Movie"]
         parts += genres
-        if let rating = item.officialRating?.trimmingCharacters(in: .whitespacesAndNewlines), !rating.isEmpty {
-            parts.append(rating)
+        if rating, let certification = item.officialRating?.trimmingCharacters(in: .whitespacesAndNewlines), !certification.isEmpty {
+            parts.append(certification)
         }
         return parts
     }

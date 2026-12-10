@@ -216,12 +216,11 @@ private struct SynopsisPressStyle: ButtonStyle {
 
 // MARK: Credits
 
-/// Genres, Creator, Director and Writer beside a label column as wide as
+/// Creator, Director and Writer beside a label column as wide as
 /// the longest label. The block fills the content column and reads from the
 /// leading edge, even on phones where the facts above it are centered. At
 /// large text sizes the values stack under their labels.
 struct TitleCredits: View {
-    let genres: [String]
     let creators: [String]
     let directors: [String]
     let writers: [String]
@@ -231,10 +230,10 @@ struct TitleCredits: View {
 
     /// Each row's label and values, in order. A label is plural for more
     /// than one value.
-    private var rows: [(label: String, values: [String], dotted: Bool)] {
-        [("Genre", genres, true), ("Creator", creators, false), ("Director", directors, false), ("Writer", writers, false)]
+    private var rows: [(label: String, values: [String])] {
+        [("Creator", creators), ("Director", directors), ("Writer", writers)]
             .filter { !$0.1.isEmpty }
-            .map { ($0.1.count > 1 ? "\($0.0)s" : $0.0, $0.1, $0.2) }
+            .map { ($0.1.count > 1 ? "\($0.0)s" : $0.0, $0.1) }
     }
 
     /// The gap between the label column and the values.
@@ -259,27 +258,15 @@ struct TitleCredits: View {
         let stacked = labelWidth + Self.columnGap > width * 0.3
         VStack(alignment: .leading, spacing: Spacing.s) {
             ForEach(rows, id: \.label) { row in
-                self.row(row.label, labelWidth: labelWidth, stacked: stacked) { value(row.values, dotted: row.dotted) }
+                self.row(row.label, labelWidth: labelWidth, stacked: stacked) { value(row.values) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("title-credits")
     }
 
-    /// The values in one run of text. Genres are a list of tags, so muted
-    /// dots part them; names read as a list, so commas part them. A
-    /// no-break space keeps each dot on the line of the genre before it.
-    private func value(_ values: [String], dotted: Bool) -> some View {
-        var text = AttributedString()
-        for (index, value) in values.enumerated() {
-            if index > 0 {
-                var separator = AttributedString(dotted ? "\u{00A0}\u{00B7} " : ", ")
-                if dotted { separator.foregroundColor = Palette.mutedForeground }
-                text += separator
-            }
-            text += AttributedString(value)
-        }
-        return Text(text)
+    private func value(_ names: [String]) -> some View {
+        Text(names.joined(separator: ", "))
             .navigatorFont(.caption)
             .foregroundStyle(Palette.foreground)
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -265,8 +265,17 @@ struct TitleScreen: View {
         let roomy = page.roomy
         return VStack(alignment: .leading, spacing: roomy ? 32 : 20) {
             VStack(alignment: roomy ? .leading : .center, spacing: 20) {
-                TitleFacts(content: .init(model: model), centered: !roomy)
-                    .frame(maxWidth: .infinity, alignment: roomy ? .leading : .center)
+                // The Home hero's line under the logo, so the title keeps the
+                // same identity from the hero to its page. It sits the hero's
+                // gap under the logo, closer than the facts sit under it, so
+                // it reads with the logo.
+                VStack(alignment: roomy ? .leading : .center, spacing: Spacing.l) {
+                    MetadataLine(parts: identityLine, role: roomy ? .metadataWide : .metadata,
+                                 alignment: roomy ? .leading : .center)
+                        .padding(.top, metrics.heroIdentityGap - page.identityGap)
+                    TitleFacts(content: .init(model: model), centered: !roomy)
+                }
+                .frame(maxWidth: .infinity, alignment: roomy ? .leading : .center)
                 actions
                     .frame(maxWidth: TitleLayout.actionsMaxWidth(roomy: roomy).map { CGFloat($0) })
                 if let playError {
@@ -314,15 +323,21 @@ struct TitleScreen: View {
         }
     }
 
+    /// The media type and up to two genres, as on the Home hero.
+    private var identityLine: [String] {
+        var item = model.item
+        if let genres = model.details?.genres, !genres.isEmpty { item.genres = genres }
+        return HeroPresentation.metadata(for: item, rating: false)
+    }
+
     @ViewBuilder
     private func credits(width: CGFloat) -> some View {
-        let genres = model.details?.genres ?? model.item.genres
         let crew = model.details?.crew ?? []
         let creators = Self.names(crew, credit: "Creator")
         let directors = Self.names(crew, credit: "Director")
         let writers = Self.names(crew, credit: "Writer")
-        if !genres.isEmpty || !creators.isEmpty || !directors.isEmpty || !writers.isEmpty {
-            TitleCredits(genres: genres, creators: creators, directors: directors, writers: writers, width: width)
+        if !creators.isEmpty || !directors.isEmpty || !writers.isEmpty {
+            TitleCredits(creators: creators, directors: directors, writers: writers, width: width)
         }
     }
 

@@ -266,6 +266,7 @@ struct HeroPresentationTests {
     @Test func typeTwoGenresAndRating() {
         let show = MediaItem(id: "s", kind: .series, name: "Show", officialRating: " TV-14 ", genres: ["Drama", " Drama", "Comedy", "Crime"])
         #expect(HeroPresentation.metadata(for: show) == ["TV show", "Drama", "Comedy", "TV-14"])
+        #expect(HeroPresentation.metadata(for: show, rating: false) == ["TV show", "Drama", "Comedy"])
         let movie = MediaItem(id: "m", kind: .movie, name: "Movie")
         #expect(HeroPresentation.metadata(for: movie) == ["Movie"])
     }
