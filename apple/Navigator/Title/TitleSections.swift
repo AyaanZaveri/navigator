@@ -239,7 +239,7 @@ struct TitleCredits: View {
 
     /// The gap between the label column and the values. The genre pills and
     /// the names share the one leading edge it makes.
-    private static let columnGap = Spacing.m
+    private static let columnGap = Spacing.s
 
     /// Centers the label line on the first row of chips.
     private static let chipLabelInset = (ControlMetrics.chipHeight - (TypeRole.caption.lineHeight ?? 20)) / 2
