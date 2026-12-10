@@ -45,7 +45,7 @@ struct PlayerLayoutTests {
         #expect(cutout.drawerBottomInset == 24)
         #expect(cutout.drawerTrailingInset == 8)
         #expect(cutout.drawerTrailingRadius == 24)
-        #expect(cutout.drawerWidth == 320)
+        #expect(cutout.drawerWidth == 360)
         #expect(cutout.bottomPadding == 32)
         let reversed = metrics(1000, 449, bottom: 24, right: 67)
         #expect(reversed.horizontalInset == cutout.horizontalInset)
@@ -66,6 +66,9 @@ struct PlayerLayoutTests {
         #expect(islandRight.drawerTrailingInset == 59)
         #expect(islandRight.drawerTrailingRadius == 24)
         #expect(metrics(956, 440, bottom: 21, left: 62, right: 62, iPhone: true).drawerTrailingRadius == 54)
+        // 42% of the safe width between the sensor housing insets.
+        #expect(islandLeft.drawerWidth == 308)
+        #expect(metrics(956, 440, bottom: 21, left: 62, right: 62, iPhone: true).drawerWidth == 349)
         let portrait = metrics(393, 852, top: 59, bottom: 34, iPhone: true)
         #expect(portrait.drawerTrailingInset == 8)
         #expect(portrait.drawerTrailingRadius == 24)
