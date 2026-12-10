@@ -18,13 +18,15 @@ struct ScreenHeader: View {
 
 /// The groups of the Open source licenses list, in the order and with the
 /// titles of `mobile/lib/open-source-licenses.ts`. Swift packages stand where
-/// mobile lists its JavaScript packages.
+/// mobile lists its JavaScript packages. Data and services credits the
+/// online services Navigator reads, which have no license file.
 enum LicenseGroup: String, CaseIterable, Sendable {
     case app
     case playback
     case images
     case design
     case packages
+    case services
 
     var title: String {
         switch self {
@@ -33,49 +35,90 @@ enum LicenseGroup: String, CaseIterable, Sendable {
         case .images: "Images"
         case .design: "Fonts and components"
         case .packages: "Swift packages"
+        case .services: "Data and services"
         }
     }
 }
 
 /// Open source software in the native app, with its license text from
-/// `DesignSystem/Licenses`. List only what the app target links or bundles,
-/// and update versions with `Package.resolved`. The playback entries follow
+/// `DesignSystem/Licenses`, and the online services it uses. List only what
+/// the app target links, bundles or calls, and update versions with
+/// `Package.resolved`. The playback entries follow
 /// `FFmpegBuild/LICENSES/README.md`; AetherEngine's line-art scaler is
 /// generated from Anime4K. SMBClient, swift-system and LibTrueHD resolve
-/// but are not linked.
+/// but are not linked. Each logo's source is in `CreditLogos-NOTICE.txt`.
 struct BundledLicense: Identifiable, Sendable {
+    enum Kind: Sendable {
+        /// Software with a license and license files.
+        case software
+        /// An online service. It has no license file; `use` says what
+        /// Navigator uses it for.
+        case service
+    }
+
     let id: String
     let name: String
+    let kind: Kind
     var version: String?
-    let license: String
+    /// The license of software, such as "MIT".
+    var license: String?
+    /// What Navigator uses a service for, such as "Ratings".
+    var use: String?
     var url: URL?
     let group: LicenseGroup
+    let logo: CreditLogo
     /// Text resources in display order, without the `.txt` extension.
-    let resources: [String]
+    var resources: [String] = []
+    /// A short notice under the details, such as an attribution a service
+    /// requires.
+    var note: String?
+
+    static func software(_ id: String, _ name: String, version: String? = nil, license: String, url: String? = nil,
+                         group: LicenseGroup, logo: CreditLogo, resources: [String]) -> BundledLicense {
+        BundledLicense(id: id, name: name, kind: .software, version: version, license: license,
+                       url: url.flatMap(URL.init(string:)), group: group, logo: logo, resources: resources)
+    }
+
+    static func service(_ id: String, _ name: String, use: String, url: String, logo: CreditLogo, note: String) -> BundledLicense {
+        BundledLicense(id: id, name: name, kind: .service, use: use, url: URL(string: url), group: .services, logo: logo, note: note)
+    }
 
     static let all: [BundledLicense] = [
-        BundledLicense(id: "navigator", name: "Navigator", license: "GPL-3.0-only", url: URL(string: "https://github.com/AyaanZaveri/navigator"), group: .app, resources: ["Navigator-LICENSE"]),
-        BundledLicense(id: "aetherengine", name: "AetherEngine", version: "7.79.1", license: "LGPL-3.0 with App Store exception", url: URL(string: "https://github.com/superuser404notfound/AetherEngine/tree/7.79.1"), group: .playback, resources: ["AetherEngine-LICENSE", "Navigator-LICENSE"]),
-        BundledLicense(id: "anime4k", name: "Anime4K", license: "MIT", url: URL(string: "https://github.com/bloc97/Anime4K"), group: .playback, resources: ["Anime4K-LICENSE"]),
-        BundledLicense(id: "dav1d", name: "dav1d", version: "1.5.5", license: "BSD-2-Clause", url: URL(string: "https://github.com/superuser404notfound/FFmpegBuild/tree/4.0.1"), group: .playback, resources: ["dav1d-LICENSE"]),
-        BundledLicense(id: "ffmpeg", name: "FFmpeg", version: "n9.1 (FFmpegBuild 4.0.1)", license: "LGPL-2.1-or-later", url: URL(string: "https://github.com/superuser404notfound/FFmpegBuild/tree/4.0.1"), group: .playback, resources: ["FFmpeg-LGPL-2.1"]),
-        BundledLicense(id: "libdovi", name: "libdovi (dovi_tool)", version: "LibDovi 2.2.0", license: "MIT", url: URL(string: "https://github.com/quietvoid/dovi_tool"), group: .playback, resources: ["dovi_tool-LICENSE", "LibDovi-LICENSE"]),
-        BundledLicense(id: "libzvbi", name: "libzvbi", version: "0.2.46", license: "LGPL-2.0-or-later and MIT", url: URL(string: "https://github.com/superuser404notfound/FFmpegBuild/tree/4.0.1"), group: .playback, resources: ["FFmpeg-LGPL-2.1", "libzvbi-ure-LICENSE"]),
-        BundledLicense(id: "zimg", name: "zimg", version: "3.0.6", license: "WTFPL", url: URL(string: "https://github.com/superuser404notfound/FFmpegBuild/tree/4.0.1"), group: .playback, resources: ["zimg-LICENSE"]),
-        BundledLicense(id: "network-logos", name: "Network logos", license: "Public domain and CC0-1.0", group: .images, resources: ["NetworkLogos-NOTICE"]),
-        BundledLicense(id: "lucide", name: "Lucide", version: "1.82.0", license: "ISC", url: URL(string: "https://github.com/lucide-icons/lucide"), group: .design, resources: ["Lucide-LICENSE"]),
-        BundledLicense(id: "sunghyun-sans", name: "Sunghyun Sans", license: "OFL-1.1", url: URL(string: "https://github.com/anaclumos/sunghyun-sans"), group: .design, resources: ["SunghyunSans-LICENSE"]),
-        BundledLicense(id: "get", name: "Get", version: "2.2.1", license: "MIT", url: URL(string: "https://github.com/kean/Get"), group: .packages, resources: ["Get-LICENSE"]),
-        BundledLicense(id: "jellyfin-sdk-swift", name: "jellyfin-sdk-swift", version: "3.4.0", license: "MPL-2.0", url: URL(string: "https://github.com/jellyfin/jellyfin-sdk-swift"), group: .packages, resources: ["JellyfinSDKSwift-LICENSE"]),
-        BundledLicense(id: "swift-atomics", name: "swift-atomics", version: "1.3.1", license: "Apache-2.0 WITH Swift-exception", url: URL(string: "https://github.com/apple/swift-atomics"), group: .packages, resources: ["SwiftAtomics-LICENSE"]),
-        BundledLicense(id: "swift-collections", name: "swift-collections", version: "1.7.7", license: "Apache-2.0 WITH Swift-exception", url: URL(string: "https://github.com/apple/swift-collections"), group: .packages, resources: ["SwiftCollections-LICENSE"]),
-        BundledLicense(id: "swift-nio", name: "swift-nio", version: "2.105.3", license: "Apache-2.0", url: URL(string: "https://github.com/apple/swift-nio"), group: .packages, resources: ["SwiftNIO-LICENSE", "SwiftNIO-NOTICE"]),
-        BundledLicense(id: "swift-nio-transport-services", name: "swift-nio-transport-services", version: "1.28.0", license: "Apache-2.0", url: URL(string: "https://github.com/apple/swift-nio-transport-services"), group: .packages, resources: ["SwiftNIOTransportServices-LICENSE"]),
+        .software("navigator", "Navigator", license: "GPL-3.0-only", url: "https://github.com/AyaanZaveri/navigator", group: .app, logo: .appIcon("credit-navigator"), resources: ["Navigator-LICENSE"]),
+        .software("aetherengine", "AetherEngine", version: "7.79.1", license: "LGPL-3.0 with App Store exception", url: "https://github.com/superuser404notfound/AetherEngine/tree/7.79.1", group: .playback, logo: .color("credit-aetherengine"), resources: ["AetherEngine-LICENSE", "Navigator-LICENSE"]),
+        .software("anime4k", "Anime4K", license: "MIT", url: "https://github.com/bloc97/Anime4K", group: .playback, logo: .monogram("A"), resources: ["Anime4K-LICENSE"]),
+        .software("dav1d", "dav1d", version: "1.5.5", license: "BSD-2-Clause", url: "https://github.com/superuser404notfound/FFmpegBuild/tree/4.0.1", group: .playback, logo: .color("credit-dav1d"), resources: ["dav1d-LICENSE"]),
+        .software("ffmpeg", "FFmpeg", version: "n9.1 (FFmpegBuild 4.0.1)", license: "LGPL-2.1-or-later", url: "https://github.com/superuser404notfound/FFmpegBuild/tree/4.0.1", group: .playback, logo: .color("credit-ffmpeg"), resources: ["FFmpeg-LGPL-2.1"]),
+        .software("libdovi", "libdovi (dovi_tool)", version: "LibDovi 2.2.0", license: "MIT", url: "https://github.com/quietvoid/dovi_tool", group: .playback, logo: .monogram("D"), resources: ["dovi_tool-LICENSE", "LibDovi-LICENSE"]),
+        .software("libzvbi", "libzvbi", version: "0.2.46", license: "LGPL-2.0-or-later and MIT", url: "https://github.com/superuser404notfound/FFmpegBuild/tree/4.0.1", group: .playback, logo: .monogram("Z"), resources: ["FFmpeg-LGPL-2.1", "libzvbi-ure-LICENSE"]),
+        .software("zimg", "zimg", version: "3.0.6", license: "WTFPL", url: "https://github.com/superuser404notfound/FFmpegBuild/tree/4.0.1", group: .playback, logo: .monogram("Z"), resources: ["zimg-LICENSE"]),
+        .software("network-logos", "Network logos", license: "Public domain and CC0-1.0", group: .images, logo: .symbol(.tv), resources: ["NetworkLogos-NOTICE"]),
+        .software("credit-logos", "Credit logos", license: "Trademarks of their owners", group: .images, logo: .symbol(.palette), resources: ["CreditLogos-NOTICE"]),
+        .software("lucide", "Lucide", version: "1.82.0", license: "ISC", url: "https://github.com/lucide-icons/lucide", group: .design, logo: .color("credit-lucide"), resources: ["Lucide-LICENSE"]),
+        .software("sunghyun-sans", "Sunghyun Sans", license: "OFL-1.1", url: "https://github.com/anaclumos/sunghyun-sans", group: .design, logo: .monogram("Aa"), resources: ["SunghyunSans-LICENSE"]),
+        .software("get", "Get", version: "2.2.1", license: "MIT", url: "https://github.com/kean/Get", group: .packages, logo: .color("credit-get"), resources: ["Get-LICENSE"]),
+        .software("jellyfin-sdk-swift", "jellyfin-sdk-swift", version: "3.4.0", license: "MPL-2.0", url: "https://github.com/jellyfin/jellyfin-sdk-swift", group: .packages, logo: .color("credit-jellyfin"), resources: ["JellyfinSDKSwift-LICENSE"]),
+        .software("swift-atomics", "swift-atomics", version: "1.3.1", license: "Apache-2.0 WITH Swift-exception", url: "https://github.com/apple/swift-atomics", group: .packages, logo: .color("credit-swift"), resources: ["SwiftAtomics-LICENSE"]),
+        .software("swift-collections", "swift-collections", version: "1.7.7", license: "Apache-2.0 WITH Swift-exception", url: "https://github.com/apple/swift-collections", group: .packages, logo: .color("credit-swift"), resources: ["SwiftCollections-LICENSE"]),
+        .software("swift-nio", "swift-nio", version: "2.105.3", license: "Apache-2.0", url: "https://github.com/apple/swift-nio", group: .packages, logo: .color("credit-swift"), resources: ["SwiftNIO-LICENSE", "SwiftNIO-NOTICE"]),
+        .software("swift-nio-transport-services", "swift-nio-transport-services", version: "1.28.0", license: "Apache-2.0", url: "https://github.com/apple/swift-nio-transport-services", group: .packages, logo: .color("credit-swift"), resources: ["SwiftNIOTransportServices-LICENSE"]),
+        .service("jellyfin", "Jellyfin", use: "Media server", url: "https://jellyfin.org", logo: .color("credit-jellyfin"),
+                 note: "Navigator plays your library from the Jellyfin server you sign in to. The Jellyfin logo is licensed under CC BY-SA 4.0 by the Jellyfin contributors."),
+        .service("tmdb", "TMDB", use: "Title details and artwork", url: "https://www.themoviedb.org", logo: .color("credit-tmdb"),
+                 note: "Navigator gets title details, artwork and logos from TMDB when you add a TMDB read access token. This product uses the TMDB API but is not endorsed or certified by TMDB."),
+        .service("cinemeta", "Cinemeta", use: "Title details and artwork", url: "https://www.stremio.com", logo: .color("credit-cinemeta"),
+                 note: "Cinemeta is the catalog service from Stremio. Depending on your metadata source, Navigator gets title details and artwork from it."),
+        .service("mdblist", "MDBList", use: "Ratings", url: "https://mdblist.com", logo: .color("credit-mdblist"),
+                 note: "Navigator gets Rotten Tomatoes scores from MDBList when you add an MDBList API key."),
+        .service("imdb", "IMDb", use: "Ratings", url: "https://www.imdb.com", logo: .color("credit-imdb"),
+                 note: "Navigator shows IMDb ratings from your Jellyfin server or Cinemeta. IMDb, IMDbPro, STARmeter and all related logos are trademarks of IMDb.com, Inc. or its affiliates."),
+        .service("rotten-tomatoes", "Rotten Tomatoes", use: "Ratings", url: "https://www.rottentomatoes.com", logo: .color("tomatometer-fresh"),
+                 note: "Navigator shows Tomatometer scores from Rotten Tomatoes, which MDBList provides. Rotten Tomatoes and the Tomatometer logos are trademarks of Fandango."),
     ]
 
-    /// The muted line under a name, for example "1.82.0 · ISC".
+    /// The muted line under a name, for example "1.82.0 · ISC" or "Ratings".
     var summary: String {
-        version.map { "\($0) · \(license)" } ?? license
+        [version, license ?? use].compactMap(\.self).joined(separator: " · ")
     }
 
     /// The license texts from the app bundle, as written, so line breaks
@@ -123,26 +166,40 @@ struct BundledLicense: Identifiable, Sendable {
 }
 
 /// The open source list as a grouped list: one section per group and a row
-/// per item with its version and license. Pushed with `Route.licenses`.
+/// per item with its logo, version and license. Pushed with `Route.licenses`.
 struct LicensesView: View {
+    /// The logo column, in points. Every row draws its logo in this square,
+    /// so the names line up.
+    static let logoSize: CGFloat = 24
+
     var body: some View {
         Form {
             ForEach(BundledLicense.sections, id: \.group) { section in
                 Section {
                     ForEach(section.entries) { license in
                         NavigationLink(value: RoutePush(route: .license(id: license.id))) {
-                            SubtitleRow(title: license.name, subtitle: license.summary)
+                            HStack(spacing: Spacing.m) {
+                                CreditLogoView(logo: license.logo, size: Self.logoSize)
+                                SubtitleRow(title: license.name, subtitle: license.summary)
+                                    // A letter tile is text too: start the separator at the name.
+                                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+                            }
                         }
                         .accessibilityLabel("\(license.name), \(license.summary)")
-                        .accessibilityHint("Shows the license text")
+                        .accessibilityHint(license.kind == .service ? "Shows how Navigator uses this service" : "Shows the license text")
                         .accessibilityIdentifier("license-\(license.id)")
                     }
                 } header: {
                     ListHeader(section.group.title)
                         .accessibilityIdentifier("license-group-\(section.group.rawValue)")
                 } footer: {
-                    if section.group == LicenseGroup.allCases.last {
+                    switch section.group {
+                    case .packages:
                         ListFooter("Navigator uses this open source software. Select an item to read its license.")
+                    case .services:
+                        ListFooter("Navigator gets data from these services. Their names and logos are trademarks of their owners.")
+                    default:
+                        EmptyView()
                     }
                 }
                 .groupedRows()
@@ -157,8 +214,10 @@ struct LicensesView: View {
     }
 }
 
-/// One license: its version, license and source link, then each license
-/// file in its own section. Pushed with `Route.license(id:)`.
+/// One entry, under its logo. Software shows its version, license and
+/// source link, then each license file in its own section. A service shows
+/// what Navigator uses it for, a link to its website and its notice.
+/// Pushed with `Route.license(id:)`.
 struct LicenseView: View {
     @Environment(\.openURL) private var openURL
     @Environment(HapticsService.self) private var haptics
@@ -196,25 +255,24 @@ struct LicenseView: View {
                 if let version = license.version {
                     LabeledContent("Version", value: version)
                 }
-                LabeledContent("License", value: license.license)
-                if let url = license.url {
-                    Button {
-                        haptics.play(.selection)
-                        openURL(url) { accepted in openFailed = !accepted }
-                    } label: {
-                        HStack {
-                            Text("View source code")
-                            Spacer(minLength: Spacing.s)
-                            LucideIcon(.externalLink, size: 17)
-                                .foregroundStyle(Palette.mutedForeground)
-                        }
-                    }
-                    .accessibilityHint("Opens the source code in your browser")
-                    .accessibilityIdentifier("license-source")
+                if let value = license.license {
+                    LabeledContent("License", value: value)
                 }
+                if let use = license.use {
+                    LabeledContent("Used for", value: use)
+                }
+                if let url = license.url {
+                    linkRow(license.kind == .service ? .website : .source, url: url)
+                }
+            } header: {
+                CreditLogoView(logo: license.logo, size: 56)
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, Spacing.s)
             } footer: {
-                if texts.isEmpty {
-                    ListFooter("This package does not include a license file. Its package details list the \(license.license) license.")
+                if license.kind == .software, texts.isEmpty, let value = license.license {
+                    ListFooter("This package does not include a license file. Its package details list the \(value) license.")
+                } else if let note = license.note {
+                    ListFooter(note)
                 }
             }
             .groupedRows()
@@ -237,5 +295,26 @@ struct LicenseView: View {
             }
         }
         .groupedList()
+    }
+
+    private enum LinkKind {
+        case source, website
+    }
+
+    /// A row that opens the source code or the website in the browser.
+    private func linkRow(_ kind: LinkKind, url: URL) -> some View {
+        Button {
+            haptics.play(.selection)
+            openURL(url) { accepted in openFailed = !accepted }
+        } label: {
+            HStack {
+                Text(kind == .source ? "View source code" : "Visit website")
+                Spacer(minLength: Spacing.s)
+                LucideIcon(.externalLink, size: 17)
+                    .foregroundStyle(Palette.mutedForeground)
+            }
+        }
+        .accessibilityHint(kind == .source ? "Opens the source code in your browser" : "Opens the website in your browser")
+        .accessibilityIdentifier(kind == .source ? "license-source" : "license-website")
     }
 }

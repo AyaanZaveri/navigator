@@ -411,13 +411,27 @@ crops the title page to the hero's height.
 ### Licenses
 
 `LicensesView` lists `BundledLicense.all` as a grouped list, one section
-per group (Navigator, Playback, Images, Fonts and components, then Swift
-packages in place of JavaScript packages). `LicenseView` shows the version,
-license and a View source code row, then each license file in its own
-section. `BundledLicense.reflow(_:)` joins the hard-wrapped lines of each
-paragraph so the text wraps to the screen. List only what the app links or
-bundles. To add one, put its license text files in `DesignSystem/Licenses`
-and add a `BundledLicense` entry with its group, version and source URL.
+per group (Navigator, Playback, Images, Fonts and components, Swift packages
+in place of JavaScript packages, then Data and services). Each row starts
+with the entry's logo in a 24-point square (`CreditLogoView`), so the names
+line up. `LicenseView` shows the logo larger, then the version, license and
+a View source code row, then each license file in its own section.
+`BundledLicense.reflow(_:)` joins the hard-wrapped lines of each paragraph
+so the text wraps to the screen. List only what the app links, bundles or
+calls.
+
+- To add software, put its license text files in `DesignSystem/Licenses`
+  and add a `.software(...)` entry with its group, version, source URL and
+  logo.
+- To add a service, add a `.service(...)` entry with what Navigator uses it
+  for, its website, its logo and a note. Put any attribution the service
+  requires in the note.
+- A logo is a `credit-<id>` image set in `Assets.xcassets`: an SVG with
+  `preserves-vector-representation` when the owner publishes one, else a
+  180-pixel PNG. Use `.color` for a logo in its own colors (give a black or
+  white mark a dark appearance variant), `.appIcon` for a square app icon,
+  and `.symbol` or `.monogram` when no logo exists. Add the logo's source and
+  license to `CreditLogos-NOTICE.txt`.
 
 ## Testing
 
