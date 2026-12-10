@@ -127,8 +127,8 @@ struct DownloadShelfCard: View {
     @Environment(\.zoomNamespace) private var zoomNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Keeps the ring on the card for a moment after the last file
-    /// finishes, so its check and glow show before the genre returns.
+    /// Keeps "Downloaded" on the card for a moment after the last file
+    /// finishes, before the genre returns.
     @State private var holdsRing = false
 
     private var phase: DownloadPhase { title.phase }
@@ -200,15 +200,23 @@ struct DownloadShelfCard: View {
                     Wordmark.posterCardSize(cardWidth: Double(width), aspect: aspect, bounds: bounds)
                 }
             )
-            Group {
-                if showsStatus {
-                    status
-                        .transition(.opacity)
-                } else if let genre = title.genre {
-                    Text(genre)
-                        .transition(.opacity)
+            // Each label replaces the one before it whole: the old one fades
+            // out, then the new one fades in. Letters never morph between
+            // labels of different widths, and two centered labels never
+            // show over each other.
+            ZStack {
+                Group {
+                    switch bandLabel {
+                    case .progress: status
+                    case .finished: finished
+                    case .genre(let genre): Text(genre)
+                    case nil: EmptyView()
+                    }
                 }
+                .id(bandLabel)
+                .transition(labelSwap)
             }
+            .animation(Motion.easeOut(0.2), value: bandLabel)
             .navigatorFont(.chip)
             .foregroundStyle(.white.opacity(0.8))
             .lineLimit(1)
@@ -217,6 +225,32 @@ struct DownloadShelfCard: View {
         }
         .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
         .padding(.bottom, (width * 0.07).rounded())
+    }
+
+    private enum BandLabel: Hashable {
+        case progress, finished, genre(String)
+    }
+
+    private var bandLabel: BandLabel? {
+        if phase != .ready { return .progress }
+        if holdsRing { return .finished }
+        return title.genre.map(BandLabel.genre)
+    }
+
+    private var labelSwap: AnyTransition {
+        .asymmetric(
+            insertion: .opacity.animation(Motion.easeOut(0.2).delay(0.1)),
+            removal: .opacity.animation(Motion.easeOut(0.1))
+        )
+    }
+
+    /// The closed ring and its check, in the label's color, then
+    /// "Downloaded".
+    private var finished: some View {
+        HStack(spacing: 5) {
+            DownloadRing(phase: .ready, diameter: 11, tint: .white.opacity(0.8), track: .white.opacity(0.25), stroke: 1.4)
+            Text("Downloaded")
+        }
     }
 
     private var status: some View {

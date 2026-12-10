@@ -100,10 +100,11 @@ enum DownloadPhase: Equatable {
 ///
 /// Rings 32 points and larger show the percent inside; smaller rings stay
 /// empty and the surrounding label carries the number. When a download
-/// finishes while the ring is on screen, the ring closes, turns the primary
-/// color and gives one soft glow. Reduce Motion keeps the color change,
-/// cross-fades the glyph without scale, blur or glow, and fills the arc
-/// without easing.
+/// finishes while the ring is on screen, the ring closes and the check
+/// swaps in, in the ring's own color: the check is the signal, so the ring
+/// adds no accent color or glow beside the text it sits in. Reduce Motion
+/// cross-fades the glyph without scale or blur and fills the arc without
+/// easing.
 ///
 /// The ring is decorative for VoiceOver: label the control that holds it and
 /// use `DownloadPhase.spokenValue` for its value.
@@ -120,7 +121,6 @@ struct DownloadRing: View {
     var stroke: CGFloat?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var finishes = 0
 
     private var lineWidth: CGFloat { stroke ?? (diameter >= 32 ? 2.5 : 2) }
     private var showsNumber: Bool { diameter >= 32 }
@@ -146,7 +146,6 @@ struct DownloadRing: View {
 
     private var arcColor: Color {
         switch phase {
-        case .ready: Palette.primary
         case .failed: Palette.destructive
         default: tint
         }
@@ -172,10 +171,6 @@ struct DownloadRing: View {
         }
         .padding(lineWidth / 2)
         .frame(width: diameter, height: diameter)
-        .background { glow }
-        .onChange(of: phase == .ready) { wasReady, isReady in
-            if isReady, !wasReady { finishes += 1 }
-        }
         .accessibilityHidden(true)
     }
 
@@ -234,7 +229,7 @@ struct DownloadRing: View {
                     .transition(swap)
             case .check:
                 LucideIcon(.check, size: iconSize, strokeWidth: glyphStroke(iconSize))
-                    .foregroundStyle(Palette.primary)
+                    .foregroundStyle(tint)
                     .transition(swap)
             case .empty:
                 Color.clear
@@ -246,38 +241,6 @@ struct DownloadRing: View {
     /// The contextual icon swap: scale from 0.25, fade and unblur.
     private var swap: AnyTransition {
         reduceMotion ? .opacity : .modifier(active: GlyphSwap(hidden: true), identity: GlyphSwap(hidden: false))
-    }
-
-    // MARK: Finish glow
-
-    @ViewBuilder
-    private var glow: some View {
-        if !reduceMotion {
-            Circle()
-                .fill(Palette.primary)
-                .blur(radius: diameter * 0.22)
-                .keyframeAnimator(initialValue: Bloom(), trigger: finishes) { content, value in
-                    content
-                        .scaleEffect(value.scale)
-                        .opacity(value.opacity)
-                } keyframes: { _ in
-                    KeyframeTrack(\.opacity) {
-                        LinearKeyframe(0, duration: 0)
-                        CubicKeyframe(0.55, duration: 0.15)
-                        CubicKeyframe(0, duration: 0.65)
-                    }
-                    KeyframeTrack(\.scale) {
-                        LinearKeyframe(0.8, duration: 0)
-                        CubicKeyframe(1.6, duration: 0.8)
-                    }
-                }
-                .allowsHitTesting(false)
-        }
-    }
-
-    private struct Bloom {
-        var scale: CGFloat = 0.8
-        var opacity: Double = 0
     }
 }
 
