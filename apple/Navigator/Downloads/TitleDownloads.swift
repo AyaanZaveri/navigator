@@ -23,6 +23,9 @@ final class TitleDownloadState {
     /// Streams page next instead of starting a download.
     private(set) var findingVersions: Set<String> = []
     var versionChoice: DownloadVersionChoice?
+    /// A batch of episodes to review in the episodes sheet. The title page
+    /// presents it.
+    var batch: EpisodeDownloadScope?
     var errorMessage: String?
 
     /// The phase a control for `itemID` shows.
@@ -98,6 +101,14 @@ final class TitleDownloadState {
 
 // MARK: Title button
 
+/// The episodes a show's Download pill offers on touch and hold.
+struct TitleBatchOptions {
+    /// The episode on the Play button, where "next 3" starts.
+    var next: EpisodeCoordinates?
+    /// The selected season.
+    var season: Int
+}
+
 /// The Download pill under Play. The pill you press becomes the progress:
 /// its ring fills and the label counts up, then it closes into a check.
 /// Once a file exists, the pill opens a menu to play, pause, resume or
@@ -107,6 +118,8 @@ struct TitleDownloadButton: View {
     let state: TitleDownloadState
     /// What the Streams page zooms from when it opens to choose a version.
     var zoomSource: String?
+    /// On a show, touch and hold offers more episodes to download.
+    var batch: TitleBatchOptions?
 
     @Environment(AppModel.self) private var app
     @Environment(DownloadManager.self) private var downloads
@@ -125,15 +138,30 @@ struct TitleDownloadButton: View {
             if let record {
                 Menu {
                     menu(record)
+                    if let batch {
+                        Section { batchButtons(batch) }
+                    }
                 } label: {
                     label(phase, speed: DownloadDisplay.speed(record))
                 }
                 .menuStyle(.button)
-            } else {
-                Button {
-                    guard let service = app.service else { return }
-                    state.download(item, zoomSource: zoomSource, service: service, downloads: downloads, haptics: haptics)
+            } else if let batch {
+                // A menu with a primary action, not `.contextMenu`: the
+                // context menu lifts a snapshot of the glass pill and blinks
+                // as it cross-fades with the live button. A tap downloads
+                // the episode; touch and hold offers more.
+                Menu {
+                    Button("Download episode", systemImage: "arrow.down.circle", action: start)
+                    batchButtons(batch)
                 } label: {
+                    label(phase)
+                } primaryAction: {
+                    start()
+                }
+                .menuOrder(.fixed)
+                .disabled(phase == .preparing)
+            } else {
+                Button(action: start) {
                     label(phase)
                 }
                 .disabled(phase == .preparing)
@@ -143,7 +171,9 @@ struct TitleDownloadButton: View {
         // The spoken name starts with the visible text.
         .accessibilityLabel(phase == .none ? downloadTitle : statusText(phase))
         .accessibilityValue(phase.percent.map { "\($0) percent" } ?? "")
-        .accessibilityHint(record == nil ? "Saves this title to watch offline" : "Shows download options")
+        .accessibilityHint(record != nil ? "Shows download options"
+                           : batch != nil ? "Saves this episode to watch offline. Touch and hold for more episodes."
+                           : "Saves this title to watch offline")
         .accessibilityIdentifier("title-download")
         .confirmationDialog(removal?.state == .ready ? "Remove download?" : "Cancel download?", isPresented: Binding(
             get: { removal != nil },
@@ -164,6 +194,29 @@ struct TitleDownloadButton: View {
     /// The status text: while the versions load, it names that step.
     private func statusText(_ phase: DownloadPhase) -> String {
         phase == .preparing && state.findingVersions.contains(item.id) ? "Finding versions" : phase.label
+    }
+
+    private func start() {
+        guard let service = app.service else { return }
+        state.download(item, zoomSource: zoomSource, service: service, downloads: downloads, haptics: haptics)
+    }
+
+    @ViewBuilder
+    private func batchButtons(_ batch: TitleBatchOptions) -> some View {
+        if let next = batch.next {
+            Button("Download next 3 episodes", systemImage: "text.append") {
+                state.batch = .upcoming(from: next, count: 3)
+            }
+        }
+        Button(batch.season == 0 ? "Download specials" : "Download season \(batch.season)", systemImage: "rectangle.stack") {
+            state.batch = .season(batch.season)
+        }
+        Button("Download unwatched episodes", systemImage: "eye.slash") {
+            state.batch = .unwatched
+        }
+        Button("Download all episodes", systemImage: "arrow.down.to.line") {
+            state.batch = .all
+        }
     }
 
     private var downloadTitle: String {

@@ -27,6 +27,8 @@ const EXTRA_ICONS = [
   'ScrollText', 'Sparkles', 'Swords', 'ToyBrick', 'Trophy', 'UsersRound', 'VenetianMask', 'WandSparkles',
   // The download ring's ready state.
   'ArrowDown',
+  // Title page actions.
+  'ChevronDown', 'Download', 'Eye', 'EyeOff',
 ];
 
 // Icons from Lucide Lab (github.com/lucide-icons/lucide-lab), Lucide's own

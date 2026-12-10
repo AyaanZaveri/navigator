@@ -23,6 +23,8 @@ public enum Lucide: String, CaseIterable, Sendable {
     case cctv = "cctv"
     /// Lucide `check` (`Check` in mobile).
     case check = "check"
+    /// Lucide `chevron-down` (`ChevronDown` in the Apple app only).
+    case chevronDown = "chevron-down"
     /// Lucide `chevron-left` (`ChevronLeft` in mobile).
     case chevronLeft = "chevron-left"
     /// Lucide `chevron-right` (`ChevronRight` in mobile).
@@ -45,10 +47,16 @@ public enum Lucide: String, CaseIterable, Sendable {
     case crop = "crop"
     /// Lucide `dices` (`Dices` in the Apple app only).
     case dices = "dices"
+    /// Lucide `download` (`Download` in the Apple app only).
+    case download = "download"
     /// Lucide `drama` (`Drama` in the Apple app only).
     case drama = "drama"
     /// Lucide `external-link` (`ExternalLink` in mobile).
     case externalLink = "external-link"
+    /// Lucide `eye` (`Eye` in the Apple app only).
+    case eye = "eye"
+    /// Lucide `eye-off` (`EyeOff` in the Apple app only).
+    case eyeOff = "eye-off"
     /// Lucide `fast-forward` (`FastForward` in mobile).
     case fastForward = "fast-forward"
     /// Lucide `film` (`Film` in mobile).
@@ -207,6 +215,10 @@ public enum Lucide: String, CaseIterable, Sendable {
             [
                 .path("M20 6 9 17l-5-5"),
             ]
+        case .chevronDown:
+            [
+                .path("m6 9 6 6 6-6"),
+            ]
         case .chevronLeft:
             [
                 .path("m15 18-6-6 6-6"),
@@ -267,6 +279,12 @@ public enum Lucide: String, CaseIterable, Sendable {
                 .path("M15 6h.01"),
                 .path("M18 9h.01"),
             ]
+        case .download:
+            [
+                .path("M12 15V3"),
+                .path("M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"),
+                .path("m7 10 5 5 5-5"),
+            ]
         case .drama:
             [
                 .path("M10 11h.01"),
@@ -283,6 +301,18 @@ public enum Lucide: String, CaseIterable, Sendable {
                 .path("M15 3h6v6"),
                 .path("M10 14 21 3"),
                 .path("M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"),
+            ]
+        case .eye:
+            [
+                .path("M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"),
+                .circle(cx: 12, cy: 12, r: 3),
+            ]
+        case .eyeOff:
+            [
+                .path("M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"),
+                .path("M14.084 14.158a3 3 0 0 1-4.242-4.242"),
+                .path("M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"),
+                .path("m2 2 20 20"),
             ]
         case .fastForward:
             [

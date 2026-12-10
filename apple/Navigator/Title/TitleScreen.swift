@@ -56,6 +56,9 @@ struct TitleScreen: View {
     @State private var showsSignIn = false
     #if os(iOS)
     @State private var downloadState = TitleDownloadState()
+    #if os(iOS)
+    @State private var episodeDownload: EpisodeDownloadRequest?
+    #endif
     @Environment(DownloadManager.self) private var downloads
     @Environment(HapticsService.self) private var haptics
     #endif
@@ -155,6 +158,17 @@ struct TitleScreen: View {
             request.purpose = .download
             streamSource = choice.zoomSource
             streams = request
+        }
+        // Several episodes open the review sheet, which matches the chosen
+        // release across them before anything downloads.
+        .onChange(of: downloadState.batch) {
+            guard let scope = downloadState.batch else { return }
+            downloadState.batch = nil
+            guard let account = app.downloadAccount else { return }
+            episodeDownload = EpisodeDownloadRequest(series: model.item, scope: scope, account: account)
+        }
+        .sheet(item: $episodeDownload) { request in
+            DownloadEpisodesSheet(request: request)
         }
         .alert("Could not download", isPresented: Binding(
             get: { downloadState.errorMessage != nil },
@@ -405,7 +419,9 @@ struct TitleScreen: View {
         #if os(iOS)
         guard access == nil, app.service != nil, let target = model.playTarget else { return nil }
         return AnyView(
-            TitleDownloadButton(item: target, state: downloadState, zoomSource: StreamZoom.download)
+            TitleDownloadButton(item: target, state: downloadState, zoomSource: StreamZoom.download,
+                                batch: model.isSeries && target.kind == .episode
+                                    ? TitleBatchOptions(next: model.playEpisode?.coordinates, season: model.season) : nil)
                 .zoomSource(StreamZoom.download, cornerRadius: ControlMetrics.minHeight / 2, style: .circular,
                             clipsContent: false)
         )

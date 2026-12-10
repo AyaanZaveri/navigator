@@ -26,10 +26,6 @@ struct EpisodeRail: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var scrolledID: String?
-    #if os(iOS)
-    /// The episodes a confirmed season download saves.
-    @State private var seasonDownload: [MediaItem]?
-    #endif
 
     var body: some View {
         let layout = EpisodeCardLayout(availableWidth: metrics.width, fontScale: TypeRole.body.fontScale(at: dynamicTypeSize))
@@ -72,22 +68,6 @@ struct EpisodeRail: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("episode-carousel")
-        #if os(iOS)
-        .confirmationDialog(
-            "Download \(seasonName)?",
-            isPresented: Binding { seasonDownload != nil } set: { if !$0 { seasonDownload = nil } },
-            titleVisibility: .visible,
-            presenting: seasonDownload
-        ) { items in
-            Button("Download ^[\(items.count) episode](inflect: true)") {
-                guard let downloadState, let service = app.service else { return }
-                downloadState.download(episodes: items, service: service, downloads: downloads, haptics: haptics)
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Saves the default version of each episode that is not on this device yet. Downloads use Wi-Fi.")
-        }
-        #endif
     }
 
     private var seasonName: String {
@@ -117,7 +97,10 @@ struct EpisodeRail: View {
                 $0.isPlayable && downloadState.phase(for: $0.item.id, account: account, downloads: downloads) == .none
             }
             if missing.contains(where: { $0.id != episode.id }) {
-                card.downloadSeason = ("Download \(seasonName)", { seasonDownload = missing.map(\.item) })
+                // The episodes sheet reviews the season and matches the
+                // chosen release across it.
+                let season = model.season
+                card.downloadSeason = ("Download \(seasonName)", { downloadState.batch = .season(season) })
             }
         }
         #endif
