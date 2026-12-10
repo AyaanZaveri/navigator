@@ -268,9 +268,10 @@ struct TitleCredits: View {
                                 DetailChip(text: $0, material: false)
                             }
                         }
-                        // Hang the pills by their inner padding, so the chip
-                        // text lines up with the names below.
-                        .padding(.leading, stacked ? 0 : -Spacing.s)
+                        // Hang the pills by half their inner padding: the chip
+                        // text sits just inside the names' edge, and the pill
+                        // keeps clear of the labels.
+                        .padding(.leading, stacked ? 0 : -Spacing.xs)
                     }
                 } else {
                     self.row(row.label, labelWidth: labelWidth, stacked: stacked) { value(row.values) }
