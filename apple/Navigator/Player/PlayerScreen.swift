@@ -443,7 +443,7 @@ private struct PlayerContent: View {
                 .accessibilityHidden(!controls)
             }
             .padding(.horizontal, layout.horizontalInset)
-            .padding(.bottom, layout.bottomPadding)
+            .padding(.bottom, layout.chromeBottomPadding)
         }
         .allowsHitTesting(controls || secondary)
         .accessibilityHidden(model.drawer != nil)

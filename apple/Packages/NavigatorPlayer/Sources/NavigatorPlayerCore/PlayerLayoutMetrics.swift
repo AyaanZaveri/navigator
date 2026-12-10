@@ -25,10 +25,20 @@ public enum SensorHousingSide: Sendable {
 public struct PlayerLayoutMetrics: Equatable, Sendable {
     public static let drawerMargin: Double = 8
     public static let drawerRadius: Double = 24
+    /// Half of the timeline's 44-point touch row, less the half height of
+    /// what it draws (the 13-point times, about 16 points tall).
+    public static let inlineTimelineSlack: Double = 14
 
     public var gutter: Double
+    /// From the top edge to the top bar's 48-point touch targets.
     public var topPadding: Double
+    /// From the bottom edge to the lowest visible chrome.
     public var bottomPadding: Double
+    /// The bottom padding of the chrome stack. With inline times, the
+    /// timeline row's 44-point touch area reaches past the drawn track and
+    /// times, so the row starts lower and its visible bottom lands on
+    /// `bottomPadding`. The touch area never enters the bottom safe area.
+    public var chromeBottomPadding: Double
     /// One horizontal margin for both edges.
     public var horizontalInset: Double
     public var landscape: Bool
@@ -60,7 +70,9 @@ public struct PlayerLayoutMetrics: Equatable, Sendable {
     public init(width: Double, height: Double, insets: PlayerInsets, fontScale: Double = 1, iPhone: Bool = false, sensorHousing: SensorHousingSide? = nil) {
         landscape = width > height
         tablet = min(width, height) >= 600
-        gutter = tablet ? 40 : landscape ? 32 : 16
+        // A tablet uses one 32-point margin on every edge, the same as its
+        // bottom margin above the home indicator, so the corners balance.
+        gutter = tablet ? 32 : landscape ? 32 : 16
         // One horizontal margin on both edges, so a cutout on one side does not
         // push the title and timeline off center under the transport.
         horizontalInset = max(insets.leading, insets.trailing, gutter)
@@ -68,13 +80,22 @@ public struct PlayerLayoutMetrics: Equatable, Sendable {
         let contentWidth = max(1, width - horizontalInset * 2)
         inlineSideTimes = contentWidth >= 520 && fontScale <= 1.3
         stackTitleAndTools = !landscape && (contentWidth < 340 || fontScale > 1.3)
-        titleFontSize = tablet ? 26 : 22
-        titleLineHeight = tablet ? 32 : 28
+        titleFontSize = tablet ? 28 : 22
+        titleLineHeight = tablet ? 34 : 28
         titleMaxLines = landscape && !tablet ? 1 : 2
-        topPadding = landscape ? max(insets.top + 2, 20) : max(insets.top + 6, 14)
+        chromeButtonSize = tablet ? 40 : 36
+        // The top bar's circles sit inside 48-point touch targets. On a
+        // tablet the circle's top edge lands on the gutter, as its side does.
+        let circleSlack = (48 - chromeButtonSize) / 2
+        topPadding = tablet
+            ? max(insets.top + 8, gutter) - circleSlack
+            : landscape ? max(insets.top + 2, 20) : max(insets.top + 6, 14)
         bottomPadding = tablet
             ? max(insets.bottom + 12, 32)
             : landscape ? max(insets.bottom + 8, 24) : max(insets.bottom + 12, 24)
+        chromeBottomPadding = inlineSideTimes
+            ? max(insets.bottom, bottomPadding - Self.inlineTimelineSlack)
+            : bottomPadding
 
         let margin = Self.drawerMargin
         drawerTopInset = max(insets.top, margin)
@@ -99,9 +120,8 @@ public struct PlayerLayoutMetrics: Equatable, Sendable {
         drawerWidth = min(drawerAvailable, tablet ? 420 : 360, max(260, (safeWidth * (landscape ? 0.42 : 0.86)).rounded()))
 
         subtitleBaseBottom = PlayerSubtitleStyle.baseBottom(height: height, bottomInset: insets.bottom)
-        subtitleRaisedBottom = bottomPadding + (inlineSideTimes ? 104 : 124) + (stackTitleAndTools ? 48 : 0)
+        subtitleRaisedBottom = chromeBottomPadding + (inlineSideTimes ? 104 : 124) + (stackTitleAndTools ? 48 : 0)
         subtitleFontSize = PlayerSubtitleStyle.fontSize(width: width)
-        chromeButtonSize = tablet ? 40 : 36
         chromeIconSize = tablet ? 20 : 18
         seekButtonSize = tablet ? 72 : landscape ? 64 : 56
         playButtonSize = tablet ? 96 : landscape ? 88 : 76

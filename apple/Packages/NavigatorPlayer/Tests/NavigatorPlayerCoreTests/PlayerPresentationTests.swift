@@ -77,13 +77,41 @@ struct PlayerLayoutTests {
     @Test func tablet() {
         let iPad = metrics(1194, 834, top: 24, bottom: 20)
         #expect(iPad.tablet)
-        #expect(iPad.gutter == 40)
-        #expect(iPad.titleFontSize == 26)
+        #expect(iPad.gutter == 32)
+        #expect(iPad.titleFontSize == 28)
         #expect(iPad.inlineSideTimes)
         #expect(iPad.bottomPadding == 32)
+        // The timeline row's touch area stops at the home indicator inset.
+        #expect(iPad.chromeBottomPadding == 20)
         #expect(iPad.drawerBottomInset == 20)
         #expect(iPad.drawerWidth == 420)
         #expect(metrics(834, 1194, top: 24, bottom: 20).drawerWidth == 420)
+    }
+
+    @Test func tabletCornersBalance() {
+        // A 13-inch iPad Pro in landscape, status bar hidden.
+        let iPad = metrics(1376, 1032, bottom: 20)
+        let circleSlack = (48 - iPad.chromeButtonSize) / 2
+        // The Close circle sits 32 points from the top and from the side.
+        #expect(iPad.topPadding + circleSlack == 32)
+        #expect(iPad.horizontalInset == 32)
+        // The times' visible bottom sits 34 points up: the 32-point margin,
+        // raised 2 points so the touch row stays out of the 20-point inset.
+        // It sat 54 points up before the row's slack came out of the margin.
+        #expect(iPad.chromeBottomPadding + PlayerLayoutMetrics.inlineTimelineSlack == 34)
+        // A top inset larger than the margin still clears it by 8 points.
+        #expect(metrics(834, 1194, top: 32, bottom: 20).topPadding + circleSlack == 40)
+    }
+
+    @Test func landscapePhoneTimelineSitsOnItsMargin() {
+        let landscape = metrics(852, 393, bottom: 21, left: 59, right: 59)
+        #expect(landscape.inlineSideTimes)
+        // 29 less the 14-point slack is under the 21-point inset, so the
+        // touch row stops at the inset.
+        #expect(landscape.chromeBottomPadding == 21)
+        // Stacked times have no slack below them.
+        let portrait = metrics(393, 852, top: 59, bottom: 34)
+        #expect(portrait.chromeBottomPadding == portrait.bottomPadding)
     }
 
     @Test func tinyWindowStillFits() {
