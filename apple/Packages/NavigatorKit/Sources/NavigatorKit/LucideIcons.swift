@@ -53,6 +53,8 @@ public enum Lucide: String, CaseIterable, Sendable {
     case externalLink = "external-link"
     /// Lucide `eye` (`Eye` in the Apple app only).
     case eye = "eye"
+    /// Lucide `eye-off` (`EyeOff` in the Apple app only).
+    case eyeOff = "eye-off"
     /// Lucide `fast-forward` (`FastForward` in mobile).
     case fastForward = "fast-forward"
     /// Lucide `film` (`Film` in mobile).
@@ -297,6 +299,13 @@ public enum Lucide: String, CaseIterable, Sendable {
             [
                 .path("M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"),
                 .circle(cx: 12, cy: 12, r: 3),
+            ]
+        case .eyeOff:
+            [
+                .path("M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"),
+                .path("M14.084 14.158a3 3 0 0 1-4.242-4.242"),
+                .path("M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"),
+                .path("m2 2 20 20"),
             ]
         case .fastForward:
             [

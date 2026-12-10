@@ -24,7 +24,7 @@ struct TitleActions: View {
     let chooseStream: () -> Void
     let like: () -> Void
     var toggleWatched: () -> Void = {}
-    /// A control two columns wide at the end of the second row: Download.
+    /// A control that fills the rest of the second row: Download.
     var trailing: AnyView?
 
     @Environment(HapticsService.self) private var haptics
@@ -47,12 +47,11 @@ struct TitleActions: View {
                         haptics.play(.selection)
                         toggleWatched()
                     } label: {
-                        // The eye fills when watched, as Like's heart does.
-                        LucideIcon(.eye, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke, filled: watched)
-                            .foregroundStyle(watched ? Palette.primary : Palette.foreground)
-                            .frame(maxWidth: .infinity)
+                        // As in Infuse: the eye is struck through once watched.
+                        LucideIcon(watched ? .eyeOff : .eye, size: ControlMetrics.iconSize,
+                                   strokeWidth: ControlMetrics.actionIconStroke)
                     }
-                    .pillButton(.secondary)
+                    .glassIconButton()
                     .accessibilityLabel("Watched")
                     .accessibilityValue(watched ? "On" : "Off")
                     .accessibilityHint(watched ? "Marks as unwatched" : "Marks as watched")
@@ -66,22 +65,14 @@ struct TitleActions: View {
                 } label: {
                     LucideIcon(.heart, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke, filled: liked)
                         .foregroundStyle(liked ? Palette.primary : Palette.foreground)
-                        .frame(maxWidth: .infinity)
                 }
-                .pillButton(.secondary)
+                .glassIconButton()
                 .accessibilityLabel(liked ? "Remove local like" : "Like this title")
                 .accessibilityAddTraits(liked ? .isSelected : [])
                 .accessibilityIdentifier("title-like")
 
                 if let trailing, !missing {
-                    // Two columns: two flexible slots and the gap between.
-                    HStack(spacing: Spacing.s) {
-                        Color.clear
-                        Color.clear
-                    }
-                    .frame(height: ControlMetrics.minHeight)
-                    .accessibilityHidden(true)
-                    .overlay { trailing }
+                    trailing
                 }
             }
         }

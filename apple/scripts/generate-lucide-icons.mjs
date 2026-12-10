@@ -26,7 +26,7 @@ const EXTRA_ICONS = [
   'HeartCrack', 'Landmark', 'Laugh', 'MicVocal', 'Music', 'Newspaper', 'Palette', 'Rocket', 'Rose',
   'ScrollText', 'Sparkles', 'Swords', 'ToyBrick', 'Trophy', 'UsersRound', 'VenetianMask', 'WandSparkles',
   // Title page actions.
-  'ChevronDown', 'Download', 'Eye',
+  'ChevronDown', 'Download', 'Eye', 'EyeOff',
 ];
 
 // Icons from Lucide Lab (github.com/lucide-icons/lucide-lab), Lucide's own
