@@ -22,61 +22,90 @@ struct TitleActions: View {
     let shuffle: () -> Void
     let like: () -> Void
     var toggleWatched: () -> Void = {}
+    /// A secondary action, such as Download. When set, Play (with Shuffle)
+    /// takes the first row alone and this leads a second row with Watched
+    /// and Like, so the primary action stands apart from the rest.
+    var secondary: AnyView?
 
     @Environment(HapticsService.self) private var haptics
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.usesLiquidGlass) private var usesLiquidGlass
 
     var body: some View {
-        HStack(spacing: Spacing.s) {
-            if missing {
-                notInLibrary
+        Group {
+            if let secondary, !missing {
+                // The rows sit farther apart than the buttons in a row, so
+                // they read as two groups.
+                VStack(spacing: Spacing.m) {
+                    HStack(spacing: Spacing.s) {
+                        playButton
+                        shuffleButton
+                    }
+                    HStack(spacing: Spacing.s) {
+                        secondary
+                        markButtons
+                    }
+                }
             } else {
-                playButton
-            }
-
-            if showsShuffle && !missing {
-                Button {
-                    haptics.play(.selection)
-                    shuffle()
-                } label: {
-                    LucideIcon(.shuffle, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
+                HStack(spacing: Spacing.s) {
+                    if missing {
+                        notInLibrary
+                    } else {
+                        playButton
+                    }
+                    shuffleButton
+                    markButtons
                 }
-                .glassIconButton()
-                .zoomSource(StreamZoom.shuffle, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
-                .disabled(!canShuffle)
-                .accessibilityLabel("Choose a random episode")
-                .accessibilityIdentifier("title-shuffle")
             }
-
-            if let watched, !missing {
-                Button {
-                    haptics.play(.selection)
-                    toggleWatched()
-                } label: {
-                    LucideIcon(.check, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
-                        .foregroundStyle(watched ? Palette.primary : Palette.foreground)
-                }
-                .glassIconButton()
-                .accessibilityLabel(watched ? "Mark as unwatched" : "Mark as watched")
-                .accessibilityAddTraits(watched ? .isSelected : [])
-                .accessibilityIdentifier("title-watched")
-            }
-
-            Button {
-                haptics.play(.selection)
-                like()
-            } label: {
-                LucideIcon(.heart, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke, filled: liked)
-                    .foregroundStyle(liked ? Palette.primary : Palette.foreground)
-            }
-            .glassIconButton()
-            .accessibilityLabel(liked ? "Remove local like" : "Like this title")
-            .accessibilityAddTraits(liked ? .isSelected : [])
-            .accessibilityIdentifier("title-like")
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("title-actions")
+    }
+
+    @ViewBuilder
+    private var shuffleButton: some View {
+        if showsShuffle && !missing {
+            Button {
+                haptics.play(.selection)
+                shuffle()
+            } label: {
+                LucideIcon(.shuffle, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
+            }
+            .glassIconButton()
+            .zoomSource(StreamZoom.shuffle, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
+            .disabled(!canShuffle)
+            .accessibilityLabel("Choose a random episode")
+            .accessibilityIdentifier("title-shuffle")
+        }
+    }
+
+    @ViewBuilder
+    private var markButtons: some View {
+        if let watched, !missing {
+            Button {
+                haptics.play(.selection)
+                toggleWatched()
+            } label: {
+                LucideIcon(.check, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
+                    .foregroundStyle(watched ? Palette.primary : Palette.foreground)
+            }
+            .glassIconButton()
+            .accessibilityLabel(watched ? "Mark as unwatched" : "Mark as watched")
+            .accessibilityAddTraits(watched ? .isSelected : [])
+            .accessibilityIdentifier("title-watched")
+        }
+
+        Button {
+            haptics.play(.selection)
+            like()
+        } label: {
+            LucideIcon(.heart, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke, filled: liked)
+                .foregroundStyle(liked ? Palette.primary : Palette.foreground)
+        }
+        .glassIconButton()
+        .accessibilityLabel(liked ? "Remove local like" : "Like this title")
+        .accessibilityAddTraits(liked ? .isSelected : [])
+        .accessibilityIdentifier("title-like")
     }
 
     private var playButton: some View {

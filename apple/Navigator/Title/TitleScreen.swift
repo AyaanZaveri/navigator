@@ -299,16 +299,7 @@ struct TitleScreen: View {
                     TitleFacts(content: .init(model: model), centered: !roomy)
                 }
                 .frame(maxWidth: .infinity, alignment: roomy ? .leading : .center)
-                VStack(spacing: Spacing.s) {
-                    actions
-                    #if os(iOS)
-                    if access == nil, app.service != nil, let target = model.playTarget {
-                        TitleDownloadButton(item: target, state: downloadState, zoomSource: StreamZoom.download)
-                            .zoomSource(StreamZoom.download, cornerRadius: ControlMetrics.minHeight / 2, style: .circular,
-                                        clipsContent: false)
-                    }
-                    #endif
-                }
+                actions
                 .frame(maxWidth: TitleLayout.actionsMaxWidth(roomy: roomy).map { CGFloat($0) })
                 if let playError {
                     Text(playError)
@@ -404,8 +395,23 @@ struct TitleScreen: View {
             play: { request(model.playTarget, from: StreamZoom.play) },
             shuffle: shuffle,
             like: model.toggleLike,
-            toggleWatched: toggleWatched
+            toggleWatched: toggleWatched,
+            secondary: downloadAction
         )
+    }
+
+    /// Download, in the row under Play.
+    private var downloadAction: AnyView? {
+        #if os(iOS)
+        guard access == nil, app.service != nil, let target = model.playTarget else { return nil }
+        return AnyView(
+            TitleDownloadButton(item: target, state: downloadState, zoomSource: StreamZoom.download)
+                .zoomSource(StreamZoom.download, cornerRadius: ControlMetrics.minHeight / 2, style: .circular,
+                            clipsContent: false)
+        )
+        #else
+        return nil
+        #endif
     }
 
     private func episodeRail(metrics: LayoutMetrics) -> EpisodeRail {
