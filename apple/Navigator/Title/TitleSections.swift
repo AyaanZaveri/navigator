@@ -419,9 +419,10 @@ struct NetworkCredits: View {
     }
 }
 
-/// One credited network: its bundled mark on a 112 × 56 tile, or its name
-/// when no mark matches. The mark replaces a visible name, so VoiceOver reads
-/// the name from the label.
+/// One credited network: its bundled mark on a 112 × 56 tile with its name
+/// under it, as poster cards carry their titles. Many marks are symbols
+/// alone (the CBC gem), so the name always shows. With no matching mark the
+/// tile shows a muted TV glyph, so every tile keeps the same shape.
 private struct NetworkTile: View {
     let network: TitleCompany
     @Environment(\.colorScheme) private var colorScheme
@@ -429,27 +430,29 @@ private struct NetworkTile: View {
     /// The largest drawing inside the tile. Marks get balanced sizes below
     /// this limit (`MeasuredNetworkMark.size(fitting:)`).
     private static let markLimit = CGSize(width: 88, height: 32)
+    private static let width: CGFloat = 112
 
     var body: some View {
         let surface = colorScheme == .dark ? Palette.card : Palette.secondary
-        Group {
-            if let mark = network.measuredNetworkMark {
-                let size = mark.size(fitting: Self.markLimit)
-                NetworkMark(mark: mark, ink: Palette.foreground, surface: surface)
-                    .frame(width: size.width, height: size.height)
-            } else {
-                Text(network.name)
-                    .navigatorFont(.cardTitle)
-                    .foregroundStyle(Palette.foreground)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(3)
-                    .padding(.horizontal, Spacing.m)
-                    .padding(.vertical, Spacing.xs)
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            Group {
+                if let mark = network.measuredNetworkMark {
+                    let size = mark.size(fitting: Self.markLimit)
+                    NetworkMark(mark: mark, ink: Palette.foreground, surface: surface)
+                        .frame(width: size.width, height: size.height)
+                } else {
+                    LucideIcon(.tv, size: 24)
+                        .foregroundStyle(Palette.mutedForeground)
+                }
             }
+            .frame(width: Self.width, height: 56)
+            .background(surface, in: RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
+            Text(network.name)
+                .navigatorFont(.cardTitle)
+                .foregroundStyle(Palette.foreground)
+                .lineLimit(2)
+                .frame(width: Self.width, alignment: .leading)
         }
-        .frame(width: 112)
-        .frame(minHeight: 56)
-        .background(surface, in: RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(network.name)
     }
