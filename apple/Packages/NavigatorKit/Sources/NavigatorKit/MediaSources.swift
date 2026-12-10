@@ -205,7 +205,7 @@ private struct SourceFacts {
     }
 }
 
-private struct StreamPattern: Sendable {
+struct StreamPattern: Sendable {
     let regex: NSRegularExpression
 
     init(_ pattern: String) { regex = try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) }

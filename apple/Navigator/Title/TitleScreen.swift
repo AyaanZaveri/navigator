@@ -409,6 +409,11 @@ struct TitleScreen: View {
                     Button("Download episode", systemImage: "arrow.down.circle") {
                         downloadTarget = .single(target)
                     }
+                    if let start = model.playEpisode?.coordinates {
+                        Button("Download next 3 episodes", systemImage: "text.append") {
+                            openEpisodeDownload(.upcoming(from: start, count: 3))
+                        }
+                    }
                     Button(model.season == 0 ? "Download specials" : "Download season \(model.season)", systemImage: "rectangle.stack") {
                         openEpisodeDownload(.season(model.season))
                     }

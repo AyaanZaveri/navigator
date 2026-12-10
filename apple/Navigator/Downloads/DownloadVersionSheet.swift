@@ -78,32 +78,7 @@ struct DownloadVersionSheet: View {
             prepare(source)
         } label: {
             HStack(spacing: Spacing.m) {
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    Text(source.versionTitle ?? source.name ?? source.resolution ?? source.container?.uppercased() ?? "Original file")
-                        .foregroundStyle(Palette.foreground)
-                        .navigatorFont(.bodyMedium)
-                    if let details = source.technicalLine, !details.isEmpty {
-                        Text(details)
-                            .navigatorFont(.caption)
-                            .foregroundStyle(Palette.mutedForeground)
-                    }
-                    if let filename = source.filename, !filename.isEmpty, filename != source.name {
-                        Text(filename)
-                            .navigatorFont(.footnote)
-                            .foregroundStyle(Palette.mutedForeground)
-                    }
-                    Text(source.sizeLabel ?? "Size unknown")
-                        .navigatorFont(.footnote)
-                        .monospacedDigit()
-                        .foregroundStyle(Palette.mutedForeground)
-                    if let existing {
-                        Text(DownloadDisplay.state(existing))
-                            .navigatorFont(.caption)
-                            .foregroundStyle(Palette.foreground)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                DownloadSourceDetails(source: source, state: existing.map(DownloadDisplay.state))
                 if preparingID == source.id {
                     ProgressView()
                         .accessibilityHidden(true)
@@ -154,6 +129,42 @@ struct DownloadVersionSheet: View {
                 downloadError = error.localizedDescription
             }
         }
+    }
+}
+
+/// The facts that tell one original file from another: name, format,
+/// file name and size. Shared by the single and batch download sheets.
+struct DownloadSourceDetails: View {
+    let source: JellyfinMediaSource
+    var state: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text(source.versionTitle ?? source.name ?? source.resolution ?? source.container?.uppercased() ?? "Original file")
+                .foregroundStyle(Palette.foreground)
+                .navigatorFont(.bodyMedium)
+            if let details = source.technicalLine, !details.isEmpty {
+                Text(details)
+                    .navigatorFont(.caption)
+                    .foregroundStyle(Palette.mutedForeground)
+            }
+            if let filename = source.filename, !filename.isEmpty, filename != source.name {
+                Text(filename)
+                    .navigatorFont(.footnote)
+                    .foregroundStyle(Palette.mutedForeground)
+            }
+            Text(source.sizeLabel ?? "Size unknown")
+                .navigatorFont(.footnote)
+                .monospacedDigit()
+                .foregroundStyle(Palette.mutedForeground)
+            if let state {
+                Text(state)
+                    .navigatorFont(.caption)
+                    .foregroundStyle(Palette.foreground)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
