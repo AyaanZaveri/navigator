@@ -4,8 +4,8 @@ import SwiftUI
 /// The one place the player draws icons. Every case is a Lucide icon (the
 /// mobile player uses `lucide-react-native` 1.x), drawn here from its SVG path
 /// data on the 24-point grid with round caps and joins. `PlayerIconView` draws
-/// through the shared `LucideIcon` (see `lucide`); only PiP, which the shared
-/// set lacks, still draws from `paths`. Call sites pass mobile's sizes.
+/// through the shared `LucideIcon` (see `lucide`); only PiP and skip-forward,
+/// which the shared set lacks, still draw from `paths`. Call sites pass mobile's sizes.
 ///
 /// Mapping (case: Lucide name, mobile size, stroke width):
 /// - close: `x`, chromeIconSize, 2
@@ -24,12 +24,14 @@ import SwiftUI
 /// - gauge: `gauge`, chromeIconSize, 2
 /// - fitScan / fitCrop / fitStretch: `scan` / `crop` / `move-horizontal`, chromeIconSize, 2
 /// - pip: `picture-in-picture-2`, chromeIconSize, 2 (mobile has no PiP button)
+/// - skipForward: `skip-forward`, chromeIconSize, 2 (the desktop Next episode
+///   button; the shared set lacks it, so it draws from `paths`)
 /// - seekBack / seekForward: not Lucide. Mobile's own `Seek10Icon` drawn on the
 ///   Lucide grid, seekButtonSize * 0.5, 1.75. Keep these paths after the move.
 enum PlayerIcon {
     case close, play, pause, replay, chevronsLeft, chevronsRight, fastForward
     case captions, captionsOff, listVideo, check, circleHelp, clapperboard, earth, gauge
-    case fitScan, fitCrop, fitStretch, pip
+    case fitScan, fitCrop, fitStretch, pip, skipForward
     case seekBack, seekForward
 
     /// The Lucide icon name, or nil for the custom seek glyphs.
@@ -54,12 +56,14 @@ enum PlayerIcon {
         case .fitCrop: "crop"
         case .fitStretch: "move-horizontal"
         case .pip: "picture-in-picture-2"
+        case .skipForward: "skip-forward"
         case .seekBack, .seekForward: nil
         }
     }
 
     /// The shared design-system icon, or nil where the set has none (PiP,
-    /// which mobile does not show), drawn from `paths` instead.
+    /// which mobile does not show, and skip-forward), drawn from `paths`
+    /// instead.
     var lucide: Lucide? {
         switch self {
         case .close: .x
@@ -82,7 +86,7 @@ enum PlayerIcon {
         case .fitStretch: .moveHorizontal
         case .seekBack: .seek10Backward
         case .seekForward: .seek10Forward
-        case .pip: nil
+        case .pip, .skipForward: nil
         }
     }
 
@@ -145,6 +149,8 @@ enum PlayerIcon {
             ["m18 8 4 4-4 4", "M2 12h20", "m6 8-4 4 4 4"]
         case .pip:
             ["M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4", Self.rect(x: 12, y: 13, width: 10, height: 7, radius: 2)]
+        case .skipForward:
+            ["M21 4v16", "M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .01-3.437z"]
         case .seekBack:
             ["M10 4.5h2a8.5 8.5 0 1 1-7.36 4.25", "M12.5 2 10 4.5 12.5 7",
              "M7.75 11 9.25 9.5v7", Self.rect(x: 12.25, y: 9.5, width: 4.25, height: 7, radius: 2.125)]
@@ -169,10 +175,12 @@ struct PlayerIconView: View {
     let icon: PlayerIcon
     var size: CGFloat = 20
     var color: Color = .white
+    /// A heavier stroke on the 24-point grid, for a glyph beside bold text.
+    var strokeWidth: CGFloat?
 
     var body: some View {
         if let lucide = icon.lucide {
-            LucideIcon(lucide, size: size, strokeWidth: icon.strokeWidth, filled: icon.filled)
+            LucideIcon(lucide, size: size, strokeWidth: strokeWidth ?? icon.strokeWidth, filled: icon.filled)
                 .foregroundStyle(color)
         } else {
             canvas
@@ -186,7 +194,7 @@ struct PlayerIconView: View {
             for data in icon.paths {
                 let path = Path(SVGPath.parse(data)).applying(transform)
                 if icon.filled { context.fill(path, with: .color(color)) }
-                context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: icon.strokeWidth * scale, lineCap: .round, lineJoin: .round))
+                context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: (strokeWidth ?? icon.strokeWidth) * scale, lineCap: .round, lineJoin: .round))
             }
         }
         .frame(width: size, height: size)

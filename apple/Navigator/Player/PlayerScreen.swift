@@ -11,6 +11,7 @@ struct PlayerScreen: View {
     @Environment(AppModel.self) private var appModel
     @Environment(\.dismiss) private var dismiss
     @State private var model: PlayerModel?
+    @State private var run: PlayerRun?
     @State private var shown = false
 
     var body: some View {
@@ -30,7 +31,10 @@ struct PlayerScreen: View {
         .onAppear {
             PlayerOrientation.enterPlayer()
             guard model == nil else { return }
-            let model = PlayerModel(request: request, appModel: appModel)
+            let run = PlayerRun(preset: appModel.playbackPreferences.stillWatching)
+            self.run = run
+            let model = PlayerModel(request: request, appModel: appModel, run: run)
+            wire(model)
             self.model = model
             // Start the engine once the fade has finished. Its first
             // creation and the video surface do main-thread work that
@@ -49,6 +53,24 @@ struct PlayerScreen: View {
         // Keep the children's own identifiers (player-video, player-close).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("player")
+    }
+
+    private func wire(_ model: PlayerModel) {
+        model.onAdvance = { old, next in advance(from: old, to: next) }
+        model.onStop = { close() }
+    }
+
+    /// Plays the next episode in place: the screen, orientation and PiP host
+    /// stay, and a new model opens behind the loading view. The old model's
+    /// loop and engine stop first, so its late events cannot touch the new one.
+    private func advance(from old: PlayerModel, to next: PreparedEpisode) {
+        guard old === model, let run else { return }
+        old.close(advancing: true)
+        let request = PlaybackRequest(item: next.item, mediaSourceID: next.mediaSourceID)
+        let model = PlayerModel(request: request, appModel: appModel, run: run, prepared: next)
+        wire(model)
+        withAnimation(PlayerStyle.ease(0.24)) { self.model = model }
+        model.start()
     }
 
     private func close() {
@@ -73,6 +95,10 @@ private struct PlayerContent: View {
     /// and of the utility glass circles. Subtitles lift just above them.
     @State private var identityTop: Double?
     @State private var utilityCircleTop: Double?
+    /// The skip pill's width and the Up Next card's size, to keep subtitles
+    /// clear of them.
+    @State private var pillWidth: Double = 0
+    @State private var upNextSize: CGSize = .zero
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -106,7 +132,13 @@ private struct PlayerContent: View {
         #if os(tvOS)
         .onPlayPauseCommand { model.togglePlay() }
         .onExitCommand {
-            if model.drawer != nil { model.closeDrawer() } else { onClose() }
+            if model.drawer != nil {
+                model.closeDrawer()
+            } else if model.upNextVisible {
+                model.dismissUpNext()
+            } else {
+                onClose()
+            }
         }
         .onMoveCommand { _ in model.showChrome() }
         #endif
@@ -183,7 +215,7 @@ private struct PlayerContent: View {
         }
 
         if live {
-            transport(layout: layout)
+            transport(layout: layout, size: size)
         }
 
         if live {
@@ -195,6 +227,8 @@ private struct PlayerContent: View {
         }
 
         PlayerLoadingView(metadata: model.metadata, active: !model.firstFrame && !model.failed)
+            // A new episode brings its own artwork and wordmark.
+            .id(model.item.id)
             .opacity(!model.firstFrame && !model.failed ? 1 : 0)
             // Never takes touches, so a tap during its fade reaches the picture.
             .allowsHitTesting(false)
@@ -205,6 +239,10 @@ private struct PlayerContent: View {
 
         if live, let engine {
             bottomChrome(engine: engine, layout: layout, size: size)
+        }
+
+        if live {
+            continuation(layout: layout, size: size)
         }
 
         if live, let engine, let panel = model.drawer {
@@ -219,28 +257,107 @@ private struct PlayerContent: View {
     // MARK: Subtitles
 
     private func subtitles(_ text: String, layout: PlayerLayoutMetrics, size: CGSize) -> some View {
-        let raised = PlayerSubtitleStyle.raisedBottom(
-            visibleChromeTops: [identityTop, utilityCircleTop].compactMap { $0 },
-            estimate: layout.subtitleRaisedBottom
-        )
+        // Above the title and utility circles while the chrome shows.
+        let tops = model.controlsVisible ? [identityTop, utilityCircleTop].compactMap { $0 } : []
+        var raised = tops.isEmpty && !model.controlsVisible
+            ? layout.subtitleBaseBottom
+            : PlayerSubtitleStyle.raisedBottom(visibleChromeTops: tops, estimate: layout.subtitleRaisedBottom)
+        // Beside the skip pill or Up Next card: narrower, so centered lines
+        // stay clear of it, or above it when that would leave too little room.
+        var maxWidth = size.width * PlayerSubtitleStyle.maxWidthFraction
+        if let overlay = continuationFrame(layout: layout) {
+            let clear = size.width - 2 * (overlay.trailingExtent + PlayerSubtitleStyle.chromeGap)
+            if clear >= size.width * 0.45 {
+                maxWidth = min(maxWidth, clear)
+            } else {
+                raised = max(raised, overlay.top + PlayerSubtitleStyle.chromeGap)
+            }
+        }
         let lift = max(0, raised - layout.subtitleBaseBottom)
         return VStack {
             Spacer(minLength: 0)
             PlayerSubtitleText(text: text, fontSize: layout.subtitleFontSize)
-                .frame(maxWidth: size.width * PlayerSubtitleStyle.maxWidthFraction)
+                .frame(maxWidth: maxWidth)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, layout.horizontalInset)
         .padding(.bottom, layout.subtitleBaseBottom)
-        .offset(y: model.controlsVisible ? -lift : 0)
-        .animation(reduceMotion ? nil : PlayerStyle.ease(0.2), value: model.controlsVisible)
+        .offset(y: -lift)
+        .animation(reduceMotion ? nil : PlayerStyle.ease(0.2), value: lift)
+        .animation(reduceMotion ? nil : PlayerStyle.ease(0.2), value: maxWidth)
         .allowsHitTesting(false)
+    }
+
+    // MARK: Skip pill and Up Next
+
+    /// The skip pill and the Up Next card's play button sit on the layout's
+    /// thumb anchor (`PlayerLayoutMetrics.skipAnchor`), centered on it at
+    /// the trailing edge. The anchor clears the chrome, so they stay in one
+    /// place when the chrome shows or hides.
+    private func continuation(layout: PlayerLayoutMetrics, size: CGSize) -> some View {
+        let anchor = layout.skipAnchor
+        let cardVisible = model.upNextVisible
+        return ZStack {
+            if let prompt = model.skipPrompt {
+                PlayerSkipPill(prompt: prompt, visible: model.skipPillVisible, anchor: anchor) {
+                    model.activateSkipPrompt()
+                }
+                .onGeometryChange(for: Double.self, of: { $0.size.width }) { pillWidth = $0 }
+                .anchored(trailing: anchor.trailing, centerFromBottom: anchor.centerFromBottom)
+            }
+            if cardVisible, let next = model.nextEpisode {
+                PlayerUpNextCard(model: model, next: next, layout: layout, availableWidth: size.width - anchor.trailing * 2)
+                    .onGeometryChange(for: CGSize.self, of: { $0.size }) { upNextSize = $0 }
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: .trailing)))
+                    .anchored(trailing: anchor.trailing, centerFromBottom: upNextCenter(layout: layout))
+            }
+        }
+        .animation(PlayerStyle.ease(cardVisible ? 0.24 : 0.16), value: cardVisible)
+        .accessibilityElement(children: .contain)
+        .accessibilityHidden(model.drawer != nil)
+        .zIndex(25)
+    }
+
+    /// The card's center: its play button on the thumb anchor, or just
+    /// high enough that the card clears the utility circles, which it would
+    /// otherwise cover when the chrome shows. It never moves with the chrome.
+    private func upNextCenter(layout: PlayerLayoutMetrics) -> Double {
+        let anchor = layout.skipAnchor
+        let chromeTop = utilityCircleTop ?? layout.subtitleRaisedBottom
+        return max(anchor.centerFromBottom, chromeTop + PlayerSubtitleStyle.chromeGap + upNextSize.height / 2).rounded()
+    }
+
+    /// Whether the Up Next card overlaps the center transport.
+    private func upNextCoversTransport(layout: PlayerLayoutMetrics, size: CGSize) -> Bool {
+        guard model.upNextVisible, let card = continuationFrame(layout: layout) else { return false }
+        let halfWidth = layout.playButtonSize / 2 + layout.transportGap + layout.seekButtonSize
+        let reachesAcross = size.width - card.trailingExtent < size.width / 2 + halfWidth
+        let reachesUp = card.top > size.height / 2 - layout.playButtonSize / 2
+        return reachesAcross && reachesUp
+    }
+
+    /// The visible pill or card: its top from the stage bottom, and how far
+    /// it reaches in from the trailing edge. Nil when neither shows.
+    private func continuationFrame(layout: PlayerLayoutMetrics) -> (top: Double, trailingExtent: Double)? {
+        let anchor = layout.skipAnchor
+        let size: CGSize
+        if model.upNextVisible, upNextSize != .zero {
+            size = upNextSize
+        } else if model.skipPillVisible, pillWidth > 0 {
+            size = CGSize(width: pillWidth, height: anchor.pillHeight)
+        } else {
+            return nil
+        }
+        let center = model.upNextVisible ? upNextCenter(layout: layout) : anchor.centerFromBottom
+        return (center + size.height / 2, anchor.trailing + size.width)
     }
 
     // MARK: Center transport
 
-    private func transport(layout: PlayerLayoutMetrics) -> some View {
-        let visible = model.centerVisible
+    private func transport(layout: PlayerLayoutMetrics, size: CGSize) -> some View {
+        // A landscape phone has no room for both: the Up Next card covers
+        // the forward button, so the transport steps back while it shows.
+        let visible = model.centerVisible && !upNextCoversTransport(layout: layout, size: size)
         let canSeek = model.engine?.canSeek ?? false
         let seekIcon = (layout.seekButtonSize * 0.5).rounded()
         let playIcon = (layout.playButtonSize * 0.42).rounded()
@@ -500,6 +617,20 @@ private struct PlayerContent: View {
         let fit = engine.videoFit
         return PlayerGlassGroup(spacing: 6) {
             HStack(spacing: 0) {
+                // First, so the other controls keep their places.
+                if let next = model.nextEpisode {
+                    PlayerChromeButton(
+                        accessibilityLabel: "Play next episode: \(next.name)",
+                        identifier: "player-next-episode",
+                        size: layout.chromeButtonSize,
+                        visible: visible
+                    ) {
+                        model.playNext()
+                    } label: {
+                        PlayerIconView(icon: .skipForward, size: layout.chromeIconSize)
+                    }
+                }
+
                 if !model.chapters.isEmpty {
                     PlayerChromeButton(accessibilityLabel: "Chapters", identifier: "player-chapters", size: layout.chromeButtonSize, visible: visible) {
                         model.toggleDrawer(.chapters)
@@ -669,3 +800,17 @@ private struct PlayerGesturePlane: View {
     }
 }
 #endif
+
+private extension View {
+    /// Centers the view on a point measured from the stage's bottom and
+    /// trailing edges.
+    func anchored(trailing: Double, centerFromBottom: Double) -> some View {
+        self
+            // The bottom guide is the vertical center, so the padding puts
+            // the center on the anchor.
+            .alignmentGuide(.bottom) { $0[VerticalAlignment.center] }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .padding(.trailing, trailing)
+            .padding(.bottom, centerFromBottom)
+    }
+}

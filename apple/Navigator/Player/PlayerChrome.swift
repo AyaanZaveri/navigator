@@ -18,6 +18,10 @@ struct PlayerChromeButton<Label: View>: View {
     var prominent = false
     var disabled = false
     var pill = false
+    /// How long the control takes to fade in. The skip pill uses 0.24.
+    var fadeIn: Double = 0.2
+    /// A pill's visible height. Its touch target is 8 points taller.
+    var pillHeight: CGFloat = 40
     let action: () -> Void
     @ViewBuilder let label: () -> Label
 
@@ -32,21 +36,22 @@ struct PlayerChromeButton<Label: View>: View {
                 return
             }
             guard !inert else { return }
+            player?.recordInput()
             PlayerHaptics.selection()
             action()
         } label: {
             label()
                 .opacity(disabled ? 0.45 : 1)
                 .opacity(visible ? 1 : 0)
-                .animation(PlayerStyle.ease(visible ? 0.2 : 0.16), value: visible)
-                .frame(minWidth: pill ? nil : size, minHeight: pill ? 40 : size)
+                .animation(PlayerStyle.ease(visible ? fadeIn : 0.16), value: visible)
+                .frame(minWidth: pill ? nil : size, minHeight: pill ? pillHeight : size)
                 .frame(width: pill ? nil : size, height: pill ? nil : size)
                 .padding(.horizontal, pill ? 14 : 0)
                 .contentShape(Capsule())
         }
-        .buttonStyle(PlayerChromeButtonStyle(visible: visible, on: on, prominent: prominent, pill: pill))
-        // A 48-point target around the smaller circle.
-        .frame(minWidth: max(48, size), minHeight: max(48, size))
+        .buttonStyle(PlayerChromeButtonStyle(visible: visible, on: on, prominent: prominent, pill: pill, fadeIn: fadeIn))
+        // A 48-point target around the smaller circle or pill.
+        .frame(minWidth: max(48, size), minHeight: max(48, pill ? pillHeight + 8 : size))
         .contentShape(Rectangle())
         #if os(iOS)
         .allowsHitTesting(!inert)
@@ -63,6 +68,7 @@ struct PlayerChromeButtonStyle: ButtonStyle {
     var on = false
     var prominent = false
     var pill = false
+    var fadeIn: Double = 0.2
 
     /// Black on the white glass of a control that is on, white otherwise.
     static func glyphColor(on: Bool) -> Color { on ? .black : .white }
@@ -81,16 +87,17 @@ struct PlayerChromeButtonStyle: ButtonStyle {
         if #available(iOS 26, *), !reduceTransparency {
             configuration.label
                 .glassEffect(visible ? Self.glass(tint: tint, on: on) : .identity, in: Capsule())
-                .animation(reduceMotion ? nil : PlayerStyle.ease(visible ? 0.2 : 0.16), value: visible)
+                .animation(reduceMotion ? nil : PlayerStyle.ease(visible ? fadeIn : 0.16), value: visible)
                 .animation(PlayerStyle.ease(0.2), value: on)
         } else {
             configuration.label
                 .background(Capsule().fill(on ? Color.white : PlayerStyle.fallbackFill))
                 .animation(PlayerStyle.ease(0.2), value: on)
                 .opacity(visible ? 1 : 0)
-                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.94 : 1)
+                // Pills press to 0.97, the app's button scale; circles to 0.94.
+                .scaleEffect(configuration.isPressed && !reduceMotion ? (pill ? 0.97 : 0.94) : 1)
                 .animation(PlayerStyle.ease(configuration.isPressed ? 0.1 : 0.15), value: configuration.isPressed)
-                .animation(PlayerStyle.ease(visible ? 0.2 : 0.16), value: visible)
+                .animation(PlayerStyle.ease(visible ? fadeIn : 0.16), value: visible)
         }
         #endif
     }

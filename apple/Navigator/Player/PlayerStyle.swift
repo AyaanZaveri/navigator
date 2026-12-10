@@ -29,6 +29,11 @@ enum PlayerFont {
     case drawerTitle, drawerSection, drawerRow, drawerDetail, drawerEmpty
     /// Host-drawn subtitles, sized by the window and not by Dynamic Type.
     case subtitle(CGFloat)
+    /// The skip pill: "Skip intro", "Undo". 15 points, 17 on a tablet.
+    case skipPill(CGFloat)
+    /// The Up Next card: the "Up next" caption, the episode line, its text
+    /// buttons and the "Plays in 8 s" timer.
+    case upNextCaption, upNextTitle, upNextAction, upNextTimer
 
     enum Face: String {
         case regular = "SunghyunSans-Regular"
@@ -46,12 +51,12 @@ enum PlayerFont {
 
     var size: CGFloat {
         switch self {
-        case .title(let size), .subtitle(let size): size
-        case .metadata, .errorDetail, .drawerEmpty: 14
+        case .title(let size), .subtitle(let size), .skipPill(let size): size
+        case .metadata, .errorDetail, .drawerEmpty, .upNextAction: 14
         case .time, .status, .drawerDetail: 13
-        case .speedBadge, .drawerSection: 12
+        case .speedBadge, .drawerSection, .upNextCaption, .upNextTimer: 12
         case .errorTitle: 18
-        case .retry, .drawerRow: 15
+        case .retry, .drawerRow, .upNextTitle: 15
         case .loadingTitle: 24
         case .drawerTitle: 17
         }
@@ -59,7 +64,7 @@ enum PlayerFont {
 
     var face: Face {
         switch self {
-        case .metadata, .drawerRow, .subtitle: .medium
+        case .metadata, .drawerRow, .subtitle, .upNextCaption, .upNextTimer: .medium
         case .errorDetail, .drawerDetail, .drawerEmpty: .regular
         default: .semibold
         }
@@ -67,7 +72,7 @@ enum PlayerFont {
 
     var tabular: Bool {
         switch self {
-        case .time, .status, .speedBadge, .drawerDetail: true
+        case .time, .status, .speedBadge, .drawerDetail, .upNextTimer: true
         default: false
         }
     }

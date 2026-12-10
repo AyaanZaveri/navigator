@@ -1,9 +1,10 @@
+import NavigatorKit
 import NavigatorPlayer
 import SwiftUI
 
 /// The pill timeline: a 7-point track that grows to 11 while held, the
-/// buffered range, a square-ended progress fill, chapter notches, and a
-/// frame preview above the finger. Ported from
+/// buffered range, faint skip segment ranges, a square-ended progress fill,
+/// chapter notches, and a frame preview above the finger. Ported from
 /// `mobile/components/playback/player-timeline.tsx`.
 struct PlayerTimelineView: View {
     let model: PlayerModel
@@ -30,6 +31,7 @@ struct PlayerTimelineView: View {
         let buffered = duration > 0 ? min(1, max(0, engine.buffered / duration)) : 0
         let shown = holding ? fraction : playback
         let marks = PlayerTimelineMath.chapterMarks(model.chapters, duration: duration)
+        let ranges = Self.segmentRanges(model.timelineSegments, duration: duration)
         let trackHeight = holding ? Self.activeTrack : Self.restTrack
 
         ZStack(alignment: .leading) {
@@ -37,6 +39,15 @@ struct PlayerTimelineView: View {
                 .fill(Color.white.opacity(0.26))
                 .overlay(alignment: .leading) {
                     Rectangle().fill(Color.white.opacity(0.22)).frame(width: width * buffered)
+                }
+                .overlay(alignment: .leading) {
+                    // Intros, credits and the rest, under the fill.
+                    ForEach(ranges, id: \.lowerBound) { range in
+                        Rectangle()
+                            .fill(Color.white.opacity(0.2))
+                            .frame(width: max(2, (range.upperBound - range.lowerBound) * width))
+                            .offset(x: range.lowerBound * width)
+                    }
                 }
                 .overlay(alignment: .leading) {
                     // The fill slides inside the clipped track and ends square.
@@ -81,6 +92,16 @@ struct PlayerTimelineView: View {
             model.showChrome()
         }
         #endif
+    }
+
+    /// Segment ranges as fractions of the runtime.
+    static func segmentRanges(_ segments: [SkipSegment], duration: Double) -> [ClosedRange<Double>] {
+        guard duration > 0 else { return [] }
+        return segments.compactMap { segment in
+            let start = min(1, max(0, segment.start / duration))
+            let end = min(1, max(0, segment.end / duration))
+            return end > start ? start...end : nil
+        }
     }
 
     private func interactive(_ duration: Double) -> Bool {
