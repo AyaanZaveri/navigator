@@ -38,7 +38,7 @@ struct TitleActions: View {
                     LucideIcon(.shuffle, size: ControlMetrics.iconSize)
                 }
                 .glassIconButton()
-                .zoomSource(StreamZoom.shuffle, cornerRadius: ControlMetrics.minHeight / 2, style: .circular)
+                .zoomSource(StreamZoom.shuffle, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
                 .disabled(!canShuffle)
                 .accessibilityLabel("Choose a random episode")
                 .accessibilityIdentifier("title-shuffle")
@@ -62,7 +62,7 @@ struct TitleActions: View {
 
     private var playButton: some View {
         styledPlayButton
-            .zoomSource(StreamZoom.play, cornerRadius: ControlMetrics.minHeight / 2, style: .circular)
+            .zoomSource(StreamZoom.play, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
             .disabled(!canPlay || isLoading)
             .accessibilityLabel(detail.map { "\(verb) \($0)" } ?? verb)
             .accessibilityHint(canPlay ? "Find streams" : "No episode is available to select")

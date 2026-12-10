@@ -136,8 +136,18 @@ extension View {
     /// The clip also applies at rest. A pill or round button passes half its
     /// height with the `.circular` style, which draws an exact capsule; a
     /// continuous corner that large cannot fit and draws pointed ends.
-    func zoomSource(_ id: String?, cornerRadius: CGFloat = Radius.large, style: RoundedCornerStyle = .continuous) -> some View {
-        modifier(ZoomSourceModifier(id: id, cornerRadius: cornerRadius, style: style))
+    ///
+    /// A Liquid Glass button passes `clipsContent: false`. Its glass grows
+    /// past its bounds when pressed, and the clip would hold the capsule at
+    /// its resting size while only the label scaled. The zoom then starts
+    /// from a clear shape behind the button, with the same frame and corners.
+    func zoomSource(
+        _ id: String?,
+        cornerRadius: CGFloat = Radius.large,
+        style: RoundedCornerStyle = .continuous,
+        clipsContent: Bool = true
+    ) -> some View {
+        modifier(ZoomSourceModifier(id: id, cornerRadius: cornerRadius, style: style, clipsContent: clipsContent))
     }
 
     /// The destination side of the zoom. `RouteDestination` applies it.
@@ -165,12 +175,21 @@ private struct ZoomSourceModifier: ViewModifier {
     let id: String?
     let cornerRadius: CGFloat
     let style: RoundedCornerStyle
+    let clipsContent: Bool
 
     func body(content: Content) -> some View {
         #if os(iOS)
         if let id, let namespace, MediaZoom.isEnabled(namespace: namespace, reduceMotion: reduceMotion) {
-            content.matchedTransitionSource(id: id, in: namespace) { source in
-                source.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: style))
+            if clipsContent {
+                content.matchedTransitionSource(id: id, in: namespace) { source in
+                    source.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: style))
+                }
+            } else {
+                content.background {
+                    Color.clear.matchedTransitionSource(id: id, in: namespace) { source in
+                        source.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: style))
+                    }
+                }
             }
         } else {
             content
