@@ -543,7 +543,10 @@ struct EpisodeFactsLine: View {
         HStack(spacing: 0) {
             #if os(iOS)
             if let ring {
-                DownloadRing(phase: ring, diameter: 14, tint: color, track: Color.white.opacity(0.25))
+                // Sized to the digits of the 13-point text, with a line
+                // about as heavy as its strokes, in the progress bar's
+                // colors.
+                DownloadRing(phase: ring, diameter: 12, tint: color, track: Color.white.opacity(0.25), stroke: 1.5)
                     .padding(.trailing, 6)
             }
             #endif

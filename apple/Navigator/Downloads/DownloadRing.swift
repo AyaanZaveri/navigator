@@ -114,11 +114,15 @@ struct DownloadRing: View {
     var tint: Color = Palette.foreground
     /// The faint full circle behind the arc.
     var track: Color?
+    /// The arc's width. By default 2.5 points on rings 32 points and
+    /// larger, 2 points below that. A ring set in a line of text takes the
+    /// text's stroke weight instead.
+    var stroke: CGFloat?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var finishes = 0
 
-    private var lineWidth: CGFloat { diameter >= 32 ? 2.5 : 2 }
+    private var lineWidth: CGFloat { stroke ?? (diameter >= 32 ? 2.5 : 2) }
     private var showsNumber: Bool { diameter >= 32 }
     private var iconSize: CGFloat { (diameter * 0.5).rounded() }
     /// About 11 points in a 36-point ring: two digits fill half its width.
