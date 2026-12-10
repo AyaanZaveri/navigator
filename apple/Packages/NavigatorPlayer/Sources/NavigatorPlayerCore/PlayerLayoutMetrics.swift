@@ -62,6 +62,8 @@ public struct PlayerLayoutMetrics: Equatable, Sendable {
     public var seekButtonSize: Double
     public var playButtonSize: Double
     public var transportGap: Double
+    /// Where the skip pill and the Up Next play button sit, and their size.
+    public var skipAnchor: PlayerSkipAnchor
 
     /// - Parameters:
     ///   - iPhone: true on an iOS phone, where landscape reports the sensor
@@ -126,6 +128,12 @@ public struct PlayerLayoutMetrics: Equatable, Sendable {
         seekButtonSize = tablet ? 72 : landscape ? 64 : 56
         playButtonSize = tablet ? 96 : landscape ? 88 : 76
         transportGap = max(0, min(tablet ? 80 : landscape ? 60 : 32, (contentWidth - seekButtonSize * 2 - playButtonSize) / 2))
+        skipAnchor = PlayerSkipAnchor(
+            height: height,
+            tablet: tablet,
+            trailing: horizontalInset,
+            chromeTop: subtitleRaisedBottom
+        )
     }
 
     /// Display corner radii in points, keyed by the portrait screen size. UIKit
@@ -187,5 +195,59 @@ public enum PlayerSubtitleStyle {
         let radians = Double(index) * .pi / 4
         let radius = outlineWidth / 2
         return (cos(radians) * radius, sin(radians) * radius)
+    }
+}
+
+/// Where a resting thumb lands: the skip pill and the Up Next play button
+/// sit here, and stay put when the chrome shows or hides.
+///
+/// A phone held in landscape pivots at its bottom corners, so the thumb
+/// rests on the trailing side about a third of the height up. A tablet is
+/// held by its sides, so the thumb rests higher, about 40 % up. The share
+/// follows the window height between the two, so Split View, Stage Manager
+/// and small windows land in between. The anchor always clears the chrome
+/// (the title and utility row above the timeline) and never passes the
+/// vertical center.
+public struct PlayerSkipAnchor: Equatable, Sendable {
+    /// The share of the height on a short (phone) window, up to 430 points.
+    public static let shortShare: Double = 0.32
+    /// The share on a tall (tablet) window, from 744 points.
+    public static let tallShare: Double = 0.40
+    public static let shortHeight: Double = 430
+    public static let tallHeight: Double = 744
+
+    /// From the window bottom to the control's vertical center.
+    public var centerFromBottom: Double
+    /// From the window's trailing edge to the control's trailing edge: the
+    /// safe area and the horizontal inset, clear of the sensor housing.
+    public var trailing: Double
+    /// The visible capsule's height.
+    public var pillHeight: Double
+    /// The touch target's height around the capsule.
+    public var touchHeight: Double
+    public var fontSize: Double
+    /// The chevrons glyph's box; the glyph is 10/24 of it tall.
+    public var iconSize: Double
+    /// Stroke width on Lucide's 24-point grid: heavier than the default 2,
+    /// so the glyph weighs as much as the semibold label.
+    public var iconStroke: Double
+
+    /// - Parameter chromeTop: from the window bottom to just above the
+    ///   chrome's title and utility row while it shows.
+    public init(height: Double, tablet: Bool, trailing: Double, chromeTop: Double) {
+        // A tablet scales by the transport's ratio (72 / 64 points).
+        let scale = tablet ? 1.125 : 1
+        pillHeight = (40 * scale).rounded()
+        touchHeight = max(48, pillHeight + 8)
+        fontSize = (15 * scale).rounded()
+        iconSize = (26 * scale).rounded()
+        iconStroke = 2.25
+        self.trailing = trailing
+
+        let progress = min(1, max(0, (height - Self.shortHeight) / (Self.tallHeight - Self.shortHeight)))
+        let share = Self.shortShare + (Self.tallShare - Self.shortShare) * progress
+        let lowest = chromeTop + pillHeight / 2
+        let highest = height / 2 - pillHeight / 2
+        centerFromBottom = min(max(height * share, lowest), highest).rounded()
     }
 }
