@@ -90,9 +90,10 @@ struct PlayActionLabel: View {
                 LucideIcon(.play, size: ControlMetrics.iconSize, filled: true)
                     .modifier(IconSwap(shown: !isLoading, reduceMotion: reduceMotion))
                 // The native glass button sets the large control size, which
-                // would draw the spinner well past the 20-point icon.
+                // would draw the spinner well past the 20-point icon. Small
+                // reads too small next to the label.
                 ProgressView()
-                    .controlSize(.small)
+                    .controlSize(.regular)
                     .tint(pillLabel ?? Palette.Action.colors(for: colorScheme).label)
                     .modifier(IconSwap(shown: isLoading, reduceMotion: reduceMotion))
             }
