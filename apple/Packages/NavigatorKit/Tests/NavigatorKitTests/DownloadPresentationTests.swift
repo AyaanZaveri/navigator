@@ -27,19 +27,73 @@ struct DownloadPresentationTests {
         #expect(MediaVersionSummary.cached(title: title, technical: nil) == MediaVersionSummary(title: title, technical: nil))
     }
 
-    @Test func episodesSaveTheirOwnStill() {
+    @Test func episodesSaveTheirStillAndTheShowsArtwork() {
         let seriesPoster = ImageRef(itemID: "series", kind: .primary, tag: "series-tag")
-        let episode = MediaItem(id: "episode", kind: .episode, name: "Pilot", poster: seriesPoster)
+        let seriesBackdrop = ImageRef(itemID: "series", kind: .backdrop, tag: "backdrop-tag")
+        let seriesLogo = ImageRef(itemID: "series", kind: .logo, tag: "logo-tag")
+        let episode = MediaItem(id: "episode", kind: .episode, name: "Pilot",
+                                backdrop: seriesBackdrop, poster: seriesPoster, logo: seriesLogo)
         let withStill = BaseItemDto(id: "episode", imageTags: ["Primary": "still-tag"], type: .episode)
-        #expect(JellyfinService.downloadArtwork(for: episode, detail: withStill)
-            == ImageRef(itemID: "episode", kind: .primary, tag: "still-tag"))
+        let artwork = JellyfinService.downloadArtwork(for: episode, detail: withStill)
+        #expect(artwork[.still] == ImageRef(itemID: "episode", kind: .primary, tag: "still-tag"))
+        #expect(artwork[.poster] == seriesPoster)
+        #expect(artwork[.backdrop] == seriesBackdrop)
+        #expect(artwork[.logo] == seriesLogo)
 
         let withoutStill = BaseItemDto(id: "episode", type: .episode)
-        #expect(JellyfinService.downloadArtwork(for: episode, detail: withoutStill) == seriesPoster)
+        #expect(JellyfinService.downloadArtwork(for: episode, detail: withoutStill)[.still] == nil)
 
         let moviePoster = ImageRef(itemID: "movie", kind: .primary, tag: "poster-tag")
         let movie = MediaItem(id: "movie", kind: .movie, name: "Film", poster: moviePoster)
         let movieDetail = BaseItemDto(id: "movie", imageTags: ["Primary": "other-tag"], type: .movie)
-        #expect(JellyfinService.downloadArtwork(for: movie, detail: movieDetail) == moviePoster)
+        let movieArtwork = JellyfinService.downloadArtwork(for: movie, detail: movieDetail)
+        #expect(movieArtwork[.poster] == moviePoster)
+        #expect(movieArtwork[.still] == nil)
+    }
+
+    @Test func olderManifestsWithoutArtworkStillDecode() throws {
+        let plan = JellyfinDownloadPlan(
+            account: DownloadAccount(server: URL(string: "https://jellyfin.example.test")!, userID: "user"),
+            item: MediaItem(id: "item", kind: .movie, name: "Movie"), mediaSourceID: "source",
+            container: "mkv", technicalLine: nil, expectedBytes: 10, durationSeconds: nil,
+            streams: [], chapters: [], request: URLRequest(url: URL(string: "https://jellyfin.example.test/Items/source/Download")!)
+        )
+        let record = DownloadRecord(plan: plan)
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(record)) as? [String: Any])
+        json.removeValue(forKey: "artwork")
+        let decoded = try JSONDecoder().decode(DownloadRecord.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(decoded.artwork == nil)
+        #expect(decoded.id == record.id)
+    }
+
+    @MainActor
+    @Test func previewSamplesReplaceTheLibraryInMemory() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let manager = DownloadManager(directory: directory, configuration: .ephemeral)
+        let poster = URL(string: "https://images.example.test/poster.jpg")!
+        manager.showPreview([
+            DownloadPreviewSample(item: MediaItem(id: "ready", kind: .movie, name: "Ready"), expectedBytes: 100,
+                                  artwork: [.poster: poster]),
+            DownloadPreviewSample(item: MediaItem(id: "moving", kind: .movie, name: "Moving"), state: .transferring,
+                                  expectedBytes: 100, received: 0.5, bytesPerSecond: 50),
+            DownloadPreviewSample(item: MediaItem(id: "next", kind: .movie, name: "Next"), state: .queued,
+                                  expectedBytes: 100, received: 0),
+        ])
+        #expect(manager.isPreviewing)
+        #expect(manager.records.count == 3)
+        let ready = try #require(manager.records.first { $0.item.id == "ready" })
+        #expect(manager.artworkURL(for: ready.id) == poster)
+        #expect(manager.localURL(for: ready.id) == nil)
+
+        // The transfer finishes, then the queued sample starts.
+        manager.advancePreview(by: 1)
+        #expect(manager.records.first { $0.item.id == "moving" }?.state == .ready)
+        #expect(manager.records.first { $0.item.id == "next" }?.state == .transferring)
+
+        manager.remove(ready.id)
+        #expect(manager.records.count == 2)
+        // Nothing reaches the manifest.
+        #expect(DownloadManager(directory: directory, configuration: .ephemeral).records.isEmpty)
     }
 }

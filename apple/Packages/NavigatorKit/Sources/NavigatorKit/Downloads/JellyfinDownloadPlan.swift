@@ -16,13 +16,17 @@ public struct JellyfinDownloadPlan: Sendable {
     public let streams: [PlaybackStream]
     public let chapters: [PlaybackChapter]
     public let request: URLRequest
-    public let posterRequest: URLRequest?
+    /// Optional artwork sidecars: poster, episode still, backdrop and logo.
+    public let artworkRequests: [DownloadArtwork: URLRequest]
     public let subtitleRequests: [DownloadSubtitlePlan]
+
+    public var posterRequest: URLRequest? { artworkRequests[.poster] }
 
     public init(account: DownloadAccount, item: MediaItem, mediaSourceID: String, container: String?,
                 technicalLine: String?, versionTitle: String? = nil, expectedBytes: Int64?,
                 durationSeconds: Double?, streams: [PlaybackStream], chapters: [PlaybackChapter],
-                request: URLRequest, posterRequest: URLRequest? = nil, subtitleRequests: [DownloadSubtitlePlan] = [],
+                request: URLRequest, posterRequest: URLRequest? = nil,
+                artworkRequests: [DownloadArtwork: URLRequest] = [:], subtitleRequests: [DownloadSubtitlePlan] = [],
                 delivery: DownloadDelivery = .serverFile) {
         self.account = account
         self.item = item
@@ -36,7 +40,9 @@ public struct JellyfinDownloadPlan: Sendable {
         self.streams = streams
         self.chapters = chapters
         self.request = request
-        self.posterRequest = posterRequest
+        var artwork = artworkRequests
+        if let posterRequest, artwork[.poster] == nil { artwork[.poster] = posterRequest }
+        self.artworkRequests = artwork
         self.subtitleRequests = subtitleRequests
     }
 }
@@ -97,14 +103,19 @@ extension JellyfinService {
     }
 
     // Inject only the HEAD transport so metadata requests still use the same SDK.
-    /// The saved artwork. An episode keeps its own still, so it is
-    /// recognizable in Downloads without the server; the series poster is
-    /// the fallback. A movie keeps its poster.
-    static func downloadArtwork(for item: MediaItem, detail: BaseItemDto) -> ImageRef? {
+    /// The artwork saved with a download. A movie saves its own poster,
+    /// backdrop and logo. An episode saves its own still, and the series
+    /// poster, backdrop and logo, so Downloads can show the show offline.
+    static func downloadArtwork(for item: MediaItem, detail: BaseItemDto) -> [DownloadArtwork: ImageRef] {
+        let mapped = mediaItem(detail)
+        var artwork: [DownloadArtwork: ImageRef] = [:]
+        artwork[.poster] = item.poster ?? mapped?.poster
+        artwork[.backdrop] = item.backdrop ?? mapped?.backdrop
+        artwork[.logo] = item.logo ?? mapped?.logo
         if item.kind == .episode, let tag = detail.imageTags?["Primary"] {
-            return ImageRef(itemID: item.id, kind: .primary, tag: tag)
+            artwork[.still] = ImageRef(itemID: item.id, kind: .primary, tag: tag)
         }
-        return item.poster ?? mediaItem(detail)?.poster
+        return artwork
     }
 
     func downloadPlan(for item: MediaItem, mediaSourceID: String?, head: DownloadHead) async throws -> JellyfinDownloadPlan {
@@ -198,13 +209,20 @@ extension JellyfinService {
         if let resumeTicks = detail.userData?.playbackPositionTicks {
             snapshot.playbackPositionTicks = resumeTicks
         }
+        // Jellyfin keeps genres on the series, not its episodes. Downloads
+        // shows the show's first genre, so save the series genres. The
+        // download does not depend on this request.
+        if snapshot.kind == .episode, snapshot.genres.isEmpty, let seriesID = snapshot.seriesID,
+           let series = try? await client.send(Paths.getItem(itemID: seriesID, userID: session.userID)).value {
+            snapshot.genres = series.genres ?? []
+        }
         // Artwork is saved as a local sidecar. Do not retain online image refs
         // in records that must work without a server.
-        let poster = Self.downloadArtwork(for: item, detail: detail)
-        let posterRequest = poster.flatMap { image -> URLRequest? in
+        var artworkRequests: [DownloadArtwork: URLRequest] = [:]
+        for (kind, image) in Self.downloadArtwork(for: item, detail: detail) {
             guard Self.downloadUUID(image.itemID) != nil,
-                  let url = imageURL(image, maxWidth: 480) else { return nil }
-            return downloadMediaRequest(url)
+                  let url = imageURL(image, maxWidth: kind.maxWidth) else { continue }
+            artworkRequests[kind] = downloadMediaRequest(url)
         }
         snapshot.poster = nil
         snapshot.backdrop = nil
@@ -247,7 +265,7 @@ extension JellyfinService {
             container: container, technicalLine: technicalLine, versionTitle: versionTitle,
             expectedBytes: expectedBytes,
             durationSeconds: duration > 0 ? duration : nil, streams: streams, chapters: chapters,
-            request: mediaRequest, posterRequest: posterRequest, subtitleRequests: subtitles, delivery: delivery
+            request: mediaRequest, artworkRequests: artworkRequests, subtitleRequests: subtitles, delivery: delivery
         )
     }
 

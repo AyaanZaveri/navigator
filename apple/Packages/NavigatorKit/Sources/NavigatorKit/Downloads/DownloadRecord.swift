@@ -41,6 +41,29 @@ struct SavedDownloadSubtitle: Codable, Hashable, Sendable {
 }
 
 /// Durable offline metadata. No request headers or signed URLs are stored here.
+/// The artwork saved beside a download, so Downloads and the offline title
+/// page draw without the server.
+public enum DownloadArtwork: String, Codable, CaseIterable, Sendable {
+    /// The movie poster, or the series poster for an episode.
+    case poster
+    /// An episode's own still.
+    case still
+    /// The movie or series backdrop.
+    case backdrop
+    /// The movie or series logo.
+    case logo
+
+    /// The width to request from the server.
+    var maxWidth: Int {
+        switch self {
+        case .poster: 480
+        case .still: 640
+        case .backdrop: 1280
+        case .logo: 640
+        }
+    }
+}
+
 public struct DownloadRecord: Identifiable, Codable, Hashable, Sendable {
     public let id: UUID
     public let account: DownloadAccount
@@ -72,9 +95,12 @@ public struct DownloadRecord: Identifiable, Codable, Hashable, Sendable {
     var credentialDigest: String?
     var retryCount: Int = 0
     var posterAvailable: Bool = false
+    /// Saved artwork other than the poster. Optional so older manifests
+    /// decode; they have only `posterAvailable`.
+    var artwork: Set<DownloadArtwork>?
     var subtitles: [SavedDownloadSubtitle] = []
 
-    init(plan: JellyfinDownloadPlan, id: UUID = UUID()) {
+    init(plan: JellyfinDownloadPlan, id: UUID = UUID(), createdAt: Date = Date()) {
         self.id = id
         account = plan.account
         var item = plan.item
@@ -92,7 +118,7 @@ public struct DownloadRecord: Identifiable, Codable, Hashable, Sendable {
         streams = plan.streams
         chapters = plan.chapters.map { PlaybackChapter(name: $0.name, startSeconds: $0.startSeconds) }
         positionSeconds = PlaybackTicks.seconds(plan.item.playbackPositionTicks)
-        createdAt = Date()
+        self.createdAt = createdAt
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -101,7 +127,7 @@ public struct DownloadRecord: Identifiable, Codable, Hashable, Sendable {
         case expectedBytes, receivedBytes, bytesPerSecond, state, errorMessage
         case durationSeconds, streams, chapters, positionSeconds, isPlayed, createdAt
         case lastPlayedAt, progressSyncedAt, attempt, credentialDigest, retryCount
-        case posterAvailable, subtitles
+        case posterAvailable, artwork, subtitles
     }
 
     // The extension has no path separators or other user-supplied components.

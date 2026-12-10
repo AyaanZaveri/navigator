@@ -35,6 +35,10 @@ struct DownloadStorage {
         folder(for: record.id).appending(path: "poster")
     }
 
+    func artworkURL(_ record: DownloadRecord, kind: DownloadArtwork) -> URL {
+        kind == .poster ? posterURL(record) : folder(for: record.id).appending(path: kind.rawValue)
+    }
+
     func subtitleURL(_ record: DownloadRecord, index: Int) -> URL {
         folder(for: record.id).appending(path: "subtitle-\(index).vtt")
     }

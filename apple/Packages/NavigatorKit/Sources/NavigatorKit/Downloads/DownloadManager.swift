@@ -30,9 +30,17 @@ public final class DownloadManager {
     @ObservationIgnored private var storageAvailable = true
     private var allRecords: [UUID: DownloadRecord] = [:]
     private var account: DownloadAccount?
+    /// Sample records that stand in for the library while `isPreviewing`.
+    /// They live in memory only and are never saved.
+    private var previewRecords: [UUID: DownloadRecord] = [:]
+    @ObservationIgnored private var previewArtwork: [UUID: [DownloadArtwork: URL]] = [:]
+    @ObservationIgnored private var previewTicker: Task<Void, Never>?
+    /// True while sample records replace the library, for design review.
+    public private(set) var isPreviewing = false
 
     /// Current account only. Hidden records retain their own local playback state.
     public var records: [DownloadRecord] {
+        if isPreviewing { return previewRecords.values.sorted { $0.createdAt > $1.createdAt } }
         guard let account else { return [] }
         return allRecords.values.filter { $0.account == account }.sorted { $0.createdAt > $1.createdAt }
     }
@@ -138,6 +146,7 @@ public final class DownloadManager {
     }
 
     public func pause(_ id: UUID) {
+        if isPreviewing { return setPreviewState(id, .paused) }
         guard ownRecord(id) != nil else { return }
         pauseTransfer(id)
     }
@@ -163,11 +172,13 @@ public final class DownloadManager {
     }
 
     public func canResume(_ id: UUID) -> Bool {
+        if isPreviewing { return previewRecords[id].map { $0.state == .paused || $0.state == .failed } ?? false }
         guard let record = ownRecord(id), tasks[id] == nil, retryTasks[id] == nil else { return false }
         return record.state == .paused || record.state == .failed || record.state == .waiting
     }
 
     public func resume(_ id: UUID, request: URLRequest) throws {
+        if isPreviewing { return setPreviewState(id, .transferring) }
         try requireStorage()
         guard var record = ownRecord(id) else { throw DownloadError.notFound }
         guard record.state == .paused || record.state == .waiting || record.state == .failed,
@@ -183,6 +194,11 @@ public final class DownloadManager {
     }
 
     public func remove(_ id: UUID) {
+        if isPreviewing {
+            previewRecords.removeValue(forKey: id)
+            previewArtwork.removeValue(forKey: id)
+            return
+        }
         guard let record = ownRecord(id) else { return }
         // Invalidate the generation in persistent storage first. A delayed
         // completion event must never recreate the deleted record.
@@ -210,9 +226,18 @@ public final class DownloadManager {
         return url
     }
 
+    /// The saved poster.
     public func artworkURL(for id: UUID) -> URL? {
-        guard let record = ownRecord(id), record.posterAvailable else { return nil }
-        let url = storage.posterURL(record)
+        artworkURL(for: id, kind: .poster)
+    }
+
+    /// A saved artwork file, or nil when it was not saved.
+    public func artworkURL(for id: UUID, kind: DownloadArtwork) -> URL? {
+        if isPreviewing { return previewArtwork[id]?[kind] }
+        guard let record = ownRecord(id) else { return nil }
+        let saved = kind == .poster ? record.posterAvailable : record.artwork?.contains(kind) == true
+        guard saved else { return nil }
+        let url = storage.artworkURL(record, kind: kind)
         return storage.fileSize(at: url).map { $0 > 0 } == true ? url : nil
     }
 
@@ -640,10 +665,75 @@ public final class DownloadManager {
         completions.forEach { $0() }
     }
 
+    // MARK: Preview library
+
+    /// Replaces the library with sample records, for design review and
+    /// screenshots without a server. Samples are never saved, have no
+    /// media file and draw their artwork from the given URLs. Transfers
+    /// advance on their own, so rings fill and finish.
+    public func showPreview(_ samples: [DownloadPreviewSample]) {
+        previewRecords = [:]
+        previewArtwork = [:]
+        let account = DownloadPreviewSample.account
+        for (index, sample) in samples.enumerated() {
+            let plan = JellyfinDownloadPlan(
+                account: account, item: sample.item, mediaSourceID: sample.item.id, container: "mkv",
+                technicalLine: sample.technicalLine, versionTitle: sample.versionTitle,
+                expectedBytes: sample.expectedBytes, durationSeconds: sample.durationSeconds,
+                streams: [], chapters: [], request: URLRequest(url: account.server)
+            )
+            var record = DownloadRecord(plan: plan, createdAt: Date(timeIntervalSinceNow: Double(index - samples.count)))
+            record.state = sample.state
+            record.receivedBytes = Int64(Double(sample.expectedBytes) * min(1, max(0, sample.received)))
+            record.bytesPerSecond = sample.state == .transferring ? sample.bytesPerSecond : 0
+            record.positionSeconds = (sample.durationSeconds ?? 0) * min(1, max(0, sample.watched))
+            record.isPlayed = sample.isPlayed
+            record.errorMessage = sample.state == .failed ? "The server stopped responding. Try again." : nil
+            previewRecords[record.id] = record
+            previewArtwork[record.id] = sample.artwork
+        }
+        isPreviewing = true
+        previewTicker?.cancel()
+        previewTicker = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                self?.advancePreview(by: 0.5)
+            }
+        }
+    }
+
+    /// Moves sample transfers forward. A finished transfer starts the next
+    /// queued sample.
+    func advancePreview(by seconds: Double) {
+        for (id, var record) in previewRecords where record.state == .transferring {
+            let expected = record.expectedBytes ?? 0
+            record.receivedBytes = min(expected, record.receivedBytes + Int64(record.bytesPerSecond * seconds))
+            if record.receivedBytes >= expected {
+                record.state = .ready
+                record.bytesPerSecond = 0
+            }
+            previewRecords[id] = record
+        }
+        if !previewRecords.values.contains(where: { $0.state == .transferring }),
+           let next = previewRecords.values.filter({ $0.state == .queued }).min(by: { $0.createdAt < $1.createdAt }) {
+            setPreviewState(next.id, .transferring)
+        }
+    }
+
+    private func setPreviewState(_ id: UUID, _ state: DownloadState) {
+        guard var record = previewRecords[id] else { return }
+        record.state = state
+        record.errorMessage = nil
+        let expected = Double(record.expectedBytes ?? 0)
+        // About two minutes for a whole file, so a demo ring visibly moves.
+        record.bytesPerSecond = state == .transferring ? max(1, expected / 120) : 0
+        previewRecords[id] = record
+    }
+
     // MARK: Optional metadata assets
 
     private func fetchSidecars(for id: UUID, plan: JellyfinDownloadPlan) {
-        guard plan.posterRequest != nil || !plan.subtitleRequests.isEmpty else { return }
+        guard !plan.artworkRequests.isEmpty || !plan.subtitleRequests.isEmpty else { return }
         if sidecarSession == nil {
             let config = URLSessionConfiguration.ephemeral
             config.allowsCellularAccess = configuration.allowsCellularAccess
@@ -657,13 +747,20 @@ public final class DownloadManager {
             // Sequential subtitle requests avoid Jellyfin's concurrent
             // extraction edge cases. Media transfer does not wait for them.
             defer { self?.sidecarTasks[id] = nil }
-            if let request = plan.posterRequest, let origin = request.url,
-               DownloadValidation.sameOrigin(plan.account.server, origin), self?.ownRecord(id) != nil,
-               let data = await Self.sidecarData(session: sidecarSession, request: request, limit: 4 * 1024 * 1024),
-               !Task.isCancelled, Self.isImage(data), let self, var record = self.ownRecord(id) {
+            // The poster first: Downloads shows it while the rest arrive.
+            for kind in DownloadArtwork.allCases {
+                guard !Task.isCancelled, self?.ownRecord(id) != nil else { return }
+                guard let request = plan.artworkRequests[kind], let origin = request.url,
+                      DownloadValidation.sameOrigin(plan.account.server, origin),
+                      let data = await Self.sidecarData(session: sidecarSession, request: request, limit: 4 * 1024 * 1024),
+                      !Task.isCancelled, Self.isImage(data), let self, var record = self.ownRecord(id) else { continue }
                 do {
-                    try self.storage.storeSidecar(data, at: self.storage.posterURL(record))
-                    record.posterAvailable = true
+                    try self.storage.storeSidecar(data, at: self.storage.artworkURL(record, kind: kind))
+                    if kind == .poster {
+                        record.posterAvailable = true
+                    } else {
+                        record.artwork = (record.artwork ?? []).union([kind])
+                    }
                     self.allRecords[id] = record
                     self.saveBestEffort()
                 } catch {}
