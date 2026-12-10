@@ -403,31 +403,46 @@ struct TitleScreen: View {
     @ViewBuilder
     private func downloadButton(_ target: MediaItem) -> some View {
         if model.isSeries, target.kind == .episode {
-            downloadControl(target)
-                .contentShape(.contextMenuPreview, Capsule())
-                .contextMenu {
-                    Button("Download episode", systemImage: "arrow.down.circle") {
-                        downloadTarget = .single(target)
-                    }
-                    if let start = model.playEpisode?.coordinates {
-                        Button("Download next 3 episodes", systemImage: "text.append") {
-                            openEpisodeDownload(.upcoming(from: start, count: 3))
-                        }
-                    }
-                    Button(model.season == 0 ? "Download specials" : "Download season \(model.season)", systemImage: "rectangle.stack") {
-                        openEpisodeDownload(.season(model.season))
-                    }
-                    Button("Download unwatched episodes", systemImage: "eye.slash") {
-                        openEpisodeDownload(.unwatched)
-                    }
-                    Button("Download all episodes", systemImage: "arrow.down.to.line") {
-                        openEpisodeDownload(.all)
+            // A menu with a primary action, not `.contextMenu`: the context
+            // menu lifts a snapshot of the interactive glass pill and
+            // cross-fades it with the live button, which blinks on open and
+            // close. The menu grows out of the button itself.
+            Menu {
+                Button("Download episode", systemImage: "arrow.down.circle") {
+                    downloadTarget = .single(target)
+                }
+                if let start = model.playEpisode?.coordinates {
+                    Button("Download next 3 episodes", systemImage: "text.append") {
+                        openEpisodeDownload(.upcoming(from: start, count: 3))
                     }
                 }
-                .accessibilityHint("Choose a file version, or touch and hold for more download options")
+                Button(model.season == 0 ? "Download specials" : "Download season \(model.season)", systemImage: "rectangle.stack") {
+                    openEpisodeDownload(.season(model.season))
+                }
+                Button("Download unwatched episodes", systemImage: "eye.slash") {
+                    openEpisodeDownload(.unwatched)
+                }
+                Button("Download all episodes", systemImage: "arrow.down.to.line") {
+                    openEpisodeDownload(.all)
+                }
+            } label: {
+                downloadLabel(target)
+            } primaryAction: {
+                downloadTarget = .single(target)
+            }
+            .menuOrder(.fixed)
+            .pillButton(.secondary)
+            .accessibilityIdentifier("title-download")
+            .accessibilityHint("Choose a file version, or touch and hold for more download options")
         } else {
-            downloadControl(target)
-                .accessibilityHint("Choose an original file to download")
+            Button {
+                downloadTarget = .single(target)
+            } label: {
+                downloadLabel(target)
+            }
+            .pillButton(.secondary)
+            .accessibilityIdentifier("title-download")
+            .accessibilityHint("Choose an original file to download")
         }
     }
 
@@ -436,23 +451,17 @@ struct TitleScreen: View {
         downloadTarget = .episodes(.init(series: model.item, scope: scope, account: account))
     }
 
-    private func downloadControl(_ target: MediaItem) -> some View {
-        Button {
-            downloadTarget = .single(target)
-        } label: {
-            HStack(spacing: Spacing.s) {
-                Image(systemName: "arrow.down.circle")
-                    .font(.system(size: ControlMetrics.iconSize, weight: .medium))
-                    .accessibilityHidden(true)
-                ViewThatFits(in: .horizontal) {
-                    Text(target.kind == .episode ? "Download episode" : "Download")
-                    Text("Download")
-                }
+    private func downloadLabel(_ target: MediaItem) -> some View {
+        HStack(spacing: Spacing.s) {
+            Image(systemName: "arrow.down.circle")
+                .font(.system(size: ControlMetrics.iconSize, weight: .medium))
+                .accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                Text(target.kind == .episode ? "Download episode" : "Download")
+                Text("Download")
             }
-            .frame(maxWidth: .infinity)
         }
-        .pillButton(.secondary)
-        .accessibilityIdentifier("title-download")
+        .frame(maxWidth: .infinity)
     }
     #endif
 
