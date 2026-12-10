@@ -137,6 +137,7 @@ struct TitleScreen: View {
             if let streams {
                 StreamScreen(request: streams, close: { self.streams = nil }, choose: choose)
                     .id(streams.id)
+                    .navigationBackground()
                     .zoomDestination(streamSource)
             }
         }
