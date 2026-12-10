@@ -208,7 +208,7 @@ struct StreamScreen: View {
                     .padding(.horizontal, page.sidePadding)
                     .padding(.bottom, Spacing.xl)
                 }
-                resultList
+                resultList(columns: false)
                     .padding(.horizontal, page.sidePadding)
             }
             .padding(.bottom, page.insets.bottom + 20)
@@ -249,7 +249,7 @@ struct StreamScreen: View {
                     filterContent(page, minHeight: page.window.height - page.insets.top - 16 - page.insets.bottom - 20)
                         .padding(.top, 8)
                 } else {
-                    resultList
+                    resultList(columns: true)
                 }
             }
             .frame(width: columns.rightWidth, alignment: .leading)
@@ -282,24 +282,47 @@ struct StreamScreen: View {
     /// The server heading, with Refresh and Filters at its trailing edge:
     /// the controls sit on the row of the list they act on, so they take
     /// no row of their own.
-    private var listHeading: some View {
-        HStack(alignment: .center, spacing: Spacing.s) {
-            Text(request.purpose == .download ? "Download from \(selection.serverName)" : selection.serverName)
-                .navigatorFont(TypeRole.bodyMedium.face(.bold))
-                .foregroundStyle(Palette.foreground)
-                .accessibilityAddTraits(.isHeader)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            listControls
+    ///
+    /// On a phone the controls ride in the header across from Back, where
+    /// they stay in reach as the page scrolls. The iPad columns keep them
+    /// here, because the header there spans the identity column.
+    @ViewBuilder
+    private func listHeading(controlsInHeading: Bool) -> some View {
+        let title = Text(request.purpose == .download ? "Download from \(selection.serverName)" : selection.serverName)
+            .navigatorFont(TypeRole.bodyMedium.face(.bold))
+            .foregroundStyle(Palette.foreground)
+            .accessibilityAddTraits(.isHeader)
+        if controlsInHeading {
+            HStack(alignment: .center, spacing: Spacing.s) {
+                title.frame(maxWidth: .infinity, alignment: .leading)
+                listControls
+            }
+            // The 40-point glass sits 4 points inside its 48-point row, so
+            // this leaves 12 visible points over the first card, the gap
+            // between cards.
+            .padding(.bottom, Spacing.s)
+        } else {
+            title.padding(.vertical, Spacing.s)
         }
-        // The 40-point glass sits 4 points inside its 48-point row, so
-        // this leaves 16 visible points over the first card: more than the
-        // 12 between cards, so the controls read as part of the heading.
-        .padding(.bottom, Spacing.m)
+    }
+
+    /// Refresh, then Filters. On iOS they share one glass capsule, as
+    /// neighboring bar buttons do, so the header reads as one control on
+    /// each side.
+    @ViewBuilder
+    private var listControls: some View {
+        #if os(tvOS)
+        separateControls
+        #else
+        StreamControlGroup(refreshing: refreshing, filterCount: filters.count, refresh: refresh) {
+            setFilterPane(true)
+        }
+        #endif
     }
 
     /// Refresh, then Filters: an icon until a filter is on, then the
     /// inverted glass with the count.
-    private var listControls: some View {
+    private var separateControls: some View {
         HStack(spacing: filters.isEmpty ? 0 : Spacing.xs) {
             Button(action: refresh) {
                 Group {
@@ -323,9 +346,9 @@ struct StreamScreen: View {
     }
 
     @ViewBuilder
-    private var resultList: some View {
+    private func resultList(columns: Bool) -> some View {
         let results = results
-        listHeading
+        listHeading(controlsInHeading: columns)
         if results.isEmpty {
             VStack(spacing: 10) {
                 LucideIcon(.searchX, size: 30)
@@ -383,7 +406,9 @@ struct StreamScreen: View {
             page: page,
             logoURL: logoURL,
             filterPane: filterPane,
-            back: back
+            back: back,
+            controls: page.columns == nil && !filterPane ? AnyView(listControls) : nil,
+            controlsWidth: StreamControlGroup.width(filterCount: filters.count)
         )
     }
 
@@ -670,6 +695,10 @@ private struct StreamToolbar: View {
     let logoURL: URL?
     let filterPane: Bool
     let back: () -> Void
+    /// Refresh and Filters on the trailing edge, on a phone.
+    var controls: AnyView?
+    /// About how far the controls reach in from the trailing gutter.
+    var controlsWidth: Double = 0
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -686,7 +715,7 @@ private struct StreamToolbar: View {
                 HeaderSurface(color: surface, progress: progress.surface, fade: toolbar.paddingBottom)
                 if centerMovie {
                     TitleWordmark(url: logoURL, title: request.title, plainTitle: request.plainTitle,
-                                  slot: CGSize(width: page.compact.width, height: page.compact.height),
+                                  slot: CGSize(width: wordmarkWidth, height: page.compact.height),
                                   alignment: .center, fallbackRole: TypeRole.bodyMedium.face(.semibold), fallbackColor: Palette.foreground)
                         .padding(.top, toolbar.paddingTop)
                         .padding(.bottom, toolbar.paddingBottom)
@@ -719,6 +748,10 @@ private struct StreamToolbar: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(progress.title < 0.5)
                 }
+                if let controls {
+                    Spacer(minLength: 0)
+                    controls
+                }
             }
             .padding(.leading, page.insets.leading + toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
             .padding(.trailing, page.insets.trailing + page.column.gutter)
@@ -729,6 +762,78 @@ private struct StreamToolbar: View {
         // the bar, as in the iPad columns.
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: toolbar.height)
+    }
+
+    /// The collapsed logo stays centered, so with the controls on the
+    /// trailing edge it narrows to clear them on both sides.
+    private var wordmarkWidth: Double {
+        guard controls != nil else { return page.compact.width }
+        let clear = page.column.gutter + controlsWidth + Double(Spacing.l)
+        return max(1, min(page.compact.width, Double(page.window.width) - 2 * clear))
+    }
+}
+
+/// Refresh and Filters in one compact glass capsule. With filters on, the
+/// count follows the Filters icon.
+private struct StreamControlGroup: View {
+    let refreshing: Bool
+    let filterCount: Int
+    let refresh: () -> Void
+    let openFilters: () -> Void
+
+    @Environment(HapticsService.self) private var haptics
+
+    static let segment: Double = 44
+    static let inset: Double = 2
+
+    /// About how wide the capsule is, to keep the centered logo clear.
+    static func width(filterCount: Int) -> Double {
+        2 * inset + 2 * segment + (filterCount > 0 ? 18 : 0)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: refresh) {
+                Group {
+                    if refreshing {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        LucideIcon(.refreshCw, size: 18)
+                    }
+                }
+                .frame(width: Self.segment, height: ControlMetrics.compactHeight)
+                .contentShape(Rectangle())
+            }
+            .disabled(refreshing)
+            .accessibilityLabel(refreshing ? "Finding streams" : "Refresh streams")
+            .accessibilityIdentifier("stream-refresh")
+
+            Button {
+                haptics.play(.selection)
+                openFilters()
+            } label: {
+                HStack(spacing: Spacing.xs) {
+                    LucideIcon(.slidersHorizontal, size: 18)
+                    if filterCount > 0 {
+                        Text("\(filterCount)")
+                            .navigatorFont(.control)
+                            .monospacedDigit()
+                    }
+                }
+                .frame(minWidth: Self.segment, minHeight: ControlMetrics.compactHeight)
+                .padding(.trailing, filterCount > 0 ? Spacing.xs : 0)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(filterCount > 0 ? "Filters, \(filterCount) selected" : "Filters")
+            .accessibilityAddTraits(filterCount > 0 ? .isSelected : [])
+            .accessibilityIdentifier("stream-quality-filter")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Palette.foreground)
+        .padding(.horizontal, Self.inset)
+        .glassSurface(in: Capsule(), interactive: true)
+        // The 40-point glass keeps a 48-point row, like Back.
+        .frame(height: ControlMetrics.minHeight)
     }
 }
 
