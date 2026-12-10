@@ -1,0 +1,62 @@
+# Plays Pioneer One "Earthfall" on the demo server with a fake intro from
+# 0:05 to 0:40 (Debug launch arguments; the demo server has no segments),
+# taps Skip intro, and checks that playback lands after the intro.
+# Run sign-in-demo.yaml first.
+#
+# Taps by id miss in the landscape player, so the pill is tapped at a point.
+# The pill sits on the layout's thumb anchor; the default is its center in
+# landscape points on a 912 x 420 iPhone Air with iOS 27.2, where Maestro
+# taps in landscape coordinates. Pass -e PILL_X=... -e PILL_Y=... for
+# another size.
+appId: app.navigator.apple.prototype
+env:
+  PILL_X: "822"
+  PILL_Y: "286"
+---
+- launchApp:
+    stopApp: true
+    arguments:
+      NavigatorPlayItemID: f717d85df782816c2ab75423e32f740b
+      NavigatorFakeSegments: "intro:5-40"
+      # The demo account is shared: start at 0:00, not at someone's resume point.
+      NavigatorPlayStart: "0"
+# The shared demo server is sometimes slow to start a stream.
+- extendedWaitUntil:
+    visible:
+      id: player-first-frame
+    timeout: 90000
+# The clock has moved a second past the first frame.
+- extendedWaitUntil:
+    visible:
+      id: player-progressed
+    timeout: 60000
+# With the chrome hidden the pill shows for 8 seconds from 0:03, which a
+# slow poll can miss. Once the chrome hides, tap the video: the chrome comes
+# back, and the pill with it, in the same place, until the intro ends.
+- extendedWaitUntil:
+    notVisible:
+      id: player-chrome-visible
+    timeout: 15000
+# The video keeps the screen moving: do not wait for it to settle, or the
+# chrome hides again before the next tap.
+- tapOn:
+    point: 50%,50%
+    waitToSettleTimeoutMs: 300
+- extendedWaitUntil:
+    visible:
+      id: player-skip-intro
+    timeout: 3000
+- tapOn:
+    point: ${PILL_X},${PILL_Y}
+    waitToSettleTimeoutMs: 300
+- extendedWaitUntil:
+    notVisible:
+      id: player-skip-intro
+    timeout: 5000
+# The clock reads 40 seconds or more, and less than a minute.
+- extendedWaitUntil:
+    visible:
+      id: player-elapsed
+      text: "Elapsed (4[0-9]|5[0-9]) seconds"
+    timeout: 15000
+- takeScreenshot: skip-intro-after

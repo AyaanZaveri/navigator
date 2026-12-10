@@ -12,7 +12,7 @@ A SwiftUI prototype of Navigator for iPhone, iPad and Apple TV. It signs in to a
 | `Packages/NavigatorKit/` | Swift package: Jellyfin sign-in (jellyfin-sdk-swift 3.4.0), Keychain session, Home data, playback sessions and reporting |
 | `Packages/NavigatorPlayer/` | Swift package: the `PlayerEngine` protocol, the AetherEngine and AVPlayer adapters, preview loaders, and `NavigatorPlayerCore` (clock, timeline, layout, track names, subtitle rules) |
 | `NavigatorUITests/` | XCUITest target with `WindowResizeUITests` and `PlayerUITests` |
-| `maestro/` | Maestro flows: `sign-in-demo`, `rotate-home`, `rotate-hero-page`, `title-rotate`, `play-title`, `player-controls` |
+| `maestro/` | Maestro flows: `sign-in-demo`, `rotate-home`, `rotate-hero-page`, `title-rotate`, `play-title`, `player-controls`, `skip-intro`, `up-next` |
 
 ## Requirements
 
@@ -71,6 +71,9 @@ The player is Navigator's own chrome over AetherEngine, ported from the Expo pla
 - The language flags in `Player/PlayerFlags.xcassets` are Circle Flags (MIT), copied from the mobile app; see `Player/PlayerFlags-LICENSE.txt`.
 - The simulator build excludes x86_64, because AetherEngine's LibDovi ships an arm64-only simulator library.
 - Debug builds can open the player straight from launch arguments once signed in, for titles that are not on Home: `-NavigatorPlayItemID <id>` and optionally `-NavigatorPlayMediaSourceID <source id>` (`Player/PlayerLaunchHook.swift`). Release builds ignore them.
+- Two more Debug arguments test skip segments and the next episode:
+  - `-NavigatorFakeSegments "intro:5-40,credits:-60"` replaces the item's skip segments. Each entry is `kind:start-end` in seconds. A negative start counts from the end, and an empty end means the end of the item (`credits:-90--30` ends 30 seconds before it). The kinds are `intro`, `recap`, `credits` (or `outro`), `preview` and `ad`.
+  - `-NavigatorPlayStart <seconds>` starts the `-NavigatorPlayItemID` item at a fixed position, which ignores the shared demo account's resume point. Use `end-75` to start 75 seconds before the end. A value cannot start with `-`, because the argument parser reads it as a new flag.
 
 ## Quick Connect
 
@@ -103,6 +106,8 @@ maestro --device <udid> test --test-output-dir <dir> -e NAV_SERVER=<address> -e 
 ```
 
 `player-controls.yaml` plays the first hero title, waits for the clock to move, and opens the Audio & subtitles drawer. Maestro taps in portrait coordinates while the player is landscape, so its drawer tap is a point for a 402 x 874 iPhone; see the flow's comments.
+
+`skip-intro.yaml` and `up-next.yaml` open Pioneer One on the demo server with fake segments. The first taps "Skip intro" and checks the clock. The second starts 75 seconds before the end, waits for the Up Next card and plays the next episode. On the iPhone Air simulator with iOS 27.2, Maestro taps in landscape point coordinates while the player is landscape, so these flows tap landscape points (`PILL_X`, `PLAY_X` and their pairs). Change them for other devices.
 
 `takeScreenshot` writes only inside `--test-output-dir`. To record video while a flow runs:
 
