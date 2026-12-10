@@ -122,17 +122,21 @@ struct PlayActionLabel: View {
 
     private var labelColor: Color { pillLabel ?? Palette.Action.colors(for: colorScheme).label }
 
+    /// Fits at its shortest bar; once chosen, the bar grows into the room
+    /// the button has.
     private func resumed(_ progress: (fraction: Double, left: String), detail: String?, left: String) -> some View {
         HStack(spacing: Spacing.s) {
             if let detail {
                 Text(detail)
                     .monospacedDigit()
+                    .fixedSize()
             }
             ProgressTrack(fraction: progress.fraction, color: labelColor)
+                .frame(minWidth: ProgressTrack.minWidth, maxWidth: ProgressTrack.maxWidth)
             Text(left)
                 .monospacedDigit()
+                .fixedSize()
         }
-        .fixedSize()
     }
 
     /// "37m left" becomes "37m".
@@ -141,8 +145,12 @@ struct PlayActionLabel: View {
     }
 }
 
-/// A 32 by 4 point capsule filled to `fraction`, in the button's label color.
+/// A 4-point capsule filled to `fraction`, in the button's label color.
+/// It is 20 to 96 points wide, as the button allows.
 private struct ProgressTrack: View {
+    static let minWidth: CGFloat = 20
+    static let maxWidth: CGFloat = 96
+
     let fraction: Double
     let color: Color
 
@@ -150,12 +158,14 @@ private struct ProgressTrack: View {
         Capsule()
             .fill(color.opacity(0.3))
             .overlay(alignment: .leading) {
-                Capsule()
-                    .fill(color)
-                    // Even a moment in shows as a dot, as in the Apple TV app.
-                    .frame(width: max(4, 32 * min(1, max(0, fraction))))
+                GeometryReader { proxy in
+                    Capsule()
+                        .fill(color)
+                        // Even a moment in shows as a dot, as in the Apple TV app.
+                        .frame(width: max(4, proxy.size.width * min(1, max(0, fraction))))
+                }
             }
-            .frame(width: 32, height: 4)
+            .frame(idealWidth: Self.minWidth, minHeight: 4, maxHeight: 4)
             .accessibilityHidden(true)
     }
 }

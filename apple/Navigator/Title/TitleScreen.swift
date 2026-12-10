@@ -338,7 +338,10 @@ struct TitleScreen: View {
         // A started title shows its progress and time left instead of the
         // resume time.
         let progress = access == .unknown ? nil : model.resumeProgress
-        let detail: String? = if let episode {
+        let detail: String? = if let episode, progress != nil {
+            // Beside the bar, the short form leaves the bar room.
+            "S\(episode.coordinates.season) E\(episode.coordinates.episode)"
+        } else if let episode {
             TitleFormat.episodeCode(season: episode.coordinates.season, episode: episode.coordinates.episode)
         } else if let resume, progress == nil {
             "from \(TitleFormat.playbackTime(seconds: resume))"
