@@ -71,11 +71,11 @@ private struct PillBody<Label: View>: View {
 /// A filled 20-point Lucide play icon, the verb ("Play", "Resume") and an optional quieter
 /// detail such as "S1 E3" or a time. Shows a spinner while `isLoading`.
 ///
-/// With `progress`, as in the Apple TV app, the verb and detail give way to
-/// a progress bar and the time left ("37m left"). The time is the label, so
-/// it keeps the label's color and weight, like the bar's fill; only the
-/// track is quiet. The bar takes the room the button has. Where the button
-/// is narrow, "left" drops out. Callers keep the detail for VoiceOver.
+/// With `progress`, keep the action prominent and show the time left beside
+/// a compact progress track. The verb stays visible when there is room.
+/// On narrow buttons, the play icon and time left carry the action, and
+/// the shortest layout uses just the verb. Callers keep the full detail
+/// and time left for VoiceOver.
 ///
 /// The icon and spinner cross-fade in place: scale 0.25 to 1, opacity and a
 /// 4-point blur on a 0.3-second spring with no bounce. Reduce Motion keeps
@@ -110,8 +110,10 @@ struct PlayActionLabel: View {
             .accessibilityHidden(true)
             if let progress {
                 ViewThatFits(in: .horizontal) {
-                    resumed(progress, left: progress.left)
-                    resumed(progress, left: Self.shortened(progress.left))
+                    resumed(progress, left: progress.left, showsVerb: true)
+                    resumed(progress, left: progress.left, showsVerb: false)
+                    resumed(progress, left: Self.shortened(progress.left), showsVerb: false)
+                    Text(verb)
                 }
             } else if let detail {
                 Text("\(verb) \(Text(detail).font(TypeRole.actionDetail.font).monospacedDigit().foregroundStyle(pillDetail ?? Palette.Action.colors(for: colorScheme).detail))")
@@ -122,16 +124,22 @@ struct PlayActionLabel: View {
     }
 
     private var labelColor: Color { pillLabel ?? Palette.Action.colors(for: colorScheme).label }
+    private var detailColor: Color { pillDetail ?? Palette.Action.colors(for: colorScheme).detail }
 
-    /// Fits at its shortest bar; once chosen, the bar grows into the room
-    /// the button has.
-    private func resumed(_ progress: (fraction: Double, left: String), left: String) -> some View {
+    private func resumed(_ progress: (fraction: Double, left: String), left: String, showsVerb: Bool) -> some View {
         HStack(spacing: Spacing.s) {
-            ProgressTrack(fraction: progress.fraction, color: labelColor)
-                .frame(minWidth: ProgressTrack.minWidth, maxWidth: ProgressTrack.maxWidth)
-            Text(left)
-                .monospacedDigit()
-                .fixedSize()
+            if showsVerb {
+                Text(verb)
+                    .fixedSize()
+            }
+            HStack(spacing: Spacing.xs) {
+                Text(left)
+                    .font(showsVerb ? TypeRole.actionDetail.font : TypeRole.action.font)
+                    .foregroundStyle(showsVerb ? detailColor : labelColor)
+                    .monospacedDigit()
+                    .fixedSize()
+                ProgressTrack(fraction: progress.fraction, color: detailColor)
+            }
         }
     }
 
@@ -141,11 +149,10 @@ struct PlayActionLabel: View {
     }
 }
 
-/// A 5-point capsule filled to `fraction`, in the button's label color.
-/// It is 32 to 96 points wide, as the button allows.
+/// A compact capsule that shows progress without becoming the action label.
 private struct ProgressTrack: View {
-    static let minWidth: CGFloat = 32
-    static let maxWidth: CGFloat = 96
+    private static let width: CGFloat = 36
+    private static let height: CGFloat = 3
 
     let fraction: Double
     let color: Color
@@ -158,10 +165,10 @@ private struct ProgressTrack: View {
                     Capsule()
                         .fill(color)
                         // Even a moment in shows as a dot, as in the Apple TV app.
-                        .frame(width: max(5, proxy.size.width * min(1, max(0, fraction))))
+                        .frame(width: max(Self.height, proxy.size.width * min(1, max(0, fraction))))
                 }
             }
-            .frame(idealWidth: Self.minWidth, minHeight: 5, maxHeight: 5)
+            .frame(width: Self.width, height: Self.height)
             .accessibilityHidden(true)
     }
 }
