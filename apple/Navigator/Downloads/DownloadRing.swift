@@ -125,6 +125,7 @@ struct DownloadRing: View {
     private var lineWidth: CGFloat { stroke ?? (diameter >= 32 ? 2.5 : 2) }
     private var showsNumber: Bool { diameter >= 32 }
     private var iconSize: CGFloat { (diameter * 0.5).rounded() }
+    private var stopSide: CGFloat { (diameter * 0.32 * 2).rounded() / 2 }
     /// About 11 points in a 36-point ring: two digits fill half its width.
     private var numberSize: CGFloat { (diameter * 0.3).rounded() }
 
@@ -137,7 +138,7 @@ struct DownloadRing: View {
     }
 
     /// Lucide strokes are in 24-unit grid space. This draws a glyph at 80%
-    /// of the ring's line, so the arrow, pause and check read at the ring's
+    /// of the ring's line, so the arrow, retry and check read at the ring's
     /// weight instead of thinning out at small sizes.
     private func glyphStroke(_ size: CGFloat) -> CGFloat {
         lineWidth * 0.8 * 24 / size
@@ -147,7 +148,6 @@ struct DownloadRing: View {
         switch phase {
         case .ready: Palette.primary
         case .failed: Palette.destructive
-        case .paused: tint.opacity(0.45)
         default: tint
         }
     }
@@ -182,14 +182,14 @@ struct DownloadRing: View {
     // MARK: Glyph
 
     private enum Glyph: Hashable {
-        case arrow, number, pause, retry, check, empty
+        case arrow, number, stop, retry, check, empty
     }
 
     private var glyphKind: Glyph {
         switch phase {
         case .none: .arrow
         case .transferring(_?): showsNumber ? .number : .empty
-        case .paused: .pause
+        case .paused: .stop
         case .failed: .retry
         case .ready: .check
         case .preparing, .queued, .waiting, .transferring(nil): .empty
@@ -219,9 +219,14 @@ struct DownloadRing: View {
                     .fixedSize()
                     .offset(y: numberOffset)
                     .transition(swap)
-            case .pause:
-                LucideIcon(.pause, size: iconSize * 0.8, strokeWidth: glyphStroke(iconSize * 0.8), filled: true)
-                    .foregroundStyle(tint)
+            case .stop:
+                // A paused download keeps the same arc as a running one.
+                // The filled square, as on the system's download rings,
+                // marks that it has stopped. A third of the ring reads at
+                // every size, from a line of text to a toolbar button.
+                RoundedRectangle(cornerRadius: diameter * 0.06, style: .continuous)
+                    .fill(tint)
+                    .frame(width: stopSide, height: stopSide)
                     .transition(swap)
             case .retry:
                 LucideIcon(.rotateCcw, size: iconSize * 0.9, strokeWidth: glyphStroke(iconSize * 0.9))

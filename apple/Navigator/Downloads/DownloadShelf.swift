@@ -236,7 +236,7 @@ struct DownloadShelfCard: View {
         switch phase {
         case let .transferring(fraction?) where fraction > 0: "\(phase.percent ?? 0)%"
         case .transferring, .preparing: "Downloading"
-        // The ring's pause glyph already names the state, and the card's
+        // The ring's stop square already names the state, and the card's
         // spoken label still says it.
         case .paused: phase.percent.map { "\($0)%" } ?? "Paused"
         case .failed: "Failed"
