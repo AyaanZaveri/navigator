@@ -132,9 +132,17 @@ struct SignInView: View {
             // the form itself.
             SignInForm(usingQuickConnect: $usingQuickConnect, backInBody: presentation == .page)
         }
-        .padding(.horizontal, presentation == .dialog ? 24 : 20)
-        .frame(maxWidth: LayoutMetrics.isTV ? 760 : 440)
+        // The dialog's form fills the form sheet inside 32-point margins,
+        // as the fields do in the system's own sign-in sheets on iPad. A
+        // 440-point cap left wide empty bands beside the fields there.
+        .padding(.horizontal, presentation == .dialog ? Spacing.xxxl : 20)
+        .frame(maxWidth: maxContentWidth)
         .frame(maxWidth: .infinity)
+    }
+
+    private var maxContentWidth: CGFloat {
+        if LayoutMetrics.isTV { return 760 }
+        return presentation == .dialog ? .infinity : 440
     }
 }
 
