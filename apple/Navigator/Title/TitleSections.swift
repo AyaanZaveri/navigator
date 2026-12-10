@@ -231,11 +231,18 @@ struct TitleCredits: View {
 
     /// Each row's label and values, in order. A label is plural for more
     /// than one value.
-    private var rows: [(label: String, values: [String])] {
-        [("Genre", genres), ("Creator", creators), ("Director", directors), ("Writer", writers)]
+    private var rows: [(label: String, values: [String], chips: Bool)] {
+        [("Genre", genres, true), ("Creator", creators, false), ("Director", directors, false), ("Writer", writers, false)]
             .filter { !$0.1.isEmpty }
-            .map { ($0.1.count > 1 ? "\($0.0)s" : $0.0, $0.1) }
+            .map { ($0.1.count > 1 ? "\($0.0)s" : $0.0, $0.1, $0.2) }
     }
+
+    /// The gap between the label column and the values: twice the row gap,
+    /// so the two columns read apart.
+    private static let columnGap = Spacing.l
+
+    /// Centers the label line on the first row of chips.
+    private static let chipLabelInset = (ControlMetrics.chipHeight - (TypeRole.caption.lineHeight ?? 20)) / 2
 
     private var labels: [String] { rows.map(\.label) }
 
@@ -249,12 +256,22 @@ struct TitleCredits: View {
 
     var body: some View {
         let labelWidth = labelWidth
-        let stacked = labelWidth + 8 > width * 0.3
-        // Genres are plain text like the names: chips here looked tappable
-        // and competed with the fact pills above.
+        let stacked = labelWidth + Self.columnGap > width * 0.3
         VStack(alignment: .leading, spacing: Spacing.s) {
             ForEach(rows, id: \.label) { row in
-                self.row(row.label, labelWidth: labelWidth, stacked: stacked) { value(row.values) }
+                if row.chips {
+                    // Genres are chips with a muted icon each, like the fact
+                    // pills above; the names stay plain text.
+                    self.row(row.label, labelWidth: labelWidth, stacked: stacked, labelTop: Self.chipLabelInset) {
+                        FlowLayout(spacing: 6, alignment: .leading) {
+                            ForEach(row.values, id: \.self) {
+                                DetailChip(text: $0, icon: GenreIcon.icon(for: $0), mutedIcon: true, material: false)
+                            }
+                        }
+                    }
+                } else {
+                    self.row(row.label, labelWidth: labelWidth, stacked: stacked) { value(row.values) }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -269,14 +286,14 @@ struct TitleCredits: View {
     }
 
     @ViewBuilder
-    private func row<Value: View>(_ label: String, labelWidth: Double, stacked: Bool, @ViewBuilder value: () -> Value) -> some View {
+    private func row<Value: View>(_ label: String, labelWidth: Double, stacked: Bool, labelTop: CGFloat = 0, @ViewBuilder value: () -> Value) -> some View {
         let title = Text(label).navigatorFont(.caption).foregroundStyle(Palette.mutedForeground)
         if stacked {
             VStack(alignment: .leading, spacing: Spacing.xs) { title; value() }
                 .accessibilityElement(children: .combine)
         } else {
-            HStack(alignment: .top, spacing: Spacing.s) {
-                title.frame(width: labelWidth, alignment: .leading)
+            HStack(alignment: .top, spacing: Self.columnGap) {
+                title.frame(width: labelWidth, alignment: .leading).padding(.top, labelTop)
                 value()
             }
             .accessibilityElement(children: .combine)
