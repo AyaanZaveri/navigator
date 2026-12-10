@@ -156,7 +156,7 @@ struct DownloadShelfCard: View {
             holdsRing = true
             Task {
                 try? await Task.sleep(for: .seconds(2))
-                withAnimation(reduceMotion ? nil : Motion.easeOut(0.3)) { holdsRing = false }
+                holdsRing = false
             }
         }
     }
@@ -216,7 +216,7 @@ struct DownloadShelfCard: View {
                 .id(bandLabel)
                 .transition(labelSwap)
             }
-            .animation(Motion.easeOut(0.2), value: bandLabel)
+            .animation(reduceMotion ? Motion.easeOut(0.2) : Self.labelSpring, value: bandLabel)
             .navigatorFont(.chip)
             .foregroundStyle(.white.opacity(0.8))
             .lineLimit(1)
@@ -237,20 +237,26 @@ struct DownloadShelfCard: View {
         return title.genre.map(BandLabel.genre)
     }
 
+    /// A soft spring with a little overshoot, so a new label lands and
+    /// settles instead of blinking in.
+    private static let labelSpring = Animation.spring(duration: 0.55, bounce: 0.3)
+
+    /// The new label rises from just below, sharpens and grows into place
+    /// on the spring. The old one lifts, blurs and shrinks away quickly, so
+    /// the two only meet while both are soft. Reduce Motion keeps a fade.
     private var labelSwap: AnyTransition {
-        .asymmetric(
-            insertion: .opacity.animation(Motion.easeOut(0.2).delay(0.1)),
-            removal: .opacity.animation(Motion.easeOut(0.1))
+        if reduceMotion { return .opacity }
+        return .asymmetric(
+            insertion: .modifier(active: LabelSwap(offset: 6, scale: 0.8, blur: 5),
+                                 identity: LabelSwap()),
+            removal: .modifier(active: LabelSwap(offset: -6, scale: 0.9, blur: 5),
+                               identity: LabelSwap())
+                .animation(.easeIn(duration: 0.18))
         )
     }
 
-    /// The closed ring and its check, in the label's color, then
-    /// "Downloaded".
     private var finished: some View {
-        HStack(spacing: 5) {
-            DownloadRing(phase: .ready, diameter: 11, tint: .white.opacity(0.8), track: .white.opacity(0.25), stroke: 1.4)
-            Text("Downloaded")
-        }
+        FinishedLabel(reduceMotion: reduceMotion)
     }
 
     private var status: some View {
@@ -330,6 +336,42 @@ struct DownloadShelfCard: View {
         Button(title.isSeries ? "Show episodes" : "Show download", systemImage: "info.circle", action: open)
         Button(title.records.count == 1 ? "Remove download" : "Remove downloads", systemImage: "trash",
                role: .destructive, action: remove)
+    }
+}
+
+/// "Downloaded" with its ring. The ring arrives full and its check pops in
+/// a moment later, once the label has landed, so the finish reads as two
+/// beats: the label, then the check.
+private struct FinishedLabel: View {
+    let reduceMotion: Bool
+    @State private var checked = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            DownloadRing(phase: checked ? .ready : .transferring(1), diameter: 11,
+                         tint: .white.opacity(0.8), track: .white.opacity(0.25), stroke: 1.4)
+            Text("Downloaded")
+        }
+        .task {
+            guard !reduceMotion else { checked = true; return }
+            try? await Task.sleep(for: .milliseconds(220))
+            checked = true
+        }
+    }
+}
+
+/// One side of the band's label swap.
+private struct LabelSwap: ViewModifier {
+    var offset: CGFloat = 0
+    var scale: CGFloat = 1
+    var blur: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .blur(radius: blur)
+            .scaleEffect(scale)
+            .offset(y: offset)
+            .opacity(blur > 0 ? 0 : 1)
     }
 }
 #endif

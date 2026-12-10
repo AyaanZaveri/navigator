@@ -235,7 +235,8 @@ struct DownloadRing: View {
                 Color.clear
             }
         }
-        .animation(reduceMotion ? Motion.easeOut(0.2) : .spring(duration: 0.3, bounce: 0), value: glyphKind)
+        // A little overshoot, so a new glyph pops into place.
+        .animation(reduceMotion ? Motion.easeOut(0.2) : .spring(duration: 0.4, bounce: 0.35), value: glyphKind)
     }
 
     /// The contextual icon swap: scale from 0.25, fade and unblur.
