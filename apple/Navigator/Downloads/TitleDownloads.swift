@@ -75,27 +75,18 @@ final class TitleDownloadState {
         }
     }
 
-    /// Queues the default version of each episode, one after another.
-    func download(episodes items: [MediaItem], service: JellyfinService, downloads: DownloadManager, haptics: HapticsService) {
-        let queued = items.filter { preparing.insert($0.id).inserted }
-        guard !queued.isEmpty else { return }
-        haptics.play(.impact)
-        Task {
-            var failures = 0
-            for item in queued {
-                do {
-                    try await downloads.start(item, sourceID: nil, service: service)
-                } catch {
-                    failures += 1
-                }
-                preparing.remove(item.id)
-            }
-            if failures == queued.count {
-                errorMessage = "Could not download these episodes. Check your server connection and try again."
-            } else if failures > 0 {
-                errorMessage = "Some episodes did not download. Touch and hold an episode card to try it again."
-            }
-        }
+    /// Saves several episodes as one release, on the Streams page.
+    let episodes = EpisodeBatchDownload()
+
+    /// Shows the version lookup on the pill for `itemID`.
+    func beginPreparing(_ itemID: String) {
+        preparing.insert(itemID)
+        findingVersions.insert(itemID)
+    }
+
+    func endPreparing(_ itemID: String) {
+        preparing.remove(itemID)
+        findingVersions.remove(itemID)
     }
 }
 

@@ -56,9 +56,6 @@ struct TitleScreen: View {
     @State private var showsSignIn = false
     #if os(iOS)
     @State private var downloadState = TitleDownloadState()
-    #if os(iOS)
-    @State private var episodeDownload: EpisodeDownloadRequest?
-    #endif
     @Environment(DownloadManager.self) private var downloads
     @Environment(HapticsService.self) private var haptics
     #endif
@@ -159,16 +156,30 @@ struct TitleScreen: View {
             streamSource = choice.zoomSource
             streams = request
         }
-        // Several episodes open the review sheet, which matches the chosen
-        // release across them before anything downloads.
+        // Several episodes: the Streams page chooses the first one's
+        // version, and the others follow the same release.
         .onChange(of: downloadState.batch) {
             guard let scope = downloadState.batch else { return }
             downloadState.batch = nil
-            guard let account = app.downloadAccount else { return }
-            episodeDownload = EpisodeDownloadRequest(series: model.item, scope: scope, account: account)
+            guard let account = app.downloadAccount, let service = app.service else { return }
+            downloadState.episodes.start(scope, series: model.item, account: account, anchor: model.playTarget?.id,
+                                         service: service, downloads: downloads, haptics: haptics, state: downloadState)
         }
-        .sheet(item: $episodeDownload) { request in
-            DownloadEpisodesSheet(request: request)
+        .onChange(of: downloadState.episodes.choice?.id) {
+            guard let choice = downloadState.episodes.choice else { return }
+            downloadState.episodes.choice = nil
+            var request = StreamRequest(target: choice.item, model: model, selection: choice.selection)
+            request.purpose = .download
+            request.heading = choice.heading
+            request.note = choice.note
+            streamSource = StreamZoom.download
+            streams = request
+        }
+        // Closing the page without a choice stops the batch.
+        .onChange(of: streams?.id) { old, new in
+            if new == nil, let old, downloadState.episodes.awaiting == old {
+                downloadState.episodes.cancelChoice()
+            }
         }
         .alert("Could not download", isPresented: Binding(
             get: { downloadState.errorMessage != nil },
@@ -524,6 +535,11 @@ struct TitleScreen: View {
 
     private func choose(_ request: StreamRequest, _ source: JellyfinMediaSource) {
         #if os(iOS)
+        if request.purpose == .download, downloadState.episodes.awaiting == request.item.id {
+            downloadState.episodes.choose(source, for: request.item)
+            streams = nil
+            return
+        }
         if request.purpose == .download {
             // The Download pill under the page shows the progress. A file
             // already on the device is not saved twice.

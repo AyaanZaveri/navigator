@@ -20,6 +20,10 @@ struct StreamRequest: Identifiable {
     let plainTitle: PlainLogoTitle?
     /// Play opens the player; download saves the chosen file.
     var purpose = Purpose.play
+    /// Replaces the server heading, as for a batch of episodes.
+    var heading: String?
+    /// A line under the heading that explains the choice.
+    var note: String?
 
     enum Purpose { case play, download }
 
@@ -288,10 +292,18 @@ struct StreamScreen: View {
     /// here, because the header there spans the identity column.
     @ViewBuilder
     private func listHeading(controlsInHeading: Bool) -> some View {
-        let title = Text(request.purpose == .download ? "Download from \(selection.serverName)" : selection.serverName)
-            .navigatorFont(TypeRole.bodyMedium.face(.bold))
-            .foregroundStyle(Palette.foreground)
-            .accessibilityAddTraits(.isHeader)
+        let title = VStack(alignment: .leading, spacing: Spacing.xxs) {
+            Text(request.heading ?? (request.purpose == .download ? "Download from \(selection.serverName)" : selection.serverName))
+                .navigatorFont(TypeRole.bodyMedium.face(.bold))
+                .foregroundStyle(Palette.foreground)
+                .accessibilityAddTraits(.isHeader)
+            if let note = request.note {
+                Text(note)
+                    .navigatorFont(.caption)
+                    .foregroundStyle(Palette.mutedForeground)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
         if controlsInHeading {
             HStack(alignment: .center, spacing: Spacing.s) {
                 title.frame(maxWidth: .infinity, alignment: .leading)
