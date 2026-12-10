@@ -122,6 +122,10 @@ struct SignInForm: View {
     @State private var working = false
     @State private var missing: Field?
     @State private var shakes = 0
+    /// The server behind the typed address, when it offers Quick Connect.
+    @State private var quickConnectServer: ResolvedServer?
+    /// True while the Quick Connect code shows in place of the fields.
+    @State private var usingQuickConnect = false
     @FocusState private var focus: Field?
 
     enum Field: Hashable {
@@ -129,6 +133,19 @@ struct SignInForm: View {
     }
 
     var body: some View {
+        Group {
+            if usingQuickConnect, let quickConnectServer {
+                QuickConnectPanel(server: quickConnectServer) {
+                    usingQuickConnect = false
+                }
+            } else {
+                passwordForm
+            }
+        }
+        .task(id: address) { await findQuickConnect() }
+    }
+
+    private var passwordForm: some View {
         VStack(spacing: inline ? Spacing.l : 24) {
             VStack(spacing: Spacing.m) {
                 field("Server address", icon: .server, text: $address, field: .address)
@@ -150,16 +167,35 @@ struct SignInForm: View {
                     .accessibilityIdentifier("sign-in-error")
             }
 
-            Button(action: submit) {
-                HStack(spacing: Spacing.s) {
-                    if working { ProgressView() }
-                    Text("Sign in")
+            VStack(spacing: Spacing.m) {
+                Button(action: submit) {
+                    HStack(spacing: Spacing.s) {
+                        if working { ProgressView() }
+                        Text("Sign in")
+                    }
+                    .frame(maxWidth: .infinity, minHeight: LayoutMetrics.isTV ? nil : 52)
                 }
-                .frame(maxWidth: .infinity, minHeight: LayoutMetrics.isTV ? nil : 52)
+                .pillButton(.action)
+                .disabled(working)
+                .accessibilityIdentifier("sign-in-submit")
+
+                if quickConnectServer != nil {
+                    Button {
+                        haptics.play(.selection)
+                        error = nil
+                        missing = nil
+                        focus = nil
+                        usingQuickConnect = true
+                    } label: {
+                        Text("Use Quick Connect")
+                            .frame(maxWidth: .infinity, minHeight: LayoutMetrics.isTV ? nil : 52)
+                    }
+                    .pillButton(.secondary)
+                    .disabled(working)
+                    .accessibilityHint("Sign in with a code from a device that is already signed in.")
+                    .accessibilityIdentifier("sign-in-quick-connect")
+                }
             }
-            .pillButton(.action)
-            .disabled(working)
-            .accessibilityIdentifier("sign-in-submit")
         }
         .onChange(of: focus) { _, field in
             guard let field, let scrollProxy else { return }
@@ -224,6 +260,23 @@ struct SignInForm: View {
         AccessibilityNotification.Announcement(message).post()
     }
 
+    /// Looks up the server a moment after the address stops changing, and
+    /// offers Quick Connect when it is turned on there. A new address cancels
+    /// the lookup.
+    private func findQuickConnect() async {
+        quickConnectServer = nil
+        guard !address.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(600))
+            let server = try await model.resolveServer(address: address)
+            guard await model.isQuickConnectEnabled(on: server) else { return }
+            try Task.checkCancellation()
+            quickConnectServer = server
+        } catch {
+            // Password sign-in reports an unreachable server itself.
+        }
+    }
+
     private func submit() {
         guard !working else { return }
         if address.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -246,6 +299,114 @@ struct SignInForm: View {
             } catch {
                 self.error = error.localizedDescription
             }
+        }
+    }
+}
+
+/// Quick Connect sign-in: shows a code to enter on a device that is already
+/// signed in, polls until that device approves it, then signs in. Leaving
+/// the panel (Cancel, or the sheet closing) cancels the task and stops
+/// polling. An expired code or a failure shows its message and a way to get
+/// a new code.
+private struct QuickConnectPanel: View {
+    let server: ResolvedServer
+    let cancel: () -> Void
+
+    @Environment(AppModel.self) private var model
+    @Environment(HapticsService.self) private var haptics
+    @State private var code: QuickConnectCode?
+    @State private var error: String?
+    /// Bumped by "Get a new code" to start the task again.
+    @State private var attempt = 0
+
+    var body: some View {
+        VStack(spacing: 24) {
+            if let error {
+                Text(error)
+                    .navigatorFont(.notice)
+                    .foregroundStyle(Palette.destructive)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("quick-connect-error")
+            } else if let code {
+                codeView(code.code)
+            } else {
+                ProgressView()
+                    .frame(minHeight: 52)
+                    .accessibilityLabel("Getting a code")
+            }
+
+            VStack(spacing: Spacing.m) {
+                if error != nil {
+                    Button {
+                        haptics.play(.impact)
+                        attempt += 1
+                    } label: {
+                        Text("Get a new code")
+                            .frame(maxWidth: .infinity, minHeight: LayoutMetrics.isTV ? nil : 52)
+                    }
+                    .pillButton(.action)
+                    .accessibilityIdentifier("quick-connect-retry")
+                }
+
+                Button {
+                    haptics.play(.selection)
+                    cancel()
+                } label: {
+                    Text("Cancel")
+                        .frame(maxWidth: .infinity, minHeight: LayoutMetrics.isTV ? nil : 52)
+                }
+                .pillButton(.secondary)
+                .accessibilityIdentifier("quick-connect-cancel")
+            }
+        }
+        .task(id: attempt) { await run() }
+    }
+
+    private func codeView(_ digits: String) -> some View {
+        VStack(spacing: Spacing.m) {
+            Text(digits)
+                .navigatorFont(.code)
+                .monospacedDigit()
+                .foregroundStyle(Palette.foreground)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .accessibilityLabel("Quick Connect code")
+                .accessibilityValue(QuickConnect.spokenCode(digits))
+                .accessibilityIdentifier("quick-connect-code")
+
+            Text("Enter this code in Jellyfin on a device that is signed in.")
+                .navigatorFont(.caption)
+                .foregroundStyle(Palette.mutedForeground)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: Spacing.s) {
+                ProgressView()
+                Text("Waiting for approval")
+                    .navigatorFont(.caption)
+                    .foregroundStyle(Palette.mutedForeground)
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func run() async {
+        error = nil
+        code = nil
+        do {
+            let issued = try await model.initiateQuickConnect(on: server)
+            code = issued
+            AccessibilityNotification.Announcement("Quick Connect code \(QuickConnect.spokenCode(issued.code))").post()
+            try await model.signIn(with: issued, on: server)
+        } catch is CancellationError {
+            // Cancel or the view going away stopped polling.
+        } catch {
+            guard !Task.isCancelled else { return }
+            code = nil
+            self.error = error.localizedDescription
+            AccessibilityNotification.Announcement(error.localizedDescription).post()
         }
     }
 }

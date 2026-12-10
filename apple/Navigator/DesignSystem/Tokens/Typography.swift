@@ -83,6 +83,9 @@ extension TypeRole {
     static let pageHeading = TypeRole(face: .semibold, size: 28, lineHeight: 34, textStyle: .title)
     /// The sign-in drawer and dialog heading. `text-[22px] leading-7 font-nav-semibold`.
     static let sheetHeading = TypeRole(face: .semibold, size: 22, lineHeight: 28, textStyle: .title2)
+    /// A Quick Connect code: large, widely spaced digits that read across a
+    /// room. Use it with `.monospacedDigit()`.
+    static let code = TypeRole(face: .semibold, size: 44, lineHeight: 52, textStyle: .largeTitle, tracking: 0.12)
     /// Section headings on roomy windows (720 points and wider). `text-2xl font-nav-semibold tracking-tight`.
     static let title = TypeRole(face: .semibold, size: 24, lineHeight: 32, textStyle: .title2, tracking: -0.025)
     /// Section headings on compact windows. `text-xl font-nav-semibold tracking-tight`.

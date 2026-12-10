@@ -72,6 +72,10 @@ The player is Navigator's own chrome over AetherEngine, ported from the Expo pla
 - The simulator build excludes x86_64, because AetherEngine's LibDovi ships an arm64-only simulator library.
 - Debug builds can open the player straight from launch arguments once signed in, for titles that are not on Home: `-NavigatorPlayItemID <id>` and optionally `-NavigatorPlayMediaSourceID <source id>` (`Player/PlayerLaunchHook.swift`). Release builds ignore them.
 
+## Quick Connect
+
+When the typed server has Quick Connect on, the sign-in form offers Use Quick Connect. It shows a 6-digit code, checks every 4 seconds until a signed-in device approves it, and then saves the session as password sign-in does. Signed in, Settings has Authorize a device, which approves another device's code. The rules (code format, polling, error mapping) are in `QuickConnect.swift` in NavigatorKit. The demo server has Quick Connect on.
+
 ## Demo data
 
 Automated checks use Jellyfin's public demo server.
@@ -146,7 +150,9 @@ xcrun simctl launch <udid> app.navigator.apple.prototype -NavigatorOpenTitle ser
 
 Tests and flows find views by these identifiers.
 
-- Sign-in: `sign-in-address`, `sign-in-username`, `sign-in-password`, `sign-in-submit`, `sign-in-error`, `sign-in-close` (drawer and dialog)
+- Sign-in: `sign-in-address`, `sign-in-username`, `sign-in-password`, `sign-in-submit`, `sign-in-error`, `sign-in-close` (drawer and dialog), `sign-in-quick-connect`
+- Quick Connect sign-in: `quick-connect-code`, `quick-connect-cancel`, `quick-connect-error`, `quick-connect-retry`
+- Settings: `settings-authorize-device`; on the Authorize a device page `authorize-code`, `authorize-submit`, `authorize-success`, `authorize-error`
 - Home: `home`, `home-hero`, `hero-dots`, `hero-view-<id>`, `hero-play-<id>`, `rail-<id>`, `poster-<id>`, `continue-<id>`
 - Title: `title-<id>`, `title-scroll`, `title-content`, `title-name`, `title-compact-name`, `title-back`, `title-facts`, `title-actions`, `title-play`, `title-shuffle`, `title-like`, `title-overview`, `title-credits`, `title-cast`, `title-recommendations`, `title-networks`
 - Episodes: `season-heading`, `season-picker` (tap its items by season name), `episode-carousel`, `episode-card-<season>-<episode>`

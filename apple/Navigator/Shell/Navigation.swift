@@ -243,6 +243,8 @@ struct RouteDestination: View {
             LicenseView(id: id)
         case let .metadataCredential(id):
             MetadataCredentialView(id: id)
+        case .authorizeDevice:
+            AuthorizeDeviceView()
         case .player:
             // The router presents the player full screen; it is never pushed.
             EmptyView()

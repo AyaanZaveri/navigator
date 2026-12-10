@@ -85,12 +85,13 @@ Facts verified 2026-12-08:
 - Session (server, user, token, device ID) lives in the Keychain (`KeychainStore.swift`). The device ID is stable per install.
 - Device profile: `avPlayerProfile` direct-plays MP4, M4V and MOV with H.264 or HEVC. Everything else gets an HLS transcode (HEVC or H.264, AAC, AC-3 or E-AC-3, up to 6 channels). Each engine will supply its own profile.
 - Image URLs are sized by `maxWidth` and need no token.
+- Quick Connect: sign in with a code (`JellyfinService+QuickConnect.swift`, rules in `QuickConnect.swift`), and authorize another device from Settings.
 
 ### Not built yet
 
 - Mark played, remove from Continue Watching, favorites.
 - Search, library browsing, people.
-- Quick Connect and multiple servers or users.
+- Multiple servers or users.
 
 ## 4. Player engine
 

@@ -137,6 +137,7 @@ defaults through NativeWind) or from the inline mobile style.
 | --- | --- | --- | --- | --- |
 | `largeTitle` | SemiBold | 30 / 36 | -0.025 | Settings and Search titles, `text-3xl` |
 | `pageHeading` | SemiBold | 28 / 34 | | "Sign in to Jellyfin" |
+| `code` | SemiBold | 44 / 52 | 0.12 | Quick Connect code (native only) |
 | `title` | SemiBold | 24 / 32 | -0.025 | Section titles on roomy windows, `text-2xl` |
 | `sectionTitle` | SemiBold | 20 / 28 | -0.025 | Section titles on compact windows, `text-xl` |
 | `headline` | Medium | 18 / 28 | | Settings group titles, `text-lg` |

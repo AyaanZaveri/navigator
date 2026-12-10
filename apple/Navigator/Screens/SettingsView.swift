@@ -71,11 +71,21 @@ private struct JellyfinSection: View {
     @Environment(AppModel.self) private var model
     @Environment(HapticsService.self) private var haptics
     @Binding var showsSignIn: Bool
+    /// Whether the server has Quick Connect turned on, so this account can
+    /// authorize another device.
+    @State private var quickConnectEnabled = false
 
     var body: some View {
         if let session = model.service?.session {
             Section {
                 account(session)
+                if quickConnectEnabled {
+                    NavigationLink(value: RoutePush(route: .authorizeDevice)) {
+                        Text("Authorize a device")
+                    }
+                    .accessibilityHint("Approves a Quick Connect code from another device.")
+                    .accessibilityIdentifier("settings-authorize-device")
+                }
                 Toggle("Only library titles on Home", isOn: Binding(
                     get: { model.homeLibraryOnly },
                     set: { model.homeLibraryOnly = $0 }
@@ -89,6 +99,9 @@ private struct JellyfinSection: View {
                     : "Home shows full catalogs. Titles that are not in your library open their details.")
             }
             .groupedRows()
+            .task(id: session.accessToken) {
+                quickConnectEnabled = await model.service?.isQuickConnectEnabled() ?? false
+            }
         } else {
             Section {
                 Button {
