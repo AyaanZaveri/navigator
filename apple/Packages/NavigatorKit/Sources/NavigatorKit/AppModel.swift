@@ -88,6 +88,43 @@ public final class AppModel {
 
     public func signIn(address: String, username: String, password: String) async throws {
         let session = try await JellyfinService.signIn(address: address, username: username, password: password, deviceID: deviceID, clientInfo: clientInfo)
+        try adopt(session)
+    }
+
+    // MARK: Quick Connect
+
+    /// The Jellyfin server behind what the user typed.
+    public func resolveServer(address: String) async throws -> ResolvedServer {
+        try await JellyfinService.resolveServer(address: address, deviceID: deviceID, clientInfo: clientInfo)
+    }
+
+    /// True when the server offers Quick Connect sign-in.
+    public func isQuickConnectEnabled(on server: ResolvedServer) async -> Bool {
+        await JellyfinService.isQuickConnectEnabled(on: server, deviceID: deviceID, clientInfo: clientInfo)
+    }
+
+    /// Gets a new code to show the user.
+    public func initiateQuickConnect(on server: ResolvedServer) async throws -> QuickConnectCode {
+        try await JellyfinService.initiateQuickConnect(on: server, deviceID: deviceID, clientInfo: clientInfo)
+    }
+
+    /// Waits until a signed-in device approves the code, then signs in and
+    /// saves the session to the Keychain, as password sign-in does. Cancel
+    /// the calling task to stop polling.
+    public func signIn(with code: QuickConnectCode, on server: ResolvedServer, polling: QuickConnectPolling = .standard) async throws {
+        let deviceID = deviceID
+        let clientInfo = clientInfo
+        try await polling.waitForApproval {
+            try await JellyfinService.quickConnectState(code, on: server, deviceID: deviceID, clientInfo: clientInfo)
+        }
+        try Task.checkCancellation()
+        let session = try await JellyfinService.authenticateWithQuickConnect(code, on: server, deviceID: deviceID, clientInfo: clientInfo)
+        try Task.checkCancellation()
+        try adopt(session)
+    }
+
+    /// Saves a new session and opens it.
+    private func adopt(_ session: StoredSession) throws {
         try keychain.save(session)
         service = JellyfinService(session: session, clientInfo: clientInfo)
         homeStore = makeHomeStore(library: service)

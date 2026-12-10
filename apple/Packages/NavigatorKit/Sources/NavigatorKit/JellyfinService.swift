@@ -58,19 +58,7 @@ public final class JellyfinService: Sendable {
 
     /// Finds the server behind what the user typed, then signs in.
     public static func signIn(address: String, username: String, password: String, deviceID: String, clientInfo: ClientInfo) async throws -> StoredSession {
-        let candidates = ServerAddress.candidates(for: address)
-        guard !candidates.isEmpty else { throw ServiceError.invalidAddress }
-
-        var found: (url: URL, info: PublicSystemInfo)?
-        for url in candidates {
-            let probe = makeClient(url: url, token: nil, deviceID: deviceID, info: clientInfo)
-            if let info = try? await probe.send(Paths.getPublicSystemInfo).value, info.id != nil {
-                found = (url, info)
-                break
-            }
-        }
-        guard let found else { throw ServiceError.serverUnreachable }
-
+        let found = try await resolveServer(address: address, deviceID: deviceID, clientInfo: clientInfo)
         let client = makeClient(url: found.url, token: nil, deviceID: deviceID, info: clientInfo)
         let result: AuthenticationResult
         do {
@@ -83,7 +71,7 @@ public final class JellyfinService: Sendable {
         }
         return StoredSession(
             server: found.url,
-            serverName: found.info.serverName,
+            serverName: found.name,
             userID: userID,
             userName: user.name ?? username,
             accessToken: token,
