@@ -255,8 +255,12 @@ struct DownloadShelfCard: View {
         )
     }
 
+    /// The checked ring and "Downloaded" arrive as one label.
     private var finished: some View {
-        FinishedLabel(reduceMotion: reduceMotion)
+        HStack(spacing: 5) {
+            DownloadRing(phase: .ready, diameter: 11, tint: .white.opacity(0.8), track: .white.opacity(0.25), stroke: 1.4)
+            Text("Downloaded")
+        }
     }
 
     private var status: some View {
@@ -336,27 +340,6 @@ struct DownloadShelfCard: View {
         Button(title.isSeries ? "Show episodes" : "Show download", systemImage: "info.circle", action: open)
         Button(title.records.count == 1 ? "Remove download" : "Remove downloads", systemImage: "trash",
                role: .destructive, action: remove)
-    }
-}
-
-/// "Downloaded" with its ring. The ring arrives full and its check pops in
-/// a moment later, once the label has landed, so the finish reads as two
-/// beats: the label, then the check.
-private struct FinishedLabel: View {
-    let reduceMotion: Bool
-    @State private var checked = false
-
-    var body: some View {
-        HStack(spacing: 5) {
-            DownloadRing(phase: checked ? .ready : .transferring(1), diameter: 11,
-                         tint: .white.opacity(0.8), track: .white.opacity(0.25), stroke: 1.4)
-            Text("Downloaded")
-        }
-        .task {
-            guard !reduceMotion else { checked = true; return }
-            try? await Task.sleep(for: .milliseconds(220))
-            checked = true
-        }
     }
 }
 
