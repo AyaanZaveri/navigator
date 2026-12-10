@@ -425,7 +425,12 @@ calls.
   logo.
 - To add a service, add a `.service(...)` entry with what Navigator uses it
   for, its website, its logo and a note. Put any attribution the service
-  requires in the note.
+  requires in the note. When the service licenses its data, also give
+  `dataLicense` and `licenseURL`: the page shows a Data license row and a
+  View data license link. The list row still shows what Navigator uses
+  the service for.
+- When a service's terms ask apps not to use its logo (IntroDB), use a
+  `.monogram` tile instead.
 - A logo is a `credit-<id>` image set in `Assets.xcassets`: an SVG with
   `preserves-vector-representation` when the owner publishes one, else a
   180-pixel PNG. Use `.color` for a logo in its own colors (give a black or

@@ -215,7 +215,10 @@ Add TheIntroDB, SkipDB and IntroDB to the "Data and services" group on the licen
 
 - **IntroDB:** "Contains data from IntroDB (introdb.app), available under the ODbL." Its terms ask apps not to copy its branding, so show its name on the neutral fallback tile instead of its logo. The desktop app currently ships `public/logo/credits/introdb.svg`; review that too.
 - **SkipDB:** ODbL 1.0 with its reciprocity clause; read-only display is exempt. The logo is `skipdb_256.png`.
-- **TheIntroDB:** the logo is CC BY-SA 4.0 from `TheIntroDB/theintrodb-assets`. Its data license could not be read, because the site needs JavaScript. Check it before shipping.
+- **TheIntroDB:** the logo is CC BY-SA 4.0 from `TheIntroDB/theintrodb-assets`. Its data license is in section 4 of its terms (`theintrodb.org/docs/terms`, updated 2026-09-20):
+  - A limited, revocable license for client-side, non-commercial apps. Requests must come from the viewer's device.
+  - Attribution is asked for, not required: the name and a link to `theintrodb.org`.
+  - No storing or caching to rebuild the database. Temporary client-side caching for performance is allowed. The 30-day cache keeps one answer per episode for playback only, but check this reading before shipping.
 
 ## 6. Build order
 

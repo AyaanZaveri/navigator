@@ -60,11 +60,14 @@ struct BundledLicense: Identifiable, Sendable {
     let name: String
     let kind: Kind
     var version: String?
-    /// The license of software, such as "MIT".
+    /// The license of software, such as "MIT", or of a service's data,
+    /// such as "ODbL 1.0".
     var license: String?
     /// What Navigator uses a service for, such as "Ratings".
     var use: String?
     var url: URL?
+    /// Where a service publishes the license of its data.
+    var licenseURL: URL?
     let group: LicenseGroup
     let logo: CreditLogo
     /// Text resources in display order, without the `.txt` extension.
@@ -79,8 +82,10 @@ struct BundledLicense: Identifiable, Sendable {
                        url: url.flatMap(URL.init(string:)), group: group, logo: logo, resources: resources)
     }
 
-    static func service(_ id: String, _ name: String, use: String, url: String, logo: CreditLogo, note: String) -> BundledLicense {
-        BundledLicense(id: id, name: name, kind: .service, use: use, url: URL(string: url), group: .services, logo: logo, note: note)
+    static func service(_ id: String, _ name: String, use: String, url: String, dataLicense: String? = nil,
+                        licenseURL: String? = nil, logo: CreditLogo, note: String) -> BundledLicense {
+        BundledLicense(id: id, name: name, kind: .service, license: dataLicense, use: use, url: URL(string: url),
+                       licenseURL: licenseURL.flatMap(URL.init(string:)), group: .services, logo: logo, note: note)
     }
 
     static let all: [BundledLicense] = [
@@ -114,11 +119,21 @@ struct BundledLicense: Identifiable, Sendable {
                  note: "Navigator shows IMDb ratings from your Jellyfin server or Cinemeta. IMDb, IMDbPro, STARmeter and all related logos are trademarks of IMDb.com, Inc. or its affiliates."),
         .service("rotten-tomatoes", "Rotten Tomatoes", use: "Ratings", url: "https://www.rottentomatoes.com", logo: .color("tomatometer-fresh"),
                  note: "Navigator shows Tomatometer scores from Rotten Tomatoes, which MDBList provides. Rotten Tomatoes and the Tomatometer logos are trademarks of Fandango."),
+        .service("theintrodb", "TheIntroDB", use: "Skip timings", url: "https://theintrodb.org",
+                 dataLicense: "Non-commercial use", licenseURL: "https://theintrodb.org/docs/terms", logo: .color("credit-theintrodb"),
+                 note: "When online skip timings are on, Navigator gets skip timings from TheIntroDB. TheIntroDB licenses its data for non-commercial use in apps that run on your device. Its logo is licensed under CC BY-SA 4.0 by TheIntroDB."),
+        .service("skipdb", "SkipDB", use: "Skip timings", url: "https://skipdb.tv",
+                 dataLicense: "ODbL 1.0", licenseURL: "https://skipdb.tv/license", logo: .color("credit-skipdb"),
+                 note: "When online skip timings are on, Navigator gets skip timings from SkipDB. SkipDB data is available under the ODbL 1.0 with SkipDB's service provider reciprocity terms. Navigator only shows the timings. It does not add them to a skip database."),
+        .service("introdb", "IntroDB", use: "Skip timings", url: "https://introdb.app",
+                 dataLicense: "ODbL", licenseURL: "https://introdb.app/docs/terms", logo: .monogram("I"),
+                 note: "When online skip timings are on, Navigator gets skip timings from IntroDB. Contains data from IntroDB (introdb.app), available under the ODbL."),
     ]
 
     /// The muted line under a name, for example "1.82.0 · ISC" or "Ratings".
+    /// A service shows what Navigator uses it for, not its data license.
     var summary: String {
-        [version, license ?? use].compactMap(\.self).joined(separator: " · ")
+        [version, kind == .service ? use : license ?? use].compactMap(\.self).joined(separator: " · ")
     }
 
     /// The license texts from the app bundle, as written, so line breaks
@@ -256,13 +271,16 @@ struct LicenseView: View {
                     LabeledContent("Version", value: version)
                 }
                 if let value = license.license {
-                    LabeledContent("License", value: value)
+                    LabeledContent(license.kind == .service ? "Data license" : "License", value: value)
                 }
                 if let use = license.use {
                     LabeledContent("Used for", value: use)
                 }
                 if let url = license.url {
                     linkRow(license.kind == .service ? .website : .source, url: url)
+                }
+                if let url = license.licenseURL {
+                    linkRow(.dataLicense, url: url)
                 }
             } header: {
                 CreditLogoView(logo: license.logo, size: 56)
@@ -298,23 +316,48 @@ struct LicenseView: View {
     }
 
     private enum LinkKind {
-        case source, website
+        case source, website, dataLicense
+
+        var title: String {
+            switch self {
+            case .source: "View source code"
+            case .website: "Visit website"
+            case .dataLicense: "View data license"
+            }
+        }
+
+        var hint: String {
+            switch self {
+            case .source: "Opens the source code in your browser"
+            case .website: "Opens the website in your browser"
+            case .dataLicense: "Opens the data license in your browser"
+            }
+        }
+
+        var identifier: String {
+            switch self {
+            case .source: "license-source"
+            case .website: "license-website"
+            case .dataLicense: "license-data-license"
+            }
+        }
     }
 
-    /// A row that opens the source code or the website in the browser.
+    /// A row that opens the source code, the website or the data license
+    /// in the browser.
     private func linkRow(_ kind: LinkKind, url: URL) -> some View {
         Button {
             haptics.play(.selection)
             openURL(url) { accepted in openFailed = !accepted }
         } label: {
             HStack {
-                Text(kind == .source ? "View source code" : "Visit website")
+                Text(kind.title)
                 Spacer(minLength: Spacing.s)
                 LucideIcon(.externalLink, size: 17)
                     .foregroundStyle(Palette.mutedForeground)
             }
         }
-        .accessibilityHint(kind == .source ? "Opens the source code in your browser" : "Opens the website in your browser")
-        .accessibilityIdentifier(kind == .source ? "license-source" : "license-website")
+        .accessibilityHint(kind.hint)
+        .accessibilityIdentifier(kind.identifier)
     }
 }
