@@ -562,7 +562,7 @@ final class TitleHeaderState {
 
 /// The title backdrop. A pull past the top stretches it from its bottom
 /// edge, as the Home hero does.
-private struct TitleBackdrop: View {
+struct TitleBackdrop: View {
     let header: TitleHeaderState
     let url: URL?
     let identity: String
@@ -596,7 +596,7 @@ private struct TitleBackdrop: View {
 
 /// The wordmark at the foot of the backdrop. It fades out as the compact
 /// title fades in.
-private struct TitleIdentity: View {
+struct TitleIdentity: View {
     let header: TitleHeaderState
     let url: URL?
     let title: String
@@ -628,7 +628,7 @@ private struct TitleIdentity: View {
 }
 
 /// Back, the header surface and the compact title.
-private struct TitleToolbar: View {
+struct TitleToolbar: View {
     let header: TitleHeaderState
     let page: TitlePageGeometry
     let title: String

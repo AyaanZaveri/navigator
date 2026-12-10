@@ -8,8 +8,10 @@ extension AppModel {
 }
 
 extension DownloadManager {
-    /// The records the signed-in account can see.
+    /// The records the signed-in account can see, or every sample while
+    /// the preview library is on.
     func records(for account: DownloadAccount?) -> [DownloadRecord] {
+        if isPreviewing { return records }
         guard let account else { return [] }
         return records.filter { $0.account == account }
     }
@@ -30,11 +32,20 @@ extension DownloadManager {
         try enqueue(plan)
     }
 
-    /// Resumes or retries with a freshly signed request.
-    func resume(_ record: DownloadRecord, service: JellyfinService) async throws {
+    /// Resumes or retries with a freshly signed request. A sample in the
+    /// preview library needs no server.
+    func resume(_ record: DownloadRecord, service: JellyfinService?) async throws {
+        if isPreviewing { return try resume(record.id, request: URLRequest(url: record.account.server)) }
+        guard let service else { throw DownloadResumeError.signedOut }
         let request = try await service.downloadRequest(for: record)
         try resume(record.id, request: request)
     }
+}
+
+enum DownloadResumeError: LocalizedError {
+    case signedOut
+
+    var errorDescription: String? { "Sign in to Jellyfin to resume this download." }
 }
 
 extension DownloadState {

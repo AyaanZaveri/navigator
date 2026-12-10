@@ -45,16 +45,21 @@ env:
     id: title-download
 - tapOn:
     id: tab-downloads
+# The shelf card opens the movie's offline page, where its download
+# button pauses and resumes the transfer.
+- tapOn: "Fixture.*"
 - extendedWaitUntil:
-    visible: "Pause download"
+    visible:
+      id: title-download
     timeout: 10000
+- tapOn:
+    id: title-download
 - tapOn: "Pause download"
-- extendedWaitUntil:
-    visible: "Resume download"
-    timeout: 10000
+- tapOn:
+    id: title-download
 - tapOn: "Resume download"
-# A finished movie moves from Downloading to Movies after its ring closes.
+# Play appears when the file is ready.
 - extendedWaitUntil:
-    visible: "Movies"
+    visible:
+      id: downloaded-title-play
     timeout: 60000
-- assertVisible: "Fixture.*"

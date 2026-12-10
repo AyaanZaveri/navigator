@@ -173,8 +173,8 @@ struct TitleDownloadButton: View {
         switch action {
         case .play:
             Button(action.title(for: record), systemImage: "play.fill") {
-                guard downloads.localURL(for: record.id) != nil else {
-                    state.errorMessage = "This file is no longer available. Remove it and download it again."
+                if let message = DownloadPlayback.unavailableMessage(record, downloads: downloads) {
+                    state.errorMessage = message
                     return
                 }
                 playback.playDownload(record)
@@ -197,12 +197,12 @@ struct TitleDownloadButton: View {
     }
 
     private func resume(_ record: DownloadRecord) {
-        guard let service = app.service, !resuming else { return }
+        guard !resuming else { return }
         resuming = true
         Task {
             defer { resuming = false }
             do {
-                try await downloads.resume(record, service: service)
+                try await downloads.resume(record, service: app.service)
             } catch {
                 state.errorMessage = error.localizedDescription
             }

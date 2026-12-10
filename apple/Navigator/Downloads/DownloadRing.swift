@@ -1,6 +1,7 @@
 #if os(iOS)
 import NavigatorKit
 import SwiftUI
+import UIKit
 
 /// Where one title's download stands. The ring, button labels and VoiceOver
 /// all read this, so every surface names a state the same way.
@@ -120,6 +121,16 @@ struct DownloadRing: View {
     private var lineWidth: CGFloat { diameter >= 32 ? 2.5 : 2 }
     private var showsNumber: Bool { diameter >= 32 }
     private var iconSize: CGFloat { (diameter * 0.5).rounded() }
+    /// About 11 points in a 36-point ring: two digits fill half its width.
+    private var numberSize: CGFloat { (diameter * 0.3).rounded() }
+
+    /// Moves the digits so their middle, half the cap height above the
+    /// baseline, sits on the ring's center instead of the line box's.
+    private var numberOffset: CGFloat {
+        guard let font = UIFont(name: NavigatorFace.semibold.rawValue, size: numberSize) else { return 0 }
+        let boxCenter = (font.ascender + font.descender) / 2
+        return boxCenter - font.capHeight / 2
+    }
 
     /// Lucide strokes are in 24-unit grid space. This draws a glyph at 80%
     /// of the ring's line, so the arrow, pause and check read at the ring's
@@ -189,16 +200,20 @@ struct DownloadRing: View {
                     .foregroundStyle(tint)
                     .transition(swap)
             case .number:
+                // The ring has a fixed size, so the number does too. It is
+                // sized from the ring, without a text style's line height,
+                // and its digits are centered by their cap height, not by
+                // the line box.
                 Text(phase.percent.map(String.init) ?? "")
-                    .navigatorFont(TypeRole.chip.face(.semibold))
+                    .font(.custom(NavigatorFace.semibold.rawValue, fixedSize: numberSize))
                     .monospacedDigit()
+                    .tracking(-0.2)
                     .foregroundStyle(tint)
                     .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
                     .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: phase.percent)
-                    // The ring keeps its size; the number must fit inside.
-                    .dynamicTypeSize(...DynamicTypeSize.large)
-                    .minimumScaleFactor(0.7)
                     .lineLimit(1)
+                    .fixedSize()
+                    .offset(y: numberOffset)
                     .transition(swap)
             case .pause:
                 LucideIcon(.pause, size: iconSize * 0.8, strokeWidth: glyphStroke(iconSize * 0.8), filled: true)

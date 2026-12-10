@@ -22,6 +22,9 @@ public enum Route: Hashable, Sendable {
     /// The editor for one metadata key in Settings, by its credential ID
     /// (`tmdb` or `mdblist`).
     case metadataCredential(id: String)
+    /// A downloaded movie or show, drawn from the files on the device. The
+    /// ID is the movie's item ID or the show's series ID.
+    case downloadedTitle(id: String)
     /// The Quick Connect form in Settings that approves another device's
     /// code for the signed-in user.
     case authorizeDevice
@@ -66,7 +69,7 @@ public enum Route: Hashable, Sendable {
         switch self {
         case let .movie(item), let .series(item), let .player(item, _, _): item
         case let .episode(series, _, _): series
-        case .catalogTitle, .licenses, .license, .metadataCredential, .authorizeDevice: nil
+        case .catalogTitle, .licenses, .license, .metadataCredential, .authorizeDevice, .downloadedTitle: nil
         }
     }
 }

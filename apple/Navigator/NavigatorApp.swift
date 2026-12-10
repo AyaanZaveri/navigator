@@ -35,6 +35,9 @@ struct NavigatorApp: App {
         #if os(iOS)
         BarAppearance.apply()
         #endif
+        #if DEBUG && os(iOS)
+        if DownloadDemo.isEnabled { DownloadManager.shared.showPreview(DownloadDemo.samples) }
+        #endif
     }
 
     var body: some Scene {
