@@ -18,6 +18,9 @@ enum Palette {
     static let secondaryForeground = Color(light: 0x18181B, dark: 0xFAFAFA)
     static let muted = Color(light: 0xF5F5F5, dark: 0x262626)
     static let mutedForeground = Color(light: 0x636363, dark: 0xA1A1A1)
+    /// Secondary text on a translucent sheet. Blurred artwork can darken the
+    /// glass to about #BDBDBD in light mode, so this stays at 4.5:1 there.
+    static let glassMutedForeground = Color(light: 0x4D4D4D, dark: 0xA1A1A1)
     static let accent = muted
     static let accentForeground = Color(light: 0x171717, dark: 0xFAFAFA)
     static let destructive = Color(light: 0xDF2225, dark: 0xFF6467)

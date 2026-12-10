@@ -435,14 +435,14 @@ private struct QuickConnectPanel: View {
                 .accessibilityHidden(!shown)
                 .modifier(Reveal(shown: shown, delay: 0))
 
-            Text("Enter this code in Jellyfin on a device that is signed in.")
+            Text("Enter this code in Jellyfin on a signed-in device.")
                 .navigatorFont(.caption)
-                // The system's secondary style stays readable over the
-                // sheet's glass, where a fixed grey does not.
-                .foregroundStyle(.secondary)
+                // The system's vibrant secondary style measured about 3.2:1
+                // over the glass. This token keeps small text at 4.5:1.
+                .foregroundStyle(Palette.glassMutedForeground)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 13)
+                .padding(.top, 19)
                 .accessibilityHidden(!shown)
                 .modifier(Reveal(shown: shown, delay: 0.1))
 
@@ -450,7 +450,7 @@ private struct QuickConnectPanel: View {
                 ProgressView()
                 Text(shown ? "Waiting for approval" : "Getting a code")
                     .navigatorFont(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.glassMutedForeground)
                     .contentTransition(.opacity)
                     .animation(Motion.easeOut(0.2), value: shown)
             }
