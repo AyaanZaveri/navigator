@@ -74,18 +74,26 @@ struct AskNavigatorOverlay: View {
                 .contentShape(Rectangle())
                 .onTapGesture { dismiss(nil) }
                 .accessibilityHidden(true)
-            Group {
-                if #available(iOS 26, *), AskAvailability.current == .available {
-                    AskNavigatorPanel(actions: actions) { dismiss($0) }
-                } else {
-                    AskUnavailableView(availability: AskAvailability.current)
+            // the home indicator's inset is ignored, so only the keyboard
+            // is left in the proxy. both cases come from one layout pass,
+            // so the gap changes with the keyboard's own animation
+            GeometryReader { proxy in
+                let keyboard = proxy.safeAreaInsets.bottom > 0
+                Group {
+                    if #available(iOS 26, *), AskAvailability.current == .available {
+                        AskNavigatorPanel(actions: actions) { dismiss($0) }
+                    } else {
+                        AskUnavailableView(availability: AskAvailability.current)
+                    }
                 }
+                .padding(.horizontal, Spacing.m)
+                .padding(.bottom, keyboard ? Spacing.s : restingGap)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .opacity(shown ? 1 : 0)
+                // rises with the keyboard; a fade alone with reduce motion
+                .offset(y: shown || reduceMotion ? 0 : 16)
             }
-            .padding(.horizontal, Spacing.m)
-            .padding(.bottom, Spacing.s)
-            .opacity(shown ? 1 : 0)
-            // rises with the keyboard; a fade alone with reduce motion
-            .offset(y: shown || reduceMotion ? 0 : 16)
+            .ignoresSafeArea(.container, edges: .bottom)
         }
         // voiceover's two-finger scrub closes it, as the dim area does
         .accessibilityAction(.escape) { dismiss(nil) }
@@ -96,6 +104,11 @@ struct AskNavigatorOverlay: View {
         withAnimation(Motion.easeOut(0.15)) { shown = false } completion: { close(destination) }
     }
 }
+
+/// With the keyboard closed, the composer rests where iOS floats its tab
+/// bar: 22 points above the screen edge, clear of the home indicator. The
+/// safe area put it 42 points up, which left a band of empty space.
+private let restingGap: CGFloat = 22
 
 /// Radius of the composer capsule and the panel above it, so the two read
 /// as one set. The panel's content sits 16 points in, the composer's ship.
@@ -230,8 +243,10 @@ private struct AskNavigatorPanel: View {
     }
 }
 
-/// Send, or Stop while Navigator answers: a filled circle inside the
-/// composer, as on the web.
+/// Send, or Stop while Navigator answers. A ghost arrow while the field is
+/// empty, as on the web, then a native glass circle tinted with the
+/// foreground color, so it presses and flexes like the system's glass.
+@available(iOS 26, *)
 private struct AskSendButton: View {
     let responding: Bool
     let enabled: Bool
@@ -241,8 +256,6 @@ private struct AskSendButton: View {
         let active = responding || enabled
         Button(action: action) {
             ZStack {
-                Circle()
-                    .fill(active ? Palette.foreground : Palette.secondary)
                 if responding {
                     RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                         .fill(Palette.background)
@@ -253,11 +266,13 @@ private struct AskSendButton: View {
                 }
             }
             .frame(width: 36, height: 36)
+            .glassEffect(active ? .regular.tint(Palette.foreground).interactive() : .identity, in: Circle())
             // a 44-point target inside the 52-point capsule
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }
-        .cardButton()
+        // the interactive glass is the press feedback
+        .buttonStyle(.plain)
         .disabled(!active)
         .accessibilityLabel(responding ? "Stop response" : "Send message")
         .accessibilityIdentifier("ask-send")
@@ -277,10 +292,12 @@ private struct AskMessageRow: View {
         case .person:
             Text(message.text)
                 .navigatorFont(.body)
-                .foregroundStyle(Palette.secondaryForeground)
+                .foregroundStyle(Palette.foreground)
                 .padding(.horizontal, Spacing.m)
                 .padding(.vertical, Spacing.s)
-                .background(Palette.secondary, in: RoundedRectangle(cornerRadius: Radius.plate, style: .continuous))
+                // translucent, so the glass and the artwork behind it show
+                // through, as the chips below a reply do
+                .background(Palette.foreground.opacity(0.1), in: RoundedRectangle(cornerRadius: Radius.plate, style: .continuous))
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.leading, Spacing.huge)
                 .accessibilityLabel("You: \(message.text)")
@@ -310,17 +327,10 @@ private struct AskWorking: View {
     let activity: String?
 
     var body: some View {
-        HStack(spacing: Spacing.s) {
-            ProgressView()
-                .controlSize(.small)
-            Text(activity ?? "Thinking")
-                .navigatorFont(.caption)
-                .foregroundStyle(Palette.mutedForeground)
-                .contentTransition(.opacity)
-                .animation(Motion.select, value: activity)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.updatesFrequently)
+        // the same glint as "Finding versions" on a title page
+        ShimmerText(text: activity ?? "Thinking", role: .caption)
+            .contentTransition(.opacity)
+            .animation(Motion.select, value: activity)
     }
 }
 
@@ -343,8 +353,10 @@ private struct AskResultRow: View {
         Button(action: action) {
             // centered on the poster, as one block beside it
             HStack(alignment: .center, spacing: Spacing.m) {
-                ArtworkImage(sources: ArtworkURL.candidates([title.poster], usage: .poster, pixelWidth: 60 * displayScale))
-                    .frame(width: 60, height: 90)
+                ArtworkImage(sources: ArtworkURL.candidates([title.poster], usage: .poster, pixelWidth: 52 * displayScale))
+                    // as tall as the text block beside it, so neither
+                    // leaves a gap above and below the other
+                    .frame(width: 52, height: 78)
                     .clipShape(RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                 VStack(alignment: .leading, spacing: Spacing.s) {
                     // the name and its identity line read as one group;
