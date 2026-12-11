@@ -214,20 +214,6 @@ struct TitleDownloadButton: View {
         }
     }
 
-    /// The stages whose labels differ enough in width to swap as a whole.
-    /// Queued, downloading and paused share one, so their changes stay in place.
-    private enum LabelStage: Hashable {
-        case idle, active, done
-
-        init(_ phase: DownloadPhase) {
-            switch phase {
-            case .none: self = .idle
-            case .ready: self = .done
-            default: self = .active
-            }
-        }
-    }
-
     private var downloadTitle: String {
         item.kind == .episode ? "Download episode" : "Download"
     }
@@ -247,15 +233,14 @@ struct TitleDownloadButton: View {
             .frame(width: ControlMetrics.iconSize + 2, height: ControlMetrics.iconSize + 2)
             text(phase, speed: speed)
         }
-        // A cancel, a remove or a finished download swaps the whole label as
-        // one piece, so "Downloading 99%" and the shorter "Download" or
-        // "Downloaded" never overlap at different widths.
-        // a finished download changes inside the menu's label, which does not
-        // run insertions, so it swaps instantly. a fresh view still matters:
-        // the old ring's arc used to slide 20 pt after the shrinking label
-        // while its track cut, which showed two rings for a moment
-        .id(LabelStage(phase))
+        // A cancel or remove swaps the whole label as one piece, so
+        // "Downloading 50%" and "Download" never overlap at different widths.
+        .id(phase == .none)
         .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
+        // finishing moves instead: the label narrows, so the ring slides into
+        // its new place while the text morphs. one spring for every part, so
+        // the ring, its arc and the text travel together
+        .animation(reduceMotion ? nil : DownloadMotion.finish, value: phase == .ready)
         // The status changes in place, as a system button's does. A fade
         // would show the old and new labels over each other at different
         // widths. The percent and the ring keep their own animations.
@@ -274,22 +259,25 @@ struct TitleDownloadButton: View {
                 Text(downloadTitle)
                 Text("Download")
             }
-        case let .transferring(fraction?):
-            let percent = "Downloading \(DownloadPhase.transferring(fraction).percent ?? 0)%"
+        case .transferring(_?), .ready:
+            // one text for both, so finishing morphs "Downloading 99%" into
+            // "Downloaded" instead of swapping views. the menu's label does
+            // not animate a swapped view, so that would cut
+            let done = phase == .ready
+            let line = done ? phase.label : "Downloading \(phase.percent ?? 0)%"
             // The speed follows the percent while it fits on one line.
+            let full = done ? line : speed.map { "\(line) · \($0)" } ?? line
             ViewThatFits(in: .horizontal) {
-                if let speed {
-                    Text("\(percent) · \(speed)")
-                }
-                Text(percent)
+                Text(full)
+                Text(line)
             }
             .monospacedDigit()
-            .contentTransition(reduceMotion ? .identity : .numericText())
-            .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: phase.percent)
+            .contentTransition(reduceMotion ? .identity : done ? .interpolate : .numericText())
+            .animation(reduceMotion ? nil : done ? DownloadMotion.finish : Motion.easeOut(0.2), value: line)
         case .paused:
             Text(phase.percent.map { "Paused · \($0)%" } ?? "Paused")
                 .monospacedDigit()
-        case .failed, .ready:
+        case .failed:
             Text(phase.label)
         case .preparing, .queued, .waiting, .transferring(nil):
             ShimmerText(text: statusText(phase), role: .action, color: Palette.mutedForeground, highlight: Palette.foreground)

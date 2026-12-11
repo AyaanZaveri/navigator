@@ -165,8 +165,11 @@ struct DownloadRing: View {
                     .rotationEffect(.degrees(-90))
                     // Progress arrives every half second. A linear fill of
                     // the same length keeps the arc moving without steps.
-                    .animation(reduceMotion ? nil : .linear(duration: 0.5), value: fraction)
-                    .animation(Motion.easeOut(0.3), value: phase == .ready)
+                    // the last stretch takes the label's finish spring: the arc
+                    // moves with its own animation, and a different one let it
+                    // trail the circle as the label narrowed
+                    .animation(reduceMotion ? nil : phase == .ready ? DownloadMotion.finish : .linear(duration: 0.5),
+                               value: fraction)
                     .transition(.opacity)
             } else {
                 RingSpinner(color: arcColor, lineWidth: lineWidth)
@@ -303,6 +306,8 @@ enum DownloadMotion {
     /// Cards leave and their neighbors close the gap on one critically
     /// damped spring, so the move reads as a single motion.
     static let removal = Animation.spring(duration: 0.35, bounce: 0)
+    /// The pill settling into "Downloaded": the same feel as a removal.
+    static let finish = Animation.spring(duration: 0.35, bounce: 0)
 
     /// A removed card fades and shrinks a little in place. Reduce Motion
     /// keeps only the fade.
