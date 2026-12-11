@@ -97,8 +97,8 @@ struct AskNavigatorOverlay: View {
     }
 }
 
-/// Radius of the composer capsule and the panel above it. The panel's 12
-/// point inset around 14-point result rows makes the corners concentric.
+/// Radius of the composer capsule and the panel above it, so the two read
+/// as one set. The panel's content sits 16 points in, the composer's ship.
 private let askRadius: CGFloat = 26
 
 @available(iOS 26, *)
@@ -157,7 +157,7 @@ private struct AskNavigatorPanel: View {
                         .transition(.opacity)
                     }
                 }
-                .padding(Spacing.m)
+                .padding(Spacing.l)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(reduceMotion ? nil : Motion.reveal, value: conversation.messages.count)
             }
@@ -338,17 +338,22 @@ private struct AskResultRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .top, spacing: Spacing.m) {
+            // centered on the poster, as one block beside it
+            HStack(alignment: .center, spacing: Spacing.m) {
                 ArtworkImage(sources: ArtworkURL.candidates([title.poster], usage: .poster, pixelWidth: 60 * displayScale))
                     .frame(width: 60, height: 90)
                     .clipShape(RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                 VStack(alignment: .leading, spacing: Spacing.s) {
-                    Text(title.name)
-                        .navigatorFont(.bodyMedium)
-                        .foregroundStyle(Palette.foreground)
-                        .lineLimit(2)
-                    MetadataLine(parts: identity, color: Palette.mutedForeground,
-                                 separatorColor: Palette.mutedForeground, alignment: .leading)
+                    // the name and its identity line read as one group;
+                    // the chips sit apart from them
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text(title.name)
+                            .navigatorFont(.bodyMedium)
+                            .foregroundStyle(Palette.foreground)
+                            .lineLimit(2)
+                        MetadataLine(parts: identity, color: Palette.mutedForeground,
+                                     separatorColor: Palette.mutedForeground, alignment: .leading)
+                    }
                     TitleFacts(content: facts)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
