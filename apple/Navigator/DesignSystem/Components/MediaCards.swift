@@ -331,11 +331,10 @@ struct ContinueCard: View {
 
     let entry: ContinueWatchingEntry
     let width: CGFloat
-    let store: HomeStore
+    /// The feed hides the card at once, then asks the server.
+    let remove: () -> Void
     @State private var detail: CatalogTitle?
     @State private var detailRevision: Int?
-    @State private var actionError: String?
-    @State private var mutating = false
 
     private var item: MediaItem { entry.playableItem }
     private var catalog: CatalogTitle {
@@ -373,14 +372,6 @@ struct ContinueCard: View {
         #else
         .contextMenu { menu }
         #endif
-        .alert("Could not update Continue Watching", isPresented: Binding(
-            get: { actionError != nil },
-            set: { if !$0 { actionError = nil } }
-        )) {
-            Button("OK") { actionError = nil }
-        } message: {
-            Text(actionError ?? "")
-        }
     }
 
     /// Mobile's `resumeCardMenu`: Resume with the episode and time left, the
@@ -408,12 +399,9 @@ struct ContinueCard: View {
         }
         .accessibilityIdentifier("continue-view-details")
 
-        Button(role: .destructive) {
-            update { try await store.removeFromContinueWatching(entry) }
-        } label: {
+        Button(role: .destructive, action: remove) {
             DestructiveMenuLabel("Remove from Continue Watching", systemImage: "minus.circle")
         }
-        .disabled(mutating)
         .accessibilityIdentifier("continue-remove")
     }
 
@@ -512,18 +500,5 @@ struct ContinueCard: View {
     private func resume() {
         haptics.play(.selection)
         router.open(.player(item))
-    }
-
-    private func update(_ action: @escaping () async throws -> Void) {
-        guard !mutating else { return }
-        mutating = true
-        Task {
-            defer { mutating = false }
-            do {
-                try await action()
-            } catch {
-                actionError = error.localizedDescription
-            }
-        }
     }
 }

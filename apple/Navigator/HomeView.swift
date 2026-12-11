@@ -99,6 +99,10 @@ extension HomeView {
 
 private struct HomeFeed: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Continue Watching cards hidden while their removal is sent.
+    @State private var leaving: Set<ContinueWatchingEntry.ID> = []
+    @State private var removalError: String?
     let store: HomeStore
     let signedIn: Bool
     let metrics: LayoutMetrics
@@ -113,7 +117,8 @@ private struct HomeFeed: View {
                     if signedIn, !resumeEntries.isEmpty {
                         MediaSection(title: "Continue Watching", id: "continue", metrics: metrics, items: resumeEntries,
                                      gutter: metrics.homeRailGutter) { entry in
-                            ContinueCard(entry: entry, width: metrics.continueWidth, store: store)
+                            ContinueCard(entry: entry, width: metrics.continueWidth) { remove(entry) }
+                                .transition(Motion.exit(reduceMotion: reduceMotion))
                         }
                         .padding(.top, firstRailGap)
                         .padding(.bottom, 16)
@@ -133,10 +138,41 @@ private struct HomeFeed: View {
         .ignoresSafeArea(edges: [.top, .bottom])
         #endif
         .accessibilityIdentifier("home")
+        .alert("Could not update Continue Watching", isPresented: Binding(
+            get: { removalError != nil },
+            set: { if !$0 { removalError = nil } }
+        )) {
+            Button("OK") { removalError = nil }
+        } message: {
+            Text(removalError ?? "")
+        }
     }
 
     private var resumeEntries: [ContinueWatchingEntry] {
-        store.content?.continueWatching.filter { $0.state == .resume } ?? []
+        store.content?.continueWatching.filter { $0.state == .resume && !leaving.contains($0.id) } ?? []
+    }
+
+    // the card leaves as soon as the menu closes, not after the server
+    // replies; a failed request brings it back
+    private func remove(_ entry: ContinueWatchingEntry) {
+        guard !leaving.contains(entry.id) else { return }
+        withAnimation(reduceMotion ? Motion.easeOut(0.2) : Motion.removal) {
+            _ = leaving.insert(entry.id)
+        }
+        Task {
+            do {
+                try await store.removeFromContinueWatching(entry)
+            } catch {
+                withAnimation(reduceMotion ? Motion.easeOut(0.2) : Motion.removal) {
+                    _ = leaving.remove(entry.id)
+                }
+                removalError = error.localizedDescription
+                return
+            }
+            // the store dropped it already; clear the id so the title can
+            // come back the next time it is watched
+            leaving.remove(entry.id)
+        }
     }
 
     /// Mobile's content inset: clear of the floating tab bar at the bottom,

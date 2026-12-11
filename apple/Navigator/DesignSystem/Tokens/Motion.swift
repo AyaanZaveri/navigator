@@ -28,6 +28,15 @@ enum Motion {
     static let segment = Animation.spring(duration: 0.24, bounce: 0)
     /// Synopsis expand and collapse.
     static let expand = easeOut(0.3)
+    /// A card leaving a list while its neighbors close the gap: one
+    /// critically damped spring, so the move reads as a single motion.
+    static let removal = Animation.spring(duration: 0.35, bounce: 0)
+
+    /// A removed card fades and shrinks a little in place. Reduce Motion
+    /// keeps only the fade.
+    static func exit(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9))
+    }
 
     /// Poster press scale.
     static let cardPressScale: CGFloat = 0.97

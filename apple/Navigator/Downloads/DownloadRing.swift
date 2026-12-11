@@ -303,16 +303,13 @@ extension Transaction {
 }
 
 enum DownloadMotion {
-    /// Cards leave and their neighbors close the gap on one critically
-    /// damped spring, so the move reads as a single motion.
-    static let removal = Animation.spring(duration: 0.35, bounce: 0)
+    /// Cards leave on the shared removal spring.
+    static let removal = Motion.removal
     /// The pill settling into "Downloaded": the same feel as a removal.
-    static let finish = Animation.spring(duration: 0.35, bounce: 0)
+    static let finish = Motion.removal
 
-    /// A removed card fades and shrinks a little in place. Reduce Motion
-    /// keeps only the fade.
     static func exit(reduceMotion: Bool) -> AnyTransition {
-        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9))
+        Motion.exit(reduceMotion: reduceMotion)
     }
 
     /// Cancels or removes downloads in one animated transaction.
