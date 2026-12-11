@@ -68,6 +68,8 @@ private struct AskNavigatorPanel: View {
     @State private var conversation: AskNavigatorConversation?
     @State private var draft = ""
     @State private var transcriptHeight: CGFloat = 0
+    /// The room above the composer. Past it, the transcript scrolls.
+    @State private var transcriptRoom: CGFloat = .infinity
     @FocusState private var composerFocused: Bool
 
     var body: some View {
@@ -76,6 +78,10 @@ private struct AskNavigatorPanel: View {
                 if !conversation.messages.isEmpty {
                     // the card rises out of the composer it sits on
                     transcript(conversation)
+                        // takes the room above the composer, so it can be
+                        // measured; the empty part passes taps to the dim
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { transcriptRoom = $0 }
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94, anchor: .bottom)))
                 }
                 composer(conversation)
@@ -122,7 +128,11 @@ private struct AskNavigatorPanel: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
-            .defaultScrollAnchor(.bottom)
+            // pinned to the top while the card grows: the earlier lines
+            // rise with its edge and new ones come up from below. pinned
+            // to the bottom, the content jumped ahead of the growing card
+            // and left it blank until the frame caught up
+            .defaultScrollAnchor(.top, for: .sizeChanges)
             // hugs a short answer and scrolls a long one: as tall as its
             // content, up to the room above the composer
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, height in
@@ -132,13 +142,15 @@ private struct AskNavigatorPanel: View {
             // the card grows with its content instead of jumping a line
             // at a time; no overshoot, so its edge stays steady
             .animation(reduceMotion ? nil : Motion.arriveFrame, value: transcriptHeight)
-            .onChange(of: conversation.messages.last?.text) {
-                // the last message, not a marker after it: a marker took the
+            .onChange(of: transcriptHeight) {
+                // only a transcript taller than its room scrolls to the
+                // newest line, with the same spring the card grows by. the
+                // last message, not a marker after it: a marker took the
                 // list's 16-point spacing and padded the panel's bottom
-                reader.scrollTo(conversation.messages.last?.id, anchor: .bottom)
-            }
-            .onChange(of: conversation.messages.count) {
-                withAnimation(reduceMotion ? nil : Motion.reveal) { reader.scrollTo(conversation.messages.last?.id, anchor: .bottom) }
+                guard transcriptHeight > transcriptRoom + 0.5 else { return }
+                withAnimation(reduceMotion ? nil : Motion.arriveFrame) {
+                    reader.scrollTo(conversation.messages.last?.id, anchor: .bottom)
+                }
             }
         }
         .clipShape(shape)
