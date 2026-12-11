@@ -339,7 +339,7 @@ private struct AskWorking: View {
 }
 
 /// The web's working mark (activity-status.tsx): a 3 by 3 grid of
-/// 4-point cells that light up in a wave shaped like a chevron, so the
+/// 4-point dots that light up in a wave shaped like a chevron, so the
 /// status reads as moving forward. Each cell runs the web's
 /// `navigator-pixel-on` keyframes: 15% opacity, up to full by 18% of the
 /// 650 ms cycle, held to 42%, then back down. Reduce Motion leaves the
@@ -361,7 +361,10 @@ private struct AskPixelLoader: View {
                 ForEach(0..<3, id: \.self) { row in
                     GridRow {
                         ForEach(0..<3, id: \.self) { column in
-                            RoundedRectangle(cornerRadius: 1, style: .continuous)
+                            // dots, not the web's 1-pixel-radius squares:
+                            // ios draws its own status marks (typing
+                            // dots, page dots) round
+                            Circle()
                                 .fill(Palette.foreground)
                                 .frame(width: Self.cell, height: Self.cell)
                                 .opacity(Self.opacity(row: row, column: column, elapsed: elapsed))
