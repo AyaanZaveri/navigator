@@ -2,10 +2,11 @@
 import NavigatorKit
 import SwiftUI
 
-/// A downloaded movie or show, drawn only from the files on the device, so
-/// it works with no connection. It has the title page's backdrop under
-/// the progressive blur, the logo and Play. A movie has its download
-/// button below Play. A show lists its downloaded episodes by season.
+/// A downloaded movie or show, laid out like its title page: the backdrop,
+/// logo, type and genres, the fact chips, Play, the synopsis and credits,
+/// then the season menu over one rail. The rail holds only the saved
+/// episodes. The art and episodes come from the files on the device; the
+/// facts load as on the title page and come from its saved copy offline.
 struct DownloadedTitleScreen: View {
     let titleID: String
 
@@ -13,6 +14,7 @@ struct DownloadedTitleScreen: View {
     @Environment(DownloadManager.self) private var downloads
     @Environment(PlaybackController.self) private var playback
     @Environment(HapticsService.self) private var haptics
+    @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -27,6 +29,10 @@ struct DownloadedTitleScreen: View {
     @State private var errorMessage: String?
     /// The title as it last had files, drawn while the page closes.
     @State private var lastTitle: DownloadTitle?
+    /// The title page's details: ratings, seasons, synopsis and credits.
+    @State private var model: TitleModel?
+    /// The season the menu shows; nil follows Play's episode.
+    @State private var chosenSeason: Int?
 
     var body: some View {
         let live = DownloadTitle.title(id: titleID, in: downloads.records(for: app.downloadAccount))
@@ -48,6 +54,14 @@ struct DownloadedTitleScreen: View {
         }
         .onChange(of: live?.records.map(\.id) ?? [], initial: true) {
             if let live { lastTitle = live }
+        }
+        // the same load as the title page, which first draws its saved copy
+        .task(id: "\(titleID)-\(metadataSettings?.titleRevision ?? 0)") {
+            guard let title else { return }
+            let model = model ?? TitleModel(summary: Self.summary(title))
+            self.model = model
+            guard let service = app.service else { return }
+            await model.load(service: service, metadata: metadataSettings?.client ?? MetadataClient())
         }
         .task(id: title?.artwork(.logo, in: downloads)) {
             guard let logo = title?.artwork(.logo, in: downloads) else { return }
@@ -119,23 +133,37 @@ struct DownloadedTitleScreen: View {
     }
 
     private func details(_ title: DownloadTitle, page: TitlePageGeometry) -> some View {
+        let metrics = page.metrics
         let roomy = page.roomy
-        return VStack(alignment: .leading, spacing: roomy ? 32 : 24) {
+        return VStack(alignment: .leading, spacing: roomy ? 32 : 20) {
             summary(title, page: page)
-                .padding(.horizontal, page.metrics.gutter)
+                .frame(maxWidth: TitleLayout.contentMaxWidth(roomy: roomy).map { CGFloat($0) }, alignment: roomy ? .leading : .center)
+                .frame(maxWidth: .infinity, alignment: roomy ? .leading : .center)
+                .padding(.horizontal, metrics.gutter)
             if title.isSeries {
-                episodes(title, metrics: page.metrics)
+                episodes(title, metrics: metrics)
             }
         }
     }
 
+    /// The title page's top half: identity line, fact chips, Play, what is
+    /// saved, the synopsis and the credits.
     private func summary(_ title: DownloadTitle, page: TitlePageGeometry) -> some View {
         let roomy = page.roomy
-        return VStack(alignment: .leading, spacing: roomy ? 32 : 24) {
-            VStack(alignment: roomy ? .leading : .center, spacing: 20) {
-                MetadataLine(parts: facts(title), role: roomy ? .metadataWide : .metadata,
+        let facts = model.map { TitleFacts.Content(model: $0) } ?? TitleFacts.Content()
+        return VStack(alignment: roomy ? .leading : .center, spacing: 20) {
+            // the title page's spacing: the line reads with the logo, the
+            // chips a step under it
+            VStack(alignment: roomy ? .leading : .center, spacing: Spacing.l) {
+                MetadataLine(parts: identityLine(title), role: roomy ? .metadataWide : .metadata,
                              alignment: roomy ? .leading : .center)
                     .padding(.top, page.metrics.heroIdentityGap - page.identityGap)
+                if facts != TitleFacts.Content() {
+                    TitleFacts(content: facts, centered: !roomy)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: roomy ? .leading : .center)
+            VStack(alignment: roomy ? .leading : .center, spacing: Spacing.s) {
                 // The title page's action row: Play, then one round button.
                 // A movie still on its way has no Play yet, so its Download
                 // pill shows the transfer instead.
@@ -150,13 +178,52 @@ struct DownloadedTitleScreen: View {
                         TitleDownloadButton(item: title.lead.item, state: downloadState)
                     }
                 }
-                .frame(maxWidth: roomy ? 360 : .infinity)
+                .frame(maxWidth: TitleLayout.actionsMaxWidth(roomy: roomy).map { CGFloat($0) })
+                // what this page holds, which the title page has no place for
+                MetadataLine(parts: saved(title), role: .footnote, color: Palette.mutedForeground,
+                             separatorColor: Palette.mutedForeground, alignment: roomy ? .leading : .center)
             }
-            .frame(maxWidth: .infinity, alignment: roomy ? .leading : .center)
-
-            if !title.isSeries, let overview = title.lead.item.overview, !overview.isEmpty {
+            if let overview = overview(title) {
                 Synopsis(text: overview)
             }
+            credits(width: page.bodyWidth)
+        }
+    }
+
+    /// The show's own summary, as the title page builds it: a show's
+    /// episodes carry the show's genres but not its other facts.
+    private static func summary(_ title: DownloadTitle) -> MediaItem {
+        guard title.isSeries else { return title.lead.item }
+        return MediaItem(id: title.id, kind: .series, name: title.name, genres: title.lead.item.genres)
+    }
+
+    /// "TV show · Comedy · Drama", as on the title page and the Home hero.
+    private func identityLine(_ title: DownloadTitle) -> [String] {
+        var item = model?.item ?? Self.summary(title)
+        if let genres = model?.details?.genres, !genres.isEmpty { item.genres = genres }
+        return HeroPresentation.metadata(for: item, rating: false)
+    }
+
+    /// "3 episodes · 5.74 GB" or "21 GB".
+    private func saved(_ title: DownloadTitle) -> [String] {
+        (title.isSeries ? [DownloadDisplay.episodes(title.records.count)] : []) + [DownloadDisplay.bytes(title.receivedBytes)]
+    }
+
+    private func overview(_ title: DownloadTitle) -> String? {
+        let text = model?.details?.overview ?? (title.isSeries ? nil : title.lead.item.overview)
+        return text?.isEmpty == false ? text : nil
+    }
+
+    @ViewBuilder
+    private func credits(width: CGFloat) -> some View {
+        let crew = model?.details?.crew ?? []
+        let creators = TitleScreen.names(crew, credit: "Creator")
+        let directors = TitleScreen.names(crew, credit: "Director")
+        let writers = TitleScreen.names(crew, credit: "Writer")
+        if !creators.isEmpty || !directors.isEmpty || !writers.isEmpty {
+            // as on the title page: the credits read with the synopsis
+            TitleCredits(creators: creators, directors: directors, writers: writers, width: width)
+                .padding(.top, -Spacing.s)
         }
     }
 
@@ -168,68 +235,66 @@ struct DownloadedTitleScreen: View {
         return max(ControlMetrics.minHeight * 3, bodyWidth - buttons * (ControlMetrics.minHeight + Spacing.s))
     }
 
-    private func facts(_ title: DownloadTitle) -> [String] {
-        if title.isSeries {
-            return [title.genre, DownloadDisplay.episodes(title.records.count), DownloadDisplay.bytes(title.receivedBytes)]
-                .compactMap { $0 }
-        }
-        return [title.year.map(String.init), title.genre, title.lead.durationSeconds.map(Self.runtime),
-                DownloadDisplay.bytes(title.receivedBytes)]
-            .compactMap { $0 }
-    }
-
     // MARK: Episodes
 
-    /// The downloaded episodes on the title page's own cards, one rail
-    /// for each season, so episodes 1, 3 and 5 show as those three cards.
+    /// The title page's season menu over one rail of cards. The menu
+    /// lists only seasons with saved episodes, and the rail only those
+    /// episodes, so episodes 1, 3 and 5 show as those three cards.
     private func episodes(_ title: DownloadTitle, metrics: LayoutMetrics) -> some View {
         let layout = EpisodeCardLayout(availableWidth: metrics.width, fontScale: TypeRole.body.fontScale(at: dynamicTypeSize))
-        let seasons = Dictionary(grouping: title.records) { $0.item.seasonNumber ?? 0 }
-            .sorted { $0.key < $1.key }
-        return VStack(alignment: .leading, spacing: Spacing.xxl) {
-            ForEach(seasons, id: \.key) { season, records in
-                VStack(alignment: .leading, spacing: Spacing.s) {
-                    Text(season == 0 ? "Specials" : "Season \(season)")
-                        .navigatorFont(.railTitle)
-                        .foregroundStyle(Palette.foreground)
-                        .accessibilityAddTraits(.isHeader)
-                        .padding(.horizontal, metrics.gutter)
-                    ScrollView(.horizontal) {
-                        LazyHStack(alignment: .top, spacing: EpisodeCardLayout.gap) {
-                            ForEach(records) { record in
-                                if let card = card(record, title: title, layout: layout) {
-                                    card
-                                        // on the card, so the dialog grows out of the episode you held,
-                                        // not from wherever the finger last touched
-                                        .confirmationDialog(record.state == .ready ? "Remove download?" : "Cancel download?",
-                                                            isPresented: Binding(
-                                                                get: { episodeRemoval?.id == record.id },
-                                                                set: { if !$0 { episodeRemoval = nil } }
-                                                            ), titleVisibility: .visible) {
-                                            Button(record.state == .ready ? "Remove download" : "Cancel download", role: .destructive) {
-                                                episodeRemoval = nil
-                                                DownloadMotion.remove([record.id], from: downloads, reduceMotion: reduceMotion)
-                                            }
-                                            Button(record.state == .ready ? "Keep download" : "Keep downloading", role: .cancel) {}
-                                        } message: {
-                                            Text(record.state == .ready
-                                                 ? "Delete \(record.item.name) from this device? You can download it again later."
-                                                 : "Stop downloading \(record.item.name) and delete the partial file?")
-                                        }
-                                        .transition(DownloadMotion.exit(reduceMotion: reduceMotion))
-                                }
-                            }
-                        }
-                        .scrollTargetLayout()
-                        .padding(.bottom, 6)
-                    }
-                    .contentMargins(.horizontal, metrics.gutter, for: .scrollContent)
-                    .scrollIndicators(.hidden)
-                    .scrollClipDisabled()
-                    .scrollTargetBehavior(.cardAligned)
-                }
-            }
+        let bySeason = Dictionary(grouping: title.records) { $0.item.seasonNumber ?? 0 }
+        let numbers = bySeason.keys.sorted()
+        let fallback = title.next?.item.seasonNumber ?? numbers.first ?? 0
+        let season = chosenSeason.flatMap { numbers.contains($0) ? $0 : nil } ?? fallback
+        let seasons = numbers.map { number in
+            // the show's own season names when the details have them
+            model?.seasons.first { $0.number == number }
+                ?? SeriesSeason(id: "\(title.id)-\(number)", number: number, name: nil, episodeCount: nil)
         }
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Spacing.s) {
+                SeasonMenu(seasons: seasons, selected: season) { chosenSeason = $0 }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, metrics.gutter)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: EpisodeCardLayout.gap) {
+                    ForEach(bySeason[season] ?? []) { record in
+                        if let card = card(record, title: title, layout: layout) {
+                            card
+                                // on the card, so the dialog grows out of the episode you held,
+                                // not from wherever the finger last touched
+                                .confirmationDialog(record.state == .ready ? "Remove download?" : "Cancel download?",
+                                                    isPresented: Binding(
+                                                        get: { episodeRemoval?.id == record.id },
+                                                        set: { if !$0 { episodeRemoval = nil } }
+                                                    ), titleVisibility: .visible) {
+                                    Button(record.state == .ready ? "Remove download" : "Cancel download", role: .destructive) {
+                                        episodeRemoval = nil
+                                        DownloadMotion.remove([record.id], from: downloads, reduceMotion: reduceMotion)
+                                    }
+                                    Button(record.state == .ready ? "Keep download" : "Keep downloading", role: .cancel) {}
+                                } message: {
+                                    Text(record.state == .ready
+                                         ? "Delete \(record.item.name) from this device? You can download it again later."
+                                         : "Stop downloading \(record.item.name) and delete the partial file?")
+                                }
+                                .transition(DownloadMotion.exit(reduceMotion: reduceMotion))
+                        }
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.bottom, 6)
+            }
+            .contentMargins(.horizontal, metrics.gutter, for: .scrollContent)
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .scrollTargetBehavior(.cardAligned)
+            // a new season starts at its first card
+            .id(season)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("episode-carousel")
     }
 
     /// The title's download ring beside Play. It shows the combined
@@ -279,51 +344,14 @@ struct DownloadedTitleScreen: View {
             fallback: downloads.artworkURL(for: record.id, kind: .still) ?? title.artwork(.backdrop, in: downloads),
             play: { perform(action, on: record) },
             hint: isReady ? "Plays the downloaded file" : action.title(for: record),
-            factsOverride: Self.facts(record, phase: resuming.contains(record.id) ? .preparing : DownloadPhase(record)),
-            factsAlternatives: Self.shorterFacts(record)
+            factsOverride: DownloadEpisodeFacts.facts(record, phase: resuming.contains(record.id) ? .preparing : DownloadPhase(record)),
+            factsAlternatives: DownloadEpisodeFacts.shorter(record)
         )
         card.factsRing = isReady ? nil : (resuming.contains(record.id) ? .preparing : DownloadPhase(record))
         card.primary = isReady ? nil : (action.title(for: record), Self.symbol(action, record: record))
         card.remove = (isReady ? "Remove download" : "Cancel download", DownloadRemoval.symbol(cancels: !isReady),
                        { episodeRemoval = record })
         return card
-    }
-
-    /// The time left or the runtime and the file size for a ready episode,
-    /// or the transfer for one on its way.
-    private static func facts(_ record: DownloadRecord, phase: DownloadPhase) -> [EpisodeFact] {
-        func fact(_ text: String) -> EpisodeFact { EpisodeFact(text: text, spoken: text) }
-        switch phase {
-        case .ready:
-            var facts: [EpisodeFact] = []
-            if let episode = SeriesEpisode(download: record), let left = episode.timeLeft {
-                facts.append(EpisodeFact(text: left.label, spoken: left.spoken))
-            } else if record.isPlayed {
-                facts.append(fact("Watched"))
-            } else if let duration = record.durationSeconds, duration > 0 {
-                facts.append(fact(runtime(duration)))
-            }
-            facts.append(fact(DownloadDisplay.bytes(record.receivedBytes)))
-            return facts
-        case .transferring(_?):
-            return [fact(DownloadDisplay.amount(record))] + (DownloadDisplay.speed(record).map { [fact($0)] } ?? [])
-        case .paused:
-            return [fact("Paused"), fact(DownloadDisplay.amount(record))]
-        case .failed:
-            return [fact("Download failed")]
-        case .none, .preparing, .queued, .waiting, .transferring(nil):
-            return [fact(phase.label)]
-        }
-    }
-
-    /// While bytes arrive, the line first drops the total, then the speed.
-    private static func shorterFacts(_ record: DownloadRecord) -> [[EpisodeFact]] {
-        guard let speed = DownloadDisplay.speed(record) else { return [] }
-        let received = DownloadDisplay.bytes(record.receivedBytes)
-        return [
-            [EpisodeFact(text: received, spoken: received), EpisodeFact(text: speed, spoken: speed)],
-            [EpisodeFact(text: received, spoken: received)],
-        ]
     }
 
     private static func symbol(_ action: DownloadRingAction, record: DownloadRecord) -> String {
@@ -366,12 +394,6 @@ struct DownloadedTitleScreen: View {
                 errorMessage = error.localizedDescription
             }
         }
-    }
-
-    /// "2h 46m" or "48m".
-    private static func runtime(_ seconds: Double) -> String {
-        let minutes = Int((seconds / 60).rounded())
-        return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
     }
 }
 

@@ -427,7 +427,8 @@ struct TitleScreen: View {
         }
     }
 
-    private static func names(_ people: [TitlePerson], credit: String) -> [String] {
+    /// Unique names for one credit; the downloaded title page shares it.
+    static func names(_ people: [TitlePerson], credit: String) -> [String] {
         var seen = Set<String>()
         return people.filter { $0.credit == credit }.map(\.name).filter { seen.insert($0.lowercased()).inserted }
     }

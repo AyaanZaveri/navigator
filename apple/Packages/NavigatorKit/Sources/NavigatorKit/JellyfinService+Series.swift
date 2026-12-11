@@ -67,7 +67,8 @@ public struct SeriesSeason: Identifiable, Hashable, Codable, Sendable {
     public let poster: ImageRef?
     public let userData: LibraryUserData?
 
-    init(id: String, number: Int, name: String?, episodeCount: Int?, poster: ImageRef? = nil, userData: LibraryUserData? = nil) {
+    // public so the downloaded title page can list only its saved seasons
+    public init(id: String, number: Int, name: String?, episodeCount: Int?, poster: ImageRef? = nil, userData: LibraryUserData? = nil) {
         self.id = id
         self.number = number
         self.name = name?.nonBlank ?? (number == 0 ? "Specials" : "Season \(number)")
