@@ -327,10 +327,66 @@ private struct AskWorking: View {
     let activity: String?
 
     var body: some View {
-        // the same glint as "Finding versions" on a title page
-        ShimmerText(text: activity ?? "Thinking", role: .caption)
-            .contentTransition(.opacity)
-            .animation(Motion.select, value: activity)
+        // the web's gap-2.5 between the loader and the label
+        HStack(spacing: 10) {
+            AskPixelLoader()
+            // the same glint as "Finding versions" on a title page
+            ShimmerText(text: activity ?? "Thinking", role: .caption)
+                .contentTransition(.opacity)
+                .animation(Motion.select, value: activity)
+        }
+    }
+}
+
+/// The web's working mark (activity-status.tsx): a 3 by 3 grid of
+/// 4-point cells that light up in a wave shaped like a chevron, so the
+/// status reads as moving forward. Each cell runs the web's
+/// `navigator-pixel-on` keyframes: 15% opacity, up to full by 18% of the
+/// 650 ms cycle, held to 42%, then back down. Reduce Motion leaves the
+/// cells still, as the web does.
+private struct AskPixelLoader: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // the wave starts as the mark appears, as css delays do
+    @State private var start = Date.now
+
+    private static let cell: CGFloat = 4
+    private static let gap: CGFloat = 1.5
+    private static let period = 0.65
+    private static let base = 0.15
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion)) { context in
+            let elapsed = reduceMotion ? -1 : context.date.timeIntervalSince(start)
+            Grid(horizontalSpacing: Self.gap, verticalSpacing: Self.gap) {
+                ForEach(0..<3, id: \.self) { row in
+                    GridRow {
+                        ForEach(0..<3, id: \.self) { column in
+                            RoundedRectangle(cornerRadius: 1, style: .continuous)
+                                .fill(Palette.foreground)
+                                .frame(width: Self.cell, height: Self.cell)
+                                .opacity(Self.opacity(row: row, column: column, elapsed: elapsed))
+                        }
+                    }
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// The middle row leads and the outer rows trail by 90 ms a step, so
+    /// the lit cells form a ">" that travels left to right.
+    private static func opacity(row: Int, column: Int, elapsed: Double) -> Double {
+        let delay = Double(column + abs(row - 1)) * 0.09
+        // before its delay a cell rests at the base, as css does
+        guard elapsed >= delay else { return base }
+        let phase = (elapsed - delay).truncatingRemainder(dividingBy: period) / period
+        // smoothstep stands in for the css ease-in-out of each segment
+        func ease(_ t: Double) -> Double { t * t * (3 - 2 * t) }
+        switch phase {
+        case ..<0.18: return base + (1 - base) * ease(phase / 0.18)
+        case ..<0.42: return 1
+        default: return 1 - (1 - base) * ease((phase - 0.42) / 0.58)
+        }
     }
 }
 
