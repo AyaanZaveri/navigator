@@ -387,7 +387,7 @@ struct TitleScreen: View {
             chooseStream: { request(model.playTarget, from: StreamZoom.play, intent: .choose) },
             like: model.toggleLike,
             toggleWatched: toggleWatched,
-            trailing: downloadAction
+            secondary: downloadAction
         )
     }
 
@@ -432,7 +432,7 @@ struct TitleScreen: View {
                 openDownloadStreams(target)
             }
             .menuOrder(.fixed)
-            .glassIconButton()
+            .pillButton(.secondary)
             .zoomSource(StreamZoom.download, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
             .accessibilityLabel("Download episode")
             .accessibilityIdentifier("title-download")
@@ -443,7 +443,7 @@ struct TitleScreen: View {
             } label: {
                 downloadLabel(target)
             }
-            .glassIconButton()
+            .pillButton(.secondary)
             .zoomSource(StreamZoom.download, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
             .accessibilityLabel(target.kind == .episode ? "Download episode" : "Download")
             .accessibilityIdentifier("title-download")
@@ -463,11 +463,17 @@ struct TitleScreen: View {
 
     private func downloadLabel(_ target: MediaItem) -> some View {
         let loading = resolving && streamSourceRequest == StreamZoom.download
-        return ZStack {
-            LucideIcon(.download, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
-                .opacity(loading ? 0 : 1)
-            if loading { ProgressView() }
+        return HStack(spacing: Spacing.s) {
+            // the spinner takes the icon's slot, so the label does not shift while versions load
+            ZStack {
+                LucideIcon(.download, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
+                    .opacity(loading ? 0 : 1)
+                if loading { ProgressView().controlSize(.small) }
+            }
+            .frame(width: ControlMetrics.iconSize, height: ControlMetrics.iconSize)
+            Text("Download")
         }
+        .frame(maxWidth: .infinity)
     }
     #endif
 

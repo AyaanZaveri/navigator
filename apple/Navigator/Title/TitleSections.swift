@@ -3,8 +3,8 @@ import SwiftUI
 
 // MARK: Actions
 
-/// Play (or Resume) with a stream chooser beside it, then Watched, the
-/// local Like and Download. Infuse-style: Play starts the server's default
+/// Play (or Resume) with a stream chooser beside it, then Download,
+/// Watched and the local Like. Infuse-style: Play starts the server's default
 /// stream at once, and the chevron opens the stream page.
 struct TitleActions: View {
     let verb: String
@@ -24,8 +24,9 @@ struct TitleActions: View {
     let chooseStream: () -> Void
     let like: () -> Void
     var toggleWatched: () -> Void = {}
-    /// A last round button in the second row: Download.
-    var trailing: AnyView?
+    /// A wide pill that leads the second row: Download. Watched and Like
+    /// follow it as round buttons.
+    var secondary: AnyView?
 
     @Environment(HapticsService.self) private var haptics
     @Environment(\.colorScheme) private var colorScheme
@@ -43,7 +44,12 @@ struct TitleActions: View {
                     streamsButton
                 }
             }
-            HStack(spacing: Spacing.l) {
+            // with a pill in the row, the buttons sit as close as Play and its
+            // chevron do; round buttons alone keep the wider gap
+            HStack(spacing: secondary != nil && !missing ? Spacing.s : Spacing.l) {
+                if let secondary, !missing {
+                    secondary
+                }
                 if let watched, !missing {
                     Button {
                         haptics.play(.selection)
@@ -72,10 +78,6 @@ struct TitleActions: View {
                 .accessibilityLabel(liked ? "Remove local like" : "Like this title")
                 .accessibilityAddTraits(liked ? .isSelected : [])
                 .accessibilityIdentifier("title-like")
-
-                if let trailing, !missing {
-                    trailing
-                }
             }
         }
         .accessibilityElement(children: .contain)
