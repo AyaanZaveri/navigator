@@ -335,6 +335,7 @@ final class PlayerModel {
                 // Loaded while the last episode played.
                 session = ready
                 prepared?.session = nil
+                await PlaybackPrefetch.shared.joinNextWarm(for: ready, name: item.name)
             } else if engine.client == .aether, streamingQuality == .original,
                       let early = await PlaybackPrefetch.shared.take(item, sourceID: mediaSourceID, service: service) {
                 // looked up (and its bytes warmed) while the title page or
@@ -1095,12 +1096,13 @@ extension PlayerModel {
     }
 
     /// Loads the next episode's session, segments and artwork ahead of the
-    /// card. The engine is not warmed.
+    /// card, and warms its opening bytes.
     private func preload(_ next: MediaItem) {
         guard let service = appModel.service else { return }
         let match = currentVersion
         let values = preferences
         let artwork = Self.preloadArtwork(for: next, service: service)
+        let playback = appModel.playbackPreferences
         preloadTask = Task { [weak self] in
             var episode = PreparedEpisode(item: next, match: match)
             if let match, let versions = try? await service.mediaVersions(for: next) {
@@ -1109,6 +1111,8 @@ extension PlayerModel {
             episode.versionResolved = true
             if let session = try? await service.playbackSession(for: next, client: .aether, mediaSourceID: episode.mediaSourceID, streamingQuality: values.streamingQuality) {
                 episode.session = session
+                // the debrid link's first byte takes 2 to 3 s; spend it now
+                PlaybackPrefetch.shared.warmNext(session, name: next.name, preferences: playback)
                 var plan: [SkipSegment]?
                 let stream = SkipSegmentLoader.segments(
                     service: service, item: next, session: session, preferences: values,

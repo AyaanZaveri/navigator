@@ -44,6 +44,8 @@ final class PlaybackPrefetch {
     nonisolated static let log = Logger(subsystem: "app.navigator.apple", category: "prefetch")
 
     private var entries: [PlaybackPrefetchKey: Entry] = [:]
+    /// The next episode's warm, keyed by its stream url.
+    private var nextWarm: (url: URL, task: Task<Void, Never>)?
     /// Version lists, keyed with a nil source.
     private var lists: [PlaybackPrefetchKey: (created: Date, task: Task<StreamSelection?, Never>)] = [:]
     private let network = NetworkConditions()
@@ -125,6 +127,35 @@ final class PlaybackPrefetch {
         Self.log.info("play: hit for \(name, privacy: .public), \(inFlight ? "joined in flight, waited \(Self.seconds(since: started))" : "ready", privacy: .public)")
         if let warm = entry.warm { await join(warm, name: name) }
         return session
+    }
+
+    /// Warms the next episode's opening bytes while this one plays, as
+    /// the engine's docs suggest. One at a time; a newer one replaces it.
+    func warmNext(_ session: PlaybackSession, name: String, preferences: PlaybackPreferences) {
+        // the engine adopts warmed bytes only on a direct play url, and a
+        // capped quality is the server's hls, which avplayer plays
+        guard allowed(by: preferences), session.method == .directPlay,
+              preferences.streamingQuality == .original else { return }
+        guard !network.isExpensive else {
+            Self.log.info("next: bytes skipped for \(name, privacy: .public) (cellular)")
+            return
+        }
+        nextWarm?.task.cancel()
+        let task = Task<Void, Never>.detached(priority: .utility) {
+            let started = ContinuousClock.now
+            let warm = await AetherPlayerEngine.prewarm(session, bytes: PlaybackPrefetchPolicy.warmBytes)
+            Self.log.info("next: bytes \(warm ? "warm" : "not warm", privacy: .public) for \(name, privacy: .public) in \(Self.seconds(since: started), privacy: .public)")
+        }
+        nextWarm = (session.url, task)
+    }
+
+    /// Lets the next episode's open finish a warm still downloading for it.
+    // not cancelled when the last episode closes: advancing closes it, and
+    // the new player joins the warm here
+    func joinNextWarm(for session: PlaybackSession, name: String) async {
+        guard let warm = nextWarm, warm.url == session.url else { return }
+        nextWarm = nil
+        await join(warm.task, name: name)
     }
 
     /// Waits for a byte warm still downloading, up to

@@ -139,7 +139,7 @@ The screen, orientation and PiP host stay put.
 Preload:
 
 - When the card is about 5 minutes or 25 % from showing (desktop values), fetch the next episode's PlaybackInfo, segments and artwork.
-- Do not warm the engine in v1.
+- Warm the first 8 MB of the next episode's file once its PlaybackInfo arrives, as the title page does. The warm follows the Playback prefetch setting and skips cellular and capped quality. The next player waits up to 3 seconds for a warm still downloading.
 - Keep the same version when the item has several: match the current source's name and technical line, as the desktop release preference does.
 
 Home reloads once, after the final close, not after each episode.
@@ -227,7 +227,7 @@ Add TheIntroDB, SkipDB and IntroDB to the "Data and services" group on the licen
 3. Player: the Up Next card, the in-place advance, marking played, and preload.
 4. Settings "Playback" section and still watching.
 5. Online providers, cache and credits.
-6. Later: AniSkip, auto-skip in Picture in Picture, engine warm-up for the next episode, and the tvOS focus pass.
+6. Later: AniSkip, auto-skip in Picture in Picture, and the tvOS focus pass.
 
 Steps 1 and 2 can run in parallel once the `SkipSegment` type is fixed. Step 5 only needs the `SkipSegment` type, so it can run beside steps 2 to 4.
 
