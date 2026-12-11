@@ -39,6 +39,9 @@ struct PlayerSkipPill: View {
                     .playerFont(.skipPill(anchor.fontSize))
                     .foregroundStyle(.white)
                     .lineLimit(1)
+                    // always its full width, so the pill grows to fit the
+                    // label and never shows "Skip rec..."
+                    .fixedSize()
                     .id(prompt.undo)
                     .transition(.opacity)
             }
