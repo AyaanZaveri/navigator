@@ -271,7 +271,7 @@ struct TitleWordmark: View {
 
 /// Draws a logo the way `Wordmark.treatment(_:light:)` decides: inverted
 /// to dark ink on the light wash, or to white on a dark surface.
-private struct WordmarkTreatment: ViewModifier {
+struct WordmarkTreatment: ViewModifier {
     let treatment: Wordmark.Treatment
 
     func body(content: Content) -> some View {

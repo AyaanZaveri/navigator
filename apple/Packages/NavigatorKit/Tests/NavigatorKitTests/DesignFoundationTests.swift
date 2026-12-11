@@ -178,6 +178,20 @@ struct WordmarkTests {
         #expect(areas.max()! / areas.min()! < 1.6)
     }
 
+    @Test func playerLoadingLogosFillByInkNotCanvas() {
+        // a landscape phone's slot. a logo whose canvas is mostly empty
+        // still draws its ink at full size.
+        let slot = CGSize(width: 480, height: 104)
+        let padded = WordmarkBounds(left: 0.25, top: 0.3, width: 0.5, height: 0.4)
+        let plain = Wordmark.playerLoadingSize(slot: slot, shortSide: 402, aspect: 5.5, bounds: nil)
+        let margins = Wordmark.playerLoadingSize(slot: slot, shortSide: 402, aspect: 5.5 / 0.5 * 0.4, bounds: padded)
+        #expect(abs(plain.width - margins.width) < 0.01)
+        #expect(plain.height > 60 && plain.height < 72)
+        // a very long mark stops at the slot width; a stacked one at its height.
+        #expect(Wordmark.playerLoadingSize(slot: slot, shortSide: 402, aspect: 12, bounds: nil).width <= 480)
+        #expect(Wordmark.playerLoadingSize(slot: slot, shortSide: 402, aspect: 0.8, bounds: nil).height <= 104)
+    }
+
     @Test func logoSizeFollowsShapeWithoutJumps() {
         // Narrower marks are taller, wider marks shorter, with no step at
         // any aspect, so two similar logos never get very different sizes.

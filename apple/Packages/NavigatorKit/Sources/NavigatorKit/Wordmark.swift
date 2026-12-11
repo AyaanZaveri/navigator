@@ -232,6 +232,20 @@ public enum Wordmark {
         return CGSize(width: height * optical, height: height)
     }
 
+    /// The logo's ink size on the player's loading screen, sized by
+    /// `opticalHeight` like the title page and capped by `slot`.
+    // reference is 18% of the short side (72 pt on a landscape phone, at
+    // most 112): big enough to read as the title, not as a loader.
+    public static func playerLoadingSize(slot: CGSize, shortSide: Double, aspect: Double?, bounds: WordmarkBounds?) -> CGSize {
+        let maxWidth = max(1, Double(slot.width)), maxHeight = max(1, Double(slot.height))
+        let reference = min(max(1, shortSide) * 0.18, 112)
+        guard let optical = opticalAspect(aspect: aspect, bounds: bounds) else {
+            return CGSize(width: maxWidth, height: min(maxHeight, reference))
+        }
+        let height = min(opticalHeight(aspect: optical, reference: reference, minimum: 1, maximum: maxHeight), maxWidth / optical)
+        return CGSize(width: height * optical, height: height)
+    }
+
     /// The chroma (0...1) above which a pixel counts as colored.
     public static let colorfulChroma = 0.15
 
