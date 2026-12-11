@@ -25,6 +25,10 @@ final class TitleModel {
     private(set) var seasons: [SeriesSeason] = []
     private(set) var episodesBySeason: [Int: [SeriesEpisode]] = [:]
     private(set) var loadingSeasons: Set<Int> = []
+    /// Seasons picked in the menu whose load has not started yet. The load
+    /// runs in a task, so without this the rail would show "not available"
+    /// for a frame and the page would jump.
+    private var pendingSeasons: Set<Int> = []
     /// The episode Jellyfin would resume or play next.
     private(set) var resume: SeriesEpisode?
     private(set) var seasonFacts: [Int: [Int: EpisodeMetadata]] = [:]
@@ -87,7 +91,9 @@ final class TitleModel {
 
     var seasonEpisodes: [SeriesEpisode] { episodesBySeason[season] ?? [] }
 
-    var isLoadingEpisodes: Bool { loadingSeasons.contains(season) && seasonEpisodes.isEmpty }
+    var isLoadingEpisodes: Bool {
+        (loadingSeasons.contains(season) || pendingSeasons.contains(season)) && seasonEpisodes.isEmpty
+    }
 
     /// The episode Play starts: the picked one in this season, else the
     /// resume episode when it is in this season, else the season's first.
@@ -107,9 +113,11 @@ final class TitleModel {
         return entry?.applying(seasonFacts[coordinates.season]?[coordinates.episode])
     }
 
-    func choose(season: Int) {
+    /// `loads` says a `loadEpisodes` call for the season follows.
+    func choose(season: Int, loads: Bool) {
         guard season != self.season else { return }
         chosenSeason = season
+        if loads, !isCatalog, episodesBySeason[season] == nil { pendingSeasons.insert(season) }
         selectedEpisode = nil
         railFocus = nil
     }
@@ -280,6 +288,7 @@ final class TitleModel {
     /// Loads a season's episodes once. Switching back to a season reuses them.
     /// `refresh` reloads saved episodes, for their watched state.
     func loadEpisodes(service: JellyfinService, season: Int, refresh: Bool = false) async {
+        pendingSeasons.remove(season)
         guard !isCatalog, refresh || episodesBySeason[season] == nil, !loadingSeasons.contains(season) else { return }
         loadingSeasons.insert(season)
         defer { loadingSeasons.remove(season) }

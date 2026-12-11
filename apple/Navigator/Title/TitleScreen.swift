@@ -501,8 +501,8 @@ struct TitleScreen: View {
     // MARK: Playback
 
     private func selectSeason(_ season: Int) {
-        model.choose(season: season)
         let service = app.service
+        model.choose(season: season, loads: service != nil)
         Task {
             if let service { await model.loadEpisodes(service: service, season: season) }
             if let tmdbID = model.tmdbID { await model.loadSeasonFacts(metadata: metadata, tmdbID: tmdbID, season: season) }

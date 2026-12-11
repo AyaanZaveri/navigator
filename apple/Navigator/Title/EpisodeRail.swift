@@ -39,7 +39,8 @@ struct EpisodeRail: View {
             if model.isLoadingEpisodes {
                 ProgressView()
                     .tint(Palette.foreground)
-                    .frame(maxWidth: .infinity, minHeight: layout.height)
+                    // as tall as the cards and their 6 point bottom inset, so nothing moves when they arrive
+                    .frame(maxWidth: .infinity, minHeight: layout.height + 6)
             } else if episodes.isEmpty {
                 Text("Episode details are not available for this season.")
                     .navigatorFont(.caption)
