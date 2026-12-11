@@ -41,7 +41,7 @@ def generate(directory, name, size, frequency):
 class FixtureServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port, rate, directory):
+    def __init__(self, port, rate, directory, fast_until=0):
         super().__init__(("127.0.0.1", port), FixtureHandler)
         self.payloads = {
             PRIMARY: generate(directory, "primary", "640x360", 440).read_bytes(),
@@ -54,6 +54,8 @@ class FixtureServer(ThreadingHTTPServer):
         ], check=True, timeout=30)
         self.poster = poster.read_bytes()
         self.rate = rate * 1024
+        # share of each file sent at full speed before the rate limit applies
+        self.fast_until = fast_until / 100
         self.user_data = {"Key": "fixture-user-data", "Played": False, "PlaybackPositionTicks": 0}
         self.lock = threading.Lock()
 
@@ -168,7 +170,9 @@ class FixtureHandler(BaseHTTPRequestHandler):
         try:
             for offset in range(start, stop, 32768):
                 block = memoryview(payload)[offset:min(offset + 32768, stop)]
-                if self.server.rate:
+                if offset < total * self.server.fast_until:
+                    target = time.monotonic()
+                elif self.server.rate:
                     target += len(block) / self.server.rate
                     time.sleep(max(0, target - time.monotonic()))
                 self.wfile.write(block)
@@ -238,11 +242,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--rate", type=int, default=256, help="KiB/s per media request, 0 for no artificial limit")
+    parser.add_argument("--fast-until", type=int, default=0, metavar="PERCENT",
+                        help="send each file up to this percent at full speed, then apply --rate")
     args = parser.parse_args()
     if args.rate < 0:
         parser.error("Rate cannot be negative")
+    if not 0 <= args.fast_until <= 100:
+        parser.error("--fast-until must be from 0 to 100")
     with tempfile.TemporaryDirectory(prefix="navigator-offline-fixture-") as directory:
-        server = FixtureServer(args.port, args.rate, Path(directory))
+        server = FixtureServer(args.port, args.rate, Path(directory), args.fast_until)
         print(f"Server: http://127.0.0.1:{server.server_port}; user: fixture; password: empty", flush=True)
         print(f"Title: {PRIMARY}; alternate: {ALTERNATE}", flush=True)
         for identifier, payload in server.payloads.items():

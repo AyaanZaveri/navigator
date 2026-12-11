@@ -174,7 +174,7 @@ struct TitleDownloadButton: View {
             set: { if !$0 { removal = nil } }
         ), titleVisibility: .visible, presenting: removal) { record in
             Button(record.state == .ready ? "Remove download" : "Cancel download", role: .destructive) {
-                downloads.remove(record.id)
+                DownloadMotion.remove([record.id], from: downloads, reduceMotion: reduceMotion)
                 removal = nil
             }
             Button(record.state == .ready ? "Keep download" : "Keep downloading", role: .cancel) {}
@@ -234,10 +234,21 @@ struct TitleDownloadButton: View {
             .frame(width: ControlMetrics.iconSize + 2, height: ControlMetrics.iconSize + 2)
             text(phase, speed: speed)
         }
+        // A cancel or remove swaps the whole label as one piece, so
+        // "Downloading 50%" and "Download" never overlap at different widths.
+        .id(phase == .none)
+        .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
+        // finishing moves instead: the label narrows, so the ring slides into
+        // its new place while the text morphs. one spring for every part, so
+        // the ring, its arc and the text travel together
+        .animation(reduceMotion ? nil : DownloadMotion.finish, value: phase == .ready)
         // The status changes in place, as a system button's does. A fade
         // would show the old and new labels over each other at different
         // widths. The percent and the ring keep their own animations.
-        .transaction { $0.animation = nil }
+        .transaction { transaction in
+            // only the removal animates; the item is leaving, so a snap read as a glitch
+            if !transaction.removesDownload { transaction.animation = nil }
+        }
         .frame(maxWidth: .infinity)
     }
 
@@ -249,26 +260,67 @@ struct TitleDownloadButton: View {
                 Text(downloadTitle)
                 Text("Download")
             }
-        case let .transferring(fraction?):
-            let percent = "Downloading \(DownloadPhase.transferring(fraction).percent ?? 0)%"
+        case .transferring(_?), .ready:
+            // "Download" stays one text that never changes, so as the label
+            // narrows it only slides with the ring. only the ending swaps,
+            // with the same blur swap as the percent. morphing the whole line
+            // drew the old and new words over each other at two positions.
+            // the menu's label does not animate a swapped view, so both
+            // phases share these texts instead of switching views
+            let done = phase == .ready
+            let ending = done ? "ed" : "ing \(phase.percent ?? 0)%"
             // The speed follows the percent while it fits on one line.
+            let fullEnding = done ? ending : speed.map { "\(ending) · \($0)" } ?? ending
             ViewThatFits(in: .horizontal) {
-                if let speed {
-                    Text("\(percent) · \(speed)")
-                }
-                Text(percent)
+                statusLine(ending: fullEnding, done: done)
+                statusLine(ending: ending, done: done)
             }
-            .monospacedDigit()
-            .contentTransition(reduceMotion ? .identity : .numericText())
-            .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: phase.percent)
         case .paused:
             Text(phase.percent.map { "Paused · \($0)%" } ?? "Paused")
                 .monospacedDigit()
-        case .failed, .ready:
+        case .failed:
             Text(phase.label)
         case .preparing, .queued, .waiting, .transferring(nil):
             ShimmerText(text: statusText(phase), role: .action, color: Palette.mutedForeground, highlight: Palette.foreground)
         }
+    }
+
+    /// "Downloading 45%" or "Downloaded", as a fixed stem and an ending.
+    private func statusLine(ending: String, done: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text("Download")
+            // the hidden text sets the width, so the label narrows on the
+            // finish spring. the visible endings sit over it and only change
+            // opacity: the menu's label animates that, but not a swapped text,
+            // and a per-letter roll from "ing 98%" to "ed" read as broken
+            Text(done ? "ed" : ending)
+                .monospacedDigit()
+                .hidden()
+                .overlay(alignment: .leading) {
+                    ZStack(alignment: .leading) {
+                        // the percent holds at 99 until the file is ready, so
+                        // 99 is what was on screen. state kept for it inside
+                        // the menu's label did not update reliably
+                        Text(done ? "ing 99%" : ending)
+                            .monospacedDigit()
+                            // no digit roll while it fades, or the roll plays
+                            // through the fade
+                            .contentTransition(reduceMotion || done ? .identity : .numericText())
+                            .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: ending)
+                            // the exit runs shorter than the enter, so the two
+                            // endings barely overlap
+                            .opacity(done ? 0 : 1)
+                            .blur(radius: done && !reduceMotion ? 2 : 0)
+                            .animation(reduceMotion ? nil : Motion.easeOut(0.15), value: done)
+                        Text("ed")
+                            .opacity(done ? 1 : 0)
+                            .blur(radius: done || reduceMotion ? 0 : 2)
+                            .animation(reduceMotion ? nil : DownloadMotion.finish, value: done)
+                    }
+                    .fixedSize()
+                }
+        }
+        .fixedSize()
     }
 
     @ViewBuilder
@@ -295,8 +347,11 @@ struct TitleDownloadButton: View {
         Button("Show in Downloads", systemImage: "arrow.down.circle") {
             router.tab = .downloads
         }
-        Button(record.state == .ready ? "Remove download" : "Cancel download", systemImage: "trash", role: .destructive) {
+        Button(role: .destructive) {
             removal = record
+        } label: {
+            DestructiveMenuLabel(record.state == .ready ? "Remove download" : "Cancel download",
+                                 systemImage: DownloadRemoval.symbol(cancels: record.state != .ready))
         }
     }
 

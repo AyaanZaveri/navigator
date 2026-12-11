@@ -15,6 +15,7 @@ struct DownloadedTitleScreen: View {
     @Environment(HapticsService.self) private var haptics
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var header = TitleHeaderState()
     @State private var scrollEdgeShown = false
@@ -24,9 +25,13 @@ struct DownloadedTitleScreen: View {
     @State private var episodeRemoval: DownloadRecord?
     @State private var resuming: Set<UUID> = []
     @State private var errorMessage: String?
+    /// The title as it last had files, drawn while the page closes.
+    @State private var lastTitle: DownloadTitle?
 
     var body: some View {
-        let title = DownloadTitle.title(id: titleID, in: downloads.records(for: app.downloadAccount))
+        let live = DownloadTitle.title(id: titleID, in: downloads.records(for: app.downloadAccount))
+        // once the last file goes, keep drawing it while the page pops; it went blank mid-swipe
+        let title = live ?? lastTitle
         Group {
             if let title {
                 page(title)
@@ -38,39 +43,16 @@ struct DownloadedTitleScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .background { InteractivePopGesture(isEnabled: true) }
         // Every file is gone, from here or from the shelf.
-        .onChange(of: title == nil) { _, gone in
+        .onChange(of: live == nil) { _, gone in
             if gone { dismiss() }
+        }
+        .onChange(of: live?.records.map(\.id) ?? [], initial: true) {
+            if let live { lastTitle = live }
         }
         .task(id: title?.artwork(.logo, in: downloads)) {
             guard let logo = title?.artwork(.logo, in: downloads) else { return }
             logoAnalysis = ImagePipeline.shared.cachedWordmark(logo)
             if logoAnalysis == nil { logoAnalysis = await ImagePipeline.shared.wordmark(for: logo) }
-        }
-        .confirmationDialog(removal.map(DownloadRemoval.title) ?? "Remove downloads?", isPresented: Binding(
-            get: { removal != nil },
-            set: { if !$0 { removal = nil } }
-        ), titleVisibility: .visible, presenting: removal) { title in
-            Button(DownloadRemoval.action(title), role: .destructive) {
-                for record in title.records { downloads.remove(record.id) }
-                removal = nil
-            }
-            Button(DownloadRemoval.keep(title), role: .cancel) {}
-        } message: { title in
-            Text(DownloadRemoval.message(title))
-        }
-        .confirmationDialog(episodeRemoval?.state == .ready ? "Remove download?" : "Cancel download?", isPresented: Binding(
-            get: { episodeRemoval != nil },
-            set: { if !$0 { episodeRemoval = nil } }
-        ), titleVisibility: .visible, presenting: episodeRemoval) { record in
-            Button(record.state == .ready ? "Remove download" : "Cancel download", role: .destructive) {
-                downloads.remove(record.id)
-                episodeRemoval = nil
-            }
-            Button(record.state == .ready ? "Keep download" : "Keep downloading", role: .cancel) {}
-        } message: { record in
-            Text(record.state == .ready
-                 ? "Delete \(record.item.name) from this device? You can download it again later."
-                 : "Stop downloading \(record.item.name) and delete the partial file?")
         }
         .alert("Downloads", isPresented: Binding(
             get: { errorMessage != nil || downloadState.errorMessage != nil },
@@ -215,7 +197,27 @@ struct DownloadedTitleScreen: View {
                     ScrollView(.horizontal) {
                         LazyHStack(alignment: .top, spacing: EpisodeCardLayout.gap) {
                             ForEach(records) { record in
-                                if let card = card(record, title: title, layout: layout) { card }
+                                if let card = card(record, title: title, layout: layout) {
+                                    card
+                                        // on the card, so the dialog grows out of the episode you held,
+                                        // not from wherever the finger last touched
+                                        .confirmationDialog(record.state == .ready ? "Remove download?" : "Cancel download?",
+                                                            isPresented: Binding(
+                                                                get: { episodeRemoval?.id == record.id },
+                                                                set: { if !$0 { episodeRemoval = nil } }
+                                                            ), titleVisibility: .visible) {
+                                            Button(record.state == .ready ? "Remove download" : "Cancel download", role: .destructive) {
+                                                episodeRemoval = nil
+                                                DownloadMotion.remove([record.id], from: downloads, reduceMotion: reduceMotion)
+                                            }
+                                            Button(record.state == .ready ? "Keep download" : "Keep downloading", role: .cancel) {}
+                                        } message: {
+                                            Text(record.state == .ready
+                                                 ? "Delete \(record.item.name) from this device? You can download it again later."
+                                                 : "Stop downloading \(record.item.name) and delete the partial file?")
+                                        }
+                                        .transition(DownloadMotion.exit(reduceMotion: reduceMotion))
+                                }
                             }
                         }
                         .scrollTargetLayout()
@@ -235,14 +237,30 @@ struct DownloadedTitleScreen: View {
     /// remove the files.
     private func manageButton(_ title: DownloadTitle) -> some View {
         Menu {
-            Button(DownloadRemoval.action(title), systemImage: "trash", role: .destructive) {
+            Button(role: .destructive) {
                 removal = title
+            } label: {
+                DestructiveMenuLabel(DownloadRemoval.action(title),
+                                     systemImage: DownloadRemoval.symbol(cancels: DownloadRemoval.cancels(title)))
             }
         } label: {
             DownloadRing(phase: title.phase, diameter: ControlMetrics.iconSize + 2)
         }
         .menuStyle(.button)
         .glassIconButton()
+        // the confirmation comes out of the button that asked for it
+        .confirmationDialog(DownloadRemoval.title(title), isPresented: Binding(
+            get: { removal != nil },
+            set: { if !$0 { removal = nil } }
+        ), titleVisibility: .visible, presenting: removal) { title in
+            Button(DownloadRemoval.action(title), role: .destructive) {
+                removal = nil
+                DownloadMotion.remove(title.records.map(\.id), from: downloads, reduceMotion: reduceMotion)
+            }
+            Button(DownloadRemoval.keep(title), role: .cancel) {}
+        } message: { title in
+            Text(DownloadRemoval.message(title))
+        }
         .accessibilityLabel("Manage download")
         .accessibilityValue(title.phase.spokenValue)
         .accessibilityIdentifier("downloaded-title-manage")
@@ -266,7 +284,8 @@ struct DownloadedTitleScreen: View {
         )
         card.factsRing = isReady ? nil : (resuming.contains(record.id) ? .preparing : DownloadPhase(record))
         card.primary = isReady ? nil : (action.title(for: record), Self.symbol(action, record: record))
-        card.remove = (isReady ? "Remove download" : "Cancel download", { episodeRemoval = record })
+        card.remove = (isReady ? "Remove download" : "Cancel download", DownloadRemoval.symbol(cancels: !isReady),
+                       { episodeRemoval = record })
         return card
     }
 

@@ -14,9 +14,9 @@ struct DownloadsScreen: View {
     @Environment(HapticsService.self) private var haptics
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var showsSignIn = false
-    @State private var removal: DownloadTitle?
     @State private var errorMessage: String?
 
     var body: some View {
@@ -40,15 +40,6 @@ struct DownloadsScreen: View {
         }
         .onChange(of: app.service != nil) { _, signedIn in
             if signedIn { showsSignIn = false }
-        }
-        .confirmationDialog(removal.map(DownloadRemoval.title) ?? "Remove downloads?", isPresented: Binding(
-            get: { removal != nil },
-            set: { if !$0 { removal = nil } }
-        ), titleVisibility: .visible, presenting: removal) { title in
-            Button(DownloadRemoval.action(title), role: .destructive) { remove(title) }
-            Button(DownloadRemoval.keep(title), role: .cancel) {}
-        } message: { title in
-            Text(DownloadRemoval.message(title))
         }
         .alert("Downloads", isPresented: Binding(
             get: { errorMessage != nil },
@@ -100,8 +91,11 @@ struct DownloadsScreen: View {
                         width: layout.cardWidth,
                         open: { open(title) },
                         play: play,
-                        remove: { removal = title }
+                        pause: { pause(title) },
+                        resume: { resume(title) },
+                        remove: { remove(title) }
                     )
+                    .transition(DownloadMotion.exit(reduceMotion: reduceMotion))
                 }
             }
             .padding(.horizontal, layout.gutter)
@@ -128,10 +122,32 @@ struct DownloadsScreen: View {
         playback.playDownload(record)
     }
 
+    private func pause(_ title: DownloadTitle) {
+        haptics.play(.selection)
+        for record in title.pending where DownloadRingAction(record, canResume: downloads.canResume(record.id)) == .pause {
+            downloads.pause(record.id)
+        }
+    }
+
+    private func resume(_ title: DownloadTitle) {
+        haptics.play(.selection)
+        let stopped = title.pending.filter { DownloadRingAction($0, canResume: downloads.canResume($0.id)) == .resume }
+        Task {
+            for record in stopped {
+                do {
+                    try await downloads.resume(record, service: app.service)
+                } catch {
+                    errorMessage = error.localizedDescription
+                    return
+                }
+            }
+        }
+    }
+
     private func remove(_ title: DownloadTitle) {
-        for record in title.records { downloads.remove(record.id) }
-        removal = nil
         let ids = Set(title.records.map(\.id))
+        // the card fades out and the shelf closes the gap in one move, not a jump cut
+        DownloadMotion.remove(ids, from: downloads, reduceMotion: reduceMotion)
         if downloads.records.contains(where: { ids.contains($0.id) }) {
             errorMessage = "Could not remove every file. Try again."
         }
@@ -165,20 +181,40 @@ private struct ShelfLayout {
 /// The words for removing a title's files, shared by the shelf and the
 /// offline title page.
 enum DownloadRemoval {
+    /// Nothing is saved yet, so removing it cancels the transfer.
+    static func cancels(_ title: DownloadTitle) -> Bool {
+        title.ready.isEmpty
+    }
+
+    /// An X stops a transfer; the bin deletes a saved file.
+    static func symbol(cancels: Bool) -> String {
+        cancels ? "xmark" : "trash"
+    }
+
     static func title(_ title: DownloadTitle) -> String {
-        "Remove \(title.name)?"
+        // the same words as the episode and Download pill dialogs
+        cancels(title) ? (title.records.count == 1 ? "Cancel download?" : "Cancel downloads?") : "Remove \(title.name)?"
     }
 
     static func action(_ title: DownloadTitle) -> String {
-        title.isSeries ? "Remove \(DownloadDisplay.episodes(title.records.count))" : "Remove download"
+        if cancels(title) {
+            return title.records.count == 1 ? "Cancel download" : "Cancel \(DownloadDisplay.episodes(title.records.count))"
+        }
+        return title.isSeries ? "Remove \(DownloadDisplay.episodes(title.records.count))" : "Remove download"
     }
 
     static func keep(_ title: DownloadTitle) -> String {
-        title.records.count == 1 ? "Keep download" : "Keep downloads"
+        if cancels(title) { return "Keep downloading" }
+        return title.records.count == 1 ? "Keep download" : "Keep downloads"
     }
 
     static func message(_ title: DownloadTitle) -> String {
-        title.isSeries
+        if cancels(title) {
+            return title.records.count == 1
+                ? "Stop downloading \(title.lead.item.name) and delete the partial file?"
+                : "Stop downloading \(DownloadDisplay.episodes(title.records.count)) of \(title.name) and delete the partial files?"
+        }
+        return title.isSeries
             ? "Deletes \(DownloadDisplay.episodes(title.records.count)) from this device. You can download them again later."
             : "Deletes the file from this device. You can download it again later."
     }

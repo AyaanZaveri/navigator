@@ -65,6 +65,8 @@ From the repository root, start the fixture server:
 python3 apple/scripts/download-fixture.py --port 18767 --rate 128
 ```
 
+To check how a download finishes without waiting for the whole file, add `--fast-until 80`. The server sends the first 80% of each file at full speed, then applies `--rate` to the rest.
+
 In a separate terminal:
 
 ```sh

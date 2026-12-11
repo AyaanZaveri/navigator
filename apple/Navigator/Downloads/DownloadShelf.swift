@@ -121,6 +121,9 @@ struct DownloadShelfCard: View {
     let width: CGFloat
     let open: () -> Void
     let play: (DownloadRecord) -> Void
+    let pause: () -> Void
+    let resume: () -> Void
+    /// Deletes the title's files, after the card's own confirmation.
     let remove: () -> Void
 
     @Environment(DownloadManager.self) private var downloads
@@ -130,6 +133,7 @@ struct DownloadShelfCard: View {
     /// Keeps "Downloaded" on the card for a moment after the last file
     /// finishes, before the genre returns.
     @State private var holdsRing = false
+    @State private var confirmsRemoval = false
 
     private var phase: DownloadPhase { title.phase }
     private var showsStatus: Bool { phase != .ready || holdsRing }
@@ -151,6 +155,14 @@ struct DownloadShelfCard: View {
         .accessibilityIdentifier("download-title-\(title.id)")
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
         .contextMenu { menu }
+        // the dialog lives on the card, so on iOS 26 it grows out of the poster you held.
+        // on the page it pointed at whatever sat in the middle of the shelf
+        .confirmationDialog(DownloadRemoval.title(title), isPresented: $confirmsRemoval, titleVisibility: .visible) {
+            Button(DownloadRemoval.action(title), role: .destructive, action: remove)
+            Button(DownloadRemoval.keep(title), role: .cancel) {}
+        } message: {
+            Text(DownloadRemoval.message(title))
+        }
         .onChange(of: phase.isActive) { wasActive, isActive in
             guard wasActive, !isActive, phase == .ready else { return }
             holdsRing = true
@@ -336,9 +348,32 @@ struct DownloadShelfCard: View {
                 play(next)
             }
         }
+        // a transfer can be paused or picked up again from here, as on the title page
+        switch transferAction {
+        case .pause?:
+            Button(title.pending.count == 1 ? "Pause download" : "Pause downloads", systemImage: "pause.fill", action: pause)
+        case .resume?:
+            Button(title.pending.contains { $0.state == .failed } ? "Retry download" : "Resume download",
+                   systemImage: title.pending.contains { $0.state == .failed } ? "arrow.clockwise" : "arrow.down.circle",
+                   action: resume)
+        default:
+            EmptyView()
+        }
         Button(title.isSeries ? "Show episodes" : "Show download", systemImage: "info.circle", action: open)
-        Button(title.records.count == 1 ? "Remove download" : "Remove downloads", systemImage: "trash",
-               role: .destructive, action: remove)
+        // "remove" for a file still on its way read as if it were saved; it cancels it
+        Button(role: .destructive) {
+            confirmsRemoval = true
+        } label: {
+            DestructiveMenuLabel(DownloadRemoval.action(title),
+                                 systemImage: DownloadRemoval.symbol(cancels: DownloadRemoval.cancels(title)))
+        }
+    }
+
+    /// Pause while any file is moving, else resume or retry a stopped one.
+    private var transferAction: DownloadRingAction? {
+        let actions = title.pending.map { DownloadRingAction($0, canResume: downloads.canResume($0.id)) }
+        if actions.contains(.pause) { return .pause }
+        return actions.contains(.resume) ? .resume : nil
     }
 }
 
