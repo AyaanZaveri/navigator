@@ -214,6 +214,20 @@ struct TitleDownloadButton: View {
         }
     }
 
+    /// The stages whose labels differ enough in width to swap as a whole.
+    /// Queued, downloading and paused share one, so their changes stay in place.
+    private enum LabelStage: Hashable {
+        case idle, active, done
+
+        init(_ phase: DownloadPhase) {
+            switch phase {
+            case .none: self = .idle
+            case .ready: self = .done
+            default: self = .active
+            }
+        }
+    }
+
     private var downloadTitle: String {
         item.kind == .episode ? "Download episode" : "Download"
     }
@@ -233,10 +247,14 @@ struct TitleDownloadButton: View {
             .frame(width: ControlMetrics.iconSize + 2, height: ControlMetrics.iconSize + 2)
             text(phase, speed: speed)
         }
-        // A cancel or remove swaps the whole label as one piece, so
-        // "Downloading 50%" and "Download" never overlap at different widths
-        // and the ring does not jump sideways as the label shrinks.
-        .id(phase == .none)
+        // A cancel, a remove or a finished download swaps the whole label as
+        // one piece, so "Downloading 99%" and the shorter "Download" or
+        // "Downloaded" never overlap at different widths.
+        // a finished download changes inside the menu's label, which does not
+        // run insertions, so it swaps instantly. a fresh view still matters:
+        // the old ring's arc used to slide 20 pt after the shrinking label
+        // while its track cut, which showed two rings for a moment
+        .id(LabelStage(phase))
         .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
         // The status changes in place, as a system button's does. A fade
         // would show the old and new labels over each other at different
