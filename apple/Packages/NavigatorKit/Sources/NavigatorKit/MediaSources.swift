@@ -181,6 +181,7 @@ extension JellyfinService {
     public func loadMediaSources(itemID: String, itemName: String? = nil, reload: Bool = false) async throws -> StreamSelection {
         let response = try await client.send(Paths.getPlaybackInfo(itemID: itemID, userID: session.userID)) { request in
             if reload { request.cachePolicy = .reloadIgnoringLocalCacheData }
+            request.timeoutInterval = Self.playbackInfoTimeout
         }.value
         return Self.streamSelection(response.mediaSources ?? [], itemID: itemID, itemName: itemName, serverName: session.serverName ?? "Jellyfin")
     }

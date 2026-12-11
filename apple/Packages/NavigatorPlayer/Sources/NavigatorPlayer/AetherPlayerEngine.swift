@@ -224,6 +224,23 @@ public final class AetherPlayerEngine: PlayerEngine {
         return nil
     }
 
+    // MARK: Source prewarm
+
+    /// Fetches the opening bytes of a session's file (and the Matroska cues
+    /// or MP4 index a cold open would read) before `load`, so a later load
+    /// of the same URL starts without waiting for them. Held in memory by
+    /// AetherEngine, at most 64 MB across all warms, and released under
+    /// memory pressure. Cancelling the task stores nothing.
+    // the url carries the play session id, so only the exact session the
+    // player later loads can adopt these bytes.
+    @discardableResult
+    public nonisolated static func prewarm(_ session: PlaybackSession, bytes: Int = 8 << 20) async -> Bool {
+        guard ["http", "https"].contains(session.url.scheme ?? "") else { return false }
+        if AetherEngine.isPrewarmed(url: session.url) { return true }
+        let report = await AetherEngine.prewarm(url: session.url, httpHeaders: session.httpHeaders, byteBudget: bytes)
+        return report.isWarm
+    }
+
     public func prewarmThumbnails() {
         guard let extractor = stillExtractor() else { return }
         Task { await extractor.prewarm() }

@@ -55,6 +55,7 @@ public final class PlaybackPreferences {
         public static let stillWatching = "navigator.playback.stillWatching"
         public static let onlineSkipTimingsEnabled = "navigator.playback.onlineSkipTimings.enabled"
         public static let onlineSkipTimingSources = "navigator.playback.onlineSkipTimings.sources"
+        public static let prefetchPlayback = "navigator.playback.prefetch"
     }
 
     /// The action for each kind. Set one with `setAction(_:for:)`.
@@ -75,6 +76,14 @@ public final class PlaybackPreferences {
     /// only when the master switch is on.
     public private(set) var enabledOnlineSources: Set<SkipSegment.Source>
 
+    /// Starts a title's playback lookup and its first bytes while its
+    /// page is open, so Play starts sooner. On by default.
+    // on by default like desktop's playbackPrefetch; the app still skips
+    // it in low data mode.
+    public var prefetchPlayback: Bool {
+        didSet { defaults.set(prefetchPlayback, forKey: Key.prefetchPlayback) }
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
 
     public init(defaults: UserDefaults = .standard) {
@@ -88,6 +97,7 @@ public final class PlaybackPreferences {
         self.actions = actions
         stillWatching = defaults.string(forKey: Key.stillWatching).flatMap(StillWatchingPreset.init(rawValue:)) ?? .default
         onlineSkipTimingsEnabled = defaults.object(forKey: Key.onlineSkipTimingsEnabled) as? Bool ?? false
+        prefetchPlayback = defaults.object(forKey: Key.prefetchPlayback) as? Bool ?? true
         if let saved = defaults.stringArray(forKey: Key.onlineSkipTimingSources) {
             enabledOnlineSources = Set(saved.compactMap(SkipSegment.Source.init(rawValue:)))
                 .intersection(PlaybackPreferenceValues.onlineSources)

@@ -232,8 +232,20 @@ struct TitleScreen: View {
             logoAnalysis = ImagePipeline.shared.cachedWordmark(logoURL)
             if logoAnalysis == nil { logoAnalysis = await ImagePipeline.shared.wordmark(for: logoURL) }
         }
+        // play starts sooner: look up what play would open and warm its
+        // first bytes once the page has been open a moment.
+        .task(id: model.playTarget?.id) { await prefetchPlayTarget() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("title-\(item.id)")
+    }
+
+    /// Starts Play's lookup after the page has been open for
+    /// `PlaybackPrefetchPolicy.titleDwell`. Leaving sooner cancels it.
+    private func prefetchPlayTarget() async {
+        guard access == nil, let target = model.playTarget, let service = app.service,
+              PlaybackPrefetch.shared.allowed(by: app.playbackPreferences) else { return }
+        guard (try? await Task.sleep(for: PlaybackPrefetchPolicy.titleDwell)) != nil else { return }
+        PlaybackPrefetch.shared.prepare(target, sourceID: nil, service: service)
     }
 
     /// The handed-over logo, then the metadata source's (Cinemeta or TMDB,

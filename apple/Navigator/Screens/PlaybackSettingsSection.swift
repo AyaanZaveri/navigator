@@ -15,6 +15,28 @@ struct PlaybackSettingsSection: View {
         StillWatchingSection(showsHeader: !signedIn)
         SkipActionsSection()
         OnlineSkipTimingsSection()
+        PrefetchSection()
+    }
+}
+
+/// "Load before you press Play": the title page and stream list start the
+/// lookup and the first bytes early. On by default, as on desktop.
+private struct PrefetchSection: View {
+    @Environment(PlaybackPreferences.self) private var preferences
+
+    var body: some View {
+        Section {
+            Toggle("Load before you press Play", isOn: Binding(
+                get: { preferences.prefetchPlayback },
+                set: { preferences.prefetchPlayback = $0 }
+            ))
+            .accessibilityIdentifier("settings-prefetch")
+        } footer: {
+            // say what it costs: data on wi-fi, a little on cellular, none
+            // in low data mode.
+            ListFooter("Title pages and the stream list start loading the first few seconds, so Play starts sooner. On cellular, only the stream lookup loads. Off in Low Data Mode.")
+        }
+        .groupedRows()
     }
 }
 

@@ -158,6 +158,22 @@ struct StreamScreen: View {
             logoAnalysis = ImagePipeline.shared.cachedWordmark(logoURL)
             if logoAnalysis == nil { logoAnalysis = await ImagePipeline.shared.wordmark(for: logoURL) }
         }
+        // the top of the list is what most people pick: look those streams
+        // up and warm their first bytes while the list is read. filters
+        // change the top, so they restart it.
+        .task(id: results.prefix(PlaybackPrefetchPolicy.streamCount).map(\.id)) { await prefetchTopStreams() }
+    }
+
+    /// Prepares the first streams in the shown order after
+    /// `PlaybackPrefetchPolicy.streamDwell`. Download pages skip it.
+    private func prefetchTopStreams() async {
+        guard request.purpose == .play, let service = app.service,
+              PlaybackPrefetch.shared.allowed(by: app.playbackPreferences) else { return }
+        let top = results.prefix(PlaybackPrefetchPolicy.streamCount).map(\.id)
+        guard !top.isEmpty, (try? await Task.sleep(for: PlaybackPrefetchPolicy.streamDwell)) != nil else { return }
+        for id in top {
+            PlaybackPrefetch.shared.prepare(request.item, sourceID: id, service: service)
+        }
     }
 
     @ViewBuilder

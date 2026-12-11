@@ -260,6 +260,11 @@ final class PlayerModel {
                 // Loaded while the last episode played.
                 session = ready
                 prepared?.session = nil
+            } else if engine.client == .aether,
+                      let early = await PlaybackPrefetch.shared.take(item, sourceID: mediaSourceID, service: service) {
+                // looked up (and its bytes warmed) while the title page or
+                // stream list was open. joins a lookup still in flight.
+                session = early
             } else {
                 session = try await service.playbackSession(for: item, client: engine.client, mediaSourceID: mediaSourceID)
             }
