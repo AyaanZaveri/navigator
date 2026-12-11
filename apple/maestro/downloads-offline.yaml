@@ -11,10 +11,13 @@ appId: app.navigator.apple.downloadlab
     timeout: 30000
 - tapOn:
     id: tab-downloads
+# The shelf card opens the offline page, and Play plays the file.
 - extendedWaitUntil:
-    visible: "Available offline"
+    visible: "Fixture.*"
     timeout: 15000
-- tapOn: "Play offline"
+- tapOn: "Fixture.*"
+- tapOn:
+    id: downloaded-title-play
 - extendedWaitUntil:
     visible:
       id: player-first-frame

@@ -29,25 +29,38 @@ env:
     timeout: 30000
 - tapOn:
     id: title-download
+# Several versions open the Streams page in download mode.
 - extendedWaitUntil:
     visible:
       id: "stream-card-33333333333333333333333333333333"
     timeout: 20000
+# Choosing a stream card starts that file and closes the page. The
+# Download pill then shows the progress.
 - tapOn:
     id: "stream-card-33333333333333333333333333333333"
-- tapOn:
-    id: stream-selector-close
+- extendedWaitUntil:
+    notVisible:
+      id: stream-selector
+    timeout: 20000
+- assertVisible:
+    id: title-download
 - tapOn:
     id: tab-downloads
+# The shelf card opens the movie's offline page, where its download
+# button pauses and resumes the transfer.
+- tapOn: "Fixture.*"
 - extendedWaitUntil:
-    visible: "Pause download"
+    visible:
+      id: title-download
     timeout: 10000
+- tapOn:
+    id: title-download
 - tapOn: "Pause download"
-- extendedWaitUntil:
-    visible: "Resume download"
-    timeout: 10000
+- tapOn:
+    id: title-download
 - tapOn: "Resume download"
+# Play appears when the file is ready.
 - extendedWaitUntil:
-    visible: "Available offline"
+    visible:
+      id: downloaded-title-play
     timeout: 60000
-- assertVisible: "Play offline"

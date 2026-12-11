@@ -246,7 +246,7 @@ private struct PlayerContent: View {
             // Never takes touches, so a tap during its fade reaches the picture.
             .allowsHitTesting(false)
             .accessibilityHidden(model.firstFrame || model.failed)
-            .animation(reduceMotion ? nil : PlayerStyle.ease(model.firstFrame ? 0.18 : 0.24), value: model.firstFrame)
+            .animation(reduceMotion ? nil : PlayerStyle.ease(model.firstFrame ? 0.3 : 0.24), value: model.firstFrame)
 
         topBar(layout: layout)
 

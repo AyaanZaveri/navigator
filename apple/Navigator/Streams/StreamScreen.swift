@@ -3,16 +3,8 @@ import SwiftUI
 
 /// What the stream page shows: the item that plays, its versions and the
 /// identity at the top of the page.
-/// What choosing a stream does.
-enum StreamPurpose {
-    case play
-    /// Download from the title page's Download button.
-    case download
-}
-
 struct StreamRequest: Identifiable {
     let item: MediaItem
-    var purpose: StreamPurpose = .play
     let selection: StreamSelection
     let title: String
     let isMovie: Bool
@@ -26,6 +18,14 @@ struct StreamRequest: Identifiable {
     let logo: ImageRef?
     /// For the plain logo light mode draws (`PlainLogos`).
     let plainTitle: PlainLogoTitle?
+    /// Play opens the player; download saves the chosen file.
+    var purpose = Purpose.play
+    /// Replaces the server heading, as for a batch of episodes.
+    var heading: String?
+    /// A line under the heading that explains the choice.
+    var note: String?
+
+    enum Purpose { case play, download }
 
     var id: String { item.id }
 }
@@ -82,7 +82,7 @@ extension StreamRequest {
 /// (`mobile/components/details/stream-results-screen.tsx`).
 ///
 /// It covers the title page: on a phone the artwork, the identity, the
-/// Refresh and Filters rail and the cards scroll together under a
+/// heading with Refresh and Filters and the cards scroll together under a
 /// collapsing header; on a roomy, tall window the identity stays in a
 /// column beside the results over the full backdrop. It rises from the
 /// bottom while it settles from 94% (260 ms) and sinks back on close
@@ -92,8 +92,13 @@ struct StreamScreen: View {
     let request: StreamRequest
     let close: () -> Void
     let choose: (StreamRequest, JellyfinMediaSource) -> Void
+    /// Saves a version from the touch and hold menu, in play mode.
+    var download: ((StreamRequest, JellyfinMediaSource) -> Void)?
 
     @Environment(AppModel.self) private var app
+    #if os(iOS)
+    @Environment(DownloadManager.self) private var downloads
+    #endif
     @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -107,16 +112,14 @@ struct StreamScreen: View {
     /// `header` so the page body updates only when it changes.
     @State private var scrollEdgeShown = false
     @State private var logoAnalysis: WordmarkAnalysis?
-    #if os(iOS)
-    @Environment(DownloadManager.self) private var downloads
-    @State private var downloader = StreamDownloads()
-    #endif
     private static let space = "stream-content"
 
-    init(request: StreamRequest, close: @escaping () -> Void, choose: @escaping (StreamRequest, JellyfinMediaSource) -> Void) {
+    init(request: StreamRequest, close: @escaping () -> Void, choose: @escaping (StreamRequest, JellyfinMediaSource) -> Void,
+         download: ((StreamRequest, JellyfinMediaSource) -> Void)? = nil) {
         self.request = request
         self.close = close
         self.choose = choose
+        self.download = download
         _selection = State(initialValue: request.selection)
     }
 
@@ -150,20 +153,26 @@ struct StreamScreen: View {
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { back() }
         .accessibilityIdentifier("stream-selector")
-        #if os(iOS)
-        .alert("Could not download", isPresented: Binding(
-            get: { downloader.errorMessage != nil },
-            set: { if !$0 { downloader.errorMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) { downloader.errorMessage = nil }
-        } message: {
-            Text(downloader.errorMessage ?? "")
-        }
-        #endif
         .task(id: logoURL) {
             guard let logoURL else { return }
             logoAnalysis = ImagePipeline.shared.cachedWordmark(logoURL)
             if logoAnalysis == nil { logoAnalysis = await ImagePipeline.shared.wordmark(for: logoURL) }
+        }
+        // the top of the list is what most people pick: look those streams
+        // up and warm their first bytes while the list is read. filters
+        // change the top, so they restart it.
+        .task(id: results.prefix(PlaybackPrefetchPolicy.streamCount).map(\.id)) { await prefetchTopStreams() }
+    }
+
+    /// Prepares the first streams in the shown order after
+    /// `PlaybackPrefetchPolicy.streamDwell`. Download pages skip it.
+    private func prefetchTopStreams() async {
+        guard request.purpose == .play, let service = app.service,
+              PlaybackPrefetch.shared.allowed(by: app.playbackPreferences) else { return }
+        let top = results.prefix(PlaybackPrefetchPolicy.streamCount).map(\.id)
+        guard !top.isEmpty, (try? await Task.sleep(for: PlaybackPrefetchPolicy.streamDwell)) != nil else { return }
+        for id in top {
+            PlaybackPrefetch.shared.prepare(request.item, sourceID: id, service: service)
         }
     }
 
@@ -223,10 +232,7 @@ struct StreamScreen: View {
                     .padding(.horizontal, page.sidePadding)
                     .padding(.bottom, Spacing.xl)
                 }
-                rail(page)
-                    .padding(.horizontal, page.sidePadding)
-                    .padding(.bottom, Spacing.xs)
-                resultList
+                resultList(columns: false)
                     .padding(.horizontal, page.sidePadding)
             }
             .padding(.bottom, page.insets.bottom + 20)
@@ -267,9 +273,7 @@ struct StreamScreen: View {
                     filterContent(page, minHeight: page.window.height - page.insets.top - 16 - page.insets.bottom - 20)
                         .padding(.top, 8)
                 } else {
-                    rail(page)
-                        .padding(.bottom, Spacing.xs)
-                    resultList
+                    resultList(columns: true)
                 }
             }
             .frame(width: columns.rightWidth, alignment: .leading)
@@ -299,9 +303,58 @@ struct StreamScreen: View {
         )
     }
 
+    /// The server heading, with Refresh and Filters at its trailing edge:
+    /// the controls sit on the row of the list they act on, so they take
+    /// no row of their own.
+    ///
+    /// On a phone the controls ride in the header across from Back, where
+    /// they stay in reach as the page scrolls. The iPad columns keep them
+    /// here, because the header there spans the identity column.
+    @ViewBuilder
+    private func listHeading(controlsInHeading: Bool) -> some View {
+        let title = VStack(alignment: .leading, spacing: Spacing.xxs) {
+            Text(request.heading ?? (request.purpose == .download ? "Download from \(selection.serverName)" : selection.serverName))
+                .navigatorFont(TypeRole.bodyMedium.face(.bold))
+                .foregroundStyle(Palette.foreground)
+                .accessibilityAddTraits(.isHeader)
+            if let note = request.note {
+                Text(note)
+                    .navigatorFont(.caption)
+                    .foregroundStyle(Palette.mutedForeground)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        if controlsInHeading {
+            HStack(alignment: .center, spacing: Spacing.s) {
+                title.frame(maxWidth: .infinity, alignment: .leading)
+                listControls
+            }
+            // The 40-point glass sits 4 points inside its 48-point row, so
+            // this leaves 12 visible points over the first card, the gap
+            // between cards.
+            .padding(.bottom, Spacing.s)
+        } else {
+            title.padding(.vertical, Spacing.s)
+        }
+    }
+
+    /// Refresh, then Filters. On iOS they share one glass capsule, as
+    /// neighboring bar buttons do, so the header reads as one control on
+    /// each side.
+    @ViewBuilder
+    private var listControls: some View {
+        #if os(tvOS)
+        separateControls
+        #else
+        StreamControlGroup(refreshing: refreshing, filterCount: filters.count, refresh: refresh) {
+            setFilterPane(true)
+        }
+        #endif
+    }
+
     /// Refresh, then Filters: an icon until a filter is on, then the
     /// inverted glass with the count.
-    private func rail(_ page: StreamPageGeometry) -> some View {
+    private var separateControls: some View {
         HStack(spacing: filters.isEmpty ? 0 : Spacing.xs) {
             Button(action: refresh) {
                 Group {
@@ -319,13 +372,15 @@ struct StreamScreen: View {
 
             FilterButton(count: filters.count) { setFilterPane(true) }
         }
-        .padding(.leading, -Spacing.xs)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // The glass sits inside a larger hit area, so the outset lines
+        // the visible circle up with the cards' trailing edge.
+        .padding(.trailing, -Spacing.xs)
     }
 
     @ViewBuilder
-    private var resultList: some View {
+    private func resultList(columns: Bool) -> some View {
         let results = results
+        listHeading(controlsInHeading: columns)
         if results.isEmpty {
             VStack(spacing: 10) {
                 LucideIcon(.searchX, size: 30)
@@ -353,16 +408,30 @@ struct StreamScreen: View {
             .padding(.bottom, 24)
         } else {
             LazyVStack(alignment: .leading, spacing: 0) {
-                Text(request.purpose == .download ? "Choose a version to download" : selection.serverName)
-                    .navigatorFont(TypeRole.bodyMedium.face(.bold))
-                    .foregroundStyle(Palette.foreground)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.vertical, Spacing.s)
                 ForEach(results) { source in
                     #if os(iOS)
-                    HStack(spacing: Spacing.s) {
-                        StreamCard(source: source) { select(source) }
-                        StreamDownloadAction(item: request.item, source: source, downloader: downloader)
+                    Group {
+                        if request.purpose == .download {
+                            // The whole card downloads, so its ring sits
+                            // after the size.
+                            StreamCard(source: source, hint: "Downloads this file",
+                                       downloadPhase: downloadPhase(source)) { select(source) }
+                        } else {
+                            // A tap plays. Touch and hold offers Play or
+                            // Download; once saved, the ring after the size
+                            // shows the file.
+                            let phase = downloadPhase(source)
+                            StreamCard(source: source, downloadPhase: phase == .none ? nil : phase) { select(source) }
+                                .menu {
+                                    Button("Play", systemImage: "play.fill") { select(source) }
+                                    if let download {
+                                        Button(phase == .none ? "Download" : phase.label, systemImage: "arrow.down.circle") {
+                                            download(request, source)
+                                        }
+                                        .disabled(phase != .none)
+                                    }
+                                }
+                        }
                     }
                     .padding(.bottom, Spacing.m)
                     #else
@@ -381,7 +450,9 @@ struct StreamScreen: View {
             page: page,
             logoURL: logoURL,
             filterPane: filterPane,
-            back: back
+            back: back,
+            controls: page.columns == nil && !filterPane ? AnyView(listControls) : nil,
+            controlsWidth: StreamControlGroup.width(filterCount: filters.count)
         )
     }
 
@@ -391,13 +462,15 @@ struct StreamScreen: View {
 
     // MARK: Actions
 
+    #if os(iOS)
+    private func downloadPhase(_ source: JellyfinMediaSource) -> DownloadPhase {
+        DownloadPhase(downloads.records(for: app.downloadAccount).first {
+            $0.item.id == request.item.id && $0.mediaSourceID == source.id
+        })
+    }
+    #endif
+
     private func select(_ source: JellyfinMediaSource) {
-        #if os(iOS)
-        if request.purpose == .download {
-            downloader.start(item: request.item, source: source, app: app, downloads: downloads)
-            return
-        }
-        #endif
         choose(request, source)
     }
 
@@ -419,7 +492,7 @@ struct StreamScreen: View {
         refreshing = true
         Task {
             defer { refreshing = false }
-            guard let fresh = try? await service.loadMediaSources(for: request.item) else { return }
+            guard let fresh = try? await service.loadMediaSources(for: request.item, reload: true) else { return }
             selection = fresh
             let available = Set(fresh.filterGroups.flatMap { $0.options.map(\.id) })
             filters.formIntersection(available)
@@ -669,6 +742,10 @@ private struct StreamToolbar: View {
     let logoURL: URL?
     let filterPane: Bool
     let back: () -> Void
+    /// Refresh and Filters on the trailing edge, on a phone.
+    var controls: AnyView?
+    /// About how far the controls reach in from the trailing gutter.
+    var controlsWidth: Double = 0
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -676,30 +753,28 @@ private struct StreamToolbar: View {
     var body: some View {
         let toolbar = page.toolbar
         let progress = filterPane ? (surface: 1.0, title: 1.0) : header.progress(toolbarHeight: toolbar.height)
-        let centerMovie = request.isMovie && !filterPane
+        // A movie's collapsed title is its logo. It leads after Back, as a
+        // show's text title does, so it never sits off center between Back
+        // and the wider control group.
+        let movieLogo = request.isMovie && !filterPane
         let surface: Color = page.fullBackdrop
             ? (colorScheme == .dark ? Color(hex: 0x0A0A0A).opacity(0xE0 / 255) : Color.white.opacity(0xF0 / 255))
             : Palette.background
         ZStack(alignment: .topLeading) {
             if page.columns == nil {
                 HeaderSurface(color: surface, progress: progress.surface, fade: toolbar.paddingBottom)
-                if centerMovie {
+            }
+            HStack(spacing: Spacing.m) {
+                BackControl(identifier: "stream-selector-close", label: filterPane ? "Back to streams" : "Back to title", action: back)
+                if page.columns == nil && movieLogo {
                     TitleWordmark(url: logoURL, title: request.title, plainTitle: request.plainTitle,
-                                  slot: CGSize(width: page.compact.width, height: page.compact.height),
-                                  alignment: .center, fallbackRole: TypeRole.bodyMedium.face(.semibold), fallbackColor: Palette.foreground)
-                        .padding(.top, toolbar.paddingTop)
-                        .padding(.bottom, toolbar.paddingBottom)
-                        .padding(.horizontal, page.insets.leading + page.compact.inset)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                  slot: CGSize(width: wordmarkWidth, height: page.compact.height),
+                                  alignment: .leading, fallbackRole: TypeRole.bodyMedium.face(.semibold), fallbackColor: Palette.foreground)
                         .opacity(progress.title)
                         .offset(y: reduceMotion ? 0 : 4 * (1 - progress.title))
                         .allowsHitTesting(false)
                         .accessibilityHidden(progress.title < 0.5)
-                }
-            }
-            HStack(spacing: Spacing.m) {
-                BackControl(identifier: "stream-selector-close", label: filterPane ? "Back to streams" : "Back to title", action: back)
-                if page.columns == nil && !centerMovie {
+                } else if page.columns == nil {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(filterPane ? "Filters" : request.episodeTitle ?? request.title)
                             .navigatorFont(TypeRole.headline.face(.semibold))
@@ -718,6 +793,10 @@ private struct StreamToolbar: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(progress.title < 0.5)
                 }
+                if let controls {
+                    Spacer(minLength: 0)
+                    controls
+                }
             }
             .padding(.leading, page.insets.leading + toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
             .padding(.trailing, page.insets.trailing + page.column.gutter)
@@ -728,6 +807,125 @@ private struct StreamToolbar: View {
         // the bar, as in the iPad columns.
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: toolbar.height)
+    }
+
+    /// The room for the collapsed logo between Back and the controls.
+    private var wordmarkWidth: Double {
+        let toolbar = page.toolbar
+        let leading = Double(page.insets.leading) + toolbar.backGutter - Double(ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2
+            + Double(ControlMetrics.minHeight + Spacing.m)
+        // The row's spacing falls on both sides of the spacer before the
+        // controls, so the logo keeps at least 24 points from them.
+        let trailing = Double(page.insets.trailing) + page.column.gutter + (controls == nil ? 0 : controlsWidth + 2 * Double(Spacing.m))
+        return max(1, min(page.compact.width, Double(page.window.width) - leading - trailing))
+    }
+}
+
+/// The Refresh arrows turn while streams load, instead of giving way to a
+/// spinner, so the control keeps its shape. A turn takes 0.8 seconds on a
+/// linear clock. When the load ends, the arrows finish the turn they are
+/// on and stop upright, so even a fast refresh shows one full turn. With
+/// Reduce Motion the arrows dim instead.
+private struct RefreshGlyph: View {
+    let spinning: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var start: Date?
+    @State private var stop: Date?
+
+    static let turn: TimeInterval = 0.8
+
+    var body: some View {
+        TimelineView(.animation(paused: start == nil)) { context in
+            LucideIcon(.refreshCw, size: 18)
+                .rotationEffect(.degrees(angle(at: context.date)))
+                .opacity(reduceMotion && spinning ? 0.45 : 1)
+        }
+        .onChange(of: spinning, initial: true) { _, now in
+            guard !reduceMotion else { return }
+            if now {
+                if start == nil { start = .now }
+                stop = nil
+            } else if let start {
+                let turns = (Date.now.timeIntervalSince(start) / Self.turn).rounded(.up)
+                let end = start.addingTimeInterval(max(1, turns) * Self.turn)
+                stop = end
+                Task {
+                    try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
+                    if stop == end {
+                        self.start = nil
+                        self.stop = nil
+                    }
+                }
+            }
+        }
+    }
+
+    private func angle(at date: Date) -> Double {
+        guard let start else { return 0 }
+        let now = min(date, stop ?? date)
+        return now.timeIntervalSince(start) / Self.turn * 360
+    }
+}
+
+/// Refresh and Filters in one compact glass capsule. With filters on, the
+/// count follows the Filters icon.
+private struct StreamControlGroup: View {
+    let refreshing: Bool
+    let filterCount: Int
+    let refresh: () -> Void
+    let openFilters: () -> Void
+
+    @Environment(HapticsService.self) private var haptics
+
+    static let segment: Double = 44
+    static let inset: Double = 2
+
+    /// About how wide the capsule is, to keep the centered logo clear.
+    static func width(filterCount: Int) -> Double {
+        2 * inset + 2 * segment + (filterCount > 0 ? 18 : 0)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button {
+                haptics.play(.selection)
+                refresh()
+            } label: {
+                RefreshGlyph(spinning: refreshing)
+                    .frame(width: Self.segment, height: ControlMetrics.compactHeight)
+                .contentShape(Rectangle())
+            }
+            .disabled(refreshing)
+            .accessibilityLabel(refreshing ? "Finding streams" : "Refresh streams")
+            .accessibilityIdentifier("stream-refresh")
+
+            Button {
+                haptics.play(.selection)
+                openFilters()
+            } label: {
+                HStack(spacing: Spacing.xs) {
+                    LucideIcon(.slidersHorizontal, size: 18)
+                    if filterCount > 0 {
+                        Text("\(filterCount)")
+                            .navigatorFont(.control)
+                            .monospacedDigit()
+                    }
+                }
+                .frame(minWidth: Self.segment, minHeight: ControlMetrics.compactHeight)
+                .padding(.trailing, filterCount > 0 ? Spacing.xs : 0)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(filterCount > 0 ? "Filters, \(filterCount) selected" : "Filters")
+            .accessibilityAddTraits(filterCount > 0 ? .isSelected : [])
+            .accessibilityIdentifier("stream-quality-filter")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Palette.foreground)
+        .padding(.horizontal, Self.inset)
+        .glassSurface(in: Capsule(), interactive: true)
+        // The 40-point glass keeps a 48-point row, like Back.
+        .frame(height: ControlMetrics.minHeight)
     }
 }
 

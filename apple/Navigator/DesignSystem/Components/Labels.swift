@@ -237,9 +237,16 @@ private struct DetailChipSurface: ViewModifier {
 
 // MARK: Shimmer
 
-/// Loading text with a highlight that sweeps across the glyphs every 1.8
-/// seconds. The readable text layer never changes; Reduce Motion or
-/// `active: false` shows it still.
+/// Loading text with a soft glint that crosses the glyphs every 1.8
+/// seconds: 1.3 seconds of travel at a steady speed, then a rest.
+///
+/// The text draws once, filled by a moving gradient. An earlier version
+/// laid a masked copy over the text, which doubled the glyph edges inside
+/// the band, and its band spanned half the label, so whole words flared.
+/// The band is now about four letters wide with a bell-shaped falloff and
+/// no visible edge. It enters and leaves fully outside the text and runs
+/// the other way in right-to-left languages. Reduce Motion or
+/// `active: false` shows the text still.
 struct ShimmerText: View {
     let text: String
     var role: TypeRole = .body
@@ -248,35 +255,52 @@ struct ShimmerText: View {
     var active = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var direction
+    @State private var width: CGFloat = 0
+    /// The first sweep starts as the label appears, so the glint enters
+    /// from the leading edge instead of popping up mid-word.
+    @State private var start = Date.now
+
+    static let period = 1.8
+    static let travel = 1.3
 
     var body: some View {
-        Text(text)
-            .navigatorFont(role)
-            .foregroundStyle(color)
-            .overlay {
-                if active && !reduceMotion {
-                    sweep
-                        .mask { Text(text).navigatorFont(role) }
-                        .accessibilityHidden(true)
-                        .allowsHitTesting(false)
-                }
-            }
-            .accessibilityAddTraits(.updatesFrequently)
+        let moving = active && !reduceMotion && width > 0
+        TimelineView(.animation(paused: !moving)) { context in
+            Text(text)
+                .navigatorFont(role)
+                .foregroundStyle(fill(at: moving ? context.date : nil))
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .accessibilityAddTraits(.updatesFrequently)
     }
 
-    private var sweep: some View {
-        TimelineView(.animation) { context in
-            GeometryReader { proxy in
-                let period = 1.8
-                let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
-                let band = proxy.size.width * 0.5
-                // Sweep from one band left of the text to its trailing edge
-                // in the first 80% of the period, then rest.
-                let progress = min(1, phase / 0.8)
-                LinearGradient(colors: [color, highlight, color], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: band, height: proxy.size.height)
-                    .offset(x: -band + progress * (proxy.size.width + band))
-            }
+    /// The glint's center sweeps from one half band before the text to one
+    /// half band past it. Nil parks it off the leading edge.
+    private func fill(at date: Date?) -> LinearGradient {
+        let band = min(max(width * 0.3, 40), 72)
+        var progress: CGFloat = 0
+        if let date {
+            let time = max(0, date.timeIntervalSince(start)).truncatingRemainder(dividingBy: Self.period)
+            progress = min(1, time / Self.travel)
+        }
+        var center = -band / 2 + progress * (width + band)
+        if direction == .rightToLeft { center = width - center }
+        let span = max(width, 1)
+        return LinearGradient(
+            stops: stops,
+            startPoint: UnitPoint(x: (center - band / 2) / span, y: 0.5),
+            endPoint: UnitPoint(x: (center + band / 2) / span, y: 0.5)
+        )
+    }
+
+    /// A raised-cosine bell sampled at nine stops, so the glint brightens
+    /// and fades with no corner where a linear ramp meets the base color.
+    private var stops: [Gradient.Stop] {
+        (0...8).map { index in
+            let location = Double(index) / 8
+            let weight = (1 - cos(location * 2 * .pi)) / 2
+            return Gradient.Stop(color: color.mix(with: highlight, by: weight), location: location)
         }
     }
 }

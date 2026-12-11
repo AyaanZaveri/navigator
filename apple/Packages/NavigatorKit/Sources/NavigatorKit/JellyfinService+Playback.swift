@@ -17,7 +17,9 @@ extension JellyfinService {
     /// plays the server's first source, which is its default.
     public func playbackSession(for item: MediaItem, client playerClient: PlaybackClient, mediaSourceID: String? = nil, streamingQuality: StreamingQuality = .original) async throws -> PlaybackSession {
         let body = Self.playbackInfoRequest(client: playerClient, userID: session.userID, streamingQuality: streamingQuality)
-        async let infoRequest = client.send(Paths.getPostedPlaybackInfo(itemID: item.id, body)).value
+        async let infoRequest = client.send(Paths.getPostedPlaybackInfo(itemID: item.id, body)) {
+            $0.timeoutInterval = Self.playbackInfoTimeout
+        }.value
         async let detailRequest = playbackDetail(itemID: item.id)
         let info = try await infoRequest
         let detail = await detailRequest
@@ -72,7 +74,9 @@ extension JellyfinService {
     /// An item can have many: a Stremio-backed server lists dozens of
     /// releases for one movie.
     public func mediaVersions(for item: MediaItem) async throws -> [MediaVersion] {
-        let info = try await client.send(Paths.getPlaybackInfo(itemID: item.id, userID: session.userID)).value
+        let info = try await client.send(Paths.getPlaybackInfo(itemID: item.id, userID: session.userID)) {
+            $0.timeoutInterval = Self.playbackInfoTimeout
+        }.value
         return Self.versions(info.mediaSources ?? [], itemName: item.name)
     }
 
@@ -99,6 +103,12 @@ extension JellyfinService {
         // a remux cannot lower the bitrate, so an over-cap file needs a transcode.
         return source.isSupportsDirectStream == true && !exceedsCap ? .directStream : .transcode
     }
+
+    /// How long a playback lookup may wait for the server's first byte.
+    // a stremio-backed server gathers every add-on's releases on the first
+    // lookup for a title: 6 to 11 s measured, more with many add-ons. the
+    // session's 15 s idle timeout made play fail on those titles.
+    public static let playbackInfoTimeout: TimeInterval = 60
 
     /// The requested source, or the server's first when the ID is nil or
     /// gone. Sources without an ID cannot be played and are skipped.

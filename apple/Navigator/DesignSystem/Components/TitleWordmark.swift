@@ -12,7 +12,9 @@ import UIKit
 ///   cream) draws inverted in near-black ink. A colored logo gives way to the
 ///   title's plain (all white or all black) TMDB logo when `plainTitle` is
 ///   set and one exists (`PlainLogos`), so every logo reads as the same ink.
-///   With no plain logo, the colored one draws as it is. See
+///   With no plain logo, the colored one draws as it is.
+/// - In dark mode, or on an always-dark card, a near-black colorless logo
+///   draws inverted in white, so it does not vanish into the dark. See
 ///   `Wordmark.treatment(_:light:)` and `Wordmark.wantsPlainVariant(_:)`.
 /// - The title text shows only when there is no logo or every load failed.
 ///   With `waitsForLogo`, a missing URL shows nothing until the caller knows
@@ -267,8 +269,9 @@ struct TitleWordmark: View {
     }
 }
 
-/// Draws a logo the way `Wordmark.treatment(_:light:)` decides for light mode.
-private struct WordmarkTreatment: ViewModifier {
+/// Draws a logo the way `Wordmark.treatment(_:light:)` decides: inverted
+/// to dark ink on the light wash, or to white on a dark surface.
+struct WordmarkTreatment: ViewModifier {
     let treatment: Wordmark.Treatment
 
     func body(content: Content) -> some View {

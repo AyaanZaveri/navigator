@@ -2,79 +2,35 @@
 import NavigatorKit
 import SwiftUI
 
-/// The local library does not query Jellyfin to list or play saved files.
-/// Separate unfinished transfers from files that are ready to watch.
+/// Downloads as a shelf of poster cards, one per movie or show, with the
+/// most recently added first. A card opens the title's offline page,
+/// which plays the files and manages them. The page reads only what is on
+/// the device and never asks Jellyfin.
 struct DownloadsScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(DownloadManager.self) private var downloads
     @Environment(PlaybackController.self) private var playback
     @Environment(AppRouter.self) private var router
+    @Environment(HapticsService.self) private var haptics
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var showsSignIn = false
-    @State private var removal: DownloadRecord?
-    @State private var resuming: Set<UUID> = []
+    @State private var removal: DownloadTitle?
     @State private var errorMessage: String?
 
-    private var records: [DownloadRecord] {
-        guard let session = app.service?.session else { return [] }
-        let account = DownloadAccount(server: session.server, userID: session.userID)
-        // Activation can follow the account change by one UI update.
-        return downloads.records.filter { $0.account == account }
-    }
-
     var body: some View {
-        let saved = records
+        let saved = downloads.records(for: app.downloadAccount)
         Group {
             if saved.isEmpty {
-                ContentUnavailableView {
-                    Label("No downloads", systemImage: "arrow.down.circle")
-                } description: {
-                    Text(app.service == nil
-                         ? "Sign in to Jellyfin to download movies and episodes."
-                         : "Download a movie or episode to watch it offline.")
-                } actions: {
-                    Button(app.service == nil ? "Sign in" : "Browse Home") {
-                        if app.service == nil {
-                            showsSignIn = true
-                        } else {
-                            router.tab = .home
-                        }
-                    }
-                    .pillButton(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Palette.background)
+                empty
             } else {
-                Form {
-                    let ready = saved.filter { $0.state == .ready }
-                    let unfinished = saved.filter { $0.state != .ready }
-                    if !unfinished.isEmpty {
-                        Section {
-                            ForEach(unfinished) { record in
-                                row(record)
-                            }
-                        } header: {
-                            ListHeader("In progress")
-                        } footer: {
-                            ListFooter("Downloads use Wi-Fi and pause on a low data connection.")
-                        }
-                        .groupedRows()
-                    }
-                    if !ready.isEmpty {
-                        Section {
-                            ForEach(ready) { record in
-                                row(record)
-                            }
-                        } header: {
-                            ListHeader("Available offline")
-                        } footer: {
-                            ListFooter("\(DownloadDisplay.bytes(sizeOf(ready))) on this device")
-                        }
-                        .groupedRows()
-                    }
+                GeometryReader { proxy in
+                    shelf(DownloadTitle.titles(saved), layout: ShelfLayout(
+                        metrics: LayoutMetrics(container: proxy),
+                        textScale: dynamicTypeSize.isAccessibilitySize ? 1.5 : 1
+                    ))
                 }
-                .groupedList()
             }
         }
         .navigationTitle("Downloads")
@@ -85,20 +41,14 @@ struct DownloadsScreen: View {
         .onChange(of: app.service != nil) { _, signedIn in
             if signedIn { showsSignIn = false }
         }
-        .confirmationDialog("Remove download?", isPresented: Binding(
+        .confirmationDialog(removal.map(DownloadRemoval.title) ?? "Remove downloads?", isPresented: Binding(
             get: { removal != nil },
             set: { if !$0 { removal = nil } }
-        ), titleVisibility: .visible, presenting: removal) { record in
-            Button("Remove download", role: .destructive) {
-                downloads.remove(record.id)
-                removal = nil
-                if downloads.records.contains(where: { $0.id == record.id }) {
-                    errorMessage = "Could not remove this download. Try again."
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { record in
-            Text("Remove the local file for \(record.item.name) from this device? You can download it again later.")
+        ), titleVisibility: .visible, presenting: removal) { title in
+            Button(DownloadRemoval.action(title), role: .destructive) { remove(title) }
+            Button(DownloadRemoval.keep(title), role: .cancel) {}
+        } message: { title in
+            Text(DownloadRemoval.message(title))
         }
         .alert("Downloads", isPresented: Binding(
             get: { errorMessage != nil },
@@ -111,206 +61,142 @@ struct DownloadsScreen: View {
         .accessibilityIdentifier("downloads-screen")
     }
 
-    private func row(_ record: DownloadRecord) -> some View {
-        DownloadRow(
-            record: record,
-            artwork: downloads.artworkURL(for: record.id),
-            resuming: resuming.contains(record.id),
-            canResume: downloads.canResume(record.id),
-            play: { play(record) },
-            pause: { downloads.pause(record.id) },
-            resume: { resume(record) },
-            remove: { removal = record }
-        )
+    private var empty: some View {
+        ContentUnavailableView {
+            Label("No downloads", systemImage: "arrow.down.circle")
+        } description: {
+            Text(app.service == nil
+                 ? "Sign in to Jellyfin to download movies and episodes."
+                 : "Download a movie or episode to watch it offline.")
+        } actions: {
+            Button(app.service == nil ? "Sign in" : "Browse Home") {
+                if app.service == nil {
+                    showsSignIn = true
+                } else {
+                    router.tab = .home
+                }
+            }
+            .pillButton(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Palette.background)
     }
 
-    private func sizeOf(_ records: [DownloadRecord]) -> Int64 {
-        records.reduce(0) { total, record in
-            let (sum, overflow) = total.addingReportingOverflow(max(0, record.receivedBytes))
-            return overflow ? Int64.max : sum
+    // MARK: Shelf
+
+    /// Only the posters. Storage and the Wi-Fi rule are in Settings, so the
+    /// shelf holds nothing but the titles.
+    private func shelf(_ titles: [DownloadTitle], layout: ShelfLayout) -> some View {
+        ScrollView(.vertical) {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.fixed(layout.cardWidth), spacing: layout.gap, alignment: .topLeading),
+                               count: layout.columns),
+                alignment: .leading,
+                spacing: Spacing.xxl
+            ) {
+                ForEach(titles) { title in
+                    DownloadShelfCard(
+                        title: title,
+                        width: layout.cardWidth,
+                        open: { open(title) },
+                        play: play,
+                        remove: { removal = title }
+                    )
+                }
+            }
+            .padding(.horizontal, layout.gutter)
+            .padding(.top, Spacing.s)
+            .padding(.bottom, Spacing.xxl)
         }
+        .scrollIndicators(.hidden)
+        .background(Palette.background)
+    }
+
+    // MARK: Actions
+
+    private func open(_ title: DownloadTitle) {
+        haptics.play(.selection)
+        router.open(.downloadedTitle(id: title.id), zoomSourceID: "download-\(title.id)")
     }
 
     private func play(_ record: DownloadRecord) {
-        guard downloads.localURL(for: record.id) != nil else {
-            errorMessage = "This file is no longer available. Remove it and download it again."
+        if let message = DownloadPlayback.unavailableMessage(record, downloads: downloads) {
+            errorMessage = message
             return
         }
+        haptics.play(.impact)
         playback.playDownload(record)
     }
 
-    private func resume(_ record: DownloadRecord) {
-        guard let service = app.service else {
-            errorMessage = "Sign in to Jellyfin to resume this download."
-            return
-        }
-        guard resuming.insert(record.id).inserted else { return }
-        Task {
-            defer { resuming.remove(record.id) }
-            do {
-                let request = try await service.downloadRequest(for: record)
-                try downloads.resume(record.id, request: request)
-            } catch {
-                errorMessage = error.localizedDescription
-            }
+    private func remove(_ title: DownloadTitle) {
+        for record in title.records { downloads.remove(record.id) }
+        removal = nil
+        let ids = Set(title.records.map(\.id))
+        if downloads.records.contains(where: { ids.contains($0.id) }) {
+            errorMessage = "Could not remove every file. Try again."
         }
     }
 }
 
-/// Each row updates with its own transfer values. The artwork and controls
-/// use stable dimensions; the text grows vertically with Dynamic Type.
-private struct DownloadRow: View {
-    let record: DownloadRecord
-    let artwork: URL?
-    let resuming: Bool
-    let canResume: Bool
-    let play: () -> Void
-    let pause: () -> Void
-    let resume: () -> Void
-    let remove: () -> Void
+/// The poster grid: the Search grid's columns, so a card is the size it
+/// is everywhere else. Three columns on a phone.
+private struct ShelfLayout {
+    let metrics: LayoutMetrics
+    let textScale: CGFloat
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
-            HStack(alignment: .top, spacing: Spacing.m) {
-                ArtworkImage(url: artwork, reveal: false, identity: record.id.uuidString)
-                    .frame(width: 48, height: 72)
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.medium))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    Text(record.item.name)
-                        .navigatorFont(.bodyMedium)
-                        .foregroundStyle(Palette.foreground)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let episode = episodeLine {
-                        Text(episode)
-                            .navigatorFont(.caption)
-                            .foregroundStyle(Palette.mutedForeground)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let version = record.versionTitle, !version.isEmpty, version != record.item.name {
-                        Text(version)
-                            .navigatorFont(.caption)
-                            .foregroundStyle(Palette.mutedForeground)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let line = record.technicalLine ?? record.container?.uppercased(), !line.isEmpty {
-                        Text(line)
-                            .navigatorFont(.footnote)
-                            .foregroundStyle(Palette.mutedForeground)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    status
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                if !dynamicTypeSize.isAccessibilitySize {
-                    controls
-                }
-            }
-            if dynamicTypeSize.isAccessibilitySize {
-                controls
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            if record.state != .ready {
-                transferProgress
-            }
-            if record.state == .failed, let error = record.errorMessage {
-                Text(error)
-                    .navigatorFont(.footnote)
-                    .foregroundStyle(Palette.destructive)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.vertical, Spacing.xs)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("download-row-\(record.id.uuidString)")
+    var gutter: CGFloat {
+        if metrics.width >= 1024 { return Spacing.xxxl }
+        if metrics.width >= 640 { return Spacing.xxl }
+        return Spacing.l
     }
 
-    private var episodeLine: String? {
-        guard record.item.kind == .episode else { return nil }
-        let parts = [record.item.seriesName, record.item.episodeCode].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    var gap: CGFloat { metrics.width >= 640 ? Spacing.l : Spacing.m }
+    var width: CGFloat { max(1, metrics.width - gutter * 2) }
+
+    var columns: Int {
+        let minimum: CGFloat = metrics.width >= 1024 ? 144 : metrics.width >= 640 ? 136 : 100
+        let fit = Int((width + gap) / (minimum * min(max(textScale, 1), 1.5) + gap))
+        return max(1, metrics.width < 640 ? min(3, fit) : fit)
     }
 
-    private var status: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(DownloadDisplay.state(record))
-                .navigatorFont(.caption)
-                .foregroundStyle(Palette.foreground)
-            Text(DownloadDisplay.detail(record))
-                .navigatorFont(.footnote)
-                .monospacedDigit()
-                .foregroundStyle(Palette.mutedForeground)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+    var cardWidth: CGFloat { (width - CGFloat(columns - 1) * gap) / CGFloat(columns) }
+}
+
+/// The words for removing a title's files, shared by the shelf and the
+/// offline title page.
+enum DownloadRemoval {
+    static func title(_ title: DownloadTitle) -> String {
+        "Remove \(title.name)?"
     }
 
-    @ViewBuilder
-    private var transferProgress: some View {
-        if let fraction = DownloadDisplay.fraction(record) {
-            ProgressView(value: fraction)
-                .tint(Palette.primary)
-                .accessibilityLabel("Download progress")
-                .accessibilityValue(fraction.formatted(.percent.precision(.fractionLength(0))))
-        } else if record.state == .transferring {
-            ProgressView()
-                .controlSize(.small)
-                .tint(Palette.primary)
-                .accessibilityLabel("Downloading, total size unknown")
-        }
+    static func action(_ title: DownloadTitle) -> String {
+        title.isSeries ? "Remove \(DownloadDisplay.episodes(title.records.count))" : "Remove download"
     }
 
-    private var controls: some View {
-        HStack(spacing: 0) {
-            switch record.state {
-            case .ready:
-                action(record.isPlayed || record.positionSeconds == 0 ? "Play offline" : "Resume offline",
-                       symbol: "play.fill", perform: play)
-            case .transferring, .queued:
-                action("Pause download", symbol: "pause.fill", perform: pause)
-            case .waiting where !canResume:
-                action("Pause download", symbol: "pause.fill", perform: pause)
-            case .paused, .failed, .waiting:
-                if resuming {
-                    ProgressView()
-                        .frame(width: ControlMetrics.minHeight, height: ControlMetrics.minHeight)
-                        .accessibilityLabel("Preparing download")
-                } else {
-                    action(record.state == .failed ? "Retry download" : "Resume download",
-                           symbol: record.state == .failed ? "arrow.clockwise" : "arrow.down.circle",
-                           perform: resume)
-                }
-            }
-            action("Remove download", symbol: "trash", perform: remove)
-        }
+    static func keep(_ title: DownloadTitle) -> String {
+        title.records.count == 1 ? "Keep download" : "Keep downloads"
     }
 
-    private func action(_ title: String, symbol: String, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            Image(systemName: symbol)
-                .font(.system(size: 20, weight: .medium))
-                .frame(width: ControlMetrics.minHeight, height: ControlMetrics.minHeight)
-                .contentShape(Rectangle())
-                .foregroundStyle(Palette.foreground)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityHint(record.item.name)
+    static func message(_ title: DownloadTitle) -> String {
+        title.isSeries
+            ? "Deletes \(DownloadDisplay.episodes(title.records.count)) from this device. You can download them again later."
+            : "Deletes the file from this device. You can download it again later."
+    }
+}
+
+enum DownloadPlayback {
+    /// Why a file cannot play, or nil when it can.
+    @MainActor
+    static func unavailableMessage(_ record: DownloadRecord, downloads: DownloadManager) -> String? {
+        if downloads.isPreviewing { return "Sample downloads have no video file." }
+        guard downloads.localURL(for: record.id) == nil else { return nil }
+        return "This file is no longer available. Remove it and download it again."
     }
 }
 
 enum DownloadDisplay {
     static func state(_ record: DownloadRecord) -> String {
-        switch record.state {
-        case .queued: "Queued"
-        case .transferring: "Downloading"
-        case .paused: "Paused"
-        case .waiting: "Waiting for connection"
-        case .failed: "Download failed"
-        case .ready: "Downloaded"
-        }
+        DownloadPhase(record).label
     }
 
     static func fraction(_ record: DownloadRecord) -> Double? {
@@ -318,28 +204,30 @@ enum DownloadDisplay {
         return min(1, max(0, Double(record.receivedBytes) / Double(expected)))
     }
 
+    /// "1 episode" or "3 episodes", with the locale's plural rules.
+    static func episodes(_ count: Int) -> String {
+        String(AttributedString(localized: "^[\(count) episode](inflect: true)").characters)
+    }
+
     static func bytes(_ value: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: max(0, value), countStyle: .file)
     }
 
-    static func detail(_ record: DownloadRecord) -> String {
-        if record.state == .ready {
-            let size = bytes(record.receivedBytes)
-            if record.isPlayed { return size + " · Watched" }
-            if let duration = record.durationSeconds, record.positionSeconds > 0, duration > record.positionSeconds {
-                return size + " · " + TimeLeftLabel(seconds: duration - record.positionSeconds).label
-            }
-            return size
-        }
+    /// "88 MB of 210 MB", or the received amount alone.
+    static func amount(_ record: DownloadRecord) -> String {
         var text = bytes(record.receivedBytes)
         if let expected = record.expectedBytes, expected > 0 {
             text += " of \(bytes(expected))"
         }
-        let speed = record.bytesPerSecond
-        if record.state == .transferring, speed.isFinite, speed > 0, speed < Double(Int64.max) {
-            text += " · \(bytes(Int64(speed)))/s"
-        }
         return text
+    }
+
+    /// "25.6 MB/s" while bytes are arriving, otherwise nil.
+    static func speed(_ record: DownloadRecord?) -> String? {
+        guard let record, record.state == .transferring else { return nil }
+        let speed = record.bytesPerSecond
+        guard speed.isFinite, speed > 0, speed < Double(Int64.max) else { return nil }
+        return "\(bytes(Int64(speed)))/s"
     }
 }
 #endif

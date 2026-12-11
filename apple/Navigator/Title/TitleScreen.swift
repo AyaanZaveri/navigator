@@ -51,13 +51,15 @@ struct TitleScreen: View {
     /// old value keeps the title page under it from shifting.
     @State private var openTopInset: CGFloat = 0
     @State private var resolving = false
-    /// The control that started the current stream lookup.
-    @State private var streamSourceRequest: String?
+    /// The control that started the current version lookup.
+    @State private var resolvingSource: String?
     @State private var playError: String?
     @State private var logoAnalysis: WordmarkAnalysis?
     @State private var showsSignIn = false
     #if os(iOS)
-    @State private var downloadTarget: EpisodeDownloadRequest?
+    @State private var downloadState = TitleDownloadState()
+    @Environment(DownloadManager.self) private var downloads
+    @Environment(HapticsService.self) private var haptics
     #endif
 
     init(item: MediaItem, episode: EpisodeCoordinates? = nil, artwork: TitleArtwork? = nil) {
@@ -80,6 +82,17 @@ struct TitleScreen: View {
 
     private var metadata: MetadataClient { metadataSettings?.client ?? MetadataClient() }
 
+    #if os(iOS)
+    private var endEdges: Edge.Set { [.top, .bottom] }
+    private func endClearance(_ metrics: LayoutMetrics, _ proxy: GeometryProxy) -> CGFloat {
+        metrics.endClearance(bottomInset: proxy.safeAreaInsets.bottom)
+    }
+    #else
+    // tvos has no tab bar at the bottom; keep the system inset.
+    private var endEdges: Edge.Set { .top }
+    private func endClearance(_ metrics: LayoutMetrics, _ proxy: GeometryProxy) -> CGFloat { Spacing.xxl }
+    #endif
+
     /// The window's top safe area (the status bar), without the inset the
     /// iPad floating tab bar adds. Back moves into the tab bar's row.
     private var windowTopInset: CGFloat? {
@@ -101,10 +114,10 @@ struct TitleScreen: View {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 0) {
                         hero(page)
-                        // The scroll view already clears the tab bar and the
-                        // home indicator, so add only the page's own gap.
+                        // same clearance as home, so the last rail never
+                        // ends under the tab bar.
                         details(page)
-                            .padding(.bottom, Spacing.xxl)
+                            .padding(.bottom, endClearance(metrics, proxy))
                     }
                     .coordinateSpace(.named(TitleHeaderState.space))
                     .underHeaderScrollEdge(height: page.toolbar.height)
@@ -127,7 +140,9 @@ struct TitleScreen: View {
                         back: { dismiss() }
                     )
                 }
-                .ignoresSafeArea(edges: .top)
+                // runs under the bottom bars too; the padding above clears
+                // them.
+                .ignoresSafeArea(edges: endEdges)
 
             }
             .sheet(isPresented: $showsSignIn) {
@@ -146,20 +161,55 @@ struct TitleScreen: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .background { InteractivePopGesture(isEnabled: true) }
-        .sheet(item: $downloadTarget) { request in
-            DownloadEpisodesSheet(request: request)
+        // Several versions open the Streams page in download mode, so you
+        // choose a file on the same cards, with the file names, as for Play.
+        .onChange(of: downloadState.versionChoice?.id) {
+            guard let choice = downloadState.versionChoice else { return }
+            downloadState.versionChoice = nil
+            var request = StreamRequest(target: choice.item, model: model, selection: choice.selection)
+            request.purpose = .download
+            streamSource = choice.zoomSource
+            streams = request
+        }
+        // Several episodes: the Streams page chooses the first one's
+        // version, and the others follow the same release.
+        .onChange(of: downloadState.batch) {
+            guard let scope = downloadState.batch else { return }
+            downloadState.batch = nil
+            guard let account = app.downloadAccount, let service = app.service else { return }
+            downloadState.episodes.start(scope, series: model.item, account: account, anchor: model.playTarget?.id,
+                                         service: service, downloads: downloads, haptics: haptics, state: downloadState)
+        }
+        .onChange(of: downloadState.episodes.choice?.id) {
+            guard let choice = downloadState.episodes.choice else { return }
+            downloadState.episodes.choice = nil
+            var request = StreamRequest(target: choice.item, model: model, selection: choice.selection)
+            request.purpose = .download
+            request.heading = choice.heading
+            request.note = choice.note
+            streamSource = StreamZoom.download
+            streams = request
+        }
+        // Closing the page without a choice stops the batch.
+        .onChange(of: streams?.id) { old, new in
+            if new == nil, let old, downloadState.episodes.awaiting == old {
+                downloadState.episodes.cancelChoice()
+            }
+        }
+        .alert("Could not download", isPresented: Binding(
+            get: { downloadState.errorMessage != nil },
+            set: { if !$0 { downloadState.errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { downloadState.errorMessage = nil }
+        } message: {
+            Text(downloadState.errorMessage ?? "")
         }
         #endif
         // The stream page is a system push that zooms out of the Play button,
         // Shuffle or the episode card, so the standard back swipe, swipe down
         // and pinch close it and it zooms back into its source.
         .navigationDestination(isPresented: streamsShown) {
-            if let streams {
-                StreamScreen(request: streams, close: { self.streams = nil }, choose: choose)
-                    .id(streams.id)
-                    .navigationBackground()
-                    .zoomDestination(streamSource)
-            }
+            if let streams { streamPage(streams) }
         }
         // Reloads when Settings changes the metadata source, so the artwork follows it.
         .task(id: "\(item.id)-\(metadataSettings?.titleRevision ?? 0)") {
@@ -182,8 +232,20 @@ struct TitleScreen: View {
             logoAnalysis = ImagePipeline.shared.cachedWordmark(logoURL)
             if logoAnalysis == nil { logoAnalysis = await ImagePipeline.shared.wordmark(for: logoURL) }
         }
+        // play starts sooner: look up what play would open and warm its
+        // first bytes once the page has been open a moment.
+        .task(id: model.playTarget?.id) { await prefetchPlayTarget() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("title-\(item.id)")
+    }
+
+    /// Starts Play's lookup after the page has been open for
+    /// `PlaybackPrefetchPolicy.titleDwell`. Leaving sooner cancels it.
+    private func prefetchPlayTarget() async {
+        guard access == nil, let target = model.playTarget, let service = app.service,
+              PlaybackPrefetch.shared.allowed(by: app.playbackPreferences) else { return }
+        guard (try? await Task.sleep(for: PlaybackPrefetchPolicy.titleDwell)) != nil else { return }
+        PlaybackPrefetch.shared.prepare(target, sourceID: nil, service: service)
     }
 
     /// The handed-over logo, then the metadata source's (Cinemeta or TMDB,
@@ -309,14 +371,7 @@ struct TitleScreen: View {
             .accessibilityIdentifier("title-content")
 
             if model.isSeries, !model.seasons.isEmpty {
-                EpisodeRail(
-                    model: model,
-                    metrics: metrics,
-                    fallback: app.artworkURL(model.item.backdrop, points: 272, scale: displayScale),
-                    play: playEpisode,
-                    selectSeason: selectSeason,
-                    download: episodeDownloadAction
-                )
+                episodeRail(metrics: metrics)
             }
             if let cast = model.details?.cast, !cast.isEmpty {
                 CastRail(people: cast, metrics: metrics)
@@ -366,7 +421,7 @@ struct TitleScreen: View {
         // resume time.
         let progress = access == .unknown ? nil : model.resumeProgress
         let detail: String? = if let episode, progress != nil {
-            // The progress label omits the episode code; VoiceOver reads it.
+            // The button shows only the bar and time; VoiceOver reads this.
             "S\(episode.coordinates.season) E\(episode.coordinates.episode)"
         } else if let episode {
             TitleFormat.episodeCode(season: episode.coordinates.season, episode: episode.coordinates.episode)
@@ -376,116 +431,55 @@ struct TitleScreen: View {
         return TitleActions(
             verb: access == .unknown ? "Try again" : verb,
             detail: access == .unknown ? nil : detail,
-            isLoading: access == .checking,
+            isLoading: (resolving && resolvingSource != StreamZoom.play) || access == .checking,
             canPlay: model.playTarget != nil || access == .signedOut || access == .unknown,
-            isChoosing: resolving && streamSourceRequest == StreamZoom.play,
+            showsShuffle: model.isSeries,
+            canShuffle: !model.seasonEpisodes.isEmpty,
             liked: model.liked,
             progress: progress,
             watched: model.canMarkWatched ? model.isWatched : nil,
             missing: access == .missing,
-            play: { request(model.playTarget, from: StreamZoom.play, intent: .playDefault) },
-            chooseStream: { request(model.playTarget, from: StreamZoom.play, intent: .choose) },
+            play: { request(model.playTarget, from: StreamZoom.play, intent: access == nil ? .playDefault : .automatic) },
+            shuffle: shuffle,
             like: model.toggleLike,
             toggleWatched: toggleWatched,
+            chooseStream: access == nil ? { request(model.playTarget, from: StreamZoom.play, intent: .choose) } : nil,
+            isChoosing: resolving && resolvingSource == StreamZoom.play,
             secondary: downloadAction
         )
     }
 
+    /// Download, in the row under Play.
     private var downloadAction: AnyView? {
         #if os(iOS)
         guard access == nil, app.service != nil, let target = model.playTarget else { return nil }
-        return AnyView(downloadButton(target))
+        return AnyView(
+            TitleDownloadButton(item: target, state: downloadState, zoomSource: StreamZoom.download,
+                                batch: model.isSeries && target.kind == .episode
+                                    ? TitleBatchOptions(next: model.playEpisode?.coordinates, season: model.season,
+                                                      seasonName: model.seasons.first { $0.number == model.season }?.name) : nil)
+                .zoomSource(StreamZoom.download, cornerRadius: ControlMetrics.minHeight / 2, style: .circular,
+                            clipsContent: false)
+        )
         #else
         return nil
         #endif
     }
 
-    #if os(iOS)
-    @ViewBuilder
-    private func downloadButton(_ target: MediaItem) -> some View {
-        if model.isSeries, target.kind == .episode {
-            // A menu with a primary action, not `.contextMenu`: the context
-            // menu lifts a snapshot of the interactive glass pill and
-            // cross-fades it with the live button, which blinks on open and
-            // close. The menu grows out of the button itself.
-            Menu {
-                Button("Download episode", systemImage: "arrow.down.circle") {
-                    openDownloadStreams(target)
-                }
-                if let start = model.playEpisode?.coordinates {
-                    Button("Download next 3 episodes", systemImage: "text.append") {
-                        openEpisodeDownload(.upcoming(from: start, count: 3))
-                    }
-                }
-                Button(model.season == 0 ? "Download specials" : "Download season \(model.season)", systemImage: "rectangle.stack") {
-                    openEpisodeDownload(.season(model.season))
-                }
-                Button("Download unwatched episodes", systemImage: "eye.slash") {
-                    openEpisodeDownload(.unwatched)
-                }
-                Button("Download all episodes", systemImage: "arrow.down.to.line") {
-                    openEpisodeDownload(.all)
-                }
-            } label: {
-                downloadLabel(target)
-            } primaryAction: {
-                openDownloadStreams(target)
-            }
-            .menuOrder(.fixed)
-            .pillButton(.secondary)
-            .zoomSource(StreamZoom.download, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
-            .accessibilityLabel("Download episode")
-            .accessibilityIdentifier("title-download")
-            .accessibilityHint("Choose a file version, or touch and hold for more download options")
-        } else {
-            Button {
-                openDownloadStreams(target)
-            } label: {
-                downloadLabel(target)
-            }
-            .pillButton(.secondary)
-            .zoomSource(StreamZoom.download, cornerRadius: ControlMetrics.minHeight / 2, style: .circular, clipsContent: false)
-            .accessibilityLabel(target.kind == .episode ? "Download episode" : "Download")
-            .accessibilityIdentifier("title-download")
-            .accessibilityHint("Choose an original file to download")
-        }
-    }
-
-    private func openEpisodeDownload(_ scope: EpisodeDownloadScope) {
-        guard let account = app.service?.downloadAccount else { return }
-        downloadTarget = .init(series: model.item, scope: scope, account: account)
-    }
-
-    /// Opens the stream page in download mode: tapping a stream downloads it.
-    private func openDownloadStreams(_ target: MediaItem) {
-        request(target, from: StreamZoom.download, intent: .choose, purpose: .download)
-    }
-
-    private func downloadLabel(_ target: MediaItem) -> some View {
-        let loading = resolving && streamSourceRequest == StreamZoom.download
-        return HStack(spacing: Spacing.s) {
-            // the spinner takes the icon's slot, so the label does not shift while versions load
-            ZStack {
-                LucideIcon(.download, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
-                    .opacity(loading ? 0 : 1)
-                if loading { ProgressView().controlSize(.small) }
-            }
-            .frame(width: ControlMetrics.iconSize, height: ControlMetrics.iconSize)
-            Text("Download")
-        }
-        .frame(maxWidth: .infinity)
-    }
-    #endif
-
-    private var episodeDownloadAction: ((SeriesEpisode) -> Void)? {
+    private func episodeRail(metrics: LayoutMetrics) -> EpisodeRail {
+        var rail = EpisodeRail(
+            model: model,
+            metrics: metrics,
+            fallback: app.artworkURL(model.item.backdrop, points: 272, scale: displayScale),
+            play: playEpisode,
+            selectSeason: selectSeason
+        )
         #if os(iOS)
-        guard access == nil, app.service != nil else { return nil }
-        return { episode in
-            request(episode.item, from: StreamZoom.episode(episode.coordinates), intent: .choose, purpose: .download)
-        }
-        #else
-        return nil
+        // Downloads on the episode cards and season row: library titles
+        // only, while signed in.
+        rail.downloadState = access == nil && app.service != nil ? downloadState : nil
         #endif
+        return rail
     }
 
     private func toggleWatched() {
@@ -521,20 +515,30 @@ struct TitleScreen: View {
         request(episode.item, from: StreamZoom.episode(episode.coordinates))
     }
 
+    private func shuffle() {
+        guard let pick = EpisodeShuffle.choose(from: model.seasonEpisodes, current: model.playEpisode?.coordinates,
+                                               coordinates: \.coordinates, releaseDate: \.releaseDate) else { return }
+        model.selectedEpisode = pick.coordinates
+        model.railFocus = pick.coordinates
+        request(pick.item, from: StreamZoom.shuffle)
+    }
+
+    /// Opens the stream page when the title has several versions, or plays
+    /// the only one. A catalog page offers sign in, or checks the library
+    /// again after a failed check.
     /// What a play request does with the title's versions.
     private enum StreamIntent {
         /// Play the server's default version at once (Play).
         case playDefault
-        /// Always open the stream page (the chevron beside Play).
+        /// Always open the Streams page (the chevron beside Play).
         case choose
-        /// Open the stream page only when there are several versions.
+        /// Open the Streams page only when there are several versions.
         case automatic
     }
 
-    /// Plays or opens the stream page, as `intent` says. A catalog page
+    /// Plays or opens the Streams page, as `intent` says. A catalog page
     /// offers sign in, or checks the library again after a failed check.
-    private func request(_ target: MediaItem?, from source: String, intent: StreamIntent = .automatic,
-                         purpose: StreamPurpose = .play) {
+    private func request(_ target: MediaItem?, from source: String, intent: StreamIntent = .automatic) {
         switch access {
         case .signedOut?:
             showsSignIn = true
@@ -555,19 +559,16 @@ struct TitleScreen: View {
             return
         }
         resolving = true
-        streamSourceRequest = source
+        resolvingSource = source
         playError = nil
         Task {
             defer { resolving = false }
             do {
-                let selection = try await service.loadMediaSources(for: target)
-                if purpose == .download, selection.sources.isEmpty {
-                    playError = "No versions are available to download."
-                } else if selection.sources.count > 1 || (intent == .choose && !selection.sources.isEmpty) {
+                // ready already when the page prefetched it.
+                let selection = try await PlaybackPrefetch.shared.versions(for: target, service: service)
+                if selection.sources.count > 1 || (intent == .choose && !selection.sources.isEmpty) {
                     streamSource = source
-                    var request = StreamRequest(target: target, model: model, selection: selection)
-                    request.purpose = purpose
-                    streams = request
+                    streams = StreamRequest(target: target, model: model, selection: selection)
                 } else {
                     router.open(.player(target, mediaSourceID: selection.sources.first?.id))
                 }
@@ -577,7 +578,47 @@ struct TitleScreen: View {
         }
     }
 
+    private func streamPage(_ streams: StreamRequest) -> some View {
+        StreamScreen(request: streams, close: { self.streams = nil }, choose: choose, download: streamDownload)
+            .id(streams.id)
+            .navigationBackground()
+            .zoomDestination(streamSource)
+    }
+
+    /// Download from the Streams page's touch and hold menu. The page
+    /// stays open, and the card's ring shows the transfer.
+    private var streamDownload: ((StreamRequest, JellyfinMediaSource) -> Void)? {
+        #if os(iOS)
+        guard access == nil, app.service != nil else { return nil }
+        return { request, source in
+            guard let service = app.service else { return }
+            downloadState.download(request.item, source: source, service: service, downloads: downloads, haptics: haptics)
+        }
+        #else
+        return nil
+        #endif
+    }
+
     private func choose(_ request: StreamRequest, _ source: JellyfinMediaSource) {
+        #if os(iOS)
+        if request.purpose == .download, downloadState.episodes.awaiting == request.item.id {
+            downloadState.episodes.choose(source, for: request.item)
+            streams = nil
+            return
+        }
+        if request.purpose == .download {
+            // The Download pill under the page shows the progress. A file
+            // already on the device is not saved twice.
+            let saved = downloads.records(for: app.downloadAccount).contains {
+                $0.item.id == request.item.id && $0.mediaSourceID == source.id
+            }
+            if !saved, let service = app.service {
+                downloadState.download(request.item, source: source, service: service, downloads: downloads, haptics: haptics)
+            }
+            streams = nil
+            return
+        }
+        #endif
         router.open(.player(request.item, mediaSourceID: source.id))
         // The player covers the page; close the streams under it.
         Task {
@@ -649,7 +690,7 @@ final class TitleHeaderState {
 /// The title backdrop. A pull past the top stretches it from its bottom
 /// edge, as the Home hero does. Scrolling up moves the image slower than
 /// the page, under the fixed fade.
-private struct TitleBackdrop: View {
+struct TitleBackdrop: View {
     let header: TitleHeaderState
     let url: URL?
     let identity: String
@@ -684,7 +725,7 @@ private struct TitleBackdrop: View {
 
 /// The wordmark at the foot of the backdrop. It fades out as the compact
 /// title fades in.
-private struct TitleIdentity: View {
+struct TitleIdentity: View {
     let header: TitleHeaderState
     let url: URL?
     let title: String
@@ -716,7 +757,7 @@ private struct TitleIdentity: View {
 }
 
 /// Back, the header surface and the compact title.
-private struct TitleToolbar: View {
+struct TitleToolbar: View {
     let header: TitleHeaderState
     let page: TitlePageGeometry
     let title: String
@@ -834,6 +875,7 @@ enum CatalogAccess: Equatable {
 /// Zoom source IDs for the stream page: the control the person tapped.
 enum StreamZoom {
     static let play = "streams-play"
+    static let shuffle = "streams-shuffle"
     static let download = "streams-download"
 
     static func episode(_ coordinates: EpisodeCoordinates) -> String {

@@ -132,10 +132,14 @@ final class PlaybackController {
     #if os(iOS)
     /// Open a verified local download without resolving an online stream.
     func playDownload(_ record: DownloadRecord) {
-        guard DownloadManager.shared.localURL(for: record.id) != nil else { return }
-        let artwork = DownloadManager.shared.artworkURL(for: record.id).map {
-            PlayerArtwork(backdrop: $0, logo: nil)
-        }
+        let downloads = DownloadManager.shared
+        guard downloads.localURL(for: record.id) != nil else { return }
+        // The saved backdrop and logo, as the title page shows them.
+        let backdrop = downloads.artworkURL(for: record.id, kind: .backdrop)
+            ?? downloads.artworkURL(for: record.id, kind: .still)
+            ?? downloads.artworkURL(for: record.id)
+        let logo = downloads.artworkURL(for: record.id, kind: .logo)
+        let artwork = backdrop.map { PlayerArtwork(backdrop: $0, logo: logo) }
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
@@ -294,6 +298,12 @@ struct RouteDestination: View {
             MetadataCredentialView(id: id)
         case .authorizeDevice:
             AuthorizeDeviceView()
+        case let .downloadedTitle(id):
+            #if os(iOS)
+            DownloadedTitleScreen(titleID: id)
+            #else
+            EmptyView()
+            #endif
         case .player:
             // The router presents the player full screen; it is never pushed.
             EmptyView()

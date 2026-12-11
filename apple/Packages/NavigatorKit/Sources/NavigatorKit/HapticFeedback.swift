@@ -12,6 +12,8 @@ public enum HapticFeedback: Sendable, Equatable {
     case railPress
     /// A scrub across the dot rail reached another dot.
     case railDot
+    /// A download the person is watching finished.
+    case success
 
     /// The generator to fire on iOS, or nil when nothing should play.
     public func effect(enabled: Bool) -> HapticEffect? {
@@ -21,6 +23,7 @@ public enum HapticFeedback: Sendable, Equatable {
         case .selection, .carousel, .railDot: return .selection
         case .railPress: return .softImpact
         case .impact: return .lightImpact
+        case .success: return .success
         }
     }
 }
@@ -30,4 +33,5 @@ public enum HapticEffect: Sendable, Equatable {
     case selection
     case lightImpact
     case softImpact
+    case success
 }

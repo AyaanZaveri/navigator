@@ -15,6 +15,10 @@ import SwiftUI
 /// into a sidebar, as `sidebarAdaptable={false}` does on mobile.
 struct MainTabView: View {
     @Environment(AppRouter.self) private var router
+    #if os(iOS)
+    @Environment(AppModel.self) private var app
+    @Environment(DownloadManager.self) private var downloads
+    #endif
 
     var body: some View {
         @Bindable var router = router
@@ -39,6 +43,8 @@ struct MainTabView: View {
             } label: {
                 TabLabel(tab: .downloads, selected: router.tab == .downloads)
             }
+            // How many files are still on their way.
+            .badge(downloads.records(for: app.downloadAccount).filter { $0.state != .ready }.count)
             .accessibilityIdentifier(AppTab.downloads.accessibilityIdentifier)
             #endif
 
@@ -51,6 +57,9 @@ struct MainTabView: View {
         }
         .tabViewStyle(.tabBarOnly)
         .tint(Palette.foreground)
+        #if os(iOS)
+        .background { DownloadFinishHaptic() }
+        #endif
         #if DEBUG
         .openingLaunchTitle(with: router)
         #endif

@@ -85,6 +85,7 @@ struct HapticFeedbackTests {
         (.railDot, .selection),
         (.railPress, .softImpact),
         (.impact, .lightImpact),
+        (.success, .success),
         (.none, nil),
     ])
     func mapsLikeTheMobileApp(feedback: HapticFeedback, effect: HapticEffect?) {
@@ -92,7 +93,7 @@ struct HapticFeedbackTests {
     }
 
     @Test func disabledPreferenceSilencesEverything() {
-        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot] {
+        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot, .success] {
             #expect(feedback.effect(enabled: false) == nil)
         }
     }
@@ -207,6 +208,20 @@ struct WordmarkTests {
         #expect(areas.max()! / areas.min()! < 1.6)
     }
 
+    @Test func playerLoadingLogosFillByInkNotCanvas() {
+        // a landscape phone's slot. a logo whose canvas is mostly empty
+        // still draws its ink at full size.
+        let slot = CGSize(width: 480, height: 104)
+        let padded = WordmarkBounds(left: 0.25, top: 0.3, width: 0.5, height: 0.4)
+        let plain = Wordmark.playerLoadingSize(slot: slot, shortSide: 402, aspect: 5.5, bounds: nil)
+        let margins = Wordmark.playerLoadingSize(slot: slot, shortSide: 402, aspect: 5.5 / 0.5 * 0.4, bounds: padded)
+        #expect(abs(plain.width - margins.width) < 0.01)
+        #expect(plain.height > 60 && plain.height < 72)
+        // a very long mark stops at the slot width; a stacked one at its height.
+        #expect(Wordmark.playerLoadingSize(slot: slot, shortSide: 402, aspect: 12, bounds: nil).width <= 480)
+        #expect(Wordmark.playerLoadingSize(slot: slot, shortSide: 402, aspect: 0.8, bounds: nil).height <= 104)
+    }
+
     @Test func logoSizeFollowsShapeWithoutJumps() {
         // Narrower marks are taller, wider marks shorter, with no step at
         // any aspect, so two similar logos never get very different sizes.
@@ -242,6 +257,14 @@ struct WordmarkTests {
         #expect(Wordmark.treatment(paleColor, light: true) == .none)
         #expect(Wordmark.treatment(opaqueTile, light: true) == .none)
         #expect(Wordmark.treatment(dark, light: true) == .none)
+        // On a dark surface, only a near-black colorless mark flips to white.
+        #expect(Wordmark.treatment(dark, light: false) == .ink)
+        #expect(Wordmark.treatment(gray, light: false) == .none)
+        #expect(Wordmark.treatment(gold, light: false) == .none)
+        let darkRed = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.05, colorfulShare: 0.9)
+        #expect(Wordmark.treatment(darkRed, light: false) == .none)
+        let darkWithWhite = WordmarkAnalysis(aspect: 3, bounds: .full, coverage: 0.4, luminance: 0.06, highlightLuminance: 0.9)
+        #expect(Wordmark.treatment(darkWithWhite, light: false) == .none)
         // Colored and mid-gray marks look for a plain version; plain ones do not.
         #expect(Wordmark.wantsPlainVariant(gold))
         #expect(Wordmark.wantsPlainVariant(paleColor))

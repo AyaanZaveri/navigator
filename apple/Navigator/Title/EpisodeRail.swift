@@ -16,7 +16,13 @@ struct EpisodeRail: View {
     let fallback: URL?
     let play: (SeriesEpisode) -> Void
     let selectSeason: (Int) -> Void
-    var download: ((SeriesEpisode) -> Void)? = nil
+    #if os(iOS)
+    /// Download controls for the season and its episodes; nil hides them.
+    var downloadState: TitleDownloadState?
+    @Environment(AppModel.self) private var app
+    @Environment(DownloadManager.self) private var downloads
+    @Environment(HapticsService.self) private var haptics
+    #endif
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var scrolledID: String?
@@ -25,8 +31,11 @@ struct EpisodeRail: View {
         let layout = EpisodeCardLayout(availableWidth: metrics.width, fontScale: TypeRole.body.fontScale(at: dynamicTypeSize))
         let episodes = model.seasonEpisodes
         VStack(alignment: .leading, spacing: 0) {
-            SeasonMenu(seasons: model.seasons, selected: model.season, choose: selectSeason)
-                .padding(.horizontal, metrics.gutter)
+            HStack(spacing: Spacing.s) {
+                SeasonMenu(seasons: model.seasons, selected: model.season, choose: selectSeason)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, metrics.gutter)
             if model.isLoadingEpisodes {
                 ProgressView()
                     .tint(Palette.foreground)
@@ -40,15 +49,8 @@ struct EpisodeRail: View {
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: EpisodeCardLayout.gap) {
                         ForEach(episodes) { episode in
-                            EpisodeCard(
-                                episode: episode,
-                                catalog: model.catalogEpisode(episode),
-                                layout: layout,
-                                fallback: fallback,
-                                play: { play(episode) },
-                                download: download.map { action in { action(episode) } }
-                            )
-                            .id(episode.id)
+                            card(episode, layout: layout)
+                                .id(episode.id)
                         }
                     }
                     .scrollTargetLayout()
@@ -66,6 +68,43 @@ struct EpisodeRail: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("episode-carousel")
+    }
+
+    private var seasonName: String {
+        model.seasons.first { $0.number == model.season }?.name ?? "Season \(model.season)"
+    }
+
+    private func card(_ episode: SeriesEpisode, layout: EpisodeCardLayout) -> EpisodeCard {
+        var card = EpisodeCard(
+            episode: episode,
+            catalog: model.catalogEpisode(episode),
+            layout: layout,
+            fallback: fallback,
+            play: { play(episode) }
+        )
+        #if os(iOS)
+        if let downloadState, episode.isPlayable {
+            card.downloadPhase = downloadState.phase(for: episode.item.id, account: app.downloadAccount, downloads: downloads)
+            card.download = { [app, downloads, haptics] in
+                guard let service = app.service else { return }
+                downloadState.download(episode.item, zoomSource: StreamZoom.episode(episode.coordinates), service: service,
+                                       downloads: downloads, haptics: haptics)
+            }
+            // The whole season is offered on every card while another
+            // episode of it is missing from the device.
+            let account = app.downloadAccount
+            let missing = model.seasonEpisodes.filter {
+                $0.isPlayable && downloadState.phase(for: $0.item.id, account: account, downloads: downloads) == .none
+            }
+            if missing.contains(where: { $0.id != episode.id }) {
+                // The episodes sheet reviews the season and matches the
+                // chosen release across it.
+                let season = model.season
+                card.downloadSeason = ("Download \(seasonName)", { downloadState.batch = .season(season) })
+            }
+        }
+        #endif
+        return card
     }
 
     private func focus(_ episodes: [SeriesEpisode]) {
@@ -265,7 +304,30 @@ struct EpisodeCard: View {
     let layout: EpisodeCardLayout
     let fallback: URL?
     let play: () -> Void
-    var download: (() -> Void)? = nil
+    /// What a tap does, for VoiceOver.
+    var hint = "Find streams for this episode"
+    /// Facts in place of the time left, rating and date, such as a
+    /// download's size.
+    var factsOverride: [EpisodeFact]?
+    /// Shorter forms of `factsOverride`, tried in order when it does not
+    /// fit on one line.
+    var factsAlternatives: [[EpisodeFact]] = []
+    #if os(iOS)
+    /// The download ring in the still's corner; nil or `.none` hides it.
+    var downloadPhase: DownloadPhase?
+    /// Offered in the context menu while the episode is not saved.
+    var download: (() -> Void)?
+    /// Downloads the rest of the season, from the context menu.
+    var downloadSeason: (title: String, action: () -> Void)?
+    /// The context menu's first item, when a tap does something other than
+    /// play, as on a download that is still on its way.
+    var primary: (title: String, systemImage: String)?
+    /// Removes the saved file, from the context menu.
+    var remove: (title: String, action: () -> Void)?
+    /// A small download ring at the start of the facts line, in place of
+    /// the corner badge.
+    var factsRing: DownloadPhase?
+    #endif
 
     @Environment(AppModel.self) private var model
     @Environment(HapticsService.self) private var haptics
@@ -291,14 +353,20 @@ struct EpisodeCard: View {
         .zoomSource(StreamZoom.episode(episode.coordinates), cornerRadius: Radius.card)
         #if os(iOS)
         .contextMenu {
-            Button("Play", systemImage: "play.fill", action: play)
-            if let download {
+            Button(primary?.title ?? "Play", systemImage: primary?.systemImage ?? "play.fill", action: play)
+            if let download, downloadPhase == DownloadPhase.none {
                 Button("Download episode", systemImage: "arrow.down.circle", action: download)
+            }
+            if let downloadSeason {
+                Button(downloadSeason.title, systemImage: "square.and.arrow.down.on.square", action: downloadSeason.action)
+            }
+            if let remove {
+                Button(remove.title, systemImage: "trash", role: .destructive, action: remove.action)
             }
         }
         #endif
         .accessibilityLabel(accessibilityText)
-        .accessibilityHint("Find streams for this episode")
+        .accessibilityHint(hint)
         .accessibilityIdentifier("episode-card-\(episode.coordinates.season)-\(episode.coordinates.episode)")
         .task(id: stillURL) { await loadMaterial() }
     }
@@ -309,6 +377,16 @@ struct EpisodeCard: View {
             copy
         }
         .frame(width: size.width, height: size.height)
+        #if os(iOS)
+        .overlay(alignment: .topTrailing) {
+            if let downloadPhase, downloadPhase != .none {
+                EpisodeDownloadBadge(phase: downloadPhase)
+                    .padding(Spacing.s)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.5, anchor: .topTrailing).combined(with: .opacity))
+            }
+        }
+        .animation(Motion.easeOut(0.2), value: downloadPhase == nil || downloadPhase == DownloadPhase.none)
+        #endif
         .clipShape(shape)
         .overlay { shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1) }
         .contentShape(shape)
@@ -381,7 +459,7 @@ struct EpisodeCard: View {
             // The copy keeps all its lines; the space above the facts gives way.
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 6)
-            EpisodeFactsLine(facts: facts, progress: episode.timeLeft == nil ? nil : episode.userData.progress)
+            factsLine
         }
         .multilineTextAlignment(.leading)
         .padding(.horizontal, Spacing.m)
@@ -391,6 +469,21 @@ struct EpisodeCard: View {
         .padding(.top, layout.artworkHeight)
     }
 
+    private var factsLine: EpisodeFactsLine {
+        var line = EpisodeFactsLine(facts: facts, progress: episode.timeLeft == nil ? nil : episode.userData.progress)
+        line.alternatives = factsAlternatives
+        #if os(iOS)
+        // While the file downloads, its ring takes the watch bar's place,
+        // so the line never shows two kinds of progress. The bar and the
+        // time left return when the file is ready.
+        if let factsRing {
+            line.ring = factsRing
+            line.progress = nil
+        }
+        #endif
+        return line
+    }
+
     private var title: String { episode.item.name.isEmpty ? (catalog?.name ?? "Episode \(episode.coordinates.episode)") : episode.item.name }
 
     private var overview: String? {
@@ -398,11 +491,15 @@ struct EpisodeCard: View {
         return (text?.isEmpty == false ? text : nil) ?? catalog?.overview
     }
 
-    var facts: [EpisodeFact] { EpisodeFact.facts(episode: episode, catalog: catalog) }
+    var facts: [EpisodeFact] { factsOverride ?? EpisodeFact.facts(episode: episode, catalog: catalog) }
 
     private var accessibilityText: String {
-        ([TitleFormat.episodeCode(season: episode.coordinates.season, episode: episode.coordinates.episode), title]
-            + facts.map(\.spoken) + [overview].compactMap { $0 }).joined(separator: ", ")
+        var download: String?
+        #if os(iOS)
+        if let downloadPhase, downloadPhase != .none { download = downloadPhase.spokenValue }
+        #endif
+        return ([TitleFormat.episodeCode(season: episode.coordinates.season, episode: episode.coordinates.episode), title]
+            + [download].compactMap { $0 } + facts.map(\.spoken) + [overview].compactMap { $0 }).joined(separator: ", ")
     }
 
     private func loadMaterial() async {
@@ -457,12 +554,40 @@ struct EpisodeFactsLine: View {
     var color = Color(hex: 0xDEDEDE)
     var separatorColor = Color(hex: 0xC7C7C7)
     var imdbColor = Color(hex: 0xF5C518)
+    /// Shorter sets of facts, tried in order when `facts` does not fit.
+    var alternatives: [[EpisodeFact]] = []
+    #if os(iOS)
+    /// A download ring before the facts, such as a transfer's size.
+    var ring: DownloadPhase?
+    #endif
 
     private static let text = TypeRole(face: .medium, size: 13, lineHeight: 18, textStyle: .footnote)
     private static let separator = TypeRole(face: .bold, size: 14, lineHeight: 18, textStyle: .footnote)
 
     var body: some View {
+        if alternatives.isEmpty {
+            row(facts)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                row(facts)
+                ForEach(Array(alternatives.enumerated()), id: \.offset) { _, facts in
+                    row(facts)
+                }
+            }
+        }
+    }
+
+    private func row(_ facts: [EpisodeFact]) -> some View {
         HStack(spacing: 0) {
+            #if os(iOS)
+            if let ring {
+                // Sized to the digits of the 13-point text, with a line
+                // about as heavy as its strokes, in the progress bar's
+                // colors.
+                DownloadRing(phase: ring, diameter: 12, tint: color, track: Color.white.opacity(0.25), stroke: 1.5)
+                    .padding(.trailing, 6)
+            }
+            #endif
             if let progress {
                 Capsule()
                     .fill(Color.white.opacity(0.25))

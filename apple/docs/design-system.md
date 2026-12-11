@@ -249,13 +249,6 @@ To add an icon that mobile does not import yet, add its name to
 `compact` and `compactIcon`. On tvOS all of these use the system focus
 styles.
 
-The title's Play button stays wide when resuming. Keep the play icon and
-time left in a centered label, with Resume when there is room. Use a
-36 × 3-point progress track in the action's quieter detail color. It never
-grows with the button. On narrow layouts, keep the time left beside the
-icon, then shorten it or fall back to the verb when needed. VoiceOver
-reads the action, episode (if present) and full time left.
-
 ### Artwork
 
 - `ArtworkImage(url:)` or `ArtworkImage(sources:)` loads server artwork into

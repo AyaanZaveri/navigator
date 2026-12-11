@@ -7,6 +7,8 @@ import Foundation
 /// uses, Lucide Lab icons, and Navigator glyphs drawn on the Lucide grid.
 /// Draw them with the app's `LucideIcon` view.
 public enum Lucide: String, CaseIterable, Sendable {
+    /// Lucide `arrow-down` (`ArrowDown` in the Apple app only).
+    case arrowDown = "arrow-down"
     /// Lucide `arrow-right` (`ArrowRight` in mobile).
     case arrowRight = "arrow-right"
     /// Lucide `book-user` (`BookUser` in the Apple app only).
@@ -166,6 +168,11 @@ public enum Lucide: String, CaseIterable, Sendable {
     /// The SVG elements on the 24 x 24 grid.
     public var elements: [IconElement] {
         switch self {
+        case .arrowDown:
+            [
+                .path("M12 5v14"),
+                .path("m19 12-7 7-7-7"),
+            ]
         case .arrowRight:
             [
                 .path("M5 12h14"),

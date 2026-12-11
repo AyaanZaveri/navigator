@@ -232,17 +232,33 @@ public enum Wordmark {
         return CGSize(width: height * optical, height: height)
     }
 
+    /// The logo's ink size on the player's loading screen, sized by
+    /// `opticalHeight` like the title page and capped by `slot`.
+    // reference is 18% of the short side (72 pt on a landscape phone, at
+    // most 112): big enough to read as the title, not as a loader.
+    public static func playerLoadingSize(slot: CGSize, shortSide: Double, aspect: Double?, bounds: WordmarkBounds?) -> CGSize {
+        let maxWidth = max(1, Double(slot.width)), maxHeight = max(1, Double(slot.height))
+        let reference = min(max(1, shortSide) * 0.18, 112)
+        guard let optical = opticalAspect(aspect: aspect, bounds: bounds) else {
+            return CGSize(width: maxWidth, height: min(maxHeight, reference))
+        }
+        let height = min(opticalHeight(aspect: optical, reference: reference, minimum: 1, maximum: maxHeight), maxWidth / optical)
+        return CGSize(width: height * optical, height: height)
+    }
+
     /// The chroma (0...1) above which a pixel counts as colored.
     public static let colorfulChroma = 0.15
 
-    /// How a logo draws over the white wash light mode puts behind it.
+    /// How a logo draws over the surface behind it: the white wash in
+    /// light mode, or dark artwork, a dark card or the dark page.
     public enum Treatment: Equatable, Sendable {
-        /// As it is: dark mode, dark marks, colored marks, opaque tiles.
+        /// As it is: marks that already contrast, colored marks, opaque tiles.
         case none
-        /// A pale, colorless logo (white, gray, cream) with its lightness
-        /// inverted, so it draws in near-black ink like the text around it.
-        /// Inverting also turns a logo's own dark drop shadow into a pale
-        /// glow, which disappears on white instead of smudging.
+        /// A colorless logo with its lightness inverted. In light mode a
+        /// pale one (white, gray, cream) draws in near-black ink like the
+        /// text around it, and its dark drop shadow turns into a pale glow
+        /// that disappears on white. On a dark surface a near-black one
+        /// draws in white.
         case ink
     }
 
@@ -250,10 +266,17 @@ public enum Wordmark {
     static let inkColorfulShare = 0.05
     /// Ink at least this bright (white is 1) is inverted.
     static let inkLuminance = 0.45
+    /// On a dark surface, ink at most this bright is inverted, if its
+    /// brightest tenth stays below `darkInkHighlight` too. A mid-gray or
+    /// two-tone logo keeps its look.
+    static let darkInkLuminance = 0.08
+    static let darkInkHighlight = 0.2
 
     public static func treatment(_ analysis: WordmarkAnalysis?, light: Bool) -> Treatment {
-        guard light, let analysis, analysis.coverage > 0, analysis.coverage < 0.95 else { return .none }
-        return analysis.luminance >= inkLuminance && analysis.colorfulShare < inkColorfulShare ? .ink : .none
+        guard let analysis, analysis.coverage > 0, analysis.coverage < 0.95,
+              analysis.colorfulShare < inkColorfulShare else { return .none }
+        if light { return analysis.luminance >= inkLuminance ? .ink : .none }
+        return analysis.luminance <= darkInkLuminance && analysis.highlightLuminance <= darkInkHighlight ? .ink : .none
     }
 
     /// True for a logo light mode replaces with the title's plain logo when

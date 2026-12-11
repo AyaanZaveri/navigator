@@ -233,10 +233,11 @@ public struct PlayerSkipAnchor: Equatable, Sendable {
     /// The touch target's height around the capsule.
     public var touchHeight: Double
     public var fontSize: Double
-    /// The chevrons glyph's box; the glyph is 10/24 of it tall.
+    /// The chevrons glyph's box; the glyph is 10/24 of it tall. At 22 the
+    /// glyph and its stroke stand as tall as the label's capitals.
     public var iconSize: Double
     /// Stroke width on Lucide's 24-point grid: heavier than the default 2,
-    /// so the glyph weighs as much as the semibold label.
+    /// so the glyph's 2-point stem matches the semibold label's.
     public var iconStroke: Double
 
     /// - Parameter chromeTop: from the window bottom to just above the
@@ -247,7 +248,7 @@ public struct PlayerSkipAnchor: Equatable, Sendable {
         pillHeight = (40 * scale).rounded()
         touchHeight = max(48, pillHeight + 8)
         fontSize = (15 * scale).rounded()
-        iconSize = (26 * scale).rounded()
+        iconSize = (22 * scale).rounded()
         iconStroke = 2.25
         self.trailing = trailing
 

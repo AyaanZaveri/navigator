@@ -52,6 +52,16 @@ struct LayoutMetrics: Equatable {
     /// Section heading role for the current width.
     var sectionTitleRole: TypeRole { isRoomy ? .title : .sectionTitle }
 
+    /// Room under the last row of a page that scrolls under the bottom
+    /// safe area.
+    // clears the floating tab bar on phones (90 pt covers bar + home
+    // indicator), or just the home indicator when tabs sit at the top on a
+    // roomy ipad. a fixed floor, not the inset alone, because the inset
+    // shrinks while the stream page hides the tab bar.
+    func endClearance(bottomInset: CGFloat) -> CGFloat {
+        isRoomy ? max(bottomInset, 16) + 8 : max(bottomInset, 90) + 16
+    }
+
     // MARK: Hero
 
     /// About 68% of the height in landscape and a cinematic share in
