@@ -12,9 +12,7 @@ import SwiftUI
 /// code, keeps the solid bar on iOS 18, becomes the top tab bar on iPad and
 /// the focus-driven top bar on Apple TV, and brings keyboard, VoiceOver and
 /// scroll-edge behavior for free. `.tabBarOnly` keeps iPad from turning it
-/// into a sidebar, as `sidebarAdaptable={false}` does on mobile. On iPad the
-/// bar is forced compact, so it matches the iPhone bar at the bottom instead
-/// of the text-only bar at the top.
+/// into a sidebar, as `sidebarAdaptable={false}` does on mobile.
 struct MainTabView: View {
     @Environment(AppRouter.self) private var router
     /// What the bar shows as selected. It follows the router's tab, and
@@ -29,21 +27,19 @@ struct MainTabView: View {
     @State private var askShown = false
     /// The title Ask Navigator opened over, held while it is open.
     @State private var askContext = AskContext.none
-    /// The window's real size class, handed back to each tab's pages.
-    @Environment(\.horizontalSizeClass) private var windowSizeClass
     #endif
 
     var body: some View {
         TabView(selection: $selection) {
             Tab(value: ShellTab.app(.home)) {
-                TabStack(tab: .home, sizeClass: pageSizeClass) { HomeView() }
+                TabStack(tab: .home) { HomeView() }
             } label: {
                 TabLabel(tab: .home, selected: router.tab == .home)
             }
             .accessibilityIdentifier(AppTab.home.accessibilityIdentifier)
 
             Tab(value: ShellTab.app(.search)) {
-                TabStack(tab: .search, sizeClass: pageSizeClass) { SearchView() }
+                TabStack(tab: .search) { SearchView() }
             } label: {
                 TabLabel(tab: .search, selected: router.tab == .search)
             }
@@ -51,7 +47,7 @@ struct MainTabView: View {
 
             #if os(iOS)
             Tab(value: ShellTab.app(.downloads)) {
-                TabStack(tab: .downloads, sizeClass: pageSizeClass) { DownloadsScreen() }
+                TabStack(tab: .downloads) { DownloadsScreen() }
             } label: {
                 TabLabel(tab: .downloads, selected: router.tab == .downloads)
             }
@@ -61,7 +57,7 @@ struct MainTabView: View {
             #endif
 
             Tab(value: ShellTab.app(.settings)) {
-                TabStack(tab: .settings, sizeClass: pageSizeClass) { SettingsView() }
+                TabStack(tab: .settings) { SettingsView() }
             } label: {
                 TabLabel(tab: .settings, selected: router.tab == .settings)
             }
@@ -79,12 +75,6 @@ struct MainTabView: View {
             #endif
         }
         .tabViewStyle(.tabBarOnly)
-        #if os(iOS)
-        // compact makes ipad draw the iphone bar: icons with titles at the
-        // bottom and the ship on its own. the top text-only bar looked messy
-        // over the artwork. each tab gets the real size class back below.
-        .environment(\.horizontalSizeClass, .compact)
-        #endif
         .tint(Palette.foreground)
         .onChange(of: router.tab, initial: true) { _, tab in selection = .app(tab) }
         .onChange(of: selection) { _, tab in select(tab) }
@@ -100,17 +90,6 @@ struct MainTabView: View {
 }
 
 extension MainTabView {
-    /// The size class the tabs' pages see: the window's own on iOS, so
-    /// iPad layouts, sheets and split lists stay regular under the compact
-    /// bar. Other platforms keep the environment as it is.
-    private var pageSizeClass: UserInterfaceSizeClass? {
-        #if os(iOS)
-        windowSizeClass
-        #else
-        nil
-        #endif
-    }
-
     /// Picking a tab moves the router there. Picking the ship opens Ask
     /// Navigator and leaves the current tab selected.
     private func select(_ tab: ShellTab) {
@@ -150,8 +129,6 @@ private struct TabStack<Root: View>: View {
     @Namespace private var zoom
 
     let tab: AppTab
-    /// The window's size class, or nil to leave the environment alone.
-    let sizeClass: UserInterfaceSizeClass?
     @ViewBuilder let root: Root
 
     var body: some View {
@@ -163,19 +140,5 @@ private struct TabStack<Root: View>: View {
                 }
         }
         .environment(\.zoomNamespace, zoom)
-        .modifier(SizeClassRestore(sizeClass: sizeClass))
-    }
-}
-
-/// Puts the window's size class back under the compact tab bar.
-private struct SizeClassRestore: ViewModifier {
-    let sizeClass: UserInterfaceSizeClass?
-
-    func body(content: Content) -> some View {
-        if let sizeClass {
-            content.environment(\.horizontalSizeClass, sizeClass)
-        } else {
-            content
-        }
     }
 }
