@@ -386,6 +386,55 @@ struct TitleDownloadButton: View {
 
 // MARK: Episode badge
 
+/// An episode card's facts for its download, shared by the title page and
+/// the downloaded title page so both cards read the same: the time left or
+/// runtime and the size once saved, or the transfer while on its way.
+enum DownloadEpisodeFacts {
+    static func facts(_ record: DownloadRecord?, phase: DownloadPhase) -> [EpisodeFact] {
+        func fact(_ text: String) -> EpisodeFact { EpisodeFact(text: text, spoken: text) }
+        switch phase {
+        case .ready:
+            guard let record else { return [fact(phase.label)] }
+            var facts: [EpisodeFact] = []
+            if let episode = SeriesEpisode(download: record), let left = episode.timeLeft {
+                facts.append(EpisodeFact(text: left.label, spoken: left.spoken))
+            } else if record.isPlayed {
+                facts.append(fact("Watched"))
+            } else if let duration = record.durationSeconds, duration > 0 {
+                facts.append(fact(runtime(duration)))
+            }
+            facts.append(fact(DownloadDisplay.bytes(record.receivedBytes)))
+            return facts
+        case .transferring(_?):
+            guard let record else { return [fact(phase.label)] }
+            return [fact(DownloadDisplay.amount(record))] + (DownloadDisplay.speed(record).map { [fact($0)] } ?? [])
+        case .paused:
+            guard let record else { return [fact(phase.label)] }
+            return [fact("Paused"), fact(DownloadDisplay.amount(record))]
+        case .failed:
+            return [fact("Download failed")]
+        case .none, .preparing, .queued, .waiting, .transferring(nil):
+            return [fact(phase.label)]
+        }
+    }
+
+    /// While bytes arrive, the line first drops the total, then the speed.
+    static func shorter(_ record: DownloadRecord?) -> [[EpisodeFact]] {
+        guard let record, let speed = DownloadDisplay.speed(record) else { return [] }
+        let received = DownloadDisplay.bytes(record.receivedBytes)
+        return [
+            [EpisodeFact(text: received, spoken: received), EpisodeFact(text: speed, spoken: speed)],
+            [EpisodeFact(text: received, spoken: received)],
+        ]
+    }
+
+    /// "2h 46m" or "48m".
+    static func runtime(_ seconds: Double) -> String {
+        let minutes = Int((seconds / 60).rounded())
+        return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
+    }
+}
+
 /// The ring in the corner of an episode card while the episode downloads
 /// or once it is saved. Cards are always dark, so the ring sits on a dark
 /// disc in white.

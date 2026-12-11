@@ -89,7 +89,18 @@ struct EpisodeRail: View {
         #if os(iOS)
         if let chooseVersion, episode.isPlayable { card.chooseVersion = { chooseVersion(episode) } }
         if let downloadState, episode.isPlayable {
-            card.downloadPhase = downloadState.phase(for: episode.item.id, account: app.downloadAccount, downloads: downloads)
+            let phase = downloadState.phase(for: episode.item.id, account: app.downloadAccount, downloads: downloads)
+            card.downloadPhase = phase
+            // as on the downloads page: a small ring starts the facts line,
+            // and the transfer takes the date's place until the file is saved
+            if phase != .none {
+                card.factsRing = phase
+                if phase != .ready {
+                    let record = downloads.record(forItem: episode.item.id, account: app.downloadAccount)
+                    card.factsOverride = DownloadEpisodeFacts.facts(record, phase: phase)
+                    card.factsAlternatives = DownloadEpisodeFacts.shorter(record)
+                }
+            }
             card.download = { [app, downloads, haptics] in
                 guard let service = app.service else { return }
                 downloadState.download(episode.item, zoomSource: StreamZoom.episode(episode.coordinates), service: service,
@@ -320,7 +331,8 @@ struct EpisodeCard: View {
     #if os(iOS)
     /// "Choose a version" in the context menu; nil hides it.
     var chooseVersion: (() -> Void)?
-    /// The download ring in the still's corner; nil or `.none` hides it.
+    /// Where the episode's download stands, for the context menu and
+    /// VoiceOver. The ring itself is `factsRing`.
     var downloadPhase: DownloadPhase?
     /// Offered in the context menu while the episode is not saved.
     var download: (() -> Void)?
@@ -331,8 +343,7 @@ struct EpisodeCard: View {
     var primary: (title: String, systemImage: String)?
     /// Removes the saved file, from the context menu.
     var remove: (title: String, systemImage: String, action: () -> Void)?
-    /// A small download ring at the start of the facts line, in place of
-    /// the corner badge.
+    /// A small download ring at the start of the facts line.
     var factsRing: DownloadPhase?
     #endif
 
@@ -391,16 +402,6 @@ struct EpisodeCard: View {
             copy
         }
         .frame(width: size.width, height: size.height)
-        #if os(iOS)
-        .overlay(alignment: .topTrailing) {
-            if let downloadPhase, downloadPhase != .none {
-                EpisodeDownloadBadge(phase: downloadPhase)
-                    .padding(Spacing.s)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.5, anchor: .topTrailing).combined(with: .opacity))
-            }
-        }
-        .animation(Motion.easeOut(0.2), value: downloadPhase == nil || downloadPhase == DownloadPhase.none)
-        #endif
         .clipShape(shape)
         .overlay { shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1) }
         .contentShape(shape)
@@ -488,11 +489,11 @@ struct EpisodeCard: View {
         line.alternatives = factsAlternatives
         #if os(iOS)
         // While the file downloads, its ring takes the watch bar's place,
-        // so the line never shows two kinds of progress. The bar and the
-        // time left return when the file is ready.
+        // so the line never shows two kinds of progress. Once saved, the
+        // check stays beside the bar and the time left.
         if let factsRing {
             line.ring = factsRing
-            line.progress = nil
+            if factsRing != .ready { line.progress = nil }
         }
         #endif
         return line
