@@ -2,9 +2,9 @@ import NavigatorKit
 import NavigatorPlayer
 import SwiftUI
 
-/// Host-drawn text subtitles in the web style: Sunghyun Sans Medium with a
-/// black outline and a soft shadow, no box. Size, color and outline follow
-/// the viewer's Subtitles settings; the defaults are the web defaults.
+/// Host-drawn text subtitles: Sunghyun Sans Medium with a black outline and
+/// a faint halo, no box. Size, color and outline follow the viewer's
+/// Subtitles settings, with the same choices as the web player.
 struct PlayerSubtitleText: View {
     let text: String
     /// The width-based size before the viewer's size choice.
@@ -31,8 +31,10 @@ struct PlayerSubtitleText: View {
                 .foregroundStyle(Color(subtitle: color))
         }
         .multilineTextAlignment(.center)
-        // no outline means no shadow either, as on the web
-        .shadow(color: .black.opacity(outline == .none ? 0 : 0.65), radius: 2, y: 1)
+        // Combine the outline and fill before shadowing so the glyph copies
+        // do not cast overlapping shadows. Keep the edge sharp, not raised.
+        .compositingGroup()
+        .shadow(color: .black.opacity(outline == .none ? 0 : 0.3), radius: 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
         .accessibilityIdentifier("player-subtitle")

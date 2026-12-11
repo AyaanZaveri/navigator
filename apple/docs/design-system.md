@@ -169,6 +169,17 @@ Derive a variant with `role.face(.bold)` or `role.size(18)`. `size(_:)` keeps
 the line height ratio. On tvOS every role scales by 1.7 for the viewing
 distance, so do not pass TV sizes yourself.
 
+### Playback subtitles
+
+Keep text subtitles in Sunghyun Sans Medium with a black outline and no
+background box. Use the outline as the main contrast edge. Combine the
+outline and text fill into one compositing group before applying a single
+centered black shadow at 30% opacity with a 1-point radius. Do not apply a
+shadow to each outline copy. Keep the Thin, Strong and None outline choices.
+None disables both the outline and shadow. Use the same renderer in playback
+and the subtitle appearance preview. Picture subtitles keep their authored
+appearance.
+
 ### Bars
 
 `BarAppearance.apply()` runs once at launch on iOS. It sets Sunghyun Sans on
