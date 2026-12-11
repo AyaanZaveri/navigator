@@ -10,6 +10,8 @@ on:
       - desktop/src/main.rs
       - desktop/src/mpv.rs
       - desktop/src/player.rs
+      - desktop/src/render.rs
+      - desktop/src/speed_change_probe.rs
       - scripts/fetch-desktop-libs.mjs
 
 permissions:
@@ -51,10 +53,10 @@ jobs:
       - name: Download pinned playback libraries
         if: runner.os != 'Linux'
         run: node scripts/fetch-desktop-libs.mjs
-      - name: Check that speed changes keep the audio chain
+      - name: Check audio chain and rendered marker movement
         shell: bash
         env:
           LIBMPV: ${{ matrix.libmpv }}
         run: |
           case "$LIBMPV" in /*) path="$LIBMPV" ;; *) path="$GITHUB_WORKSPACE/$LIBMPV" ;; esac
-          NAVIGATOR_TEST_LIBMPV="$path" cargo test --manifest-path desktop/Cargo.toml --locked speed_change_keeps_audio_chain -- --ignored --nocapture
+          NAVIGATOR_TEST_LIBMPV="$path" cargo test --manifest-path desktop/Cargo.toml --locked speed_change_keeps_ -- --ignored --nocapture --test-threads=1

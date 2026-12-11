@@ -214,6 +214,76 @@ impl RenderContext {
         })
     }
 
+    /// Test-only CPU renderer. It uses the same libmpv frame scheduling as the
+    /// app, but needs no window, display server, or GPU.
+    #[cfg(test)]
+    pub(crate) fn new_software(mpv: Arc<Mpv>) -> Result<Self, String> {
+        // SAFETY: the function types match mpv's render.h and client.h.
+        let api = unsafe {
+            Api {
+                create: mpv.symbol("mpv_render_context_create")?,
+                render: mpv.symbol("mpv_render_context_render")?,
+                set_update_callback: mpv.symbol("mpv_render_context_set_update_callback")?,
+                update: mpv.symbol("mpv_render_context_update")?,
+                get_info: mpv.symbol("mpv_render_context_get_info")?,
+                clock: match mpv.symbol("mpv_get_time_ns") {
+                    Ok(f) => Clock::Ns(f),
+                    Err(_) => Clock::Us(mpv.symbol("mpv_get_time_us")?),
+                },
+                free: mpv.symbol("mpv_render_context_free")?,
+                #[cfg(windows)]
+                report_swap: mpv.symbol("mpv_render_context_report_swap")?,
+            }
+        };
+        let mut params = [
+            Param {
+                kind: PARAM_API_TYPE,
+                data: c"sw".as_ptr().cast_mut().cast(),
+            },
+            Param {
+                kind: PARAM_INVALID,
+                data: ptr::null_mut(),
+            },
+        ];
+        let mut ctx = ptr::null_mut();
+        // SAFETY: valid initialized mpv handle and terminated parameter array.
+        let code = unsafe { (api.create)(&mut ctx, mpv.handle(), params.as_mut_ptr()) };
+        if code < 0 {
+            return Err(format!("Software render context: {}", mpv.error(code)));
+        }
+        Ok(Self { api, ctx, mpv, on_update: None, depth: 8 })
+    }
+
+    /// Draws RGB0 pixels into a CPU buffer and waits for the target display time.
+    #[cfg(test)]
+    pub(crate) fn draw_software(&self, pixels: &mut [u32], width: i32, height: i32) -> Result<(), String> {
+        const SW_SIZE: c_int = 17;
+        const SW_FORMAT: c_int = 18;
+        const SW_STRIDE: c_int = 19;
+        const SW_POINTER: c_int = 20;
+        assert!(width > 0 && height > 0);
+        assert_eq!(pixels.len(), width as usize * height as usize);
+        let mut size = [width, height];
+        let mut stride = width as usize * std::mem::size_of::<u32>();
+        let mut block = 1i32;
+        let mut params = [
+            Param { kind: SW_SIZE, data: size.as_mut_ptr().cast() },
+            Param { kind: SW_FORMAT, data: c"rgb0".as_ptr().cast_mut().cast() },
+            Param { kind: SW_STRIDE, data: (&raw mut stride).cast() },
+            Param { kind: SW_POINTER, data: pixels.as_mut_ptr().cast() },
+            Param { kind: PARAM_BLOCK_FOR_TARGET_TIME, data: (&raw mut block).cast() },
+            Param { kind: PARAM_INVALID, data: ptr::null_mut() },
+        ];
+        // SAFETY: RGB0 writes four bytes per pixel. The u32 buffer has the
+        // required alignment and exactly stride * height writable bytes.
+        let code = unsafe { (self.api.render)(self.ctx, params.as_mut_ptr()) };
+        if code < 0 {
+            Err(format!("Software frame: {}", self.mpv.error(code)))
+        } else {
+            Ok(())
+        }
+    }
+
     /// Called on one of mpv's threads when a frame is ready or, with advanced control, when `update` must run.
     pub fn on_update(&mut self, f: impl Fn() + Send + Sync + 'static) {
         let boxed: Box<OnUpdate> = Box::new(Box::new(f));
