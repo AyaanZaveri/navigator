@@ -83,6 +83,22 @@ struct TitleScreen: View {
 
     private var metadata: MetadataClient { metadataSettings?.client ?? MetadataClient() }
 
+    private func titleToolbar(_ page: TitlePageGeometry) -> TitleToolbar {
+        var toolbar = TitleToolbar(
+            header: header,
+            page: page,
+            title: model.item.name,
+            logoURL: logoURL,
+            plainTitle: plainLogoTitle,
+            waitsForPlainTitle: plainLogoTitle == nil && model.isLoadingDetails,
+            back: { dismiss() }
+        )
+        #if os(iOS)
+        toolbar.ask = AskContext(page: model)
+        #endif
+        return toolbar
+    }
+
     #if os(iOS)
     private var endEdges: Edge.Set { [.top, .bottom] }
     private func endClearance(_ metrics: LayoutMetrics, _ proxy: GeometryProxy) -> CGFloat {
@@ -131,15 +147,7 @@ struct TitleScreen: View {
                 }
                 .accessibilityIdentifier("title-scroll")
                 .headerScrollEdge(height: page.toolbar.height, shown: scrollEdgeShown) {
-                    TitleToolbar(
-                        header: header,
-                        page: page,
-                        title: model.item.name,
-                        logoURL: logoURL,
-                        plainTitle: plainLogoTitle,
-                        waitsForPlainTitle: plainLogoTitle == nil && model.isLoadingDetails,
-                        back: { dismiss() }
-                    )
+                    titleToolbar(page)
                 }
                 // runs under the bottom bars too; the padding above clears
                 // them.
@@ -788,6 +796,10 @@ struct TitleToolbar: View {
     let plainTitle: PlainLogoTitle?
     let waitsForPlainTitle: Bool
     let back: () -> Void
+    #if os(iOS)
+    /// The title Ask Navigator's ship button talks about. Nil hides it.
+    var ask: AskContext?
+    #endif
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -808,6 +820,16 @@ struct TitleToolbar: View {
             BackControl(action: back)
                 .padding(.leading, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
                 .padding(.top, toolbar.paddingTop)
+            #if os(iOS)
+            if let ask {
+                // mirrors back on the trailing edge, so the compact title
+                // stays centered between them
+                AskNavigatorButton(context: ask)
+                    .padding(.trailing, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
+                    .padding(.top, toolbar.paddingTop)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            #endif
         }
         .frame(height: toolbar.height)
         .ignoresSafeArea(edges: .top)
