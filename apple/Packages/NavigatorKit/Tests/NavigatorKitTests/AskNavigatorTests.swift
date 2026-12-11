@@ -90,4 +90,38 @@ struct AskNavigatorTests {
         #expect(sheet.contains("Cast: Cillian Murphy as J. Robert Oppenheimer"))
         #expect(AskTitleFacts.choiceLabel(title) == "Oppenheimer (2023 movie)")
     }
+
+    @Test func requestsNameEpisodesInEveryCommonForm() {
+        let s6e1 = EpisodeCoordinates(season: 6, episode: 1)
+        #expect(AskRequest.episode(in: "What’s s06e01 of Brooklyn nine nine called") == s6e1)
+        #expect(AskRequest.episode(in: "play S6 E1 of brooklyn 99") == s6e1)
+        #expect(AskRequest.episode(in: "brooklyn 99 6x01") == s6e1)
+        #expect(AskRequest.episode(in: "season 6 episode 1 of brooklyn nine-nine") == s6e1)
+        #expect(AskRequest.episode(in: "Season 6, ep 1") == s6e1)
+        #expect(AskRequest.episode(in: "episode 1 of season 6") == s6e1)
+        #expect(AskRequest.episode(in: "play severance") == nil)
+        #expect(AskRequest.episode(in: "blade runner 2049") == nil)
+        #expect(AskRequest.episode(in: "the 1920s") == nil)
+    }
+
+    @Test func onlyPlayWordsAskToPlay() {
+        #expect(AskRequest.asksToPlay("play breaking bad"))
+        #expect(AskRequest.asksToPlay("Watch the third episode"))
+        #expect(AskRequest.asksToPlay("put on severance"))
+        #expect(!AskRequest.asksToPlay("What’s s06e01 of Brooklyn nine nine called"))
+        #expect(!AskRequest.asksToPlay("who plays Jake in brooklyn 99"))
+        #expect(!AskRequest.asksToPlay("who directed severance"))
+    }
+
+    @Test func episodeSheetNamesTheEpisode() {
+        let show = CatalogTitle(id: "tt2467372", kind: .series, name: "Brooklyn Nine-Nine")
+        let episode = CatalogEpisode(id: "tt2467372:6:1", coordinates: EpisodeCoordinates(season: 6, episode: 1)!,
+                                     name: "Honeymoon", overview: "Jake and Amy go on their honeymoon.", thumbnail: nil,
+                                     releaseDate: "2019-01-10T00:00:00.000Z", runtimeLabel: "22 min", imdbRating: 8.1,
+                                     rating: nil, ratingSource: nil)
+        let sheet = AskTitleFacts.episodeSheet(show: show, episode: episode)
+        #expect(sheet.contains("Episode title: Honeymoon"))
+        #expect(sheet.contains("season 6, episode 1"))
+        #expect(sheet.contains("First aired: 2019-01-10"))
+    }
 }

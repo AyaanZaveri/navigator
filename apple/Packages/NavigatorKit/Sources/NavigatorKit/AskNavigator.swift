@@ -31,6 +31,39 @@ public struct AskTitleQuery: Hashable, Sendable {
     }
 }
 
+/// What a person's own words say, read by code. The small model drops an
+/// episode code such as "s06e01" and calls playTitle for a question, so
+/// these checks run on the request itself.
+public enum AskRequest {
+    /// The season and episode a request names: "s06e01", "S6 E1", "6x01",
+    /// "season 6 episode 1" or "episode 1 of season 6".
+    public static func episode(in text: String) -> EpisodeCoordinates? {
+        let text = text.lowercased()
+        let patterns: [Regex<(Substring, Substring, Substring)>] = [
+            /\bs(\d{1,2})\s*[ .\-]?\s*e(\d{1,3})\b/,
+            /\b(\d{1,2})x(\d{1,3})\b/,
+            /\bseason\s*(\d{1,2})\W+(?:episode|ep\.?|e)\s*(\d{1,3})\b/,
+        ]
+        for pattern in patterns {
+            if let match = text.firstMatch(of: pattern), let season = Int(match.1), let episode = Int(match.2) {
+                return EpisodeCoordinates(season: season, episode: episode)
+            }
+        }
+        // the episode first, then its season
+        if let match = text.firstMatch(of: /\b(?:episode|ep\.?)\s*(\d{1,3})\s+(?:of|in|from)\s+season\s*(\d{1,2})\b/),
+           let episode = Int(match.1), let season = Int(match.2) {
+            return EpisodeCoordinates(season: season, episode: episode)
+        }
+        return nil
+    }
+
+    /// True when the request asks to start something, not only to know
+    /// about it. "Who plays Jake" asks a question; "play it" does not.
+    public static func asksToPlay(_ text: String) -> Bool {
+        text.lowercased().contains(/\b(?:play|watch|start|put on|resume|continue|rewatch|stream|queue up)\b/)
+    }
+}
+
 /// What a title request resolved to.
 public enum AskTitleMatcher {
     /// Picks the title a request means from search results in the search
@@ -149,6 +182,35 @@ public enum AskTitleFacts {
         if let overview = title.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
             // the whole plot can crowd an 8k context over a few turns
             lines.append("Plot: \(overview.count > 360 ? String(overview.prefix(360)) + "…" : overview)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// One episode's facts from the provider: its name, air date, length
+    /// and plot.
+    public static func episodeSheet(show: CatalogTitle, episode: CatalogEpisode) -> String {
+        episodeSheet(show: show.name, at: episode.coordinates, name: episode.name,
+                     aired: episode.releaseDate.map { String($0.prefix(10)) }, length: episode.runtimeLabel,
+                     rating: episode.imdbRating, plot: episode.overview)
+    }
+
+    /// One episode's facts from the library, as the person's own files
+    /// name it. A two-part file covers its whole range.
+    public static func episodeSheet(show: String, episode: SeriesEpisode) -> String {
+        let minutes = episode.durationSeconds > 0 ? Int((episode.durationSeconds / 60).rounded()) : episode.item.runtimeMinutes
+        return episodeSheet(show: show, at: episode.coordinates, name: episode.item.name,
+                            aired: episode.releaseDate.map { $0.formatted(.iso8601.year().month().day()) },
+                            length: minutes.map { "\($0) min" }, rating: nil, plot: episode.item.overview)
+    }
+
+    private static func episodeSheet(show: String, at: EpisodeCoordinates, name: String, aired: String?,
+                                     length: String?, rating: Double?, plot: String?) -> String {
+        var lines = ["Show: \(show)", "Episode: season \(at.season), episode \(at.episode)", "Episode title: \(name)"]
+        if let aired, !aired.isEmpty { lines.append("First aired: \(aired)") }
+        if let runtime = TitleFormat.runtime(length) { lines.append("Length: \(runtime.text)") }
+        if let rating { lines.append("IMDb rating: \(String(format: "%.1f", rating))/10") }
+        if let plot = plot?.trimmingCharacters(in: .whitespacesAndNewlines), !plot.isEmpty {
+            lines.append("Plot: \(plot.count > 360 ? String(plot.prefix(360)) + "…" : plot)")
         }
         return lines.joined(separator: "\n")
     }

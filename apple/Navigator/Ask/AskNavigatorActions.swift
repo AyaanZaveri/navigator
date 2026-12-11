@@ -57,6 +57,9 @@ final class AskNavigatorActions {
     /// Titles the tools picked during one reply. The reply shows them as
     /// result rows, as the web shows its search results.
     private(set) var picked: [CatalogEntry] = []
+    /// The person's words for the current reply. The tools check them, as
+    /// the model drops episode codes and plays for questions.
+    var request = ""
 
     init(app: AppModel, settings: AppSettings, context: AskContext) {
         self.app = app
@@ -74,6 +77,14 @@ final class AskNavigatorActions {
     // MARK: Tools
 
     func play(title: String?, year: Int?, season: Int?, episode: Int?, episodeTitle: String?) async -> String {
+        // the code in the person's words wins: the model drops "s06e01"
+        let coded = AskRequest.episode(in: request)
+        let (season, episode) = (coded?.season ?? season, coded?.episode ?? episode)
+        // "what's s06e01 called" reached playTitle; a question answers
+        guard AskRequest.asksToPlay(request) else {
+            let answer = await facts(title: title, year: year, season: season, episode: episode)
+            return "notPlaying: The person asked a question, so nothing plays. Answer it from these facts.\n\(answer)"
+        }
         let intent = AskPlayRequest(season: season, episode: episode, episodeTitle: episodeTitle)
         guard app.service != nil else { return "notSignedIn: Playback needs a Jellyfin server. Say they can sign in from Settings." }
         guard let title = title?.trimmed, !isOnScreen(title, year: year) else {
@@ -106,21 +117,38 @@ final class AskNavigatorActions {
         }
     }
 
-    func facts(title: String?, year: Int?) async -> String {
-        guard let title = title?.trimmed, !isOnScreen(title, year: year) else {
-            guard let shown = context.title else { return "noTitle: Ask which title they mean." }
+    func facts(title: String?, year: Int?, season: Int? = nil, episode: Int? = nil) async -> String {
+        let coded = AskRequest.episode(in: request)
+        let (season, episode) = (coded?.season ?? season, coded?.episode ?? episode)
+        let shown: CatalogTitle
+        var entry: CatalogEntry?
+        if let title = title?.trimmed, !isOnScreen(title, year: year) {
+            switch await find(title, year: year, preferLibrary: false) {
+            case let .found(found): (shown, entry) = (found.title, found)
+            case .missing: return "notFound: No title matches \"\(title)\"."
+            case .failed: return "searchFailed: Search is not available right now."
+            }
+        } else {
+            guard let title = context.title else { return "noTitle: Ask which title they mean." }
+            shown = title
+        }
+        guard shown.kind != .movie, season != nil || episode != nil else {
             onActivity("Reading about \(shown.name)")
             return AskTitleFacts.sheet(await details(shown))
         }
-        switch await find(title, year: year, preferLibrary: false) {
-        case let .found(entry):
-            onActivity("Reading about \(entry.title.name)")
-            return AskTitleFacts.sheet(await details(entry.title))
-        case .missing:
-            return "notFound: No title matches \"\(title)\"."
-        case .failed:
-            return "searchFailed: Search is not available right now."
+        // "episode 3" alone means the first season's
+        let (s, e) = (season ?? 1, episode ?? 1)
+        onActivity("Reading about \(shown.name) S\(s) E\(e)")
+        // the library first: its names match the files Play starts
+        if let found = await libraryEpisode(s, e, of: entry, onScreen: entry == nil) {
+            return AskTitleFacts.episodeSheet(show: shown.name, episode: found)
         }
+        // then the provider's list, for shows outside the library
+        let full = await details(shown)
+        guard let found = full.episodes?.first(where: { $0.coordinates.season == s && $0.coordinates.episode == e }) else {
+            return "episodeNotFound: \(full.name) has no season \(s) episode \(e)."
+        }
+        return AskTitleFacts.episodeSheet(show: full, episode: found)
     }
 
     func setAppearance(_ mode: String) -> String {
@@ -261,6 +289,22 @@ final class AskNavigatorActions {
         guard let service = app.service,
               case let .available(id) = try? await service.libraryAvailability(for: entry.title) else { return nil }
         return id
+    }
+
+    /// An episode from the server, when the show is in the library.
+    private func libraryEpisode(_ season: Int, _ episode: Int, of entry: CatalogEntry?, onScreen: Bool) async -> SeriesEpisode? {
+        guard let service = app.service else { return nil }
+        let series: String
+        if let entry {
+            guard let id = await libraryItemID(for: entry) else { return nil }
+            series = id
+        } else if onScreen, let item = context.libraryItem {
+            series = seriesID(of: item)
+        } else {
+            return nil
+        }
+        let episodes = (try? await service.loadEpisodes(seriesID: series, season: season)) ?? []
+        return episodes.first { $0.coordinates.season == season && $0.coordinates.episode <= episode && episode <= $0.lastEpisodeNumber }
     }
 
     private func seriesID(of item: MediaItem) -> String {
