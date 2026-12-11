@@ -77,6 +77,34 @@ struct AskNavigatorTests {
         #expect(AskEpisodeMatcher.match("finale", in: episodes) { $0 } == nil)
     }
 
+    @Test func pickUsesTheNameThenTheNumbers() {
+        let episodes = [(1, 1, "Pilot"), (3, 10, "Fly"), (5, 14, "Ozymandias"), (6, 1, "Honeymoon")]
+        func pick(_ season: Int?, _ episode: Int?, _ name: String?) -> String? {
+            AskEpisodeMatcher.pick(in: episodes, season: season, episode: episode, name: name, title: \.2,
+                                   at: { EpisodeCoordinates(season: $0.0, episode: $0.1)! }, last: \.1)?.2
+        }
+        #expect(pick(nil, nil, "the fly") == "Fly")
+        #expect(pick(nil, 10, "Third") == nil)
+        #expect(pick(3, 10, "tenth") == "Fly")
+        // a season alone starts it; an episode alone is the first season's
+        #expect(pick(6, nil, nil) == "Honeymoon")
+        #expect(pick(nil, 1, nil) == "Pilot")
+        // a code in the name field is the episode's id
+        #expect(pick(6, nil, "s06e01") == "Honeymoon")
+        #expect(pick(nil, nil, "3x10") == "Fly")
+        // an unknown name does not fall back to episode 1
+        #expect(pick(6, nil, "the wedding") == nil)
+        #expect(pick(6, nil, "s06e02") == nil)
+        #expect(pick(nil, nil, nil) == nil)
+    }
+
+    @Test func toolRepliesStatePlainFacts() {
+        #expect(AskToolReply.episodeNotFound("Severance", season: nil, episode: nil, name: "Finale")
+            == "episodeNotFound: Severance has no episode called \"Finale\".")
+        #expect(AskToolReply.episodeNotFound("Severance", season: 3, episode: 2, name: nil)
+            == "episodeNotFound: Severance has no season 3 episode 2.")
+    }
+
     @Test func factSheetFormatsRuntimeAndCredits() {
         var title = CatalogTitle(id: "tt15398776", kind: .movie, name: "Oppenheimer")
         title.year = 2023
@@ -91,28 +119,6 @@ struct AskNavigatorTests {
         #expect(AskTitleFacts.choiceLabel(title) == "Oppenheimer (2023 movie)")
     }
 
-    @Test func requestsNameEpisodesInEveryCommonForm() {
-        let s6e1 = EpisodeCoordinates(season: 6, episode: 1)
-        #expect(AskRequest.episode(in: "What’s s06e01 of Brooklyn nine nine called") == s6e1)
-        #expect(AskRequest.episode(in: "play S6 E1 of brooklyn 99") == s6e1)
-        #expect(AskRequest.episode(in: "brooklyn 99 6x01") == s6e1)
-        #expect(AskRequest.episode(in: "season 6 episode 1 of brooklyn nine-nine") == s6e1)
-        #expect(AskRequest.episode(in: "Season 6, ep 1") == s6e1)
-        #expect(AskRequest.episode(in: "episode 1 of season 6") == s6e1)
-        #expect(AskRequest.episode(in: "play severance") == nil)
-        #expect(AskRequest.episode(in: "blade runner 2049") == nil)
-        #expect(AskRequest.episode(in: "the 1920s") == nil)
-    }
-
-    @Test func onlyPlayWordsAskToPlay() {
-        #expect(AskRequest.asksToPlay("play breaking bad"))
-        #expect(AskRequest.asksToPlay("Watch the third episode"))
-        #expect(AskRequest.asksToPlay("put on severance"))
-        #expect(!AskRequest.asksToPlay("What’s s06e01 of Brooklyn nine nine called"))
-        #expect(!AskRequest.asksToPlay("who plays Jake in brooklyn 99"))
-        #expect(!AskRequest.asksToPlay("who directed severance"))
-    }
-
     @Test func episodeSheetNamesTheEpisode() {
         let show = CatalogTitle(id: "tt2467372", kind: .series, name: "Brooklyn Nine-Nine")
         let episode = CatalogEpisode(id: "tt2467372:6:1", coordinates: EpisodeCoordinates(season: 6, episode: 1)!,
@@ -123,26 +129,5 @@ struct AskNavigatorTests {
         #expect(sheet.contains("Episode title: Honeymoon"))
         #expect(sheet.contains("season 6, episode 1"))
         #expect(sheet.contains("First aired: 2019-01-10"))
-    }
-
-    @Test func episodesNamedInsideAShowSplitFromTheShow() {
-        let split = AskRequest.episodeAndShow(in: "play the fly from breaking bad")
-        #expect(split?.episode == "the fly")
-        #expect(split?.show == "breaking bad")
-        #expect(AskRequest.episodeAndShow(in: "Watch “Ozymandias” of Breaking Bad?")?.episode == "Ozymandias")
-        // a title with "of" splits too; the caller checks the show
-        #expect(AskRequest.episodeAndShow(in: "play the lord of the rings")?.show == "the rings")
-        #expect(AskRequest.episodeAndShow(in: "play episode 3 of severance") == nil)
-        #expect(AskRequest.episodeAndShow(in: "play the third episode of severance") == nil)
-        #expect(AskRequest.episodeAndShow(in: "play breaking bad") == nil)
-        #expect(AskRequest.episodeAndShow(in: "who directed the fly from 1986") == nil)
-    }
-
-    @Test func playRequestsEndWithTheirShow() {
-        #expect(AskRequest.trailingShow(in: "play episode 3 of severance") == "severance")
-        #expect(AskRequest.trailingShow(in: "Play the third episode of season 2 of Severance?") == "Severance")
-        #expect(AskRequest.trailingShow(in: "can you play the fly from breaking bad") == "breaking bad")
-        #expect(AskRequest.trailingShow(in: "play severance") == nil)
-        #expect(AskRequest.trailingShow(in: "who directed episode 3 of severance") == nil)
     }
 }

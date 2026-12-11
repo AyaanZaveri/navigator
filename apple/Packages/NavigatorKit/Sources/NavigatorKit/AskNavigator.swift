@@ -31,64 +31,6 @@ public struct AskTitleQuery: Hashable, Sendable {
     }
 }
 
-/// What a person's own words say, read by code. The small model drops an
-/// episode code such as "s06e01" and calls playTitle for a question, so
-/// these checks run on the request itself.
-public enum AskRequest {
-    /// The season and episode a request names: "s06e01", "S6 E1", "6x01",
-    /// "season 6 episode 1" or "episode 1 of season 6".
-    public static func episode(in text: String) -> EpisodeCoordinates? {
-        let text = text.lowercased()
-        let patterns: [Regex<(Substring, Substring, Substring)>] = [
-            /\bs(\d{1,2})\s*[ .\-]?\s*e(\d{1,3})\b/,
-            /\b(\d{1,2})x(\d{1,3})\b/,
-            /\bseason\s*(\d{1,2})\W+(?:episode|ep\.?|e)\s*(\d{1,3})\b/,
-        ]
-        for pattern in patterns {
-            if let match = text.firstMatch(of: pattern), let season = Int(match.1), let episode = Int(match.2) {
-                return EpisodeCoordinates(season: season, episode: episode)
-            }
-        }
-        // the episode first, then its season
-        if let match = text.firstMatch(of: /\b(?:episode|ep\.?)\s*(\d{1,3})\s+(?:of|in|from)\s+season\s*(\d{1,2})\b/),
-           let episode = Int(match.1), let season = Int(match.2) {
-            return EpisodeCoordinates(season: season, episode: episode)
-        }
-        return nil
-    }
-
-    /// An episode named inside a show: "play the fly from breaking bad"
-    /// gives ("the fly", "breaking bad"). The model reads "the fly" as a
-    /// title and plays the 1986 film, so the app tries this reading first.
-    /// It is only a guess: "the lord of the rings" splits too, so the
-    /// caller keeps it only when the show really has that episode.
-    public static func episodeAndShow(in text: String) -> (episode: String, show: String)? {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let match = text.wholeMatch(of: /(?i)(?:please\s+)?(?:can you\s+)?(?:play|watch|put on|start|resume|rewatch)\s+(?:the\s+episode\s+)?(.+?)\s+(?:from|of|in|on)\s+(.+?)[\s?.!]*/) else { return nil }
-        let episode = String(match.1).trimmingCharacters(in: CharacterSet(charactersIn: "\"'“”‘’ "))
-        let show = String(match.2)
-        // numbers are the episode code's job: "episode 3 of severance"
-        guard !episode.isEmpty, !show.isEmpty, episode.firstMatch(of: /\d/) == nil,
-              episode.lowercased().firstMatch(of: /\b(?:episode|season|first|second|third|last|next|latest)\b/) == nil else { return nil }
-        return (episode, show)
-    }
-
-    /// The show a play request ends with: "play episode 3 of severance"
-    /// gives "severance". The last "of", "from" or "in" decides.
-    public static func trailingShow(in text: String) -> String? {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let match = text.wholeMatch(of: /(?i)(?:.*\b)?(?:play|watch|put on|start|resume|rewatch)\b.*\s(?:of|from|in)\s+(.+?)[\s?.!]*/) else { return nil }
-        let show = String(match.1).trimmingCharacters(in: CharacterSet(charactersIn: "\"'“”‘’ "))
-        return show.isEmpty ? nil : show
-    }
-
-    /// True when the request asks to start something, not only to know
-    /// about it. "Who plays Jake" asks a question; "play it" does not.
-    public static func asksToPlay(_ text: String) -> Bool {
-        text.lowercased().contains(/\b(?:play|watch|start|put on|resume|continue|rewatch|stream|queue up)\b/)
-    }
-}
-
 /// What a title request resolved to.
 public enum AskTitleMatcher {
     /// Picks the title a request means from search results in the search
@@ -163,6 +105,40 @@ public enum AskEpisodeMatcher {
         let scored = names.enumerated().map { ($0.offset, editDistance($0.element, key)) }
         guard let best = scored.min(by: { $0.1 < $1.1 }), best.1 <= max(1, key.count / 5) else { return nil }
         return episodes[best.0]
+    }
+
+    /// The episode a tool call asks for: by name when it has one, else by
+    /// number. A season alone means its first episode, and an episode
+    /// alone means the first season's. `last` is the final number of a
+    /// double episode's range.
+    public static func pick<Episode>(in episodes: [Episode], season: Int?, episode: Int?, name: String?,
+                                     title: (Episode) -> String, at: (Episode) -> EpisodeCoordinates,
+                                     last: (Episode) -> Int) -> Episode? {
+        let name = name?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        if let name, let found = match(name, in: episodes.filter { season == nil || at($0).season == season }, title: title) {
+            return found
+        }
+        // the model copies a code such as "s06e01" into the name field. the
+        // code is the episode's id, so it is read like one; this reads only
+        // the field the model filled, never the person's words
+        if let name, let code = code(in: name) {
+            return episodes.first { at($0).season == code.season && at($0).episode <= code.episode && code.episode <= last($0) }
+        }
+        // the model sometimes repeats a number as a name ("third" beside
+        // episode 3), so a given number still decides. a name alone that
+        // matches nothing finds nothing: guessing episode 1 played the
+        // wrong one while the reply named the asked one
+        guard episode != nil || (season != nil && name == nil) else { return nil }
+        let (s, e) = (season ?? 1, episode ?? 1)
+        return episodes.first { at($0).season == s && at($0).episode <= e && e <= last($0) }
+    }
+
+    /// An episode code alone, such as "s06e01", "S6 E1" or "6x01".
+    static func code(in name: String) -> EpisodeCoordinates? {
+        let text = name.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let match = text.wholeMatch(of: /s(\d{1,2})\s*e(\d{1,3})|(\d{1,2})x(\d{1,3})/),
+              let season = Int(match.1 ?? match.3 ?? ""), let episode = Int(match.2 ?? match.4 ?? "") else { return nil }
+        return EpisodeCoordinates(season: season, episode: episode)
     }
 
     static func editDistance(_ lhs: String, _ rhs: String) -> Int {
@@ -245,4 +221,29 @@ public enum AskTitleFacts {
         let kind = title.kind == .movie ? "movie" : "show"
         return title.year.map { "\(title.name) (\($0) \(kind))" } ?? "\(title.name) (\(kind))"
     }
+}
+
+/// The replies Ask Navigator's tools give the model. The app and the
+/// on-device eval share them, so the eval sees what ships. Each one is a
+/// plain fact the model can pass on: the small model reads a reply out
+/// rather than act on advice in it.
+public enum AskToolReply {
+    public static func playing(_ label: String) -> String { "playing: \(label)" }
+    public static func opened(_ name: String) -> String { "opened: \(name)" }
+    public static let noTitle = "noTitle: Nothing is on screen. Ask which movie or show they mean."
+    public static func notFound(_ title: String) -> String { "notFound: No movie or show is called \"\(title)\"." }
+    public static func notInLibrary(_ name: String) -> String {
+        "notInLibrary: \(name) is not in the library, so it cannot play. Offer to open its page."
+    }
+
+    public static func episodeNotFound(_ show: String, season: Int?, episode: Int?, name: String?) -> String {
+        let asked = name.map { "episode called \"\($0)\"" } ?? "season \(season ?? 1) episode \(episode ?? 1)"
+        return "episodeNotFound: \(show) has no \(asked)."
+    }
+
+    public static let searchFailed = "searchFailed: Search is not available right now."
+}
+
+extension String {
+    fileprivate var nilIfEmpty: String? { isEmpty ? nil : self }
 }
