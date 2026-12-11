@@ -1,7 +1,20 @@
 #if os(iOS)
 import FoundationModels
 import NavigatorKit
+import os
 import SwiftUI
+
+/// Debug builds log each tool call and its result, because the model's
+/// arguments are the usual cause of a wrong answer. Release builds keep
+/// the person's words private.
+private let toolLog = Logger(subsystem: "app.navigator.apple", category: "ask")
+
+private func logged(_ tool: String, _ arguments: Any, _ result: String) -> String {
+    #if DEBUG
+    toolLog.debug("\(tool, privacy: .public) \(String(describing: arguments), privacy: .public) -> \(result, privacy: .public)")
+    #endif
+    return result
+}
 
 /// Whether Ask Navigator can run here. It uses Apple's on-device model,
 /// which needs iOS 26 and Apple Intelligence.
@@ -224,8 +237,8 @@ private struct PlayTitleTool: Tool {
     }
 
     func call(arguments: Arguments) async throws -> String {
-        await actions.play(title: arguments.title, year: arguments.year, season: arguments.season,
-                           episode: arguments.episode, episodeTitle: arguments.episodeTitle)
+        logged(name, arguments, await actions.play(title: arguments.title, year: arguments.year, season: arguments.season,
+                                                   episode: arguments.episode, episodeTitle: arguments.episodeTitle))
     }
 }
 
@@ -244,7 +257,7 @@ private struct OpenTitleTool: Tool {
     }
 
     func call(arguments: Arguments) async throws -> String {
-        await actions.open(title: arguments.title, year: arguments.year)
+        logged(name, arguments, await actions.open(title: arguments.title, year: arguments.year))
     }
 }
 
@@ -267,7 +280,8 @@ private struct TitleFactsTool: Tool {
     }
 
     func call(arguments: Arguments) async throws -> String {
-        await actions.facts(title: arguments.title, year: arguments.year, season: arguments.season, episode: arguments.episode)
+        logged(name, arguments, await actions.facts(title: arguments.title, year: arguments.year,
+                                                    season: arguments.season, episode: arguments.episode))
     }
 }
 
@@ -284,7 +298,7 @@ private struct AppearanceTool: Tool {
     }
 
     func call(arguments: Arguments) async throws -> String {
-        await actions.setAppearance(arguments.mode)
+        logged(name, arguments, await actions.setAppearance(arguments.mode))
     }
 }
 #endif

@@ -73,6 +73,15 @@ public enum AskRequest {
         return (episode, show)
     }
 
+    /// The show a play request ends with: "play episode 3 of severance"
+    /// gives "severance". The last "of", "from" or "in" decides.
+    public static func trailingShow(in text: String) -> String? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let match = text.wholeMatch(of: /(?i)(?:.*\b)?(?:play|watch|put on|start|resume|rewatch)\b.*\s(?:of|from|in)\s+(.+?)[\s?.!]*/) else { return nil }
+        let show = String(match.1).trimmingCharacters(in: CharacterSet(charactersIn: "\"'“”‘’ "))
+        return show.isEmpty ? nil : show
+    }
+
     /// True when the request asks to start something, not only to know
     /// about it. "Who plays Jake" asks a question; "play it" does not.
     public static func asksToPlay(_ text: String) -> Bool {

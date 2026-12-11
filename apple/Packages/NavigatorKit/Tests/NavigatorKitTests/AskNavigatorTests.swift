@@ -137,4 +137,12 @@ struct AskNavigatorTests {
         #expect(AskRequest.episodeAndShow(in: "play breaking bad") == nil)
         #expect(AskRequest.episodeAndShow(in: "who directed the fly from 1986") == nil)
     }
+
+    @Test func playRequestsEndWithTheirShow() {
+        #expect(AskRequest.trailingShow(in: "play episode 3 of severance") == "severance")
+        #expect(AskRequest.trailingShow(in: "Play the third episode of season 2 of Severance?") == "Severance")
+        #expect(AskRequest.trailingShow(in: "can you play the fly from breaking bad") == "breaking bad")
+        #expect(AskRequest.trailingShow(in: "play severance") == nil)
+        #expect(AskRequest.trailingShow(in: "who directed episode 3 of severance") == nil)
+    }
 }

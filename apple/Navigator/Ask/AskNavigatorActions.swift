@@ -86,6 +86,19 @@ final class AskNavigatorActions {
             return "notPlaying: The person asked a question, so nothing plays. Answer it from these facts.\n\(answer)"
         }
         guard app.service != nil else { return "notSignedIn: Playback needs a Jellyfin server. Say they can sign in from Settings." }
+        // the model mixes up its fields: "play episode 3 of severance" came
+        // as episode 3 named "Severance" with no title. the show the person
+        // named after "of" is the title, and so is an episode name with no
+        // show when no title is on screen
+        var (title, episodeTitle) = (title, episodeTitle)
+        let saidShow = AskRequest.trailingShow(in: request)
+        let nothingShown = context.libraryItem == nil && context.title == nil
+        if title?.trimmed == nil, let name = episodeTitle?.trimmed,
+           nothingShown || saidShow.map({ AskTitleMatcher.normalized($0) == AskTitleMatcher.normalized(name) }) == true {
+            (title, episodeTitle) = (name, nil)
+        } else if title?.trimmed == nil, nothingShown, let saidShow {
+            title = saidShow
+        }
         // "play the fly from breaking bad": the model sends "The Fly" as a
         // title, which plays the 1986 film. the person's own words decide
         // first, when the show they name has that episode
