@@ -30,7 +30,7 @@ struct PlayerSkipPill: View {
             pillHeight: anchor.pillHeight,
             action: action
         ) {
-            HStack(spacing: 7) {
+            HStack(spacing: 6) {
                 icon
                     .id(prompt.undo)
                     .transition(iconSwap)
@@ -41,10 +41,10 @@ struct PlayerSkipPill: View {
                     .id(prompt.undo)
                     .transition(.opacity)
             }
-            // The glyph side reads lighter than the text side, so it gets
-            // a little less room (13 and 16 points with the pill's 14).
-            .padding(.leading, -1)
-            .padding(.trailing, 2)
+            // 16 points of visible room on each side with the pill's 14.
+            // The icon's box ends where its stroke does, so this is the
+            // gap the eye sees.
+            .padding(.horizontal, 2)
             .animation(reduceMotion ? PlayerStyle.ease(0.2) : .spring(duration: 0.3, bounce: 0), value: prompt.undo)
         }
         // Enters from 96% with the fade; Reduce Motion fades only.
@@ -53,19 +53,21 @@ struct PlayerSkipPill: View {
         .accessibilityHint(prompt.undo ? "Goes back to the start of the skipped part" : "")
     }
 
-    /// The glyphs a little taller than the label's capitals, with a stroke
-    /// as heavy as its semibold stems. Their empty box sides are trimmed so
-    /// the gap to the text is the gap the eye sees.
+    /// The glyphs as tall as the label's capitals, with a stroke as heavy
+    /// as its semibold stems. Their empty box sides are trimmed to the
+    /// outer edge of the stroke, round caps included, so the padding and
+    /// the gap to the text are the gaps the eye sees.
     @ViewBuilder private var icon: some View {
         if prompt.undo {
-            // rotate-ccw fills 18 of the grid's 24 points.
+            // rotate-ccw spans x 3 to 21 of the grid's 24 points.
             let size = (anchor.fontSize * 1.13).rounded()
-            PlayerIconView(icon: .replay, size: size, strokeWidth: 2.75)
-                .padding(.horizontal, -size * 3 / 24)
+            let stroke = 2.75
+            PlayerIconView(icon: .replay, size: size, strokeWidth: stroke)
+                .padding(.horizontal, -size * (3 - stroke / 2) / 24)
         } else {
-            // chevrons-right fills 12 x 10 of the grid's 24 points.
+            // chevrons-right spans x 6 to 18 of the grid's 24 points.
             PlayerIconView(icon: .chevronsRight, size: anchor.iconSize, strokeWidth: anchor.iconStroke)
-                .padding(.horizontal, -anchor.iconSize * 6 / 24)
+                .padding(.horizontal, -anchor.iconSize * (6 - anchor.iconStroke / 2) / 24)
         }
     }
 
