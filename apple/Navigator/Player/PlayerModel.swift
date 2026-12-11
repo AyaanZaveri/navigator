@@ -343,6 +343,9 @@ final class PlayerModel {
                 // quality looks up its own session
                 session = early
             } else {
+                if engine.client != .aether || streamingQuality != .original {
+                    PlaybackPrefetch.log.info("play: prefetch not used (needs the Aether engine at Original quality)")
+                }
                 session = try await service.playbackSession(for: item, client: engine.client, mediaSourceID: mediaSourceID, streamingQuality: streamingQuality)
             }
             guard !closed, !Task.isCancelled else { return }

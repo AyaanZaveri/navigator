@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import NavigatorKit
+import OSLog
 import NavigatorPlayer
 
 /// Starts playback before Play is pressed: the server's playback lookup,
@@ -35,6 +36,10 @@ final class PlaybackPrefetch {
         var warm: Task<Void, Never>?
     }
 
+    // read with: log stream --predicate 'subsystem == "app.navigator.apple" AND category == "prefetch"'
+    // the engine logs "[SourcePrewarm] warmed" and "adopted a prewarmed source" on its own
+    nonisolated static let log = Logger(subsystem: "app.navigator.apple", category: "prefetch")
+
     private var entries: [PlaybackPrefetchKey: Entry] = [:]
     /// Version lists, keyed with a nil source.
     private var lists: [PlaybackPrefetchKey: (created: Date, task: Task<StreamSelection?, Never>)] = [:]
@@ -51,8 +56,18 @@ final class PlaybackPrefetch {
         let key = Self.key(item.id, sourceID: sourceID, service: service)
         prune()
         if entries[key] != nil { return }
+        let name = item.name, source = sourceID ?? "default"
+        Self.log.info("lookup start: \(name, privacy: .public) [\(source, privacy: .public)]")
         let task = Task<PlaybackSession?, Never> {
-            try? await service.playbackSession(for: item, client: .aether, mediaSourceID: sourceID)
+            let started = ContinuousClock.now
+            do {
+                let session = try await service.playbackSession(for: item, client: .aether, mediaSourceID: sourceID)
+                Self.log.info("lookup ready: \(name, privacy: .public) [\(source, privacy: .public)] in \(Self.seconds(since: started), privacy: .public)")
+                return session
+            } catch {
+                Self.log.error("lookup failed: \(name, privacy: .public) [\(source, privacy: .public)]: \(error.localizedDescription, privacy: .public)")
+                return nil
+            }
         }
         entries[key] = Entry(created: .now, task: task)
         let warmBytes = !network.isExpensive
@@ -68,9 +83,14 @@ final class PlaybackPrefetch {
             }
             guard let self, self.entries[key]?.task == task else { return }
             self.entries[key]?.resolved = session
-            guard warmBytes else { return }
+            guard warmBytes else {
+                Self.log.info("bytes skipped: \(name, privacy: .public) (cellular)")
+                return
+            }
             self.entries[key]?.warm = Task.detached(priority: .utility) {
-                await AetherPlayerEngine.prewarm(session, bytes: PlaybackPrefetchPolicy.warmBytes)
+                let started = ContinuousClock.now
+                let warm = await AetherPlayerEngine.prewarm(session, bytes: PlaybackPrefetchPolicy.warmBytes)
+                Self.log.info("bytes \(warm ? "warm" : "not warm", privacy: .public): \(name, privacy: .public) in \(Self.seconds(since: started), privacy: .public)")
             }
         }
     }
@@ -81,14 +101,25 @@ final class PlaybackPrefetch {
     func take(_ item: MediaItem, sourceID: String?, service: JellyfinService) async -> PlaybackSession? {
         let request = Self.key(item.id, sourceID: sourceID, service: service)
         let stored = entries.mapValues { (created: $0.created, resolvedSourceID: $0.resolved?.mediaSourceID) }
+        let name = item.name
         guard let key = PlaybackPrefetchPolicy.match(request, in: stored, now: .now), let entry = entries[key] else {
+            Self.log.info("play: miss, no fresh lookup for \(name, privacy: .public)")
             forget(itemID: item.id)
             return nil
         }
         forget(itemID: item.id, cancellingWarms: false)
-        guard let session = await entry.task.value else { return nil }
+        let inFlight = entry.resolved == nil
+        let started = ContinuousClock.now
+        guard let session = await entry.task.value else {
+            Self.log.info("play: miss, the lookup for \(name, privacy: .public) failed")
+            return nil
+        }
         // a source chosen on the stream page must match what was fetched.
-        if let sourceID, session.mediaSourceID != sourceID { return nil }
+        if let sourceID, session.mediaSourceID != sourceID {
+            Self.log.info("play: miss, \(name, privacy: .public) resolved to another version")
+            return nil
+        }
+        Self.log.info("play: hit for \(name, privacy: .public), \(inFlight ? "joined in flight, waited \(Self.seconds(since: started))" : "ready", privacy: .public)")
         return session
     }
 
@@ -133,6 +164,11 @@ final class PlaybackPrefetch {
             entry.task.cancel()
             lists[key] = nil
         }
+    }
+
+    private nonisolated static func seconds(since start: ContinuousClock.Instant) -> String {
+        let elapsed = start.duration(to: .now)
+        return String(format: "%.2fs", Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18)
     }
 
     private static func key(_ itemID: String, sourceID: String?, service: JellyfinService) -> PlaybackPrefetchKey {
