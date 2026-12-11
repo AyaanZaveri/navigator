@@ -18,7 +18,7 @@ One ring control (`Navigator/Downloads/DownloadRing.swift`) shows download state
 | State | Ring |
 | --- | --- |
 | Not saved | Arrow |
-| Searching (for versions), starting, queued, waiting for network | Turning quarter arc, with shimmer text beside it. The title pill shows the system spinner instead. |
+| Finding versions (or "Searching" when the pill is narrow), starting, queued, waiting for network | Turning quarter arc, with shimmer text beside it. The title pill shows the system spinner instead. |
 | Downloading | The arc fills. Rings 32 points and larger show the percent as a number, with no percent sign. Smaller rings stay empty, and the label beside them shows the percent. |
 | Paused | The same arc with a small filled square |
 | Failed | Retry glyph in the destructive color |

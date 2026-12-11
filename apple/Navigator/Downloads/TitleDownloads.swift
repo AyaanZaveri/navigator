@@ -163,7 +163,7 @@ struct TitleDownloadButton: View {
         }
         .pillButton(.secondary)
         // The spoken name starts with the visible text.
-        .accessibilityLabel(phase == .none ? downloadTitle : statusText(phase, spoken: true))
+        .accessibilityLabel(phase == .none ? downloadTitle : statusText(phase))
         .accessibilityValue(phase.percent.map { "\($0) percent" } ?? "")
         .accessibilityHint(record != nil ? "Shows download options"
                            : batch != nil ? "Saves this episode to watch offline. Touch and hold for more episodes."
@@ -186,11 +186,12 @@ struct TitleDownloadButton: View {
     }
 
     /// The status text: while the versions load, it names that step.
-    // the pill shares its row with shuffle, so the visible word stays short;
-    // voiceover gets the full phrase, which starts with the same word.
-    private func statusText(_ phase: DownloadPhase, spoken: Bool = false) -> String {
-        guard phase == .preparing, state.findingVersions.contains(item.id) else { return phase.label }
-        return spoken ? "Searching for versions" : "Searching"
+    private func statusText(_ phase: DownloadPhase) -> String {
+        isFindingVersions(phase) ? "Finding versions" : phase.label
+    }
+
+    private func isFindingVersions(_ phase: DownloadPhase) -> Bool {
+        phase == .preparing && state.findingVersions.contains(item.id)
     }
 
     private func start() {
@@ -283,9 +284,20 @@ struct TitleDownloadButton: View {
                 .monospacedDigit()
         case .failed:
             Text(phase.label)
+        case .preparing where isFindingVersions(phase):
+            // the full phrase when the pill has room; beside shuffle it
+            // falls back to one word. voiceover always reads the full phrase
+            ViewThatFits(in: .horizontal) {
+                shimmer("Finding versions")
+                shimmer("Searching")
+            }
         case .preparing, .queued, .waiting, .transferring(nil):
-            ShimmerText(text: statusText(phase), role: .action, color: Palette.mutedForeground, highlight: Palette.foreground)
+            shimmer(phase.label)
         }
+    }
+
+    private func shimmer(_ text: String) -> some View {
+        ShimmerText(text: text, role: .action, color: Palette.mutedForeground, highlight: Palette.foreground)
     }
 
     /// "Downloading 45%" or "Downloaded", as a fixed stem and an ending.
