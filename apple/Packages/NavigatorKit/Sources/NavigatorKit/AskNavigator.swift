@@ -32,56 +32,53 @@ public struct AskTitleQuery: Hashable, Sendable {
 }
 
 /// What a title request resolved to.
-public enum AskTitleMatch: Equatable, Sendable {
-    /// One title.
-    case found(CatalogEntry)
-    /// Several real titles share the name. The person picks one.
-    case choose([CatalogEntry])
-    /// Nothing matched.
-    case missing
-}
-
 public enum AskTitleMatcher {
-    /// The most choices offered for an ambiguous name.
-    public static let choiceLimit = 4
-
     /// Picks the title a request means from search results in the search
-    /// engine's order.
+    /// engine's order. It always picks one, as the web does: a question
+    /// back would stop "play severance" for a choice nobody asked for.
     ///
     /// - An exact name match wins over the engine's first result, so "Dune"
     ///   is never "Dune: Part Two".
-    /// - Several exact matches are ambiguous, unless only one is a real
-    ///   release (artwork and a year) or, with `preferLibrary`, only one is
-    ///   in the library.
+    /// - Among several exact matches, a real release (artwork and a year)
+    ///   beats a stub, a library title beats one the server lacks (with
+    ///   `preferLibrary`), and a higher rating beats a lower one: "Severance"
+    ///   is the 2022 show, not the 2006 film.
     /// - With no exact match, the engine's first result wins. Search engines
     ///   already rank typos ("intersteller") to the right title.
-    public static func match(_ query: AskTitleQuery, in results: [CatalogEntry], preferLibrary: Bool = false) -> AskTitleMatch {
+    public static func match(_ query: AskTitleQuery, in results: [CatalogEntry], preferLibrary: Bool = false) -> CatalogEntry? {
+        let tied = contenders(query, in: results, preferLibrary: preferLibrary)
+        // a stable pick: equal ratings keep the engine's order
+        return tied.enumerated().max { lhs, rhs in
+            let (l, r) = (lhs.element.title.imdbRating ?? 0, rhs.element.title.imdbRating ?? 0)
+            return l == r ? lhs.offset > rhs.offset : l < r
+        }?.element
+    }
+
+    /// The titles `match` decides between by rating, in the engine's order.
+    /// Search results carry no rating, so with more than one the caller
+    /// loads their details first.
+    public static func contenders(_ query: AskTitleQuery, in results: [CatalogEntry], preferLibrary: Bool = false) -> [CatalogEntry] {
         var pool = results
         if let year = query.year {
             let exactYear = results.filter { $0.title.year == year }
             // providers disagree by a year for late december releases
             pool = exactYear.isEmpty ? results.filter { abs(($0.title.year ?? .min / 2) - year) <= 1 } : exactYear
         }
-        guard let first = pool.first else { return .missing }
+        guard let first = pool.first else { return [] }
 
         let key = normalized(query.name)
-        var exact = pool.filter { normalized($0.title.name) == key }
-        guard !exact.isEmpty else { return .found(first) }
-        exact = unique(exact) { $0.id }
-        if exact.count == 1 { return .found(exact[0]) }
+        let exact = unique(pool.filter { normalized($0.title.name) == key }) { $0.id }
+        guard !exact.isEmpty else { return [first] }
 
-        // obscure shorts and stubs share famous names; count only releases
-        // with art and a year as real choices
+        // obscure shorts and stubs share famous names
         let real = exact.filter { $0.title.year != nil && ($0.title.poster != nil || $0.title.backdrop != nil) }
-        let candidates = real.isEmpty ? exact : real
-        if candidates.count == 1 { return .found(candidates[0]) }
+        var candidates = real.isEmpty ? exact : real
         if preferLibrary {
+            // titles the server has are the ones that can play
             let owned = candidates.filter { $0.libraryItemID != nil }
-            if owned.count == 1 { return .found(owned[0]) }
+            if !owned.isEmpty { candidates = owned }
         }
-        // titles the server has come first: they are the ones that can play
-        let ordered = candidates.filter { $0.libraryItemID != nil } + candidates.filter { $0.libraryItemID == nil }
-        return .choose(Array(ordered.prefix(choiceLimit)))
+        return candidates
     }
 
     /// Compares names the way people say them: case, accents, punctuation,

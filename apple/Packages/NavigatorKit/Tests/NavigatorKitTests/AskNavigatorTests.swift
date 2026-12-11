@@ -6,9 +6,10 @@ struct AskNavigatorTests {
     private static let poster = URL(string: "https://example.com/p.jpg")!
 
     private static func entry(_ id: String, _ name: String, _ kind: CatalogKind = .movie, year: Int?,
-                              art: Bool = true, library: String? = nil) -> CatalogEntry {
+                              art: Bool = true, library: String? = nil, rating: Double? = nil) -> CatalogEntry {
         var title = CatalogTitle(id: id, kind: kind, name: name)
         title.year = year
+        title.imdbRating = rating
         title.poster = art ? poster : nil
         return CatalogEntry(title: title, libraryItemID: library)
     }
@@ -26,47 +27,38 @@ struct AskNavigatorTests {
 
     @Test func exactNameBeatsTheEnginesFirstResult() {
         let results = [Self.entry("tt15239678", "Dune: Part Two", year: 2024), Self.entry("tt1160419", "Dune", year: 2021)]
-        #expect(AskTitleMatcher.match(.init(name: "dune"), in: results) == .found(results[1]))
+        #expect(AskTitleMatcher.match(.init(name: "dune"), in: results) == results[1])
     }
 
-    @Test func sharedNamesAskWhichOne() {
-        let results = [Self.entry("tt1160419", "Dune", year: 2021), Self.entry("tt0087182", "Dune", year: 1984),
-                       Self.entry("tt0142032", "Dune", .series, year: 2000), Self.entry("tt0000001", "Dune", year: 2013, art: false)]
-        guard case let .choose(options) = AskTitleMatcher.match(.init(name: "Dune"), in: results) else {
-            Issue.record("expected a choice")
-            return
-        }
-        // the stub with no art is not a real choice
-        #expect(options.map(\.title.id) == ["tt1160419", "tt0087182", "tt0142032"])
-        #expect(AskTitleMatcher.match(.init(name: "Dune", year: 1984), in: results) == .found(results[1]))
+    @Test func sharedNamesPickTheBestRatedRealRelease() {
+        let results = [Self.entry("tt1", "Severance", year: 2006, rating: 6.4), Self.entry("tt11280740", "Severance", .series, year: 2022, rating: 8.7),
+                       Self.entry("tt2", "Severance", year: 1988, rating: 5.1), Self.entry("tt3", "Severance", year: 2013, art: false, rating: 9.9)]
+        // the stub with no art never wins, however it is rated
+        #expect(AskTitleMatcher.match(.init(name: "severance"), in: results) == results[1])
+        #expect(AskTitleMatcher.match(.init(name: "Severance", year: 1988), in: results) == results[2])
     }
 
-    @Test func playPrefersTheOnlyCopyInTheLibrary() {
-        let results = [Self.entry("tt0386676", "The Office", .series, year: 2005, library: "abc"),
-                       Self.entry("tt0290978", "The Office", .series, year: 2001)]
-        #expect(AskTitleMatcher.match(.init(name: "the office"), in: results, preferLibrary: true) == .found(results[0]))
-        #expect(AskTitleMatcher.match(.init(name: "the office"), in: results) == .choose(results))
+    @Test func equalRatingsKeepTheEnginesOrder() {
+        let results = [Self.entry("tt1160419", "Dune", year: 2021), Self.entry("tt0087182", "Dune", year: 1984)]
+        #expect(AskTitleMatcher.match(.init(name: "Dune"), in: results) == results[0])
     }
 
-    @Test func choicesListLibraryTitlesFirst() {
-        let results = (2020...2024).map { Self.entry("tt\($0)", "Dracula", year: $0) } + [Self.entry("tt0021814", "Dracula", year: 1931, library: "lib")]
-        guard case let .choose(options) = AskTitleMatcher.match(.init(name: "dracula"), in: results) else {
-            Issue.record("expected a choice")
-            return
-        }
-        #expect(options.first?.title.id == "tt0021814")
-        #expect(options.count == AskTitleMatcher.choiceLimit)
+    @Test func playPrefersACopyInTheLibrary() {
+        let results = [Self.entry("tt0386676", "The Office", .series, year: 2005, rating: 9.0),
+                       Self.entry("tt0290978", "The Office", .series, year: 2001, library: "abc", rating: 8.5)]
+        #expect(AskTitleMatcher.match(.init(name: "the office"), in: results, preferLibrary: true) == results[1])
+        #expect(AskTitleMatcher.match(.init(name: "the office"), in: results) == results[0])
     }
 
     @Test func typosFallBackToTheEnginesRanking() {
         let results = [Self.entry("tt0816692", "Interstellar", year: 2014), Self.entry("tt1", "Interstella 5555", year: 2003)]
-        #expect(AskTitleMatcher.match(.init(name: "intersteller"), in: results) == .found(results[0]))
-        #expect(AskTitleMatcher.match(.init(name: "anything"), in: []) == .missing)
+        #expect(AskTitleMatcher.match(.init(name: "intersteller"), in: results) == results[0])
+        #expect(AskTitleMatcher.match(.init(name: "anything"), in: []) == nil)
     }
 
     @Test func yearsMayBeOneOffBetweenProviders() {
         let results = [Self.entry("tt1", "Nosferatu", year: 2025), Self.entry("tt2", "Nosferatu", year: 1922)]
-        #expect(AskTitleMatcher.match(.init(name: "Nosferatu", year: 2024), in: results) == .found(results[0]))
+        #expect(AskTitleMatcher.match(.init(name: "Nosferatu", year: 2024), in: results) == results[0])
     }
 
     @Test func namesCompareLikeSpeech() {
