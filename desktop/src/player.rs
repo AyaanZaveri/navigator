@@ -29,6 +29,13 @@ const PROPERTIES: &[(&str, Kind)] = &[
     ("decoder-frame-drop-count", Kind::Double),
 ];
 
+/// Keep pitch correction and packed float output stable across speed changes.
+/// mpv otherwise inserts or removes scaletempo2 as speed crosses 1x.
+/// The format stage preserves the source channel layout and avoids planar
+/// float output on CoreAudio. This prevents audio-chain rebuilds; it does not
+/// correct mpv's separate queued-audio clock discontinuity.
+pub(crate) const AUDIO_FILTERS: &str = "scaletempo2,format=format=float";
+
 // Bitmap codecs have no `sub-text`: let mpv composite their original images.
 // Text codecs keep using the shared React subtitle renderer.
 fn bitmap_subtitles_selected(tracks: &Value) -> bool {

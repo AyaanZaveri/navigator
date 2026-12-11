@@ -268,6 +268,7 @@ impl App {
                 ("access-references", "no"),
                 ("load-unsafe-playlists", "no"),
                 ("demuxer", "lavf"),
+                ("af", player::AUDIO_FILTERS),
                 (
                     "demuxer-lavf-o",
                     if self.smoke {
