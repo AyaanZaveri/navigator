@@ -187,6 +187,8 @@ struct TitleScreen: View {
             request.purpose = .download
             request.heading = choice.heading
             request.note = choice.note
+            // a batch covers several episodes, so it keeps the show's artwork
+            request.artwork = model.item.backdrop ?? model.item.poster
             streamSource = StreamZoom.download
             streams = request
         }

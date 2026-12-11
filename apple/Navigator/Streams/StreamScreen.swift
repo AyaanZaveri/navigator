@@ -14,7 +14,7 @@ struct StreamRequest: Identifiable {
     let synopsis: String?
     /// The synopsis is the show's because the episode has none ("About the show").
     let synopsisIsShow: Bool
-    let artwork: ImageRef?
+    var artwork: ImageRef?
     let logo: ImageRef?
     /// For the plain logo light mode draws (`PlainLogos`).
     let plainTitle: PlainLogoTitle?
@@ -39,10 +39,11 @@ extension StreamRequest {
         self.selection = selection
         title = show.name
         isMovie = !model.isSeries
-        artwork = show.backdrop ?? show.poster
+        let showArtwork = show.backdrop ?? show.poster
         logo = show.logo
         plainTitle = model.plainLogoTitle
         guard model.isSeries else {
+            artwork = showArtwork
             episodeCode = nil
             episodeTitle = nil
             facts = TitleFacts.Content(model: model)
@@ -51,6 +52,8 @@ extension StreamRequest {
             return
         }
         let episode = model.seasonEpisodes.first { $0.id == target.id }
+        // the page is about one episode, so it shows that episode's still
+        artwork = episode?.image ?? showArtwork
         let catalog = episode.flatMap(model.catalogEpisode)
         let coordinates = episode?.coordinates ?? EpisodeCoordinates(season: target.seasonNumber ?? 0, episode: target.episodeNumber ?? 0)
         episodeCode = coordinates.map { TitleFormat.episodeCode(season: $0.season, episode: $0.episode) }
