@@ -433,7 +433,11 @@ private struct OfflinePlayButton: View {
     var body: some View {
         let progress = progress
         let verb = progress == nil ? "Play" : "Resume"
-        let detail = showsEpisode ? record.item.episodeCode : nil
+        // "S01E04", as on the title page's Play and the web's play button
+        let detail = showsEpisode
+            ? record.item.seasonNumber.flatMap { season in
+                record.item.episodeNumber.map { TitleFormat.episodeCode(season: season, episode: $0) } }
+            : nil
         styled(Button(action: action) {
             PlayActionLabel(verb: verb, detail: detail, progress: progress.map { ($0.fraction, $0.left.label) })
                 .frame(maxWidth: .infinity)
