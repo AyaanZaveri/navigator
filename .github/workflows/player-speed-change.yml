@@ -51,10 +51,10 @@ jobs:
       - name: Download pinned playback libraries
         if: runner.os != 'Linux'
         run: node scripts/fetch-desktop-libs.mjs
-      - name: Check that speed changes keep the audio output open
+      - name: Check that speed changes do not freeze playback
         shell: bash
         env:
           LIBMPV: ${{ matrix.libmpv }}
         run: |
           case "$LIBMPV" in /*) path="$LIBMPV" ;; *) path="$GITHUB_WORKSPACE/$LIBMPV" ;; esac
-          NAVIGATOR_TEST_LIBMPV="$path" cargo test --manifest-path desktop/Cargo.toml --locked speed_change_keeps_audio_output_open -- --ignored --nocapture
+          NAVIGATOR_TEST_LIBMPV="$path" cargo test --manifest-path desktop/Cargo.toml --locked speed_change_does_not_freeze_playback -- --ignored --nocapture
