@@ -50,7 +50,9 @@ public enum StreamLayout {
     public static func tabletColumns(safeWidth: Double, availableHeight: Double, fontScale: Double = 1, tablet: Bool) -> TabletColumns? {
         let scale = max(1, fontScale)
         guard tablet, availableHeight >= 280 * scale, safeWidth >= 720 * scale else { return nil }
-        let gap: Double = safeWidth >= 1200 ? 64 : safeWidth >= 1000 ? 56 : safeWidth >= 834 ? 40 : 24
+        // the widest windows have spare width, so the gap grows past the
+        // outer margin and the two columns read as separate groups
+        let gap: Double = safeWidth >= 1200 ? 88 : safeWidth >= 1000 ? 56 : safeWidth >= 834 ? 40 : 24
         let available = safeWidth - 64 - gap
         let left = min(400, available - 380, max(236, (available * 0.4).rounded()))
         let right = min(760, available - left)

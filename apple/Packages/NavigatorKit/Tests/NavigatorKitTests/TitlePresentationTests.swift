@@ -257,6 +257,8 @@ struct StreamLayoutTests {
         let landscape = try #require(StreamLayout.tabletColumns(safeWidth: 1376, availableHeight: 900, tablet: true))
         #expect(landscape.leftWidth == 400)
         #expect(landscape.rightWidth == 760)
+        #expect(landscape.gap == 88)
+        #expect(landscape.inset == 64)
         #expect(StreamLayout.tabletSynopsisLines(availableHeight: 900, titleHeight: 200, fontScale: 1, movie: true, showsFallbackLabel: false) == 6)
         #expect(StreamLayout.tabletSynopsisLines(availableHeight: 300, titleHeight: 200, fontScale: 1, movie: false, showsFallbackLabel: false) == 3)
     }
