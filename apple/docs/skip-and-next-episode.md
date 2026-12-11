@@ -7,7 +7,7 @@ This plan covers four things:
 - Skipping intros, recaps, credits and previews.
 - Playing the next episode.
 - A "still watching" check.
-- Opt-in skip timings from online databases.
+- Online skip timings for segments missing from Jellyfin. Viewers can turn them off.
 
 It draws on four sources:
 
@@ -21,7 +21,7 @@ It draws on four sources:
 | Topic | Decision | Why |
 |---|---|---|
 | First source | Jellyfin `/MediaSegments/{itemId}` | Server data, no privacy cost, matches the file. Intro Skipper, Chapter Segments and the TheIntroDB plugin all write here. |
-| Online sources | Off by default. One switch, then a switch per provider: TheIntroDB, SkipDB, IntroDB. | It sends what you watch (show IDs, season, episode) to another service. |
+| Online sources | On by default. Viewers can turn off all lookups or individual providers. | Providers receive public title IDs and, for shows, season and episode numbers. TheIntroDB and SkipDB also receive the runtime. |
 | Merging | Per segment type. A Jellyfin segment of a type wins over every online one. Online ranges that overlap a Jellyfin segment by more than 2 s are dropped. | Infuse shows two Skip Intro buttons when sources disagree. Never do that. |
 | Default actions | Intro: ask. Recap: ask. Credits: ask. Preview and commercial: off. | Same as jellyfin-web and Android TV. |
 | Auto-skip | Opt-in per type. It skips at once and turns the pill into "Undo" for 5 s. | Faster than a countdown, and safe because one tap reverses it. |
@@ -205,9 +205,9 @@ A new "Playback" section in Settings:
 | Credits | Menu | Ask |
 | Previews | Menu | Off |
 | Still watching check | Menu: Off, After 2, 3 or 5 episodes | After 3 episodes |
-| Online skip timings | Toggle, then one row per provider with its logo and a toggle | Off |
+| Online skip timings | Toggle, then one row per provider with its logo and a toggle | On |
 
-Footer under online skip timings: "Navigator sends the show's IDs, season and episode to these services to find skip timings. Nothing else is sent."
+Navigator uses the default when there is no saved choice. It keeps a saved opt-out and each provider setting across launches. Turning off online skip timings limits lookups to Jellyfin. The skip action for each segment type stays independent of the timing source.
 
 ## 5. Credits
 

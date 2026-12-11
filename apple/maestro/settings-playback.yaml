@@ -1,6 +1,6 @@
 # Checks the Playback settings: the skip and still watching menus are
 # present, and Online skip timings shows a row per provider while it is
-# on. Leaves Online skip timings off, its default. It does not change the
+# on. Restores the original choice. It does not change the
 # server's autoplay setting.
 appId: app.navigator.apple.prototype
 ---
@@ -27,15 +27,20 @@ appId: app.navigator.apple.prototype
     id: settings-skip-intro
 - assertVisible:
     id: settings-skip-preview
-# Start from the default: off, with no provider rows.
+# Start with no provider rows and remember whether to restore the switch.
+- evalScript: ${output.restoreOnlineSkips = false}
 - runFlow:
     when:
       visible:
         id: settings-online-skips
         checked: true
     commands:
+      - evalScript: ${output.restoreOnlineSkips = true}
       - tapOn:
           id: settings-online-skips
+- assertVisible:
+    id: settings-online-skips
+    checked: false
 - assertNotVisible:
     id: settings-online-theintrodb
 - tapOn:
@@ -60,3 +65,12 @@ appId: app.navigator.apple.prototype
     checked: false
 - assertNotVisible:
     id: settings-online-theintrodb
+- runFlow:
+    when:
+      true: ${output.restoreOnlineSkips}
+    commands:
+      - tapOn:
+          id: settings-online-skips
+      - assertVisible:
+          id: settings-online-skips
+          checked: true

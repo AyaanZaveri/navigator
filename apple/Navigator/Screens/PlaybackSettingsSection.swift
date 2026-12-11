@@ -2,7 +2,7 @@ import NavigatorKit
 import SwiftUI
 
 /// Playback settings: the server's next-episode autoplay, the still
-/// watching check, what to do with each kind of skip segment, and opt-in
+/// watching check, what to do with each kind of skip segment, and
 /// online skip timings. Plan: apple/docs/skip-and-next-episode.md, section 4.
 struct PlaybackSettingsSection: View {
     @Environment(AppModel.self) private var model
@@ -211,13 +211,13 @@ private struct SkipActionsSection: View {
         } header: {
             ListHeader("Skipping")
         } footer: {
-            ListFooter("Ask shows a Skip button. Skip timings come from your Jellyfin server.")
+            ListFooter("Choose Ask to see a Skip button when timings are available.")
         }
         .groupedRows()
     }
 }
 
-/// The opt-in switch for online skip timings, then one row per provider
+/// The switch for online skip timings, then one row per provider
 /// with its logo. Names and logos come from the licenses list, so both
 /// screens show the same credit.
 private struct OnlineSkipTimingsSection: View {
@@ -248,7 +248,7 @@ private struct OnlineSkipTimingsSection: View {
                 }
             }
         } footer: {
-            ListFooter("Adds skip timings that your Jellyfin server does not have. Navigator sends only the title's IDs and, for a show, the season and episode numbers.")
+            ListFooter("To find missing timings, Navigator sends title IDs to the selected services. For shows, it includes season and episode numbers. Some services also receive the runtime. Turn this off to use only Jellyfin.")
         }
         .groupedRows()
     }
