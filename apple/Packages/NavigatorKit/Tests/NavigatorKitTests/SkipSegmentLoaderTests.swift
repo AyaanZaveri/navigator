@@ -58,14 +58,26 @@ struct SkipSegmentLoaderTests {
         #expect(log.all.isEmpty, "Neither the query nor a provider runs")
     }
 
-    @Test func onlineTimingsStayOffByDefault() async {
+    @Test func onlineTimingsFillMissingIntrosByDefault() async {
         let log = CallLog()
+        let intro = SkipSegment(kind: .intro, start: 65.7, end: 78, source: .skipDB)
         let values = await collect(SkipSegmentLoader.segments(
             durationSeconds: duration, preferences: PlaybackPreferenceValues(),
-            providers: [FakeProvider(source: .skipDB, segments: [SkipSegment(kind: .intro, start: 65.7, end: 78, source: .skipDB)], log: log)],
+            providers: [FakeProvider(source: .skipDB, segments: [intro], log: log)],
             jellyfin: { [] }, query: { query }))
-        #expect(values == [[]])
-        #expect(log.all.isEmpty)
+        #expect(values.last == [intro])
+        #expect(log.all == [.skipDB])
+    }
+
+    @Test func disablingOnlineTimingsKeepsJellyfinSegments() async {
+        let log = CallLog()
+        let recap = SkipSegment(kind: .recap, start: 0, end: 20, source: .jellyfin)
+        let values = await collect(SkipSegmentLoader.segments(
+            durationSeconds: duration, preferences: PlaybackPreferenceValues(onlineSkipTimingsEnabled: false),
+            providers: [FakeProvider(source: .skipDB, log: log)],
+            jellyfin: { [recap] }, query: { log.record(.jellyfin); return query }))
+        #expect(values == [[recap]])
+        #expect(log.all.isEmpty, "Neither the query nor a provider runs")
     }
 
     @Test func remergesAsEachProviderAnswers() async {

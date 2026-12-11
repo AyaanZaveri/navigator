@@ -1,9 +1,8 @@
 import Foundation
 import Synchronization
 
-/// Loads skip segments for one item, from Jellyfin first and then from the
-/// online providers the viewer turned on. Plan:
-/// apple/docs/skip-and-next-episode.md, sections 1 and 2.
+/// Loads skip segments from Jellyfin first. Enabled online providers can
+/// fill in missing kinds. See apple/docs/skip-and-next-episode.md, sections 1 and 2.
 ///
 /// The stream yields a merged plan (see `SkipSegmentPlan.merge`) once
 /// Jellyfin answers, then again each time an online provider changes it.

@@ -8,12 +8,12 @@ public struct PlaybackPreferenceValues: Hashable, Sendable {
     public static let defaultActions: [SkipSegment.Kind: SkipSegmentAction] = [
         .intro: .ask, .recap: .ask, .credits: .ask, .preview: .off, .commercial: .off,
     ]
-    /// The online sources a viewer can turn on.
+    /// Online providers available in settings.
     public static let onlineSources: [SkipSegment.Source] = [.theIntroDB, .skipDB, .introDB]
 
     public var actions: [SkipSegment.Kind: SkipSegmentAction]
     public var stillWatching: StillWatchingPreset
-    /// The master switch for online skip timings. Off by default.
+    /// The master switch for online skip timings. On by default.
     public var onlineSkipTimingsEnabled: Bool
     /// Providers left on. Used only when the master switch is on.
     public var enabledOnlineSources: Set<SkipSegment.Source>
@@ -23,7 +23,7 @@ public struct PlaybackPreferenceValues: Hashable, Sendable {
 
     public init(actions: [SkipSegment.Kind: SkipSegmentAction] = defaultActions,
                 stillWatching: StillWatchingPreset = .default,
-                onlineSkipTimingsEnabled: Bool = false,
+                onlineSkipTimingsEnabled: Bool = true,
                 enabledOnlineSources: Set<SkipSegment.Source> = Set(onlineSources),
                 streamingQuality: StreamingQuality = .original) {
         self.actions = actions
@@ -72,14 +72,15 @@ public final class PlaybackPreferences {
         didSet { defaults.set(stillWatching.rawValue, forKey: Key.stillWatching) }
     }
 
-    /// The master switch for online skip timings. Off by default, because
-    /// it sends the show's IDs, season and episode to other services.
+    /// Online skip timings are on by default. Providers receive public
+    /// media IDs and, for episodes, season and episode numbers. Some
+    /// providers also receive the runtime.
     public var onlineSkipTimingsEnabled: Bool {
         didSet { defaults.set(onlineSkipTimingsEnabled, forKey: Key.onlineSkipTimingsEnabled) }
     }
 
-    /// Online providers left on. All are on by default; they take effect
-    /// only when the master switch is on.
+    /// All providers are on by default. The master switch controls
+    /// whether the loader uses them.
     public private(set) var enabledOnlineSources: Set<SkipSegment.Source>
 
     // MARK: Streaming quality
@@ -108,7 +109,7 @@ public final class PlaybackPreferences {
         }
         self.actions = actions
         stillWatching = defaults.string(forKey: Key.stillWatching).flatMap(StillWatchingPreset.init(rawValue:)) ?? .default
-        onlineSkipTimingsEnabled = defaults.object(forKey: Key.onlineSkipTimingsEnabled) as? Bool ?? false
+        onlineSkipTimingsEnabled = defaults.object(forKey: Key.onlineSkipTimingsEnabled) as? Bool ?? true
         prefetchPlayback = defaults.object(forKey: Key.prefetchPlayback) as? Bool ?? true
         if let saved = defaults.stringArray(forKey: Key.onlineSkipTimingSources) {
             enabledOnlineSources = Set(saved.compactMap(SkipSegment.Source.init(rawValue:)))

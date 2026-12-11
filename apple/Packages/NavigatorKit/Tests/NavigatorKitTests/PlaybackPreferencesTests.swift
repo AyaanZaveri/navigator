@@ -19,9 +19,9 @@ struct PlaybackPreferencesTests {
         #expect(preferences.action(for: .preview) == .off)
         #expect(preferences.action(for: .commercial) == .off)
         #expect(preferences.stillWatching == .threeEpisodes)
-        #expect(!preferences.onlineSkipTimingsEnabled)
-        #expect(preferences.enabledOnlineSources == [.theIntroDB, .skipDB, .introDB])
-        #expect(preferences.values.activeOnlineSources.isEmpty, "Providers do nothing while the master switch is off")
+        #expect(preferences.onlineSkipTimingsEnabled)
+        #expect(preferences.values.activeOnlineSources == [.theIntroDB, .skipDB, .introDB])
+        #expect(preferences.values == PlaybackPreferenceValues())
         #expect(preferences.values.wantedKinds == [.intro, .recap, .credits])
     }
 
@@ -31,7 +31,7 @@ struct PlaybackPreferencesTests {
         preferences.setAction(.skip, for: .intro)
         preferences.setAction(.off, for: .credits)
         preferences.stillWatching = .fiveEpisodes
-        preferences.onlineSkipTimingsEnabled = true
+        preferences.onlineSkipTimingsEnabled = false
         preferences.setEnabled(false, for: .skipDB)
         preferences.setEnabled(false, for: .jellyfin)
         #expect(store.string(forKey: "navigator.playback.skip.intro") == "skip")
@@ -40,8 +40,10 @@ struct PlaybackPreferencesTests {
         #expect(restored.action(for: .intro) == .skip)
         #expect(restored.action(for: .credits) == .off)
         #expect(restored.stillWatching == .fiveEpisodes)
-        #expect(restored.onlineSkipTimingsEnabled)
+        #expect(!restored.onlineSkipTimingsEnabled)
+        #expect(restored.values.activeOnlineSources.isEmpty)
         #expect(restored.enabledOnlineSources == [.theIntroDB, .introDB])
+        restored.onlineSkipTimingsEnabled = true
         #expect(restored.values.activeOnlineSources == [.theIntroDB, .introDB])
         #expect(restored.values.wantedKinds == [.intro, .recap])
     }

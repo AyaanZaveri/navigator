@@ -1,13 +1,13 @@
 import Foundation
 
-// Opt-in online skip timings: TheIntroDB, SkipDB and IntroDB. Each client
+// TheIntroDB, SkipDB and IntroDB supply online skip timings. Each client
 // builds one request, reads the disk cache first and returns segments that
 // are checked against the query's runtime, with `trust` set. The merge rules
 // live in `SkipSegmentPlan`. Plan: apple/docs/skip-and-next-episode.md,
 // section 2. The parsing rules follow the desktop `normalizeSkipSegments`
 // in lib/media/skip-segments.ts and its tests.
 
-/// Builds the online skip timing lookups the viewer turned on.
+/// Builds skip timing lookups for the enabled online providers.
 public enum SkipTimingProviders {
     /// The longest time one request may take, in seconds.
     public static let requestTimeout: TimeInterval = 5
