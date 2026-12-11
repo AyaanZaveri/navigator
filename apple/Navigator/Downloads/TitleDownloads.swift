@@ -18,8 +18,8 @@ struct DownloadVersionChoice: Identifiable {
 @Observable
 final class TitleDownloadState {
     private(set) var preparing: Set<String> = []
-    /// Items whose versions are still loading. The pill says "Finding
-    /// versions" then, because a title with several versions opens the
+    /// Items whose versions are still loading. The pill says
+    /// "Searching" then, because a title with several versions opens the
     /// Streams page next instead of starting a download.
     private(set) var findingVersions: Set<String> = []
     var versionChoice: DownloadVersionChoice?
@@ -163,7 +163,7 @@ struct TitleDownloadButton: View {
         }
         .pillButton(.secondary)
         // The spoken name starts with the visible text.
-        .accessibilityLabel(phase == .none ? downloadTitle : statusText(phase))
+        .accessibilityLabel(phase == .none ? downloadTitle : statusText(phase, spoken: true))
         .accessibilityValue(phase.percent.map { "\($0) percent" } ?? "")
         .accessibilityHint(record != nil ? "Shows download options"
                            : batch != nil ? "Saves this episode to watch offline. Touch and hold for more episodes."
@@ -186,8 +186,11 @@ struct TitleDownloadButton: View {
     }
 
     /// The status text: while the versions load, it names that step.
-    private func statusText(_ phase: DownloadPhase) -> String {
-        phase == .preparing && state.findingVersions.contains(item.id) ? "Finding versions" : phase.label
+    // the pill shares its row with shuffle, so the visible word stays short;
+    // voiceover gets the full phrase, which starts with the same word.
+    private func statusText(_ phase: DownloadPhase, spoken: Bool = false) -> String {
+        guard phase == .preparing, state.findingVersions.contains(item.id) else { return phase.label }
+        return spoken ? "Searching for versions" : "Searching"
     }
 
     private func start() {
