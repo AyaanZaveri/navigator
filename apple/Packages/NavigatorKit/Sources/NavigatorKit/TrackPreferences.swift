@@ -220,9 +220,19 @@ public enum TrackSelection {
     public static func audio(in tracks: [TrackOption], preferences: TrackPreferences,
                              server: ServerTrackDefaults?, remembered: RememberedTrackChoice?) -> TrackOption? {
         if preferences.rememberAudio, let pick = recalled(remembered, in: tracks) { return pick }
-        if let index = server?.audioIndex, let pick = tracks.first(where: { $0.serverIndex == index }) { return pick }
-        if preferences.playDefaultAudio, let pick = tracks.first(where: \.isDefault) { return pick }
         let preferred = tracks.filter { TrackLanguage.matches($0.language, preferences.audioLanguage) }
+        if let index = server?.audioIndex, let pick = tracks.first(where: { $0.serverIndex == index }) {
+            // Jellyfin picks its default from the account's languages, so it
+            // normally agrees. Servers that only echo the file's own default
+            // (AIOMetadata, add-on releases) can name a dub instead; the
+            // account's language wins when the file has it.
+            let overruled = !preferences.playDefaultAudio
+                && TrackLanguage.normalize(preferences.audioLanguage) != nil
+                && !TrackLanguage.matches(pick.language, preferences.audioLanguage)
+                && !preferred.isEmpty
+            if !overruled { return pick }
+        }
+        if preferences.playDefaultAudio, let pick = tracks.first(where: \.isDefault) { return pick }
         return preferred.first(where: \.isDefault) ?? preferred.first ?? tracks.first(where: \.isDefault) ?? tracks.first
     }
 
@@ -242,9 +252,14 @@ public enum TrackSelection {
         if let server, audio?.serverIndex == server.audioIndex,
            audio == nil || audio?.serverIndex != nil {
             if let index = server.subtitleIndex, index >= 0 {
+                // smart and always name a language, so a server pick in
+                // another one (the file's own flag) does not count
                 if let pick = available.first(where: { $0.serverIndex == index }),
-                   mode != .smart || TrackLanguage.matches(pick.language, pref) { return pick }
-            } else {
+                   (mode != .smart && mode != .always) || pref == nil || TrackLanguage.matches(pick.language, pref) { return pick }
+            } else if mode != .always || server.subtitleIndex != nil {
+                // -1 is an explicit off (Jellyfin's remembered choice).
+                // no index at all, under "always", is a server that did not
+                // apply the account's languages, so the languages decide
                 return nil
             }
         }

@@ -135,6 +135,31 @@ struct TrackPickTests {
         #expect(TrackSelection.audio(in: tracks, preferences: TrackPreferences(), server: server, remembered: nil) == japanese)
     }
 
+    @Test func accountLanguageOverrulesAServerDefaultInAnotherLanguage() {
+        // an add-on release: six russian dubs flagged default, english last
+        let russian = TrackOption(id: 11, language: "rus", isDefault: true, serverIndex: 1)
+        let englishLast = TrackOption(id: 17, language: "eng", serverIndex: 7)
+        let server = ServerTrackDefaults(audioIndex: 1, subtitleIndex: nil)
+        let english = TrackPreferences(audioLanguage: "eng", playDefaultAudio: false)
+        #expect(TrackSelection.audio(in: [russian, englishLast], preferences: english, server: server, remembered: nil) == englishLast)
+        // "play the default track" keeps the server's pick
+        #expect(TrackSelection.audio(in: [russian, englishLast], preferences: TrackPreferences(audioLanguage: "eng"), server: server, remembered: nil) == russian)
+        // a file without the language keeps the server's pick
+        #expect(TrackSelection.audio(in: [russian], preferences: english, server: server, remembered: nil) == russian)
+    }
+
+    @Test func alwaysShowsSubtitlesWhenTheServerPicksNone() {
+        let pref = TrackPreferences(subtitleLanguage: "eng", subtitleMode: .always)
+        let russianSubtitle = TrackOption(id: 12, language: "rus", isDefault: true, serverIndex: 30)
+        #expect(TrackSelection.subtitle(in: [russianSubtitle, full], audio: english, preferences: pref,
+                                        server: .init(audioIndex: 9, subtitleIndex: nil), remembered: nil) == full)
+        #expect(TrackSelection.subtitle(in: [russianSubtitle, full], audio: english, preferences: pref,
+                                        server: .init(audioIndex: 9, subtitleIndex: 30), remembered: nil) == full)
+        // default mode still follows the server's none
+        #expect(TrackSelection.subtitle(in: [russianSubtitle, full], audio: english, preferences: TrackPreferences(),
+                                        server: .init(audioIndex: 9, subtitleIndex: nil), remembered: nil) == nil)
+    }
+
     @Test func seriesChoiceOverridesStalePreloadedServerDefault() {
         let server = ServerTrackDefaults(audioIndex: 9, subtitleIndex: 41)
         let choice = RememberedTrackChoice.language("deu", forced: false)
@@ -183,7 +208,9 @@ struct TrackPickTests {
         let tracks = [forced, full]
         #expect(TrackSelection.subtitle(in: tracks, audio: english, preferences: pref, server: .init(audioIndex: 9, subtitleIndex: 45), remembered: nil) == forced)
         #expect(TrackSelection.subtitle(in: tracks, audio: english, preferences: pref, server: .init(audioIndex: 9, subtitleIndex: -1), remembered: nil) == nil)
-        #expect(TrackSelection.subtitle(in: tracks, audio: english, preferences: pref, server: .init(audioIndex: 9, subtitleIndex: nil), remembered: nil) == nil)
+        // no index is not an off: jellyfin always names one under "always"
+        // when the language exists; other servers leave it out
+        #expect(TrackSelection.subtitle(in: tracks, audio: english, preferences: pref, server: .init(audioIndex: 9, subtitleIndex: nil), remembered: nil) == full)
         #expect(TrackSelection.subtitle(in: tracks, audio: english, preferences: pref, server: .init(audioIndex: 9, subtitleIndex: 100), remembered: nil) == full)
         let unmappedAudio = TrackOption(id: 12, language: "jpn")
         #expect(TrackSelection.subtitle(in: tracks, audio: unmappedAudio, preferences: pref, server: .init(audioIndex: nil, subtitleIndex: nil), remembered: nil) == full)
