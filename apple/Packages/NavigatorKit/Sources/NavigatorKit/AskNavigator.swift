@@ -79,7 +79,9 @@ public enum AskTitleMatcher {
             let owned = candidates.filter { $0.libraryItemID != nil }
             if owned.count == 1 { return .found(owned[0]) }
         }
-        return .choose(Array(candidates.prefix(choiceLimit)))
+        // titles the server has come first: they are the ones that can play
+        let ordered = candidates.filter { $0.libraryItemID != nil } + candidates.filter { $0.libraryItemID == nil }
+        return .choose(Array(ordered.prefix(choiceLimit)))
     }
 
     /// Compares names the way people say them: case, accents, punctuation,

@@ -48,6 +48,16 @@ struct AskNavigatorTests {
         #expect(AskTitleMatcher.match(.init(name: "the office"), in: results) == .choose(results))
     }
 
+    @Test func choicesListLibraryTitlesFirst() {
+        let results = (2020...2024).map { Self.entry("tt\($0)", "Dracula", year: $0) } + [Self.entry("tt0021814", "Dracula", year: 1931, library: "lib")]
+        guard case let .choose(options) = AskTitleMatcher.match(.init(name: "dracula"), in: results) else {
+            Issue.record("expected a choice")
+            return
+        }
+        #expect(options.first?.title.id == "tt0021814")
+        #expect(options.count == AskTitleMatcher.choiceLimit)
+    }
+
     @Test func typosFallBackToTheEnginesRanking() {
         let results = [Self.entry("tt0816692", "Interstellar", year: 2014), Self.entry("tt1", "Interstella 5555", year: 2003)]
         #expect(AskTitleMatcher.match(.init(name: "intersteller"), in: results) == .found(results[0]))
