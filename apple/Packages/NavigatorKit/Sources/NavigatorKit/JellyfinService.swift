@@ -139,8 +139,15 @@ public final class JellyfinService: Sendable {
 
     /// The episode Play starts for a show: the first one the user has not
     /// finished, or the first episode.
+    /// What Play starts for a title, the same as the title page's Play: a
+    /// movie or episode itself, and for a show the Next Up episode (one in
+    /// progress, else the next unwatched one). A special in Next Up does
+    /// not count, as on the title page; the show's order decides then.
     public func playTarget(for item: MediaItem) async throws -> MediaItem {
         guard item.kind == .series else { return item }
+        if let next = try? await loadNextUpEpisode(seriesID: item.id), next.coordinates.season > 0 {
+            return next.item
+        }
         var parameters = Paths.GetEpisodesParameters()
         parameters.userID = session.userID
         parameters.enableUserData = true
