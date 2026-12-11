@@ -156,6 +156,9 @@ struct PlayerDrawer: View {
                 .foregroundStyle(.white.opacity(0.65))
                 .padding(12)
         }
+        if model.canChangeStreamingQuality {
+            PlayerQualityPicker(quality: model.streamingQuality, onSelect: model.selectStreamingQuality)
+        }
     }
 
     private func section(_ title: String, @ViewBuilder rows: () -> some View) -> some View {

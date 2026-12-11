@@ -36,6 +36,17 @@ final class PlayerModel {
     /// The server or the engine could not open the stream.
     private(set) var loadFailed = false
 
+    private(set) var streamingQuality: StreamingQuality = .original
+
+    private struct QualityResume {
+        let position: Double
+        let autoplay: Bool
+        let rate: Double
+        let fit: PlayerVideoFit
+    }
+
+    @ObservationIgnored private var qualityResume: QualityResume?
+
     // Chrome
     var chromeVisible = true
     var drawer: Drawer?
@@ -193,6 +204,7 @@ final class PlayerModel {
     }
 
     var hasTracks: Bool { !(engine?.audioTracks.isEmpty ?? true) || !(engine?.subtitleTracks.isEmpty ?? true) }
+    var canChangeStreamingQuality: Bool { downloadID == nil }
     var canChangeSpeed: Bool { (engine?.maxRate ?? 1) >= 2 }
 
     private var canAutoHide: Bool {
@@ -214,25 +226,77 @@ final class PlayerModel {
         guard startTask == nil, !closed else { return }
         loadFailed = false
         preferences = appModel.playbackPreferences.values
+        streamingQuality = preferences.streamingQuality
         run.stillWatching.preset = preferences.stillWatching
-        startTask = Task { [weak self] in
-            await self?.open(preferAether: true)
-            self?.startTask = nil
-        }
+        beginOpen()
         startLoop()
         // A downloaded episode must not request an online next episode.
         guard downloadID == nil else { return }
         startContinuation()
     }
 
+    private func beginOpen() {
+        let previous = reportChain
+        startTask = Task { [weak self] in
+            // finish the old playback session before starting another one.
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            await self?.open(preferAether: true)
+            guard !Task.isCancelled else { return }
+            self?.startTask = nil
+        }
+    }
+
     func retry() {
+        startTask?.cancel()
+        startTask = nil
+        if downloadID == nil { enqueueStop(position: qualityResume?.position) }
         engine?.stop()
         engine = nil
         session = nil
-        startTask?.cancel()
-        startTask = nil
         chromeVisible = true
         start()
+    }
+
+    /// Reopen the same version and resume without sending the viewer back
+    /// to the title screen. The new quality also applies to later episodes.
+    func selectStreamingQuality(_ quality: StreamingQuality) {
+        guard canChangeStreamingQuality, quality != streamingQuality, !closed,
+              let engine, let session else { return }
+        recordInput()
+        startTask?.cancel()
+        startTask = nil
+        let resume = QualityResume(position: effectiveTime, autoplay: engine.status != .paused,
+                                   rate: speedBoost ? savedRate : engine.rate, fit: engine.videoFit)
+        qualityResume = resume
+        mediaSourceID = session.mediaSourceID
+        streamingQuality = quality
+        appModel.playbackPreferences.streamingQuality = quality
+        preferences.streamingQuality = quality
+
+        // stop the old session before the next transcode can start.
+        enqueueStop(position: resume.position)
+        scrubPreviews.reset()
+        chapterPreviews.close()
+        engine.stop()
+        self.engine = nil
+        self.session = nil
+        pendingSeek = nil
+        scrubbing = false
+        scrubTime = nil
+        speedBoost = false
+        progressed = false
+        progressStart = nil
+        chapterImagesStarted = false
+
+        // preloaded playback info was negotiated with the previous cap.
+        preloadTask?.cancel()
+        preloadTask = nil
+        preparedNext = nil
+        prepared?.session = nil
+        closeDrawer()
+        bumpAutoHide()
+        beginOpen()
     }
 
     private func open(preferAether: Bool) async {
@@ -246,7 +310,7 @@ final class PlayerModel {
             loadFailed = true
             return
         }
-        let engine: any PlayerEngine
+        var engine: any PlayerEngine
         if preferAether, let aether = try? AetherPlayerEngine() {
             engine = aether
         } else {
@@ -256,16 +320,24 @@ final class PlayerModel {
             await resolveVersion(service: service)
             guard !closed, !Task.isCancelled else { return }
             var session: PlaybackSession
-            if let ready = prepared?.session, engine.client == .aether, ready.mediaSourceID == mediaSourceID || mediaSourceID == nil {
+            if let ready = prepared?.session, engine.client == .aether,
+               ready.streamingQuality == streamingQuality,
+               ready.mediaSourceID == mediaSourceID || mediaSourceID == nil {
                 // Loaded while the last episode played.
                 session = ready
                 prepared?.session = nil
             } else {
-                session = try await service.playbackSession(for: item, client: engine.client, mediaSourceID: mediaSourceID)
+                session = try await service.playbackSession(for: item, client: engine.client, mediaSourceID: mediaSourceID, streamingQuality: streamingQuality)
             }
             guard !closed, !Task.isCancelled else { return }
-            if let start = PlayerLaunchHook.startOverride(itemID: item.id, duration: session.durationSeconds) {
+            if let resume = qualityResume {
+                session.startSeconds = resume.position
+            } else if let start = PlayerLaunchHook.startOverride(itemID: item.id, duration: session.durationSeconds) {
                 session.startSeconds = start
+            }
+            // avplayer plays the server's hls; aether only direct plays here.
+            if engine.client == .aether, session.method != .directPlay {
+                engine = AVPlayerEngine()
             }
             self.session = session
             schedule = PlaybackReportSchedule(resumePosition: session.startSeconds)
@@ -273,15 +345,27 @@ final class PlayerModel {
             self.engine = engine
             scrubPreviews.attach(engine)
             let nowPlaying = PlayerNowPlaying(title: metadata.title, subtitle: metadata.metadataLine, artwork: metadata.artwork)
-            try await engine.load(PlayerLoadRequest(session: session, nowPlaying: nowPlaying))
+            let resume = qualityResume
+            if let resume {
+                engine.videoFit = resume.fit
+                engine.setRate(resume.rate)
+            }
+            try await engine.load(PlayerLoadRequest(session: session, nowPlaying: nowPlaying, autoplay: resume?.autoplay ?? true))
+            guard !closed, !Task.isCancelled else { return }
+            qualityResume = nil
         } catch is CancellationError {
             return
         } catch {
-            guard !closed else { return }
+            guard !closed, !Task.isCancelled else { return }
             if preferAether, engine.client == .aether {
                 // AVPlayer with the server's HLS is the fallback for a stream
                 // the engine cannot open.
+                enqueueStop(position: qualityResume?.position)
                 engine.stop()
+                self.engine = nil
+                self.session = nil
+                await reportChain?.value
+                guard !closed, !Task.isCancelled else { return }
                 await open(preferAether: false)
             } else {
                 loadFailed = true
@@ -349,7 +433,8 @@ final class PlayerModel {
         preloadTask?.cancel()
         scrubPreviews.reset()
         chapterPreviews.close()
-        let final = schedule.close()
+        if downloadID == nil { enqueueStop(position: qualityResume?.position) }
+        let final = downloadID != nil ? schedule.close() : nil
         let engine = engine
         engine?.stop()
         setIdleTimer(disabled: false)
@@ -363,23 +448,34 @@ final class PlayerModel {
         }
         #endif
         let service = appModel.service
-        let session = session
         let appModel = appModel
         let previous = reportChain
         let itemID = item.id
         Task {
             await previous?.value
-            if let final, let service, let session {
-                for event in final.events {
-                    try? await service.reportPlayback(event, session: session, positionSeconds: final.sample.position, isPaused: true)
-                }
-            }
             // After the stop report, which would otherwise record a position.
             if markPlayed, let service {
                 _ = try? await service.setPlayed(true, itemID: itemID)
             }
             if !advancing {
                 await appModel.loadHome(force: true)
+            }
+        }
+    }
+
+    /// End the report chain for the current session. A transcode can be
+    /// running before the first frame, so send a stop even without a sample.
+    private func enqueueStop(position: Double? = nil) {
+        let final = schedule.close()
+        guard let session, let service = appModel.service else { return }
+        let events: [PlaybackReportSchedule.Event] = final?.events ?? (session.method != .directPlay ? [.stop] : [])
+        guard !events.isEmpty else { return }
+        let time = position ?? final?.sample.position ?? session.startSeconds
+        let previous = reportChain
+        reportChain = Task {
+            await previous?.value
+            for event in events {
+                try? await service.reportPlayback(event, session: session, positionSeconds: time, isPaused: true)
             }
         }
     }
@@ -431,7 +527,10 @@ final class PlayerModel {
         }
 
         if engine.hasFirstFrame, let session {
-            scrubPreviews.openOrigin(url: session.url, headers: session.httpHeaders, playhead: engine.position)
+            // parallel origin readers can restart the same server transcode.
+            if session.streamingQuality == .original || session.method == .directPlay {
+                scrubPreviews.openOrigin(url: session.url, headers: session.httpHeaders, playhead: engine.position)
+            }
             scrubPreviews.playback(position: engine.position, ahead: engine.buffered - engine.position, stalled: engine.isBuffering)
             if !chapterImagesStarted, !engine.isBuffering, !scrubbing, !chapters.isEmpty {
                 chapterImagesStarted = true
@@ -611,7 +710,7 @@ final class PlayerModel {
     }
 
     private func loadChapterImages(engine: any PlayerEngine) {
-        chapterPreviews.load(chapters, duration: duration, playhead: engine.position, engine: engine, source: session.map { ($0.url, $0.httpHeaders) })
+        chapterPreviews.load(chapters, duration: duration, playhead: engine.position, engine: engine, source: session.flatMap { $0.streamingQuality == .original || $0.method == .directPlay ? ($0.url, $0.httpHeaders) : nil })
     }
 
     func closeDrawer() {
@@ -939,7 +1038,7 @@ extension PlayerModel {
                 episode.mediaSourceID = PlayerContinuationMath.matchingVersion(current: match, in: versions.map(Self.version))
             }
             episode.versionResolved = true
-            if let session = try? await service.playbackSession(for: next, client: .aether, mediaSourceID: episode.mediaSourceID) {
+            if let session = try? await service.playbackSession(for: next, client: .aether, mediaSourceID: episode.mediaSourceID, streamingQuality: values.streamingQuality) {
                 episode.session = session
                 var plan: [SkipSegment]?
                 let stream = SkipSegmentLoader.segments(

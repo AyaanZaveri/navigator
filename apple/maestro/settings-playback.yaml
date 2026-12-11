@@ -15,6 +15,12 @@ appId: app.navigator.apple.prototype
     id: settings-still-watching
 - scrollUntilVisible:
     element:
+      id: settings-streaming-quality
+    direction: DOWN
+- assertVisible:
+    id: settings-streaming-quality
+- scrollUntilVisible:
+    element:
       id: settings-online-skips
     direction: DOWN
 - assertVisible:
