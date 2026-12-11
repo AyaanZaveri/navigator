@@ -170,6 +170,22 @@ struct PlayerTrackLanguageTests {
         #expect(display("Track (pgs)", nil, "hdmv_pgs_subtitle", index: 1) == ["Track (pgs)", "PGS", nil])
     }
 
+    @Test func audioFormatsGetTheFilterLogos() {
+        func format(_ name: String?, _ codec: String?) -> [String?] {
+            let result = PlayerTrackLanguage.display(name: name, language: "eng", codec: codec, index: 0)
+            return [result.format, result.formatDetail]
+        }
+        #expect(format("ENG (eac3)", "eac3") == ["dd+", nil])
+        #expect(format("Commentary (ac3)", "ac3") == ["dd", "Commentary"])
+        #expect(format("Dolby Digital Plus 5.1", "eac3") == ["dd+", "5.1"])
+        #expect(format("TrueHD Atmos 7.1", "truehd") == ["atmos", "TrueHD 7.1 · Dolby TrueHD"])
+        #expect(format("DD+ Atmos", "eac3") == ["atmos", "DD+ · Dolby Digital Plus"])
+        #expect(format("DTS:X 7.1", "dts") == ["dts-x", "7.1"])
+        #expect(format("DTS-HD MA 5.1", "dts") == [nil, nil])
+        #expect(format(nil, "aac") == [nil, nil])
+        #expect(format("SDH", "srt") == [nil, nil])
+    }
+
     @Test func languagesCanonicalizeAndGetFlags() {
         #expect(PlayerTrackLanguage.canonical(" EN_us ") == "en-US")
         #expect(PlayerTrackLanguage.canonical("pob") == "pt-BR")

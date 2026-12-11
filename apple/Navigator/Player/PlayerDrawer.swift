@@ -118,6 +118,8 @@ struct PlayerDrawer: View {
                     DrawerRow(
                         label: display.label,
                         detail: display.detail,
+                        format: display.format,
+                        formatDetail: display.formatDetail,
                         leading: .language(display.language, flag: display.flag),
                         selected: engine.selectedAudioTrackID == entry.element.id,
                         identifier: position == 0 ? "playback-audio-select-first" : "playback-audio-select-\(position)",
@@ -245,6 +247,10 @@ struct DrawerRow: View {
 
     let label: String
     var detail: String?
+    /// An audio format logo key, drawn in place of the codec words.
+    var format: String?
+    /// The detail left beside the logo, such as `Commentary` or `5.1`.
+    var formatDetail: String?
     var leading: Leading = .none
     let selected: Bool
     var identifier: String?
@@ -264,7 +270,18 @@ struct DrawerRow: View {
                         .foregroundStyle(selected ? Color.white : Color.white.opacity(0.92))
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
-                    if let detail {
+                    if let format {
+                        HStack(spacing: 6) {
+                            // the same artwork as the stream filters, so a format reads the same everywhere.
+                            // a little brighter than the detail text; the thin atmos and truehd marks wash out at 0.58
+                            StreamFormatLogo(format: format, color: .white.opacity(0.72), lightInk: true, compact: true)
+                            // a blank line keeps the row as tall as a text detail when the logo stands alone
+                            Text(formatDetail ?? " ")
+                                .playerFont(.drawerDetail)
+                                .foregroundStyle(.white.opacity(0.58))
+                                .lineLimit(1)
+                        }
+                    } else if let detail {
                         Text(detail)
                             .playerFont(.drawerDetail)
                             .foregroundStyle(.white.opacity(0.58))

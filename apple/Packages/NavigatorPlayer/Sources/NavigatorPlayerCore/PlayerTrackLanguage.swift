@@ -10,12 +10,21 @@ public struct PlayerTrackDisplay: Equatable, Sendable {
     public var language: String?
     /// The circle flag's country code (`GB`, `BR`), when the language has one.
     public var flag: String?
+    /// The audio format logo (`dd+`, `dd`, `truehd`, `atmos`, `dts-x`), as
+    /// the stream filters name it, when the track has one.
+    public var format: String?
+    /// The detail without the codec words the format logo stands for. The
+    /// drawer shows it beside the logo; `detail` stays the spoken text.
+    public var formatDetail: String?
 
-    public init(label: String, detail: String? = nil, language: String? = nil, flag: String? = nil) {
+    public init(label: String, detail: String? = nil, language: String? = nil, flag: String? = nil,
+                format: String? = nil, formatDetail: String? = nil) {
         self.label = label
         self.detail = detail
         self.language = language
         self.flag = flag
+        self.format = format
+        self.formatDetail = formatDetail
     }
 }
 
@@ -126,13 +135,55 @@ public enum PlayerTrackLanguage {
         return codecNames[value.lowercased()] ?? value.uppercased()
     }
 
+    /// The format logo key for an audio track: Atmos and DTS:X from the
+    /// track's name, then the Dolby codecs.
+    public static func formatKey(codec: String?, name: String?) -> String? {
+        let name = name?.lowercased() ?? ""
+        let codec = codec?.trimmingCharacters(in: .whitespaces).lowercased()
+        // engines report atmos and dts:x only in the track title, never as the codec
+        if name.range(of: #"\batmos\b"#, options: .regularExpression) != nil { return "atmos" }
+        if codec == nil || codec == "dts", name.range(of: #"\bdts[ :-]?x\b"#, options: .regularExpression) != nil { return "dts-x" }
+        switch codec {
+        case "eac3", "e-ac-3", "ec-3": return "dd+"
+        case "ac3": return "dd"
+        case "truehd": return "truehd"
+        default: return nil
+        }
+    }
+
+    /// The detail parts with the words a format logo already shows removed,
+    /// such as `Dolby Digital Plus` beside the DD+ logo.
+    static func formatDetail(_ details: [String], format: String?, codecLabel: String?) -> String? {
+        guard let format else { return nil }
+        var words: [String] = []
+        switch format {
+        case "atmos": words = ["Dolby Atmos", "Atmos"]
+        case "dts-x": words = ["DTS:X", "DTS-X", "DTS X", "DTSX"]
+        default: if let codecLabel { words = [codecLabel] }
+        }
+        let parts = details.compactMap { part -> String? in
+            var text = part
+            for word in words {
+                text = text.replacingOccurrences(of: word, with: "", options: .caseInsensitive)
+            }
+            // a removed word can leave "5.1 -" or a double space behind
+            text = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                .trimmingCharacters(in: CharacterSet(charactersIn: " -·,"))
+            return text.isEmpty ? nil : text
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     /// Language as the label, and the track's own name and codec as the detail.
     public static func display(name: String?, language: String?, codec: String?, index: Int, flags: Set<String> = flagCountries) -> PlayerTrackDisplay {
         let codecLabel = codecName(codec)
         guard let info = info(language, flags: flags) else {
             let plain = plainDisplay(name: name, language: language, index: index)
-            let detail = [plain.detail, codecLabel].compactMap { $0 }.joined(separator: " · ")
-            return PlayerTrackDisplay(label: plain.label, detail: detail.isEmpty ? nil : detail)
+            let parts = [plain.detail, codecLabel].compactMap { $0 }
+            let detail = parts.joined(separator: " · ")
+            let format = formatKey(codec: codec, name: name)
+            return PlayerTrackDisplay(label: plain.label, detail: detail.isEmpty ? nil : detail, format: format,
+                                      formatDetail: formatDetail(parts, format: format, codecLabel: codecLabel))
         }
 
         let redundant = Set([language, info.canonical, String(info.canonical.split(separator: "-")[0]), info.label, info.baseName, "unknown"]
@@ -160,7 +211,9 @@ public enum PlayerTrackLanguage {
         if let codecLabel, !details.contains(where: { $0.uppercased().contains(codecLabel.uppercased()) }) {
             details.append(codecLabel)
         }
-        return PlayerTrackDisplay(label: info.label, detail: details.isEmpty ? nil : details.joined(separator: " · "), language: info.canonical, flag: info.flag)
+        let format = formatKey(codec: codec, name: name)
+        return PlayerTrackDisplay(label: info.label, detail: details.isEmpty ? nil : details.joined(separator: " · "), language: info.canonical, flag: info.flag,
+                                  format: format, formatDetail: formatDetail(details, format: format, codecLabel: codecLabel))
     }
 
     /// The fallback when the language is unknown: the track's name, or `Track 2`.
