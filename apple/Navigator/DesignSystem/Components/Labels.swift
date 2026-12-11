@@ -1,6 +1,35 @@
 import NavigatorKit
 import SwiftUI
 
+// MARK: Destructive menu item
+
+/// A destructive menu item's label, with its icon in red like its text.
+struct DestructiveMenuLabel: View {
+    let title: String
+    let systemImage: String
+
+    init(_ title: String, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        #if canImport(UIKit)
+        Label {
+            Text(title)
+        } icon: {
+            // menus draw item icons in the secondary color, even for destructive
+            // items, and ignore foregroundStyle. an original-color image keeps
+            // the system red the menu uses for the text
+            Image(uiImage: UIImage(systemName: systemImage)?
+                .withTintColor(.systemRed, renderingMode: .alwaysOriginal) ?? UIImage())
+        }
+        #else
+        Label(title, systemImage: systemImage)
+        #endif
+    }
+}
+
 // MARK: Metadata line
 
 /// One fact in a metadata line, optionally led by a filled icon (the rating
