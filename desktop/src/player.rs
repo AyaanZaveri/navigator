@@ -29,12 +29,11 @@ const PROPERTIES: &[(&str, Kind)] = &[
     ("decoder-frame-drop-count", Kind::Double),
 ];
 
-/// mpv inserts scaletempo2 when speed leaves 1x and removes it on return. Each
-/// change reopens the audio output and stalls playback for ~85ms, so hold-to-2x
-/// stuttered on press and release. Keeping the filter in place makes speed
-/// changes seamless; it is a bit-exact passthrough at 1x. The format stage keeps
-/// its planar float output packed, which CoreAudio rejects otherwise, and
-/// preserves the source channel layout.
+/// Keep pitch correction and packed float output stable across speed changes.
+/// mpv otherwise inserts or removes scaletempo2 as speed crosses 1x.
+/// The format stage preserves the source channel layout and avoids planar
+/// float output on CoreAudio. This avoids audio-chain rebuilds, but does not
+/// fix mpv's queued-audio clock discontinuity (docs/mpv-speed-clock-research.md).
 pub(crate) const AUDIO_FILTERS: &str = "scaletempo2,format=format=float";
 
 // Bitmap codecs have no `sub-text`: let mpv composite their original images.
