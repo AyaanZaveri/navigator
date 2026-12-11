@@ -33,6 +33,16 @@ public final class AVPlayerEngine: PlayerEngine {
     public private(set) var chapters: [PlayerChapter] = []
     public private(set) var pictureInPictureSourceID = 0
     public private(set) var codedVideoSize = CGSize.zero
+    public private(set) var subtitleDelay = 0.0
+    // avplayer offers no audio delay control, see AetherEngine+AudioDelay
+    public let audioDelay = 0.0
+    public let supportsAudioDelay = false
+
+    /// Only external WebVTT files draw in the host, so only they can be
+    /// retimed. AVPlayer draws the file's own subtitles itself.
+    public var supportsSubtitleDelay: Bool {
+        selectedSubtitleTrackID.map { externalCues[$0] != nil } ?? false
+    }
 
     public var videoFit = PlayerVideoFit.fit {
         didSet { layerView?.playerLayer.videoGravity = videoFit.gravity }
@@ -64,6 +74,8 @@ public final class AVPlayerEngine: PlayerEngine {
 
     public func load(_ request: PlayerLoadRequest) async throws {
         self.request = request
+        // timing belongs to one file, so a new load starts from the original
+        subtitleDelay = 0
         wantsPlayback = request.autoplay
         ended = false
         failure = nil
@@ -192,6 +204,13 @@ public final class AVPlayerEngine: PlayerEngine {
         tick()
     }
 
+    public func setSubtitleDelay(_ seconds: Double) {
+        subtitleDelay = PlayerSyncMath.normalize(seconds)
+        tick()
+    }
+
+    public func setAudioDelay(_ seconds: Double) {}
+
     public func stop() {
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
@@ -288,7 +307,8 @@ public final class AVPlayerEngine: PlayerEngine {
 
         let text: String
         if let id = selectedSubtitleTrackID, let cues = externalCues[id] {
-            text = WebVTT.activeText(cues, at: clock)
+            // a later offset shows each line after its time, so look up an earlier clock
+            text = WebVTT.activeText(cues, at: clock - subtitleDelay)
         } else {
             text = ""
         }

@@ -32,6 +32,7 @@ enum PlayerIcon {
     case close, play, pause, replay, chevronsLeft, chevronsRight, fastForward
     case captions, captionsOff, listVideo, check, circleHelp, clapperboard, earth, gauge
     case fitScan, fitCrop, fitStretch, pip, skipForward
+    case airplay, minus, plus
     case seekBack, seekForward
 
     /// The Lucide icon name, or nil for the custom seek glyphs.
@@ -57,6 +58,9 @@ enum PlayerIcon {
         case .fitStretch: "move-horizontal"
         case .pip: "picture-in-picture-2"
         case .skipForward: "skip-forward"
+        case .airplay: "airplay"
+        case .minus: "minus"
+        case .plus: "plus"
         case .seekBack, .seekForward: nil
         }
     }
@@ -86,7 +90,8 @@ enum PlayerIcon {
         case .fitStretch: .moveHorizontal
         case .seekBack: .seek10Backward
         case .seekForward: .seek10Forward
-        case .pip, .skipForward: nil
+        // drawn from the path data below: the generated lucide set has only the icons mobile imports
+        case .pip, .skipForward, .airplay, .minus, .plus: nil
         }
     }
 
@@ -149,6 +154,12 @@ enum PlayerIcon {
             ["m18 8 4 4-4 4", "M2 12h20", "m6 8-4 4 4 4"]
         case .pip:
             ["M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4", Self.rect(x: 12, y: 13, width: 10, height: 7, radius: 2)]
+        case .airplay:
+            ["M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1", "m12 15 5 6H7Z"]
+        case .minus:
+            ["M5 12h14"]
+        case .plus:
+            ["M5 12h14", "M12 5v14"]
         case .skipForward:
             ["M21 4v16", "M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .01-3.437z"]
         case .seekBack:

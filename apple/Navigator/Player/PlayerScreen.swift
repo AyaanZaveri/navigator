@@ -90,6 +90,9 @@ private struct PlayerContent: View {
     let onClose: () -> Void
 
     @State private var pip = PlayerPictureInPicture()
+    #if os(iOS)
+    @State private var airPlay = PlayerAirPlayRoutes()
+    #endif
     @State private var sensorHousing: SensorHousingSide?
     /// Distances from the window bottom to the top of the visible title text
     /// and of the utility glass circles. Subtitles lift just above them.
@@ -147,8 +150,17 @@ private struct PlayerContent: View {
         }
         .onChange(of: model.firstFrame) {
             if let engine = model.engine { pip.sync(engine: engine) }
+            #if os(iOS)
+            // each episode brings a new engine, which must hear about a receiver already playing
+            airPlay.attach(model.engine)
+            #endif
         }
-        .onDisappear { pip.stop() }
+        .onDisappear {
+            pip.stop()
+            #if os(iOS)
+            airPlay.stop()
+            #endif
+        }
     }
 
     nonisolated private static let stageSpace = "player-stage"
@@ -445,6 +457,43 @@ private struct PlayerContent: View {
                     PlayerIconView(icon: .close, size: layout.chromeIconSize)
                 }
 
+                Spacer(minLength: 0)
+
+                #if os(iOS)
+                PlayerGlassGroup(spacing: 6) {
+                    HStack(spacing: 0) {
+                        if live, airPlay.available || airPlay.active {
+                            PlayerAirPlayButton(
+                                routes: airPlay,
+                                size: layout.chromeButtonSize,
+                                iconSize: layout.chromeIconSize,
+                                visible: model.secondaryVisible
+                            )
+                        }
+                        if live, pip.isPossible || pip.isActive {
+                            PlayerChromeButton(
+                                accessibilityLabel: pip.isActive ? "Exit Picture in Picture" : "Picture in Picture",
+                                identifier: "player-pip",
+                                size: layout.chromeButtonSize,
+                                visible: model.secondaryVisible,
+                                on: pip.isActive
+                            ) {
+                                pip.toggle()
+                            } label: {
+                                PlayerIconView(icon: .pip, size: layout.chromeIconSize, color: PlayerChromeButtonStyle.glyphColor(on: pip.isActive))
+                            }
+                        } else {
+                            Color.clear.frame(width: 48, height: 48).accessibilityHidden(true)
+                        }
+                    }
+                }
+                #else
+                Color.clear.frame(width: 48, height: 48).accessibilityHidden(true)
+                #endif
+            }
+            // centered on the whole bar, so a second control on the right
+            // (airplay beside picture in picture) does not push it off center
+            .overlay {
                 ZStack {
                     if model.speedBoost {
                         PlayerStatusPill {
@@ -463,29 +512,10 @@ private struct PlayerContent: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 8)
+                // clears two 48-point controls on either side
+                .padding(.horizontal, 104)
                 .allowsHitTesting(false)
                 .accessibilityHidden(!model.speedBoost && !buffering)
-
-                #if os(iOS)
-                if live, pip.isPossible || pip.isActive {
-                    PlayerChromeButton(
-                        accessibilityLabel: pip.isActive ? "Exit Picture in Picture" : "Picture in Picture",
-                        identifier: "player-pip",
-                        size: layout.chromeButtonSize,
-                        visible: model.secondaryVisible,
-                        on: pip.isActive
-                    ) {
-                        pip.toggle()
-                    } label: {
-                        PlayerIconView(icon: .pip, size: layout.chromeIconSize, color: PlayerChromeButtonStyle.glyphColor(on: pip.isActive))
-                    }
-                } else {
-                    Color.clear.frame(width: 48, height: 48).accessibilityHidden(true)
-                }
-                #else
-                Color.clear.frame(width: 48, height: 48).accessibilityHidden(true)
-                #endif
             }
             .padding(.top, layout.topPadding)
             .padding(.horizontal, layout.horizontalInset - (48 - layout.chromeButtonSize) / 2)

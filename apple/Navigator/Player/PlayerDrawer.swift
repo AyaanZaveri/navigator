@@ -156,6 +156,8 @@ struct PlayerDrawer: View {
                 .foregroundStyle(.white.opacity(0.65))
                 .padding(12)
         }
+        // last, so the track lists keep their places; timing is the rarer change
+        PlayerTimingSection(model: model, engine: engine)
     }
 
     private func section(_ title: String, @ViewBuilder rows: () -> some View) -> some View {

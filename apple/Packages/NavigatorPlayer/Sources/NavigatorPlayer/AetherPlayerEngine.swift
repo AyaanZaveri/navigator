@@ -33,6 +33,15 @@ public final class AetherPlayerEngine: PlayerEngine {
     public private(set) var chapters: [PlayerChapter] = []
     public private(set) var pictureInPictureSourceID = 0
     public private(set) var codedVideoSize = CGSize.zero
+    public private(set) var subtitleDelay = 0.0
+    public private(set) var audioDelay = 0.0
+    public let supportsAudioDelay = true
+
+    /// Every route draws its subtitles in the host except the remote HLS
+    /// bypass, where AVPlayer draws the origin's own renditions.
+    public var supportsSubtitleDelay: Bool {
+        selectedSubtitleTrackID != nil && engine.videoRoute != .remoteBypass
+    }
 
     public var videoFit = PlayerVideoFit.fit {
         didSet { engine.videoGravity = videoFit.gravity }
@@ -63,6 +72,7 @@ public final class AetherPlayerEngine: PlayerEngine {
         // The app plays no audio of its own and shows the bare player layer.
         engine.nativeAudioSessionActivationEnabled = true
         engine.deactivatesAudioSessionOnStop = true
+        // no cue history or read-ahead until the viewer retimes subtitles; see applySubtitleReach
         engine.maximumSubtitleOffsetSeconds = 0
         // The player has its own transport, so the engine publishes Now
         // Playing and answers the lock screen and the Siri Remote.
@@ -79,6 +89,10 @@ public final class AetherPlayerEngine: PlayerEngine {
         loadTask?.cancel()
         if self.request?.url != request.url { dropExtractor() }
         self.request = request
+        // timing belongs to one file. the shared engine keeps both values
+        // across loads, so a new episode would inherit the last one's.
+        setSubtitleDelay(0)
+        setAudioDelay(0)
         wantsPlayback = request.autoplay
         failure = nil
         hasFirstFrame = false
@@ -184,6 +198,29 @@ public final class AetherPlayerEngine: PlayerEngine {
             engine.clearSubtitle()
         }
         tick()
+    }
+
+    public func setSubtitleDelay(_ seconds: Double) {
+        let value = PlayerSyncMath.normalize(seconds)
+        subtitleDelay = value
+        let reach = PlayerSyncMath.cueReach(for: value)
+        engine.maximumSubtitleDelaySeconds = reach.delay
+        engine.maximumSubtitleAdvanceSeconds = reach.advance
+        // subtitles burned into software picture in picture frames follow the same offset
+        engine.setSoftwareSubtitleDelay(value)
+        tick()
+    }
+
+    public func setAudioDelay(_ seconds: Double) {
+        let value = PlayerSyncMath.normalize(seconds)
+        guard value != audioDelay || engine.audioDelaySeconds != value else { return }
+        audioDelay = value
+        // the engine re-anchors at the playhead itself (a seek or a short reload)
+        engine.setAudioDelay(value)
+    }
+
+    public func setAirPlayReceiverShowsVideo(_ shows: Bool) {
+        engine.setAirPlayReceiverShowsVideo(shows)
     }
 
     public func stop() {
@@ -336,7 +373,8 @@ public final class AetherPlayerEngine: PlayerEngine {
 
     private func updateSubtitles() {
         // On the remote HLS bypass AVPlayer draws the origin's own renditions.
-        let time = engine.sourceTime
+        // a later offset shows each cue after its time, so match cues against an earlier clock
+        let time = engine.sourceTime - subtitleDelay
         let active = engine.videoRoute != .remoteBypass && engine.isSubtitleActive && engine.sourceTimeFollowsPicture && time.isFinite
             ? engine.subtitleCues.filter { $0.startTime <= time && time < $0.endTime }
             : []

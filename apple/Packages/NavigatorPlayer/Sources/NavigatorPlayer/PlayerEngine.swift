@@ -149,6 +149,19 @@ public protocol PlayerEngine: AnyObject, Observable {
     func selectAudioTrack(_ id: Int)
     /// Nil turns subtitles off.
     func selectSubtitleTrack(_ id: Int?)
+
+    /// The viewer's subtitle timing in seconds, positive for later. See
+    /// `PlayerSyncMath`. Reset to 0 by every new load.
+    var subtitleDelay: Double { get }
+    /// Whether the selected subtitle track can be retimed. Subtitles the
+    /// system draws itself cannot.
+    var supportsSubtitleDelay: Bool { get }
+    func setSubtitleDelay(_ seconds: Double)
+    /// The viewer's audio delay in seconds, positive for later.
+    var audioDelay: Double { get }
+    var supportsAudioDelay: Bool { get }
+    func setAudioDelay(_ seconds: Double)
+
     /// A preview frame for the scrub bar and chapter list, or nil for time only.
     func thumbnail(at seconds: Double, maxWidth: Int) async -> CGImage?
     /// Opens what the next `thumbnail(at:maxWidth:)` reads from, at the start
@@ -169,6 +182,9 @@ public protocol PlayerEngine: AnyObject, Observable {
     func setPictureInPictureActive(_ active: Bool)
     /// A token that changes whenever a new PiP controller is needed.
     var pictureInPictureSourceID: Int { get }
+    /// Tell the engine whether the AirPlay receiver the viewer picked
+    /// shows video (a TV), as far as the host can tell.
+    func setAirPlayReceiverShowsVideo(_ shows: Bool)
     #endif
 }
 
@@ -178,4 +194,9 @@ public extension PlayerEngine {
     var failed: Bool { status.isFailed }
     /// Speeds this session can play, from the shared list.
     var supportedSpeeds: [Double] { PlayerTimelineMath.speeds.filter { $0 <= maxRate + 0.001 } }
+
+    #if canImport(UIKit)
+    // avplayer hands the receiver the stream itself, so only aether needs to know
+    func setAirPlayReceiverShowsVideo(_ shows: Bool) {}
+    #endif
 }

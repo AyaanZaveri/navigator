@@ -629,6 +629,18 @@ final class PlayerModel {
         bumpAutoHide()
     }
 
+    /// Retimes the subtitles of this file. Timing is kept for this file
+    /// only, as on the web: another release of the episode is cut differently.
+    func setSubtitleDelay(_ seconds: Double) {
+        engine?.setSubtitleDelay(seconds)
+        bumpAutoHide()
+    }
+
+    func setAudioDelay(_ seconds: Double) {
+        engine?.setAudioDelay(seconds)
+        bumpAutoHide()
+    }
+
     func selectChapter(_ chapter: PlayerChapter) {
         seek(to: chapter.time)
         closeDrawer()
