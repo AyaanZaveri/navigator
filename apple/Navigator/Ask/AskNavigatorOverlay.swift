@@ -212,6 +212,9 @@ private struct AskNavigatorPanel: View {
         // 8 points around the 36-point send circle: concentric with the
         // 52-point capsule
         .glassField(leading: Spacing.l, trailing: 4)
+        // the web's teal beam while Navigator answers. it rides the
+        // composer, the one surface that is always on screen
+        .navigatorBeam(active: conversation.isResponding, in: Capsule())
     }
 
     // the web composer's wording, scoped to what runs on this device
