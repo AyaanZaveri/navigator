@@ -576,6 +576,104 @@ mod tests {
         println!("Actual native command dispatch, positive/negative adjustment, reset, stale-session rejection, and replacement reset passed with an A/V file loaded.");
     }
 
+    /// Pumps mpv events until `until`. While `log` is set, it keeps mpv's audio
+    /// filter chain messages, which show each rebuild of the chain.
+    fn pump_speed_events(mpv: &Mpv, until: Instant, restarted: &mut bool, mut log: Option<&mut Vec<String>>) {
+        while Instant::now() < until {
+            match mpv.wait_event(0.02, |_| false) {
+                Some(Event::Log { prefix, text, .. }) => {
+                    if let Some(log) = log.as_deref_mut() {
+                        if ["af", "autoaspeed", "autoconvert", "swresample", "ao"].iter().any(|p| prefix == *p || prefix.starts_with("ao/")) {
+                            log.push(format!("[{prefix}] {}", text.trim_end()));
+                        }
+                    }
+                }
+                Some(Event::PlaybackRestart) => *restarted = true,
+                Some(Event::EndFile { reason, error, .. }) => panic!("Playback ended early: {reason} {error:?}"),
+                _ => {}
+            }
+        }
+    }
+
+    /// Plays a tone at 1x, then 2x, then 1x again, like hold-to-2x, and returns
+    /// the audio chain messages logged during the two switches.
+    fn speed_change_chain_log(library: &std::path::Path, filters: Option<&str>, file: &std::path::Path) -> Vec<String> {
+        let mut options = vec![("config", "no"), ("vo", "null"), ("ao", "null"), ("idle", "yes"), ("terminal", "no")];
+        if let Some(filters) = filters {
+            options.push(("af", filters));
+        }
+        let mpv = Mpv::new(library, &options).unwrap();
+        mpv.request_log_messages("v").unwrap();
+        mpv.command(&["loadfile", &file.to_string_lossy()]).unwrap();
+        let after = |ms| Instant::now() + Duration::from_millis(ms);
+        let (mut restarted, mut log) = (false, Vec::new());
+        let deadline = after(10_000);
+        while !restarted {
+            assert!(Instant::now() < deadline, "Playback did not start");
+            pump_speed_events(&mpv, after(100), &mut restarted, None);
+        }
+        // let the first audio chain settle before watching the switches.
+        pump_speed_events(&mpv, after(500), &mut restarted, None);
+        let start = mpv.get_property("time-pos", Kind::Double).and_then(|v| v.as_f64()).unwrap();
+        for speed in ["2", "1"] {
+            mpv.set_property("speed", speed).unwrap();
+            pump_speed_events(&mpv, after(700), &mut restarted, Some(&mut log));
+        }
+        let end = mpv.get_property("time-pos", Kind::Double).and_then(|v| v.as_f64()).unwrap();
+        // 0.7s at 2x plus 0.7s at 1x is about 2.1s of media.
+        assert!(end - start > 1.5, "Playback did not advance at the requested speeds: {start} -> {end}");
+        let channels = mpv.get_property("audio-out-params/channel-count", Kind::Double).and_then(|v| v.as_f64());
+        assert_eq!(channels, Some(2.0), "The audio filters changed the channel layout");
+        log
+    }
+
+    // A chain rebuild can stall hold-to-2x on real audio devices. Check that
+    // the filter chain stays stable. The virtual audio output cannot establish
+    // whether all stalls are gone or whether audible A/V sync is correct.
+    #[test]
+    #[ignore = "requires the pinned NAVIGATOR_TEST_LIBMPV library"]
+    fn speed_change_keeps_audio_chain() {
+        let library = std::path::absolute(std::env::var("NAVIGATOR_TEST_LIBMPV").unwrap()).unwrap();
+        assert!(library.is_file(), "Missing pinned library: {}", library.display());
+        #[cfg(windows)]
+        crate::platform::prepare_library(&library);
+        // eight seconds of a 440 Hz 48 kHz stereo tone, so the audio chain has real samples.
+        let file = std::env::temp_dir().join(format!("navigator-speed-{}.wav", std::process::id()));
+        let (rate, seconds) = (48_000u32, 8u32);
+        let length = rate * seconds * 4;
+        let mut wave = Vec::with_capacity(44 + length as usize);
+        wave.extend(b"RIFF");
+        wave.extend((36 + length).to_le_bytes());
+        wave.extend(b"WAVEfmt ");
+        wave.extend(16u32.to_le_bytes());
+        wave.extend(1u16.to_le_bytes());
+        wave.extend(2u16.to_le_bytes());
+        wave.extend(rate.to_le_bytes());
+        wave.extend((rate * 4).to_le_bytes());
+        wave.extend(4u16.to_le_bytes());
+        wave.extend(16u16.to_le_bytes());
+        wave.extend(b"data");
+        wave.extend(length.to_le_bytes());
+        for n in 0..rate * seconds {
+            let sample = ((n as f64 * 440.0 * std::f64::consts::TAU / rate as f64).sin() * 8000.0) as i16;
+            wave.extend(sample.to_le_bytes());
+            wave.extend(sample.to_le_bytes());
+        }
+        std::fs::write(&file, wave).unwrap();
+        // the default run is a control: it proves the check can see a rebuild.
+        let default_log = speed_change_chain_log(&library, None, &file);
+        let fixed_log = speed_change_chain_log(&library, Some(AUDIO_FILTERS), &file);
+        let _ = std::fs::remove_file(&file);
+        for (name, log) in [("default", &default_log), ("AUDIO_FILTERS", &fixed_log)] {
+            println!("{name}: {} audio chain messages during 1x -> 2x -> 1x", log.len());
+            for line in log {
+                println!("  {line}");
+            }
+        }
+        assert!(!default_log.is_empty(), "mpv's default speed change no longer rebuilds the audio chain, so this check cannot detect a regression");
+        assert!(fixed_log.is_empty(), "Changing speed rebuilt or reconfigured the audio chain: {fixed_log:#?}");
+    }
+
     fn wait_for(inbox: &mpsc::Receiver<Value>, predicate: impl Fn(&Value) -> bool) -> Value {
         let until = Instant::now() + Duration::from_secs(8);
         while Instant::now() < until {
