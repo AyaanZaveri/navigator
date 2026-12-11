@@ -129,13 +129,14 @@ private struct AskNavigatorPanel: View {
         VStack(spacing: Spacing.s) {
             if let conversation {
                 if !conversation.messages.isEmpty {
+                    // the card rises out of the composer it sits on
                     transcript(conversation)
-                        .transition(.opacity)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94, anchor: .bottom)))
                 }
                 composer(conversation)
             }
         }
-        .animation(reduceMotion ? nil : Motion.reveal, value: conversation?.messages.isEmpty)
+        .animation(reduceMotion ? Motion.reveal : Motion.arrive, value: conversation?.messages.isEmpty)
         .onAppear {
             guard conversation == nil else { return }
             let conversation = AskNavigatorConversation(actions: actions)
@@ -167,12 +168,12 @@ private struct AskNavigatorPanel: View {
                             conversation.open(entry)
                         }
                         .id(message.id)
-                        .transition(.opacity)
+                        .transition(arrival(for: message.role))
                     }
                 }
                 .padding(Spacing.l)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .animation(reduceMotion ? nil : Motion.reveal, value: conversation.messages.count)
+                .animation(reduceMotion ? Motion.reveal : Motion.arrive, value: conversation.messages.count)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
@@ -183,6 +184,9 @@ private struct AskNavigatorPanel: View {
                 transcriptHeight = height
             }
             .frame(maxHeight: transcriptHeight)
+            // the card grows with its content instead of jumping a line
+            // at a time; no overshoot, so its edge stays steady
+            .animation(reduceMotion ? nil : Motion.arriveFrame, value: transcriptHeight)
             .onChange(of: conversation.messages.last?.text) {
                 // the last message, not a marker after it: a marker took the
                 // list's 16-point spacing and padded the panel's bottom
@@ -199,6 +203,15 @@ private struct AskNavigatorPanel: View {
         // edge to show; the card appears with the question, so it is on
         // screen for the whole answer
         .navigatorBeam(active: conversation.isResponding, in: shape)
+    }
+
+    /// A question pops up from the composer's corner, as a sent message
+    /// does in Messages. A reply only fades: its parts animate themselves.
+    private func arrival(for role: AskMessage.Role) -> AnyTransition {
+        guard !reduceMotion, role == .person else { return .opacity }
+        return .opacity
+            .combined(with: .scale(scale: 0.8, anchor: .bottomTrailing))
+            .combined(with: .offset(y: 12))
     }
 
     // MARK: Composer
@@ -283,11 +296,22 @@ private struct AskSendButton: View {
 
 // MARK: Pieces
 
+@available(iOS 26, *)
 private struct AskMessageRow: View {
     let message: AskMessage
     let working: Bool
     let activity: String?
     let open: (CatalogEntry) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// A title card drops into place from just above, a little small, and
+    /// settles with the arrival spring.
+    private var cardArrival: AnyTransition {
+        reduceMotion ? .opacity : .opacity
+            .combined(with: .scale(scale: 0.92, anchor: .top))
+            .combined(with: .offset(y: -8))
+    }
 
     var body: some View {
         switch message.role {
@@ -308,18 +332,24 @@ private struct AskMessageRow: View {
             VStack(alignment: .leading, spacing: Spacing.m) {
                 ForEach(message.results) { entry in
                     AskResultRow(entry: entry) { open(entry) }
+                        .transition(cardArrival)
                 }
                 if message.text.isEmpty, working {
                     AskWorking(activity: activity)
+                        .transition(.opacity)
                 } else if !message.text.isEmpty {
-                    Text(message.text)
+                    // writes itself in, a piece at a time
+                    AskStreamingText(text: message.text)
                         .navigatorFont(.body)
                         .foregroundStyle(Palette.foreground)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
+                        .transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .animation(reduceMotion ? Motion.reveal : Motion.arrive, value: message.results.count)
+            .animation(Motion.reveal, value: message.text.isEmpty)
         }
     }
 }

@@ -49,6 +49,9 @@ final class AskNavigatorActions {
     let context: AskContext
     /// Shows a status line, such as "Finding “Dune”", while a tool works.
     var onActivity: (String?) -> Void = { _ in }
+    /// Shows a title as soon as a tool picks it, so its card lands while
+    /// the model is still working, before the reply text below it.
+    var onPicked: (CatalogEntry) -> Void = { _ in }
     /// Closes the overlay and goes to the destination.
     var onDestination: (AskDestination) -> Void = { _ in }
     /// Titles the tools picked during one reply. The reply shows them as
@@ -157,7 +160,10 @@ final class AskNavigatorActions {
                 tied = await rated(Array(tied.prefix(4)))
             }
             guard let entry = AskTitleMatcher.match(query, in: tied, preferLibrary: preferLibrary) else { return .missing }
-            if !picked.contains(where: { $0.id == entry.id }) { picked.append(entry) }
+            if !picked.contains(where: { $0.id == entry.id }) {
+                picked.append(entry)
+                onPicked(entry)
+            }
             return .found(entry)
         } catch {
             return .failed

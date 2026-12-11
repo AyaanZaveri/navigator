@@ -58,11 +58,19 @@ final class AskNavigatorConversation {
     @ObservationIgnored let actions: AskNavigatorActions
     @ObservationIgnored private var session: LanguageModelSession
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// The reply being written, which picked titles attach to.
+    @ObservationIgnored private var replyID: UUID?
 
     init(actions: AskNavigatorActions) {
         self.actions = actions
         session = Self.makeSession(actions: actions)
         actions.onActivity = { [weak self] in self?.activity = $0 }
+        actions.onPicked = { [weak self] entry in
+            guard let self, let id = self.replyID else { return }
+            self.update(id) { reply in
+                if !reply.results.contains(where: { $0.id == entry.id }) { reply.results.append(entry) }
+            }
+        }
         actions.onDestination = { [weak self] destination in
             guard let self, self.destination == nil else { return }
             self.destination = destination
@@ -106,6 +114,8 @@ final class AskNavigatorConversation {
     private func stream(prompt: String, retryOnOverflow: Bool) async {
         let reply = AskMessage(role: .navigator, text: "")
         messages.append(reply)
+        replyID = reply.id
+        defer { replyID = nil }
         do {
             // greedy decoding keeps tool choices repeatable; sampling made
             // a question about a scene sometimes seek instead
@@ -115,8 +125,8 @@ final class AskNavigatorConversation {
             for try await snapshot in session.streamResponse(to: prompt, options: options) {
                 update(reply.id) { $0.text = snapshot.content }
             }
-            let results = actions.takePicked()
-            update(reply.id) { $0.results = results }
+            // the titles attached as the tools picked them
+            _ = actions.takePicked()
         } catch is CancellationError {
             removeIfEmpty(reply.id)
         } catch let error as LanguageModelSession.GenerationError {

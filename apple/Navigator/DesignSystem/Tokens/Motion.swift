@@ -32,6 +32,15 @@ enum Motion {
     /// critically damped spring, so the move reads as a single motion.
     static let removal = Animation.spring(duration: 0.35, bounce: 0)
 
+    /// Something new arriving in a conversation (a question, an answer
+    /// card, a title): a spring with a small overshoot, as iOS uses when
+    /// Messages and Siri add content. The rest of the app stays critically
+    /// damped; this is for content that should feel alive as it lands.
+    static let arrive = Animation.spring(duration: 0.5, bounce: 0.22)
+    /// A container growing around arriving content: the same length,
+    /// without the overshoot, so its edge never wobbles.
+    static let arriveFrame = Animation.spring(duration: 0.5, bounce: 0)
+
     /// A removed card fades and shrinks a little in place. Reduce Motion
     /// keeps only the fade.
     static func exit(reduceMotion: Bool) -> AnyTransition {
