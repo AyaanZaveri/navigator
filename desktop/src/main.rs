@@ -268,14 +268,7 @@ impl App {
                 ("access-references", "no"),
                 ("load-unsafe-playlists", "no"),
                 ("demuxer", "lavf"),
-                // mpv inserts scaletempo2 when speed leaves 1x and removes it on
-                // return. Each change reopens the audio output and stalls playback
-                // for ~85ms, so hold-to-2x stuttered on press and release. Keeping
-                // the filter in place makes speed changes seamless; it is a
-                // bit-exact passthrough at 1x. The format stage keeps its planar
-                // float output packed, which CoreAudio rejects otherwise, and
-                // preserves the source channel layout.
-                ("af", "scaletempo2,format=format=float"),
+                ("af", player::AUDIO_FILTERS),
                 (
                     "demuxer-lavf-o",
                     if self.smoke {
