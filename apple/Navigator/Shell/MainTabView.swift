@@ -27,6 +27,9 @@ struct MainTabView: View {
     @State private var askShown = false
     /// The title Ask Navigator opened over, held while it is open.
     @State private var askContext = AskContext.none
+    /// Picks how the ship sits in the bar: apart at the bottom on iPhone,
+    /// an icon at the end of the top bar on iPad.
+    @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
     var body: some View {
@@ -65,7 +68,7 @@ struct MainTabView: View {
 
             #if os(iOS)
             if AskAvailability.current != .unsupported {
-                Tab(value: ShellTab.ask, role: AskNavigatorTabIcon.role) {
+                Tab(value: ShellTab.ask, role: AskNavigatorTabIcon.role(regularWidth: sizeClass == .regular)) {
                     Color.clear
                 } label: {
                     Label { Text("Ask Navigator") } icon: { Image(uiImage: AskNavigatorTabIcon.image) }

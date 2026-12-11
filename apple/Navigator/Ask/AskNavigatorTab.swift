@@ -14,7 +14,14 @@ enum AskNavigatorTabIcon {
     /// The role that sets the ship apart as its own glass circle at the
     /// bar's trailing end, so it reads as an action, not a place. iOS 27
     /// gives that circle to a prominent tab; iOS 26 gave it to search.
-    static var role: TabRole? {
+    static var role: TabRole? { role(regularWidth: false) }
+
+    /// The role for a window's width. The iPad top bar draws a prominent
+    /// tab as one more text tab, so a regular width uses search there.
+    static func role(regularWidth: Bool) -> TabRole? {
+        // the ipad top bar shows a search tab as just its icon at the end,
+        // which keeps the ship apart from the text tabs
+        if regularWidth { return .search }
         if #available(iOS 27, *) { return .prominent }
         return .search
     }
