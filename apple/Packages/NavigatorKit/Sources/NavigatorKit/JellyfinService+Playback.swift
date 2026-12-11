@@ -8,22 +8,15 @@ extension JellyfinService {
     /// what the player shows around the video: streams, external subtitles,
     /// chapters, file versions and the resume point.
     ///
-    /// AetherEngine always direct plays the original file, as the mobile app
-    /// does. AVPlayer direct plays what Apple decodes and takes the server's
-    /// HLS transcode otherwise.
+    /// AetherEngine direct plays the original file unless a quality cap
+    /// requires HLS. AVPlayer direct plays what Apple decodes and takes the
+    /// server's HLS otherwise.
     ///
     /// `mediaSourceID` picks one of the item's versions (see
     /// `mediaVersions(for:)`). Nil, or an ID the server no longer lists,
     /// plays the server's first source, which is its default.
-    public func playbackSession(for item: MediaItem, client playerClient: PlaybackClient, mediaSourceID: String? = nil) async throws -> PlaybackSession {
-        let body = PlaybackInfoDto(
-            deviceProfile: DeviceProfiles.profile(for: playerClient),
-            enableDirectPlay: true,
-            enableDirectStream: true,
-            enableTranscoding: true,
-            maxStreamingBitrate: DeviceProfiles.maxBitrate,
-            userID: session.userID
-        )
+    public func playbackSession(for item: MediaItem, client playerClient: PlaybackClient, mediaSourceID: String? = nil, streamingQuality: StreamingQuality = .original) async throws -> PlaybackSession {
+        let body = Self.playbackInfoRequest(client: playerClient, userID: session.userID, streamingQuality: streamingQuality)
         async let infoRequest = client.send(Paths.getPostedPlaybackInfo(itemID: item.id, body)).value
         async let detailRequest = playbackDetail(itemID: item.id)
         let info = try await infoRequest
@@ -40,22 +33,16 @@ extension JellyfinService {
 
         let url: URL
         let headers: [String: String]
-        let method: PlaybackMethod
-        switch playerClient {
-        case .aether:
-            url = try Self.staticStreamURL(server: session.server, itemID: item.id, sourceID: sourceID, playSessionID: info.playSessionID, apiKey: nil)
-            headers = ["Authorization": authorizationHeader]
-            method = .directPlay
-        case .avPlayer:
-            if source.isSupportsDirectPlay == true {
-                url = try Self.staticStreamURL(server: session.server, itemID: item.id, sourceID: sourceID, playSessionID: info.playSessionID, apiKey: session.accessToken)
-                method = .directPlay
-            } else if let path = source.transcodingURL, let transcode = URL(string: session.server.absoluteString + path) {
-                url = transcode
-                method = source.isSupportsDirectStream == true ? .directStream : .transcode
-            } else {
+        let method = try Self.playbackMethod(for: source, client: playerClient, streamingQuality: streamingQuality)
+        if method == .directPlay {
+            let usesHeader = playerClient == .aether
+            url = try Self.staticStreamURL(server: session.server, itemID: item.id, sourceID: sourceID, playSessionID: info.playSessionID, apiKey: usesHeader ? nil : session.accessToken)
+            headers = usesHeader ? ["Authorization": authorizationHeader] : [:]
+        } else {
+            guard let path = source.transcodingURL, let transcode = URL(string: session.server.absoluteString + path) else {
                 throw ServiceError.noPlayableSource
             }
+            url = transcode
             headers = [:]
         }
 
@@ -74,7 +61,8 @@ extension JellyfinService {
             chapters: Self.chapters(detail?.chapters ?? [], server: session.server, itemID: item.id),
             versions: Self.versions(sources, itemName: item.name),
             technicalLine: Self.technicalLine(streams),
-            hasSegments: source.hasSegments
+            hasSegments: source.hasSegments,
+            streamingQuality: streamingQuality
         )
     }
 
@@ -85,6 +73,30 @@ extension JellyfinService {
     public func mediaVersions(for item: MediaItem) async throws -> [MediaVersion] {
         let info = try await client.send(Paths.getPlaybackInfo(itemID: item.id, userID: session.userID)).value
         return Self.versions(info.mediaSources ?? [], itemName: item.name)
+    }
+
+    static func playbackInfoRequest(client: PlaybackClient, userID: String, streamingQuality: StreamingQuality) -> PlaybackInfoDto {
+        PlaybackInfoDto(
+            deviceProfile: DeviceProfiles.profile(for: client, streamingQuality: streamingQuality),
+            enableDirectPlay: true,
+            enableDirectStream: true,
+            enableTranscoding: true,
+            maxStreamingBitrate: streamingQuality.maxBitrate ?? DeviceProfiles.maxBitrate,
+            userID: userID
+        )
+    }
+
+    /// Honor the server's decision when capped, but keep Aether's original
+    /// path unchanged even for formats the server thinks it cannot play.
+    static func playbackMethod(for source: MediaSourceInfo, client: PlaybackClient, streamingQuality: StreamingQuality) throws -> PlaybackMethod {
+        if client == .aether, streamingQuality == .original { return .directPlay }
+        let exceedsCap = streamingQuality.maxBitrate.map { cap in
+            source.bitrate.map { $0 > cap } ?? false
+        } ?? false
+        if source.isSupportsDirectPlay == true, !exceedsCap { return .directPlay }
+        guard source.transcodingURL != nil else { throw ServiceError.noPlayableSource }
+        // a remux cannot lower the bitrate, so an over-cap file needs a transcode.
+        return source.isSupportsDirectStream == true && !exceedsCap ? .directStream : .transcode
     }
 
     /// The requested source, or the server's first when the ID is nil or

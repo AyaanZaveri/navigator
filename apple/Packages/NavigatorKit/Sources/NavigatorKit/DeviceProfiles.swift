@@ -5,11 +5,14 @@ import JellyfinAPI
 enum DeviceProfiles {
     static let maxBitrate = 200_000_000
 
-    static func profile(for client: PlaybackClient) -> DeviceProfile {
-        switch client {
+    static func profile(for client: PlaybackClient, streamingQuality: StreamingQuality = .original) -> DeviceProfile {
+        var profile = switch client {
         case .aether: aether
         case .avPlayer: avPlayer
         }
+        // keep the static bitrate limit unchanged for original files and downloads.
+        if let cap = streamingQuality.maxBitrate { profile.maxStreamingBitrate = cap }
+        return profile
     }
 
     /// AetherEngine demuxes with FFmpeg and decodes with VideoToolbox or
