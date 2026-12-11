@@ -31,6 +31,7 @@ struct TitleScreen: View {
 
     @Environment(AppModel.self) private var app
     @Environment(AppRouter.self) private var router
+    @Environment(PlaybackController.self) private var playback
     @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
@@ -242,8 +243,11 @@ struct TitleScreen: View {
             if logoAnalysis == nil { logoAnalysis = await ImagePipeline.shared.wordmark(for: logoURL) }
         }
         // play starts sooner: look up what play would open and warm its
-        // first bytes once the page has been open a moment.
-        .task(id: model.playTarget?.id) { await prefetchPlayTarget() }
+        // first bytes once the page has been open a moment. it waits while
+        // the player is up: an advance moves play onto the episode already
+        // playing, and warming it again would compete with its stream.
+        // closing the player runs it again for the new resume point
+        .task(id: "\(model.playTarget?.id ?? "")|\(playback.request == nil)") { await prefetchPlayTarget() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("title-\(item.id)")
     }
@@ -251,7 +255,7 @@ struct TitleScreen: View {
     /// Starts Play's lookup after the page has been open for
     /// `PlaybackPrefetchPolicy.titleDwell`. Leaving sooner cancels it.
     private func prefetchPlayTarget() async {
-        guard access == nil, let target = model.playTarget, let service = app.service,
+        guard access == nil, playback.request == nil, let target = model.playTarget, let service = app.service,
               PlaybackPrefetch.shared.allowed(by: app.playbackPreferences) else { return }
         guard (try? await Task.sleep(for: PlaybackPrefetchPolicy.titleDwell)) != nil else { return }
         PlaybackPrefetch.shared.prepare(target, sourceID: nil, service: service)
