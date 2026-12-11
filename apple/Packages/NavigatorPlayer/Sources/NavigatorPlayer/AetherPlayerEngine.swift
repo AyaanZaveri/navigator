@@ -362,7 +362,17 @@ public final class AetherPlayerEngine: PlayerEngine {
         update(\.canSeek, engine.canSeek)
         update(\.maxRate, Double(engine.maxSupportedRate))
         update(\.audioTracks, engine.audioTracks.map(Self.track))
-        update(\.subtitleTracks, engine.subtitleTracks.map(Self.track))
+        let external = request?.externalSubtitles ?? []
+        update(\.subtitleTracks, engine.subtitleTracks.map { info in
+            var track = Self.track(info)
+            // aether's registered sidecar ids use the request's array ordinal,
+            // not the index of the stream on the server.
+            let ordinal = info.id - AetherEngine.externalSubtitleTrackIDBase
+            if info.isExternal, external.indices.contains(ordinal) {
+                track.serverStreamIndex = external[ordinal].streamIndex
+            }
+            return track
+        })
         update(\.selectedAudioTrackID, engine.activeAudioTrackIndex)
         update(\.selectedSubtitleTrackID, engine.isSubtitleActive ? engine.activeSubtitleTrackIndex : nil)
         update(\.chapters, engine.mediaChapters.map { PlayerChapter(title: $0.name, time: $0.startSeconds) })

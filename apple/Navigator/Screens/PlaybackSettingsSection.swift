@@ -14,6 +14,9 @@ struct PlaybackSettingsSection: View {
         }
         StillWatchingSection(showsHeader: !signedIn)
         StreamingQualitySection()
+        if signedIn {
+            AudioSubtitleSettingsSection()
+        }
         SkipActionsSection()
         OnlineSkipTimingsSection()
     }
