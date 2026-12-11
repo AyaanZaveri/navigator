@@ -166,6 +166,7 @@ public struct PlaybackSession: Sendable {
     /// media segments for it, so the player skips that request. Nil when the
     /// server does not say.
     public var hasSegments: Bool?
+    public var trackDefaults: ServerTrackDefaults?
 
     public init(
         itemID: String,
@@ -182,7 +183,8 @@ public struct PlaybackSession: Sendable {
         chapters: [PlaybackChapter] = [],
         versions: [MediaVersion] = [],
         technicalLine: String? = nil,
-        hasSegments: Bool? = nil
+        hasSegments: Bool? = nil,
+        trackDefaults: ServerTrackDefaults? = nil
     ) {
         self.itemID = itemID
         self.mediaSourceID = mediaSourceID
@@ -199,6 +201,7 @@ public struct PlaybackSession: Sendable {
         self.versions = versions
         self.technicalLine = technicalLine
         self.hasSegments = hasSegments
+        self.trackDefaults = trackDefaults
     }
 
     public var audioStreams: [PlaybackStream] { streams.filter { $0.kind == .audio } }

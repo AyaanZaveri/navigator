@@ -74,7 +74,8 @@ extension JellyfinService {
             chapters: Self.chapters(detail?.chapters ?? [], server: session.server, itemID: item.id),
             versions: Self.versions(sources, itemName: item.name),
             technicalLine: Self.technicalLine(streams),
-            hasSegments: source.hasSegments
+            hasSegments: source.hasSegments,
+            trackDefaults: ServerTrackDefaults(audioIndex: source.defaultAudioStreamIndex, subtitleIndex: source.defaultSubtitleStreamIndex)
         )
     }
 

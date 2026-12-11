@@ -124,11 +124,9 @@ extension JellyfinService {
     /// Saves the autoplay setting on the server. It reads the user's
     /// configuration first and changes only this field.
     public func setNextEpisodeAutoplay(_ enabled: Bool) async throws {
-        let user = try await client.send(Paths.getCurrentUser).value
-        // Posting a partial configuration would reset the user's other settings.
-        guard var configuration = user.configuration else { throw URLError(.cannotParseResponse) }
-        configuration.enableNextEpisodeAutoPlay = enabled
-        try await client.send(Paths.updateUserConfiguration(userID: session.userID, configuration))
+        try await updateUserConfiguration { configuration in
+            configuration.enableNextEpisodeAutoPlay = enabled
+        }
     }
 
     // MARK: Online lookups

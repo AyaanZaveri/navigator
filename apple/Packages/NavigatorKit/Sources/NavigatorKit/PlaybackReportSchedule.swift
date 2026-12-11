@@ -41,7 +41,7 @@ public struct PlaybackReportSchedule: Sendable, Equatable {
 
     /// Call on every clock tick once the first frame is on screen. `now` is a
     /// monotonic time in seconds. Returns the reports to send now.
-    public mutating func update(position: Double, duration: Double, ended: Bool, paused: Bool, firstFrame: Bool, now: Double) -> [Event] {
+    public mutating func update(position: Double, duration: Double, ended: Bool, paused: Bool, firstFrame: Bool, now: Double, forceProgress: Bool = false) -> [Event] {
         guard firstFrame, position > 0, position.isFinite, duration > 0, duration.isFinite else { return [] }
         // A resume seek has not landed yet; reporting now would move the
         // server's resume point back to the start.
@@ -55,7 +55,7 @@ public struct PlaybackReportSchedule: Sendable, Equatable {
         let newlyEnded = ended && previous?.ended != true
         let pauseChanged = previous.map { $0.paused != paused } ?? false
         let due = lastReport.map { now - $0 >= Self.interval } ?? true
-        guard due || newlyEnded || (pauseChanged && started) else { return [] }
+        guard due || newlyEnded || ((pauseChanged || forceProgress) && started) else { return [] }
 
         lastReport = now
         let events = Self.events(started: started, ended: ended, closed: false)
