@@ -56,8 +56,14 @@ struct AskNavigatorOverlay: View {
 private let restingGap: CGFloat = 22
 
 /// Radius of the composer capsule and the panel above it, so the two read
-/// as one set. The panel's content sits 16 points in, the composer's ship.
+/// as one set.
 private let askRadius: CGFloat = 26
+
+/// How far the panel's content and the composer's ship sit in from the
+/// glass, so both share one leading edge. More than the 16-point gap
+/// between messages, so the messages read as inside the card. A 6-point
+/// poster in a corner is concentric with the 26-point card.
+private let askInset: CGFloat = 20
 
 @available(iOS 26, *)
 private struct AskNavigatorPanel: View {
@@ -122,7 +128,7 @@ private struct AskNavigatorPanel: View {
                         .transition(arrival(for: message.role))
                     }
                 }
-                .padding(Spacing.l)
+                .padding(askInset)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(reduceMotion ? Motion.reveal : Motion.arrive, value: conversation.messages.count)
             }
@@ -201,7 +207,7 @@ private struct AskNavigatorPanel: View {
         }
         // 8 points around the 36-point send circle: concentric with the
         // 52-point capsule
-        .glassField(leading: Spacing.l, trailing: 4)
+        .glassField(leading: askInset, trailing: 4)
     }
 
     // the web composer's wording, scoped to what runs on this device
@@ -486,7 +492,7 @@ private struct AskUnavailableView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Spacing.l)
+        .padding(askInset)
         .glassSurface(in: RoundedRectangle(cornerRadius: askRadius, style: .continuous))
     }
 
