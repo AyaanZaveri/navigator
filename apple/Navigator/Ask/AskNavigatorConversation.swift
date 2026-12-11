@@ -213,7 +213,7 @@ private struct PlayTitleTool: Tool {
 
     @Generable
     struct Arguments {
-        @Guide(description: "The title as the person said it. Leave empty for the title on screen.")
+        @Guide(description: "The movie or show as the person said it, never an episode name. In \"X from Y\", Y is the show. Leave empty for the title on screen.")
         var title: String?
         @Guide(description: "The release year, only if the person gave one")
         var year: Int?

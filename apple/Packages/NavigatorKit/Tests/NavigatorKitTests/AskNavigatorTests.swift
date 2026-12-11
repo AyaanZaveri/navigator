@@ -124,4 +124,17 @@ struct AskNavigatorTests {
         #expect(sheet.contains("season 6, episode 1"))
         #expect(sheet.contains("First aired: 2019-01-10"))
     }
+
+    @Test func episodesNamedInsideAShowSplitFromTheShow() {
+        let split = AskRequest.episodeAndShow(in: "play the fly from breaking bad")
+        #expect(split?.episode == "the fly")
+        #expect(split?.show == "breaking bad")
+        #expect(AskRequest.episodeAndShow(in: "Watch “Ozymandias” of Breaking Bad?")?.episode == "Ozymandias")
+        // a title with "of" splits too; the caller checks the show
+        #expect(AskRequest.episodeAndShow(in: "play the lord of the rings")?.show == "the rings")
+        #expect(AskRequest.episodeAndShow(in: "play episode 3 of severance") == nil)
+        #expect(AskRequest.episodeAndShow(in: "play the third episode of severance") == nil)
+        #expect(AskRequest.episodeAndShow(in: "play breaking bad") == nil)
+        #expect(AskRequest.episodeAndShow(in: "who directed the fly from 1986") == nil)
+    }
 }

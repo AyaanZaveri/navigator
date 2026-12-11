@@ -85,8 +85,16 @@ final class AskNavigatorActions {
             let answer = await facts(title: title, year: year, season: season, episode: episode)
             return "notPlaying: The person asked a question, so nothing plays. Answer it from these facts.\n\(answer)"
         }
-        let intent = AskPlayRequest(season: season, episode: episode, episodeTitle: episodeTitle)
         guard app.service != nil else { return "notSignedIn: Playback needs a Jellyfin server. Say they can sign in from Settings." }
+        // "play the fly from breaking bad": the model sends "The Fly" as a
+        // title, which plays the 1986 film. the person's own words decide
+        // first, when the show they name has that episode
+        if season == nil, episode == nil, episodeTitle?.trimmed == nil,
+           let split = AskRequest.episodeAndShow(in: request),
+           let played = await play(episodeNamed: split.episode, inShow: split.show) {
+            return played
+        }
+        let intent = AskPlayRequest(season: season, episode: episode, episodeTitle: episodeTitle)
         guard let title = title?.trimmed, !isOnScreen(title, year: year) else {
             if let item = context.libraryItem { return await play(item: item, catalog: context.title, intent: intent) }
             if let name = context.name { return "notInLibrary: \(name) is not in the library, so it cannot play." }
@@ -176,7 +184,7 @@ final class AskNavigatorActions {
         case failed
     }
 
-    private func find(_ raw: String, year: Int?, preferLibrary: Bool) async -> Lookup {
+    private func find(_ raw: String, year: Int?, preferLibrary: Bool, pick: Bool = true) async -> Lookup {
         let query = AskTitleQuery.parse(raw, year: year)
         onActivity("Finding “\(query.name)”")
         do {
@@ -188,14 +196,18 @@ final class AskNavigatorActions {
                 tied = await rated(Array(tied.prefix(4)))
             }
             guard let entry = AskTitleMatcher.match(query, in: tied, preferLibrary: preferLibrary) else { return .missing }
-            if !picked.contains(where: { $0.id == entry.id }) {
-                picked.append(entry)
-                onPicked(entry)
-            }
+            if pick { self.pick(entry) }
             return .found(entry)
         } catch {
             return .failed
         }
+    }
+
+    /// Shows the entry as a result card, once per reply.
+    private func pick(_ entry: CatalogEntry) {
+        guard !picked.contains(where: { $0.id == entry.id }) else { return }
+        picked.append(entry)
+        onPicked(entry)
     }
 
     /// The entries with their full titles, loaded in parallel, in order.
@@ -289,6 +301,20 @@ final class AskNavigatorActions {
         guard let service = app.service,
               case let .available(id) = try? await service.libraryAvailability(for: entry.title) else { return nil }
         return id
+    }
+
+    /// Plays an episode by name when `show` is a library show that has it.
+    /// Nil leaves the request to the model's own reading, without a card
+    /// for the guess.
+    private func play(episodeNamed name: String, inShow show: String) async -> String? {
+        guard let service = app.service,
+              case let .found(entry) = await find(show, year: nil, preferLibrary: true, pick: false),
+              entry.title.kind == .series, let series = await libraryItemID(for: entry),
+              let episodes = try? await service.loadEpisodes(seriesID: series),
+              let found = AskEpisodeMatcher.match(name, in: episodes.filter(\.isPlayable), title: { $0.item.name }) else { return nil }
+        pick(entry)
+        let intent = AskPlayRequest(season: found.coordinates.season, episode: found.coordinates.episode, episodeTitle: nil)
+        return await play(entry, intent: intent)
     }
 
     /// An episode from the server, when the show is in the library.

@@ -57,6 +57,22 @@ public enum AskRequest {
         return nil
     }
 
+    /// An episode named inside a show: "play the fly from breaking bad"
+    /// gives ("the fly", "breaking bad"). The model reads "the fly" as a
+    /// title and plays the 1986 film, so the app tries this reading first.
+    /// It is only a guess: "the lord of the rings" splits too, so the
+    /// caller keeps it only when the show really has that episode.
+    public static func episodeAndShow(in text: String) -> (episode: String, show: String)? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let match = text.wholeMatch(of: /(?i)(?:please\s+)?(?:can you\s+)?(?:play|watch|put on|start|resume|rewatch)\s+(?:the\s+episode\s+)?(.+?)\s+(?:from|of|in|on)\s+(.+?)[\s?.!]*/) else { return nil }
+        let episode = String(match.1).trimmingCharacters(in: CharacterSet(charactersIn: "\"'“”‘’ "))
+        let show = String(match.2)
+        // numbers are the episode code's job: "episode 3 of severance"
+        guard !episode.isEmpty, !show.isEmpty, episode.firstMatch(of: /\d/) == nil,
+              episode.lowercased().firstMatch(of: /\b(?:episode|season|first|second|third|last|next|latest)\b/) == nil else { return nil }
+        return (episode, show)
+    }
+
     /// True when the request asks to start something, not only to know
     /// about it. "Who plays Jake" asks a question; "play it" does not.
     public static func asksToPlay(_ text: String) -> Bool {
