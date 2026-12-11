@@ -260,20 +260,20 @@ struct TitleDownloadButton: View {
                 Text("Download")
             }
         case .transferring(_?), .ready:
-            // one text for both, so finishing morphs "Downloading 99%" into
-            // "Downloaded" instead of swapping views. the menu's label does
-            // not animate a swapped view, so that would cut
+            // "Download" stays one text that never changes, so as the label
+            // narrows it only slides with the ring. only the ending swaps,
+            // with the same blur swap as the percent. morphing the whole line
+            // drew the old and new words over each other at two positions.
+            // the menu's label does not animate a swapped view, so both
+            // phases share these texts instead of switching views
             let done = phase == .ready
-            let line = done ? phase.label : "Downloading \(phase.percent ?? 0)%"
+            let ending = done ? "ed" : "ing \(phase.percent ?? 0)%"
             // The speed follows the percent while it fits on one line.
-            let full = done ? line : speed.map { "\(line) · \($0)" } ?? line
+            let fullEnding = done ? ending : speed.map { "\(ending) · \($0)" } ?? ending
             ViewThatFits(in: .horizontal) {
-                Text(full)
-                Text(line)
+                statusLine(ending: fullEnding, done: done)
+                statusLine(ending: ending, done: done)
             }
-            .monospacedDigit()
-            .contentTransition(reduceMotion ? .identity : done ? .interpolate : .numericText())
-            .animation(reduceMotion ? nil : done ? DownloadMotion.finish : Motion.easeOut(0.2), value: line)
         case .paused:
             Text(phase.percent.map { "Paused · \($0)%" } ?? "Paused")
                 .monospacedDigit()
@@ -282,6 +282,44 @@ struct TitleDownloadButton: View {
         case .preparing, .queued, .waiting, .transferring(nil):
             ShimmerText(text: statusText(phase), role: .action, color: Palette.mutedForeground, highlight: Palette.foreground)
         }
+    }
+
+    /// "Downloading 45%" or "Downloaded", as a fixed stem and an ending.
+    private func statusLine(ending: String, done: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text("Download")
+            // the hidden text sets the width, so the label narrows on the
+            // finish spring. the visible endings sit over it and only change
+            // opacity: the menu's label animates that, but not a swapped text,
+            // and a per-letter roll from "ing 98%" to "ed" read as broken
+            Text(done ? "ed" : ending)
+                .monospacedDigit()
+                .hidden()
+                .overlay(alignment: .leading) {
+                    ZStack(alignment: .leading) {
+                        // the percent holds at 99 until the file is ready, so
+                        // 99 is what was on screen. state kept for it inside
+                        // the menu's label did not update reliably
+                        Text(done ? "ing 99%" : ending)
+                            .monospacedDigit()
+                            // no digit roll while it fades, or the roll plays
+                            // through the fade
+                            .contentTransition(reduceMotion || done ? .identity : .numericText())
+                            .animation(reduceMotion ? nil : Motion.easeOut(0.2), value: ending)
+                            // the exit runs shorter than the enter, so the two
+                            // endings barely overlap
+                            .opacity(done ? 0 : 1)
+                            .blur(radius: done && !reduceMotion ? 2 : 0)
+                            .animation(reduceMotion ? nil : Motion.easeOut(0.15), value: done)
+                        Text("ed")
+                            .opacity(done ? 1 : 0)
+                            .blur(radius: done || reduceMotion ? 0 : 2)
+                            .animation(reduceMotion ? nil : DownloadMotion.finish, value: done)
+                    }
+                    .fixedSize()
+                }
+        }
+        .fixedSize()
     }
 
     @ViewBuilder
