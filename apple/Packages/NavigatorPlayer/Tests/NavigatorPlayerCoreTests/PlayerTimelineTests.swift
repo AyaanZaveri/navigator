@@ -109,9 +109,9 @@ struct PlayerTimelineTests {
         #expect(PlayerTimelineMath.scrubTooltipOffset(fraction: 0.5, trackWidth: 0, tooltipWidth: 120) == 0)
     }
 
-    @Test func speedsMatchMobile() {
-        #expect(PlayerTimelineMath.speeds == [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2])
-        #expect(PlayerTimelineMath.speeds.map(PlayerTimelineMath.speedLabel) == ["0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×"])
+    @Test func speedsMatchApple() {
+        #expect(PlayerTimelineMath.speeds == [0.5, 1, 1.25, 1.5, 2])
+        #expect(PlayerTimelineMath.speeds.map(PlayerTimelineMath.speedLabel) == ["0.5×", "1×", "1.25×", "1.5×", "2×"])
         #expect(PlayerTimelineMath.seekStep == 10)
         #expect(PlayerTimelineMath.timeGap == 8)
     }

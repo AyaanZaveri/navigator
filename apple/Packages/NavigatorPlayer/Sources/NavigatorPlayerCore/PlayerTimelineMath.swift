@@ -19,7 +19,8 @@ public struct PlayerChapter: Hashable, Sendable {
 public enum PlayerTimelineMath {
     public static let seekStep: Double = 10
     public static let autoHideDelay: Duration = .seconds(5)
-    public static let speeds: [Double] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
+    // apple's default avkit speeds; the quarter steps 0.75 and 1.75 added rows without a clear use
+    public static let speeds: [Double] = [0.5, 1, 1.25, 1.5, 2]
     public static let timeGap: Double = 8
 
     public static func clampSeekTime(_ time: Double, duration: Double) -> Double? {
