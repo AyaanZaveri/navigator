@@ -51,7 +51,8 @@ extension StreamRequest {
             synopsisIsShow = false
             return
         }
-        let episode = model.seasonEpisodes.first { $0.id == target.id }
+        // Play's episode can be in a season other than the one on screen.
+        let episode = model.episodesBySeason.values.joined().first { $0.id == target.id }
         // the page is about one episode, so it shows that episode's still
         artwork = episode?.image ?? showArtwork
         let catalog = episode.flatMap(model.catalogEpisode)

@@ -50,8 +50,9 @@ final class TitleModel {
 
     /// A season picked in the season menu.
     var chosenSeason: Int?
-    /// The episode Play starts, once one was picked (episode route, a card,
-    /// Shuffle).
+    /// The episode the page was opened for (an episode route). Play starts
+    /// it until the page reloads after playback. Cards and Shuffle play an
+    /// episode without changing Play.
     var selectedEpisode: EpisodeCoordinates?
     /// The card the rail scrolls to (episode route, Shuffle). Ordinary taps
     /// never move the rail.
@@ -95,10 +96,18 @@ final class TitleModel {
         (loadingSeasons.contains(season) || pendingSeasons.contains(season)) && seasonEpisodes.isEmpty
     }
 
-    /// The episode Play starts: the picked one in this season, else the
-    /// resume episode when it is in this season, else the season's first.
+    /// The season Play continues in: the opened episode's, else the resume
+    /// episode's, else the first. Browsing seasons in the menu does not
+    /// move it, so Play always means "continue where I am".
+    var playSeason: Int {
+        JellyfinService.selectedSeason(seasons, chosen: selectedEpisode?.season, resume: resume?.coordinates)
+    }
+
+    /// The episode Play starts: the opened episode, else the resume episode,
+    /// else the play season's first.
     var playEpisode: SeriesEpisode? {
-        let episodes = seasonEpisodes
+        let season = playSeason
+        let episodes = episodesBySeason[season] ?? []
         let requested = selectedEpisode ?? resume.flatMap { $0.coordinates.season == season ? $0.coordinates : nil }
         guard let target = JellyfinService.selectedEpisode(episodes, season: season, requested: requested) else { return nil }
         return episodes.first { $0.coordinates.episode <= target.episode && target.episode <= $0.lastEpisodeNumber }
@@ -118,7 +127,6 @@ final class TitleModel {
         guard season != self.season else { return }
         chosenSeason = season
         if loads, !isCatalog, episodesBySeason[season] == nil { pendingSeasons.insert(season) }
-        selectedEpisode = nil
         railFocus = nil
     }
 
@@ -283,6 +291,9 @@ final class TitleModel {
         if let loadedSeasons { seasons = loadedSeasons }
         if let loadedResume { resume = loadedResume }
         await loadEpisodes(service: service, season: season, refresh: true)
+        // Play's season can differ from the one on screen, for example after
+        // the last episode of a season, when Next Up moves to the next one.
+        if playSeason != season { await loadEpisodes(service: service, season: playSeason, refresh: true) }
     }
 
     /// Loads a season's episodes once. Switching back to a season reuses them.

@@ -17,6 +17,9 @@ struct EpisodeRail: View {
     let play: (SeriesEpisode) -> Void
     let selectSeason: (Int) -> Void
     #if os(iOS)
+    /// Opens the stream page for one episode, from its context menu. A tap
+    /// plays the default version, as Play does.
+    var chooseVersion: ((SeriesEpisode) -> Void)?
     /// Download controls for the season and its episodes; nil hides them.
     var downloadState: TitleDownloadState?
     @Environment(AppModel.self) private var app
@@ -84,6 +87,7 @@ struct EpisodeRail: View {
             play: { play(episode) }
         )
         #if os(iOS)
+        if let chooseVersion, episode.isPlayable { card.chooseVersion = { chooseVersion(episode) } }
         if let downloadState, episode.isPlayable {
             card.downloadPhase = downloadState.phase(for: episode.item.id, account: app.downloadAccount, downloads: downloads)
             card.download = { [app, downloads, haptics] in
@@ -314,6 +318,8 @@ struct EpisodeCard: View {
     /// fit on one line.
     var factsAlternatives: [[EpisodeFact]] = []
     #if os(iOS)
+    /// "Choose a version" in the context menu; nil hides it.
+    var chooseVersion: (() -> Void)?
     /// The download ring in the still's corner; nil or `.none` hides it.
     var downloadPhase: DownloadPhase?
     /// Offered in the context menu while the episode is not saved.
@@ -355,6 +361,10 @@ struct EpisodeCard: View {
         #if os(iOS)
         .contextMenu {
             Button(primary?.title ?? "Play", systemImage: primary?.systemImage ?? "play.fill", action: play)
+            if let chooseVersion {
+                // the same words as the chevron beside the title's Play button
+                Button("Choose a version", systemImage: "list.bullet", action: chooseVersion)
+            }
             if let download, downloadPhase == DownloadPhase.none {
                 Button("Download episode", systemImage: "arrow.down.circle", action: download)
             }

@@ -22,6 +22,9 @@ public final class AppModel {
     public private(set) var phase: Phase = .launching
     public private(set) var homeState: HomeState = .idle
     public private(set) var service: JellyfinService?
+    /// Goes up each time the player closes and its last progress report is
+    /// sent, so open title pages can reload what Play continues.
+    public private(set) var watchProgressRevision = 0
 
     public let metadataSettings = MetadataSettings()
     /// Skip segment actions, online skip timings and the still watching check.
@@ -150,6 +153,11 @@ public final class AppModel {
         phase = .signedOut
         await previousHome.clear()
         await current?.signOut()
+    }
+
+    /// Call after the player's final progress report reaches the server.
+    public func watchProgressChanged() {
+        watchProgressRevision += 1
     }
 
     public func loadHome(force: Bool = false) async {

@@ -490,6 +490,8 @@ final class PlayerModel {
             if markPlayed, let service {
                 _ = try? await service.setPlayed(true, itemID: itemID)
             }
+            // the title page under the player reloads what Play continues
+            appModel.watchProgressChanged()
             if !advancing {
                 await appModel.loadHome(force: true)
             }

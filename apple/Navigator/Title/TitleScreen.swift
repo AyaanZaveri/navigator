@@ -225,6 +225,13 @@ struct TitleScreen: View {
         .onChange(of: app.phase) {
             if app.phase == .signedIn { showsSignIn = false }
         }
+        // After playback, Play moves to where you stopped (the server's Next
+        // Up), not the episode the page was opened for.
+        .onChange(of: app.watchProgressRevision) {
+            guard !model.isCatalog, let service = app.service else { return }
+            model.selectedEpisode = nil
+            Task { await model.load(service: service, metadata: metadata, warmOnly: true) }
+        }
         .onAppear {
             if openedRevision == nil { openedRevision = metadataSettings?.titleRevision ?? 0 }
         }
@@ -477,6 +484,10 @@ struct TitleScreen: View {
             selectSeason: selectSeason
         )
         #if os(iOS)
+        // Library titles only: a catalog page has no versions to choose yet.
+        if access == nil, app.service != nil {
+            rail.chooseVersion = { chooseEpisodeVersion($0) }
+        }
         // Downloads on the episode cards and season row: library titles
         // only, while signed in.
         rail.downloadState = access == nil && app.service != nil ? downloadState : nil
@@ -511,18 +522,24 @@ struct TitleScreen: View {
         }
     }
 
+    /// A tap plays the episode's default version, as Play does. It leaves
+    /// Play alone: Play continues where you are, not what you tapped.
     private func playEpisode(_ episode: SeriesEpisode) {
-        model.selectedEpisode = episode.coordinates
         model.railFocus = nil
-        request(episode.item, from: StreamZoom.episode(episode.coordinates))
+        request(episode.item, from: StreamZoom.episode(episode.coordinates), intent: access == nil ? .playDefault : .automatic)
+    }
+
+    /// The episode's versions on the stream page, from its context menu.
+    private func chooseEpisodeVersion(_ episode: SeriesEpisode) {
+        model.railFocus = nil
+        request(episode.item, from: StreamZoom.episode(episode.coordinates), intent: .choose)
     }
 
     private func shuffle() {
         guard let pick = EpisodeShuffle.choose(from: model.seasonEpisodes, current: model.playEpisode?.coordinates,
                                                coordinates: \.coordinates, releaseDate: \.releaseDate) else { return }
-        model.selectedEpisode = pick.coordinates
         model.railFocus = pick.coordinates
-        request(pick.item, from: StreamZoom.shuffle)
+        request(pick.item, from: StreamZoom.shuffle, intent: access == nil ? .playDefault : .automatic)
     }
 
     /// Opens the stream page when the title has several versions, or plays
