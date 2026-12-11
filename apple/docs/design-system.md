@@ -362,9 +362,10 @@ with `.groupedList()` on the form and `.groupedRows()` on each section
 values, a menu `Picker` for a short set of choices, and
 `NavigationLink(value: RoutePush(...))` for a row that opens a page, so it
 gets the system chevron. Put explanations in the section footer, not in the
-row. The list sits on the page background (`Palette.groupedBackground`),
-and each section is an inset card with rounded corners in
-`Palette.groupedRow`. Rows keep the system side margins and do not touch
+row. The list sits on the iOS grouped background (`Palette.groupedBackground`,
+pale gray in light mode), and each section is an inset card with rounded
+corners in `Palette.groupedRow`. Keep the gray: iOS uses it to mark
+settings and forms, apart from white content pages. Rows keep the system side margins and do not touch
 the screen edges. On windows wider than 680 points the rows stay in a
 680-point column.
 Settings uses the system large title, not `ScreenHeader`. Sign out sits

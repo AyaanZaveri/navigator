@@ -28,13 +28,13 @@ enum Palette {
     static let border = Color(light: 0xE5E5E5, dark: 0x232323)
     static let input = Color(light: 0xE5E5E5, dark: 0x2F2F2F)
     static let ring = primary
-    /// Behind a grouped list (Settings, licenses). It is the page color in
-    /// both modes, so switching tabs does not change the background.
-    static let groupedBackground = background
-    /// The rows of a grouped list, a filled step above the page in both
-    /// modes. Light mode uses the muted gray, which keeps muted text at
-    /// 5.5:1.
-    static let groupedRow = Color(light: 0xF5F5F5, dark: 0x1A1A1A)
+    /// Behind a grouped list (Settings, licenses), as iOS draws its system
+    /// grouped background: a pale gray in light mode, the page black in dark.
+    /// The gray is deliberate. iOS uses it to mark settings and forms, apart
+    /// from white content pages.
+    static let groupedBackground = Color(light: 0xF2F2F2, dark: 0x0A0A0A)
+    /// The rows of a grouped list, raised from `groupedBackground`.
+    static let groupedRow = Color(light: 0xFFFFFF, dark: 0x1A1A1A)
     /// Loading skeletons: a step darker than `muted` in light mode so the
     /// shapes show on white, as mobile's skeleton shade.
     static let skeleton = Color(light: 0xDEDEDE, dark: 0x242424)
