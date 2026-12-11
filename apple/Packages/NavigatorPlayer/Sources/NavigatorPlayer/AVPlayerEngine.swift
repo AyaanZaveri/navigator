@@ -286,6 +286,7 @@ public final class AVPlayerEngine: PlayerEngine {
         let seekable = item?.seekableTimeRanges.isEmpty == false
         if canSeek != seekable { canSeek = seekable }
 
+        publishCurrentSelection()
         let text: String
         if let id = selectedSubtitleTrackID, let cues = externalCues[id] {
             text = WebVTT.activeText(cues, at: clock)
@@ -296,23 +297,34 @@ public final class AVPlayerEngine: PlayerEngine {
     }
 
     private func publishTracks() {
-        let item = player.currentItem
         let audio = audioGroup?.options.enumerated().map { index, option in
-            PlayerTrack(id: index, name: option.displayName, language: option.extendedLanguageTag ?? option.locale?.identifier, codec: nil)
+            PlayerTrack(id: index, name: option.displayName, language: option.extendedLanguageTag ?? option.locale?.identifier, codec: nil, isDefault: option == audioGroup?.defaultOption)
         } ?? []
         let legible = legibleGroup?.options.enumerated().map { index, option in
-            PlayerTrack(id: index, name: option.displayName, language: option.extendedLanguageTag ?? option.locale?.identifier, codec: nil, isForced: option.hasMediaCharacteristic(.containsOnlyForcedSubtitles))
+            PlayerTrack(id: index, name: option.displayName, language: option.extendedLanguageTag ?? option.locale?.identifier, codec: nil, isDefault: option == legibleGroup?.defaultOption, isForced: option.hasMediaCharacteristic(.containsOnlyForcedSubtitles))
         } ?? []
         let external = request?.externalSubtitles.map { subtitle in
-            PlayerTrack(id: Self.externalIDBase + subtitle.streamIndex, name: subtitle.title, language: subtitle.language, codec: subtitle.codec, isDefault: subtitle.isDefault, isForced: subtitle.isForced, isExternal: true)
+            PlayerTrack(id: Self.externalIDBase + subtitle.streamIndex, name: subtitle.title, language: subtitle.language, codec: subtitle.codec, isDefault: subtitle.isDefault, isForced: subtitle.isForced, isExternal: true, serverStreamIndex: subtitle.streamIndex)
         } ?? []
         if audioTracks != audio { audioTracks = audio }
         let subtitles = legible + external.filter { externalCues[$0.id] != nil }
         if subtitleTracks != subtitles { subtitleTracks = subtitles }
+        publishCurrentSelection()
+    }
+
+    private func publishCurrentSelection() {
+        let item = player.currentItem
         if let audioGroup, let option = item?.currentMediaSelection.selectedMediaOption(in: audioGroup) {
-            selectedAudioTrackID = audioGroup.options.firstIndex(of: option)
-        } else if !audio.isEmpty, selectedAudioTrackID == nil {
+            let selected = audioGroup.options.firstIndex(of: option)
+            if selectedAudioTrackID != selected { selectedAudioTrackID = selected }
+        } else if !audioTracks.isEmpty, selectedAudioTrackID == nil {
             selectedAudioTrackID = 0
+        }
+        if selectedSubtitleTrackID.map({ externalCues[$0] != nil }) != true {
+            let selected = legibleGroup.flatMap { group in
+                item?.currentMediaSelection.selectedMediaOption(in: group).flatMap { group.options.firstIndex(of: $0) }
+            }
+            if selectedSubtitleTrackID != selected { selectedSubtitleTrackID = selected }
         }
     }
 

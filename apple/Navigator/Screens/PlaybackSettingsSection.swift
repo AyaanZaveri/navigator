@@ -13,6 +13,9 @@ struct PlaybackSettingsSection: View {
             AutoplaySection()
         }
         StillWatchingSection(showsHeader: !signedIn)
+        if signedIn {
+            AudioSubtitleSettingsSection()
+        }
         SkipActionsSection()
         OnlineSkipTimingsSection()
     }

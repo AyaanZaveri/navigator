@@ -33,8 +33,9 @@ public struct PlayerTrack: Identifiable, Hashable, Sendable {
     public var isDefault: Bool
     public var isForced: Bool
     public var isExternal: Bool
+    public var serverStreamIndex: Int?
 
-    public init(id: Int, name: String?, language: String?, codec: String?, isDefault: Bool = false, isForced: Bool = false, isExternal: Bool = false) {
+    public init(id: Int, name: String?, language: String?, codec: String?, isDefault: Bool = false, isForced: Bool = false, isExternal: Bool = false, serverStreamIndex: Int? = nil) {
         self.id = id
         self.name = name
         self.language = language
@@ -42,6 +43,12 @@ public struct PlayerTrack: Identifiable, Hashable, Sendable {
         self.isDefault = isDefault
         self.isForced = isForced
         self.isExternal = isExternal
+        self.serverStreamIndex = serverStreamIndex
+    }
+
+    public var selectionOption: TrackOption {
+        TrackOption(id: id, language: language, codec: codec, title: name,
+                    isDefault: isDefault, isForced: isForced, isExternal: isExternal, serverIndex: serverStreamIndex)
     }
 
     /// The label, detail and flag the drawer shows.

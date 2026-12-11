@@ -87,6 +87,7 @@ final class PlayerModel {
     @ObservationIgnored private var preparedNext: PreparedEpisode?
     @ObservationIgnored private var endCountdownUsed = false
     @ObservationIgnored private var schedule = PlaybackReportSchedule()
+    @ObservationIgnored private let trackSelection = PlayerTrackSelection()
     @ObservationIgnored private var reportChain: Task<Void, Never>?
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var startTask: Task<Void, Never>?
@@ -255,6 +256,7 @@ final class PlayerModel {
         do {
             await resolveVersion(service: service)
             guard !closed, !Task.isCancelled else { return }
+            async let trackPreferences = try? service.trackPreferences()
             var session: PlaybackSession
             if let ready = prepared?.session, engine.client == .aether, ready.mediaSourceID == mediaSourceID || mediaSourceID == nil {
                 // Loaded while the last episode played.
@@ -267,6 +269,9 @@ final class PlayerModel {
             if let start = PlayerLaunchHook.startOverride(itemID: item.id, duration: session.durationSeconds) {
                 session.startSeconds = start
             }
+            let freshTracks = await trackPreferences
+            guard !closed, !Task.isCancelled else { return }
+            trackSelection.reset(account: service.session, seriesID: item.seriesID, fresh: freshTracks)
             self.session = session
             schedule = PlaybackReportSchedule(resumePosition: session.startSeconds)
             loadSegments(service: service, session: session)
@@ -274,6 +279,9 @@ final class PlayerModel {
             scrubPreviews.attach(engine)
             let nowPlaying = PlayerNowPlaying(title: metadata.title, subtitle: metadata.metadataLine, artwork: metadata.artwork)
             try await engine.load(PlayerLoadRequest(session: session, nowPlaying: nowPlaying))
+            guard !closed, !Task.isCancelled, self.engine === engine else { return }
+            trackSelection.ready = true
+            trackSelection.apply(engine: engine, session: session)
         } catch is CancellationError {
             return
         } catch {
@@ -305,12 +313,16 @@ final class PlayerModel {
             engine = AVPlayerEngine()
         }
         do {
+            trackSelection.reset(account: appModel.service?.session, seriesID: item.seriesID, fresh: nil)
             session = local
             schedule = PlaybackReportSchedule(resumePosition: local.startSeconds)
             self.engine = engine
             scrubPreviews.attach(engine)
             let nowPlaying = PlayerNowPlaying(title: metadata.title, subtitle: metadata.metadataLine, artwork: metadata.artwork)
             try await engine.load(PlayerLoadRequest(session: local, nowPlaying: nowPlaying))
+            guard !closed, !Task.isCancelled, self.engine === engine else { return }
+            trackSelection.ready = true
+            trackSelection.apply(engine: engine, session: local)
         } catch is CancellationError {
             return
         } catch {
@@ -349,7 +361,10 @@ final class PlayerModel {
         preloadTask?.cancel()
         scrubPreviews.reset()
         chapterPreviews.close()
+        let wasReporting = schedule.started
         let final = schedule.close()
+        let finalTracks = engine.flatMap { engine in session.map { trackSelection.report(engine: engine, session: $0) } }
+        let tracksChanged = finalTracks != trackSelection.lastReport
         let engine = engine
         engine?.stop()
         setIdleTimer(disabled: false)
@@ -370,6 +385,12 @@ final class PlayerModel {
         Task {
             await previous?.value
             if let final, let service, let session {
+                // a change just before close should not wait for the 15 s progress cadence.
+                if wasReporting, tracksChanged, let finalTracks {
+                    try? await service.reportPlayback(.progress, session: session, positionSeconds: final.sample.position,
+                                                      isPaused: true, audioStreamIndex: finalTracks.audio,
+                                                      subtitleStreamIndex: finalTracks.subtitle)
+                }
                 for event in final.events {
                     try? await service.reportPlayback(event, session: session, positionSeconds: final.sample.position, isPaused: true)
                 }
@@ -399,6 +420,7 @@ final class PlayerModel {
     private func tick() {
         guard let engine, !closed else { return }
         let now = ProcessInfo.processInfo.systemUptime
+        if let session { trackSelection.apply(engine: engine, session: session) }
 
         // Progressed: the clock moved a second past where the first frame
         // showed, which a resumed title must also earn.
@@ -444,13 +466,16 @@ final class PlayerModel {
     }
 
     private func report(engine: any PlayerEngine, now: Double) {
+        guard trackSelection.ready, let session else { return }
+        let tracks = trackSelection.report(engine: engine, session: session)
         let events = schedule.update(
             position: engine.position,
             duration: engine.duration,
             ended: engine.ended,
             paused: engine.status == .paused,
             firstFrame: engine.hasFirstFrame,
-            now: now
+            now: now,
+            forceProgress: downloadID == nil && tracks != trackSelection.lastReport
         )
         guard !events.isEmpty, let sample = schedule.lastSample else { return }
         #if os(iOS)
@@ -459,12 +484,14 @@ final class PlayerModel {
             return
         }
         #endif
-        guard let session, let service = appModel.service else { return }
+        guard let service = appModel.service else { return }
+        trackSelection.lastReport = tracks
         let previous = reportChain
         reportChain = Task {
             await previous?.value
             for event in events {
-                try? await service.reportPlayback(event, session: session, positionSeconds: sample.position, isPaused: sample.paused)
+                try? await service.reportPlayback(event, session: session, positionSeconds: sample.position, isPaused: sample.paused,
+                                                  audioStreamIndex: tracks.audio, subtitleStreamIndex: tracks.subtitle)
             }
         }
     }
@@ -620,12 +647,12 @@ final class PlayerModel {
     }
 
     func selectAudio(_ id: Int) {
-        engine?.selectAudioTrack(id)
+        if let engine, let session { trackSelection.selectAudio(id, engine: engine, session: session) }
         bumpAutoHide()
     }
 
     func selectSubtitle(_ id: Int?) {
-        engine?.selectSubtitleTrack(id)
+        if let engine, let session { trackSelection.selectSubtitle(id, engine: engine, session: session) }
         bumpAutoHide()
     }
 
