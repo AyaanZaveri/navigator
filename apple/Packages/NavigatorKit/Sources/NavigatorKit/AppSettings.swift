@@ -26,6 +26,9 @@ public final class AppSettings {
         public static let appearance = "navigator.appearance"
         public static let hapticsEnabled = "navigator.haptics.enabled"
         public static let liquidGlassEnabled = "navigator.liquidGlass.enabled"
+        public static let subtitleSize = "navigator.subtitles.size"
+        public static let subtitleColor = "navigator.subtitles.color"
+        public static let subtitleOutline = "navigator.subtitles.outline"
     }
 
     /// System, light or dark. The default follows the system.
@@ -45,6 +48,33 @@ public final class AppSettings {
         didSet { defaults.set(liquidGlassEnabled, forKey: Key.liquidGlassEnabled) }
     }
 
+    /// Text subtitle size. Standard by default.
+    public var subtitleSize: SubtitleSize {
+        didSet { defaults.set(subtitleSize.rawValue, forKey: Key.subtitleSize) }
+    }
+
+    /// Text subtitle color. White by default.
+    public var subtitleColor: SubtitleColor {
+        didSet { defaults.set(subtitleColor.rawValue, forKey: Key.subtitleColor) }
+    }
+
+    /// The black outline around text subtitles. Thin by default.
+    public var subtitleOutline: SubtitleOutline {
+        didSet { defaults.set(subtitleOutline.rawValue, forKey: Key.subtitleOutline) }
+    }
+
+    /// Whether the subtitle appearance differs from the defaults, for the
+    /// Reset button.
+    public var subtitleAppearanceIsDefault: Bool {
+        subtitleSize == .standard && subtitleColor == .white && subtitleOutline == .thin
+    }
+
+    public func resetSubtitleAppearance() {
+        subtitleSize = .standard
+        subtitleColor = .white
+        subtitleOutline = .thin
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
 
     public init(defaults: UserDefaults = .standard) {
@@ -52,6 +82,9 @@ public final class AppSettings {
         appearance = defaults.string(forKey: Key.appearance).flatMap(AppearancePreference.init(rawValue:)) ?? .system
         hapticsEnabled = defaults.object(forKey: Key.hapticsEnabled) as? Bool ?? true
         liquidGlassEnabled = defaults.object(forKey: Key.liquidGlassEnabled) as? Bool ?? true
+        subtitleSize = defaults.string(forKey: Key.subtitleSize).flatMap(SubtitleSize.init(rawValue:)) ?? .standard
+        subtitleColor = defaults.string(forKey: Key.subtitleColor).flatMap(SubtitleColor.init(rawValue:)) ?? .white
+        subtitleOutline = defaults.string(forKey: Key.subtitleOutline).flatMap(SubtitleOutline.init(rawValue:)) ?? .thin
     }
 }
 

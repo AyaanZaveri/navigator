@@ -1,17 +1,24 @@
+import NavigatorKit
 import NavigatorPlayer
 import SwiftUI
 
-/// Host-drawn text subtitles in the web default style: white Sunghyun Sans
-/// Medium with a black outline and a soft shadow, no box.
+/// Host-drawn text subtitles in the web style: Sunghyun Sans Medium with a
+/// black outline and a soft shadow, no box. Size, color and outline follow
+/// the viewer's Subtitles settings; the defaults are the web defaults.
 struct PlayerSubtitleText: View {
     let text: String
+    /// The width-based size before the viewer's size choice.
     let fontSize: CGFloat
+    var size: SubtitleSize = .standard
+    var color: SubtitleColor = .white
+    var outline: SubtitleOutline = .thin
 
     var body: some View {
+        let fontSize = fontSize * size.scale
         let spacing = fontSize * (PlayerSubtitleStyle.lineHeight - 1.2)
         ZStack {
             // The outline: eight copies around the glyphs.
-            ForEach(Array(PlayerSubtitleStyle.outlineOffsets.enumerated()), id: \.offset) { _, offset in
+            ForEach(Array(PlayerSubtitleStyle.outlineOffsets(width: outline.strokeWidth).enumerated()), id: \.offset) { _, offset in
                 Text(text)
                     .playerFont(.subtitle(fontSize))
                     .lineSpacing(spacing)
@@ -21,10 +28,11 @@ struct PlayerSubtitleText: View {
             Text(text)
                 .playerFont(.subtitle(fontSize))
                 .lineSpacing(spacing)
-                .foregroundStyle(.white)
+                .foregroundStyle(Color(subtitle: color))
         }
         .multilineTextAlignment(.center)
-        .shadow(color: .black.opacity(0.65), radius: 2, y: 1)
+        // no outline means no shadow either, as on the web
+        .shadow(color: .black.opacity(outline == .none ? 0 : 0.65), radius: 2, y: 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
         .accessibilityIdentifier("player-subtitle")
@@ -53,5 +61,17 @@ struct PlayerSubtitleBitmaps: View {
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("player-subtitle-bitmap")
         .accessibilityHidden(true)
+    }
+}
+
+extension Color {
+    init(subtitle: SubtitleColor) {
+        let rgb = subtitle.rgb
+        self.init(
+            .sRGB,
+            red: Double((rgb >> 16) & 0xFF) / 255,
+            green: Double((rgb >> 8) & 0xFF) / 255,
+            blue: Double(rgb & 0xFF) / 255
+        )
     }
 }

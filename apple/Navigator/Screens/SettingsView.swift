@@ -40,6 +40,8 @@ struct SettingsView: View {
 
             PlaybackSettingsSection()
 
+            SubtitleAppearanceSection()
+
             MetadataSettingsSection(settings: model.metadataSettings)
 
             AboutSection()

@@ -34,6 +34,36 @@ struct AppSettingsTests {
         defaults.set("sepia", forKey: AppSettings.Key.appearance)
         #expect(AppSettings(defaults: defaults).appearance == .system)
     }
+
+    @Test func subtitleAppearanceDefaultsPersistsAndResets() {
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.subtitleSize == .standard)
+        #expect(settings.subtitleColor == .white)
+        #expect(settings.subtitleOutline == .thin)
+        #expect(settings.subtitleAppearanceIsDefault)
+
+        settings.subtitleSize = .extraLarge
+        settings.subtitleColor = .yellow
+        settings.subtitleOutline = .strong
+        let reloaded = AppSettings(defaults: defaults)
+        #expect(reloaded.subtitleSize == .extraLarge)
+        #expect(reloaded.subtitleColor == .yellow)
+        #expect(reloaded.subtitleOutline == .strong)
+        #expect(!reloaded.subtitleAppearanceIsDefault)
+
+        reloaded.resetSubtitleAppearance()
+        #expect(AppSettings(defaults: defaults).subtitleAppearanceIsDefault)
+    }
+
+    @Test func subtitleAppearanceMatchesTheWebValues() {
+        // the stored raw values are the web's, so the choices read the same everywhere
+        #expect(SubtitleSize.allCases.map(\.rawValue) == ["small", "standard", "large", "extra-large"])
+        #expect(SubtitleSize.allCases.map(\.scale) == [0.8, 1, 1.2, 1.5])
+        #expect(SubtitleColor.allCases.map(\.rgb) == [0xFFFFFF, 0xFFF4DC, 0xFFE45C, 0xBDE7FF])
+        #expect(SubtitleOutline.allCases.map(\.strokeWidth) == [1.5, 3, 0])
+        defaults.set("huge", forKey: AppSettings.Key.subtitleSize)
+        #expect(AppSettings(defaults: defaults).subtitleSize == .standard)
+    }
 }
 
 struct LiquidGlassPolicyTests {

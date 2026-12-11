@@ -191,10 +191,17 @@ public enum PlayerSubtitleStyle {
     }
 
     /// Eight evenly spaced offsets for the exterior half of the web's stroke.
-    public static let outlineOffsets: [(x: Double, y: Double)] = (0..<8).map { index in
-        let radians = Double(index) * .pi / 4
-        let radius = outlineWidth / 2
-        return (cos(radians) * radius, sin(radians) * radius)
+    public static let outlineOffsets: [(x: Double, y: Double)] = outlineOffsets(width: outlineWidth)
+
+    /// Eight copies around the glyphs draw a stroke of `width` points, the
+    /// web's `-webkit-text-stroke`. A zero width draws none.
+    public static func outlineOffsets(width: Double) -> [(x: Double, y: Double)] {
+        guard width > 0 else { return [] }
+        return (0..<8).map { index in
+            let radians = Double(index) * .pi / 4
+            let radius = width / 2
+            return (cos(radians) * radius, sin(radians) * radius)
+        }
     }
 }
 

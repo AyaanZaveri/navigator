@@ -103,6 +103,7 @@ private struct PlayerContent: View {
     @State private var pillWidth: Double = 0
     @State private var upNextSize: CGSize = .zero
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(AppSettings.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
@@ -288,7 +289,13 @@ private struct PlayerContent: View {
         let lift = max(0, raised - layout.subtitleBaseBottom)
         return VStack {
             Spacer(minLength: 0)
-            PlayerSubtitleText(text: text, fontSize: layout.subtitleFontSize)
+            PlayerSubtitleText(
+                text: text,
+                fontSize: layout.subtitleFontSize,
+                size: settings.subtitleSize,
+                color: settings.subtitleColor,
+                outline: settings.subtitleOutline
+            )
                 .frame(maxWidth: maxWidth)
         }
         .frame(maxWidth: .infinity)
