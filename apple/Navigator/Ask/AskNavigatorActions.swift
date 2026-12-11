@@ -201,7 +201,7 @@ final class AskNavigatorActions {
     }
 
     private func play(_ entry: CatalogEntry, intent: AskPlayRequest) async -> String {
-        guard let itemID = entry.libraryItemID else {
+        guard let itemID = await libraryItemID(for: entry) else {
             return "notInLibrary: \(entry.title.name) is not in the library, so it cannot play. Offer to open its page."
         }
         let item = MediaItem(id: itemID, kind: entry.title.kind == .movie ? .movie : .series, name: entry.title.name,
@@ -218,11 +218,17 @@ final class AskNavigatorActions {
             var label = item.name
             if item.kind == .series, season != nil || episode != nil || episodeTitle?.trimmed != nil {
                 // a show is a series id; the player needs the episode's own id
-                let episodes = try await service.loadEpisodes(seriesID: seriesID(of: item), season: episodeTitle?.trimmed == nil ? (season ?? 1) : season)
-                let found: SeriesEpisode?
+                let series = seriesID(of: item)
+                var found: SeriesEpisode?
                 if let name = episodeTitle?.trimmed {
+                    let episodes = try await service.loadEpisodes(seriesID: series, season: season)
                     found = AskEpisodeMatcher.match(name, in: episodes.filter(\.isPlayable)) { $0.item.name }
-                } else {
+                }
+                // the model often repeats the number as a name ("third",
+                // "3") beside episode 3; when no episode has that name, the
+                // numbers decide
+                if found == nil, season != nil || episode != nil {
+                    let episodes = try await service.loadEpisodes(seriesID: series, season: season ?? 1)
                     // "season 2" alone means its first episode
                     let wanted = episode ?? 1
                     found = episodes.first { $0.isPlayable && $0.coordinates.episode <= wanted && wanted <= $0.lastEpisodeNumber }
@@ -244,6 +250,17 @@ final class AskNavigatorActions {
         } catch {
             return "playFailed: \(item.name) could not start. \(error.localizedDescription)"
         }
+    }
+
+    /// The library copy of a search result. The cached library index can
+    /// miss a title the server has (some servers list only part of their
+    /// library there), so a miss asks the server by IMDb id, as the title
+    /// page does before it shows Play.
+    private func libraryItemID(for entry: CatalogEntry) async -> String? {
+        if let id = entry.libraryItemID { return id }
+        guard let service = app.service,
+              case let .available(id) = try? await service.libraryAvailability(for: entry.title) else { return nil }
+        return id
     }
 
     private func seriesID(of item: MediaItem) -> String {
