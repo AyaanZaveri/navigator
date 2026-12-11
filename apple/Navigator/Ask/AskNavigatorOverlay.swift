@@ -136,12 +136,14 @@ private struct AskNavigatorPanel: View {
             // hugs a short answer and scrolls a long one: as tall as its
             // content, up to the room above the composer
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, height in
-                transcriptHeight = height
+                // the card grows with its content instead of jumping a line
+                // at a time; no overshoot, so its edge stays steady. the
+                // whole change animates, not only the frame: an animation
+                // on the frame alone left the glass, the clip and the
+                // card's place to snap to the new size at once
+                withAnimation(reduceMotion ? nil : Motion.arriveFrame) { transcriptHeight = height }
             }
             .frame(maxHeight: transcriptHeight)
-            // the card grows with its content instead of jumping a line
-            // at a time; no overshoot, so its edge stays steady
-            .animation(reduceMotion ? nil : Motion.arriveFrame, value: transcriptHeight)
             .onChange(of: transcriptHeight) {
                 // only a transcript taller than its room scrolls to the
                 // newest line, with the same spring the card grows by. the
@@ -293,7 +295,13 @@ private struct AskMessageRow: View {
                 }
                 if message.text.isEmpty, working {
                     AskWorking(activity: activity)
-                        .transition(.opacity)
+                        // a new status line under each new card: sliding
+                        // down, the old one crossed the card as it came in.
+                        // the old one leaves in a tenth of a second; with
+                        // no fade it stayed for the whole spring
+                        .id(message.results.count)
+                        .transition(.asymmetric(insertion: .opacity,
+                                                removal: .opacity.animation(.easeOut(duration: 0.1))))
                 } else if !message.text.isEmpty {
                     // writes itself in, a piece at a time
                     AskStreamingText(text: message.text)
