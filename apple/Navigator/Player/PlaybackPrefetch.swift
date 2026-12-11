@@ -18,6 +18,9 @@ import NavigatorPlayer
 ///   The lookup carries its play session ID in the stream URL, and
 ///   AetherEngine keys warmed bytes by that exact URL, so only the session
 ///   handed over here can use them.
+/// - The engine adopts only a finished warm, so Play waits up to
+///   `PlaybackPrefetchPolicy.warmJoinLimit` for one still downloading, then
+///   cancels it and opens the file itself.
 /// - Lookups last five minutes. Playing a title drops its others, because
 ///   their resume point is now old.
 /// - The default lookup also keeps the title's version list, so the
@@ -120,7 +123,27 @@ final class PlaybackPrefetch {
             return nil
         }
         Self.log.info("play: hit for \(name, privacy: .public), \(inFlight ? "joined in flight, waited \(Self.seconds(since: started))" : "ready", privacy: .public)")
+        if let warm = entry.warm { await join(warm, name: name) }
         return session
+    }
+
+    /// Waits for a byte warm still downloading, up to
+    /// `PlaybackPrefetchPolicy.warmJoinLimit`, then cancels it.
+    // the engine adopts only finished warms, so opening while one runs
+    // fetches the same bytes twice over two connections.
+    private func join(_ warm: Task<Void, Never>, name: String) async {
+        let started = ContinuousClock.now
+        let finished = await withTaskGroup(of: Bool.self) { group in
+            group.addTask { await warm.value; return true }
+            group.addTask { (try? await Task.sleep(for: PlaybackPrefetchPolicy.warmJoinLimit)) != nil ? false : true }
+            let first = await group.next() ?? true
+            // awaiting a task's value ignores cancellation, so the warm
+            // itself must stop before the group can end
+            if !first { warm.cancel() }
+            group.cancelAll()
+            return first
+        }
+        Self.log.info("play: \(finished ? "waited for the warm" : "warm too slow, cancelled after", privacy: .public) \(Self.seconds(since: started), privacy: .public) for \(name, privacy: .public)")
     }
 
     /// The item's version list: a prefetched one (joining it in flight)

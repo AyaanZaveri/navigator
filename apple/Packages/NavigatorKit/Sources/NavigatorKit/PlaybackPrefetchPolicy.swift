@@ -35,6 +35,12 @@ public enum PlaybackPrefetchPolicy {
     // aetherengine's default budget; covers the header and cues of a large
     // matroska remux.
     public static let warmBytes = 8 << 20
+    /// How long Play waits for a warm still downloading before it opens
+    /// the file itself.
+    // the engine adopts only a finished warm. a cold open pays the debrid
+    // link's 2 to 3 s first byte again, so a warm that already has its
+    // connection usually finishes sooner. past this, it is likely stuck.
+    public static let warmJoinLimit: Duration = .seconds(3)
 
     public static func isFresh(created: Date, now: Date) -> Bool {
         now.timeIntervalSince(created) < lifetime
