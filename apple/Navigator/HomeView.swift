@@ -37,13 +37,6 @@ struct HomeView: View {
                 .transition(.opacity)
             }
             .animation(Motion.easeOut(0.3), value: ObjectIdentifier(store))
-            #if os(iOS)
-            // stays put while the feed scrolls, so Ask Navigator is always
-            // one tap away from Home
-            .overlay(alignment: .topTrailing) {
-                AskNavigatorCorner(metrics: metrics, topInset: proxy.safeAreaInsets.top)
-            }
-            #endif
             .onChange(of: CGSize(width: metrics.width, height: metrics.heroHeight), initial: true) { heroSize = $1 }
             .sheet(isPresented: $showsSignIn, onDismiss: { offeredSignIn = true }) {
                 #if os(iOS)

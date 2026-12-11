@@ -2,61 +2,6 @@
 import NavigatorKit
 import SwiftUI
 
-/// The ship button that opens Ask Navigator over the current screen. It
-/// matches Back on title pages: a compact round glass button. It hides on
-/// devices that cannot run Apple's on-device model.
-struct AskNavigatorButton: View {
-    let context: AskContext
-
-    @Environment(AppModel.self) private var app
-    @Environment(AppSettings.self) private var settings
-    @Environment(AppRouter.self) private var router
-    @Environment(HapticsService.self) private var haptics
-    @State private var presented = false
-    @State private var destination: AskDestination?
-
-    var body: some View {
-        if AskAvailability.current != .unsupported {
-            Button {
-                haptics.play(.selection)
-                present(true)
-            } label: {
-                LucideIcon(.ship, size: 21)
-            }
-            .glassIconButton(compact: true)
-            .accessibilityLabel("Ask Navigator")
-            .accessibilityIdentifier("ask-navigator")
-            .fullScreenCover(isPresented: $presented, onDismiss: go) {
-                AskNavigatorOverlay(actions: AskNavigatorActions(app: app, settings: settings, context: context)) { place in
-                    destination = place
-                    present(false)
-                }
-                .presentationBackground(.clear)
-            }
-        }
-    }
-
-    // a cover over everything, so the composer floats above the tab bar
-    // and the keyboard; it fades itself in and out instead of the
-    // system slide
-    private func present(_ shown: Bool) {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { presented = shown }
-    }
-
-    // the player is a full-screen cover on the root view; it can only
-    // open once this cover has finished closing
-    private func go() {
-        guard let destination else { return }
-        self.destination = nil
-        switch destination {
-        case let .route(route, artwork):
-            router.open(route, artwork: artwork)
-        }
-    }
-}
-
 /// Ask Navigator as on the web: a floating glass composer above the
 /// keyboard, with the conversation in a glass panel over it. The screen it
 /// opened from stays dimmed behind, and a tap there closes it.
@@ -559,34 +504,6 @@ extension AskContext {
             title = fallback
         }
         self.init(title: title, libraryItem: libraryItem)
-    }
-}
-
-/// Where the ship button sits on a screen without a title page toolbar
-/// (Home): the same spot and gutter as Back mirrored to the trailing edge,
-/// in the iPad tab bar's row when the bar sits at the top.
-struct AskNavigatorCorner: View {
-    let metrics: LayoutMetrics
-    let topInset: CGFloat
-
-    var body: some View {
-        let width = Double(metrics.width)
-        let tablet = TitleLayout.isTablet(width: width, height: Double(metrics.height))
-        let gutter = TitleLayout.gutter(roomy: TitleLayout.isRoomy(width: width))
-        let toolbar = ArtworkToolbar(topInset: Double(topInset), fontScale: 1, gutter: gutter, tablet: tablet,
-                                     windowTopInset: Self.windowTopInset.map(Double.init))
-        AskNavigatorButton(context: .none)
-            .padding(.trailing, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
-            .padding(.top, toolbar.paddingTop)
-            .ignoresSafeArea(edges: .top)
-    }
-
-    // the window's status bar inset, without the room the iPad floating
-    // tab bar adds; the same reading the title page uses for Back
-    private static var windowTopInset: CGFloat? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        return scene?.keyWindow?.safeAreaInsets.top
     }
 }
 #endif

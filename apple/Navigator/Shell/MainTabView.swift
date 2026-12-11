@@ -15,22 +15,30 @@ import SwiftUI
 /// into a sidebar, as `sidebarAdaptable={false}` does on mobile.
 struct MainTabView: View {
     @Environment(AppRouter.self) private var router
+    /// What the bar shows as selected. It follows the router's tab, and
+    /// snaps back from the ship in the same update, so the ship's empty
+    /// page never shows.
+    @State private var selection = ShellTab.app(.home)
     #if os(iOS)
     @Environment(AppModel.self) private var app
     @Environment(DownloadManager.self) private var downloads
+    @Environment(HapticsService.self) private var haptics
+    @State private var askContexts = AskContextTracker()
+    @State private var askShown = false
+    /// The title Ask Navigator opened over, held while it is open.
+    @State private var askContext = AskContext.none
     #endif
 
     var body: some View {
-        @Bindable var router = router
-        TabView(selection: $router.tab) {
-            Tab(value: AppTab.home) {
+        TabView(selection: $selection) {
+            Tab(value: ShellTab.app(.home)) {
                 TabStack(tab: .home) { HomeView() }
             } label: {
                 TabLabel(tab: .home, selected: router.tab == .home)
             }
             .accessibilityIdentifier(AppTab.home.accessibilityIdentifier)
 
-            Tab(value: AppTab.search) {
+            Tab(value: ShellTab.app(.search)) {
                 TabStack(tab: .search) { SearchView() }
             } label: {
                 TabLabel(tab: .search, selected: router.tab == .search)
@@ -38,7 +46,7 @@ struct MainTabView: View {
             .accessibilityIdentifier(AppTab.search.accessibilityIdentifier)
 
             #if os(iOS)
-            Tab(value: AppTab.downloads) {
+            Tab(value: ShellTab.app(.downloads)) {
                 TabStack(tab: .downloads) { DownloadsScreen() }
             } label: {
                 TabLabel(tab: .downloads, selected: router.tab == .downloads)
@@ -48,21 +56,57 @@ struct MainTabView: View {
             .accessibilityIdentifier(AppTab.downloads.accessibilityIdentifier)
             #endif
 
-            Tab(value: AppTab.settings) {
+            Tab(value: ShellTab.app(.settings)) {
                 TabStack(tab: .settings) { SettingsView() }
             } label: {
                 TabLabel(tab: .settings, selected: router.tab == .settings)
             }
             .accessibilityIdentifier(AppTab.settings.accessibilityIdentifier)
+
+            #if os(iOS)
+            if AskAvailability.current != .unsupported {
+                Tab(value: ShellTab.ask, role: AskNavigatorTabIcon.role) {
+                    Color.clear
+                } label: {
+                    Label { Text("Ask Navigator") } icon: { Image(uiImage: AskNavigatorTabIcon.image) }
+                }
+                .accessibilityIdentifier("ask-navigator")
+            }
+            #endif
         }
         .tabViewStyle(.tabBarOnly)
         .tint(Palette.foreground)
+        .onChange(of: router.tab, initial: true) { _, tab in selection = .app(tab) }
+        .onChange(of: selection) { _, tab in select(tab) }
         #if os(iOS)
         .background { DownloadFinishHaptic() }
+        .environment(askContexts)
+        .askNavigatorCover(isPresented: $askShown, context: askContext)
         #endif
         #if DEBUG
         .openingLaunchTitle(with: router)
         #endif
+    }
+}
+
+extension MainTabView {
+    /// Picking a tab moves the router there. Picking the ship opens Ask
+    /// Navigator and leaves the current tab selected.
+    private func select(_ tab: ShellTab) {
+        switch tab {
+        case let .app(tab):
+            router.tab = tab
+        case .ask:
+            selection = .app(router.tab)
+            #if os(iOS)
+            haptics.play(.selection)
+            askContext = askContexts.current
+            // the overlay fades itself in instead of the system slide
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { askShown = true }
+            #endif
+        }
     }
 }
 

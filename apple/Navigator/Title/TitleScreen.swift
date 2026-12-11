@@ -84,7 +84,7 @@ struct TitleScreen: View {
     private var metadata: MetadataClient { metadataSettings?.client ?? MetadataClient() }
 
     private func titleToolbar(_ page: TitlePageGeometry) -> TitleToolbar {
-        var toolbar = TitleToolbar(
+        TitleToolbar(
             header: header,
             page: page,
             title: model.item.name,
@@ -93,10 +93,6 @@ struct TitleScreen: View {
             waitsForPlainTitle: plainLogoTitle == nil && model.isLoadingDetails,
             back: { dismiss() }
         )
-        #if os(iOS)
-        toolbar.ask = AskContext(page: model)
-        #endif
-        return toolbar
     }
 
     #if os(iOS)
@@ -170,6 +166,8 @@ struct TitleScreen: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .background { InteractivePopGesture(isEnabled: true) }
+        // the tab bar's ship talks about this title while it is on screen
+        .askContext(AskContext(page: model))
         // Several versions open the Streams page in download mode, so you
         // choose a file on the same cards, with the file names, as for Play.
         .onChange(of: downloadState.versionChoice?.id) {
@@ -796,10 +794,6 @@ struct TitleToolbar: View {
     let plainTitle: PlainLogoTitle?
     let waitsForPlainTitle: Bool
     let back: () -> Void
-    #if os(iOS)
-    /// The title Ask Navigator's ship button talks about. Nil hides it.
-    var ask: AskContext?
-    #endif
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -820,16 +814,6 @@ struct TitleToolbar: View {
             BackControl(action: back)
                 .padding(.leading, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
                 .padding(.top, toolbar.paddingTop)
-            #if os(iOS)
-            if let ask {
-                // mirrors back on the trailing edge, so the compact title
-                // stays centered between them
-                AskNavigatorButton(context: ask)
-                    .padding(.trailing, toolbar.backGutter - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
-                    .padding(.top, toolbar.paddingTop)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            #endif
         }
         .frame(height: toolbar.height)
         .ignoresSafeArea(edges: .top)
