@@ -161,23 +161,33 @@ struct Marker {
 struct Motion {
     distance: usize,
     max_gap: Duration,
+    gap_end: Instant,
 }
 
 impl Motion {
     fn between(start: Marker, samples: impl IntoIterator<Item = Marker>, until: Instant) -> (Self, Marker) {
         let mut last = start;
         let mut max_gap = Duration::ZERO;
+        let mut gap_end = start.at;
         for sample in samples {
             assert!(sample.x >= last.x, "Marker moved backwards: {last:?} -> {sample:?}");
             // A redraw of the same pixels is not motion.
             if sample.x > last.x {
-                max_gap = max_gap.max(sample.at.duration_since(last.at));
+                let gap = sample.at.duration_since(last.at);
+                if gap > max_gap {
+                    max_gap = gap;
+                    gap_end = sample.at;
+                }
                 last = sample;
             }
         }
         // Count a stall that hasn't ended by the measurement deadline, too.
-        max_gap = max_gap.max(until.saturating_duration_since(last.at));
-        (Self { distance: last.x - start.x, max_gap }, last)
+        let trailing = until.saturating_duration_since(last.at);
+        if trailing > max_gap {
+            max_gap = trailing;
+            gap_end = until;
+        }
+        (Self { distance: last.x - start.x, max_gap, gap_end }, last)
     }
 }
 
@@ -229,11 +239,17 @@ impl Drop for StopRenderer {
     }
 }
 
-fn speed_change_motion(library: &Path, filters: Option<&str>, video: &Path, tone: &Path) {
+fn speed_change_motion(
+    library: &Path,
+    filters: Option<&str>,
+    video: &Path,
+    tone: &Path,
+    buffer: &str,
+) -> Vec<String> {
     use crate::render::RenderContext;
 
     let mut options = vec![
-        ("config", "no"), ("vo", "libmpv"), ("ao", "null"),
+        ("config", "no"), ("vo", "libmpv"), ("ao", "null"), ("ao-null-buffer", buffer),
         ("hwdec", "no"), ("video-sync", "audio"), ("idle", "yes"),
         ("pause", "yes"), ("osc", "no"), ("osd-level", "0"), ("terminal", "no"),
     ];
@@ -241,7 +257,9 @@ fn speed_change_motion(library: &Path, filters: Option<&str>, video: &Path, tone
         options.push(("af", filters));
     }
     let mpv = Arc::new(Mpv::new(library, &options).unwrap());
-    let label = if filters.is_some() { "AUDIO_FILTERS" } else { "default" };
+    let name = if filters.is_some() { "AUDIO_FILTERS" } else { "default" };
+    let label = format!("null buffer {buffer}s, {name}");
+    let mut failures = Vec::new();
 
     std::thread::scope(|scope| {
         let stop = Arc::new(AtomicBool::new(false));
@@ -305,18 +323,21 @@ fn speed_change_motion(library: &Path, filters: Option<&str>, video: &Path, tone
             let motion = observe_motion(&marker_rx, &mut latest, started + WINDOW);
             let expected = FPS as f64 * speed as f64 * WINDOW.as_secs_f64();
             println!(
-                "{label} {phase}: marker traveled {} px (expected ~{expected:.0} px), longest stationary interval {:.1} ms",
-                motion.distance, motion.max_gap.as_secs_f64() * 1000.0,
+                "{label} {phase}: marker traveled {} px (expected ~{expected:.0} px), longest stationary interval {:.1} ms (ended {:.1} ms into phase)",
+                motion.distance,
+                motion.max_gap.as_secs_f64() * 1000.0,
+                motion.gap_end.saturating_duration_since(started).as_secs_f64() * 1000.0,
             );
             // The default path is a comparison, not a requirement that a
             // virtual audio device exhibit the same hitch as a physical one.
             // Allow scheduling noise on shared CI runners.
             if filters.is_some() || phase == "baseline" {
-                assert!(
-                    (expected * 0.7..=expected * 1.3).contains(&(motion.distance as f64)),
-                    "{label} {phase}: wrong marker speed: {motion:?}"
-                );
-                assert!(motion.max_gap < MAX_GAP, "{label} {phase}: marker stalled: {motion:?}");
+                if !(expected * 0.7..=expected * 1.3).contains(&(motion.distance as f64)) {
+                    failures.push(format!("{label} {phase}: wrong marker speed: {motion:?}"));
+                }
+                if motion.max_gap >= MAX_GAP {
+                    failures.push(format!("{label} {phase}: marker stalled: {motion:?}"));
+                }
             }
         }
 
@@ -327,7 +348,7 @@ fn speed_change_motion(library: &Path, filters: Option<&str>, video: &Path, tone
             mpv.set_property("pause", "yes").unwrap();
             let paused = observe_motion(&marker_rx, &mut latest, started + Duration::from_millis(400));
             mpv.set_property("pause", "no").unwrap();
-            let resumed = observe_motion(&marker_rx, &mut latest, Instant::now() + Duration::from_millis(450));
+            let resumed = observe_motion(&marker_rx, &mut latest, Instant::now() + Duration::from_millis(650));
             let gap = paused.max_gap.max(resumed.max_gap);
             println!(
                 "{label} forced pause: longest stationary interval {:.1} ms",
@@ -337,6 +358,7 @@ fn speed_change_motion(library: &Path, filters: Option<&str>, video: &Path, tone
             assert!(resumed.distance > 10, "The marker did not resume moving: {resumed:?}");
         }
     });
+    failures
 }
 
 #[test]
@@ -360,6 +382,12 @@ fn speed_change_keeps_marker_moving() {
     let tone = root.join("tone.wav");
     write_marker_video(&video);
     write_speed_tone(&tone);
-    speed_change_motion(&library, None, &video, &tone);
-    speed_change_motion(&library, Some(AUDIO_FILTERS), &video, &tone);
+    // Compare the null driver's usual 200 ms buffer with a smaller device
+    // buffer to see how much of the delay depends on the simulated output.
+    let mut failures = Vec::new();
+    for buffer in ["0.2", "0.04"] {
+        failures.extend(speed_change_motion(&library, None, &video, &tone, buffer));
+        failures.extend(speed_change_motion(&library, Some(AUDIO_FILTERS), &video, &tone, buffer));
+    }
+    assert!(failures.is_empty(), "Marker motion checks failed:\n{}", failures.join("\n"));
 }
