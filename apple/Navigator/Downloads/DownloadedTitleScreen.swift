@@ -143,11 +143,19 @@ struct DownloadedTitleScreen: View {
             if title.isSeries {
                 episodes(title, metrics: metrics)
             }
+            // facts about what you saved, as on the title page; More like
+            // this is left out because it leads away from the downloads
+            if let cast = model?.details?.cast, !cast.isEmpty {
+                CastRail(people: cast, metrics: metrics)
+            }
+            if title.isSeries, let networks = model?.details?.networks, !networks.isEmpty {
+                NetworkCredits(networks: networks, metrics: metrics)
+            }
         }
     }
 
-    /// The title page's top half: identity line, fact chips, Play, what is
-    /// saved, the synopsis and the credits.
+    /// The title page's top half: identity line, fact chips, Play, the
+    /// synopsis and the credits.
     private func summary(_ title: DownloadTitle, page: TitlePageGeometry) -> some View {
         let roomy = page.roomy
         let facts = model.map { TitleFacts.Content(model: $0) } ?? TitleFacts.Content()
@@ -163,26 +171,21 @@ struct DownloadedTitleScreen: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: roomy ? .leading : .center)
-            VStack(alignment: roomy ? .leading : .center, spacing: Spacing.s) {
-                // The title page's action row: Play, then one round button.
-                // A movie still on its way has no Play yet, so its Download
-                // pill shows the transfer instead.
-                Group {
-                    if let next = title.next {
-                        HStack(spacing: Spacing.s) {
-                            OfflinePlayButton(record: next, showsEpisode: title.isSeries) { play(next) }
-                                .frame(width: roomy ? nil : Self.playWidth(title, bodyWidth: page.bodyWidth))
-                            manageButton(title)
-                        }
-                    } else if !title.isSeries {
-                        TitleDownloadButton(item: title.lead.item, state: downloadState)
+            // The title page's action row: Play, then one round button.
+            // A movie still on its way has no Play yet, so its Download
+            // pill shows the transfer instead.
+            Group {
+                if let next = title.next {
+                    HStack(spacing: Spacing.s) {
+                        OfflinePlayButton(record: next, showsEpisode: title.isSeries) { play(next) }
+                            .frame(width: roomy ? nil : Self.playWidth(title, bodyWidth: page.bodyWidth))
+                        manageButton(title)
                     }
+                } else if !title.isSeries {
+                    TitleDownloadButton(item: title.lead.item, state: downloadState)
                 }
-                .frame(maxWidth: TitleLayout.actionsMaxWidth(roomy: roomy).map { CGFloat($0) })
-                // what this page holds, which the title page has no place for
-                MetadataLine(parts: saved(title), role: .footnote, color: Palette.mutedForeground,
-                             separatorColor: Palette.mutedForeground, alignment: roomy ? .leading : .center)
             }
+            .frame(maxWidth: TitleLayout.actionsMaxWidth(roomy: roomy).map { CGFloat($0) })
             if let overview = overview(title) {
                 Synopsis(text: overview)
             }
@@ -205,8 +208,10 @@ struct DownloadedTitleScreen: View {
     }
 
     /// "3 episodes · 5.74 GB" or "21 GB".
-    private func saved(_ title: DownloadTitle) -> [String] {
-        (title.isSeries ? [DownloadDisplay.episodes(title.records.count)] : []) + [DownloadDisplay.bytes(title.receivedBytes)]
+    private static func saved(_ records: [DownloadRecord], episodes: Bool) -> String {
+        let bytes = records.reduce(Int64(0)) { $0 + max(0, $1.receivedBytes) }
+        return ((episodes ? [DownloadDisplay.episodes(records.count)] : []) + [DownloadDisplay.bytes(bytes)])
+            .joined(separator: " · ")
     }
 
     private func overview(_ title: DownloadTitle) -> String? {
@@ -254,7 +259,14 @@ struct DownloadedTitleScreen: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Spacing.s) {
                 SeasonMenu(seasons: seasons, selected: season) { chosenSeason = $0 }
-                Spacer(minLength: 0)
+                Spacer(minLength: Spacing.m)
+                // what this season holds on the device, beside the episodes
+                // it counts; the title page has no place for it up top
+                Text(Self.saved(bySeason[season] ?? [], episodes: true))
+                    .navigatorFont(.footnote)
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.mutedForeground)
+                    .lineLimit(1)
             }
             .padding(.horizontal, metrics.gutter)
             ScrollView(.horizontal) {
@@ -302,11 +314,14 @@ struct DownloadedTitleScreen: View {
     /// remove the files.
     private func manageButton(_ title: DownloadTitle) -> some View {
         Menu {
-            Button(role: .destructive) {
-                removal = title
-            } label: {
-                DestructiveMenuLabel(DownloadRemoval.action(title),
-                                     systemImage: DownloadRemoval.symbol(cancels: DownloadRemoval.cancels(title)))
+            // the whole title's files, where you remove them
+            Section(Self.saved(title.records, episodes: title.isSeries)) {
+                Button(role: .destructive) {
+                    removal = title
+                } label: {
+                    DestructiveMenuLabel(DownloadRemoval.action(title),
+                                         systemImage: DownloadRemoval.symbol(cancels: DownloadRemoval.cancels(title)))
+                }
             }
         } label: {
             DownloadRing(phase: title.phase, diameter: ControlMetrics.iconSize + 2)
