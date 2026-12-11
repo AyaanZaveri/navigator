@@ -156,7 +156,6 @@ private struct AskNavigatorPanel: View {
                         .id(message.id)
                         .transition(.opacity)
                     }
-                    Color.clear.frame(height: 1).id(Self.bottom)
                 }
                 .padding(Spacing.m)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -172,25 +171,27 @@ private struct AskNavigatorPanel: View {
             }
             .frame(maxHeight: transcriptHeight)
             .onChange(of: conversation.messages.last?.text) {
-                reader.scrollTo(Self.bottom, anchor: .bottom)
+                // the last message, not a marker after it: a marker took the
+                // list's 16-point spacing and padded the panel's bottom
+                reader.scrollTo(conversation.messages.last?.id, anchor: .bottom)
             }
             .onChange(of: conversation.messages.count) {
-                withAnimation(reduceMotion ? nil : Motion.reveal) { reader.scrollTo(Self.bottom, anchor: .bottom) }
+                withAnimation(reduceMotion ? nil : Motion.reveal) { reader.scrollTo(conversation.messages.last?.id, anchor: .bottom) }
             }
         }
         .clipShape(shape)
         .glassSurface(in: shape)
     }
 
-    private static let bottom = "ask-bottom"
-
     // MARK: Composer
 
     /// The web composer: the ship, the field and the send button in one
     /// glass capsule.
     private func composer(_ conversation: AskNavigatorConversation) -> some View {
-        HStack(spacing: Spacing.s) {
-            LucideIcon(.ship, size: 20)
+        HStack(spacing: Spacing.m) {
+            // the web's 1.5 stroke, so the ship is as light as the
+            // placeholder beside it
+            LucideIcon(.ship, size: 22, strokeWidth: 1.5)
                 .foregroundStyle(Palette.mutedForeground)
                 .accessibilityHidden(true)
             TextField("", text: $draft, prompt: navigatorPrompt(placeholder))
@@ -210,7 +211,7 @@ private struct AskNavigatorPanel: View {
         }
         // 8 points around the 36-point send circle: concentric with the
         // 52-point capsule
-        .glassField(leading: Spacing.m, trailing: 4)
+        .glassField(leading: Spacing.l, trailing: 4)
     }
 
     // the web composer's wording, scoped to what runs on this device
@@ -320,52 +321,73 @@ private struct AskWorking: View {
     }
 }
 
-/// A title the reply used, as the web's result card: a poster beside the
-/// name, with type, year and rating under it. A tap opens its page.
+/// A title the reply used, drawn like the top of its title page: the
+/// type and genres, then the same glass fact chips. A tap opens the page.
 private struct AskResultRow: View {
     let entry: CatalogEntry
     let action: () -> Void
 
+    @Environment(AppModel.self) private var app
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The full title. Search results carry no genres, runtime or ratings,
+    /// so the row loads them itself instead of slowing the request down.
+    @State private var details: CatalogTitle?
+
+    private var title: CatalogTitle { details ?? entry.title }
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: Spacing.m) {
-                ArtworkImage(sources: ArtworkURL.candidates([entry.title.poster], usage: .poster, pixelWidth: 44 * displayScale))
-                    .frame(width: 44, height: 66)
+            HStack(alignment: .top, spacing: Spacing.m) {
+                ArtworkImage(sources: ArtworkURL.candidates([title.poster], usage: .poster, pixelWidth: 60 * displayScale))
+                    .frame(width: 60, height: 90)
                     .clipShape(RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(entry.title.name)
+                VStack(alignment: .leading, spacing: Spacing.s) {
+                    Text(title.name)
                         .navigatorFont(.bodyMedium)
                         .foregroundStyle(Palette.foreground)
                         .lineLimit(2)
-                    Text(subtitle)
-                        .navigatorFont(.caption)
-                        .foregroundStyle(Palette.mutedForeground)
+                    MetadataLine(parts: identity, color: Palette.mutedForeground,
+                                 separatorColor: Palette.mutedForeground, alignment: .leading)
+                    TitleFacts(content: facts)
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .contentShape(Rectangle())
         }
         .cardButton()
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(entry.title.name), \(spoken)")
         .accessibilityHint("Opens the title page")
         .accessibilityIdentifier("ask-result")
+        .animation(reduceMotion ? nil : Motion.reveal, value: details?.id)
+        .task(id: entry.id) {
+            // tied titles arrive with details already loaded
+            guard entry.title.genres == nil else { return details = entry.title }
+            let full = try? await app.metadataSettings.client.title(kind: entry.title.kind, imdbID: entry.title.id)
+            details = CatalogTitle.merge(entry.title, full) ?? entry.title
+        }
     }
 
-    private var kind: String { entry.title.kind == .movie ? "Movie" : "TV Series" }
-
-    private var subtitle: String {
-        let rating = TitleFormat.rating(entry.title.imdbRating).map { "IMDb \($0)" }
-        let parts = [kind, entry.title.year.map(String.init), rating, entry.libraryItemID == nil ? "Not in library" : nil]
-        return parts.compactMap { $0 }.joined(separator: " · ")
+    /// "TV show · Drama · Mystery", the title page's identity line.
+    private var identity: [String] {
+        var item = MediaItem(id: title.id, kind: title.kind == .movie ? .movie : .series, name: title.name, overview: nil, year: title.year)
+        item.genres = title.genres ?? []
+        return HeroPresentation.metadata(for: item, rating: false)
     }
 
-    private var spoken: String {
-        let rating = TitleFormat.rating(entry.title.imdbRating).map { "IMDb \($0) out of 10" }
-        let parts = [kind, entry.title.year.map(String.init), rating, entry.libraryItemID == nil ? "Not in library" : nil]
-        return parts.compactMap { $0 }.joined(separator: ", ")
+    /// The title page's chips: release, seasons or runtime, IMDb and the
+    /// age rating.
+    private var facts: TitleFacts.Content {
+        var content = TitleFacts.Content()
+        content.release = TitleFormat.titleRelease(date: TitleFormat.day(title.releaseDate), year: title.year)
+        if title.kind == .series {
+            content.seasons = TitleFormat.seasonCount(title.seasons?.map(\.number) ?? [])
+        } else {
+            content.runtime = TitleFormat.runtime(title.runtimeLabel)
+        }
+        content.imdb = TitleFormat.rating(title.imdbRating)
+        content.certification = title.certification
+        return content
     }
 }
 
