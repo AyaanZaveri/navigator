@@ -71,7 +71,7 @@ struct MainTabView: View {
                 Tab(value: ShellTab.ask, role: AskNavigatorTabIcon.role(regularWidth: sizeClass == .regular)) {
                     Color.clear
                 } label: {
-                    Label { Text("Ask Navigator") } icon: { Image(uiImage: AskNavigatorTabIcon.image) }
+                    Label { Text("Ask Navigator") } icon: { Image(uiImage: AskNavigatorTabIcon.image(regularWidth: sizeClass == .regular)) }
                 }
                 .accessibilityIdentifier("ask-navigator")
             }

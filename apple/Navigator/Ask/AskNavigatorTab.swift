@@ -5,11 +5,26 @@ import SwiftUI
 /// The ship in the tab bar. Tab bars take only images, so the Lucide ship
 /// is drawn once into a template image that takes the bar's tint.
 enum AskNavigatorTabIcon {
-    @MainActor static let image: UIImage = {
-        let renderer = ImageRenderer(content: LucideIcon(.ship, size: 24).foregroundStyle(.black))
+    @MainActor static let image = render(inset: 0)
+
+    /// The ship for the iPad top bar, with clear space around it.
+    @MainActor static let regularImage = render(inset: 2)
+
+    /// The ship for a window's width.
+    @MainActor static func image(regularWidth: Bool) -> UIImage {
+        // the ipad top bar scales the image and then crops its edges, which
+        // cut the round ends off the waves; a margin keeps them whole
+        regularWidth ? regularImage : image
+    }
+
+    @MainActor private static func render(inset: CGFloat) -> UIImage {
+        let icon = LucideIcon(.ship, size: 24 - inset * 2)
+            .foregroundStyle(.black)
+            .frame(width: 24, height: 24)
+        let renderer = ImageRenderer(content: icon)
         renderer.scale = 3
         return (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysTemplate)
-    }()
+    }
 
     /// The role that sets the ship apart as its own glass circle at the
     /// bar's trailing end, so it reads as an action, not a place. iOS 27
