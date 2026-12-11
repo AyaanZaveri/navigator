@@ -29,6 +29,14 @@ const PROPERTIES: &[(&str, Kind)] = &[
     ("decoder-frame-drop-count", Kind::Double),
 ];
 
+/// mpv inserts scaletempo2 when speed leaves 1x and removes it on return. Each
+/// change reopens the audio output and stalls playback for ~85ms, so hold-to-2x
+/// stuttered on press and release. Keeping the filter in place makes speed
+/// changes seamless; it is a bit-exact passthrough at 1x. The format stage keeps
+/// its planar float output packed, which CoreAudio rejects otherwise, and
+/// preserves the source channel layout.
+pub(crate) const AUDIO_FILTERS: &str = "scaletempo2,format=format=float";
+
 // Bitmap codecs have no `sub-text`: let mpv composite their original images.
 // Text codecs keep using the shared React subtitle renderer.
 fn bitmap_subtitles_selected(tracks: &Value) -> bool {
@@ -567,6 +575,89 @@ mod tests {
         property("audio-delay", 0.0);
         player.begin_shutdown(); player.join();
         println!("Actual native command dispatch, positive/negative adjustment, reset, stale-session rejection, and replacement reset passed with an A/V file loaded.");
+    }
+
+    /// Plays a tone, switches 1x -> 2x -> 1x, and counts how often mpv opened the
+    /// audio output during the switches. Each reopen is a visible playback stall.
+    fn audio_reopens_on_speed_change(library: &std::path::Path, filters: Option<&str>, file: &std::path::Path) -> usize {
+        let mut options = vec![("config", "no"), ("vo", "null"), ("ao", "null"), ("idle", "yes"), ("terminal", "no")];
+        if let Some(filters) = filters {
+            options.push(("af", filters));
+        }
+        let mpv = Mpv::new(library, &options).unwrap();
+        mpv.request_log_messages("info").unwrap();
+        mpv.command(&["loadfile", &file.to_string_lossy()]).unwrap();
+        // mpv logs "AO: [driver] <format>" each time it opens the audio output.
+        let pump = |opens: &mut usize, restarted: &mut bool, until: Instant| {
+            while Instant::now() < until {
+                match mpv.wait_event(0.05, |_| false) {
+                    Some(Event::Log { text, .. }) if text.starts_with("AO: [") => *opens += 1,
+                    Some(Event::PlaybackRestart) => *restarted = true,
+                    Some(Event::EndFile { reason, error, .. }) => panic!("Playback ended early: {reason} {error:?}"),
+                    _ => {}
+                }
+            }
+        };
+        let (mut opens, mut restarted) = (0, false);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !restarted {
+            assert!(Instant::now() < deadline, "Playback did not start");
+            pump(&mut opens, &mut restarted, Instant::now() + Duration::from_millis(100));
+        }
+        // let the first audio output settle before measuring.
+        pump(&mut opens, &mut restarted, Instant::now() + Duration::from_millis(500));
+        assert!(opens > 0, "mpv opened audio without logging it, so reopens cannot be counted");
+        let before = opens;
+        let start = mpv.get_property("time-pos", Kind::Double).and_then(|v| v.as_f64()).unwrap();
+        for speed in ["2", "1"] {
+            mpv.set_property("speed", speed).unwrap();
+            pump(&mut opens, &mut restarted, Instant::now() + Duration::from_millis(700));
+        }
+        let end = mpv.get_property("time-pos", Kind::Double).and_then(|v| v.as_f64()).unwrap();
+        // 0.7s at 2x plus 0.7s at 1x is about 2.1s of media; a stalled clock falls short.
+        assert!(end - start > 1.5, "Playback did not advance at the requested speeds: {start} -> {end}");
+        let channels = mpv.get_property("audio-out-params/channel-count", Kind::Double).and_then(|v| v.as_f64());
+        assert_eq!(channels, Some(2.0), "The audio filters changed the channel layout");
+        opens - before
+    }
+
+    #[test]
+    #[ignore = "requires the pinned NAVIGATOR_TEST_LIBMPV library"]
+    fn speed_change_keeps_audio_output_open() {
+        let library = std::path::absolute(std::env::var("NAVIGATOR_TEST_LIBMPV").unwrap()).unwrap();
+        assert!(library.is_file(), "Missing pinned library: {}", library.display());
+        #[cfg(windows)]
+        crate::platform::prepare_library(&library);
+        // eight seconds of a 440 Hz 48 kHz stereo tone, so the audio chain has real samples.
+        let file = std::env::temp_dir().join(format!("navigator-speed-{}.wav", std::process::id()));
+        let (rate, seconds) = (48_000u32, 8u32);
+        let length = rate * seconds * 4;
+        let mut wave = Vec::with_capacity(44 + length as usize);
+        wave.extend(b"RIFF");
+        wave.extend((36 + length).to_le_bytes());
+        wave.extend(b"WAVEfmt ");
+        wave.extend(16u32.to_le_bytes());
+        wave.extend(1u16.to_le_bytes());
+        wave.extend(2u16.to_le_bytes());
+        wave.extend(rate.to_le_bytes());
+        wave.extend((rate * 4).to_le_bytes());
+        wave.extend(4u16.to_le_bytes());
+        wave.extend(16u16.to_le_bytes());
+        wave.extend(b"data");
+        wave.extend(length.to_le_bytes());
+        for n in 0..rate * seconds {
+            let sample = ((n as f64 * 440.0 * std::f64::consts::TAU / rate as f64).sin() * 8000.0) as i16;
+            wave.extend(sample.to_le_bytes());
+            wave.extend(sample.to_le_bytes());
+        }
+        std::fs::write(&file, wave).unwrap();
+        // the control proves the check can see the stall that the fix removes.
+        let default_reopens = audio_reopens_on_speed_change(&library, None, &file);
+        let fixed_reopens = audio_reopens_on_speed_change(&library, Some(AUDIO_FILTERS), &file);
+        let _ = std::fs::remove_file(&file);
+        println!("Audio output reopens during 1x -> 2x -> 1x: default {default_reopens}, with AUDIO_FILTERS {fixed_reopens}");
+        assert!(default_reopens > 0, "mpv's default speed change no longer reopens audio, so this check cannot detect a regression");
+        assert_eq!(fixed_reopens, 0, "Changing speed reopened the audio output, which stalls playback");
     }
 
     fn wait_for(inbox: &mpsc::Receiver<Value>, predicate: impl Fn(&Value) -> bool) -> Value {
