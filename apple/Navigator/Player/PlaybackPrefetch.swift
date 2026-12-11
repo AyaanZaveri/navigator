@@ -19,8 +19,11 @@ import NavigatorPlayer
 ///   handed over here can use them.
 /// - Lookups last five minutes. Playing a title drops its others, because
 ///   their resume point is now old.
+/// - The default lookup also keeps the title's version list, so the
+///   stream page and the Download button open with it ready. The lookup
+///   above has already warmed the server, so the list costs about 0.35 s.
 /// - Off with the Playback setting or in Low Data Mode. On cellular only
-///   the lookup runs, not the bytes.
+///   the lookups run, not the bytes.
 @MainActor
 final class PlaybackPrefetch {
     static let shared = PlaybackPrefetch()
@@ -33,6 +36,8 @@ final class PlaybackPrefetch {
     }
 
     private var entries: [PlaybackPrefetchKey: Entry] = [:]
+    /// Version lists, keyed with a nil source.
+    private var lists: [PlaybackPrefetchKey: (created: Date, task: Task<StreamSelection?, Never>)] = [:]
     private let network = NetworkConditions()
 
     /// Whether prefetching may run now, given the viewer's setting.
@@ -52,7 +57,11 @@ final class PlaybackPrefetch {
         entries[key] = Entry(created: .now, task: task)
         let warmBytes = !network.isExpensive
         Task { [weak self] in
-            guard let session = await task.value else {
+            let session = await task.value
+            // the version list follows the default lookup, not alongside
+            // it: two cold requests would make the server gather twice.
+            if sourceID == nil { self?.prepareList(item, service: service) }
+            guard let session else {
                 // a failed lookup must not block a fresh one on Play.
                 self?.entries[key] = nil
                 return
@@ -83,6 +92,28 @@ final class PlaybackPrefetch {
         return session
     }
 
+    /// The item's version list: a prefetched one (joining it in flight)
+    /// or a fresh request.
+    func versions(for item: MediaItem, service: JellyfinService) async throws -> StreamSelection {
+        let key = Self.key(item.id, sourceID: nil, service: service)
+        if let entry = lists[key], PlaybackPrefetchPolicy.isFresh(created: entry.created, now: .now),
+           let selection = await entry.task.value {
+            return selection
+        }
+        return try await service.loadMediaSources(for: item)
+    }
+
+    private func prepareList(_ item: MediaItem, service: JellyfinService) {
+        let key = Self.key(item.id, sourceID: nil, service: service)
+        if let entry = lists[key], PlaybackPrefetchPolicy.isFresh(created: entry.created, now: .now) { return }
+        let task = Task<StreamSelection?, Never> { try? await service.loadMediaSources(for: item) }
+        lists[key] = (created: .now, task: task)
+        Task { [weak self] in
+            // a failed list must not stand in for a fresh request.
+            if await task.value == nil, self?.lists[key]?.task == task { self?.lists[key] = nil }
+        }
+    }
+
     /// Drops every lookup for an item, as its resume point moves.
     func forget(itemID: String, cancellingWarms: Bool = true) {
         for (key, entry) in entries where key.itemID == itemID {
@@ -97,6 +128,10 @@ final class PlaybackPrefetch {
             entry.task.cancel()
             entry.warm?.cancel()
             entries[key] = nil
+        }
+        for (key, entry) in lists where !PlaybackPrefetchPolicy.isFresh(created: entry.created, now: now) {
+            entry.task.cancel()
+            lists[key] = nil
         }
     }
 

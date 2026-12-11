@@ -45,7 +45,8 @@ final class TitleDownloadState {
             defer { preparing.remove(item.id) }
             defer { findingVersions.remove(item.id) }
             do {
-                let selection = try await service.loadMediaSources(for: item)
+                // ready already when the title page prefetched it.
+                let selection = try await PlaybackPrefetch.shared.versions(for: item, service: service)
                 findingVersions.remove(item.id)
                 if selection.sources.count > 1 {
                     versionChoice = DownloadVersionChoice(item: item, selection: selection, zoomSource: zoomSource)

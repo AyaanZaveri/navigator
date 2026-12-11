@@ -564,7 +564,8 @@ struct TitleScreen: View {
         Task {
             defer { resolving = false }
             do {
-                let selection = try await service.loadMediaSources(for: target)
+                // ready already when the page prefetched it.
+                let selection = try await PlaybackPrefetch.shared.versions(for: target, service: service)
                 if selection.sources.count > 1 || (intent == .choose && !selection.sources.isEmpty) {
                     streamSource = source
                     streams = StreamRequest(target: target, model: model, selection: selection)

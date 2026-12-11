@@ -26,6 +26,10 @@ read the list. Play paid it after the tap. The Jellyfin session also had a
 - A title page starts Play's lookup after 1.2 s on the page. When it
   arrives, AetherEngine warms the file's first 8 MiB and its Matroska cues or
   MP4 index (`AetherEngine.prewarm`).
+- The same default lookup then keeps the title's version list
+  (`PlaybackPrefetch.versions`), after the lookup, so the server gathers
+  only once. The chevron's stream page and the Download button open with
+  it ready.
 - The stream list (Play, not Download) does the same for its first two
   streams after 0.4 s. A filter change restarts it.
 - The player takes the prefetched session (`PlaybackPrefetch.take`) and joins
@@ -58,6 +62,10 @@ first frame. Times include about 0.5 s of test tool overhead.
 
 Stream list, second card, server already warm: 2.0 s off, 1.4 s on (one run
 each).
+
+Chevron to the stream list showing its cards, cold titles, 15 s on the title
+page: 3.9 s and 3.6 s off, 1.1 s and 1.1 s on. The 1.1 s includes the
+page's zoom transition.
 
 ## Not done yet
 
