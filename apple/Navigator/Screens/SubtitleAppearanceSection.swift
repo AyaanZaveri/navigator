@@ -14,6 +14,10 @@ struct SubtitleAppearanceSection: View {
             SubtitlePreview(size: settings.subtitleSize, color: settings.subtitleColor, outline: settings.subtitleOutline)
                 // the preview fills the row, like a frame of video
                 .listRowInsets(EdgeInsets())
+                #if os(iOS)
+                // a separator line would cut across the bottom of the picture
+                .listRowSeparator(.hidden)
+                #endif
 
             Picker("Text size", selection: $settings.subtitleSize) {
                 ForEach(SubtitleSize.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -51,30 +55,36 @@ struct SubtitleAppearanceSection: View {
     }
 }
 
-/// Two lines over a dark frame, drawn by the player's own subtitle view so
-/// the preview is exactly what plays.
+/// Two lines over the web preview's photograph, drawn by the player's own
+/// subtitle view so the preview is exactly what plays.
 private struct SubtitlePreview: View {
     let size: SubtitleSize
     let color: SubtitleColor
     let outline: SubtitleOutline
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            // a dim dusk scene rather than flat black, so the outline and shadow read as they do over video
-            LinearGradient(
-                colors: [Color(red: 0.32, green: 0.38, blue: 0.48), Color(red: 0.16, green: 0.15, blue: 0.2), Color(red: 0.06, green: 0.06, blue: 0.08)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            PlayerSubtitleText(text: "Every story\nstarts somewhere.", fontSize: 20, size: size, color: color, outline: outline)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 14)
-                .animation(.easeOut(duration: 0.15), value: size)
-        }
-        .frame(height: 150)
-        .clipped()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Subtitle preview: \(size.title), \(color.title), \(outline.title.lowercased()) outline")
-        .accessibilityIdentifier("settings-subtitle-preview")
+        // 16:9 like a video frame and the web preview; the bright sky shows what each outline does
+        Color.clear
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .background {
+                Image("subtitle-preview")
+                    .resizable()
+                    .scaledToFill()
+            }
+            .overlay(alignment: .bottom) {
+                GeometryReader { proxy in
+                    PlayerSubtitleText(text: "Every story\nstarts somewhere.", fontSize: 20, size: size, color: color, outline: outline)
+                        .padding(.horizontal, 16)
+                        .frame(width: proxy.size.width)
+                        // the web's default position: 10% up from the bottom
+                        .padding(.bottom, proxy.size.height * 0.1)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .animation(.easeOut(duration: 0.15), value: size)
+                }
+            }
+            .clipped()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Subtitle preview: \(size.title), \(color.title), \(outline.title.lowercased()) outline")
+            .accessibilityIdentifier("settings-subtitle-preview")
     }
 }

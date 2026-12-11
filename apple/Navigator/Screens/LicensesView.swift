@@ -98,6 +98,7 @@ struct BundledLicense: Identifiable, Sendable {
         .software("libzvbi", "libzvbi", version: "0.2.46", license: "LGPL-2.0-or-later and MIT", url: "https://github.com/superuser404notfound/FFmpegBuild/tree/4.0.1", group: .playback, logo: .monogram("Z"), resources: ["FFmpeg-LGPL-2.1", "libzvbi-ure-LICENSE"]),
         .software("zimg", "zimg", version: "3.0.6", license: "WTFPL", url: "https://github.com/superuser404notfound/FFmpegBuild/tree/4.0.1", group: .playback, logo: .monogram("Z"), resources: ["zimg-LICENSE"]),
         .software("network-logos", "Network logos", license: "Public domain and CC0-1.0", group: .images, logo: .symbol(.tv), resources: ["NetworkLogos-NOTICE"]),
+        .software("subtitle-preview", "Subtitle preview photograph", license: "Pexels License", url: "https://www.pexels.com/photo/silhouette-of-mountains-1323550/", group: .images, logo: .symbol(.camera), resources: ["SubtitlePreview-LICENSE"]),
         .software("credit-logos", "Credit logos", license: "Trademarks of their owners", group: .images, logo: .symbol(.palette), resources: ["CreditLogos-NOTICE"]),
         .software("lucide", "Lucide", version: "1.82.0", license: "ISC", url: "https://github.com/lucide-icons/lucide", group: .design, logo: .color("credit-lucide"), resources: ["Lucide-LICENSE"]),
         .software("sunghyun-sans", "Sunghyun Sans", license: "OFL-1.1", url: "https://github.com/anaclumos/sunghyun-sans", group: .design, logo: .monogram("Aa"), resources: ["SunghyunSans-LICENSE"]),
