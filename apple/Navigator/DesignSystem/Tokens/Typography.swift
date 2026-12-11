@@ -118,10 +118,6 @@ extension TypeRole {
     static let metadataWide = TypeRole(face: .medium, size: 15, lineHeight: 20, textStyle: .subheadline)
     /// Continue Watching captions and other small facts. 13/18 `font-nav`.
     static let footnote = TypeRole(face: .regular, size: 13, lineHeight: 18, textStyle: .footnote)
-    /// Ask Navigator's working label. The web's activity shimmer is 14/20
-    /// medium beside 15 px replies; one step under the app's 16 pt replies
-    /// keeps that ratio.
-    static let status = TypeRole(face: .medium, size: 15, lineHeight: 20, textStyle: .subheadline)
     /// Muted helper text. `variant="muted"`: `text-sm`.
     static let caption = TypeRole(face: .regular, size: 14, lineHeight: 20, textStyle: .subheadline)
     /// The "EPISODE 3" eyebrow on episode cards. 12/15 `font-nav-medium`, 0.4 letter spacing.

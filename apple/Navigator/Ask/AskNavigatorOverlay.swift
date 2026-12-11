@@ -328,21 +328,19 @@ private struct AskMessageRow: View {
 /// The status line while the model or a tool works.
 private struct AskWorking: View {
     let activity: String?
-    // the reply's 24-point line, scaled with text size as the reply is
-    @ScaledMetric(relativeTo: .callout) private var replyLine: CGFloat = 24
 
     var body: some View {
         // the web's gap-2.5 between the loader and the label
         HStack(spacing: 10) {
             AskPixelLoader()
             // the same glint as "Finding versions" on a title page, at the
-            // web's medium weight; regular read thin on the glass
-            ShimmerText(text: activity ?? "Thinking", role: .status)
+            // web's medium weight; regular read thin on the glass. the
+            // reply's size and line, so the reply takes its place without
+            // a jump in size or height
+            ShimmerText(text: activity ?? "Thinking", role: .bodyMedium)
                 .contentTransition(.opacity)
                 .animation(Motion.select, value: activity)
         }
-        // one reply line tall, so the reply takes its place without a jump
-        .frame(minHeight: replyLine)
     }
 }
 
@@ -357,8 +355,8 @@ private struct AskPixelLoader: View {
     // the wave starts as the mark appears, as css delays do
     @State private var start = Date.now
 
-    // the web's 4 px cells sit beside 14 px text; scaled to the 15 pt label
-    // they keep the same weight against it
+    // the web's 4 px cells sit beside 14 px text; scaled up for the 16 pt
+    // label, the grid spans its capitals and descenders
     private static let cell: CGFloat = 4.5
     private static let gap: CGFloat = 1.5
     private static let period = 0.65
