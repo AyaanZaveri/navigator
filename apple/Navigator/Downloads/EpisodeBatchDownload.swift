@@ -85,7 +85,7 @@ final class EpisodeBatchDownload {
                     } else {
                         let count = pending.count == 1 ? "1 episode" : "\(pending.count) episodes"
                         present(episode, selection, heading: "Download \(count)",
-                                note: pending.count == 1 ? "Choose a version." : "Choose a version. The other episodes download in the same version when it is available.")
+                                note: pending.count == 1 ? "Choose a version." : "Choose a version. The other episodes use the same one.")
                         pendingRest = rest
                     }
                     return
