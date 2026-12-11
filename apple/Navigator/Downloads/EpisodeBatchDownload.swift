@@ -85,7 +85,7 @@ final class EpisodeBatchDownload {
                     } else {
                         let count = pending.count == 1 ? "1 episode" : "\(pending.count) episodes"
                         present(episode, selection, heading: "Download \(count)",
-                                note: pending.count == 1 ? "Choose a version." : "Choose a version. Navigator picks the same release for the other episodes.")
+                                note: pending.count == 1 ? "Choose a version." : "Choose a version. The other episodes download in the same version when it is available.")
                         pendingRest = rest
                     }
                     return
@@ -178,7 +178,7 @@ final class EpisodeBatchDownload {
         let (episode, selection) = unmatched.removeFirst()
         let code = TitleFormat.episodeCode(season: episode.coordinates.season, episode: episode.coordinates.episode)
         present(episode, selection, heading: "Choose a version for \(code)",
-                note: "No version of this episode matches the release you chose.")
+                note: "This episode has no version that matches your first choice.")
     }
 
     private func present(_ episode: SeriesEpisode, _ selection: StreamSelection, heading: String, note: String) {
