@@ -18,14 +18,19 @@ public struct PlaybackPreferenceValues: Hashable, Sendable {
     /// Providers left on. Used only when the master switch is on.
     public var enabledOnlineSources: Set<SkipSegment.Source>
 
+    // MARK: Streaming quality
+    public var streamingQuality: StreamingQuality
+
     public init(actions: [SkipSegment.Kind: SkipSegmentAction] = defaultActions,
                 stillWatching: StillWatchingPreset = .default,
                 onlineSkipTimingsEnabled: Bool = false,
-                enabledOnlineSources: Set<SkipSegment.Source> = Set(onlineSources)) {
+                enabledOnlineSources: Set<SkipSegment.Source> = Set(onlineSources),
+                streamingQuality: StreamingQuality = .original) {
         self.actions = actions
         self.stillWatching = stillWatching
         self.onlineSkipTimingsEnabled = onlineSkipTimingsEnabled
         self.enabledOnlineSources = enabledOnlineSources
+        self.streamingQuality = streamingQuality
     }
 
     public func action(for kind: SkipSegment.Kind) -> SkipSegmentAction {
@@ -55,6 +60,7 @@ public final class PlaybackPreferences {
         public static let stillWatching = "navigator.playback.stillWatching"
         public static let onlineSkipTimingsEnabled = "navigator.playback.onlineSkipTimings.enabled"
         public static let onlineSkipTimingSources = "navigator.playback.onlineSkipTimings.sources"
+        public static let streamingQuality = "navigator.playback.streamingQuality"
     }
 
     /// The action for each kind. Set one with `setAction(_:for:)`.
@@ -75,10 +81,16 @@ public final class PlaybackPreferences {
     /// only when the master switch is on.
     public private(set) var enabledOnlineSources: Set<SkipSegment.Source>
 
+    // MARK: Streaming quality
+    public var streamingQuality: StreamingQuality {
+        didSet { defaults.set(streamingQuality.rawValue, forKey: Key.streamingQuality) }
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        streamingQuality = StreamingQuality(rawValue: defaults.integer(forKey: Key.streamingQuality)) ?? .original
         var actions = PlaybackPreferenceValues.defaultActions
         for kind in SkipSegment.Kind.allCases {
             if let saved = defaults.string(forKey: Key.action(kind)).flatMap(SkipSegmentAction.init(rawValue:)) {
@@ -121,6 +133,6 @@ public final class PlaybackPreferences {
     public var values: PlaybackPreferenceValues {
         PlaybackPreferenceValues(actions: actions, stillWatching: stillWatching,
                                  onlineSkipTimingsEnabled: onlineSkipTimingsEnabled,
-                                 enabledOnlineSources: enabledOnlineSources)
+                                 enabledOnlineSources: enabledOnlineSources, streamingQuality: streamingQuality)
     }
 }

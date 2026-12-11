@@ -13,6 +13,7 @@ struct PlaybackSettingsSection: View {
             AutoplaySection()
         }
         StillWatchingSection(showsHeader: !signedIn)
+        StreamingQualitySection()
         SkipActionsSection()
         OnlineSkipTimingsSection()
     }

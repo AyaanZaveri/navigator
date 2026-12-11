@@ -156,6 +156,12 @@ struct PlayerDrawer: View {
                 .foregroundStyle(.white.opacity(0.65))
                 .padding(12)
         }
+        if model.canChangeStreamingQuality {
+            // a header keeps the row from reading as one more subtitle track
+            section("Video") {
+                PlayerQualityPicker(quality: model.streamingQuality, onSelect: model.selectStreamingQuality)
+            }
+        }
         // last, so the track lists keep their places; timing is the rarer change
         PlayerTimingSection(model: model, engine: engine)
     }

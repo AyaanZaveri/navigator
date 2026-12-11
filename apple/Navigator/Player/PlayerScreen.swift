@@ -702,7 +702,7 @@ private struct PlayerContent: View {
                     .equatable()
                 }
 
-                if model.hasTracks {
+                if model.hasTracks || model.canChangeStreamingQuality {
                     // White while subtitles are on: the glyph is the same in
                     // both states, so a faint tint over a bright picture
                     // could not show it.

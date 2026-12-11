@@ -153,6 +153,8 @@ public struct PlaybackSession: Sendable {
     /// Headers the player sends with every media request.
     public var httpHeaders: [String: String]
     public var method: PlaybackMethod
+    /// The bitrate preference used to negotiate this session.
+    public var streamingQuality: StreamingQuality
     /// Where to start, from the server's resume point.
     public var startSeconds: Double
     public var durationSeconds: Double?
@@ -182,7 +184,8 @@ public struct PlaybackSession: Sendable {
         chapters: [PlaybackChapter] = [],
         versions: [MediaVersion] = [],
         technicalLine: String? = nil,
-        hasSegments: Bool? = nil
+        hasSegments: Bool? = nil,
+        streamingQuality: StreamingQuality = .original
     ) {
         self.itemID = itemID
         self.mediaSourceID = mediaSourceID
@@ -199,6 +202,7 @@ public struct PlaybackSession: Sendable {
         self.versions = versions
         self.technicalLine = technicalLine
         self.hasSegments = hasSegments
+        self.streamingQuality = streamingQuality
     }
 
     public var audioStreams: [PlaybackStream] { streams.filter { $0.kind == .audio } }
