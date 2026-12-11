@@ -701,10 +701,10 @@ struct TitleBackdrop: View {
 
     var body: some View {
         let pull = max(0, -header.offset)
-        ProgressiveArtwork(url: url, quality: .full, identity: identity)
+        ProgressiveArtwork(url: url, quality: .full, identity: identity,
+                           parallax: reduceMotion ? nil : .fixed(Motion.backdropParallaxOffset(scrolled: header.offset)))
             .frame(height: height)
             .frame(maxWidth: .infinity)
-            .offset(y: reduceMotion ? 0 : Motion.backdropParallaxOffset(scrolled: header.offset))
             .overlay {
                 if colorScheme == .dark {
                     LinearGradient(stops: [

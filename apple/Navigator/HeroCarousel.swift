@@ -105,25 +105,27 @@ struct HeroCarousel: View {
         }
     }
 
+    /// Scrolling up moves the images slower than the page. Their light
+    /// fade and the blend stay fixed to the hero.
+    private var heroParallax: ArtworkParallax? {
+        guard backdropStretch else { return nil }
+        return ArtworkParallax { proxy in
+            Motion.backdropParallaxOffset(scrolled: -proxy.frame(in: .named(HomeScrollSpace.viewport)).minY)
+        }
+    }
+
     private var artwork: some View {
         Palette.background
             .overlay(alignment: .top) {
                 ZStack {
-                    ZStack {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
-                            if warmRail || isNeighbor(index) || isPending(index) || visible.weights[index] > 0 {
-                                // The provider's backdrop, as on the title page it opens.
-                                HeroArtwork(entry: merged(entry), reveal: !warmRail && index == selected) { artworkReady(entry.id) }
-                                    .compositingGroup()
-                                    .opacity(visible.artworkOpacity(at: index))
-                            }
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
+                        if warmRail || isNeighbor(index) || isPending(index) || visible.weights[index] > 0 {
+                            // The provider's backdrop, as on the title page it opens.
+                            HeroArtwork(entry: merged(entry), reveal: !warmRail && index == selected,
+                                        parallax: heroParallax) { artworkReady(entry.id) }
+                                .compositingGroup()
+                                .opacity(visible.artworkOpacity(at: index))
                         }
-                    }
-                    // Scrolling up moves the images slower than the page,
-                    // under the blend, which stays fixed to the hero.
-                    .visualEffect { [backdropStretch] content, proxy in
-                        let top = proxy.frame(in: .named(HomeScrollSpace.viewport)).minY
-                        return content.offset(y: backdropStretch ? Motion.backdropParallaxOffset(scrolled: -top) : 0)
                     }
                     HeroBlend(wide: metrics.isWide, light: colorScheme == .light)
                 }
@@ -481,11 +483,12 @@ private struct PlainLogoPrefetch: Hashable {
 private struct HeroArtwork: View {
     let entry: CatalogEntry
     let reveal: Bool
+    let parallax: ArtworkParallax?
     let ready: () -> Void
 
     var body: some View {
         ProgressiveArtwork(sources: ArtworkURL.hero(entry.title),
-                           quality: .carousel, identity: entry.id, reveal: reveal, onReady: ready)
+                           quality: .carousel, identity: entry.id, reveal: reveal, onReady: ready, parallax: parallax)
     }
 }
 

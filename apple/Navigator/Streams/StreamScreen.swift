@@ -673,9 +673,9 @@ private struct StreamArtworkStage: View {
         GeometryReader { proxy in
             let pull = max(0, -header.offset)
             let height = proxy.size.height
-            ProgressiveArtwork(url: url, quality: .full, identity: identity)
+            ProgressiveArtwork(url: url, quality: .full, identity: identity,
+                               parallax: reduceMotion ? nil : .fixed(Motion.backdropParallaxOffset(scrolled: header.offset)))
                 .frame(width: proxy.size.width, height: height)
-                .offset(y: reduceMotion ? 0 : Motion.backdropParallaxOffset(scrolled: header.offset))
                 .overlay {
                     LinearGradient(stops: colorScheme == .dark ? Self.darkStops : Self.lightStops, startPoint: .top, endPoint: .bottom)
                 }

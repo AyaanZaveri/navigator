@@ -54,20 +54,27 @@ struct ProgressiveArtwork: View {
     var identity: String?
     var reveal = true
     var onReady: (() -> Void)?
+    /// A downward offset for the picture, from the artwork's geometry. It
+    /// moves the sharp and blurred images only. The scrim and the blur
+    /// bands stay fixed to the frame, so the fade into the page never
+    /// slides below the caller's clip and leaves a hard edge.
+    var parallax: ArtworkParallax?
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var displayedURL: URL?
 
-    init(url: URL?, quality: ArtworkQuality = .full, identity: String? = nil) {
-        self.init(sources: url.map { [$0] } ?? [], quality: quality, identity: identity)
+    init(url: URL?, quality: ArtworkQuality = .full, identity: String? = nil, parallax: ArtworkParallax? = nil) {
+        self.init(sources: url.map { [$0] } ?? [], quality: quality, identity: identity, parallax: parallax)
     }
 
-    init(sources: [URL], quality: ArtworkQuality = .full, identity: String? = nil, reveal: Bool = true, onReady: (() -> Void)? = nil) {
+    init(sources: [URL], quality: ArtworkQuality = .full, identity: String? = nil, reveal: Bool = true,
+         onReady: (() -> Void)? = nil, parallax: ArtworkParallax? = nil) {
         self.sources = sources
         self.quality = quality
         self.identity = identity
         self.reveal = reveal
         self.onReady = onReady
+        self.parallax = parallax
         _displayedURL = State(initialValue: sources.first { ImagePipeline.shared.cached($0) != nil })
     }
 
@@ -89,9 +96,10 @@ struct ProgressiveArtwork: View {
                 onReady?()
             }
         }
+        .modifier(ParallaxOffset(parallax: parallax))
         .overlay {
             if let displayedURL {
-                BlurPlanes(url: displayedURL, layers: quality.layers, onReady: onReady)
+                BlurPlanes(url: displayedURL, layers: quality.layers, parallax: parallax, onReady: onReady)
                     .id(displayedURL)
             }
         }
@@ -107,6 +115,7 @@ struct ProgressiveArtwork: View {
 private struct BlurPlanes: View {
     let url: URL
     let layers: [BlurLayer]
+    let parallax: ArtworkParallax?
     let onReady: (() -> Void)?
     @State private var prepared: Set<BlurLayer> = []
 
@@ -114,7 +123,7 @@ private struct BlurPlanes: View {
         GeometryReader { proxy in
             ZStack {
                 ForEach(layers, id: \.self) { layer in
-                    BlurPlane(url: url, layer: layer, size: proxy.size) {
+                    BlurPlane(url: url, layer: layer, size: proxy.size, parallax: parallax) {
                         guard let onReady else { return }
                         prepared.insert(layer)
                         if prepared.count == layers.count { onReady() }
@@ -130,6 +139,7 @@ private struct BlurPlane: View {
     let url: URL
     let layer: BlurLayer
     let size: CGSize
+    let parallax: ArtworkParallax?
     let onReady: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -151,6 +161,8 @@ private struct BlurPlane: View {
                         .transition(.opacity)
                 }
             }
+            // the blurred copy moves with the sharp image; its band mask below does not
+            .modifier(ParallaxOffset(parallax: parallax))
             .clipped()
             .mask {
                 LinearGradient(
@@ -207,6 +219,29 @@ extension ProgressiveArtwork {
         let width = BlurPlane.drawnWidth(size: size, source: source.size)
         for layer in quality.layers {
             _ = await ImagePipeline.shared.blurred(url, sigma: layer.sigma, displayWidth: width)
+        }
+    }
+}
+
+/// The picture's downward offset for a parallax scroll, read from the
+/// artwork's frame during layout so scrolling does not redraw the view.
+struct ArtworkParallax: Sendable {
+    let offset: @Sendable (GeometryProxy) -> CGFloat
+
+    /// A fixed offset, for a page that already tracks its scroll position.
+    static func fixed(_ value: CGFloat) -> ArtworkParallax {
+        ArtworkParallax { _ in value }
+    }
+}
+
+private struct ParallaxOffset: ViewModifier {
+    let parallax: ArtworkParallax?
+
+    func body(content: Content) -> some View {
+        if let parallax {
+            content.visualEffect { content, proxy in content.offset(y: parallax.offset(proxy)) }
+        } else {
+            content
         }
     }
 }
