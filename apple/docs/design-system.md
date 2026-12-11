@@ -362,7 +362,11 @@ with `.groupedList()` on the form and `.groupedRows()` on each section
 values, a menu `Picker` for a short set of choices, and
 `NavigationLink(value: RoutePush(...))` for a row that opens a page, so it
 gets the system chevron. Put explanations in the section footer, not in the
-row. On windows wider than 680 points the rows stay in a 680-point column.
+row. The list sits on the page background (`Palette.groupedBackground`),
+and each section is an inset card with rounded corners in
+`Palette.groupedRow`. Rows keep the system side margins and do not touch
+the screen edges. On windows wider than 680 points the rows stay in a
+680-point column.
 Settings uses the system large title, not `ScreenHeader`. Sign out sits
 alone at the end in red. A metadata key opens `MetadataCredentialView`
 (`Route.metadataCredential(id:)`), which saves from the navigation bar.

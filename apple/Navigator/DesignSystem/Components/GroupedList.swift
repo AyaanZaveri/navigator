@@ -46,9 +46,11 @@ private struct ReadableListWidth: ViewModifier {
     @State private var width: CGFloat = 0
 
     func body(content: Content) -> some View {
-        let inset = max(0, (width - Self.maxWidth) / 2)
+        let inset = (width - Self.maxWidth) / 2
+        // nil keeps the system margin. a zero margin pushes the inset
+        // grouped rows to the screen edges and squares their corners.
         content
-            .contentMargins(.horizontal, inset, for: .scrollContent)
+            .contentMargins(.horizontal, inset > 0 ? inset : nil, for: .scrollContent)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 }
