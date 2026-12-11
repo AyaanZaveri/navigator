@@ -53,10 +53,13 @@ jobs:
       - name: Download pinned playback libraries
         if: runner.os != 'Linux'
         run: node scripts/fetch-desktop-libs.mjs
-      - name: Check audio chain and rendered marker movement
+      - name: Diagnose audio clock and check rendered marker movement
         shell: bash
         env:
           LIBMPV: ${{ matrix.libmpv }}
         run: |
           case "$LIBMPV" in /*) path="$LIBMPV" ;; *) path="$GITHUB_WORKSPACE/$LIBMPV" ;; esac
-          NAVIGATOR_TEST_LIBMPV="$path" cargo test --manifest-path desktop/Cargo.toml --locked speed_change_keeps_ -- --ignored --nocapture --test-threads=1
+          result=0
+          NAVIGATOR_TEST_LIBMPV="$path" cargo test --manifest-path desktop/Cargo.toml --locked speed_change_clock_diagnostics -- --ignored --nocapture --test-threads=1 || result=$?
+          NAVIGATOR_TEST_LIBMPV="$path" cargo test --manifest-path desktop/Cargo.toml --locked speed_change_keeps_ -- --ignored --nocapture --test-threads=1 || result=$?
+          exit "$result"

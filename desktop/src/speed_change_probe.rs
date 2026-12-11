@@ -160,6 +160,7 @@ struct Marker {
 #[derive(Debug)]
 struct Motion {
     distance: usize,
+    max_step: usize,
     max_gap: Duration,
     gap_end: Instant,
 }
@@ -167,12 +168,14 @@ struct Motion {
 impl Motion {
     fn between(start: Marker, samples: impl IntoIterator<Item = Marker>, until: Instant) -> (Self, Marker) {
         let mut last = start;
+        let mut max_step = 0;
         let mut max_gap = Duration::ZERO;
         let mut gap_end = start.at;
         for sample in samples {
             assert!(sample.x >= last.x, "Marker moved backwards: {last:?} -> {sample:?}");
             // A redraw of the same pixels is not motion.
             if sample.x > last.x {
+                max_step = max_step.max(sample.x - last.x);
                 let gap = sample.at.duration_since(last.at);
                 if gap > max_gap {
                     max_gap = gap;
@@ -187,7 +190,7 @@ impl Motion {
             max_gap = trailing;
             gap_end = until;
         }
-        (Self { distance: last.x - start.x, max_gap, gap_end }, last)
+        (Self { distance: last.x - start.x, max_step, max_gap, gap_end }, last)
     }
 }
 
@@ -215,6 +218,7 @@ fn marker_metrics_detect_identical_frames_and_trailing_freezes() {
         start + Duration::from_millis(650),
     );
     assert_eq!(motion.distance, 2);
+    assert_eq!(motion.max_step, 1);
     assert_eq!(motion.max_gap, Duration::from_millis(350));
 
     let (motion, _) = Motion::between(
@@ -223,7 +227,16 @@ fn marker_metrics_detect_identical_frames_and_trailing_freezes() {
         start + Duration::from_millis(330),
     );
     assert_eq!(motion.distance, 3);
+    assert_eq!(motion.max_step, 1);
     assert_eq!(motion.max_gap, Duration::from_millis(284));
+    let (jumped, _) = Motion::between(
+        sample(0, 16),
+        [sample(16, 17), sample(32, 24)],
+        start + Duration::from_millis(48),
+    );
+    assert_eq!(jumped.distance, 8);
+    assert_eq!(jumped.max_step, 7);
+    assert_eq!(jumped.max_gap, Duration::from_millis(16));
     assert_eq!(marker_x(&vec![0; WIDTH * HEIGHT]), None);
     let mut pixels = vec![0; WIDTH * HEIGHT];
     pixels[HEIGHT / 2 * WIDTH + 24..=HEIGHT / 2 * WIDTH + 32].fill(u32::MAX);
@@ -239,26 +252,37 @@ impl Drop for StopRenderer {
     }
 }
 
+struct MotionCase<'a> {
+    label: &'a str,
+    filters: Option<&'a str>,
+    device_buffer: &'a str,
+    audio: bool,
+    options: &'a [(&'a str, &'a str)],
+    strict: bool,
+    pause_control: bool,
+}
+
 fn speed_change_motion(
     library: &Path,
-    filters: Option<&str>,
     video: &Path,
     tone: &Path,
-    buffer: &str,
+    case: MotionCase<'_>,
 ) -> Vec<String> {
     use crate::render::RenderContext;
 
     let mut options = vec![
-        ("config", "no"), ("vo", "libmpv"), ("ao", "null"), ("ao-null-buffer", buffer),
+        ("config", "no"), ("vo", "libmpv"), ("ao", "null"), ("ao-null-buffer", case.device_buffer),
         ("hwdec", "no"), ("video-sync", "audio"), ("idle", "yes"),
         ("pause", "yes"), ("osc", "no"), ("osd-level", "0"), ("terminal", "no"),
     ];
-    if let Some(filters) = filters {
+    if let Some(filters) = case.filters {
         options.push(("af", filters));
     }
+    options.extend_from_slice(case.options);
     let mpv = Arc::new(Mpv::new(library, &options).unwrap());
-    let name = if filters.is_some() { "AUDIO_FILTERS" } else { "default" };
-    let label = format!("null buffer {buffer}s, {name}");
+    let label = case.label;
+    let version = mpv.get_property("mpv-version", Kind::String).unwrap();
+    println!("{label}: mpv={version}, options={options:?}");
     let mut failures = Vec::new();
 
     std::thread::scope(|scope| {
@@ -305,33 +329,54 @@ fn speed_change_motion(
         }
         // Load real stereo samples before playback starts so the audio
         // filters and audio-master video scheduling are both active.
-        mpv.command(&["audio-add", &tone.to_string_lossy(), "select"]).unwrap();
+        if case.audio {
+            mpv.command(&["audio-add", &tone.to_string_lossy(), "select"]).unwrap();
+        }
         mpv.set_property("pause", "no").unwrap();
         let mut latest = marker_rx.recv_timeout(Duration::from_secs(10)).expect("No marker pixels rendered");
         let warmup = observe_motion(&marker_rx, &mut latest, Instant::now() + Duration::from_millis(600));
         assert!(warmup.distance > 10, "Marker did not start moving: {warmup:?}");
         let tracks = mpv.get_property("track-list", Kind::Json).unwrap();
-        assert!(tracks.as_array().unwrap().iter().any(|t| t["type"] == "audio" && t["selected"] == true), "No active audio track");
-        let channels = mpv.get_property("audio-out-params/channel-count", Kind::Double).and_then(|v| v.as_f64());
-        assert_eq!(channels, Some(2.0), "Expected active stereo audio");
+        assert_eq!(
+            tracks.as_array().unwrap().iter().any(|t| t["type"] == "audio" && t["selected"] == true),
+            case.audio,
+            "Unexpected audio track selection in {label}"
+        );
+        if case.audio {
+            let channels = mpv.get_property("audio-out-params/channel-count", Kind::Double).and_then(|v| v.as_f64());
+            assert_eq!(channels, Some(2.0), "Expected active stereo audio");
+        }
 
         for (phase, speed) in [("baseline", 1), ("hold", 2), ("release", 1)] {
+            // Exclude any frames that arrived while reporting the previous
+            // phase. Retain the last changed-pixel time for gaps over the switch.
+            for sample in marker_rx.try_iter() {
+                if sample.x > latest.x {
+                    latest = sample;
+                }
+            }
             let started = Instant::now();
             if phase != "baseline" {
                 mpv.set_property("speed", &speed.to_string()).unwrap();
             }
+            let command_ms = started.elapsed().as_secs_f64() * 1000.0;
             let motion = observe_motion(&marker_rx, &mut latest, started + WINDOW);
             let expected = FPS as f64 * speed as f64 * WINDOW.as_secs_f64();
+            // mpv's reported A/V sync is an estimate derived from its own
+            // audio clock, not independent evidence of audible sync.
+            let avsync_ms = mpv.get_property("avsync", Kind::Double)
+                .and_then(|v| v.as_f64()).map(|seconds| seconds * 1000.0);
             println!(
-                "{label} {phase}: marker traveled {} px (expected ~{expected:.0} px), longest stationary interval {:.1} ms (ended {:.1} ms into phase)",
+                "{label} {phase}: marker traveled {} px (expected ~{expected:.0} px), longest stationary interval {:.1} ms (ended {:.1} ms into phase), max source-frame step={}, command={command_ms:.2} ms, estimated avsync_ms={avsync_ms:?}",
                 motion.distance,
                 motion.max_gap.as_secs_f64() * 1000.0,
                 motion.gap_end.saturating_duration_since(started).as_secs_f64() * 1000.0,
+                motion.max_step,
             );
             // The default path is a comparison, not a requirement that a
             // virtual audio device exhibit the same hitch as a physical one.
             // Allow scheduling noise on shared CI runners.
-            if filters.is_some() || phase == "baseline" {
+            if case.strict || phase == "baseline" {
                 if !(expected * 0.7..=expected * 1.3).contains(&(motion.distance as f64)) {
                     failures.push(format!("{label} {phase}: wrong marker speed: {motion:?}"));
                 }
@@ -341,7 +386,7 @@ fn speed_change_motion(
             }
         }
 
-        if filters.is_some() {
+        if case.pause_control {
             // Positive control: prove a stationary dot is detected even when
             // mpv redraws a paused frame or never emits another render event.
             let started = Instant::now();
@@ -361,33 +406,105 @@ fn speed_change_motion(
     failures
 }
 
-#[test]
-#[ignore = "requires the pinned NAVIGATOR_TEST_LIBMPV library"]
-fn speed_change_keeps_marker_moving() {
+// Share a local deterministic fixture between the regression and diagnostic
+// cases; cleanup runs even when one of the checks fails.
+struct MarkerFixture {
+    root: std::path::PathBuf,
+    video: std::path::PathBuf,
+    tone: std::path::PathBuf,
+}
+
+impl MarkerFixture {
+    fn new(tag: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("navigator-speed-marker-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let fixture = Self {
+            video: root.join("marker.y4m"),
+            tone: root.join("tone.wav"),
+            root,
+        };
+        write_marker_video(&fixture.video);
+        write_speed_tone(&fixture.tone);
+        fixture
+    }
+}
+
+impl Drop for MarkerFixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn test_library() -> std::path::PathBuf {
     let library = std::path::absolute(std::env::var("NAVIGATOR_TEST_LIBMPV").unwrap()).unwrap();
     assert!(library.is_file(), "Missing pinned library: {}", library.display());
     #[cfg(windows)]
     crate::platform::prepare_library(&library);
+    library
+}
 
-    let root = std::env::temp_dir().join(format!("navigator-speed-marker-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    struct Cleanup(std::path::PathBuf);
-    impl Drop for Cleanup {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-    let _cleanup = Cleanup(root.clone());
-    let video = root.join("marker.y4m");
-    let tone = root.join("tone.wav");
-    write_marker_video(&video);
-    write_speed_tone(&tone);
+#[test]
+#[ignore = "requires the pinned NAVIGATOR_TEST_LIBMPV library"]
+fn speed_change_keeps_marker_moving() {
+    let library = test_library();
+    let fixture = MarkerFixture::new("regression");
     // Compare the null driver's usual 200 ms buffer with a smaller device
     // buffer to see how much of the delay depends on the simulated output.
     let mut failures = Vec::new();
     for buffer in ["0.2", "0.04"] {
-        failures.extend(speed_change_motion(&library, None, &video, &tone, buffer));
-        failures.extend(speed_change_motion(&library, Some(AUDIO_FILTERS), &video, &tone, buffer));
+        for (name, filters) in [("default", None), ("AUDIO_FILTERS", Some(AUDIO_FILTERS))] {
+            let label = format!("null buffer {buffer}s, {name}");
+            failures.extend(speed_change_motion(&library, &fixture.video, &fixture.tone, MotionCase {
+                label: &label,
+                filters,
+                device_buffer: buffer,
+                audio: true,
+                options: &[],
+                strict: filters.is_some(),
+                pause_control: filters.is_some(),
+            }));
+        }
     }
     assert!(failures.is_empty(), "Marker motion checks failed:\n{}", failures.join("\n"));
+}
+
+// Diagnostic controls, not proposed product settings. Use the platform's
+// zero timing offset (macOS and Windows) in every case. This isolates the
+// audio clock from the default 50 ms early video submission on other targets.
+//
+// The null driver has a device queue, and mpv has its own software PCM queue.
+// Changing only ao-null-buffer does not reduce both. A real device can impose
+// a larger minimum, and tiny software queues can cause audio underruns.
+#[test]
+#[ignore = "requires the pinned NAVIGATOR_TEST_LIBMPV library"]
+fn speed_change_clock_diagnostics() {
+    let library = test_library();
+    let fixture = MarkerFixture::new("diagnostics");
+    let cases: &[(&str, Option<&str>, &str, bool, &[(&str, &str)])] = &[
+        ("fixed 200/200ms", Some(AUDIO_FILTERS), "0.2", true, &[("audio-buffer", "0.2")]),
+        ("video only", None, "0.2", false, &[]),
+        ("fixed 40/40ms", Some(AUDIO_FILTERS), "0.04", true, &[("audio-buffer", "0.04")]),
+        ("fixed 20/20ms", Some(AUDIO_FILTERS), "0.02", true, &[("audio-buffer", "0.02")]),
+        ("resample 200/200ms", None, "0.2", true, &[("audio-buffer", "0.2"), ("audio-pitch-correction", "no")]),
+        ("mc=1 200/200ms", Some(AUDIO_FILTERS), "0.2", true, &[("audio-buffer", "0.2"), ("mc", "1")]),
+        ("autosync=10 200/200ms", Some(AUDIO_FILTERS), "0.2", true, &[("audio-buffer", "0.2"), ("autosync", "10")]),
+        ("autosync=30 200/200ms", Some(AUDIO_FILTERS), "0.2", true, &[("audio-buffer", "0.2"), ("autosync", "30")]),
+    ];
+    let mut failures = Vec::new();
+    for &(label, filters, device_buffer, audio, options) in cases {
+        let mut options = options.to_vec();
+        options.push(("video-timing-offset", "0"));
+        failures.extend(speed_change_motion(&library, &fixture.video, &fixture.tone, MotionCase {
+            label,
+            filters,
+            device_buffer,
+            audio,
+            options: &options,
+            strict: false,
+            pause_control: false,
+        }));
+    }
+    // All cases must play normally before changing speed. Only the separate
+    // regression test gates the hold and release phases.
+    assert!(failures.is_empty(), "Invalid diagnostic baselines:\n{}", failures.join("\n"));
 }
