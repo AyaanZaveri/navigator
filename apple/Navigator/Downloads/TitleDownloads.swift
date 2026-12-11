@@ -173,7 +173,7 @@ struct TitleDownloadButton: View {
             set: { if !$0 { removal = nil } }
         ), titleVisibility: .visible, presenting: removal) { record in
             Button(record.state == .ready ? "Remove download" : "Cancel download", role: .destructive) {
-                downloads.remove(record.id)
+                DownloadMotion.remove([record.id], from: downloads, reduceMotion: reduceMotion)
                 removal = nil
             }
             Button(record.state == .ready ? "Keep download" : "Keep downloading", role: .cancel) {}
@@ -233,10 +233,18 @@ struct TitleDownloadButton: View {
             .frame(width: ControlMetrics.iconSize + 2, height: ControlMetrics.iconSize + 2)
             text(phase, speed: speed)
         }
+        // A cancel or remove swaps the whole label as one piece, so
+        // "Downloading 50%" and "Download" never overlap at different widths
+        // and the ring does not jump sideways as the label shrinks.
+        .id(phase == .none)
+        .transition(reduceMotion ? .opacity : AnyTransition(.blurReplace))
         // The status changes in place, as a system button's does. A fade
         // would show the old and new labels over each other at different
         // widths. The percent and the ring keep their own animations.
-        .transaction { $0.animation = nil }
+        .transaction { transaction in
+            // only the removal animates; the item is leaving, so a snap read as a glitch
+            if !transaction.removesDownload { transaction.animation = nil }
+        }
         .frame(maxWidth: .infinity)
     }
 

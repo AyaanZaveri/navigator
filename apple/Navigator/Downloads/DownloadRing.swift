@@ -155,7 +155,10 @@ struct DownloadRing: View {
         ZStack {
             Circle()
                 .stroke(track ?? tint.opacity(0.18), lineWidth: lineWidth)
-            if let fraction = phase.fraction {
+            if phase == .none {
+                // no arc once a download is cancelled or removed. the arc fades out where it
+                // stands; winding it back to zero read as the file un-downloading
+            } else if let fraction = phase.fraction {
                 Circle()
                     .trim(from: 0, to: fraction)
                     .stroke(arcColor, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
@@ -164,6 +167,7 @@ struct DownloadRing: View {
                     // the same length keeps the arc moving without steps.
                     .animation(reduceMotion ? nil : .linear(duration: 0.5), value: fraction)
                     .animation(Motion.easeOut(0.3), value: phase == .ready)
+                    .transition(.opacity)
             } else {
                 RingSpinner(color: arcColor, lineWidth: lineWidth)
             }
@@ -276,6 +280,45 @@ private struct RingSpinner: View {
             .trim(from: 0, to: 0.25)
             .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
             .rotationEffect(angle - .degrees(90))
+    }
+}
+
+// MARK: Removal
+
+/// Marks the transaction that cancels or removes a download. Controls that
+/// change their status in place, such as the Download pill, animate this
+/// one change: the item is leaving, so it should not snap away.
+private struct DownloadRemovalKey: TransactionKey {
+    static let defaultValue = false
+}
+
+extension Transaction {
+    var removesDownload: Bool {
+        get { self[DownloadRemovalKey.self] }
+        set { self[DownloadRemovalKey.self] = newValue }
+    }
+}
+
+enum DownloadMotion {
+    /// Cards leave and their neighbors close the gap on one critically
+    /// damped spring, so the move reads as a single motion.
+    static let removal = Animation.spring(duration: 0.35, bounce: 0)
+
+    /// A removed card fades and shrinks a little in place. Reduce Motion
+    /// keeps only the fade.
+    static func exit(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9))
+    }
+
+    /// Cancels or removes downloads in one animated transaction.
+    @MainActor
+    static func remove(_ ids: some Sequence<UUID>, from downloads: DownloadManager, reduceMotion: Bool) {
+        // a fade still shows what left under reduce motion; only the movement goes
+        var transaction = Transaction(animation: reduceMotion ? Motion.easeOut(0.2) : removal)
+        transaction.removesDownload = true
+        withTransaction(transaction) {
+            for id in ids { downloads.remove(id) }
+        }
     }
 }
 
