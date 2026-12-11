@@ -82,6 +82,17 @@ struct TitleScreen: View {
 
     private var metadata: MetadataClient { metadataSettings?.client ?? MetadataClient() }
 
+    #if os(iOS)
+    private var endEdges: Edge.Set { [.top, .bottom] }
+    private func endClearance(_ metrics: LayoutMetrics, _ proxy: GeometryProxy) -> CGFloat {
+        metrics.endClearance(bottomInset: proxy.safeAreaInsets.bottom)
+    }
+    #else
+    // tvos has no tab bar at the bottom; keep the system inset.
+    private var endEdges: Edge.Set { .top }
+    private func endClearance(_ metrics: LayoutMetrics, _ proxy: GeometryProxy) -> CGFloat { Spacing.xxl }
+    #endif
+
     /// The window's top safe area (the status bar), without the inset the
     /// iPad floating tab bar adds. Back moves into the tab bar's row.
     private var windowTopInset: CGFloat? {
@@ -103,10 +114,10 @@ struct TitleScreen: View {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 0) {
                         hero(page)
-                        // The scroll view already clears the tab bar and the
-                        // home indicator, so add only the page's own gap.
+                        // same clearance as home, so the last rail never
+                        // ends under the tab bar.
                         details(page)
-                            .padding(.bottom, Spacing.xxl)
+                            .padding(.bottom, endClearance(metrics, proxy))
                     }
                     .coordinateSpace(.named(TitleHeaderState.space))
                     .underHeaderScrollEdge(height: page.toolbar.height)
@@ -129,7 +140,9 @@ struct TitleScreen: View {
                         back: { dismiss() }
                     )
                 }
-                .ignoresSafeArea(edges: .top)
+                // runs under the bottom bars too; the padding above clears
+                // them.
+                .ignoresSafeArea(edges: endEdges)
 
             }
             .sheet(isPresented: $showsSignIn) {

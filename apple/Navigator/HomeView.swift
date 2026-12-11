@@ -141,9 +141,7 @@ private struct HomeFeed: View {
 
     /// Mobile's content inset: clear of the floating tab bar at the bottom,
     /// or just the home indicator when the tabs sit at the top (roomy iPad).
-    private var endClearance: CGFloat {
-        metrics.isRoomy ? max(bottomInset, 16) + 8 : max(bottomInset, 90) + 16
-    }
+    private var endClearance: CGFloat { metrics.endClearance(bottomInset: bottomInset) }
 
     private var firstRailGap: CGFloat { metrics.isRoomy ? 16 : 8 }
     private var railGap: CGFloat { metrics.isRoomy ? 32 : 20 }
