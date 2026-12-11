@@ -359,7 +359,8 @@ struct EpisodeCard: View {
                 Button("Download episode", systemImage: "arrow.down.circle", action: download)
             }
             if let downloadSeason {
-                Button(downloadSeason.title, systemImage: "square.and.arrow.down.on.square", action: downloadSeason.action)
+                // the same icon as the season entry in the title's Download menu
+                Button(downloadSeason.title, systemImage: "rectangle.stack", action: downloadSeason.action)
             }
             if let remove {
                 Button(role: .destructive, action: remove.action) {
