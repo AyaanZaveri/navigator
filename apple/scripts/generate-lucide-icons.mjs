@@ -29,6 +29,8 @@ const EXTRA_ICONS = [
   'ArrowDown',
   // Title page actions.
   'ChevronDown', 'Download', 'Eye', 'EyeOff',
+  // Ask Navigator: the launcher (the web launcher's icon) and Send.
+  'Ship', 'ArrowUp',
 ];
 
 // Icons from Lucide Lab (github.com/lucide-icons/lucide-lab), Lucide's own
