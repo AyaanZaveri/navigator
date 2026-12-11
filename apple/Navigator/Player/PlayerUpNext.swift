@@ -30,7 +30,8 @@ struct PlayerSkipPill: View {
             pillHeight: anchor.pillHeight,
             action: action
         ) {
-            HStack(spacing: 6) {
+            // 8, not 6: the chevrons' points nearly touched the first letter at 6
+            HStack(spacing: 8) {
                 icon
                     .id(prompt.undo)
                     .transition(iconSwap)
