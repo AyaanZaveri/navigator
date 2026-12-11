@@ -577,54 +577,28 @@ mod tests {
         println!("Actual native command dispatch, positive/negative adjustment, reset, stale-session rejection, and replacement reset passed with an A/V file loaded.");
     }
 
-    #[derive(Default)]
-    struct SpeedWatch {
-        opens: usize,
-        restarted: bool,
-        recording: bool,
-        log: Vec<String>,
-    }
-
-    /// Pumps mpv events until `until` and returns the longest wall-clock gap, in
-    /// milliseconds, in which time-pos did not move. A long gap is a visible stutter.
-    fn watch_clock(mpv: &Mpv, until: Instant, state: &mut SpeedWatch) -> f64 {
-        let position = || mpv.get_property("time-pos", Kind::Double).and_then(|v| v.as_f64());
-        let (mut last, mut moved, mut longest) = (position(), Instant::now(), Duration::ZERO);
+    /// Pumps mpv events until `until`. While `log` is set, it keeps mpv's audio
+    /// filter chain messages, which show each rebuild of the chain.
+    fn pump_speed_events(mpv: &Mpv, until: Instant, restarted: &mut bool, mut log: Option<&mut Vec<String>>) {
         while Instant::now() < until {
-            match mpv.wait_event(0.002, |_| false) {
+            match mpv.wait_event(0.02, |_| false) {
                 Some(Event::Log { prefix, text, .. }) => {
-                    // mpv logs "AO: [driver] <format>" each time it opens the audio output.
-                    if text.starts_with("AO: [") {
-                        state.opens += 1;
-                    }
-                    if state.recording && state.log.len() < 120 && !prefix.starts_with("demux") && !prefix.starts_with("ffmpeg") {
-                        state.log.push(format!("[{prefix}] {}", text.trim_end()));
+                    if let Some(log) = log.as_deref_mut() {
+                        if ["af", "autoaspeed", "autoconvert", "swresample", "ao"].iter().any(|p| prefix == *p || prefix.starts_with("ao/")) {
+                            log.push(format!("[{prefix}] {}", text.trim_end()));
+                        }
                     }
                 }
-                Some(Event::PlaybackRestart) => state.restarted = true,
+                Some(Event::PlaybackRestart) => *restarted = true,
                 Some(Event::EndFile { reason, error, .. }) => panic!("Playback ended early: {reason} {error:?}"),
                 _ => {}
             }
-            let now = position();
-            if now != last {
-                longest = longest.max(moved.elapsed());
-                (last, moved) = (now, Instant::now());
-            }
         }
-        longest.max(moved.elapsed()).as_secs_f64() * 1000.0
     }
 
-    struct SpeedRun {
-        steady_ms: f64,
-        press_ms: f64,
-        release_ms: f64,
-        reopens: usize,
-        log: Vec<String>,
-    }
-
-    /// Plays a tone at 1x, then 2x, then 1x again, like hold-to-2x, and measures
-    /// the longest playback clock freeze after each switch.
-    fn speed_change_run(library: &std::path::Path, filters: Option<&str>, file: &std::path::Path) -> SpeedRun {
+    /// Plays a tone at 1x, then 2x, then 1x again, like hold-to-2x, and returns
+    /// the audio chain messages logged during the two switches.
+    fn speed_change_chain_log(library: &std::path::Path, filters: Option<&str>, file: &std::path::Path) -> Vec<String> {
         let mut options = vec![("config", "no"), ("vo", "null"), ("ao", "null"), ("idle", "yes"), ("terminal", "no")];
         if let Some(filters) = filters {
             options.push(("af", filters));
@@ -633,36 +607,33 @@ mod tests {
         mpv.request_log_messages("v").unwrap();
         mpv.command(&["loadfile", &file.to_string_lossy()]).unwrap();
         let after = |ms| Instant::now() + Duration::from_millis(ms);
-        let mut state = SpeedWatch::default();
+        let (mut restarted, mut log) = (false, Vec::new());
         let deadline = after(10_000);
-        while !state.restarted {
+        while !restarted {
             assert!(Instant::now() < deadline, "Playback did not start");
-            watch_clock(&mpv, after(100), &mut state);
+            pump_speed_events(&mpv, after(100), &mut restarted, None);
         }
-        // let the first audio output settle, then measure the normal update step at 1x.
-        watch_clock(&mpv, after(500), &mut state);
-        let steady_ms = watch_clock(&mpv, after(700), &mut state);
-        assert!(state.opens > 0, "mpv opened audio without logging it, so reopens cannot be counted");
-        let opens = state.opens;
+        // let the first audio chain settle before watching the switches.
+        pump_speed_events(&mpv, after(500), &mut restarted, None);
         let start = mpv.get_property("time-pos", Kind::Double).and_then(|v| v.as_f64()).unwrap();
-        state.recording = true;
-        state.log.push("--- speed 2".into());
-        mpv.set_property("speed", "2").unwrap();
-        let press_ms = watch_clock(&mpv, after(700), &mut state);
-        state.log.push("--- speed 1".into());
-        mpv.set_property("speed", "1").unwrap();
-        let release_ms = watch_clock(&mpv, after(700), &mut state);
+        for speed in ["2", "1"] {
+            mpv.set_property("speed", speed).unwrap();
+            pump_speed_events(&mpv, after(700), &mut restarted, Some(&mut log));
+        }
         let end = mpv.get_property("time-pos", Kind::Double).and_then(|v| v.as_f64()).unwrap();
         // 0.7s at 2x plus 0.7s at 1x is about 2.1s of media.
         assert!(end - start > 1.5, "Playback did not advance at the requested speeds: {start} -> {end}");
         let channels = mpv.get_property("audio-out-params/channel-count", Kind::Double).and_then(|v| v.as_f64());
         assert_eq!(channels, Some(2.0), "The audio filters changed the channel layout");
-        SpeedRun { steady_ms, press_ms, release_ms, reopens: state.opens - opens, log: state.log }
+        log
     }
 
+    // A rebuild of the audio filter chain on each speed switch is what stalled
+    // hold-to-2x on real audio devices. CI has no audio device, so the test checks
+    // that the chain stays unchanged instead of timing the stall.
     #[test]
     #[ignore = "requires the pinned NAVIGATOR_TEST_LIBMPV library"]
-    fn speed_change_does_not_freeze_playback() {
+    fn speed_change_keeps_audio_chain() {
         let library = std::path::absolute(std::env::var("NAVIGATOR_TEST_LIBMPV").unwrap()).unwrap();
         assert!(library.is_file(), "Missing pinned library: {}", library.display());
         #[cfg(windows)]
@@ -690,19 +661,18 @@ mod tests {
             wave.extend(sample.to_le_bytes());
         }
         std::fs::write(&file, wave).unwrap();
-        // the default run is a control: it proves the check can see the stutter.
-        let runs = [("default", speed_change_run(&library, None, &file)), ("AUDIO_FILTERS", speed_change_run(&library, Some(AUDIO_FILTERS), &file))];
+        // the default run is a control: it proves the check can see a rebuild.
+        let default_log = speed_change_chain_log(&library, None, &file);
+        let fixed_log = speed_change_chain_log(&library, Some(AUDIO_FILTERS), &file);
         let _ = std::fs::remove_file(&file);
-        for (name, run) in &runs {
-            println!("{name}: steady {:.1}ms, press {:.1}ms, release {:.1}ms, audio output reopens {}", run.steady_ms, run.press_ms, run.release_ms, run.reopens);
-            for line in &run.log {
+        for (name, log) in [("default", &default_log), ("AUDIO_FILTERS", &fixed_log)] {
+            println!("{name}: {} audio chain messages during 1x -> 2x -> 1x", log.len());
+            for line in log {
                 println!("  {line}");
             }
         }
-        let worst = |run: &SpeedRun| run.press_ms.max(run.release_ms) - run.steady_ms;
-        let (control, fixed) = (&runs[0].1, &runs[1].1);
-        assert!(worst(control) > 40.0, "The default speed change did not freeze playback here, so this check cannot detect a regression");
-        assert!(worst(fixed) < 25.0, "Changing speed froze playback for {:.1}ms beyond the normal step", worst(fixed));
+        assert!(!default_log.is_empty(), "mpv's default speed change no longer rebuilds the audio chain, so this check cannot detect a regression");
+        assert!(fixed_log.is_empty(), "Changing speed rebuilt the audio chain, which stalls playback: {fixed_log:#?}");
     }
 
     fn wait_for(inbox: &mpsc::Receiver<Value>, predicate: impl Fn(&Value) -> bool) -> Value {
