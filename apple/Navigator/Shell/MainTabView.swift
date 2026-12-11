@@ -23,6 +23,7 @@ struct MainTabView: View {
     @Environment(AppModel.self) private var app
     @Environment(DownloadManager.self) private var downloads
     @Environment(HapticsService.self) private var haptics
+    @Environment(AppSettings.self) private var settings
     @State private var askContexts = AskContextTracker()
     @State private var askShown = false
     /// The title Ask Navigator opened over, held while it is open.
@@ -67,7 +68,8 @@ struct MainTabView: View {
             .accessibilityIdentifier(AppTab.settings.accessibilityIdentifier)
 
             #if os(iOS)
-            if AskAvailability.current != .unsupported {
+            // the setting lets people who never use it take the ship away
+            if settings.askNavigatorEnabled && AskAvailability.current != .unsupported {
                 Tab(value: ShellTab.ask, role: AskNavigatorTabIcon.role(regularWidth: sizeClass == .regular)) {
                     Color.clear
                 } label: {

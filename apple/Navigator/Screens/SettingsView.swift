@@ -39,6 +39,19 @@ struct SettingsView: View {
             .groupedRows()
             .onChange(of: settings.appearance) { haptics.play(.selection) }
 
+            #if os(iOS)
+            // no toggle where the device cannot run it; the ship is hidden anyway
+            if AskAvailability.current != .unsupported {
+                Section {
+                    Toggle("Ask Navigator", isOn: $settings.askNavigatorEnabled)
+                        .accessibilityIdentifier("settings-ask-navigator")
+                } footer: {
+                    ListFooter("Shows the ship in the tab bar. Ask Navigator runs on this device with Apple Intelligence.")
+                }
+                .groupedRows()
+            }
+            #endif
+
             PlaybackSettingsSection()
 
             #if os(iOS)

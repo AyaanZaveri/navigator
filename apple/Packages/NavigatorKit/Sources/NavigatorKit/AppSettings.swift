@@ -26,6 +26,7 @@ public final class AppSettings {
         public static let appearance = "navigator.appearance"
         public static let hapticsEnabled = "navigator.haptics.enabled"
         public static let liquidGlassEnabled = "navigator.liquidGlass.enabled"
+        public static let askNavigatorEnabled = "navigator.askNavigator.enabled"
         public static let subtitleSize = "navigator.subtitles.size"
         public static let subtitleColor = "navigator.subtitles.color"
         public static let subtitleOutline = "navigator.subtitles.outline"
@@ -46,6 +47,12 @@ public final class AppSettings {
     /// wins when this is on; see `LiquidGlassPolicy`.
     public var liquidGlassEnabled: Bool {
         didSet { defaults.set(liquidGlassEnabled, forKey: Key.liquidGlassEnabled) }
+    }
+
+    /// When off, the ship leaves the tab bar and Ask Navigator cannot be
+    /// opened. On by default.
+    public var askNavigatorEnabled: Bool {
+        didSet { defaults.set(askNavigatorEnabled, forKey: Key.askNavigatorEnabled) }
     }
 
     /// Text subtitle size. Standard by default.
@@ -82,6 +89,7 @@ public final class AppSettings {
         appearance = defaults.string(forKey: Key.appearance).flatMap(AppearancePreference.init(rawValue:)) ?? .system
         hapticsEnabled = defaults.object(forKey: Key.hapticsEnabled) as? Bool ?? true
         liquidGlassEnabled = defaults.object(forKey: Key.liquidGlassEnabled) as? Bool ?? true
+        askNavigatorEnabled = defaults.object(forKey: Key.askNavigatorEnabled) as? Bool ?? true
         subtitleSize = defaults.string(forKey: Key.subtitleSize).flatMap(SubtitleSize.init(rawValue:)) ?? .standard
         subtitleColor = defaults.string(forKey: Key.subtitleColor).flatMap(SubtitleColor.init(rawValue:)) ?? .white
         subtitleOutline = defaults.string(forKey: Key.subtitleOutline).flatMap(SubtitleOutline.init(rawValue:)) ?? .thin
