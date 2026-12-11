@@ -41,14 +41,18 @@ extension View {
     /// capsule, 52 points high, with 17-point text, as in the iOS 27 Apple
     /// Account sheet. `invalid` tints it red. Without Liquid Glass it is the
     /// card fill with a hairline border.
-    func glassField(invalid: Bool = false) -> some View {
-        modifier(GlassFieldModifier(invalid: invalid))
+    /// `leading` and `trailing` inset the content, for a field that holds
+    /// an icon or a button.
+    func glassField(invalid: Bool = false, leading: CGFloat = 18, trailing: CGFloat = Spacing.m) -> some View {
+        modifier(GlassFieldModifier(invalid: invalid, leading: leading, trailing: trailing))
     }
 }
 
 private struct GlassFieldModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     let invalid: Bool
+    let leading: CGFloat
+    let trailing: CGFloat
 
     func body(content: Content) -> some View {
         let dark = colorScheme == .dark
@@ -56,8 +60,8 @@ private struct GlassFieldModifier: ViewModifier {
         content
             .font(TypeRole.body.size(17).font)
             .tint(Palette.foreground)
-            .padding(.leading, 18)
-            .padding(.trailing, Spacing.m)
+            .padding(.leading, leading)
+            .padding(.trailing, trailing)
             .frame(minHeight: 52)
             .background {
                 // a sibling layer, so the glass reacts to touches without

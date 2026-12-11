@@ -14,34 +14,39 @@ struct AskNavigatorButton: View {
     @Environment(HapticsService.self) private var haptics
     @State private var presented = false
     @State private var destination: AskDestination?
-    @Namespace private var zoom
 
     var body: some View {
         if AskAvailability.current != .unsupported {
             Button {
                 haptics.play(.selection)
-                presented = true
+                present(true)
             } label: {
                 LucideIcon(.ship, size: 21)
             }
             .glassIconButton(compact: true)
-            // the sheet grows out of the glass and shrinks back into it, as
-            // system glass buttons open their sheets
-            .matchedTransitionSource(id: "ask", in: zoom)
             .accessibilityLabel("Ask Navigator")
             .accessibilityIdentifier("ask-navigator")
-            .sheet(isPresented: $presented, onDismiss: go) {
-                AskNavigatorSheet(actions: AskNavigatorActions(app: app, settings: settings, context: context)) { place in
+            .fullScreenCover(isPresented: $presented, onDismiss: go) {
+                AskNavigatorOverlay(actions: AskNavigatorActions(app: app, settings: settings, context: context)) { place in
                     destination = place
-                    presented = false
+                    present(false)
                 }
-                .navigationTransition(.zoom(sourceID: "ask", in: zoom))
+                .presentationBackground(.clear)
             }
         }
     }
 
+    // a cover over everything, so the composer floats above the tab bar
+    // and the keyboard; it fades itself in and out instead of the
+    // system slide
+    private func present(_ shown: Bool) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { presented = shown }
+    }
+
     // the player is a full-screen cover on the root view; it can only
-    // open once this sheet has finished closing
+    // open once this cover has finished closing
     private func go() {
         guard let destination else { return }
         self.destination = nil
@@ -52,82 +57,72 @@ struct AskNavigatorButton: View {
     }
 }
 
-/// Ask Navigator: a short transcript over a composer, in a sheet so the
-/// screen it was opened from stays the context.
-struct AskNavigatorSheet: View {
+/// Ask Navigator as on the web: a floating glass composer above the
+/// keyboard, with the conversation in a glass panel over it. The screen it
+/// opened from stays dimmed behind, and a tap there closes it.
+struct AskNavigatorOverlay: View {
     let actions: AskNavigatorActions
-    let onDestination: (AskDestination) -> Void
+    let close: (AskDestination?) -> Void
 
-    /// The empty sheet's height: header, shortcuts and composer, measured.
-    @State private var restingHeight: CGFloat = 0
-    /// Nil while the sheet rests at its measured height, before the first
-    /// question.
-    @State private var chosenDetent: PresentationDetent?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
 
     var body: some View {
-        Group {
-            if #available(iOS 26, *), AskAvailability.current == .available {
-                AskNavigatorPanel(actions: actions, onDestination: onDestination, restingHeight: $restingHeight) {
-                    // the first question grows the sheet so its answer and
-                    // any title choices have room
-                    if chosenDetent == nil { chosenDetent = .medium }
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(shown ? 0.3 : 0)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { dismiss(nil) }
+                .accessibilityHidden(true)
+            Group {
+                if #available(iOS 26, *), AskAvailability.current == .available {
+                    AskNavigatorPanel(actions: actions) { dismiss($0) }
+                } else {
+                    AskUnavailableView(availability: AskAvailability.current)
                 }
-            } else {
-                AskUnavailableView(availability: AskAvailability.current)
             }
+            .padding(.horizontal, Spacing.m)
+            .padding(.bottom, Spacing.s)
+            .opacity(shown ? 1 : 0)
+            // rises with the keyboard; a fade alone with reduce motion
+            .offset(y: shown || reduceMotion ? 0 : 16)
         }
-        // the composer focuses on open, and the keyboard lifts a sheet to
-        // its largest detent; offering only the short height until the
-        // first question keeps it short
-        .presentationDetents(chosenDetent == nil ? [resting] : [.medium, .large], selection: detent)
-        .presentationDragIndicator(.visible)
+        // voiceover's two-finger scrub closes it, as the dim area does
+        .accessibilityAction(.escape) { dismiss(nil) }
+        .onAppear { withAnimation(Motion.easeOut(0.3)) { shown = true } }
     }
 
-    private var resting: PresentationDetent {
-        restingHeight > 0 ? .height(restingHeight) : .medium
-    }
-
-    // reads the resting detent until the first question picks medium, so
-    // a new measurement never strands the selection
-    private var detent: Binding<PresentationDetent> {
-        Binding { chosenDetent ?? resting } set: { if chosenDetent != nil { chosenDetent = $0 } }
+    private func dismiss(_ destination: AskDestination?) {
+        withAnimation(Motion.easeOut(0.15)) { shown = false } completion: { close(destination) }
     }
 }
+
+/// Radius of the composer capsule and the panel above it. The panel's 12
+/// point inset around 14-point result rows makes the corners concentric.
+private let askRadius: CGFloat = 26
 
 @available(iOS 26, *)
 private struct AskNavigatorPanel: View {
     let actions: AskNavigatorActions
     let onDestination: (AskDestination) -> Void
-    @Binding var restingHeight: CGFloat
-    let onFirstQuestion: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var conversation: AskNavigatorConversation?
     @State private var draft = ""
+    @State private var transcriptHeight: CGFloat = 0
     @FocusState private var composerFocused: Bool
-    @State private var headerHeight: CGFloat = 0
-    @State private var composerHeight: CGFloat = 0
 
     var body: some View {
-        VStack(spacing: 0) {
-            AskHeader { dismiss() }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+        VStack(spacing: Spacing.s) {
             if let conversation {
-                transcript(conversation)
+                if !conversation.messages.isEmpty {
+                    transcript(conversation)
+                        .transition(.opacity)
+                }
                 composer(conversation)
-            } else {
-                Spacer(minLength: 0)
             }
         }
-        .background(Palette.background.opacity(0.001))
-        .onChange(of: headerHeight + composerHeight, initial: true) {
-            // a first guess; the transcript corrects it once it has a size
-            if restingHeight == 0, headerHeight > 0, composerHeight > 0 { restingHeight = headerHeight + composerHeight }
-        }
-        .onChange(of: conversation?.messages.isEmpty) { _, empty in
-            if empty == false { onFirstQuestion() }
-        }
+        .animation(reduceMotion ? nil : Motion.reveal, value: conversation?.messages.isEmpty)
         .onAppear {
             guard conversation == nil else { return }
             let conversation = AskNavigatorConversation(actions: actions)
@@ -149,35 +144,33 @@ private struct AskNavigatorPanel: View {
     // MARK: Transcript
 
     private func transcript(_ conversation: AskNavigatorConversation) -> some View {
-        ScrollViewReader { reader in
+        let shape = RoundedRectangle(cornerRadius: askRadius, style: .continuous)
+        return ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.l) {
                     ForEach(conversation.messages) { message in
                         AskMessageRow(message: message, working: conversation.isResponding && message.id == conversation.messages.last?.id,
                                       activity: conversation.activity) { entry in
-                            conversation.choose(entry, from: message)
+                            conversation.open(entry)
                         }
                         .id(message.id)
                         .transition(.opacity)
                     }
                     Color.clear.frame(height: 1).id(Self.bottom)
                 }
-                .padding(.horizontal, Spacing.l)
-                // empty, the transcript takes no room, so the resting sheet
-                // is just the header over the composer
-                .padding(.vertical, conversation.messages.isEmpty ? 0 : Spacing.m)
+                .padding(Spacing.m)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(reduceMotion ? nil : Motion.reveal, value: conversation.messages.count)
             }
+            .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height - $0.containerSize.height } action: { _, extra in
-                // the sheet adds chrome of its own, so measuring parts does
-                // not give its height; grow or shrink the resting height by
-                // what the empty transcript lacks or has spare
-                guard conversation.messages.isEmpty, restingHeight > 0, abs(extra) > 0.5 else { return }
-                restingHeight += extra
+            // hugs a short answer and scrolls a long one: as tall as its
+            // content, up to the room above the composer
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, height in
+                transcriptHeight = height
             }
+            .frame(maxHeight: transcriptHeight)
             .onChange(of: conversation.messages.last?.text) {
                 reader.scrollTo(Self.bottom, anchor: .bottom)
             }
@@ -185,48 +178,45 @@ private struct AskNavigatorPanel: View {
                 withAnimation(reduceMotion ? nil : Motion.reveal) { reader.scrollTo(Self.bottom, anchor: .bottom) }
             }
         }
+        .clipShape(shape)
+        .glassSurface(in: shape)
     }
 
     private static let bottom = "ask-bottom"
 
     // MARK: Composer
 
+    /// The web composer: the ship, the field and the send button in one
+    /// glass capsule.
     private func composer(_ conversation: AskNavigatorConversation) -> some View {
         HStack(spacing: Spacing.s) {
+            LucideIcon(.ship, size: 20)
+                .foregroundStyle(Palette.mutedForeground)
+                .accessibilityHidden(true)
             TextField("", text: $draft, prompt: navigatorPrompt(placeholder))
                 .foregroundStyle(Palette.foreground)
-                .glassField()
                 .focused($composerFocused)
                 .submitLabel(.send)
                 .onSubmit { send(draft, in: conversation) }
-                .accessibilityLabel("Message")
+                .accessibilityLabel("Message Navigator")
                 .accessibilityIdentifier("ask-composer")
-            Button {
+            AskSendButton(responding: conversation.isResponding, enabled: !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                 if conversation.isResponding {
                     conversation.stop()
                 } else {
                     send(draft, in: conversation)
                 }
-            } label: {
-                LucideIcon(conversation.isResponding ? .x : .arrowUp, size: 20, strokeWidth: 2.25)
-                    .contentTransition(.identity)
             }
-            .glassIconButton()
-            .disabled(!conversation.isResponding && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityLabel(conversation.isResponding ? "Stop" : "Send")
-            .accessibilityIdentifier("ask-send")
         }
-        .padding(.horizontal, Spacing.l)
-        .padding(.top, Spacing.s)
-        .padding(.bottom, Spacing.m)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+        // 8 points around the 36-point send circle: concentric with the
+        // 52-point capsule
+        .glassField(leading: Spacing.m, trailing: 4)
     }
 
-    // an example of what to ask, not an instruction: about the title on
-    // screen, or a play request on Home
+    // the web composer's wording, scoped to what runs on this device
     private var placeholder: String {
-        if let name = actions.context.name { return "Who’s in \(name)?" }
-        return "Play Breaking Bad"
+        if let name = actions.context.name { return "Ask about \(name)…" }
+        return "Ask about a movie or show…"
     }
 
     private func send(_ text: String, in conversation: AskNavigatorConversation) {
@@ -236,41 +226,47 @@ private struct AskNavigatorPanel: View {
     }
 }
 
-// MARK: Pieces
-
-private struct AskHeader: View {
-    let close: () -> Void
+/// Send, or Stop while Navigator answers: a filled circle inside the
+/// composer, as on the web.
+private struct AskSendButton: View {
+    let responding: Bool
+    let enabled: Bool
+    let action: () -> Void
 
     var body: some View {
-        HStack(spacing: Spacing.s) {
-            LucideIcon(.ship, size: 20)
-                .foregroundStyle(Palette.mutedForeground)
-            Text("Ask Navigator")
-                .navigatorFont(.navigationTitle)
-                .foregroundStyle(Palette.foreground)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: Spacing.s)
-            Button(action: close) {
-                LucideIcon(.x, size: 20)
+        let active = responding || enabled
+        Button(action: action) {
+            ZStack {
+                Circle()
+                    .fill(active ? Palette.foreground : Palette.secondary)
+                if responding {
+                    RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                        .fill(Palette.background)
+                        .frame(width: 11, height: 11)
+                } else {
+                    LucideIcon(.arrowUp, size: 18, strokeWidth: 2.25)
+                        .foregroundStyle(active ? Palette.background : Palette.mutedForeground)
+                }
             }
-            .glassIconButton(compact: true)
-            .accessibilityLabel("Close")
-            .accessibilityIdentifier("ask-close")
+            .frame(width: 36, height: 36)
+            // a 44-point target inside the 52-point capsule
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
-        .padding(.leading, Spacing.l)
-        // the button's hit area is wider than its glass; line the glass up
-        // with the 16-point gutter
-        .padding(.trailing, Spacing.l - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
-        .padding(.top, Spacing.l)
-        .padding(.bottom, Spacing.xs)
+        .cardButton()
+        .disabled(!active)
+        .accessibilityLabel(responding ? "Stop response" : "Send message")
+        .accessibilityIdentifier("ask-send")
     }
 }
+
+// MARK: Pieces
 
 private struct AskMessageRow: View {
     let message: AskMessage
     let working: Bool
     let activity: String?
-    let choose: (CatalogEntry) -> Void
+    let open: (CatalogEntry) -> Void
 
     var body: some View {
         switch message.role {
@@ -285,7 +281,11 @@ private struct AskMessageRow: View {
                 .padding(.leading, Spacing.huge)
                 .accessibilityLabel("You: \(message.text)")
         case .navigator:
+            // as on the web: the titles the reply used, then its words
             VStack(alignment: .leading, spacing: Spacing.m) {
+                ForEach(message.results) { entry in
+                    AskResultRow(entry: entry) { open(entry) }
+                }
                 if message.text.isEmpty, working {
                     AskWorking(activity: activity)
                 } else if !message.text.isEmpty {
@@ -294,13 +294,6 @@ private struct AskMessageRow: View {
                         .foregroundStyle(Palette.foreground)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-                if let choice = message.choice {
-                    VStack(spacing: Spacing.s) {
-                        ForEach(choice.options) { entry in
-                            AskResultRow(entry: entry) { choose(entry) }
-                        }
-                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -327,7 +320,8 @@ private struct AskWorking: View {
     }
 }
 
-/// One title to pick: poster, name, year and type, as the web result card.
+/// A title the reply used, as the web's result card: a poster beside the
+/// name, with type, year and rating under it. A tap opens its page.
 private struct AskResultRow: View {
     let entry: CatalogEntry
     let action: () -> Void
@@ -337,65 +331,65 @@ private struct AskResultRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Spacing.m) {
-                ArtworkImage(sources: ArtworkURL.candidates([entry.title.poster], usage: .poster, pixelWidth: 40 * displayScale))
-                    .frame(width: 40, height: 60)
+                ArtworkImage(sources: ArtworkURL.candidates([entry.title.poster], usage: .poster, pixelWidth: 44 * displayScale))
+                    .frame(width: 44, height: 66)
                     .clipShape(RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(entry.title.name)
-                        .navigatorFont(.cardTitle)
+                        .navigatorFont(.bodyMedium)
                         .foregroundStyle(Palette.foreground)
                         .lineLimit(2)
                     Text(subtitle)
-                        .navigatorFont(.cardSubtitle)
+                        .navigatorFont(.caption)
                         .foregroundStyle(Palette.mutedForeground)
                 }
-                Spacer(minLength: Spacing.s)
-                LucideIcon(.chevronRight, size: 18)
-                    .foregroundStyle(Palette.mutedForeground)
+                Spacer(minLength: 0)
             }
-            .padding(Spacing.s)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // poster radius 6 plus 8 points of padding: concentric corners
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.largeButton, style: .continuous))
-            // the card fill matches the sheet in light mode; the border keeps the row's edge
-            .overlay {
-                RoundedRectangle(cornerRadius: Radius.largeButton, style: .continuous).strokeBorder(Palette.border, lineWidth: 1)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: Radius.largeButton, style: .continuous))
+            .contentShape(Rectangle())
         }
         .cardButton()
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(entry.title.name), \(subtitle)")
-        .accessibilityIdentifier("ask-choice")
+        .accessibilityLabel("\(entry.title.name), \(spoken)")
+        .accessibilityHint("Opens the title page")
+        .accessibilityIdentifier("ask-result")
     }
 
+    private var kind: String { entry.title.kind == .movie ? "Movie" : "TV Series" }
+
     private var subtitle: String {
-        let kind = entry.title.kind == .movie ? "Movie" : "TV Series"
-        let parts = [entry.title.year.map(String.init), kind, entry.libraryItemID == nil ? "Not in library" : nil]
+        let rating = TitleFormat.rating(entry.title.imdbRating).map { "IMDb \($0)" }
+        let parts = [kind, entry.title.year.map(String.init), rating, entry.libraryItemID == nil ? "Not in library" : nil]
         return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private var spoken: String {
+        let rating = TitleFormat.rating(entry.title.imdbRating).map { "IMDb \($0) out of 10" }
+        let parts = [kind, entry.title.year.map(String.init), rating, entry.libraryItemID == nil ? "Not in library" : nil]
+        return parts.compactMap { $0 }.joined(separator: ", ")
     }
 }
 
 private struct AskUnavailableView: View {
     let availability: AskAvailability
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: 0) {
-            AskHeader { dismiss() }
-            VStack(alignment: .leading, spacing: Spacing.s) {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            HStack(spacing: Spacing.s) {
+                LucideIcon(.ship, size: 20)
+                    .foregroundStyle(Palette.mutedForeground)
+                    .accessibilityHidden(true)
                 Text(title)
                     .navigatorFont(.headline)
                     .foregroundStyle(Palette.foreground)
-                Text(message)
-                    .navigatorFont(.caption)
-                    .foregroundStyle(Palette.mutedForeground)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Spacing.l)
-            Spacer(minLength: 0)
+            Text(message)
+                .navigatorFont(.caption)
+                .foregroundStyle(Palette.mutedForeground)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Spacing.l)
+        .glassSurface(in: RoundedRectangle(cornerRadius: askRadius, style: .continuous))
     }
 
     private var title: String {

@@ -36,11 +36,12 @@ struct AskMessage: Identifiable, Equatable {
     let id = UUID()
     let role: Role
     var text: String
-    /// Titles to pick from, shown as result rows under the reply.
-    var choice: AskChoice?
+    /// The titles the reply used, shown under it as result rows. A tap
+    /// opens the title's page.
+    var results: [CatalogEntry] = []
 }
 
-/// One Ask Navigator conversation with the on-device model. The sheet owns
+/// One Ask Navigator conversation with the on-device model. The overlay owns
 /// it, so each opening starts fresh with the screen it opened over.
 @available(iOS 26, *)
 @MainActor
@@ -50,7 +51,7 @@ final class AskNavigatorConversation {
     private(set) var isResponding = false
     /// What a tool is doing right now, such as "Finding “Dune”".
     private(set) var activity: String?
-    /// Set once a request plays or opens something. The sheet closes and
+    /// Set once a request plays or opens something. The overlay closes and
     /// the presenter goes there.
     private(set) var destination: AskDestination?
 
@@ -65,7 +66,7 @@ final class AskNavigatorConversation {
         actions.onDestination = { [weak self] destination in
             guard let self, self.destination == nil else { return }
             self.destination = destination
-            // the sheet is closing; the model's closing sentence would go unseen
+            // the overlay is closing; the model's closing sentence would go unseen
             self.task?.cancel()
         }
     }
@@ -87,27 +88,9 @@ final class AskNavigatorConversation {
         task?.cancel()
     }
 
-    /// Runs the ambiguous request with the tapped title, without another
-    /// trip through the model.
-    func choose(_ entry: CatalogEntry, from message: AskMessage) {
-        guard let choice = message.choice, !isResponding else { return }
-        guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
-        messages[index].choice = nil
-        let question = messages[..<index].last { $0.role == .person }?.text ?? "Tell me about it."
-        messages.append(AskMessage(role: .person, text: AskTitleFacts.choiceLabel(entry.title)))
-        isResponding = true
-        task = Task {
-            defer { finish() }
-            let result = await actions.resolve(choice, with: entry)
-            guard destination == nil, !Task.isCancelled else { return }
-            if case .facts = choice.intent {
-                // facts still need the model to answer the original question
-                await stream(prompt: "\(question)\nThey mean \(AskTitleFacts.choiceLabel(entry.title)). Answer from these facts:\n\(result)",
-                             allowsTools: false)
-            } else {
-                messages.append(AskMessage(role: .navigator, text: result.replacingOccurrences(of: #"^\w+: "#, with: "", options: .regularExpression)))
-            }
-        }
+    /// Opens a result row's title page, as its tap on the web does.
+    func open(_ entry: CatalogEntry) {
+        actions.open(entry)
     }
 
     // MARK: Responding
@@ -120,30 +103,20 @@ final class AskNavigatorConversation {
         }
     }
 
-    /// `allowsTools: false` answers from facts already in the prompt. With
-    /// tools, the model searched the picked title again and found another
-    /// one with the same name.
-    private func stream(prompt: String, retryOnOverflow: Bool = true, allowsTools: Bool = true) async {
+    private func stream(prompt: String, retryOnOverflow: Bool) async {
         let reply = AskMessage(role: .navigator, text: "")
         messages.append(reply)
         do {
             // greedy decoding keeps tool choices repeatable; sampling made
             // a question about a scene sometimes seek instead
-            var options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 300)
-            var answering = session
-            if !allowsTools {
-                if #available(iOS 27, *) {
-                    options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 300, toolCallingMode: .disallowed)
-                } else {
-                    // ios 26 cannot turn tools off per request; a tool-less
-                    // session answers this one question instead
-                    answering = LanguageModelSession(instructions: "Answer in one or two short sentences, only from the facts in the request.")
-                }
-            }
-            for try await snapshot in answering.streamResponse(to: prompt, options: options) {
+            // a cancelled reply may have left titles behind
+            _ = actions.takePicked()
+            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 300)
+            for try await snapshot in session.streamResponse(to: prompt, options: options) {
                 update(reply.id) { $0.text = snapshot.content }
             }
-            update(reply.id) { $0.choice = actions.takeChoice() }
+            let results = actions.takePicked()
+            update(reply.id) { $0.results = results }
         } catch is CancellationError {
             removeIfEmpty(reply.id)
         } catch let error as LanguageModelSession.GenerationError {
@@ -173,7 +146,7 @@ final class AskNavigatorConversation {
     }
 
     private func removeIfEmpty(_ id: UUID) {
-        messages.removeAll { $0.id == id && $0.text.isEmpty && $0.choice == nil }
+        messages.removeAll { $0.id == id && $0.text.isEmpty && $0.results.isEmpty }
     }
 
     private static func message(for error: LanguageModelSession.GenerationError) -> String {
@@ -210,7 +183,6 @@ final class AskNavigatorConversation {
         You are Navigator, the assistant in a streaming app. Use one tool for each request when you can, then reply in one short sentence.
         - Pass titles and episode names exactly as the person said them. The app finds the right one.
         - "This", "it" and "this show" mean the title on screen: leave the title empty.
-        - When a tool returns needsChoice, ask which one in one short question. The app shows the choices.
         - Answer questions about a title only from titleFacts. Never guess facts.
         - Describe only what the tools report.
         - You can play titles and episodes, open title pages, answer questions about a title and change the appearance. For anything else, say briefly what you can do.

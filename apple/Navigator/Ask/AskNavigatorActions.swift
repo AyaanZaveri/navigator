@@ -24,24 +24,19 @@ struct AskContext: Equatable {
     }
 }
 
-/// Where a finished request takes the person. The sheet closes first, then
+/// Where a finished request takes the person. The overlay closes first, then
 /// the app goes there: the player is a full-screen cover on the root view,
-/// and it cannot open while this sheet is still on screen.
+/// and it cannot open while the overlay is still on screen.
 enum AskDestination: Equatable {
     case route(Route, artwork: TitleArtwork?)
 }
 
-/// A request that matched several titles. The sheet shows them as result
-/// rows, and a tap runs the request with that title.
-struct AskChoice: Equatable {
-    enum Intent: Equatable {
-        case play(season: Int?, episode: Int?, episodeTitle: String?)
-        case open
-        case facts
-    }
-
-    let intent: Intent
-    let options: [CatalogEntry]
+/// Which part of a title to play. All nil plays a movie, or continues a
+/// show where the person is.
+struct AskPlayRequest {
+    var season: Int?
+    var episode: Int?
+    var episodeTitle: String?
 }
 
 /// The app side of each tool. Tools run off the main actor and call in here
@@ -54,11 +49,11 @@ final class AskNavigatorActions {
     let context: AskContext
     /// Shows a status line, such as "Finding “Dune”", while a tool works.
     var onActivity: (String?) -> Void = { _ in }
-    /// Closes the sheet and goes to the destination.
+    /// Closes the overlay and goes to the destination.
     var onDestination: (AskDestination) -> Void = { _ in }
-    /// The last ambiguous request. The conversation attaches it to the
-    /// reply that asks which one.
-    private(set) var pendingChoice: AskChoice?
+    /// Titles the tools picked during one reply. The reply shows them as
+    /// result rows, as the web shows its search results.
+    private(set) var picked: [CatalogEntry] = []
 
     init(app: AppModel, settings: AppSettings, context: AskContext) {
         self.app = app
@@ -68,15 +63,15 @@ final class AskNavigatorActions {
 
     private var metadata: MetadataClient { app.metadataSettings.client }
 
-    func takeChoice() -> AskChoice? {
-        defer { pendingChoice = nil }
-        return pendingChoice
+    func takePicked() -> [CatalogEntry] {
+        defer { picked = [] }
+        return picked
     }
 
     // MARK: Tools
 
     func play(title: String?, year: Int?, season: Int?, episode: Int?, episodeTitle: String?) async -> String {
-        let intent = AskChoice.Intent.play(season: season, episode: episode, episodeTitle: episodeTitle)
+        let intent = AskPlayRequest(season: season, episode: episode, episodeTitle: episodeTitle)
         guard app.service != nil else { return "notSignedIn: Playback needs a Jellyfin server. Say they can sign in from Settings." }
         guard let title = title?.trimmed, !isOnScreen(title, year: year) else {
             if let item = context.libraryItem { return await play(item: item, catalog: context.title, intent: intent) }
@@ -86,8 +81,6 @@ final class AskNavigatorActions {
         switch await find(title, year: year, preferLibrary: true) {
         case let .found(entry):
             return await play(entry, intent: intent)
-        case let .choose(options):
-            return offer(options, intent: intent)
         case .missing:
             return "notFound: No title matches \"\(title)\"."
         case .failed:
@@ -103,8 +96,6 @@ final class AskNavigatorActions {
         case let .found(entry):
             open(entry)
             return "opened: \(entry.title.name)"
-        case let .choose(options):
-            return offer(options, intent: .open)
         case .missing:
             return "notFound: No title matches \"\(title)\"."
         case .failed:
@@ -122,8 +113,6 @@ final class AskNavigatorActions {
         case let .found(entry):
             onActivity("Reading about \(entry.title.name)")
             return AskTitleFacts.sheet(await details(entry.title))
-        case let .choose(options):
-            return offer(options, intent: .facts)
         case .missing:
             return "notFound: No title matches \"\(title)\"."
         case .failed:
@@ -137,24 +126,11 @@ final class AskNavigatorActions {
         return "changed: The app now uses the \(appearance.title.lowercased()) appearance."
     }
 
-    /// Runs a request with the title the person tapped in a result row.
-    func resolve(_ choice: AskChoice, with entry: CatalogEntry) async -> String {
-        switch choice.intent {
-        case let .play(season, episode, episodeTitle):
-            return await play(entry, intent: .play(season: season, episode: episode, episodeTitle: episodeTitle))
-        case .open:
-            open(entry)
-            return "Opening \(entry.title.name)."
-        case .facts:
-            return AskTitleFacts.sheet(await details(entry.title))
-        }
-    }
-
     // MARK: Search
 
     /// True when the model named the title on screen instead of leaving
     /// the title empty for "it". It often copies the name from the
-    /// instructions, and a search would then offer every title of that name.
+    /// instructions, and a search could then pick another title of that name.
     private func isOnScreen(_ raw: String, year: Int?) -> Bool {
         guard let name = context.name else { return false }
         let query = AskTitleQuery.parse(raw, year: year)
@@ -165,7 +141,6 @@ final class AskNavigatorActions {
 
     private enum Lookup {
         case found(CatalogEntry)
-        case choose([CatalogEntry])
         case missing
         case failed
     }
@@ -175,20 +150,33 @@ final class AskNavigatorActions {
         onActivity("Finding “\(query.name)”")
         do {
             let results = try await metadata.searchTitles(query: query.name, library: app.service)
-            switch AskTitleMatcher.match(query, in: results.all, preferLibrary: preferLibrary) {
-            case let .found(entry): return .found(entry)
-            case let .choose(options): return .choose(options)
-            case .missing: return .missing
+            var tied = AskTitleMatcher.contenders(query, in: results.all, preferLibrary: preferLibrary)
+            if tied.count > 1 {
+                // search lists movies before shows and has no ratings; the
+                // ratings pick "severance" the show over a 2006 film
+                tied = await rated(Array(tied.prefix(4)))
             }
+            guard let entry = AskTitleMatcher.match(query, in: tied, preferLibrary: preferLibrary) else { return .missing }
+            if !picked.contains(where: { $0.id == entry.id }) { picked.append(entry) }
+            return .found(entry)
         } catch {
             return .failed
         }
     }
 
-    private func offer(_ options: [CatalogEntry], intent: AskChoice.Intent) -> String {
-        pendingChoice = AskChoice(intent: intent, options: options)
-        let list = options.map { AskTitleFacts.choiceLabel($0.title) }.joined(separator: "; ")
-        return "needsChoice: Several titles match: \(list). Do nothing else. Ask which one in one short question. The app shows them as buttons."
+    /// The entries with their full titles, loaded in parallel, in order.
+    private func rated(_ entries: [CatalogEntry]) async -> [CatalogEntry] {
+        await withTaskGroup(of: (Int, CatalogTitle).self) { group in
+            for (index, entry) in entries.enumerated() {
+                group.addTask { [metadata] in
+                    let full = try? await metadata.title(kind: entry.title.kind, imdbID: entry.title.id)
+                    return (index, CatalogTitle.merge(entry.title, full) ?? entry.title)
+                }
+            }
+            var rated = entries
+            for await (index, title) in group { rated[index].title = title }
+            return rated
+        }
     }
 
     /// The provider's full title, with credits and runtime. Search results
@@ -200,13 +188,13 @@ final class AskNavigatorActions {
 
     // MARK: Destinations
 
-    private func open(_ entry: CatalogEntry) {
+    func open(_ entry: CatalogEntry) {
         // the catalog page swaps itself for the library page when the
         // server has the title, as a Search result does
         onDestination(.route(.catalogTitle(entry), artwork: .catalog(entry.title)))
     }
 
-    private func play(_ entry: CatalogEntry, intent: AskChoice.Intent) async -> String {
+    private func play(_ entry: CatalogEntry, intent: AskPlayRequest) async -> String {
         guard let itemID = entry.libraryItemID else {
             return "notInLibrary: \(entry.title.name) is not in the library, so it cannot play. Offer to open its page."
         }
@@ -215,9 +203,9 @@ final class AskNavigatorActions {
         return await play(item: item, catalog: entry.title, intent: intent)
     }
 
-    private func play(item: MediaItem, catalog: CatalogTitle?, intent: AskChoice.Intent) async -> String {
+    private func play(item: MediaItem, catalog: CatalogTitle?, intent: AskPlayRequest) async -> String {
         guard let service = app.service else { return "notSignedIn" }
-        guard case let .play(season, episode, episodeTitle) = intent else { return "unsupported" }
+        let (season, episode, episodeTitle) = (intent.season, intent.episode, intent.episodeTitle)
         onActivity("Starting \(item.name)")
         do {
             let target: MediaItem
