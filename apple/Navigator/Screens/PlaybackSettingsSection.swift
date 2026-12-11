@@ -17,6 +17,8 @@ struct PlaybackSettingsSection: View {
         if signedIn {
             AudioSubtitleSettingsSection()
         }
+        // next to the track languages, so all subtitle choices sit together
+        SubtitleAppearanceSection()
         SkipActionsSection()
         OnlineSkipTimingsSection()
     }
