@@ -46,7 +46,7 @@ struct SettingsView: View {
                     Toggle("Ask Navigator", isOn: $settings.askNavigatorEnabled)
                         .accessibilityIdentifier("settings-ask-navigator")
                 } footer: {
-                    ListFooter("Shows the ship in the tab bar. Ask Navigator runs on this device with Apple Intelligence.")
+                    ListFooter("Adds Ask Navigator to the tab bar. It runs on this device with Apple Intelligence.")
                 }
                 .groupedRows()
             }
