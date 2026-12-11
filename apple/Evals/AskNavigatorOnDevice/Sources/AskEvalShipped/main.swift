@@ -33,6 +33,8 @@ let catalog: [Title] = [
     Title(name: "The Lord of the Rings: The Fellowship of the Ring", year: 2001, isShow: false, inLibrary: true, facts: "Directed by Peter Jackson. Starring Elijah Wood. 2h 58m. Rated PG-13."),
     Title(name: "Interstellar", year: 2014, isShow: false, inLibrary: true, facts: "Directed by Christopher Nolan. Starring Matthew McConaughey. 2h 49m. Rated PG-13."),
     Title(name: "Dune: Part Two", year: 2024, isShow: false, inLibrary: true, facts: "Directed by Denis Villeneuve. Starring Timothée Chalamet, Zendaya. 2h 46m."),
+    // newer than the model's training, as real libraries often are
+    Title(name: "Pluribus", year: 2025, isShow: true, inLibrary: true, facts: "Created by Vince Gilligan. Starring Rhea Seehorn. 1 season."),
 ]
 
 func key(_ s: String) -> String {
@@ -188,6 +190,12 @@ let cases: [Case] = [
     // other tools
     Case(name: "open", prompt: "open severance", expect: [.opened(sev)]),
     Case(name: "open phrasing", prompt: "take me to the page for dune part two", expect: [.opened("Dune: Part Two")]),
+    Case(name: "go to", prompt: "go to pluribus", expect: [.opened("Pluribus")]),
+    Case(name: "go to, known title", prompt: "go to severance", expect: [.opened(sev)]),
+    Case(name: "take me to", prompt: "take me to interstellar", expect: [.opened("Interstellar")]),
+    Case(name: "new title, play", prompt: "put on pluribus", expect: [.played("Pluribus", nil, nil)]),
+    Case(name: "new title, question", prompt: "who stars in pluribus", expect: [.facts("Pluribus", nil, nil)], says: ["Seehorn"]),
+    Case(name: "new title, open", prompt: "pluribus page", expect: [.opened("Pluribus")]),
     Case(name: "dark mode", prompt: "switch to dark mode", expect: [.appearance("dark")]),
     Case(name: "lighter", prompt: "my eyes hurt, make it lighter", expect: [.appearance("light")]),
     Case(name: "greeting", prompt: "Hi", expect: []),

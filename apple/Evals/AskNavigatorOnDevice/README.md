@@ -77,6 +77,29 @@ The old play-word list stopped typed requests such as "wtch interstellar"
 and "plya the fly frm breaking bad". The new tools are about 0.25 s slower,
 because the prompt is larger.
 
+### Follow-up: "go to" (2026-12-11)
+
+In the app, "go to pluribus" got the reply "I can't navigate to other
+apps". The model knew "go to severance" but not Pluribus, which is newer
+than its training, so it read the name as an app. One call-shape example
+("go to tidewater": openTitlePage) fixed it. A rule that names you do not
+know are still titles did not, so it was dropped. Six cases were added:
+three "go to" and "take me to" requests and three other requests about
+Pluribus.
+
+| Measure | Before | After |
+| --- | --- | --- |
+| Greedy | 41 of 43 | 47 of 49 |
+| 3 sampled runs, first 43 cases | 121 of 129 | 119 of 129 |
+| 3 sampled runs, all 49 cases | | 137 of 147 (93%) |
+| Wrong actions | 0 | 0 |
+| Prompt size | 1,069 tokens | 1,091 tokens |
+| Median / p90 time, greedy | 1.55 s / 2.06 s | 1.51 s / 2.07 s |
+
+The two fewer sampled passes on the first 43 cases are the typo request
+"plya the fly frm breaking bad" (one more miss) and one "H episode on
+screen" miss. Both cases passed in greedy runs.
+
 Remaining new failures:
 
 - "play the fly" with Breaking Bad on screen plays nothing: the model reads
