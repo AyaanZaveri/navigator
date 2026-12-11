@@ -346,8 +346,11 @@ struct TitleDownloadButton: View {
         Button("Show in Downloads", systemImage: "arrow.down.circle") {
             router.tab = .downloads
         }
-        Button(record.state == .ready ? "Remove download" : "Cancel download", systemImage: "trash", role: .destructive) {
+        Button(role: .destructive) {
             removal = record
+        } label: {
+            DestructiveMenuLabel(record.state == .ready ? "Remove download" : "Cancel download",
+                                 systemImage: DownloadRemoval.symbol(cancels: record.state != .ready))
         }
     }
 

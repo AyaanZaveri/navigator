@@ -237,8 +237,11 @@ struct DownloadedTitleScreen: View {
     /// remove the files.
     private func manageButton(_ title: DownloadTitle) -> some View {
         Menu {
-            Button(DownloadRemoval.action(title), systemImage: "trash", role: .destructive) {
+            Button(role: .destructive) {
                 removal = title
+            } label: {
+                DestructiveMenuLabel(DownloadRemoval.action(title),
+                                     systemImage: DownloadRemoval.symbol(cancels: DownloadRemoval.cancels(title)))
             }
         } label: {
             DownloadRing(phase: title.phase, diameter: ControlMetrics.iconSize + 2)
@@ -281,7 +284,8 @@ struct DownloadedTitleScreen: View {
         )
         card.factsRing = isReady ? nil : (resuming.contains(record.id) ? .preparing : DownloadPhase(record))
         card.primary = isReady ? nil : (action.title(for: record), Self.symbol(action, record: record))
-        card.remove = (isReady ? "Remove download" : "Cancel download", { episodeRemoval = record })
+        card.remove = (isReady ? "Remove download" : "Cancel download", DownloadRemoval.symbol(cancels: !isReady),
+                       { episodeRemoval = record })
         return card
     }
 

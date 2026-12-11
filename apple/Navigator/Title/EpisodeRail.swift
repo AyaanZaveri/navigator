@@ -323,7 +323,7 @@ struct EpisodeCard: View {
     /// play, as on a download that is still on its way.
     var primary: (title: String, systemImage: String)?
     /// Removes the saved file, from the context menu.
-    var remove: (title: String, action: () -> Void)?
+    var remove: (title: String, systemImage: String, action: () -> Void)?
     /// A small download ring at the start of the facts line, in place of
     /// the corner badge.
     var factsRing: DownloadPhase?
@@ -361,7 +361,9 @@ struct EpisodeCard: View {
                 Button(downloadSeason.title, systemImage: "square.and.arrow.down.on.square", action: downloadSeason.action)
             }
             if let remove {
-                Button(remove.title, systemImage: "trash", role: .destructive, action: remove.action)
+                Button(role: .destructive, action: remove.action) {
+                    DestructiveMenuLabel(remove.title, systemImage: remove.systemImage)
+                }
             }
         }
         #endif

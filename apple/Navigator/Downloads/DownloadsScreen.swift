@@ -186,6 +186,11 @@ enum DownloadRemoval {
         title.ready.isEmpty
     }
 
+    /// An X stops a transfer; the bin deletes a saved file.
+    static func symbol(cancels: Bool) -> String {
+        cancels ? "xmark" : "trash"
+    }
+
     static func title(_ title: DownloadTitle) -> String {
         // the same words as the episode and Download pill dialogs
         cancels(title) ? (title.records.count == 1 ? "Cancel download?" : "Cancel downloads?") : "Remove \(title.name)?"

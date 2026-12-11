@@ -361,7 +361,12 @@ struct DownloadShelfCard: View {
         }
         Button(title.isSeries ? "Show episodes" : "Show download", systemImage: "info.circle", action: open)
         // "remove" for a file still on its way read as if it were saved; it cancels it
-        Button(DownloadRemoval.action(title), systemImage: "trash", role: .destructive) { confirmsRemoval = true }
+        Button(role: .destructive) {
+            confirmsRemoval = true
+        } label: {
+            DestructiveMenuLabel(DownloadRemoval.action(title),
+                                 systemImage: DownloadRemoval.symbol(cancels: DownloadRemoval.cancels(title)))
+        }
     }
 
     /// Pause while any file is moving, else resume or retry a stopped one.

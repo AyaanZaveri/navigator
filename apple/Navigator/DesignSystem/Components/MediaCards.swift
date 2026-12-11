@@ -411,7 +411,7 @@ struct ContinueCard: View {
         Button(role: .destructive) {
             update { try await store.removeFromContinueWatching(entry) }
         } label: {
-            Label("Remove from Continue Watching", systemImage: "minus.circle")
+            DestructiveMenuLabel("Remove from Continue Watching", systemImage: "minus.circle")
         }
         .disabled(mutating)
         .accessibilityIdentifier("continue-remove")
