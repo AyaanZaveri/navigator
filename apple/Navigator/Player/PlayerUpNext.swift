@@ -105,7 +105,9 @@ struct PlayerUpNextCard: View {
     @FocusState private var playFocused: Bool
     #endif
 
-    static let padding: CGFloat = 10
+    // one inset on every side: at 10 the text and its capsule crowded the
+    // top and bottom edges, which read tighter than the 14 at the leading side
+    static let padding: CGFloat = 14
     static let stillRadius: CGFloat = 12
     /// Concentric with the still: its radius plus the padding.
     static let radius: CGFloat = stillRadius + padding
@@ -129,7 +131,6 @@ struct PlayerUpNextCard: View {
                     .padding(.top, 8)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 4)
             playButton
         }
         .padding(Self.padding)
