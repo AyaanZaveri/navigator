@@ -88,6 +88,8 @@ citytv: Public domain (Wikimedia Commons)
   https://commons.wikimedia.org/wiki/File:Citytv_logo.svg
 cnbc: Public domain (Wikimedia Commons)
   https://commons.wikimedia.org/wiki/File:CNBC_logo.svg
+comedycentral: Public domain (Wikimedia Commons)
+  https://commons.wikimedia.org/wiki/File:Comedy_Central_2018.svg
 crave: Public domain (Wikimedia Commons)
   https://commons.wikimedia.org/wiki/File:Crave_2018_logo.svg
 crunchyroll: CC0-1.0 (Simple Icons)

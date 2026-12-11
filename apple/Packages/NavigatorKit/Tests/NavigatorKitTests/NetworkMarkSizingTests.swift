@@ -83,6 +83,13 @@ struct NetworkNameMatchingTests {
         #expect(TitleCompany.logoMark(for: "ABC") == "abc")
     }
 
+    @Test(arguments: ["Comedy Central", "Comedy Central Netherlands", "Comedy Central Latinoamérica"])
+    func comedyCentralCreditsUseTheBundledMark(name: String) {
+        let credit = TitleCompany(id: "network", name: name)
+        #expect(credit.logoMark == "comedycentral")
+        #expect(credit.measuredNetworkMark != nil)
+    }
+
     @Test func everyListedNameFindsItsMark() {
         for key in NetworkLogo.keys {
             for name in NetworkLogo.named(key)?.names ?? [] {
