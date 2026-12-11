@@ -574,7 +574,6 @@ private struct TextBoxTrim: ViewModifier {
 /// iOS 27 Apple Account sheet. tvOS keeps the ordinary focusable field. A
 /// missing value shakes it once.
 private struct SignInFieldShell: ViewModifier {
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let focused: Bool
     let invalid: Bool
@@ -595,23 +594,7 @@ private struct SignInFieldShell: ViewModifier {
     @ViewBuilder
     private func shell(_ content: Content) -> some View {
         if !LayoutMetrics.isTV {
-            let dark = colorScheme == .dark
-            content
-                .font(TypeRole.body.size(17).font)
-                .tint(Palette.foreground)
-                .padding(.leading, 18)
-                .padding(.trailing, Spacing.m)
-                .frame(minHeight: 52)
-                .background {
-                    Color.clear
-                        .glassSurface(
-                            in: Capsule(),
-                            tint: invalid ? Color(red: 1, green: dark ? 69 / 255 : 59 / 255, blue: dark ? 58 / 255 : 48 / 255, opacity: dark ? 0.22 : 0.16) : nil,
-                            interactive: true,
-                            fallback: invalid ? .fill(Color(red: 1, green: dark ? 69 / 255 : 59 / 255, blue: dark ? 58 / 255 : 48 / 255, opacity: dark ? 0.16 : 0.1)) : .surface
-                        )
-                        .allowsHitTesting(false)
-                }
+            content.glassField(invalid: invalid)
         } else {
             content.navigatorField(focused: focused)
         }

@@ -14,6 +14,7 @@ struct AskNavigatorButton: View {
     @Environment(HapticsService.self) private var haptics
     @State private var presented = false
     @State private var destination: AskDestination?
+    @Namespace private var zoom
 
     var body: some View {
         if AskAvailability.current != .unsupported {
@@ -24,6 +25,9 @@ struct AskNavigatorButton: View {
                 LucideIcon(.ship, size: 21)
             }
             .glassIconButton(compact: true)
+            // the sheet grows out of the glass and shrinks back into it, as
+            // system glass buttons open their sheets
+            .matchedTransitionSource(id: "ask", in: zoom)
             .accessibilityLabel("Ask Navigator")
             .accessibilityIdentifier("ask-navigator")
             .sheet(isPresented: $presented, onDismiss: go) {
@@ -31,6 +35,7 @@ struct AskNavigatorButton: View {
                     destination = place
                     presented = false
                 }
+                .navigationTransition(.zoom(sourceID: "ask", in: zoom))
             }
         }
     }
@@ -53,16 +58,39 @@ struct AskNavigatorSheet: View {
     let actions: AskNavigatorActions
     let onDestination: (AskDestination) -> Void
 
+    /// The empty sheet's height: header, shortcuts and composer, measured.
+    @State private var restingHeight: CGFloat = 0
+    /// Nil while the sheet rests at its measured height, before the first
+    /// question.
+    @State private var chosenDetent: PresentationDetent?
+
     var body: some View {
         Group {
             if #available(iOS 26, *), AskAvailability.current == .available {
-                AskNavigatorPanel(actions: actions, onDestination: onDestination)
+                AskNavigatorPanel(actions: actions, onDestination: onDestination, restingHeight: $restingHeight) {
+                    // the first question grows the sheet so its answer and
+                    // any title choices have room
+                    if chosenDetent == nil { chosenDetent = .medium }
+                }
             } else {
                 AskUnavailableView(availability: AskAvailability.current)
             }
         }
-        .presentationDetents([.medium, .large])
+        // the composer focuses on open, and the keyboard lifts a sheet to
+        // its largest detent; offering only the short height until the
+        // first question keeps it short
+        .presentationDetents(chosenDetent == nil ? [resting] : [.medium, .large], selection: detent)
         .presentationDragIndicator(.visible)
+    }
+
+    private var resting: PresentationDetent {
+        restingHeight > 0 ? .height(restingHeight) : .medium
+    }
+
+    // reads the resting detent until the first question picks medium, so
+    // a new measurement never strands the selection
+    private var detent: Binding<PresentationDetent> {
+        Binding { chosenDetent ?? resting } set: { if chosenDetent != nil { chosenDetent = $0 } }
     }
 }
 
@@ -70,16 +98,21 @@ struct AskNavigatorSheet: View {
 private struct AskNavigatorPanel: View {
     let actions: AskNavigatorActions
     let onDestination: (AskDestination) -> Void
+    @Binding var restingHeight: CGFloat
+    let onFirstQuestion: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var conversation: AskNavigatorConversation?
     @State private var draft = ""
     @FocusState private var composerFocused: Bool
+    @State private var headerHeight: CGFloat = 0
+    @State private var composerHeight: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
             AskHeader { dismiss() }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
             if let conversation {
                 transcript(conversation)
                 composer(conversation)
@@ -88,6 +121,13 @@ private struct AskNavigatorPanel: View {
             }
         }
         .background(Palette.background.opacity(0.001))
+        .onChange(of: headerHeight + composerHeight, initial: true) {
+            // a first guess; the transcript corrects it once it has a size
+            if restingHeight == 0, headerHeight > 0, composerHeight > 0 { restingHeight = headerHeight + composerHeight }
+        }
+        .onChange(of: conversation?.messages.isEmpty) { _, empty in
+            if empty == false { onFirstQuestion() }
+        }
         .onAppear {
             guard conversation == nil else { return }
             let conversation = AskNavigatorConversation(actions: actions)
@@ -112,9 +152,6 @@ private struct AskNavigatorPanel: View {
         ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.l) {
-                    if conversation.messages.isEmpty {
-                        AskIntro(context: actions.context) { send($0, in: conversation) }
-                    }
                     ForEach(conversation.messages) { message in
                         AskMessageRow(message: message, working: conversation.isResponding && message.id == conversation.messages.last?.id,
                                       activity: conversation.activity) { entry in
@@ -126,11 +163,21 @@ private struct AskNavigatorPanel: View {
                     Color.clear.frame(height: 1).id(Self.bottom)
                 }
                 .padding(.horizontal, Spacing.l)
-                .padding(.vertical, Spacing.m)
+                // empty, the transcript takes no room, so the resting sheet
+                // is just the header over the composer
+                .padding(.vertical, conversation.messages.isEmpty ? 0 : Spacing.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(reduceMotion ? nil : Motion.reveal, value: conversation.messages.count)
             }
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height - $0.containerSize.height } action: { _, extra in
+                // the sheet adds chrome of its own, so measuring parts does
+                // not give its height; grow or shrink the resting height by
+                // what the empty transcript lacks or has spare
+                guard conversation.messages.isEmpty, restingHeight > 0, abs(extra) > 0.5 else { return }
+                restingHeight += extra
+            }
             .onChange(of: conversation.messages.last?.text) {
                 reader.scrollTo(Self.bottom, anchor: .bottom)
             }
@@ -146,8 +193,9 @@ private struct AskNavigatorPanel: View {
 
     private func composer(_ conversation: AskNavigatorConversation) -> some View {
         HStack(spacing: Spacing.s) {
-            TextField("", text: $draft, prompt: navigatorPrompt("Ask to play or find a title"))
-                .navigatorField(focused: composerFocused)
+            TextField("", text: $draft, prompt: navigatorPrompt(placeholder))
+                .foregroundStyle(Palette.foreground)
+                .glassField()
                 .focused($composerFocused)
                 .submitLabel(.send)
                 .onSubmit { send(draft, in: conversation) }
@@ -171,6 +219,14 @@ private struct AskNavigatorPanel: View {
         .padding(.horizontal, Spacing.l)
         .padding(.top, Spacing.s)
         .padding(.bottom, Spacing.m)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+    }
+
+    // an example of what to ask, not an instruction: about the title on
+    // screen, or a play request on Home
+    private var placeholder: String {
+        if let name = actions.context.name { return "Who’s in \(name)?" }
+        return "Play Breaking Bad"
     }
 
     private func send(_ text: String, in conversation: AskNavigatorConversation) {
@@ -207,46 +263,6 @@ private struct AskHeader: View {
         .padding(.trailing, Spacing.l - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
         .padding(.top, Spacing.l)
         .padding(.bottom, Spacing.xs)
-    }
-}
-
-/// The empty state: what Ask Navigator can do, and shortcuts for the title
-/// on screen.
-private struct AskIntro: View {
-    let context: AskContext
-    let send: (String) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.m) {
-            Text(intro)
-                .navigatorFont(.caption)
-                .foregroundStyle(Palette.mutedForeground)
-                .fixedSize(horizontal: false, vertical: true)
-            if !suggestions.isEmpty {
-                FlowLayout(spacing: Spacing.s) {
-                    ForEach(suggestions, id: \.self) { suggestion in
-                        Button(suggestion) { send(suggestion) }
-                            .navigatorButton(.secondary, size: .small)
-                            .accessibilityIdentifier("ask-suggestion")
-                    }
-                }
-            }
-        }
-        .padding(.top, Spacing.xs)
-    }
-
-    private var intro: String {
-        if let name = context.name {
-            return "Ask about \(name), or ask to play or open any title. Navigator runs on this device."
-        }
-        return "Ask to play a title or an episode, open a title page, or learn about a title. Navigator runs on this device."
-    }
-
-    private var suggestions: [String] {
-        guard context.name != nil else { return [] }
-        var list = ["Who’s in it?", "How long is it?"]
-        if context.libraryItem != nil { list.insert("Play it", at: 0) }
-        return list
     }
 }
 

@@ -36,6 +36,44 @@ private struct NavigatorFieldModifier: ViewModifier {
     }
 }
 
+extension View {
+    /// The glass field from the sign-in drawer: an interactive Liquid Glass
+    /// capsule, 52 points high, with 17-point text, as in the iOS 27 Apple
+    /// Account sheet. `invalid` tints it red. Without Liquid Glass it is the
+    /// card fill with a hairline border.
+    func glassField(invalid: Bool = false) -> some View {
+        modifier(GlassFieldModifier(invalid: invalid))
+    }
+}
+
+private struct GlassFieldModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    let invalid: Bool
+
+    func body(content: Content) -> some View {
+        let dark = colorScheme == .dark
+        let red = Color(red: 1, green: dark ? 69 / 255 : 59 / 255, blue: dark ? 58 / 255 : 48 / 255)
+        content
+            .font(TypeRole.body.size(17).font)
+            .tint(Palette.foreground)
+            .padding(.leading, 18)
+            .padding(.trailing, Spacing.m)
+            .frame(minHeight: 52)
+            .background {
+                // a sibling layer, so the glass reacts to touches without
+                // taking them from the text field
+                Color.clear
+                    .glassSurface(
+                        in: Capsule(),
+                        tint: invalid ? red.opacity(dark ? 0.22 : 0.16) : nil,
+                        interactive: true,
+                        fallback: invalid ? .fill(red.opacity(dark ? 0.16 : 0.1)) : .surface
+                    )
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
 /// A field placeholder in mobile's muted foreground, instead of the fainter
 /// system placeholder gray.
 func navigatorPrompt(_ text: String) -> Text {
