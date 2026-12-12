@@ -1,6 +1,6 @@
 # Navigator for iPhone and iPad
 
-Use the **16:9 launch film** for the [native Apple client](../../../apple/README.md) on the web and in landscape players. The square edit gives the phone more space in a narrow feed. The dark edit runs for 45.7 seconds. The light edit runs for 48 seconds. Both formats play at 60 fps without sound.
+Use the **16:9 launch film** for the [native Apple client](../../../apple/README.md) on the web and in landscape players. The square edit gives the phone more space in a narrow feed. The dark edit runs for 50.7 seconds. The light edit runs for 48 seconds. Both formats play at 60 fps without sound.
 
 | Theme | 1920 × 1080 | 1080 × 1080 |
 | --- | --- | --- |
@@ -28,7 +28,9 @@ Start with the Severance cover. Slide three is an animated GIF. If the Reddit pr
 
 For a video post, choose one film. In the dark edit, two rings of black sand gather into four compass points, then the [Spindle S11 mark](../../../assets/identity/navigator-mark.svg). The tip lines up with the edge of the iPad. The screen wakes on Home.
 
-“Watch offline.” introduces the episode list. A long press opens the download options. A brief side view shows the progress ring and transfer speed. “Find the moment.” introduces thumbnail seeking. “Skip the intro.” appears above the landscape phone. The Ask Navigator title clears before the viewer sees the question and answer. The outer compass turns around the fixed play triangle. The name and credit stay still.
+“Watch offline.” follows three Pluribus downloads on the iPad. Episodes 4 and 6 are already downloading when the viewer presses and holds episode 5. The camera moves closer, tilts and pans across all three progress rings and transfer speeds.
+
+“Find the moment.” introduces thumbnail seeking. “Skip the intro.” appears above the landscape phone. The Ask Navigator title clears before the viewer sees the question and answer. The closing shot lasts 4.3 seconds. The outer compass turns around the fixed play triangle. The name and credit stay centered as the sand rises.
 
 Both edits use simulator recordings. The dark edit updates the tab and composer symbols, retimes the recorded key presses and hides keyboard suggestions. The films skip file selection, shorten waits and fill three gaps in the seek preview. The timing does not measure app performance.
 
