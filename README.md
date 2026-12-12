@@ -79,7 +79,7 @@ To change how far the arrow keys skip, go to **Settings → Playback**.
 
 </details>
 
-## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/ask-navigator-dark.svg"><img src="docs/media/ask-navigator-light.svg" width="24" height="28" align="absmiddle" alt=""></picture> Ask Navigator
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/ask-navigator-dark.svg"><img src="docs/media/ask-navigator-light.svg" width="25" height="29" align="absmiddle" alt=""></picture> Ask Navigator
 
 > Play the episode of *The Office* where Dwight stages a fire drill.
 
