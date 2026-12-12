@@ -1,7 +1,5 @@
 <div align="center">
-  <img src="assets/icons/macos/navigator.png" width="150" alt="Navigator macOS icon" />
-
-  <h1>Navigator</h1>
+  <h1><img src="docs/media/navigator-banner.png" width="100%" alt="Navigator, an open-source media player" /></h1>
 
   A fairly polished Stremio client with an assistant built in
 

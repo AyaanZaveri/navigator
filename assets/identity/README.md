@@ -17,6 +17,10 @@ Approved on 12 December 2026. Use the [full logo](navigator-lockup.svg) when the
 
 All three SVGs use `currentColor`. The lettering consists of outlines, so it needs no installed font. The play triangle is a transparent cutout. Keep the `evenodd` fill rule.
 
+## GitHub banners
+
+Use the [4096 × 1024 banner](../../docs/media/navigator-banner.png) in the README. Use the [1280 × 640 social preview](../../docs/media/navigator-social-preview.png) for shared links. Both images use the closing scene of the launch film. Each has its own framing to keep the light and sand in view.
+
 ## Approved settings
 
 | Element | Setting |
