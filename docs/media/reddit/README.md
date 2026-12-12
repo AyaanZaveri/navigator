@@ -7,7 +7,7 @@ Use the **16:9 launch film** for the [native Apple client](../../../apple/README
 | Dark | [Film](dark/demo-16x9.mp4) · [Thumbnail](dark/thumbnail-16x9.png) | [Film](dark/demo.mp4) · [Thumbnail](dark/thumbnail.png) |
 | Light | [Film](light/demo-16x9.mp4) · [Thumbnail](light/thumbnail-16x9.png) | [Film](light/demo.mp4) · [Thumbnail](light/thumbnail.png) |
 
-The widescreen edit puts the Navigator icon and name beside the iPad. The square edit places the name above the iPad. Each thumbnail shows the matching frame at 11.95 seconds.
+The widescreen edit puts the Navigator icon and name beside the iPad. The square edit places the name above the iPad. The dark thumbnails show Home at 9.70 seconds. The light thumbnails show the earlier edit at 11.95 seconds.
 
 ## Reddit galleries
 
@@ -26,7 +26,7 @@ Each gallery folder contains five files in upload order. The overview is a separ
 
 Start with the Severance cover. Slide three is an animated GIF. If the Reddit preview does not play it, replace it with the matching still.
 
-For a video post, choose one film. Light passes through smoke and falls on fine black sand. An iPad rises into the beam. The library appears as the screen wakes. A long press on an episode opens the download options. After a tap on Download episode, the card shows the progress ring, transfer size and speed.
+For a video post, choose one film. In the dark edit, light passes through smoke onto black sand. The grains form two patterns, then the Navigator ship. The iPad wakes on Home. “Watch offline.” introduces the episode list. A long press opens the download options. The camera stays still as the episode card briefly shows the transfer.
 
 “Find the moment.” introduces thumbnail seeking. “Skip the intro.” appears above the landscape phone. After playback resumes, the Ask Navigator title fills the frame. It clears before the user types the question. The films use edited simulator recordings. The edit skips file selection, shortens waits and fills three brief gaps in the seek preview. The timing does not measure app performance.
 
