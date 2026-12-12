@@ -14,9 +14,9 @@
 </p>
 
 <p align="center">
-  <a href="https://navigator-strm.vercel.app"><strong>Web app</strong></a> ·
-  <a href="https://github.com/AyaanZaveri/navigator/releases/latest"><strong>Desktop</strong></a> ·
-  <a href="#mobile">Mobile</a> ·
+  <a href="https://navigator-strm.vercel.app"><strong>Web app</strong></a> &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp;
+  <a href="https://github.com/AyaanZaveri/navigator/releases/latest"><strong>Desktop</strong></a> &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp;
+  <a href="#mobile">Mobile</a> &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp;
   <a href="#run-locally">Run&nbsp;locally</a>
 </p>
 
@@ -101,10 +101,10 @@ Save your [TinyFish API key](https://agent.tinyfish.ai/api-keys) in **Settings �
 
 Both mobile apps are in development. This short film shows the native Jellyfin app for iPhone and iPad.
 
-[![Watch the film showing Navigator on iPhone and iPad](docs/media/navigator-iphone-ipad.png)](docs/media/reddit/dark/demo-16x9.mp4?raw=true)
+[![Download the film showing Navigator on iPhone and iPad](docs/media/navigator-iphone-ipad.png)](docs/media/reddit/dark/demo-16x9.mp4?raw=true)
 
 <p align="center">
-  <a href="docs/media/reddit/dark/demo-16x9.mp4?raw=true">Watch the film</a> (51s, MP4) ·
+  <a href="docs/media/reddit/dark/demo-16x9.mp4?raw=true">Download the film</a> (51&nbsp;seconds, 62&nbsp;MB) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp;
   <a href="docs/media/reddit/dark/overview.png">Screenshots</a>
 </p>
 
@@ -146,7 +146,7 @@ Generate a secret with `openssl rand -hex 32`. Save the result as `NAVIGATOR_SES
 
 For a Node.js deployment, run `npm run build` and then `npm start`.
 
-[Environment variables](.env.example) · [Session configuration](docs/security-hardening.md#session-configuration) · [Cloudflare Workers](docs/cloudflare.md) · [Vercel analytics](docs/vercel-analytics.md)
+[Environment variables](.env.example) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Session configuration](docs/security-hardening.md#session-configuration) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Cloudflare Workers](docs/cloudflare.md) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Vercel analytics](docs/vercel-analytics.md)
 
 </details>
 
@@ -154,6 +154,6 @@ For a Node.js deployment, run `npm run build` and then `npm start`.
 
 Found a bug? [Open an issue](https://github.com/AyaanZaveri/navigator/issues/new) with your device, app version and the steps to reproduce it. Please leave out tokens, private server addresses and stream URLs. Ideas and pull requests are welcome too.
 
-[Desktop development](desktop/README.md#development) · [Desktop builds](docs/desktop-actions-builds.md) · [Playback sync](docs/stremio-playback-sync.md) · [Web playback](docs/webgpu-playback.md)
+[Desktop development](desktop/README.md#development) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Desktop builds](docs/desktop-actions-builds.md) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Playback sync](docs/stremio-playback-sync.md) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Web playback](docs/webgpu-playback.md)
 
 Navigator started as [Finetic](https://github.com/AyaanZaveri/navigator/tree/finetic-legacy). The web app uses [GPL-3.0](LICENSE) and the desktop shell uses [AGPL-3.0](desktop/THIRD-PARTY.md). See [third-party credits](THIRD-PARTY.md) for libraries, artwork and trademarks.
