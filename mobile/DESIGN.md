@@ -95,11 +95,13 @@ On Android, use a bounded native ripple only for ordinary action buttons, such a
 - On Android, the video renders through a dedicated `surfaceView` to avoid compositing each decoded frame through the app render thread. Keep covered detail content mounted but invisible during playback. Keep track and speed menus, and the surface gesture, independent of playback clock updates. Use static translucent surfaces for the Close button, center transport buttons and utility buttons, with bounded native ripples and no borders. Use fully opaque backgrounds for the speed menu and right-side drawer. Never sample or blur the moving video for these controls. Hardware Back dismisses an open menu or drawer before closing the player.
 - Text subtitles use the web default appearance: white Sunghyun Sans Medium, viewport-width-based sizing (18 to 30 points), black outline and no backdrop box. Aether text cues lift smoothly above the measured bottom overlay when controls are visible and honor Reduce Motion. Android Media3 uses the same default font and responsive size with its native outline renderer; respect enabled system caption preferences and preserve bitmap cues. The native Expo Video patch is applied at install time and requires a new Android development client or release build. Controls auto-hide after 5 seconds of uninterrupted playback and remain visible while loading, paused, buffering, ended, scrubbing, or browsing a popover.
 
-## App icon
+## App icon and launch screen
 
-- Use the same icons as the retired native apps. On iOS, supply the opaque, full-bleed 1024-pixel-square sRGB PNG from `assets/icons/ios/navigator-1024.png` through `ios.icon` so iOS applies its own corner mask.
-- On Android, use the adaptive layers from `assets/icons/android/`: the teal gradient background, the gradient ship foreground, and a white monochrome ship for Android 13 themed icons. Do not use a flat background color.
-- Regenerate these files with `python3 scripts/generate-app-icons.py` from the repository root. Icon changes need a new native build. A Metro reload does not apply them.
+- Use the [Spindle S11 mark](../assets/identity/README.md) with its transparent play cutout.
+- For the Expo fallback icon and `ios.icon`, copy the opaque 1024 × 1024 sRGB PNG from `assets/icons/ios/navigator-1024.png`. Keep the teal tile square so iOS can apply its own corner mask.
+- On Android, keep the teal gradient background and the white foreground mark in separate adaptive layers. Use the monochrome mark for themed icons.
+- On the launch screen, use the ink mark on white and the white mark on the dark background. Set `imageWidth` to 60. The mark fills 84% of the transparent canvas, so it stays about 50 points wide on iOS and 50 dp wide on Android.
+- Regenerate the assets with `python3 scripts/generate-app-icons.py` from the repository root. Icon and launch screen changes take effect in the next native build.
 
 ## Iteration and verification
 
