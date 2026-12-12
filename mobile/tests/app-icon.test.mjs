@@ -16,10 +16,10 @@ function assertArtworkMatches(path, source) {
 test('Expo uses the same layered Spindle icon as the native iOS app', () => {
   assert.equal(exp.ios.icon, './assets/images/Navigator.icon');
   const icon = JSON.parse(readFileSync(new URL(exp.ios.icon + '/icon.json', project), 'utf8'));
-  assertArtworkMatches(exp.ios.icon + '/icon.json', 'icons/ios/Navigator.icon/icon.json');
+  assertArtworkMatches(exp.ios.icon + '/icon.json', 'icons/apple/Navigator.icon/icon.json');
   const layers = icon.groups.flatMap(group => group.layers);
   assert.deepEqual(layers.map(layer => layer['image-name']), ['Spindle.svg']);
-  assertArtworkMatches(exp.ios.icon + '/Assets/Spindle.svg', 'icons/ios/Navigator.icon/Assets/Spindle.svg');
+  assertArtworkMatches(exp.ios.icon + '/Assets/Spindle.svg', 'icons/apple/Navigator.icon/Assets/Spindle.svg');
 });
 
 test('Expo uses the opaque Spindle fallback and adaptive layers on Android', () => {

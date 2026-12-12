@@ -60,9 +60,15 @@ async function collect() {
     let nativeVersion;
     if (mac) {
         const plist = join(bundle, "Navigator.app/Contents/Info.plist");
-        for (const key of ["CFBundleShortVersionString", "CFBundleVersion"]) {
+        const expected = { CFBundleShortVersionString: version, CFBundleVersion: version,
+            CFBundleIconName: "Navigator", CFBundleIconFile: "Navigator" };
+        for (const [key, expectedValue] of Object.entries(expected)) {
             const value = execFileSync("/usr/libexec/PlistBuddy", ["-c", `Print :${key}`, plist], { encoding: "utf8" }).trim();
-            if (value !== version) throw Error(`Packaged ${key} does not match`);
+            if (value !== expectedValue) throw Error(`Packaged ${key} does not match`);
+        }
+        for (const name of ["Assets.car", "Navigator.icns"]) {
+            const file = await stat(join(resources, name));
+            if (!file.isFile() || !file.size) throw Error(`Invalid macOS icon resource: ${name}`);
         }
         execFileSync("codesign", ["--verify", "--deep", "--strict", join(bundle, "Navigator.app")]);
         execFileSync("unzip", ["-tq", join(root, "dist", `Navigator-${version}-macos-arm64.zip`)]);

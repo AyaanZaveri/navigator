@@ -23,7 +23,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		A1B2C3D40000000000000203 /* Navigator.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = Navigator.icon; path = ../assets/icons/ios/Navigator.icon; sourceTree = SOURCE_ROOT; };
+		A1B2C3D40000000000000203 /* Navigator.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = Navigator.icon; path = ../assets/icons/apple/Navigator.icon; sourceTree = SOURCE_ROOT; };
 		A1B2C3D40000000000000201 /* Navigator.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Navigator.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1B2C3D40000000000000202 /* NavigatorUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NavigatorUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */

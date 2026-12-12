@@ -1,42 +1,31 @@
-#!/usr/bin/env sh
+#!/bin/sh
+# Compile icon resources only. The app bundle and signing are handled by desktop.mjs.
 set -eu
 
-ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SRC_ICON="$ROOT_DIR/public/logo/desktop/navigator.png"
-BUILD_DIR="$ROOT_DIR/build"
-OUT_ICNS="$BUILD_DIR/icon.icns"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+source_icon="$root/assets/icons/apple/Navigator.icon"
+destination="${1:-$root/build}"
+temp="$(mktemp -d "${TMPDIR:-/tmp}/navigator-icon.XXXXXX")"
+trap 'rm -rf "$temp"' EXIT
 
-if [ ! -f "$SRC_ICON" ]; then
-  echo "Missing source icon: $SRC_ICON"
-  exit 1
-fi
+# Ask Xcode for the same layered catalog and backwards-compatible ICNS it
+# would put in an app target. Never apply the Dock mask to the input SVG.
+xcrun --sdk macosx actool "$source_icon" \
+    --platform macosx --minimum-deployment-target 13.5 \
+    --app-icon Navigator --standalone-icon-behavior all \
+    --output-partial-info-plist "$temp/icon.plist" \
+    --output-format human-readable-text --errors --warnings --notices \
+    --compile "$temp"
 
-mkdir -p "$BUILD_DIR"
-cp "$SRC_ICON" "$BUILD_DIR/icon.png"
-
-if [ "$(uname -s)" != "Darwin" ]; then
-  echo "Skipping .icns generation (macOS tools unavailable on this OS)."
-  exit 0
-fi
-
-if ! command -v sips >/dev/null 2>&1 || ! command -v iconutil >/dev/null 2>&1; then
-  echo "Missing required macOS icon tools (sips/iconutil)."
-  exit 1
-fi
-
-ICONSET_DIR="$(mktemp -d "$BUILD_DIR/icon.XXXXXX.iconset")"
-trap 'rm -rf "$ICONSET_DIR"' EXIT
-
-sips -z 16 16 "$SRC_ICON" --out "$ICONSET_DIR/icon_16x16.png" >/dev/null
-sips -z 32 32 "$SRC_ICON" --out "$ICONSET_DIR/icon_16x16@2x.png" >/dev/null
-sips -z 32 32 "$SRC_ICON" --out "$ICONSET_DIR/icon_32x32.png" >/dev/null
-sips -z 64 64 "$SRC_ICON" --out "$ICONSET_DIR/icon_32x32@2x.png" >/dev/null
-sips -z 128 128 "$SRC_ICON" --out "$ICONSET_DIR/icon_128x128.png" >/dev/null
-sips -z 256 256 "$SRC_ICON" --out "$ICONSET_DIR/icon_128x128@2x.png" >/dev/null
-sips -z 256 256 "$SRC_ICON" --out "$ICONSET_DIR/icon_256x256.png" >/dev/null
-sips -z 512 512 "$SRC_ICON" --out "$ICONSET_DIR/icon_256x256@2x.png" >/dev/null
-sips -z 512 512 "$SRC_ICON" --out "$ICONSET_DIR/icon_512x512.png" >/dev/null
-sips -z 1024 1024 "$SRC_ICON" --out "$ICONSET_DIR/icon_512x512@2x.png" >/dev/null
-
-iconutil -c icns "$ICONSET_DIR" -o "$OUT_ICNS"
-echo "Generated $OUT_ICNS"
+for key in CFBundleIconFile CFBundleIconName; do
+    if [ "$(plutil -extract "$key" raw "$temp/icon.plist")" != Navigator ]; then
+        echo "Unexpected $key from the macOS icon compiler" >&2
+        exit 1
+    fi
+done
+test -s "$temp/Assets.car" && test -s "$temp/Navigator.icns" || {
+    echo "Missing macOS icon resources. Use Xcode with Icon Composer support." >&2
+    exit 1
+}
+mkdir -p "$destination"
+cp "$temp/Assets.car" "$temp/Navigator.icns" "$destination/"

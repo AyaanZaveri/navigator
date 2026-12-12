@@ -411,9 +411,12 @@ Settings. A pre-provisioned portable library bundle can be supplied with
 `NAVIGATOR_LIBS_DIR`.
 
 Output is `dist/desktop-<platform>-<arch>`; macOS produces `Navigator.app` with
-an ad hoc development signature. Packaging generates the macOS icon from
-`public/logo/desktop/navigator.png`, includes all standard/Retina sizes in
-`Contents/Resources/Navigator.icns`, and registers it in `Info.plist`.
+an ad hoc development signature. The Mac app shares the [Icon Composer
+source](../assets/icons/apple/Navigator.icon) with iPhone and iPad. Xcode
+exports the layered `Assets.car` and the `Navigator.icns` fallback for older
+systems. Packaging installs both in `Contents/Resources` before signing.
+CI compiles the icon in the Xcode 27 job. Local packaging uses the selected
+Xcode installation and requires Icon Composer support.
 Public distribution still needs release
 signing/notarization, installers, and a full dependency license review.
 Packaging refuses to overwrite an existing output directory.

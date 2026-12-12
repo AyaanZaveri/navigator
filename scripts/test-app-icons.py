@@ -39,12 +39,12 @@ def check_mark(path, width):
             assert ImageChops.difference(channel, alpha).getbbox() is None, path
 
 
-def check_tile(image, path):
-    # The tile must show through the play cutout, with white on both tips.
+def check_tile(image, path, min_tip=220):
+    # The tile must show through the play cutout, with bright tips on both sides.
     size = image.width
     assert max(image.getpixel((size // 2, size // 2))[:3]) < 160, path
     for x, y in [(.65, .35), (.35, .65)]:
-        assert min(image.getpixel((int(x * size), int(y * size)))[:3]) > 220, path
+        assert min(image.getpixel((int(x * size), int(y * size)))[:3]) > min_tip, path
 
 
 for path in ICONS.rglob('*.svg'):
@@ -75,9 +75,9 @@ for source, copy in [
 ]:
     assert source.read_bytes() == copy.read_bytes(), f'{copy} must match {source}'
 # Xcode uses the master package directly. Expo needs an identical local copy.
-composer = ICONS / 'ios/Navigator.icon'
+composer = ICONS / 'apple/Navigator.icon'
 document = json.loads((composer / 'icon.json').read_text())
-assert 'iOS' in document['supported-platforms']['squares']
+assert document['supported-platforms']['squares'] == 'shared', 'Use one source on iOS, iPadOS and macOS'
 layer, = [item for group in document['groups'] for item in group['layers']]
 assert layer['image-name'] == 'Spindle.svg'
 for element in (document, layer):
@@ -88,8 +88,21 @@ assert artwork.get('viewBox') == '0 0 1024 1024'
 assert len(list(artwork.iter(SVG + 'path'))) == 1, 'The play cutout belongs to the Spindle path'
 assert {node.tag for node in artwork.iter()} <= {SVG + tag for tag in ('svg', 'defs', 'g', 'path')}
 
+for generation in ('26', '27'):
+    for appearance in ('default', 'dark'):
+        path = ICONS / f'apple/previews/{generation}-{appearance}.png'
+        check_png(path, 256, mode='RGBA')
+        with Image.open(path) as preview:
+            assert preview.getpixel((0, 0))[3] == 0, path
+            if appearance == 'default':
+                check_tile(preview, path, min_tip=200)
+            else:
+                assert max(preview.getpixel((128, 128))[:3]) < 50, path
+                r, g, b, a = preview.getpixel((164, 92))
+                assert r < 140 and min(g, b) > 180 and a == 255, path
+
 project = (ROOT / 'apple/Navigator.xcodeproj/project.pbxproj').read_text()
-assert '../assets/icons/ios/Navigator.icon' in project
+assert '../assets/icons/apple/Navigator.icon' in project
 for sdk in ('iphoneos', 'iphonesimulator'):
     setting = f'"ASSETCATALOG_COMPILER_APPICON_NAME[sdk={sdk}*]" = {composer.stem};'
     assert project.count(setting) == 2, f'Check the Debug and Release icon for {sdk}'
@@ -176,35 +189,46 @@ for icon in json.loads((ROOT / 'app/manifest.json').read_text())['icons']:
 
 favicon = Image.open(ROOT / 'app/favicon.ico')
 assert favicon.ico.sizes() == {(16, 16), (32, 32), (48, 48)}
-for size, _ in favicon.ico.sizes():
-    with Image.open(ICONS / f'windows/png/navigator-{size}.png') as png:
-        assert favicon.ico.getimage((size, size)).tobytes() == png.tobytes()
-for target, source in [('app/icon0.svg', 'navigator-small.svg'), ('app/icon1.png', 'png/navigator-96.png'),
-                       ('public/logo/navigator.png', 'navigator-1024.png')]:
-    assert (ROOT / target).read_bytes() == (ICONS / 'windows' / source).read_bytes()
+for size in favicon.ico.sizes():
+    check_tile(favicon.ico.getimage(size), size)
+assert any(p.get('d') == MARK.get('d') for p in ET.parse(ROOT / 'app/icon0.svg').iter(SVG + 'path'))
+for target, size in [('app/icon1.png', 96), ('public/logo/navigator.png', 1024)]:
+    check_png(ROOT / target, size)
+    with Image.open(ROOT / target) as image:
+        check_tile(image, target)
 
 sizes = {16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256}
 ico = Image.open(ICONS / 'windows/Navigator.ico')
 assert ico.ico.sizes() == {(size, size) for size in sizes}
-for size in sizes:
+previous_width = 0
+for size in sorted(sizes):
     frame = ico.ico.getimage((size, size)).convert('RGBA')
     png_path = ICONS / f'windows/png/navigator-{size}.png'
     check_png(png_path, size, mode='RGBA')
     with Image.open(png_path) as png:
         assert ImageChops.difference(frame, png.convert('RGBA')).getbbox(alpha_only=False) is None, size
-    check_tile(frame, png_path)
-    # Keep the rounded transparent exterior and an opaque dark tile.
-    assert frame.getpixel((0, 0))[3] == 0, size
-    r, g, b, a = frame.getpixel((max(1, size // 8), size // 2))
-    assert a == 255 and r < 80 and g < 180 and b < 180, (size, r, g, b, a)
-    bounds = frame.getchannel('A').point(lambda a: 255 if a >= 250 else 0).getbbox()
-    assert bounds and bounds[2] - bounds[0] >= size * 0.8, (size, bounds)
+    # The taskbar and Explorer show through the cutout and around the silhouette.
+    alpha = frame.getchannel('A')
+    center = size // 2
+    assert alpha.getpixel((center, center)) == 0, size
+    assert alpha.getpixel((size // 16, center)) == 0, size
+    for x, y in [(.65, .35), (.35, .65)]:
+        r, g, b, a = frame.getpixel((int(x * size), int(y * size)))
+        assert a == 255 and r < 40 and min(g, b) > 100, (size, r, g, b, a)
+    # The switch to the regular drawing at 36 px must never shrink the mark.
+    left, top, right, bottom = alpha.point(lambda a: 255 if a >= 128 else 0).getbbox()
+    width = right - left
+    assert left == top == size - bottom == size - right and left > 0, size
+    assert width > previous_width and width >= size * 0.83, (size, width)
+    previous_width = width
 
 icns = (ICONS / 'macos/Navigator.icns').read_bytes()
 assert icns[:4] == b'icns' and struct.unpack('>I', icns[4:8])[0] == len(icns)
 with Image.open(ICONS / 'macos/Navigator.icns') as icon, Image.open(ICONS / 'macos/navigator.png') as tile:
     assert ImageChops.difference(icon.convert('RGBA'), tile).getbbox(alpha_only=False) is None
-    check_tile(tile, 'macOS')
+    # Icon Composer shades the translucent lower tip against the teal background.
+    check_tile(tile, 'macOS', min_tip=200)
+    assert tile.getpixel((0, 0))[3] == 0 and tile.getpixel((512, 512))[3] == 255
 assert (ROOT / 'public/logo/desktop/navigator.png').read_bytes() == (ICONS / 'macos/navigator.png').read_bytes()
 for points in [16, 32, 128, 256, 512]:
     for scale in [1, 2]:

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Export the approved Spindle mark into platform-native icon resources.
-Requires Pillow and rsvg-convert or Sharp. Use iconutil on macOS.
+Requires Pillow and rsvg-convert or Sharp. Use Xcode for the Mac icon.
 No application build or development server is started.
 """
 from pathlib import Path
 from copy import deepcopy
+from io import BytesIO
 import json
 import shutil
 import struct
@@ -28,7 +29,7 @@ assert IDENTITY.get('viewBox') == '0 0 100 100' and MARK.get('fill-rule') == 'ev
 MARK_WIDTH = 84
 APPLE_WIDTH = 612
 # The single glass layer needs a little more area at notification size.
-IOS_COMPOSER_WIDTH = 636
+COMPOSER_WIDTH = 636
 # The diagonal tips must both fit inside Android's 66dp circle.
 ANDROID_MARK_DP = 47.5
 BASE = ET.parse(OUT / 'source/macos-tile.svg').getroot()
@@ -156,13 +157,12 @@ def generate_android():
     generate_splash()
 
 
-def desktop_artwork(windows=False, small=False):
+def web_artwork(small=False):
     root = deepcopy(BASE)
-    if windows:
-        # Leave 40px around the 824px body and remove exterior shadows.
-        root.set('viewBox', '64 64 896 896')
-        for child in root:
-            child.attrib.pop('filter', None)
+    # Keep the existing favicon tile and omit the exterior shadow.
+    root.set('viewBox', '64 64 896 896')
+    for child in root:
+        child.attrib.pop('filter', None)
     if small:
         clean_filters(root)
     # Put the white artwork above the tile lighting so it stays neutral.
@@ -171,20 +171,47 @@ def desktop_artwork(windows=False, small=False):
     return element_text(root)
 
 
+def generate_web_icons():
+    small = ROOT / 'app/icon0.svg'
+    write(small, web_artwork(small=True))
+    with TemporaryDirectory() as tmp:
+        regular = Path(tmp) / 'tile.svg'
+        write(regular, web_artwork())
+        render(regular, ROOT / 'public/logo/navigator.png', 1024)
+        render(regular, ROOT / 'app/icon1.png', 96)
+        sizes = [16, 32, 48]
+        for size in sizes:
+            render(small if size <= 32 else regular, Path(tmp) / f'navigator-{size}.png', size)
+        write_ico(ROOT / 'app/favicon.ico', sizes, Path(tmp))
+
+
+def windows_artwork(small=False):
+    # Give the cutout extra room and reduce the gradient range at toolbar sizes.
+    width = 44 if small else 42
+    stops = ('#05A89C', '#008B84', '#00777F') if small else ('#11BCB1', '#058986', '#006078')
+    gradient_id = 'navigator-windows-small-teal' if small else 'navigator-windows-teal'
+    gradient = f'''<linearGradient id="{gradient_id}" x1="85%" y1="15%" x2="15%" y2="85%">
+<stop stop-color="{stops[0]}"/><stop offset=".53" stop-color="{stops[1]}"/><stop offset="1" stop-color="{stops[2]}"/>
+</linearGradient>'''
+    transform = f'translate(24 24) scale({width / MARK_WIDTH}) translate(-50 -50)'
+    mark = f'<g fill="url(#{gradient_id})" transform="{transform}">{element_text(MARK)}</g>'
+    return svg(mark, gradient, '0 0 48 48', 48)
+
+
 def generate_windows():
-    write(OUT / 'windows/navigator.svg', desktop_artwork(windows=True))
-    write(OUT / 'windows/navigator-small.svg', desktop_artwork(windows=True, small=True))
+    write(OUT / 'windows/navigator.svg', windows_artwork())
+    write(OUT / 'windows/navigator-small.svg', windows_artwork(small=True))
     render(OUT / 'windows/navigator.svg', OUT / 'windows/navigator-1024.png', 1024)
     for size in ICO_SIZES:
         target = OUT / f'windows/png/navigator-{size}.png'
         source = 'navigator-small.svg' if size <= 32 else 'navigator.svg'
         render(OUT / 'windows' / source, target, size)
-    write_ico(OUT / 'windows/Navigator.ico', ICO_SIZES)
+    write_ico(OUT / 'windows/Navigator.ico', ICO_SIZES, OUT / 'windows/png')
 
 
-def write_ico(target, sizes):
+def write_ico(target, sizes, png_dir):
     # Every ICO entry is rendered at its exact display size, including fractional DPI.
-    pngs = [(OUT / f'windows/png/navigator-{size}.png').read_bytes() for size in sizes]
+    pngs = [(png_dir / f'navigator-{size}.png').read_bytes() for size in sizes]
     offset = 6 + 16 * len(sizes)
     entries = []
     for size, data in zip(sizes, pngs):
@@ -193,18 +220,73 @@ def write_ico(target, sizes):
     target.write_bytes(struct.pack('<HHH', 0, 1, len(pngs)) + b''.join(entries) + b''.join(pngs))
 
 
-def generate_mobile_ios():
+def generate_apple_icon():
     # Keep the appearance settings editable in Icon Composer. Only the SVG is generated.
-    composer = OUT / 'ios/Navigator.icon'
-    write(composer / 'Assets/Spindle.svg', svg(spindle(IOS_COMPOSER_WIDTH)))
+    composer = OUT / 'apple/Navigator.icon'
+    write(composer / 'Assets/Spindle.svg', svg(spindle(COMPOSER_WIDTH)))
     shutil.copytree(composer, MOBILE_IMAGES / composer.name, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns('.DS_Store'))
     shutil.copyfile(OUT / 'ios/navigator-1024.png', MOBILE_IMAGES / 'icon.png')
 
 
+def generate_macos():
+    # Keep the checked-in ICNS usable on hosts without Xcode. The packaged
+    # app always gets a fresh catalog and fallback from the same helper.
+    mac = OUT / 'macos'
+    if shutil.which('xcrun'):
+        with TemporaryDirectory() as target:
+            subprocess.run(['sh', ROOT / 'scripts/generate-macos-icon.sh', target], check=True)
+            shutil.copyfile(Path(target) / 'Navigator.icns', mac / 'Navigator.icns')
+
+    iconset = mac / 'Navigator.iconset'
+    iconset.mkdir(exist_ok=True)
+    with Image.open(mac / 'Navigator.icns') as icon:
+        # Xcode can omit a 1x representation when an equivalent 2x one exists.
+        frames = {w * scale: (w, h, scale) for w, h, scale in icon.info['sizes']}
+        for points in (16, 32, 128, 256, 512):
+            for scale in (1, 2):
+                size = points * scale
+                source = min(width for width in frames if width >= size)
+                image = icon.icns.getimage(frames[source])
+                if source != size:
+                    image = image.resize((size, size), Image.Resampling.LANCZOS)
+                suffix = '@2x' if scale == 2 else ''
+                image.save(iconset / f'icon_{points}x{points}{suffix}.png', optimize=True, icc_profile=SRGB_PROFILE)
+    shutil.copyfile(iconset / 'icon_512x512@2x.png', mac / 'navigator.png')
+    shutil.copyfile(mac / 'navigator.png', ROOT / 'public/logo/desktop/navigator.png')
+
+
 def generate_mobile_splash():
     for color, target in [('ink', 'splash.png'), ('white', 'splash-dark.png')]:
         shutil.copyfile(MASTER.parent / f'png/navigator-mark-{color}.png', MOBILE_IMAGES / target)
+
+
+def generate_apple_previews():
+    # Only Icon Composer can render both generations. Keep the saved proofs
+    # on other hosts so regenerating Windows or Android never needs Xcode.
+    if not shutil.which('xcode-select'):
+        return
+    developer = Path(subprocess.check_output(['xcode-select', '-p'], text=True).strip())
+    tool = developer.parent / 'Applications/Icon Composer.app/Contents/Executables/ictool'
+    if not tool.is_file():
+        return
+    from PIL import ImageCms
+    previews = OUT / 'apple/previews'
+    previews.mkdir(exist_ok=True)
+    with TemporaryDirectory() as tmp:
+        source = Path(tmp) / 'preview.png'
+        for generation in ('26', '27'):
+            for appearance in ('Default', 'Dark'):
+                subprocess.run([tool, OUT / 'apple/Navigator.icon', '--export-image',
+                                '--output-file', source, '--platform', 'iOS', '--rendition', appearance,
+                                '--design-generation', generation, '--width', '128', '--height', '128',
+                                '--scale', '2'], check=True, stdout=subprocess.DEVNULL)
+                # The native preview uses Display P3. Convert before compositing in sRGB.
+                with Image.open(source) as image:
+                    rgb = ImageCms.profileToProfile(image, BytesIO(image.info['icc_profile']),
+                                                    BytesIO(SRGB_PROFILE), outputMode='RGBA')
+                    rgb.save(previews / f'{generation}-{appearance.lower()}.png',
+                             optimize=True, icc_profile=SRGB_PROFILE)
 
 
 def generate_mobile_android():
@@ -228,7 +310,8 @@ def preview(target, items, gap=48):
         x = 0
         for label, filename, size in items:
             column = max(30, size) + gap
-            icon = Image.open(OUT / filename).convert('RGBA')
+            source = filename[row] if isinstance(filename, tuple) else filename
+            icon = Image.open(OUT / source).convert('RGBA')
             if icon.width != size:
                 icon = icon.resize((size, size), Image.Resampling.LANCZOS)
             sheet.paste(icon, (x + (column - size) // 2, top + (height - size) // 2 - 16), icon)
@@ -238,11 +321,12 @@ def preview(target, items, gap=48):
 
 
 def generate_previews():
+    generate_apple_previews()
     preview('platform-preview.png', [
-        ('macOS', 'macos/Navigator.iconset/icon_256x256.png', 256),
-        ('iOS', 'ios/navigator-1024.png', 206),
+        ('iOS and macOS 26', ('apple/previews/26-default.png', 'apple/previews/26-dark.png'), 192),
+        ('iOS and macOS 27', ('apple/previews/27-default.png', 'apple/previews/27-dark.png'), 192),
         ('Android', 'android/res/mipmap-xxxhdpi/ic_launcher_round.png', 192),
-        ('Windows', 'windows/png/navigator-256.png', 224),
+        ('Windows', 'windows/png/navigator-256.png', 208),
     ], gap=96)
     preview('windows/preview.png', [
         (str(size), f'windows/png/navigator-{size}.png', size) for size in ICO_SIZES
@@ -285,19 +369,6 @@ def generate():
         write(OUT / platform / 'navigator-1024.svg', element_text(root))
         render(OUT / platform / 'navigator-1024.svg', OUT / platform / 'navigator-1024.png', 1024, opaque=True)
 
-    # Preserve the 100px macOS compatibility inset and exterior shadows.
-    write(OUT / 'macos/navigator.svg', desktop_artwork())
-    render(OUT / 'macos/navigator.svg', OUT / 'macos/navigator.png', 1024)
-    shutil.copyfile(OUT / 'macos/navigator.png', ROOT / 'public/logo/desktop/navigator.png')
-    iconset = OUT / 'macos/Navigator.iconset'
-    iconset.mkdir(exist_ok=True)
-    for points in [16, 32, 128, 256, 512]:
-        for scale in [1, 2]:
-            suffix = '@2x' if scale == 2 else ''
-            render(OUT / 'macos/navigator.svg', iconset / f'icon_{points}x{points}{suffix}.png', points * scale)
-    if shutil.which('iconutil'):
-        subprocess.run(['iconutil', '-c', 'icns', str(iconset), '-o', str(OUT / 'macos/Navigator.icns')], check=True)
-
     # iOS universal asset catalog and web-app touch icon.
     catalog = OUT / 'ios/AppIcon.appiconset'
     catalog.mkdir(exist_ok=True)
@@ -305,7 +376,8 @@ def generate():
     write(catalog / 'Contents.json', json.dumps({'images': [{'filename': 'Navigator-1024.png', 'idiom': 'universal', 'platform': 'ios', 'size': '1024x1024'}], 'info': {'author': 'xcode', 'version': 1}}, indent=2) + '\n')
     render(OUT / 'ios/navigator-1024.svg', ROOT / 'app/apple-icon.png', 180, opaque=True)
 
-    generate_mobile_ios()
+    generate_apple_icon()
+    generate_macos()
     generate_mobile_splash()
     generate_android()
     generate_windows()
@@ -317,11 +389,7 @@ def generate():
         write(source, element_text(maskable))
         for size in [192, 512]:
             render(source, ROOT / f'public/web-app-manifest-{size}x{size}.png', size, opaque=True)
-    # Keep the default favicon small. The SVG and touch icon cover larger sizes.
-    write_ico(ROOT / 'app/favicon.ico', [16, 32, 48])
-    shutil.copyfile(OUT / 'windows/navigator-small.svg', ROOT / 'app/icon0.svg')
-    shutil.copyfile(OUT / 'windows/png/navigator-96.png', ROOT / 'app/icon1.png')
-    shutil.copyfile(OUT / 'windows/navigator-1024.png', ROOT / 'public/logo/navigator.png')
+    generate_web_icons()
     generate_previews()
     package_icons()
     print('Generated macOS, Android, Windows and iOS icon assets in assets/icons/.')
@@ -336,7 +404,7 @@ if __name__ == '__main__':
     platform.add_argument('--mobile-ios-only', action='store_true', help='Refresh the Icon Composer layer and Expo icons')
     args = parser.parse_args()
     if args.mobile_ios_only:
-        generate_mobile_ios()
+        generate_apple_icon()
         print('Updated the Spindle layer, Expo icon package and PNG fallback.')
     elif args.windows_only:
         generate_windows()

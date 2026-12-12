@@ -50,9 +50,8 @@ env:
   NAVIGATOR_DELTA_BASE_TAG: ${{ inputs.delta_base_tag }}
 
 jobs:
-  # Aether's supported toolchain is newer than the shell's release linker.
-  # Build only the Swift library here and carry its verified bytes into the
-  # existing Apple Silicon packaging job.
+  # Aether and Icon Composer use a newer Xcode than the shell's release linker.
+  # Carry both sets of resources in the same verified archive.
   macos-aether:
     if: inputs.platform == 'all' || inputs.platform == 'macos'
     runs-on: xcode-27
@@ -76,9 +75,10 @@ jobs:
           key: aether-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.version }}-${{ hashFiles('desktop/macos/aether/Package.resolved') }}-${{ hashFiles('desktop/macos/aether/Package.swift', 'desktop/macos/aether/Sources/**') }}
           restore-keys: |
             aether-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.swift.outputs.version }}-${{ hashFiles('desktop/macos/aether/Package.resolved') }}-
-      - name: Build and verify portable Aether frameworks
+      - name: Build portable Aether frameworks and compile the Mac icon
         run: |
           node scripts/package-aether.mjs "$RUNNER_TEMP/AetherContents" release
+          sh scripts/generate-macos-icon.sh "$RUNNER_TEMP/AetherContents/Resources"
           mkdir -p "$RUNNER_TEMP/aether-artifact"
           ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/AetherContents" "$RUNNER_TEMP/aether-artifact/AetherContents.zip"
           cd "$RUNNER_TEMP/aether-artifact"
@@ -170,7 +170,7 @@ jobs:
         run: node scripts/prepare-update-base.mjs macos
         env:
           GH_TOKEN: ${{ github.token }}
-      - name: Download same-commit verified Aether library
+      - name: Download verified Aether and icon resources for this commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

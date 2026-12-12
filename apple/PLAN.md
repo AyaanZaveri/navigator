@@ -193,7 +193,7 @@ Done: playback reporting, AetherEngine behind `PlayerEngine`, the player chrome,
 | Hero elastic stretch at the top and finger-linked crossfade | `DESIGN.md`, Home |
 | Progressive artwork reveal and logo fitting | `lib/progressive-artwork.ts`, `lib/wordmark-alpha.ts` |
 | Open source licenses screen | `app/licenses/`, `lib/open-source-licenses.json` |
-| App icon from `assets/icons/ios` | `DESIGN.md`, App icon |
+| App icon from `assets/icons/apple/Navigator.icon` | `DESIGN.md`, App icon |
 | Accessibility pass: VoiceOver labels, Dynamic Type, Reduce Motion | `MOBILE-ROADMAP.md`, batch 8 |
 
 Leave out the developer screens (`design-system`, `playback-lab`, `preview-bench`, `artwork-benchmark`). Use SwiftUI previews instead.

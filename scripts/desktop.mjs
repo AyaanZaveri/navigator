@@ -90,15 +90,19 @@ try {
             await cp(join(sparkle, "LICENSE"), join(resources, "licenses", "Sparkle.txt"));
             const updateKey = (await readFile(join(desktop, "macos", "update-public-key.txt"), "utf8")).trim();
             if (!/^[A-Za-z0-9+/]{43}=$/.test(updateKey)) throw new Error("Invalid macOS update public key");
-            await run("sh", [join(root, "scripts", "generate-macos-icon.sh")]);
-            await cp(join(root, "build", "icon.icns"), join(resources, "Navigator.icns"));
+            // CI carries the Xcode-generated icon in the verified Aether resources.
+            if (!await exists(join(resources, "Assets.car"))) {
+                await run("sh", [join(root, "scripts", "generate-macos-icon.sh"), resources]);
+            }
+            await access(join(resources, "Navigator.icns"));
             await writeFile(join(bundle, "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>app.navigator.desktop</string>
 <key>CFBundleName</key><string>Navigator</string>
 <key>CFBundleExecutable</key><string>navigator-desktop</string>
-<key>CFBundleIconFile</key><string>Navigator.icns</string>
+<key>CFBundleIconFile</key><string>Navigator</string>
+<key>CFBundleIconName</key><string>Navigator</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>${version}</string>
 <key>CFBundleVersion</key><string>${version}</string>

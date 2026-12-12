@@ -52,5 +52,5 @@
       ]
     }
   ],
-  "supported-platforms": { "squares": ["iOS"] }
+  "supported-platforms": { "squares": "shared" }
 }
