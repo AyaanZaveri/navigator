@@ -1,87 +1,140 @@
-<div align="center">
-  <h1><img src="docs/media/navigator-banner.png" width="100%" alt="Navigator, an open-source media player" /></h1>
+<h1 align="center">
+  <img src="docs/media/navigator-banner.png" width="100%" alt="Navigator, an open-source media player">
+</h1>
 
-  A fairly polished Stremio client with an assistant built in
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/accounts-dark.png">
+    <img src="docs/media/accounts-light.png" width="305" alt="Jellyfin, Stremio and Nuvio">
+  </picture>
+</p>
 
-  <p>
-    <img src="https://img.shields.io/badge/Next.js-000000?logo=nextdotjs&logoColor=white" alt="Next.js" />
-    <img src="https://img.shields.io/badge/React-149ECA?logo=react&logoColor=white" alt="React" />
-    <img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
-    <img src="https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white" alt="Rust" />
-    <img src="https://img.shields.io/badge/Tailwind_CSS-06B6D4?logo=tailwindcss&logoColor=white" alt="Tailwind CSS" />
-    <img src="https://img.shields.io/badge/Motion-FFF000?logo=framer&logoColor=black" alt="Motion" />
-  </p>
+<p align="center">
+  Bring your libraries together and pick up where you left off.
+</p>
 
-  <p>
-    <img src="https://img.shields.io/badge/Stremio-7B5BF5" alt="Stremio" />
-    <img src="https://img.shields.io/badge/AI_SDK-000000?logo=vercel&logoColor=white" alt="AI SDK" />
-    <img src="https://img.shields.io/badge/TinyFish-0D9488" alt="TinyFish" />
-    <img src="https://img.shields.io/badge/mpv-691F69?logo=mpv&logoColor=white" alt="mpv" />
-    <a href="LICENSE"><img src="https://img.shields.io/badge/Web-GPL--3.0-blue" alt="Web license: GPL-3.0" /></a>
-    <a href="desktop/THIRD-PARTY.md"><img src="https://img.shields.io/badge/Desktop-AGPL--3.0-blue" alt="Desktop license: AGPL-3.0" /></a>
-  </p>
+<p align="center">
+  <a href="https://navigator-strm.vercel.app"><strong>Web app</strong></a> ·
+  <a href="https://github.com/AyaanZaveri/navigator/releases/latest"><strong>Desktop</strong></a> ·
+  <a href="#mobile">Mobile</a> ·
+  <a href="#run-locally">Run&nbsp;locally</a>
+</p>
 
-  <p><a href="desktop/README.md">Desktop</a> · <a href="mobile/README.md">Expo mobile</a> · <a href="apple/README.md">Native Apple prototype</a></p>
-</div>
+## Start watching
 
-## Demo
+You can browse before signing in. To watch, connect your Jellyfin server or use your Stremio or Nuvio add-ons. If you use more than one service, add them in **Settings → Accounts**. Navigator keeps your progress in sync on web and desktop.
 
-https://github.com/user-attachments/assets/697d0384-1f3b-45df-8cd4-6d2bb6405e46
+| Platform | Getting started |
+| --- | --- |
+| [Web](https://navigator-strm.vercel.app) | Open Navigator in your browser or [watch the demo](https://github.com/user-attachments/assets/697d0384-1f3b-45df-8cd4-6d2bb6405e46). |
+| [Mac](https://github.com/AyaanZaveri/navigator/releases/latest) | On an Apple silicon Mac with macOS 13.5 or later, unzip the app and drag it to Applications. |
+| [Windows](https://github.com/AyaanZaveri/navigator/releases/latest) | On Windows 11 x64, run the setup installer or extract the entire portable ZIP. |
 
-## What it does
+> [!TIP]
+> **Jellyfin on your home network?** Use the desktop app or [run Navigator locally](#run-locally). The hosted web app needs a public server address.
 
-- **Browse and watch.** Your Stremio library, addons, and watch progress in one place.
-- **Ask Navigator.** Find a title, look up an episode from a description, or ask about what you're watching. Bring your own AI provider, including Ollama for local setups.
-- **Web research with TinyFish.** Optionally search the web and read sources to help identify an episode from the details you remember or answer questions about a title.
-- **Find the scene.** Jump to a moment or get an explanation using available subtitles.
-- **Make it yours.** Light and dark themes, artwork colors, and subtitle appearance and timing controls.
-- **Native playback.** The desktop app uses mpv.
+## In the player
 
-Sign in with your Stremio account and configure your addons. AI features need a provider configured in Settings; scene features depend on subtitle availability.
+Looking for a 4K stream with Dolby Vision? Open **Filters** and select **2160p** and **Dolby Vision** together. You can also filter by source, codec and audio format.
 
-For the desktop app (Windows and macOS), add your own TMDB key after installation. Get an **API Read Access Token** from [TMDB’s API settings](https://www.themoviedb.org/settings/api), then open **Settings → Connections → TMDB**, paste it into **TMDB read access token**, and select **Save token**. This enables TMDB browsing, search, title details, and artwork. Navigator uses the selected metadata provider (TMDB or Cinemeta) for add-on titles when it can find a match. Turn on **Prefer add-on metadata** in **Settings → Connections → Metadata and artwork** to use add-on artwork and title details instead.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/stream-filters-dark.png">
+  <img src="docs/media/stream-filters-light.png" width="530" alt="Stream filters include Dolby Vision, HDR10+, Dolby Atmos, DTS:X and AV1">
+</picture>
 
-## Mobile app
+These labels describe the stream. Playback depends on your player, display and audio setup. The desktop app uses **mpv** by default.
 
-A mobile app for iPhone, iPad and Android is a work in progress. It is a separate Expo app in [`mobile/`](mobile/README.md). It is not ready for daily use yet. It uses Media3 ExoPlayer on Android and AetherEngine on iOS.
+- **Find your spot.** Drag the timeline to preview a scene before you jump.
+- **Get to the episode.** Skip intros, recaps and credits when [timings are available](docs/skip-provider-audit.md).
+- **Fix late subtitles.** Adjust the delay while you watch, or change the text size, color and outline.
+- **Check how much is left.** Click the runtime to switch between total duration and time remaining.
 
-The [native Apple prototype](apple/README.md) in [`apple/`](apple/) is a separate SwiftUI app for iPhone, iPad and Apple TV. It connects to Jellyfin servers and includes native playback. It does not replace the Expo app yet.
+<details>
+<summary><strong>Player shortcuts</strong></summary>
 
-The older WebView apps for Android and iOS are retired. Their source remains in the Git history.
+| Key | Action |
+| --- | --- |
+| <kbd>K</kbd> | Play or pause |
+| <kbd>←</kbd> / <kbd>→</kbd> | Seek backward or forward |
+| <kbd>C</kbd> | Toggle subtitles |
+| <kbd>M</kbd> | Mute or unmute |
+| <kbd>F</kbd> | Enter or leave full screen |
+
+</details>
+
+## <img src="public/logo/navigator-header.png" height="24" alt=""> Ask Navigator
+
+> Which episode of *Nathan for You* has Jimmy Kimmel?
+
+Press <kbd>⌘</kbd> + <kbd>K</kbd> on Mac or <kbd>Ctrl</kbd> + <kbd>K</kbd> on Windows and describe the bit you remember. If the video has subtitles, you can also ask Navigator to explain a scene or [jump to a line of dialogue](docs/navigator-tool-reliability.md).
+
+Choose an AI provider or turn off the assistant in **Settings → Navigator**. On desktop or a local development server, you can use Ollama to run a model on your computer.
+
+<details>
+<summary><strong>Optional artwork and web search</strong></summary>
+
+- **Artwork and title details.** Navigator can browse with Cinemeta without a key. To use TMDB, get an [API Read Access Token](https://www.themoviedb.org/settings/api) and save it in **Settings → Connections → Metadata and artwork**. Turn on **Prefer add-on metadata** to use your add-ons’ posters and descriptions when available.
+- **Web search.** Connect [TinyFish](https://agent.tinyfish.ai/api-keys) in **Settings → Connections**, then turn on **Use TinyFish web search** in **Settings → Navigator**.
+
+</details>
+
+## Mobile
+
+Both mobile apps are in development. This short film shows the native Jellyfin app for iPhone and iPad.
+
+[![Watch the film showing Navigator on iPhone and iPad](docs/media/navigator-iphone-ipad.png)](docs/media/reddit/dark/demo-16x9.mp4?raw=true)
+
+<p align="center">
+  <a href="docs/media/reddit/dark/demo-16x9.mp4?raw=true">Watch the film</a> (51s, MP4) ·
+  <a href="docs/media/reddit/dark/overview.png">Screenshots</a>
+</p>
+
+### iPhone and iPad
+
+In the [native Apple app](apple/README.md), tap **Download episode** to save one episode or hold it to [download a whole season](apple/docs/downloads.md). Your Jellyfin server needs to allow downloads.
+
+On iOS and iPadOS 26 or later, Ask Navigator runs on your device when Apple Intelligence is turned on. Apple TV support is experimental.
+
+### Android
+
+I’m a Pixel user, so I’m especially excited about this one. **A native Android app is coming soon.**
+
+For now, the [Expo app](mobile/README.md) runs on Android, iPhone and iPad. It connects to Jellyfin by default. For Stremio add-ons, build with `NAVIGATOR_DISTRIBUTION=full`.
 
 ## Run locally
 
-You'll need Node.js 22+.
+For the web app, you’ll need Node.js 22 or later and npm.
 
 ```sh
 git clone https://github.com/AyaanZaveri/navigator.git
 cd navigator
 npm ci
-cp .env.example .env.local
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). You can set up AI and a TMDB artwork token in Settings; shared server keys are optional for local use.
+Open [localhost:3000](http://localhost:3000). You can start browsing without API keys.
 
-Visitors can browse the home screen, search, and TMDB title details before signing in. Set `TMDB_API_READ_ACCESS_TOKEN` on hosted deployments to populate guest discovery. Guests prefer that shared key over any previous account's saved token. The home screen includes weekly trends, top-rated movies and shows, and regional Netflix catalogs sorted by TMDB popularity. `TMDB_WATCH_REGION` selects the provider region (default `US`); these rows are not Netflix's own Top 10 chart. The top-right sign-in dialog supports Stremio's official device linking or email/password and connects add-ons, library, and Continue Watching.
+<details>
+<summary><strong>Host your own web app</strong></summary>
 
-For web research, connect TinyFish in Settings and enable web search. You can also provide a shared key through `TINYFISH_API_KEY` in your environment file.
+Generate a secret with `openssl rand -hex 32`. Save the result as `NAVIGATOR_SESSION_SECRET` in your host’s secret store. Keep it private and use the same value across restarts and replicas.
 
-For production, set `NAVIGATOR_SESSION_SECRET` with `openssl rand -hex 32`, then run `npm run build` and `npm start`. See the [environment example](.env.example), [security setup](docs/security-hardening.md), and [Cloudflare guide](docs/cloudflare.md).
+| Optional variable | What it does |
+| --- | --- |
+| `TMDB_API_READ_ACCESS_TOKEN` | Enables TMDB discovery, search and artwork for guests. |
+| `TMDB_WATCH_REGION` | Sets the region for streaming catalogs. The default is `US`. TMDB popularity sets the order of Netflix rows. |
+| `TINYFISH_API_KEY` | Provides a shared key for web search. |
 
-## A few more things
+For a Node.js deployment, run `npm run build` and then `npm start`.
 
-- [Desktop setup and packaging](desktop/README.md)
-- [How Navigator finds episodes and scenes](docs/navigator-tool-reliability.md)
-- [Vercel Analytics and Speed Insights](docs/vercel-analytics.md)
-- [Skip timing providers and credits](docs/skip-provider-audit.md)
+[Environment variables](.env.example) · [Session configuration](docs/security-hardening.md#session-configuration) · [Cloudflare Workers](docs/cloudflare.md) · [Vercel analytics](docs/vercel-analytics.md)
 
-Bugs, ideas, and pull requests are welcome.
+</details>
 
-## Project history
+## Contributing
 
-Navigator is the successor to Finetic. The original implementation is on the [finetic-legacy branch](https://github.com/AyaanZaveri/navigator/tree/finetic-legacy).
+Found a bug? [Open an issue](https://github.com/AyaanZaveri/navigator/issues/new) with your device, app version and the steps to reproduce it. Please leave out tokens, private server addresses and stream URLs. Ideas and pull requests are welcome too.
 
-## License
+[Desktop development](desktop/README.md#development) · [Desktop builds](docs/desktop-actions-builds.md) · [Playback sync](docs/stremio-playback-sync.md) · [Web playback](docs/webgpu-playback.md)
 
-The web app is [GPL-3.0](LICENSE); the desktop shell is [AGPL-3.0](desktop/THIRD-PARTY.md). See [third-party credits](THIRD-PARTY.md) for the libraries, assets, and other work used here.
+Navigator started as [Finetic](https://github.com/AyaanZaveri/navigator/tree/finetic-legacy). The web app uses [GPL-3.0](LICENSE) and the desktop shell uses [AGPL-3.0](desktop/THIRD-PARTY.md). See [third-party credits](THIRD-PARTY.md) for libraries, artwork and trademarks.
