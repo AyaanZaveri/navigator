@@ -6,7 +6,7 @@ Use the five dark squares on [r/jellyfin](https://www.reddit.com/r/jellyfin/) wi
 
 1. Use the files in [dark/gallery](dark/gallery/) or unzip Gallery-Dark.zip and select the five files in filename order. Gallery-Light.zip contains the same sequence in light mode.
 2. The third file is an animated GIF. [Reddit supports up to 20 images or GIFs in one gallery](https://redditinc.com/news/introducing-reddit-image-galleries). If the composer rejects the animation or shows it incorrectly, replace slide three with the [dark still](dark/seek-still.png) or the [light still](light/seek-still.png). Playback can vary by client. The [current Help page](https://support.reddithelp.com/hc/en-us/articles/15484546290068-Community-settings) describes galleries as static slideshows and lists video as a separate post type.
-3. Use the MP4 as a standalone post where native video is enabled. Each is a silent 22-second loop, 1080 × 1080 at 60 fps. The opening identifies Navigator. The camera moves in on Download episode, follows the seek preview, then shows Skip intro appearing in the same landscape frame. The closing shot follows the Severance answer back to the cover.
+3. Use the MP4 as a standalone post where native video is enabled. Each is a silent 30-second loop, 1080 × 1080 at 60 fps. A long press on Download episode opens five options. The player shows thumbnail seeking and a tap on Skip intro. Ask Navigator answers “Who created Severance?” before the film returns to the cover.
 4. Describe what people can try now, how they can install it and one specific question for feedback. The [Apple README](https://github.com/AyaanZaveri/navigator/tree/main/apple) describes a prototype. Keep the distribution status accurate. The existing 250+ star line refers to the overall Navigator repository.
 5. Write the post in your own words. Describe the actual use of AI in development and in preparing the screenshots, layouts, animation and draft. See [Jellyfin’s project policy](https://jellyfin.org/docs/general/contributing/llm-policies/) and the moderator reminder on this [recent client announcement](https://www.reddit.com/r/jellyfin/comments/1wcn6wn/). Keep server addresses, account details and credentials out of demonstrations.
 
@@ -31,7 +31,7 @@ Skip a generic Jellyfin launch post in [r/Stremio](https://www.reddit.com/r/Stre
 
 ## Visual choices
 
-The video uses the same front views as the gallery. Custom 3D geometry adds the sides and edge reflections during turns. The device sides are approximations. The seek and skip sequences use recordings from Navigator. Motion blur follows the camera movement. The cover, download screen and assistant use still captures.
+The video uses the same front views as the gallery. Custom 3D geometry adds the sides and edge reflections during turns. The device sides are approximations. The cover uses a still capture. The feature shots use recordings from Navigator on iPhone and iPad simulators. The edit adds touch indicators and camera motion blur. It speeds up seeking and typing, trims buffering and shortens the wait for the answer. The timing does not measure app performance.
 
 The [2024 Apple keynote grids](https://512pixels.net/2024/06/wwdc24-the-os-bento-boxes/) and [2025 examples](https://www.macstories.net/news/wwdc-2025-all-the-small-things-bento-box-version/) informed the narrow gutters, shared radius and flat surfaces. The new banners are 2954 × 1492 pixels.
 
