@@ -196,3 +196,25 @@ wait_for '(() => {
   const pill = document.querySelector("[data-slot=media-player-speed-boost][aria-hidden=true]");
   return document.querySelector("video")?.playbackRate === 1 && pill && getComputedStyle(pill).visibility === "hidden";
 })()'
+
+# The right-click menu and its external-player submenu are both sampled-glass
+# surfaces. Each must clip its window-sized glass canvas: an unclipped canvas
+# covered the whole window, hid the main menu and squared the corners.
+agent-browser open "$base_url?__stage=1&__state=open-in-windows&__windowsGlass=1"
+wait_for "(() => {
+  const menus = [...document.querySelectorAll('[role=menu][data-player-native-glass]')];
+  const main = menus.find(menu => menu.getAttribute('aria-label') === 'Player actions');
+  const sub = menus.find(menu => menu.getAttribute('aria-label') === 'Open in external player');
+  if (!main || !sub || !window.workbenchGlassActive) return false;
+  const clipped = [main, sub].every(menu => {
+    const canvas = menu.querySelector(':scope > [data-browser-glass-frame]');
+    const rect = menu.getBoundingClientRect();
+    return menu.hasAttribute('data-browser-glass') && canvas?.width === 320
+      && canvas.offsetParent === menu
+      && getComputedStyle(menu).overflow.startsWith('hidden')
+      && parseFloat(getComputedStyle(menu).borderTopLeftRadius) >= 8
+      && rect.width > 100 && rect.height > 60;
+  });
+  return clipped;
+})()"
+agent-browser screenshot "$capture_dir/context-menu-external-players.png"
