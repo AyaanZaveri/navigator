@@ -1,11 +1,22 @@
 # Navigator for iPhone and iPad
 
-These are the final Reddit layouts for the [native Apple client](../../../apple/README.md). Each gallery folder contains exactly five files in upload order. The overview and video are separate formats.
+Use the **16:9 launch film** for the [native Apple client](../../../apple/README.md) on the web and in landscape players. The square edit gives the phone more space in a narrow feed. Both formats run for 48 seconds at 60 fps without sound.
 
-| Theme | Five slides | Wide overview | Launch film | Still for slide 3 |
-| --- | --- | --- | --- | --- |
-| Dark | [Gallery](dark/gallery/) | [PNG](dark/overview.png) | [MP4](dark/demo.mp4) | [PNG](dark/seek-still.png) |
-| Light | [Gallery](light/gallery/) | [PNG](light/overview.png) | [MP4](light/demo.mp4) | [PNG](light/seek-still.png) |
+| Theme | 1920 × 1080 | 1080 × 1080 |
+| --- | --- | --- |
+| Dark | [Film](dark/demo-16x9.mp4) · [Thumbnail](dark/thumbnail-16x9.png) | [Film](dark/demo.mp4) · [Thumbnail](dark/thumbnail.png) |
+| Light | [Film](light/demo-16x9.mp4) · [Thumbnail](light/thumbnail-16x9.png) | [Film](light/demo.mp4) · [Thumbnail](light/thumbnail.png) |
+
+The widescreen edit puts the Navigator icon and name beside the iPad. The square edit places the name above the iPad. Each thumbnail shows the matching frame at 11.95 seconds.
+
+## Reddit galleries
+
+Each gallery folder contains five files in upload order. The overview is a separate image.
+
+| Theme | Five slides | Wide overview | Still for slide 3 |
+| --- | --- | --- | --- |
+| Dark | [Gallery](dark/gallery/) | [PNG](dark/overview.png) | [PNG](dark/seek-still.png) |
+| Light | [Gallery](light/gallery/) | [PNG](light/overview.png) | [PNG](light/seek-still.png) |
 
 ![Dark overview of Navigator, downloads, seeking, intro skipping and Ask Navigator](dark/overview.png)
 
@@ -15,7 +26,7 @@ These are the final Reddit layouts for the [native Apple client](../../../apple/
 
 Start with the Severance cover. Slide three is an animated GIF. If the Reddit preview does not play it, replace it with the matching still.
 
-For a video post, choose one of the 48-second silent films. Light passes through smoke and falls on fine black sand. An iPad rises into the beam. The library appears as the screen wakes. A long press on an episode opens the download options. After a tap on Download episode, the card shows the progress ring, transfer size and speed.
+For a video post, choose one film. Light passes through smoke and falls on fine black sand. An iPad rises into the beam. The library appears as the screen wakes. A long press on an episode opens the download options. After a tap on Download episode, the card shows the progress ring, transfer size and speed.
 
 “Find the moment.” introduces thumbnail seeking. “Skip the intro.” appears above the landscape phone. After playback resumes, the Ask Navigator title fills the frame. It clears before the user types the question. The films use edited simulator recordings. The edit skips file selection, shortens waits and fills three brief gaps in the seek preview. The timing does not measure app performance.
 
@@ -33,4 +44,4 @@ python3 docs/media/reddit/export.py
 
 Open `exports/Preview-Dark.html` or `exports/Preview-Light.html` in this folder. Each offline preview includes the post draft, the slide downloads and the corresponding ZIP. The script also writes `Gallery-Dark.zip` and `Gallery-Light.zip` in `exports/`. Git ignores this directory to avoid storing the same media three times.
 
-The exporter packages the finished slides. If a screenshot changes, update the corresponding overview and video as well.
+The exporter packages the finished slides. If a screenshot changes, update the corresponding overview and both video formats.

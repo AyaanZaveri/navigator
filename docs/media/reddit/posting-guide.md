@@ -6,7 +6,7 @@ Use the five dark squares on [r/jellyfin](https://www.reddit.com/r/jellyfin/) wi
 
 1. Use the files in [dark/gallery](dark/gallery/) or unzip Gallery-Dark.zip and select the five files in filename order. Gallery-Light.zip contains the same sequence in light mode.
 2. The third file is an animated GIF. [Reddit supports up to 20 images or GIFs in one gallery](https://redditinc.com/news/introducing-reddit-image-galleries). If the composer rejects the animation or shows it incorrectly, replace slide three with the [dark still](dark/seek-still.png) or the [light still](light/seek-still.png). Playback can vary by client. The [current Help page](https://support.reddithelp.com/hc/en-us/articles/15484546290068-Community-settings) describes galleries as static slideshows and lists video as a separate post type.
-3. Use one MP4 as a standalone post where native video is enabled. Each silent film runs for 48 seconds at 1080 × 1080 and 60 fps. For a thumbnail, use the frame at 11.95 seconds. It shows the Navigator name, the platform and the iPad. The opening frame is dark.
+3. Use one MP4 where the community allows video. Start with the 16:9 film (1920 × 1080). Use the square edit (1080 × 1080) for a taller view in a narrow feed. Both run for 48 seconds at 60 fps without sound. If the player lets you choose a thumbnail, use the matching PNG from 11.95 seconds. It shows the app name, platform and iPad. The opening frame is dark.
 4. Describe what people can try now, how they can install it and one specific question for feedback. The [Apple README](https://github.com/AyaanZaveri/navigator/tree/main/apple) describes a prototype. Keep the distribution status accurate. The existing 250+ star line refers to the overall Navigator repository.
 5. Write the post in your own words. Describe the actual use of AI in development and in preparing the screenshots, layouts, animation and draft. See [Jellyfin’s project policy](https://jellyfin.org/docs/general/contributing/llm-policies/) and the moderator reminder on this [recent client announcement](https://www.reddit.com/r/jellyfin/comments/1wcn6wn/). Keep server addresses, account details and credentials out of demonstrations.
 
@@ -31,7 +31,9 @@ Skip a generic Jellyfin launch post in [r/Stremio](https://www.reddit.com/r/Stre
 
 ## Visual choices
 
-A shaft of light passes through smoke from the upper right. Three pulses lift fine grains of black sand. The iPad casts a shadow as it rises into the light. Its screen wakes to the full library. Both films return to the same pool of light for the closing shot.
+The 16:9 film places the icon, name and platform to the left of the iPad. The square edit places the title above a smaller iPad with more room at the top. See the [films and thumbnails](README.md) for both themes.
+
+A shaft of light passes through smoke from the upper right. Three pulses lift fine grains of black sand. The iPad casts a shadow as it rises into the light. Its screen wakes to the full library. All four exports return to the same pool of light for the closing shot.
 
 The device models are custom approximations made in Blender. A local Metal renderer adds the smoke, shadows and motion blur. The background picks up a faint tint from the artwork, seek preview and player. The renderer mixes this color into the neutral background at 23.5% in light mode and 54.5% in dark mode. The opening beam has separate lighting controls. The filter samples frames on both sides of each displayed frame to keep the lighting in sync.
 
