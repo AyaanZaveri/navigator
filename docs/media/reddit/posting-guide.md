@@ -31,11 +31,13 @@ Skip a generic Jellyfin launch post in [r/Stremio](https://www.reddit.com/r/Stre
 
 ## Visual choices
 
-A narrow beam of light moves across fine black sand. Three pulses lift the grains from the glass. The camera pulls back as the grains trace the posters in the iPad library. The Pluribus poster lights up first. The device models are custom approximations made in Blender. A local Metal renderer adds the lighting, haze and motion blur. The background picks up the color of the Pluribus artwork, the seek preview and the player. Both themes close on the Navigator icon above the black sand. The grains settle as the film loops.
+A shaft of light passes through smoke from the upper right. Three pulses lift fine grains of black sand. The iPad casts a shadow as it rises into the light. Its screen wakes to the full library. Both films return to the same pool of light for the closing shot.
 
-The screens use Navigator recordings from iPad and iPhone simulators. Touch indicators mark the poster tap, the episode hold, Download episode and Send. The camera stays on the selected episode as its progress ring, transfer size and speed change. It follows the seek preview, moves in on the native Skip intro animation and pulls back as playback resumes. The phone turns upright for Ask Navigator.
+The device models are custom approximations made in Blender. A local Metal renderer adds the smoke, shadows and motion blur. The ambient light follows the artwork, seek preview and player. The filter samples frames on both sides of each displayed frame to keep the lighting in sync.
 
-The edit skips file selection and cuts ahead in the same transfer. It retimes scrolling, seeking and typing. It trims buffering, the end of the opening credits and the wait for the answer. The edit keeps the recorded question visible across a five-frame gap as the card expands. The timing does not measure app performance.
+The screens use Navigator recordings from iPad and iPhone simulators. Touch indicators mark the poster tap, the episode hold, Download episode, Skip intro and Send. The camera follows the download on the episode card and the preview on the timeline. The landscape phone stays level as the blue Brooklyn Nine-Nine title comes into focus. A close view shows the Skip intro press. After playback resumes, the landscape phone fades and an upright phone appears beside Ask Navigator.
+
+The edit skips file selection and cuts ahead in the same transfer. It shortens scrolling, typing, buffering, the opening credits and the wait for the answer. It uses adjacent recorded images to fill three gaps in the seek preview, 12 frames in total. It also keeps the question visible across a five-frame gap as the answer card expands. The timing does not measure app performance.
 
 The [2024 Apple keynote grids](https://512pixels.net/2024/06/wwdc24-the-os-bento-boxes/) and [2025 examples](https://www.macstories.net/news/wwdc-2025-all-the-small-things-bento-box-version/) informed the narrow gutters, shared radius and flat surfaces. The new banners are 2954 × 1492 pixels.
 

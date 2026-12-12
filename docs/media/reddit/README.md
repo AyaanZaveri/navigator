@@ -15,9 +15,9 @@ These are the final Reddit layouts for the [native Apple client](../../../apple/
 
 Start with the Severance cover. Slide three is an animated GIF. If the Reddit preview does not play it, replace it with the matching still.
 
-For a video post, choose one of the 48-second silent films. A narrow light catches fine black sand as it lifts from the glass. The grains settle into the outlines of posters. The iPad library lights up one poster at a time. A long press on an episode opens the download options. After a tap on Download episode, the card shows the progress ring, transfer size and speed. The iPhone shows thumbnail seeking, the Skip intro press and the answer to a typed question in Ask Navigator.
+For a video post, choose one of the 48-second silent films. Light passes through smoke and falls on fine black sand. An iPad rises into the beam. The library appears as the screen wakes. A long press on an episode opens the download options. After a tap on Download episode, the card shows the progress ring, transfer size and speed.
 
-The films use simulator recordings. The edit skips file selection and shortens the transfer, typing and wait times. The timing does not measure app performance.
+The iPhone shows thumbnail seeking and the Skip intro button. Playback resumes before the view shifts to Ask Navigator. The films use edited simulator recordings. The edit skips file selection, shortens waits and fills three brief gaps in the seek preview. The timing does not measure app performance.
 
 Review the [draft text](post.txt) and [community guide](posting-guide.md) before posting. Check the release status, star count and current subreddit rules. Describe the development process and AI assistance in your own words.
 
