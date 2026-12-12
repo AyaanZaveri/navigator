@@ -200,8 +200,22 @@ wait_for '(() => {
 # The right-click menu and its external-player submenu are both sampled-glass
 # surfaces. Each must clip its window-sized glass canvas: an unclipped canvas
 # covered the whole window, hid the main menu and squared the corners.
+# `agent-browser wait --fn` prints a false result and still succeeds, so this
+# check polls until the expression is exactly true and fails the job otherwise.
+expect_true() {
+  local deadline=$((SECONDS + 30)) result=""
+  while (( SECONDS < deadline )); do
+    result="$(agent-browser eval "$1" 2>/dev/null | tail -n 1 || true)"
+    if [[ "$result" == "true" ]]; then return 0; fi
+    sleep 1
+  done
+  echo "Expected true, last result: $result" >&2
+  agent-browser screenshot "$capture_dir/failure.png" || true
+  return 1
+}
+
 agent-browser open "$base_url?__stage=1&__state=open-in-windows&__windowsGlass=1"
-wait_for "(() => {
+expect_true "(() => {
   const menus = [...document.querySelectorAll('[role=menu][data-player-native-glass]')];
   const main = menus.find(menu => menu.getAttribute('aria-label') === 'Player actions');
   const sub = menus.find(menu => menu.getAttribute('aria-label') === 'Open in external player');
