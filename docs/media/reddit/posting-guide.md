@@ -41,7 +41,7 @@ The [2024 Apple keynote grids](https://512pixels.net/2024/06/wwdc24-the-os-bento
 | Elevation | Two shadows and an outline | None |
 | Light surround | #f3f5f7 to #e8edf1 | #e9e9eb |
 | Dark surround | #1c2024 to #101317 | #000000 |
-| Dark cover | Blue glow from the Severance artwork | 68% of the original glow, with a softer blue tint behind the headline |
+| Dark cover | Blue glow from the Severance artwork | 68% glow strength with a wider fade from blue to charcoal beside the phone |
 | Dark Skip tile | Copper glow | 71% of the original glow |
 | Dark Ask tile | Olive and teal glow | 81% of the original glow |
 | Light cover | #f8fcfb with blue gradients | #fdfefe with 30% of the original tint |
