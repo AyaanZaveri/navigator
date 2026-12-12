@@ -31,7 +31,7 @@ Skip a generic Jellyfin launch post in [r/Stremio](https://www.reddit.com/r/Stre
 
 ## Visual choices
 
-Three vibrations lift the sand from the glass. The camera pulls back as the grains trace the posters in the iPad library. The Pluribus poster lights up first. The device models are custom approximations made in Blender. A local Metal renderer adds the lighting, haze and motion blur. The background picks up the color of the Pluribus artwork, the seek preview and the player. The grains return around the Navigator icon, then settle back onto the glass as the film loops.
+A narrow beam of light moves across fine black sand. Three pulses lift the grains from the glass. The camera pulls back as the grains trace the posters in the iPad library. The Pluribus poster lights up first. The device models are custom approximations made in Blender. A local Metal renderer adds the lighting, haze and motion blur. The background picks up the color of the Pluribus artwork, the seek preview and the player. Both themes close on the Navigator icon above the black sand. The grains settle as the film loops.
 
 The screens use Navigator recordings from iPad and iPhone simulators. Touch indicators mark the poster tap, the episode hold, Download episode and Send. The camera stays on the selected episode as its progress ring, transfer size and speed change. It follows the seek preview, moves in on the native Skip intro animation and pulls back as playback resumes. The phone turns upright for Ask Navigator.
 
