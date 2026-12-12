@@ -159,6 +159,12 @@ Navigator is a streaming client for finding a title, choosing a stream, and watc
 
 The YAML records selected values from the implementation. Use the referenced components and CSS variables in code. When a value drifts, check the source and update this reference with the relevant UI change.
 
+## Navigator identity
+
+The approved logo pairs **Spindle S11 (Type Match)** with Sunghyun Sans SemiBold and a 0.16em gap. Use the [identity assets and spacing guide](assets/identity/README.md) for new artwork. The app header and platform icons still use the ship.
+
+The design studies preserve the [original concepts](docs/identity/navigator-marks.html), [Spindle shapes and spacing](docs/identity/spindle.html), and [typeface comparison](docs/identity/wordmarks.html).
+
 ## Colors
 
 The keys in `colors.light` and `colors.dark` map to CSS custom properties of the same name, with a `--` prefix. `@app/globals.css` sets app colors, with dark mode under `.dark`. `@app/layout.tsx` sets both the class and `data-theme`, defaults to dark, and supports the system preference. Colors from the layered Arc foundation yield to Navigator’s unlayered declarations where the names overlap. `--surface`, `--surface-raised`, and `--surface-muted` resolve to `--card`, `--popover`, and `--muted`. Both `--text-secondary` and `--text-muted` resolve to `--muted-foreground`.
