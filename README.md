@@ -57,15 +57,24 @@ These labels describe the stream. What you can play depends on your device, disp
 | [Android (Expo)](mobile/docs/playback.md) | <img src="docs/media/android.svg" width="15" height="15" align="absmiddle" alt=""> **Media3 ExoPlayer** through Expo Video. |
 
 <details>
-<summary><strong>Player shortcuts</strong></summary>
+<summary><strong>Player shortcuts</strong> on web and desktop</summary>
 
 | Key | Action |
 | :--- | :--- |
-| <kbd>K</kbd> | Play or pause |
-| <kbd>←</kbd> / <kbd>→</kbd> | Seek backward or forward |
-| <kbd>C</kbd> | Toggle subtitles |
+| <kbd>Space</kbd> or <kbd>K</kbd> | Play or pause. Hold <kbd>Space</kbd> to watch at 2× speed. |
+| <kbd><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/keys/arrow-left-dark.svg"><img src="docs/media/keys/arrow-left-light.svg" width="9" height="9" align="absmiddle" alt="Left arrow"></picture></kbd> / <kbd><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/keys/arrow-right-dark.svg"><img src="docs/media/keys/arrow-right-light.svg" width="9" height="9" align="absmiddle" alt="Right arrow"></picture></kbd> | Skip back or forward 10 seconds. Hold to scrub. |
+| <kbd>J</kbd> / <kbd>L</kbd> | Skip back or forward 10 seconds |
+| <kbd><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/keys/arrow-up-dark.svg"><img src="docs/media/keys/arrow-up-light.svg" width="9" height="9" align="absmiddle" alt="Up arrow"></picture></kbd> / <kbd><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/keys/arrow-down-dark.svg"><img src="docs/media/keys/arrow-down-light.svg" width="9" height="9" align="absmiddle" alt="Down arrow"></picture></kbd> | Turn the volume up or down |
 | <kbd>M</kbd> | Mute or unmute |
+| <kbd>&lt;</kbd> / <kbd>&gt;</kbd> | Slow down or speed up |
+| <kbd>0</kbd> to <kbd>9</kbd> | Jump to 0% to 90% of the video |
+| <kbd>C</kbd> | Turn subtitles on or off |
+| <kbd>-</kbd> / <kbd>+</kbd> | Make subtitles smaller or larger |
 | <kbd>F</kbd> | Enter or leave full screen |
+| <kbd>P</kbd> | Open picture in picture |
+| <kbd>Esc</kbd> | Cancel Up Next |
+
+To change how far the arrow keys skip, go to **Settings › Playback**.
 
 </details>
 
