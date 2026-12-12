@@ -6,7 +6,7 @@ Use the five dark squares on [r/jellyfin](https://www.reddit.com/r/jellyfin/) wi
 
 1. Use the files in [dark/gallery](dark/gallery/) or unzip Gallery-Dark.zip and select the five files in filename order. Gallery-Light.zip contains the same sequence in light mode.
 2. The third file is an animated GIF. [Reddit supports up to 20 images or GIFs in one gallery](https://redditinc.com/news/introducing-reddit-image-galleries). If the composer rejects the animation or shows it incorrectly, replace slide three with the [dark still](dark/seek-still.png) or the [light still](light/seek-still.png). Playback can vary by client. The [current Help page](https://support.reddithelp.com/hc/en-us/articles/15484546290068-Community-settings) describes galleries as static slideshows and lists video as a separate post type.
-3. Use one MP4 as a standalone post where native video is enabled. Each film runs for 43.5 seconds at 1080 × 1080 and 60 fps. Both include an original stereo score. For a thumbnail, use the frame at 7.45 seconds. It shows the Navigator name, the platform and the iPad. The opening frame is dark.
+3. Use one MP4 as a standalone post where native video is enabled. Each silent film runs for 48 seconds at 1080 × 1080 and 60 fps. For a thumbnail, use the frame at 11.95 seconds. It shows the Navigator name, the platform and the iPad. The opening frame is dark.
 4. Describe what people can try now, how they can install it and one specific question for feedback. The [Apple README](https://github.com/AyaanZaveri/navigator/tree/main/apple) describes a prototype. Keep the distribution status accurate. The existing 250+ star line refers to the overall Navigator repository.
 5. Write the post in your own words. Describe the actual use of AI in development and in preparing the screenshots, layouts, animation and draft. See [Jellyfin’s project policy](https://jellyfin.org/docs/general/contributing/llm-policies/) and the moderator reminder on this [recent client announcement](https://www.reddit.com/r/jellyfin/comments/1wcn6wn/). Keep server addresses, account details and credentials out of demonstrations.
 
@@ -31,7 +31,7 @@ Skip a generic Jellyfin launch post in [r/Stremio](https://www.reddit.com/r/Stre
 
 ## Visual choices
 
-The film opens on a phone edge in backlit haze. A ring of sand forms before the iPad appears. The device models are custom approximations made in Blender. A local Metal renderer adds the lighting, haze and motion blur. The background picks up the color of the Pluribus artwork, the seek preview and the player. The grains return around the Navigator icon at the end.
+Three vibrations lift the sand from the glass. The camera pulls back as the grains trace the posters in the iPad library. The Pluribus poster lights up first. The device models are custom approximations made in Blender. A local Metal renderer adds the lighting, haze and motion blur. The background picks up the color of the Pluribus artwork, the seek preview and the player. The grains return around the Navigator icon, then settle back onto the glass as the film loops.
 
 The screens use Navigator recordings from iPad and iPhone simulators. Touch indicators mark the poster tap, the episode hold, Download episode and Send. The camera stays on the selected episode as its progress ring, transfer size and speed change. It follows the seek preview, moves in on the native Skip intro animation and pulls back as playback resumes. The phone turns upright for Ask Navigator.
 
