@@ -13,7 +13,9 @@ These are the final Reddit layouts for the [native Apple client](../../../apple/
 
 ## Prepare a post
 
-Start with the Severance cover. Slide three is an animated GIF. If the Reddit preview does not play it, replace it with the matching still. Each video runs for 19.6 seconds and shows the seek gesture at increased speed.
+Start with the Severance cover. Slide three is an animated GIF. If the Reddit preview does not play it, replace it with the matching still.
+
+For a video post, choose one of the 22-second MP4s. Both use the same camera moves and silent screen recordings. The video speeds up the seek gesture and slows down when the Skip intro button appears. It shows the button appearing without demonstrating a tap.
 
 Review the [draft text](post.txt) and [community guide](posting-guide.md) before posting. Check the release status, star count and current subreddit rules. Describe the development process and AI assistance in your own words.
 
