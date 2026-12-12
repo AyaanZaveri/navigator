@@ -52,7 +52,7 @@ These labels describe the stream. What you can play depends on your device, disp
 | Platform | Playback engine |
 | :--- | :--- |
 | [Web](docs/webgpu-playback.md) | <img src="docs/media/webgpu-player.svg" width="15" height="15" align="absmiddle" alt=""> **WebGPU-Player** or your browser’s built-in player. |
-| [Mac, Windows, Linux](desktop/README.md) | <img src="public/logo/players/mpv.webp" width="15" height="15" align="absmiddle" alt=""> **mpv** (libmpv). [AetherEngine](desktop/README.md#experimental-aetherengine-playback-on-macos) is optional on macOS&nbsp;15+. |
+| [Mac, Windows, Linux](desktop/README.md) | <img src="public/logo/players/mpv.webp" width="15" height="15" align="absmiddle" alt=""> **mpv** (libmpv).<br><img src="apple/Navigator/Assets.xcassets/credit-aetherengine.imageset/credit-aetherengine.png" width="15" height="15" align="absmiddle" alt=""> [**AetherEngine**](desktop/README.md#experimental-aetherengine-playback-on-macos) (optional on macOS&nbsp;15+). |
 | [iPhone, iPad, Apple&nbsp;TV](apple/README.md#player) | <img src="apple/Navigator/Assets.xcassets/credit-aetherengine.imageset/credit-aetherengine.png" width="15" height="15" align="absmiddle" alt=""> **AetherEngine** for direct play, **AVPlayer** for HLS. |
 | [Android (Expo)](mobile/docs/playback.md) | <img src="docs/media/android.svg" width="15" height="15" align="absmiddle" alt=""> **Media3 ExoPlayer** through Expo Video. |
 
