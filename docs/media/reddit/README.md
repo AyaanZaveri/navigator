@@ -11,7 +11,7 @@ The widescreen edit puts the Navigator icon and name beside the iPad. The square
 
 ## Reddit galleries
 
-Each gallery folder contains five files in upload order. The overview is a separate image.
+Each gallery folder contains five files in upload order. The overview is a separate image. The dark gallery uses the [Spindle S11 logo](../../../assets/identity/README.md) and Sunghyun Sans SemiBold headings. The light gallery keeps the earlier artwork.
 
 | Theme | Five slides | Wide overview | Still for slide 3 |
 | --- | --- | --- | --- |
@@ -32,7 +32,7 @@ For a video post, choose one film. In the dark edit, light passes through smoke 
 
 Review the [draft text](post.txt) and [community guide](posting-guide.md) before posting. Check the release status, star count and current subreddit rules. Describe the development process and AI assistance in your own words.
 
-The device screenshots show the app as captured. The [Foundation Models icon](https://developer.apple.com/assets/elements/icons/foundationmodel/foundationmodel-128x128_2x.png) beside “On-device AI” comes from [Apple’s framework page](https://developer.apple.com/foundation-models-framework/). The icon is part of the slide layout, outside the phone. Confirm permission for promotional use before publishing. See [Apple’s trademark guidelines](https://www.apple.com/legal/intellectual-property/guidelinesfor3rdparties.html). Third-party artwork and marks belong to their respective owners.
+The dark gallery uses simulator screenshots. The edit replaces the previous symbol in the tab bar and the Ask field with the current Spindle artwork. The [Foundation Models icon](https://developer.apple.com/assets/elements/icons/foundationmodel/foundationmodel-128x128_2x.png) beside “Runs on your device” in the dark gallery comes from [Apple’s framework page](https://developer.apple.com/foundation-models-framework/). The icon is part of the slide layout, outside the phone. Confirm permission for promotional use before publishing. See [Apple’s trademark guidelines](https://www.apple.com/legal/intellectual-property/guidelinesfor3rdparties.html). Third-party artwork and marks belong to their respective owners.
 
 ## Export the previews and ZIP files
 
