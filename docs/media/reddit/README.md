@@ -2,7 +2,7 @@
 
 These are the final Reddit layouts for the [native Apple client](../../../apple/README.md). Each gallery folder contains exactly five files in upload order. The overview and video are separate formats.
 
-| Theme | Five slides | Wide overview | Silent video | Still for slide 3 |
+| Theme | Five slides | Wide overview | Launch film | Still for slide 3 |
 | --- | --- | --- | --- | --- |
 | Dark | [Gallery](dark/gallery/) | [PNG](dark/overview.png) | [MP4](dark/demo.mp4) | [PNG](dark/seek-still.png) |
 | Light | [Gallery](light/gallery/) | [PNG](light/overview.png) | [MP4](light/demo.mp4) | [PNG](light/seek-still.png) |
@@ -15,7 +15,9 @@ These are the final Reddit layouts for the [native Apple client](../../../apple/
 
 Start with the Severance cover. Slide three is an animated GIF. If the Reddit preview does not play it, replace it with the matching still.
 
-For a video post, choose a 41-second MP4. The iPad recording follows a poster from Search to its show page. A swipe reveals more episode cards. A long press on one card opens the episode and season download options. After a tap on Download episode, the card shows the progress ring, file size and transfer speed. The phone shows thumbnail seeking, the Skip intro press and the answer to a typed question in Ask Navigator. The glow follows the seek preview and the player. The edit skips file selection and shortens transfer, typing and wait times.
+For a video post, choose one of the 43.5-second films. Both include an original stereo score. The opening moves from a backlit phone edge to a ring of sand, then into the iPad library. A long press on an episode opens the download options. After a tap on Download episode, the card shows the progress ring, transfer size and speed. The iPhone shows thumbnail seeking, the Skip intro press and the answer to a typed question in Ask Navigator.
+
+The films use simulator recordings. The edit skips file selection and shortens the transfer, typing and wait times. The timing does not measure app performance.
 
 Review the [draft text](post.txt) and [community guide](posting-guide.md) before posting. Check the release status, star count and current subreddit rules. Describe the development process and AI assistance in your own words.
 
