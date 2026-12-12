@@ -33,9 +33,13 @@ Skip a generic Jellyfin launch post in [r/Stremio](https://www.reddit.com/r/Stre
 
 A shaft of light passes through smoke from the upper right. Three pulses lift fine grains of black sand. The iPad casts a shadow as it rises into the light. Its screen wakes to the full library. Both films return to the same pool of light for the closing shot.
 
-The device models are custom approximations made in Blender. A local Metal renderer adds the smoke, shadows and motion blur. The ambient light follows the artwork, seek preview and player. The filter samples frames on both sides of each displayed frame to keep the lighting in sync.
+The device models are custom approximations made in Blender. A local Metal renderer adds the smoke, shadows and motion blur. The background picks up a faint tint from the artwork, seek preview and player. The renderer mixes this color into the neutral background at 23.5% in light mode and 54.5% in dark mode. The opening beam has separate lighting controls. The filter samples frames on both sides of each displayed frame to keep the lighting in sync.
 
-The screens use Navigator recordings from iPad and iPhone simulators. Touch indicators mark the poster tap, the episode hold, Download episode, Skip intro and Send. The camera follows the download on the episode card and the preview on the timeline. The landscape phone stays level as the blue Brooklyn Nine-Nine title comes into focus. A close view shows the Skip intro press. After playback resumes, the landscape phone fades and an upright phone appears beside Ask Navigator.
+The screens use Navigator recordings from iPad and iPhone simulators. Touch indicators mark the poster tap, the episode hold, Download episode, Skip intro and Send. The camera follows the download on the episode card.
+
+“Find the moment.” appears one word at a time. The title clears for the seek preview. The landscape phone stays level as the blue Brooklyn Nine-Nine title comes into focus. “Skip the intro.” appears above the phone and fades before the close view of the button. After playback resumes, Ask Navigator fills the frame. The title clears for the upright phone. The viewer can read the question and answer without a second block of text.
+
+The headings use Sunghyun Sans. The renderer blends four font weights and keeps the letter spacing stable. A small change in weight emphasizes the last word.
 
 The edit skips file selection and cuts ahead in the same transfer. It shortens scrolling, typing, buffering, the opening credits and the wait for the answer. It uses adjacent recorded images to fill three gaps in the seek preview, 12 frames in total. It also keeps the question visible across a five-frame gap as the answer card expands. The timing does not measure app performance.
 

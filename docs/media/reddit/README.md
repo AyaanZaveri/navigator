@@ -17,7 +17,7 @@ Start with the Severance cover. Slide three is an animated GIF. If the Reddit pr
 
 For a video post, choose one of the 48-second silent films. Light passes through smoke and falls on fine black sand. An iPad rises into the beam. The library appears as the screen wakes. A long press on an episode opens the download options. After a tap on Download episode, the card shows the progress ring, transfer size and speed.
 
-The iPhone shows thumbnail seeking and the Skip intro button. Playback resumes before the view shifts to Ask Navigator. The films use edited simulator recordings. The edit skips file selection, shortens waits and fills three brief gaps in the seek preview. The timing does not measure app performance.
+“Find the moment.” introduces thumbnail seeking. “Skip the intro.” appears above the landscape phone. After playback resumes, the Ask Navigator title fills the frame. It clears before the user types the question. The films use edited simulator recordings. The edit skips file selection, shortens waits and fills three brief gaps in the seek preview. The timing does not measure app performance.
 
 Review the [draft text](post.txt) and [community guide](posting-guide.md) before posting. Check the release status, star count and current subreddit rules. Describe the development process and AI assistance in your own words.
 
