@@ -74,16 +74,39 @@ for source, copy in [
     (MASTER, native_assets / 'navigator-mark.imageset/navigator-mark.svg'),
 ]:
     assert source.read_bytes() == copy.read_bytes(), f'{copy} must match {source}'
-# The Expo app uses the same opaque full-bleed iOS icon as the asset catalog.
-# All four edges must be dark artwork, with no transparent inset.
+# Xcode uses the master package directly. Expo needs an identical local copy.
+composer = ICONS / 'ios/Navigator.icon'
+document = json.loads((composer / 'icon.json').read_text())
+assert 'iOS' in document['supported-platforms']['squares']
+layer, = [item for group in document['groups'] for item in group['layers']]
+assert layer['image-name'] == 'Spindle.svg'
+for element in (document, layer):
+    fills = {entry.get('appearance', 'default'): entry['value'] for entry in element['fill-specializations']}
+    assert fills['default'] != fills['dark'], 'Keep separate colors for dark appearance'
+artwork = ET.parse(composer / 'Assets' / layer['image-name']).getroot()
+assert artwork.get('viewBox') == '0 0 1024 1024'
+assert len(list(artwork.iter(SVG + 'path'))) == 1, 'The play cutout belongs to the Spindle path'
+assert {node.tag for node in artwork.iter()} <= {SVG + tag for tag in ('svg', 'defs', 'g', 'path')}
+
+project = (ROOT / 'apple/Navigator.xcodeproj/project.pbxproj').read_text()
+assert '../assets/icons/ios/Navigator.icon' in project
+for sdk in ('iphoneos', 'iphonesimulator'):
+    setting = f'"ASSETCATALOG_COMPILER_APPICON_NAME[sdk={sdk}*]" = {composer.stem};'
+    assert project.count(setting) == 2, f'Check the Debug and Release icon for {sdk}'
 mobile_config = json.loads((ROOT / 'mobile/app.json').read_text())['expo']
-assert mobile_config['ios']['icon'] == './assets/images/icon-ios.png'
-mobile_ios_icon = ROOT / 'mobile' / mobile_config['ios']['icon']
-check_png(mobile_ios_icon, 1024, opaque=True, mode='RGB')
-with Image.open(mobile_ios_icon) as image:
+expo_package = ROOT / 'mobile' / mobile_config['ios']['icon']
+for source in composer.rglob('*'):
+    if source.is_file() and source.name != '.DS_Store':
+        copy = expo_package / source.relative_to(composer)
+        assert source.read_bytes() == copy.read_bytes(), f'Stale Expo icon file: {copy}'
+
+# The general Expo fallback remains a full-bleed, opaque PNG.
+fallback = ROOT / 'mobile' / mobile_config['icon']
+check_png(fallback, 1024, opaque=True, mode='RGB')
+with Image.open(fallback) as image:
     for edge in ((0, 0, 1024, 1), (0, 1023, 1024, 1024), (0, 0, 1, 1024), (1023, 0, 1024, 1024)):
         assert all(max(image.getpixel((x, y))) < 160 for x in range(edge[0], edge[2]) for y in range(edge[1], edge[3])), f'Unexpected bright or white border: {edge}'
-assert mobile_ios_icon.read_bytes() == (ICONS / 'ios/navigator-1024.png').read_bytes(), 'Expo iOS icon must match the iOS asset catalog icon'
+assert fallback.read_bytes() == (ICONS / 'ios/navigator-1024.png').read_bytes(), 'Expo fallback must match the flat icon'
 
 # The Expo Android adaptive icon uses the same layers as the launcher resources.
 adaptive = mobile_config['android']['adaptiveIcon']

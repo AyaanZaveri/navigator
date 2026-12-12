@@ -27,6 +27,8 @@ assert IDENTITY.get('viewBox') == '0 0 100 100' and MARK.get('fill-rule') == 'ev
 # S11 extends from 8 to 92 on its 100-unit canvas. Size its visible bounds.
 MARK_WIDTH = 84
 APPLE_WIDTH = 612
+# The single glass layer needs a little more area at notification size.
+IOS_COMPOSER_WIDTH = 636
 # The diagonal tips must both fit inside Android's 66dp circle.
 ANDROID_MARK_DP = 47.5
 BASE = ET.parse(OUT / 'source/macos-tile.svg').getroot()
@@ -192,12 +194,15 @@ def write_ico(target, sizes):
 
 
 def generate_mobile_ios():
-    # iOS applies its own corner mask to the full-bleed master.
-    shutil.copyfile(OUT / 'ios/navigator-1024.png', MOBILE_IMAGES / 'icon-ios.png')
-
-
-def generate_mobile_defaults():
+    # Keep the appearance settings editable in Icon Composer. Only the SVG is generated.
+    composer = OUT / 'ios/Navigator.icon'
+    write(composer / 'Assets/Spindle.svg', svg(spindle(IOS_COMPOSER_WIDTH)))
+    shutil.copytree(composer, MOBILE_IMAGES / composer.name, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns('.DS_Store'))
     shutil.copyfile(OUT / 'ios/navigator-1024.png', MOBILE_IMAGES / 'icon.png')
+
+
+def generate_mobile_splash():
     for color, target in [('ink', 'splash.png'), ('white', 'splash-dark.png')]:
         shutil.copyfile(MASTER.parent / f'png/navigator-mark-{color}.png', MOBILE_IMAGES / target)
 
@@ -301,7 +306,7 @@ def generate():
     render(OUT / 'ios/navigator-1024.svg', ROOT / 'app/apple-icon.png', 180, opaque=True)
 
     generate_mobile_ios()
-    generate_mobile_defaults()
+    generate_mobile_splash()
     generate_android()
     generate_windows()
     # Leave both tips inside the maskable icon's 40% safe radius.
@@ -328,11 +333,11 @@ if __name__ == '__main__':
     platform = parser.add_mutually_exclusive_group()
     platform.add_argument('--android-only', action='store_true', help='Regenerate only Android resources')
     platform.add_argument('--windows-only', action='store_true', help='Regenerate only Windows resources')
-    platform.add_argument('--mobile-ios-only', action='store_true', help='Copy only the iOS icon into the Expo app')
+    platform.add_argument('--mobile-ios-only', action='store_true', help='Refresh the Icon Composer layer and Expo icons')
     args = parser.parse_args()
     if args.mobile_ios_only:
         generate_mobile_ios()
-        print('Copied the iOS icon into the Expo app.')
+        print('Updated the Spindle layer, Expo icon package and PNG fallback.')
     elif args.windows_only:
         generate_windows()
         print('Generated Windows icon resources.')

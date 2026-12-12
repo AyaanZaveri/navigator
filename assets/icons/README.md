@@ -1,15 +1,23 @@
 # Navigator platform icons
 
-All platforms use the approved Spindle S11 from `assets/identity/navigator-mark.svg`. The generator uses the original path and its even-odd fill rule. The white mark has a transparent play cutout. The tile and lighting come from the [original Figma design](https://www.figma.com/design/syUS8RJRTFt6hOFDr0EtdI/Navigator?node-id=602-2). The generator keeps the tile in `source/macos-tile.svg` separate from the mark.
+All platforms use the approved Spindle S11 from `assets/identity/navigator-mark.svg`. The generator preserves the original path and its even-odd fill rule so the play cutout stays transparent. The desktop tile in `source/macos-tile.svg` comes from the [original Figma design](https://www.figma.com/design/syUS8RJRTFt6hOFDr0EtdI/Navigator?node-id=602-2).
 
-[Download the platform icons](Navigator-platform-icons.zip) or inspect the [preview on light and dark backgrounds](platform-preview.png). The ZIP includes a copy of the original mark at `source/navigator-mark.svg`. The previews show the exported artwork. The system applies its own mask to the full-bleed iOS icon.
+[Download the platform icons](Navigator-platform-icons.zip) or inspect the [flat exports on light and dark backgrounds](platform-preview.png). The ZIP includes the original mark at `source/navigator-mark.svg` and the layered iOS icon.
+
+## iOS and iPadOS
+
+Open [Navigator.icon](ios/Navigator.icon) in Icon Composer to edit the colors and material. The default icon has a white Spindle on a teal gradient. Dark appearance puts the color on the Spindle against a near-black background. Clear and tinted appearances use the same shape with less translucency to keep the cutout visible.
+
+The foreground spans 636 pixels on the 1024 × 1024 canvas. Keep the SVG unmasked and let the system apply the corners, highlights and shadow. Edit the shape in `assets/identity/navigator-mark.svg`. The generator replaces `Assets/Spindle.svg` and preserves the settings in `icon.json`.
+
+Xcode reads the package directly for iPhone and iPad. Expo uses a copy at `mobile/assets/images/Navigator.icon`. Run `python3 scripts/generate-app-icons.py --mobile-ios-only` after editing the package. Check the default, dark, clear and tinted previews in Icon Composer at Home Screen and notification sizes.
 
 ## Platform files
 
 | Platform | Files | Use |
 | --- | --- | --- |
-| iOS and iPadOS | `ios/navigator-1024.png`, `ios/AppIcon.appiconset` | The native app and Expo use the same opaque 1024 × 1024 sRGB master. The web touch icon is a separate 180 × 180 render. |
-| Apple layers | `macos/layers/`, `ios/layers/` | Icon Composer can import the full-bleed background and transparent foreground. The visible mark spans 612 pixels. |
+| iOS and iPadOS | `ios/Navigator.icon` | Both apps use the same Icon Composer artwork. Xcode generates the icons for older systems. |
+| Flat Apple exports | `ios/navigator-1024.png`, `ios/AppIcon.appiconset`, `ios/layers/`, `macos/layers/` | The general Expo fallback uses the opaque PNG. The flat exports keep the 612-pixel mark. The web touch icon is a separate 180 × 180 render. |
 | macOS | `macos/Navigator.icns`, `macos/Navigator.iconset`, `macos/navigator.png` | The compatibility tile keeps its 100-pixel inset, rounded mask and shadow. Desktop packaging reads `public/logo/desktop/navigator.png`. |
 | Android | `android/res/`, `android/foreground.svg`, `android/background.svg`, `android/monochrome.svg` | Android and Expo use a teal gradient background and the same white mask for the foreground and themed icon. |
 | Windows | `windows/Navigator.ico`, `windows/navigator.svg`, `windows/navigator-small.svg`, `windows/png/` | The desktop app, installer and shortcuts use the ICO. Each of its 15 sizes has a separate render. |

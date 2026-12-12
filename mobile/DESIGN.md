@@ -98,7 +98,8 @@ On Android, use a bounded native ripple only for ordinary action buttons, such a
 ## App icon and launch screen
 
 - Use the [Spindle S11 mark](../assets/identity/README.md) with its transparent play cutout.
-- For the Expo fallback icon and `ios.icon`, copy the opaque 1024 × 1024 sRGB PNG from `assets/icons/ios/navigator-1024.png`. Keep the teal tile square so iOS can apply its own corner mask.
+- For iOS and iPadOS, use the layered `Navigator.icon` package in `ios.icon`. Keep the same Spindle silhouette in every appearance. Use white on teal by default and mint on near-black in dark mode. Let iOS apply the corner mask, lighting and user tint.
+- Keep the general Expo `icon` as an opaque 1024 × 1024 sRGB PNG. The [platform icon guide](../assets/icons/README.md) describes how to refresh both assets.
 - On Android, keep the teal gradient background and the white foreground mark in separate adaptive layers. Use the monochrome mark for themed icons.
 - On the launch screen, use the ink mark on white and the white mark on the dark background. Set `imageWidth` to 60. The mark fills 84% of the transparent canvas, so it stays about 50 points wide on iOS and 50 dp wide on Android.
 - Regenerate the assets with `python3 scripts/generate-app-icons.py` from the repository root. Icon and launch screen changes take effect in the next native build.

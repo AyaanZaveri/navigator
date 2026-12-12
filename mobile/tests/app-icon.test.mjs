@@ -13,17 +13,24 @@ function assertArtworkMatches(path, source) {
   assert.ok(artwork.equals(master), `${path} must match ${source}`);
 }
 
-test('Expo uses the opaque Spindle icon for iOS and its fallback, and adaptive layers on Android', () => {
-  assert.equal(exp.ios.icon, './assets/images/icon-ios.png');
+test('Expo uses the same layered Spindle icon as the native iOS app', () => {
+  assert.equal(exp.ios.icon, './assets/images/Navigator.icon');
+  const icon = JSON.parse(readFileSync(new URL(exp.ios.icon + '/icon.json', project), 'utf8'));
+  assertArtworkMatches(exp.ios.icon + '/icon.json', 'icons/ios/Navigator.icon/icon.json');
+  const layers = icon.groups.flatMap(group => group.layers);
+  assert.deepEqual(layers.map(layer => layer['image-name']), ['Spindle.svg']);
+  assertArtworkMatches(exp.ios.icon + '/Assets/Spindle.svg', 'icons/ios/Navigator.icon/Assets/Spindle.svg');
+});
+
+test('Expo uses the opaque Spindle fallback and adaptive layers on Android', () => {
   assert.equal(exp.icon, './assets/images/icon.png');
-  assertArtworkMatches(exp.ios.icon, 'icons/ios/navigator-1024.png');
   assertArtworkMatches(exp.icon, 'icons/ios/navigator-1024.png');
   assert.deepEqual(exp.android.adaptiveIcon, {
     foregroundImage: './assets/images/android-icon-foreground.png',
     backgroundImage: './assets/images/android-icon-background.png',
     monochromeImage: './assets/images/android-icon-monochrome.png',
   });
-  const png = readFileSync(new URL(exp.ios.icon, project));
+  const png = readFileSync(new URL(exp.icon, project));
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   assert.equal(png.toString('ascii', 12, 16), 'IHDR');
   assert.equal(png.readUInt32BE(16), 1024);
