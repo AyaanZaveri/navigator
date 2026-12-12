@@ -613,7 +613,7 @@
         img.src = i === 2 ? still : slides[i];
       });
       const descriptions = [
-        "Jellyfin for iPhone and iPad. Open source. Built with Swift. Dolby Vision. 250+ GitHub stars. Severance on an iPhone.",
+        "Jellyfin for iPhone and iPad. Open source. Built with Swift. Plays Dolby Vision. 250+ GitHub stars. Severance on an iPhone.",
         "Pluribus on iPad. Tap Download episode for one episode or hold to save a season.",
         "Dragging the timeline in the Pluribus player previews a different scene.",
         "The Brooklyn Nine-Nine player shows the Skip intro button. Timings from Jellyfin or online sources.",
