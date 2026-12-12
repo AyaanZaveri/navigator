@@ -5,12 +5,16 @@ import json
 import math
 import struct
 import xml.etree.ElementTree as ET
+from zipfile import ZipFile
 from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parent.parent
 ICONS = ROOT / 'assets/icons'
 RES = ICONS / 'android/res'
 ANDROID = '{http://schemas.android.com/apk/res/android}'
+SVG = '{http://www.w3.org/2000/svg}'
+MASTER = ROOT / 'assets/identity/navigator-mark.svg'
+MARK = ET.parse(MASTER).find(SVG + 'path')
 
 
 def check_png(path, size, opaque=False, mode=None):
@@ -23,15 +27,53 @@ def check_png(path, size, opaque=False, mode=None):
             assert image.convert('RGBA').getchannel('A').getextrema() == (255, 255), path
 
 
+def check_mark(path, width):
+    with Image.open(path) as image:
+        alpha = image.getchannel('A')
+        margin = (image.width - width) // 2
+        assert alpha.getbbox() == (margin, margin, margin + width, margin + width), path
+        assert alpha.getpixel((image.width // 2, image.height // 2)) == 0, f'{path}: play cutout filled'
+        assert alpha.getpixel((margin + width * 2 // 3, margin + width // 3)) == 255, path
+        # A white layer has the same premultiplied intensity as alpha.
+        for channel in image.convert('RGBa').split()[:3]:
+            assert ImageChops.difference(channel, alpha).getbbox() is None, path
+
+
+def check_tile(image, path):
+    # The tile must show through the play cutout, with white on both tips.
+    size = image.width
+    assert max(image.getpixel((size // 2, size // 2))[:3]) < 160, path
+    for x, y in [(.65, .35), (.35, .65)]:
+        assert min(image.getpixel((int(x * size), int(y * size)))[:3]) > 220, path
+
+
+for path in ICONS.rglob('*.svg'):
+    if path.name in {'background.svg', 'macos-tile.svg'}:
+        continue
+    paths = ET.parse(path).iter(SVG + 'path')
+    assert any(p.get('d') == MARK.get('d') and p.get('fill-rule') == 'evenodd' for p in paths), path
+
+
 for platform in ['ios', 'macos']:
     check_png(ICONS / platform / 'navigator-1024.png', 1024, opaque=True, mode='RGB')
     check_png(ICONS / platform / 'layers/background-1024.png', 1024, opaque=True)
     check_png(ICONS / platform / 'layers/foreground-1024.png', 1024, mode='RGBA')
+    check_mark(ICONS / platform / 'layers/foreground-1024.png', 612)
+    with Image.open(ICONS / platform / 'navigator-1024.png') as image:
+        check_tile(image, platform)
 
 catalog = ICONS / 'ios/AppIcon.appiconset'
 for entry in json.loads((catalog / 'Contents.json').read_text())['images']:
     check_png(catalog / entry['filename'], 1024, opaque=True, mode='RGB')
 check_png(ROOT / 'app/apple-icon.png', 180, opaque=True)
+native_assets = ROOT / 'apple/Navigator/Assets.xcassets'
+for source, copy in [
+    (ICONS / 'ios/navigator-1024.png', catalog / 'Navigator-1024.png'),
+    (ICONS / 'ios/navigator-1024.png', native_assets / 'AppIcon.appiconset/Navigator-1024.png'),
+    (ROOT / 'app/apple-icon.png', native_assets / 'credit-navigator.imageset/credit-navigator.png'),
+    (MASTER, native_assets / 'navigator-mark.imageset/navigator-mark.svg'),
+]:
+    assert source.read_bytes() == copy.read_bytes(), f'{copy} must match {source}'
 # The Expo app uses the same opaque full-bleed iOS icon as the asset catalog.
 # All four edges must be dark artwork, with no transparent inset.
 mobile_config = json.loads((ROOT / 'mobile/app.json').read_text())['expo']
@@ -50,6 +92,7 @@ mobile_layers = {layer: ROOT / 'mobile' / adaptive[f'{layer}Image'] for layer in
 check_png(mobile_layers['background'], 1024, opaque=True, mode='RGB')
 for layer in ['foreground', 'monochrome']:
     check_png(mobile_layers[layer], 1024, mode='RGBA')
+    check_mark(mobile_layers[layer], 452)
     with Image.open(mobile_layers[layer]) as image:
         layer_alpha = image.getchannel('A').resize((432, 432))
     assert layer_alpha.getbbox() is not None, layer
@@ -57,14 +100,15 @@ for layer in ['foreground', 'monochrome']:
         for x in range(432):
             if layer_alpha.getpixel((x, y)) > 16:
                 assert math.hypot(x + 0.5 - 216, y + 0.5 - 216) <= 132, (layer, x, y)
-with Image.open(mobile_layers['monochrome']) as image:
-    assert all(r == g == b == 255 for r, g, b, a in image.convert('RGBA').getdata() if a > 128), 'Themed icon layer must be white'
 play = ICONS / 'android/play-store-512.png'
 check_png(play, 512, opaque=True, mode='RGBA')
 assert play.stat().st_size <= 1024 * 1024, 'Play Store PNG exceeds 1MB'
+with Image.open(play) as image:
+    check_tile(image, play)
+check_mark(ICONS / 'android/splash/mark-1152.png', 576)
+check_mark(ICONS / 'android/foreground-432.png', 190)
 
-# Test the rendered mark itself, including rounded strokes, against the central
-# 66dp circle, rather than checking only the vectors' control-point bounds.
+# Both diagonal tips must fit inside the central 66dp circle.
 alpha = Image.open(ICONS / 'android/foreground-432.png').getchannel('A')
 assert alpha.getbbox() is not None
 for y in range(alpha.height):
@@ -88,6 +132,11 @@ for api in [26, 33]:
             vector = ET.parse(RES / f'drawable/ic_launcher_{layer}.xml').getroot()
             assert vector.attrib[ANDROID + 'viewportWidth'] == '108'
             assert vector.attrib[ANDROID + 'viewportHeight'] == '108'
+            if layer != 'background':
+                mark = vector.find('group/path')
+                assert mark.get(ANDROID + 'pathData') == MARK.get('d')
+                assert mark.get(ANDROID + 'fillType') == 'evenOdd'
+                assert mark.get(ANDROID + 'fillColor') == '#FFFFFFFF'
 
 sizes = {16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256}
 ico = Image.open(ICONS / 'windows/Navigator.ico')
@@ -98,8 +147,8 @@ for size in sizes:
     check_png(png_path, size, mode='RGBA')
     with Image.open(png_path) as png:
         assert ImageChops.difference(frame, png.convert('RGBA')).getbbox(alpha_only=False) is None, size
-    # Preserve the rounded transparent exterior and an opaque dark tile behind
-    # the boat. The former standalone outline cannot satisfy these checks.
+    check_tile(frame, png_path)
+    # Keep the rounded transparent exterior and an opaque dark tile.
     assert frame.getpixel((0, 0))[3] == 0, size
     r, g, b, a = frame.getpixel((max(1, size // 8), size // 2))
     assert a == 255 and r < 80 and g < 180 and b < 180, (size, r, g, b, a)
@@ -108,10 +157,22 @@ for size in sizes:
 
 icns = (ICONS / 'macos/Navigator.icns').read_bytes()
 assert icns[:4] == b'icns' and struct.unpack('>I', icns[4:8])[0] == len(icns)
+with Image.open(ICONS / 'macos/Navigator.icns') as icon, Image.open(ICONS / 'macos/navigator.png') as tile:
+    assert ImageChops.difference(icon.convert('RGBA'), tile).getbbox(alpha_only=False) is None
+    check_tile(tile, 'macOS')
 assert (ROOT / 'public/logo/desktop/navigator.png').read_bytes() == (ICONS / 'macos/navigator.png').read_bytes()
 for points in [16, 32, 128, 256, 512]:
     for scale in [1, 2]:
         suffix = '@2x' if scale == 2 else ''
         check_png(ICONS / f'macos/Navigator.iconset/icon_{points}x{points}{suffix}.png', points * scale)
-print('PASS: Apple dimensions/opacity, Android safe area/layers/densities, sRGB, ICO sizes and ICNS integrity')
+with ZipFile(ICONS / 'Navigator-platform-icons.zip') as archive:
+    expected = {
+        'Navigator-icons/' + path.relative_to(ICONS).as_posix(): path
+        for path in ICONS.rglob('*') if path.is_file() and path.suffix in {'.md', '.icc', '.svg', '.png', '.xml', '.json', '.ico', '.icns'}
+    }
+    expected['Navigator-icons/source/navigator-mark.svg'] = MASTER
+    assert sorted(archive.namelist()) == sorted(expected), 'Stale files in the platform ZIP'
+    for name, source in expected.items():
+        assert archive.read(name) == source.read_bytes(), f'Stale ZIP entry {name}'
+print('PASS: Spindle geometry and cutouts, Apple assets, Android safe area, sRGB, ICO, ICNS and ZIP contents')
 

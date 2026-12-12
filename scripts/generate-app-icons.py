@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Export Navigator's Figma vectors into platform-native icon resources.
-Requires Pillow and rsvg-convert; iconutil is used when available on macOS.
+"""Export the approved Spindle mark into platform-native icon resources.
+Requires Pillow and rsvg-convert or Sharp. Use iconutil on macOS.
 No application build or development server is started.
 """
 from pathlib import Path
@@ -10,24 +10,32 @@ import shutil
 import struct
 import subprocess
 import xml.etree.ElementTree as ET
-from PIL import Image, ImageCms
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'assets/icons'
 RES = OUT / 'android/res'
-GEOMETRY = json.loads((OUT / 'source/figma-geometry.json').read_text())
+MOBILE_IMAGES = ROOT / 'mobile/assets/images'
+MASTER = ROOT / 'assets/identity/navigator-mark.svg'
 SVG_NS = 'http://www.w3.org/2000/svg'
 ET.register_namespace('', SVG_NS)
-BASE = ET.parse(OUT / 'source/macos-figma-export.svg').getroot()
+IDENTITY = ET.parse(MASTER).getroot()
+MARK = IDENTITY.find(f'{{{SVG_NS}}}path')
+assert IDENTITY.get('viewBox') == '0 0 100 100' and MARK.get('fill-rule') == 'evenodd'
+# S11 extends from 8 to 92 on its 100-unit canvas. Size its visible bounds.
+MARK_WIDTH = 84
+APPLE_WIDTH = 612
+# The diagonal tips must both fit inside Android's 66dp circle.
+ANDROID_MARK_DP = 47.5
+BASE = ET.parse(OUT / 'source/macos-tile.svg').getroot()
 DEFS = BASE.find(f'{{{SVG_NS}}}defs')
 MASKED = BASE.find(f'.//{{{SVG_NS}}}g[@mask]')
 BODY_SCALE = 1024 / 824
-SHIP_WIDTH = GEOMETRY['ship']['w'] + GEOMETRY['paths'][0]['strokeWeight']
-ANDROID_MARK_DP = 48
-ANDROID_SHIFT_Y_DP = -1.5
 DENSITIES = {'mdpi': 1, 'hdpi': 1.5, 'xhdpi': 2, 'xxhdpi': 3, 'xxxhdpi': 4}
 ICO_SIZES = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256]
-SRGB_PROFILE = ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB')).tobytes()
+# Reuse a single ICC profile. Creating it per run embeds the current time.
+SRGB_PROFILE = (OUT / 'source/sRGB.icc').read_bytes()
 
 
 def write(path, content):
@@ -51,29 +59,24 @@ def clean_filters(node):
                 parent.remove(child)
 
 
-def ship_parts(color=None, outline=False):
-    definitions, paths = [], []
-    for index, part in enumerate(GEOMETRY['paths']):
-        if color is None:
-            definitions.append(f'<linearGradient id="ship-{index}" x1="0" x2="0" y1="0" y2="{max(part["h"], 1)}" gradientUnits="userSpaceOnUse"><stop stop-color="#F0FDFA"/><stop offset="1" stop-color="#5EEAD4"/></linearGradient>')
-        stroke = color or f'url(#ship-{index})'
-        for vector in part['paths']:
-            path = f'<path d="{vector["data"]}" fill="none" stroke="{stroke}" stroke-width="{part["strokeWeight"]}" stroke-linecap="round" stroke-linejoin="round"/>'
-            if outline:
-                path = f'<path d="{vector["data"]}" fill="none" stroke="#07564D" stroke-width="{part["strokeWeight"] + 16}" stroke-linecap="round" stroke-linejoin="round"/>' + path
-            paths.append(f'<g transform="translate({part["x"]} {part["y"]})">{path}</g>')
-    return ''.join(definitions), ''.join(paths)
-
-
-def transformed_ship(rendered_width, center=512, color=None, outline=False):
-    definitions, body = ship_parts(color, outline)
-    scale = rendered_width / SHIP_WIDTH
-    return definitions, f'<g transform="translate({center} {center}) scale({scale}) translate(-512 -512)">{body}</g>'
+def spindle(width, cx=512, cy=512):
+    transform = f'translate({cx} {cy}) scale({width / MARK_WIDTH}) translate(-50 -50)'
+    return f'<g color="white" fill="currentColor" transform="{transform}">{element_text(MARK)}</g>'
 
 
 def render(source, target, size, opaque=False):
     target.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(['rsvg-convert', '-w', str(size), '-h', str(size), str(source), '-o', str(target)], check=True)
+    w, h = size if isinstance(size, tuple) else (size, size)
+    if shutil.which('rsvg-convert'):
+        subprocess.run(['rsvg-convert', '-w', str(w), '-h', str(h), str(source), '-o', str(target)], check=True)
+    else:
+        # Sharp also uses librsvg. Set the viewport before rasterization so
+        # small ICO entries render at native size with no bitmap resizing.
+        root = ET.parse(source).getroot()
+        root.set('width', str(w))
+        root.set('height', str(h))
+        js = "require('sharp')(require('fs').readFileSync(0)).png().toFile(process.argv[1])"
+        subprocess.run(['node', '-e', js, str(target)], cwd=ROOT, input=ET.tostring(root), check=True)
     # Normalize PNGs to 8-bit sRGB-compatible RGB/RGBA; iOS requires no alpha.
     image = Image.open(target).convert('RGBA')
     if opaque:
@@ -82,31 +85,51 @@ def render(source, target, size, opaque=False):
     image.save(target, optimize=True, icc_profile=SRGB_PROFILE)
 
 
-def android_vector(monochrome=False):
-    scale = ANDROID_MARK_DP / SHIP_WIDTH
-    offset = 54 - 512 * scale
-    groups = []
-    for part in GEOMETRY['paths']:
-        paths = []
-        for vector in part['paths']:
-            stroke = ' android:strokeColor="#FFFFFFFF"' if monochrome else ''
-            gradient = '' if monochrome else f'<aapt:attr name="android:strokeColor"><gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="{max(part["h"], 1)}" android:startColor="#FFF0FDFA" android:endColor="#FF5EEAD4"/></aapt:attr>'
-            paths.append(f'<path android:pathData="{vector["data"]}" android:fillColor="#00000000" android:strokeWidth="{part["strokeWeight"]}" android:strokeLineCap="round" android:strokeLineJoin="round"{stroke}>{gradient}</path>')
-        groups.append(f'<group android:translateX="{part["x"]}" android:translateY="{part["y"]}">{"".join(paths)}</group>')
-    return f'<?xml version="1.0" encoding="utf-8"?>\n<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><group android:scaleX="{scale}" android:scaleY="{scale}" android:translateX="{offset}" android:translateY="{offset + ANDROID_SHIFT_Y_DP}">{"".join(groups)}</group></vector>\n'
+def android_vector():
+    scale = ANDROID_MARK_DP / MARK_WIDTH
+    offset = 54 - 50 * scale
+    return f'''<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="{scale}" android:scaleY="{scale}"
+        android:translateX="{offset}" android:translateY="{offset}">
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+            android:pathData="{MARK.get('d')}" />
+    </group>
+</vector>
+'''
+
+
+def generate_splash():
+    # Keep the existing 288dp splash canvas and dark gradient previews.
+    splash = OUT / 'android/splash'
+    mark = spindle(144, 144, 144)
+    write(splash / 'mark.svg', svg(mark, '', '0 0 288 288', 288))
+    render(splash / 'mark.svg', splash / 'mark-1152.png', 1152)
+    for name, w, h in [('portrait', 432, 960), ('landscape', 960, 432)]:
+        defs = f'''<linearGradient id="base" x1="0" y1="0" x2="{w}" y2="{h}" gradientUnits="userSpaceOnUse"><stop stop-color="#0A0A0A"/><stop offset="1" stop-color="#042F2E"/></linearGradient>'''
+        for layer, y, radius, color, opacity in [
+            ('top', .05, 388.8, '#14B8A6', .55),
+            ('bottom', 1.05, 410.4, '#0D9488', .5),
+            ('halo', .5, 172.8, '#14B8A6', .16),
+        ]:
+            defs += f'<radialGradient id="{layer}" cx="{w / 2}" cy="{h * y}" r="{radius}" gradientUnits="userSpaceOnUse"><stop stop-color="{color}" stop-opacity="{opacity}"/><stop offset="1" stop-color="{color}" stop-opacity="0"/></radialGradient>'
+        bg = ''.join(f'<path d="M0 0H{w}V{h}H0Z" fill="url(#{layer})"/>' for layer in ['base', 'top', 'bottom', 'halo'])
+        source = splash / f'{name}.svg'
+        write(source, f'<svg xmlns="{SVG_NS}" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><defs>{defs}</defs>{bg}{spindle(144, w / 2, h / 2)}</svg>')
+        render(source, splash / f'{name}-preview.png', (w * 2, h * 2), opaque=True)
 
 
 def generate_android():
-    # Android: full bleed 108dp background, 48dp mark inside the 66dp safe zone.
     android_bg = '<linearGradient id="android-bg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse"><stop stop-color="#0D6F65"/><stop offset="0.55" stop-color="#0B403A"/><stop offset="1" stop-color="#071A18"/></linearGradient>'
-    defs, mark = transformed_ship(ANDROID_MARK_DP, center=54)
-    mark = f'<g transform="translate(0 {ANDROID_SHIFT_Y_DP})">{mark}</g>'
-    android_foreground = svg(mark, defs, '0 0 108 108', 108)
+    mark = spindle(ANDROID_MARK_DP, 54, 54)
+    android_foreground = svg(mark, '', '0 0 108 108', 108)
     android_background = svg('<path d="M0 0H108V108H0Z" fill="url(#android-bg)"/>', android_bg, '0 0 108 108', 108)
     write(OUT / 'android/foreground.svg', android_foreground)
     write(OUT / 'android/background.svg', android_background)
     write(RES / 'drawable/ic_launcher_foreground.xml', android_vector())
-    write(RES / 'drawable/ic_launcher_monochrome.xml', android_vector(monochrome=True))
+    write(RES / 'drawable/ic_launcher_monochrome.xml', android_vector())
     bg_vector = '<?xml version="1.0" encoding="utf-8"?>\n<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:pathData="M0 0H108V108H0Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="0" android:endX="108" android:endY="108"><item android:offset="0" android:color="#FF0D6F65"/><item android:offset="0.55" android:color="#FF0B403A"/><item android:offset="1" android:color="#FF071A18"/></gradient></aapt:attr></path></vector>\n'
     write(RES / 'drawable/ic_launcher_background.xml', bg_vector)
     for version in [26, 33]:
@@ -116,10 +139,10 @@ def generate_android():
             write(RES / f'mipmap-anydpi-v{version}/{name}.xml', adaptive)
     for density, scale in DENSITIES.items():
         for name, shape in [('ic_launcher', '<rect x="18" y="18" width="72" height="72" rx="16"/>'), ('ic_launcher_round', '<circle cx="54" cy="54" r="36"/>')]:
-            icon = svg('<g clip-path="url(#legacy-mask)"><path d="M0 0H108V108H0Z" fill="url(#android-bg)"/>' + mark + '</g>', defs + android_bg + '<clipPath id="legacy-mask">' + shape + '</clipPath>', '18 18 72 72', 72)
+            icon = svg('<g clip-path="url(#legacy-mask)"><path d="M0 0H108V108H0Z" fill="url(#android-bg)"/>' + mark + '</g>', android_bg + '<clipPath id="legacy-mask">' + shape + '</clipPath>', '18 18 72 72', 72)
             write(OUT / f'android/{name}.svg', icon)
             render(OUT / f'android/{name}.svg', RES / f'mipmap-{density}/{name}.png', int(48 * scale))
-    composite = svg('<path d="M0 0H108V108H0Z" fill="url(#android-bg)"/>' + mark, defs + android_bg, '18 18 72 72', 512)
+    composite = svg('<path d="M0 0H108V108H0Z" fill="url(#android-bg)"/>' + mark, android_bg, '18 18 72 72', 512)
     write(OUT / 'android/play-store.svg', composite)
     render(OUT / 'android/play-store.svg', OUT / 'android/play-store-512.png', 512)
     render(OUT / 'android/foreground.svg', OUT / 'android/foreground-432.png', 432)
@@ -127,33 +150,27 @@ def generate_android():
     for name in ['ic_launcher_foreground', 'ic_launcher_background', 'ic_launcher_monochrome']:
         shutil.copyfile(RES / f'drawable/{name}.xml', OUT / f'android/{name}.xml')
     generate_mobile_android()
+    generate_splash()
 
 
-def windows_artwork(small=False):
-    # Reuse the dimensional macOS tile, with 40px of transparent space around
-    # its 824px body. Omit the two exterior shadows so the silhouette stays crisp.
+def desktop_artwork(windows=False, small=False):
     root = deepcopy(BASE)
-    root.set('viewBox', '64 64 896 896')
-    for child in root:
-        if child.tag.endswith('g'):
+    if windows:
+        # Leave 40px around the 824px body and remove exterior shadows.
+        root.set('viewBox', '64 64 896 896')
+        for child in root:
             child.attrib.pop('filter', None)
     if small:
-        # At <=32px, grain and inner shadows obscure the thin boat strokes.
-        # Use the same geometry with a larger, clean mark on the original tile.
-        masked = root.find(f'.//{{{SVG_NS}}}g[@mask]')
-        boat = next(child for child in masked if child.find(f'{{{SVG_NS}}}path') is not None)
-        index = list(masked).index(boat)
-        masked.remove(boat)
-        definitions, mark = transformed_ship(560)
-        root.find(f'{{{SVG_NS}}}defs').extend(ET.fromstring(f'<defs xmlns="{SVG_NS}">{definitions}</defs>'))
-        masked.insert(index, ET.fromstring(f'<g xmlns="{SVG_NS}">{mark}</g>'))
         clean_filters(root)
+    # Put the white artwork above the tile lighting so it stays neutral.
+    mark = spindle(560 if small else APPLE_WIDTH / BODY_SCALE)
+    root.find(f'.//{{{SVG_NS}}}g[@mask]').append(ET.fromstring(f'<g xmlns="{SVG_NS}">{mark}</g>'))
     return element_text(root)
 
 
 def generate_windows():
-    write(OUT / 'windows/navigator.svg', windows_artwork())
-    write(OUT / 'windows/navigator-small.svg', windows_artwork(small=True))
+    write(OUT / 'windows/navigator.svg', desktop_artwork(windows=True))
+    write(OUT / 'windows/navigator-small.svg', desktop_artwork(windows=True, small=True))
     render(OUT / 'windows/navigator.svg', OUT / 'windows/navigator-1024.png', 1024)
     pngs = []
     for size in ICO_SIZES:
@@ -170,26 +187,74 @@ def generate_windows():
     (OUT / 'windows/Navigator.ico').write_bytes(struct.pack('<HHH', 0, 1, len(pngs)) + b''.join(entries) + b''.join(pngs))
 
 
-
-MOBILE_IMAGES = ROOT / 'mobile/assets/images'
-
-
 def generate_mobile_ios():
-    # The Expo app uses the same opaque full-bleed icon as the retired native
-    # iOS app. iOS applies its own corner mask.
+    # iOS applies its own corner mask to the full-bleed master.
     shutil.copyfile(OUT / 'ios/navigator-1024.png', MOBILE_IMAGES / 'icon-ios.png')
 
 
+def generate_mobile_defaults():
+    shutil.copyfile(OUT / 'ios/navigator-1024.png', MOBILE_IMAGES / 'icon.png')
+    for color, target in [('ink', 'splash.png'), ('white', 'splash-dark.png')]:
+        shutil.copyfile(MASTER.parent / f'png/navigator-mark-{color}.png', MOBILE_IMAGES / target)
+
+
 def generate_mobile_android():
-    # The Expo app uses the same adaptive layers as the retired native Android
-    # app: the teal gradient background, the 48dp gradient ship and a white
-    # monochrome ship for Android 13 themed icons. Expo needs PNG layers.
-    defs, mark = transformed_ship(ANDROID_MARK_DP, center=54, color='#FFFFFF')
-    monochrome = svg(f'<g transform="translate(0 {ANDROID_SHIFT_Y_DP})">{mark}</g>', defs, '0 0 108 108', 108)
-    write(OUT / 'android/monochrome.svg', monochrome)
+    # Both adaptive and themed icons use the same white alpha mask.
+    shutil.copyfile(OUT / 'android/foreground.svg', OUT / 'android/monochrome.svg')
     render(OUT / 'android/foreground.svg', MOBILE_IMAGES / 'android-icon-foreground.png', 1024)
     render(OUT / 'android/background.svg', MOBILE_IMAGES / 'android-icon-background.png', 1024, opaque=True)
-    render(OUT / 'android/monochrome.svg', MOBILE_IMAGES / 'android-icon-monochrome.png', 1024)
+    shutil.copyfile(MOBILE_IMAGES / 'android-icon-foreground.png', MOBILE_IMAGES / 'android-icon-monochrome.png')
+
+
+def preview(target, items, gap=48):
+    """Show each exported icon at its labeled size on light and dark surfaces."""
+    font = ImageFont.truetype(str(ROOT / 'mobile/assets/fonts/SunghyunSans-Medium.otf'), 16)
+    width = sum(max(30, size) + gap for _, _, size in items)
+    height = max(size for _, _, size in items) + 104
+    sheet = Image.new('RGB', (width, 2 * height))
+    draw = ImageDraw.Draw(sheet)
+    for row, (bg, fg) in enumerate([('#F4F4F5', '#27272A'), ('#18181B', '#FAFAFA')]):
+        top = row * height
+        draw.rectangle((0, top, width, top + height), fill=bg)
+        x = 0
+        for label, filename, size in items:
+            column = max(30, size) + gap
+            icon = Image.open(OUT / filename).convert('RGBA')
+            if icon.width != size:
+                icon = icon.resize((size, size), Image.Resampling.LANCZOS)
+            sheet.paste(icon, (x + (column - size) // 2, top + (height - size) // 2 - 16), icon)
+            draw.text((x + column // 2, top + height - 36), label, font=font, fill=fg, anchor='mm')
+            x += column
+    sheet.save(OUT / target, optimize=True, icc_profile=SRGB_PROFILE)
+
+
+def generate_previews():
+    preview('platform-preview.png', [
+        ('macOS', 'macos/Navigator.iconset/icon_256x256.png', 256),
+        ('iOS', 'ios/navigator-1024.png', 206),
+        ('Android', 'android/res/mipmap-xxxhdpi/ic_launcher_round.png', 192),
+        ('Windows', 'windows/png/navigator-256.png', 224),
+    ], gap=96)
+    preview('windows/preview.png', [
+        (str(size), f'windows/png/navigator-{size}.png', size) for size in ICO_SIZES
+    ], gap=32)
+    preview('android/optical-review.png', [
+        ('Round', 'android/res/mipmap-xxxhdpi/ic_launcher_round.png', 192),
+        ('Rounded square', 'android/res/mipmap-xxxhdpi/ic_launcher.png', 192),
+        ('Play Store', 'android/play-store-512.png', 192),
+    ], gap=96)
+
+
+def package_icons():
+    # Include the authoritative mark without maintaining a second source SVG.
+    with ZipFile(OUT / 'Navigator-platform-icons.zip', 'w') as archive:
+        def add(path, name):
+            archive.writestr(ZipInfo(f'Navigator-icons/{name}'), path.read_bytes(), compress_type=ZIP_DEFLATED)
+
+        add(MASTER, 'source/navigator-mark.svg')
+        for path in sorted(OUT.rglob('*')):
+            if path.name == 'README.md' or path.suffix in {'.icc', '.svg', '.png', '.xml', '.json', '.ico', '.icns'}:
+                add(path, path.relative_to(OUT).as_posix())
 
 
 def generate():
@@ -198,24 +263,21 @@ def generate():
     clean_filters(bg_defs)
     backgrounds = [deepcopy(node) for node in MASKED if node.tag.endswith('rect') or node.find(f'{{{SVG_NS}}}circle') is not None]
     background = svg(f'<g transform="scale({BODY_SCALE}) translate(-100 -100)">' + ''.join(element_text(n) for n in backgrounds) + '</g>', ''.join(element_text(n) for n in bg_defs))
-    definitions, mark = ship_parts()
-    foreground = svg(mark, definitions)
+    mark = spindle(APPLE_WIDTH)
+    foreground = svg(mark)
     write(OUT / 'source/background.svg', background)
-    write(OUT / 'source/ship.svg', foreground)
     for platform in ['macos', 'ios']:
         write(OUT / platform / 'layers/background.svg', background)
         write(OUT / platform / 'layers/foreground.svg', foreground)
         render(OUT / platform / 'layers/background.svg', OUT / platform / 'layers/background-1024.png', 1024, opaque=True)
         render(OUT / platform / 'layers/foreground.svg', OUT / platform / 'layers/foreground-1024.png', 1024)
         root = ET.fromstring(background)
-        own_defs = root.find(f'{{{SVG_NS}}}defs')
-        own_defs.extend(ET.fromstring(f'<defs xmlns="{SVG_NS}">{definitions}</defs>'))
         root.append(ET.fromstring(f'<g xmlns="{SVG_NS}">{mark}</g>'))
         write(OUT / platform / 'navigator-1024.svg', element_text(root))
         render(OUT / platform / 'navigator-1024.svg', OUT / platform / 'navigator-1024.png', 1024, opaque=True)
 
-    # Preserve the exact Figma macOS compatibility tile, shadow and 100px inset.
-    shutil.copyfile(OUT / 'source/macos-figma-export.svg', OUT / 'macos/navigator.svg')
+    # Preserve the 100px macOS compatibility inset and exterior shadows.
+    write(OUT / 'macos/navigator.svg', desktop_artwork())
     render(OUT / 'macos/navigator.svg', OUT / 'macos/navigator.png', 1024)
     shutil.copyfile(OUT / 'macos/navigator.png', ROOT / 'public/logo/desktop/navigator.png')
     iconset = OUT / 'macos/Navigator.iconset'
@@ -235,9 +297,11 @@ def generate():
     render(OUT / 'ios/navigator-1024.svg', ROOT / 'app/apple-icon.png', 180, opaque=True)
 
     generate_mobile_ios()
+    generate_mobile_defaults()
     generate_android()
-
     generate_windows()
+    generate_previews()
+    package_icons()
     print('Generated macOS, Android, Windows and iOS icon assets in assets/icons/.')
 
 

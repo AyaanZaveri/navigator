@@ -1,47 +1,46 @@
 # Navigator platform icons
 
-Source design: [Navigator in Figma](https://www.figma.com/design/syUS8RJRTFt6hOFDr0EtdI/Navigator?node-id=602-2).
+All platforms use the approved Spindle S11 from `assets/identity/navigator-mark.svg`. The generator uses the original path and its even-odd fill rule. The white mark has a transparent play cutout. The tile and lighting come from the [original Figma design](https://www.figma.com/design/syUS8RJRTFt6hOFDr0EtdI/Navigator?node-id=602-2). The generator keeps the tile in `source/macos-tile.svg` separate from the mark.
 
-The ship in the original Figma master was enlarged **28%**, retaining the macOS tile and its existing 100px compatibility-export inset. Its rendered stroke bounds now occupy about 60% of the tile. This is an optical design choice, not an Apple-mandated percentage.
+[Download the platform icons](Navigator-platform-icons.zip) or inspect the [preview on light and dark backgrounds](platform-preview.png). The ZIP includes a copy of the original mark at `source/navigator-mark.svg`. The previews show the exported artwork. The system applies its own mask to the full-bleed iOS icon.
 
-## Files and integration
+## Platform files
 
-| Platform | Deliverable | Integration |
+| Platform | Files | Use |
 | --- | --- | --- |
-| macOS | `macos/Navigator.icns`, `macos/Navigator.iconset`, `macos/navigator.png` | `public/logo/desktop/navigator.png` is updated; the existing macOS packaging script uses it. |
-| Modern Apple icons | `macos/layers/`, `ios/layers/` | Full-bleed, unmasked 1024px background and transparent SVG/PNG foreground for Icon Composer. These are source layers, not a compiled `.icon` document. |
-| iOS | `ios/AppIcon.appiconset`, `ios/navigator-1024.png`, `mobile/assets/images/icon-ios.png` | The Expo app uses a copy of `ios/navigator-1024.png` through `ios.icon`. |
-| Android | `android/foreground.svg`, `android/background.svg`, vector XML and `android/play-store-512.png` | Launcher resources (adaptive XML and density PNGs) are exported to `android/res/`. |
-| Windows | `windows/Navigator.ico`, `windows/navigator.svg`, `windows/navigator-small.svg`, `windows/png/` | The native resource compiler embeds the ICO. Windows packaging also uses it for the installer, Start shortcut and installed-app entry. |
+| iOS and iPadOS | `ios/navigator-1024.png`, `ios/AppIcon.appiconset` | The native app and Expo use the same opaque 1024 × 1024 sRGB master. The web touch icon is a separate 180 × 180 render. |
+| Apple layers | `macos/layers/`, `ios/layers/` | Icon Composer can import the full-bleed background and transparent foreground. The visible mark spans 612 pixels. |
+| macOS | `macos/Navigator.icns`, `macos/Navigator.iconset`, `macos/navigator.png` | The compatibility tile keeps its 100-pixel inset, rounded mask and shadow. Desktop packaging reads `public/logo/desktop/navigator.png`. |
+| Android | `android/res/`, `android/foreground.svg`, `android/background.svg`, `android/monochrome.svg` | Android and Expo use a teal gradient background and the same white mask for the foreground and themed icon. |
+| Windows | `windows/Navigator.ico`, `windows/navigator.svg`, `windows/navigator-small.svg`, `windows/png/` | The desktop app, installer and shortcuts use the ICO. Each of its 15 sizes has a separate render. |
 
-Android uses a **108dp** adaptive canvas, with a **48dp** rendered foreground mark horizontally centered and shifted **1.5dp upward** for optical balance within the safe area. API 26+ receives foreground/background adaptive layers; API 33+ also gets a monochrome layer. API 24–25 receive density-specific legacy normal/round PNGs. No white plate, outer shadow or pre-rounded tile is baked into the adaptive layers. `android/splash/` keeps the 1152px splash mark export and design previews from the retired WebView app.
+The [Android previews](android/optical-review.png) show the round, rounded square and Play Store assets. The centered mark spans 47.5 dp on a 108 dp adaptive canvas. This keeps both diagonal tips inside the 66 dp safe circle. The adaptive layers have no baked corner mask or shadow. The Play Store export is a 512 × 512 PNG. The `android/splash/` folder retains the 1152-pixel splash mark and two previews for the retired WebView app.
 
-Windows uses the macOS master's rounded dark teal tile, dimensional boat and soft background lighting. It has no dark boat outline or exterior drop shadow. A tighter canvas leaves 40 source pixels around the 824px tile. At 32px and below, a slightly larger boat with clean gradient strokes replaces fine grain and inner shadows for legibility. Transparent corners remain outside the tile. The ICO contains independently rendered **16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128 and 256px** PNG entries for common Windows display scales.
+The [Windows preview](windows/preview.png) shows each ICO entry at its native size. The 824-pixel tile has a 40-pixel inset and no exterior shadow. At 32 pixels and smaller, the generator enlarges the mark and omits the grain texture.
 
-`windows/preview.png` compares the previous icon and the new exports on light and dark backgrounds. This is an asset preview, not a Windows screenshot. Windows shell appearance must still be checked after a native rebuild.
+## Regenerate
 
-Apple modern master PNGs are **opaque RGB 1024×1024**, with no rounded mask. The compatibility macOS `.icns` intentionally retains the legacy mask, transparent canvas inset and shadow used by this app's existing packaging.
+Use Python with Pillow and either `rsvg-convert` or the repository's Node installation with Sharp. Run the full export on macOS with `iconutil` to refresh the ICNS file. The generator uses `source/sRGB.icc` for every PNG.
 
-## Official guidance consulted
-
-- [Apple Human Interface Guidelines — App icons](https://developer.apple.com/design/human-interface-guidelines/app-icons): 1024px square masters, centered artwork, unmasked opaque backgrounds, vector foregrounds and system-applied masks/effects.
-- [Apple Icon Composer](https://developer.apple.com/icon-composer/): shared layered artwork and platform appearance annotations.
-- [Android adaptive icons](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive): 108dp layers, 48–66dp logo range, 66dp safe zone, and monochrome support.
-- [Google Play icon specifications](https://developer.android.com/distribute/google-play/resources/icon-design-specifications): 512px square, sRGB 32-bit PNG, no baked outer shadow or rounded mask.
-- [Microsoft app-icon design](https://learn.microsoft.com/en-us/windows/apps/design/iconography/app-icon-design): simple silhouette, restrained gradients, and contrast on light/dark backgrounds.
-- [Microsoft icon construction](https://learn.microsoft.com/en-us/windows/apps/design/iconography/app-icon-construction): exact-size ICO variants, including at least 16, 24, 32, 48 and 256px.
-
-## Regeneration
-
-Requires Python with Pillow, `rsvg-convert`, and Apple's `iconutil` for `.icns` packaging:
+Run the following commands from the repository root. Copy the three native Apple files after generation to keep the app icon, credit tile and vector in sync.
 
 ```sh
 python3 scripts/generate-app-icons.py
+apple_assets=apple/Navigator/Assets.xcassets
+cp assets/icons/ios/navigator-1024.png "$apple_assets/AppIcon.appiconset/Navigator-1024.png"
+cp app/apple-icon.png "$apple_assets/credit-navigator.imageset/credit-navigator.png"
+cp assets/identity/navigator-mark.svg "$apple_assets/navigator-mark.imageset/navigator-mark.svg"
 python3 scripts/test-app-icons.py
 ```
 
-To update only Windows assets, use `python3 scripts/generate-app-icons.py --windows-only`.
+The full export refreshes the Expo assets, the desktop PNG, the web touch icon, the previews and the ZIP. Expo uses the full-bleed iOS icon as its fallback. Its launch screens use the transparent ink and white PNGs from `assets/identity/png/`.
 
-The Expo app uses the same icons as the retired native apps. On iOS it uses a copy of `ios/navigator-1024.png`. On Android it uses 1024px PNG renders of `android/foreground.svg`, `android/background.svg` and `android/monochrome.svg` as its adaptive layers (`mobile/assets/images/android-icon-*.png`). The generator writes these files with the Android resources. To copy only the iOS icon, run `python3 scripts/generate-app-icons.py --mobile-ios-only`.
+For local changes, use `--windows-only`, `--android-only` or `--mobile-ios-only`. Run the full export before committing to keep the previews and ZIP in sync.
 
-The vector geometry and compatibility SVG were exported from the updated Figma file through MCP. The generator also updates the exported Android launcher resources and the existing macOS/iOS image entry points. It does not build an app, APK, or executable. Installed apps and previously built APKs retain their old resources until rebuilt and reinstalled.
+The test checks the original path, the play cutout, the Android safe circle, the native Apple copies, the ICO and ICNS images, and every file in the ZIP. Installed apps need a new native build to show the updated launcher icons.
+
+## Platform references
+
+- [Apple app icons](https://developer.apple.com/design/human-interface-guidelines/app-icons) and [Icon Composer](https://developer.apple.com/icon-composer/)
+- [Android adaptive icons](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive) and [Google Play icon specifications](https://developer.android.com/distribute/google-play/resources/icon-design-specifications)
+- [Windows app icon design](https://learn.microsoft.com/en-us/windows/apps/design/iconography/app-icon-design) and [icon construction](https://learn.microsoft.com/en-us/windows/apps/design/iconography/app-icon-construction)
