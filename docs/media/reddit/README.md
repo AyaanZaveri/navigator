@@ -1,6 +1,6 @@
 # Navigator for iPhone and iPad
 
-Use the **16:9 launch film** for the [native Apple client](../../../apple/README.md) on the web and in landscape players. The square edit gives the phone more space in a narrow feed. Both formats run for 48 seconds at 60 fps without sound.
+Use the **16:9 launch film** for the [native Apple client](../../../apple/README.md) on the web and in landscape players. The square edit gives the phone more space in a narrow feed. The dark edit runs for 45.7 seconds. The light edit runs for 48 seconds. Both formats play at 60 fps without sound.
 
 | Theme | 1920 × 1080 | 1080 × 1080 |
 | --- | --- | --- |
@@ -26,9 +26,11 @@ Each gallery folder contains five files in upload order. The overview is a separ
 
 Start with the Severance cover. Slide three is an animated GIF. If the Reddit preview does not play it, replace it with the matching still.
 
-For a video post, choose one film. In the dark edit, light passes through smoke onto black sand. The grains form two Chladni patterns, then the [Spindle S11 mark](../../../assets/identity/navigator-mark.svg). A shaft of light stays visible behind the rising iPad. The iPad wakes on Home. “Watch offline.” introduces the episode list. A long press opens the download options. The camera stays still as the episode card briefly shows the transfer.
+For a video post, choose one film. In the dark edit, two rings of black sand gather into four compass points, then the [Spindle S11 mark](../../../assets/identity/navigator-mark.svg). The tip lines up with the edge of the iPad. The screen wakes on Home.
 
-“Find the moment.” introduces thumbnail seeking. “Skip the intro.” appears above the landscape phone. After playback resumes, the Ask Navigator title fills the frame. It clears before the user types the question. The films use edited simulator recordings. In the dark edit, the tab and composer symbols match the current app artwork. The edit skips file selection, shortens waits and fills three brief gaps in the seek preview. The timing does not measure app performance.
+“Watch offline.” introduces the episode list. A long press opens the download options. A brief side view shows the progress ring and transfer speed. “Find the moment.” introduces thumbnail seeking. “Skip the intro.” appears above the landscape phone. The Ask Navigator title clears before the viewer sees the question and answer. The outer compass turns around the fixed play triangle. The name and credit stay still.
+
+Both edits use simulator recordings. The dark edit updates the tab and composer symbols, retimes the recorded key presses and hides keyboard suggestions. The films skip file selection, shorten waits and fill three gaps in the seek preview. The timing does not measure app performance.
 
 Review the [draft text](post.txt) and [community guide](posting-guide.md) before posting. Check the release status, star count and current subreddit rules. Describe the development process and AI assistance in your own words.
 
