@@ -144,6 +144,27 @@ select { color: var(--foreground,var(--ink)) }
 .shape .key,.letters .key { justify-content: center }
 .letters .word { font-size: min(14.25cqi,1.875rem); min-height: 2.55em }
 .letters { padding: 16px 8px; gap: 4px }
+.proofs[data-view=spacing] { --columns: 1 }
+.spacing .lineup {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0,1fr) 9rem;
+  align-items: center;
+  gap: 12px;
+  text-align: start;
+}
+.spacing .word { justify-content: start; min-height: 1.6em }
+.spacing .large { font-size: min(calc((100cqi - 13.5rem - 24px) / 6.7), 4rem) }
+.spacing .medium { display: none }
+.spacing .small { font-size: 1.25rem }
+@container (min-width: 54rem) {
+  .spacing .lineup { grid-template-columns: 4.5rem minmax(0,1fr) 15rem 9rem }
+  .spacing .medium { display: flex; font-size: 2rem }
+}
+@container (max-width: 36rem) {
+  .spacing .lineup { grid-template-columns: 4.25rem minmax(0,1fr) }
+  .spacing .large { font-size: min(calc((100cqi - 4.25rem - 12px) / 6.7), 3rem) }
+  .spacing .small { display: none }
+}
 #baseline { border: none; padding: 0; margin-block-start: 8px }
 #baseline summary { font-size: .875rem; min-height: 44px; width: fit-content }
 #baseline + .views { margin-block-start: 8px }
@@ -192,9 +213,8 @@ details p { margin-block: 12px }
   .actions a { font-size: .875rem }
   .views { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 0 8px }
   .views button { grid-column: span 2 }
-  .views button:nth-child(n+4) { grid-column: span 3 }
   .views button { font-size: .875rem }
-  .choice:not(.shape,.letters) .word { font-size: min(11cqi, 2.625rem); min-height: 2.1em }
+  .choice:not(.shape,.letters,.spacing) .word { font-size: min(11cqi, 2.625rem); min-height: 2.1em }
 }
 @media (max-width: 359px) {
   .samples { gap: 4px }
@@ -239,6 +259,7 @@ body { background: var(--sheet); padding: clamp(16px, 3%, 44px) }
   <button type="button" data-view="corners">Roundness</button>
   <button type="button" data-view="contours">Proportions</button>
   <button type="button" data-view="type">Wordmarks</button>
+  <button type="button" data-view="spacing">Icon gap</button>
   <button type="button" data-view="saved">Shortlist <span id="count">0</span></button>
 </div>
 <p class="fine" id="hint"></p>
@@ -261,6 +282,7 @@ body { background: var(--sheet); padding: clamp(16px, 3%, 44px) }
     <summary>How to compare the marks</summary>
     <p>Start with Roundness. S01 through S16 test tip radii and play radii of 0, 1.4, 3.2 and 5.8 on a 100-unit square. Each group of four holds the outer shape fixed. The area of the play opening stays nearly constant as its corners soften.</p>
     <p>S11 takes its cue from the uppercase N. The top corner of the semibold N turns over 120 of 2,896 font units. At an icon size of 1.30em, a 3.2-unit radius covers almost exactly the same distance. See how S07 handles that same play button with finer tips.</p>
+    <p>In Icon gap, the symbol stays in place while the word moves. With S11 at 1.30em, a 0.16em gap from the rightmost tip leaves about 0.30em of space halfway down the N. Compare 0.12em for a tighter fit and 0.20em at small sizes.</p>
     <p>Try Proportions for changes to the cutout, width and tilt. The Wordmarks view keeps the icon and gap fixed as you compare five weights and five letter spacings. The gap runs from the rightmost point of the icon to the N. An em equals the type size.</p>
     <p>Choose a design and add it to the shortlist. Select it again to change or remove it. This file saves your shortlist in this browser when local storage is available. Save any version as a transparent SVG. The lettering uses outlines of Sunghyun Sans, so you can open the artwork without the font.</p>
   </details>
@@ -537,7 +559,7 @@ const type = {
 const weights = [400, 500, 600, 700, 800]
 const tracking = [-40, -20, 0, 20, 40]
 const scales = [110, 120, 130, 140, 150]
-const gaps = [12, 20, 28, 36]
+const gaps = [8, 12, 14, 16, 18, 20, 24, 28, 36]
 const fields = ['icon', 'weight', 'track', 'size', 'gap']
 const options = [marks.map(m => m.id), weights, tracking, scales, gaps]
 
@@ -545,7 +567,7 @@ const options = [marks.map(m => m.id), weights, tracking, scales, gaps]
 // The gap starts at the right edge of the ink, including on the rotated marks.
 const picks = [
   ['S01', 600, -20, 130, 20],
-  ['S11', 600, -20, 130, 20],
+  ['S11', 600, -20, 130, 16],
   ['S07', 500, -20, 130, 20],
   ['S20', 700, -20, 130, 20],
   ['S03', 600, -40, 120, 12],
@@ -631,6 +653,7 @@ function candidates() {
   const [id,w,t,s,g] = current
   if (view === 'saved') return saved
   if (view === 'picks') return picks
+  if (view === 'spacing') return gaps.map(gap => [id,w,t,s,gap])
   if (view === 'type') return weights.flatMap(weight => tracking.map(track => [id,weight,track,s,g]))
   const start = view === 'corners' ? 0 : 16
   return marks.slice(start,start+16).map(m => [m.id,w,t,s,g])
@@ -648,6 +671,7 @@ function renderGrid() {
     corners: 'Each group of four keeps the same tips and softens the play corners. S01 is the original A2.',
     contours: 'Compare opening size, curved edges, body width, tilt and the two tips. Select a shape to try it above.',
     type: `Compare ${current[0]} with five weights and five letter spacings in Sunghyun Sans.`,
+    spacing: 'Compare the space before the N. Only the word moves. Select a row to try that gap.',
     saved: saved.length ? 'Select a saved pairing to adjust it or remove it from the shortlist.' :
       'Choose a pairing, then use Add to shortlist to compare it here.'
   }
@@ -679,7 +703,14 @@ function renderGrid() {
     const proof = `<span class="word">${svg(p)}</span>`
     const caption = text => `<span class="key">${text}</span>`
     const code = text => `<span class="code">${text}</span>`
-    if (shape) {
+    if (view === 'spacing') {
+      button.className = 'choice spacing'
+      button.setAttribute('aria-label', `${em(p[4])} gap before N. ${label}. Sunghyun Sans ${typography(p)}`)
+      const logo = svg(p)
+      button.innerHTML = `<span class="lineup">${code(em(p[4]))}` +
+        `<span class="word large">${logo}</span><span class="word medium">${logo}</span>` +
+        `<span class="word small">${logo}</span></span>`
+    } else if (shape) {
       const short = view === 'corners' ? mark.id : label
       button.innerHTML = svg(p,'mark') + proof + caption(code(short))
     } else if (letters) {
