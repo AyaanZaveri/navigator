@@ -1,6 +1,6 @@
-<h1 align="center">
+<p align="center" role="heading" aria-level="1">
   <img src="docs/media/navigator-banner.png" width="100%" alt="Navigator, an open-source media player">
-</h1>
+</p>
 
 <p align="center">
   <picture>

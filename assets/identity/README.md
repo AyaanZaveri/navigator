@@ -21,6 +21,8 @@ All three SVGs use `currentColor`. The lettering consists of outlines, so it nee
 
 Use the [4096 × 1024 banner](../../docs/media/navigator-banner.png) in the README. Use the [1280 × 640 social preview](../../docs/media/navigator-social-preview.png) for shared links. Both images use the closing scene of the launch film. Each has its own framing to keep the light and sand in view.
 
+For the README banner and [iPhone and iPad film cover](../../docs/media/navigator-iphone-ipad.png), set the corner radius to 1/64 of the image width. That gives the banner a 64 px radius and the cover a 30 px radius. Export transparent corners so both images work on light and dark backgrounds. Keep the masters and social preview square at the corners.
+
 ## Approved settings
 
 | Element | Setting |
