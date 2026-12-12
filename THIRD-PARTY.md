@@ -24,8 +24,8 @@ license. Preserve each upstream notice when copying or distributing its files.
 | Browser marks in `public/logo/browsers/` | Wikimedia Commons copies of the official logos: [Chrome (February 2022)](https://commons.wikimedia.org/wiki/File:Google_Chrome_icon_(February_2022).svg), [Firefox (2019)](https://commons.wikimedia.org/wiki/File:Firefox_logo,_2019.svg), [Microsoft Edge (2019)](https://commons.wikimedia.org/wiki/File:Microsoft_Edge_logo_(2019).svg) | Google, Mozilla and Microsoft trademarks; identify the store a link opens, not endorsement |
 | Jellyfin mark in `public/logo/jellyfin.svg` | [Official Jellyfin icon](https://github.com/jellyfin/jellyfin-ux/blob/master/branding/SVG/icon-transparent.svg), unmodified with its license block | CC BY-SA 4.0, © the Jellyfin contributors; identifies the connected media server |
 | External player icons in `public/logo/players/` | Official app icons, trimmed, resized to 64 px and saved as WebP: IINA rendered from its installed macOS app; [Infuse](https://apps.apple.com/app/id1136220934) and [VLC](https://apps.apple.com/app/id650377962) from their App Store listings; mpv from the [macOSicons](https://macosicons.com) community icon | VLC is a VideoLAN trademark. IINA, Infuse (Firecore) and mpv marks belong to their owners. They identify the player that opens a stream, not endorsement |
-| WebGPU-Player mark in `docs/media/webgpu-player.svg` | [Upstream SVG](https://github.com/AIOStreams/WebGPU-Player/blob/4d57528d88ef00bf23e248e9f5627f3d3b3eb492/images/webgpu-player-logo.svg), unchanged | © 2026 alchemyyy. [MIT license](licenses/WebGPU-Player-MIT.txt) |
-| Media3 icon in `docs/media/media3.png` | [AndroidX Media3 demo app icon](https://github.com/androidx/media/blob/8c6678b657ede1e7883fc164ef73ed483c7796c3/demos/main/src/main/res/mipmap-xxxhdpi/ic_launcher.png), unchanged | Android Open Source Project. [Apache License 2.0](mobile/licenses/texts/media3.txt) |
+| WebGPU-Player mark in `docs/media/webgpu-player.svg` | [Upstream SVG](https://github.com/AIOStreams/WebGPU-Player/blob/4d57528d88ef00bf23e248e9f5627f3d3b3eb492/images/webgpu-player-logo.svg) with a square canvas for the README | © 2026 alchemyyy. [MIT license](licenses/WebGPU-Player-MIT.txt) |
+| Android robot in `docs/media/android.svg` | [Simple Icons](https://github.com/simple-icons/simple-icons/blob/7185d367013b99211c2728d5007833a922ec12c7/icons/android.svg) with [Android green](https://developer.android.com/distribute/marketing-tools/brand-guidelines#android-robot) and adjusted vertical spacing | Android is a trademark of Google LLC. See the [Android robot attribution](#android-robot). |
 | AetherEngine and TMDB marks in the README | The same assets as the Apple app. See the [original artwork credits](apple/Navigator/DesignSystem/Licenses/CreditLogos-NOTICE.txt). | Each mark belongs to its owner. This product uses the TMDB API but is not endorsed or certified by TMDB. |
 | TinyFish mark in `docs/media/tinyfish.png` | [TinyFish artwork](https://mintcdn.com/tinyfish/SAWuKzAHuR-ZMRAB/logo/TF_ICON.svg) rendered from the [settings icon](components/icons/tinyfish.tsx) | TinyFish trademark. Identifies the optional web search provider. |
 | TorBox file selection in `lib/torbox-file-selection.ts` | Order of checks follows [NuvioTV debrid file selection](https://github.com/NuvioMedia/NuvioTV/blob/dev/app/src/main/java/com/nuvio/tv/core/debrid/DebridFileSelection.kt), GPL-3.0 | Rewritten in TypeScript under Navigator's GPL-3.0-only license; the source file credits NuvioTV |
@@ -49,6 +49,12 @@ Node.js runtime packages retain their upstream LICENSE. npm dependencies retain 
 license and notice files from the installed dependencies alongside the app's
 license and this inventory. Distribute the exact corresponding source snapshot
 with binary releases; a binary package is not a substitute for source.
+
+## Android robot
+
+The Android robot is reproduced or modified from work created and shared by
+Google and used according to terms described in the
+[Creative Commons](https://creativecommons.org/licenses/by/3.0/) 3.0 Attribution License.
 
 ## Simple Icons GitHub mark
 
