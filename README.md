@@ -97,7 +97,7 @@ On iOS and iPadOS 26 or later, Ask Navigator runs on your device when Apple Inte
 
 ### Android
 
-I’m a Pixel user, so I’m especially excited about this one. **A native Android app is coming soon.**
+**A native Android app is coming soon.** I’m a Pixel user, so I’ll pour some love into it too.
 
 For now, the [Expo app](mobile/README.md) runs on Android, iPhone and iPad. It connects to Jellyfin by default. For Stremio add-ons, build with `NAVIGATOR_DISTRIBUTION=full`.
 
