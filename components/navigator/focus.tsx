@@ -1,5 +1,6 @@
 "use client";
 
+import { NavigatorMark } from "@/components/navigator-mark";
 import { NavigatorRequestError } from "@/components/navigator/request-error";
 
 import {
@@ -20,7 +21,6 @@ import {
 } from "framer-motion";
 import {
   ArrowDown,
-  Ship,
   ArrowUp as ArrowUpIcon,
   Plus as PlusIcon,
   Square as SquareIcon,
@@ -634,10 +634,7 @@ export function NavigatorFocus({
                       ) : null}
                       <InputGroup style={{ background: "transparent", backdropFilter: "none", WebkitBackdropFilter: "none" }} className="backdrop-blur-none h-auto! min-h-10 items-end rounded-lg! border-transparent bg-transparent py-[3px] shadow-none! ring-0 focus-within:border-transparent focus-within:ring-0 has-disabled:bg-transparent has-disabled:opacity-100 has-[[data-slot=input-group-control]:focus-visible]:border-transparent! has-[[data-slot=input-group-control]:focus-visible]:ring-0! dark:bg-transparent dark:has-disabled:bg-transparent">
                         <InputGroupAddon className="shrink-0 cursor-default self-end px-2.5">
-                          <Ship
-                            aria-hidden="true"
-                            className="size-5 stroke-[1.5]"
-                          />
+                          <NavigatorMark className="size-5" />
                         </InputGroupAddon>
                         <NavigatorComposerInput
                           disabled={isBusy}

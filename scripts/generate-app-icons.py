@@ -10,6 +10,7 @@ import shutil
 import struct
 import subprocess
 import xml.etree.ElementTree as ET
+from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 from PIL import Image, ImageDraw, ImageFont
 
@@ -172,19 +173,22 @@ def generate_windows():
     write(OUT / 'windows/navigator.svg', desktop_artwork(windows=True))
     write(OUT / 'windows/navigator-small.svg', desktop_artwork(windows=True, small=True))
     render(OUT / 'windows/navigator.svg', OUT / 'windows/navigator-1024.png', 1024)
-    pngs = []
     for size in ICO_SIZES:
         target = OUT / f'windows/png/navigator-{size}.png'
         source = 'navigator-small.svg' if size <= 32 else 'navigator.svg'
         render(OUT / 'windows' / source, target, size)
-        pngs.append(target.read_bytes())
+    write_ico(OUT / 'windows/Navigator.ico', ICO_SIZES)
+
+
+def write_ico(target, sizes):
     # Every ICO entry is rendered at its exact display size, including fractional DPI.
-    offset = 6 + 16 * len(ICO_SIZES)
+    pngs = [(OUT / f'windows/png/navigator-{size}.png').read_bytes() for size in sizes]
+    offset = 6 + 16 * len(sizes)
     entries = []
-    for size, data in zip(ICO_SIZES, pngs):
+    for size, data in zip(sizes, pngs):
         entries.append(struct.pack('<BBBBHHII', 0 if size == 256 else size, 0 if size == 256 else size, 0, 0, 1, 32, len(data), offset))
         offset += len(data)
-    (OUT / 'windows/Navigator.ico').write_bytes(struct.pack('<HHH', 0, 1, len(pngs)) + b''.join(entries) + b''.join(pngs))
+    target.write_bytes(struct.pack('<HHH', 0, 1, len(pngs)) + b''.join(entries) + b''.join(pngs))
 
 
 def generate_mobile_ios():
@@ -300,6 +304,19 @@ def generate():
     generate_mobile_defaults()
     generate_android()
     generate_windows()
+    # Leave both tips inside the maskable icon's 40% safe radius.
+    maskable = ET.fromstring(background)
+    maskable.append(ET.fromstring(f'<g xmlns="{SVG_NS}">{spindle(560)}</g>'))
+    with TemporaryDirectory() as tmp:
+        source = Path(tmp) / 'maskable.svg'
+        write(source, element_text(maskable))
+        for size in [192, 512]:
+            render(source, ROOT / f'public/web-app-manifest-{size}x{size}.png', size, opaque=True)
+    # Keep the default favicon small. The SVG and touch icon cover larger sizes.
+    write_ico(ROOT / 'app/favicon.ico', [16, 32, 48])
+    shutil.copyfile(OUT / 'windows/navigator-small.svg', ROOT / 'app/icon0.svg')
+    shutil.copyfile(OUT / 'windows/png/navigator-96.png', ROOT / 'app/icon1.png')
+    shutil.copyfile(OUT / 'windows/navigator-1024.png', ROOT / 'public/logo/navigator.png')
     generate_previews()
     package_icons()
     print('Generated macOS, Android, Windows and iOS icon assets in assets/icons/.')

@@ -138,6 +138,28 @@ for api in [26, 33]:
                 assert mark.get(ANDROID + 'fillType') == 'evenOdd'
                 assert mark.get(ANDROID + 'fillColor') == '#FFFFFFFF'
 
+for icon in json.loads((ROOT / 'app/manifest.json').read_text())['icons']:
+    if 'maskable' not in icon['purpose']:
+        continue
+    path = ROOT / 'public' / icon['src'].lstrip('/')
+    size = int(icon['sizes'].split('x')[0])
+    check_png(path, size, opaque=True, mode='RGB')
+    with Image.open(path) as image:
+        check_tile(image, path)
+        for i, red in enumerate(image.getchannel("R").tobytes()):
+            if red > 160:
+                y, x = divmod(i, size)
+                assert math.hypot(x + .5 - size / 2, y + .5 - size / 2) <= .4 * size, path
+
+favicon = Image.open(ROOT / 'app/favicon.ico')
+assert favicon.ico.sizes() == {(16, 16), (32, 32), (48, 48)}
+for size, _ in favicon.ico.sizes():
+    with Image.open(ICONS / f'windows/png/navigator-{size}.png') as png:
+        assert favicon.ico.getimage((size, size)).tobytes() == png.tobytes()
+for target, source in [('app/icon0.svg', 'navigator-small.svg'), ('app/icon1.png', 'png/navigator-96.png'),
+                       ('public/logo/navigator.png', 'navigator-1024.png')]:
+    assert (ROOT / target).read_bytes() == (ICONS / 'windows' / source).read_bytes()
+
 sizes = {16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256}
 ico = Image.open(ICONS / 'windows/Navigator.ico')
 assert ico.ico.sizes() == {(size, size) for size in sizes}

@@ -1,9 +1,9 @@
 export type LogoTone = "light" | "dark" | "deep" | "neutral";
 export const HEADER_LOGO_SOURCES: Record<LogoTone, string> = {
-    dark: "/logo/navigator-header-light.svg?v=3",
-    light: "/logo/navigator-header-dark.svg?v=2",
-    deep: "/logo/navigator-header-high-contrast.svg?v=1",
-    neutral: "/logo/navigator-header-neutral.svg?v=3",
+    dark: "/logo/navigator-header-light.svg?v=4",
+    light: "/logo/navigator-header-dark.svg?v=4",
+    deep: "/logo/navigator-header-high-contrast.svg?v=4",
+    neutral: "/logo/navigator-header-neutral.svg?v=4",
 };
 export type LogoPixels = Record<LogoTone, ArrayLike<number>>;
 
@@ -57,7 +57,7 @@ export function chooseLogoTreatment(background: ArrayLike<number>, logos: Partia
     const branded = (["light", "dark", "deep"] as LogoTone[]).filter(tone => logos[tone]);
     if (!branded.length) return logos.neutral ? "neutral" : current || "dark";
     let best = branded.reduce((a, b) => scores[a] >= scores[b] ? a : b);
-    // Preserve the brand when readable. On muddy midtones, use near-white only
+    // Preserve the brand when readable. On muddy midtones, use white only
     // when it improves contrast. Leave a small exit band to prevent toggling.
     const brandTarget = current === "neutral" ? 3.3 : 3;
     if (scores[best] < brandTarget && scores.neutral > scores[best]) best = "neutral";

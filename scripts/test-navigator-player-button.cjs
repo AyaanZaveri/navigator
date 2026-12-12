@@ -10,7 +10,7 @@ let preloads = 0;
 const { PlayerNavigatorButton } = load('components/player-navigator-button.tsx', {
   react: host.react, 'react/jsx-runtime': host.jsx,
   jotai: { useAtomValue: () => open },
-  'lucide-react': { Ship: 'Ship' },
+  '@/components/navigator-mark': { NavigatorMark: 'NavigatorMark' },
   '@/components/ui/button': { Button: 'Button' },
   '@/components/ui/media-player': { MediaPlayerTooltip: 'Tooltip' },
   '@/hooks/use-navigator-shortcut': { useNavigatorShortcut: () => ['Ctrl', 'K'] },
@@ -58,6 +58,7 @@ const button = render().props.children;
 assert.equal(button.props.type, 'button');
 assert.equal(button.props.variant, 'player-control', 'Use the same button as adjacent player controls');
 assert.equal(button.props['aria-label'], 'Ask Navigator');
+assert.equal(button.props.children.type, 'NavigatorMark');
 assert.equal(preloads, 0, 'Rendering the control alone does not preload');
 button.props.onPointerEnter();
 button.props.onFocus();

@@ -26,6 +26,8 @@ Run the following commands from the repository root. Copy the three native Apple
 
 ```sh
 python3 scripts/generate-app-icons.py
+node scripts/generate-web-marks.cjs
+node scripts/test-logo-palette.cjs
 apple_assets=apple/Navigator/Assets.xcassets
 cp assets/icons/ios/navigator-1024.png "$apple_assets/AppIcon.appiconset/Navigator-1024.png"
 cp app/apple-icon.png "$apple_assets/credit-navigator.imageset/credit-navigator.png"
@@ -33,7 +35,7 @@ cp assets/identity/navigator-mark.svg "$apple_assets/navigator-mark.imageset/nav
 python3 scripts/test-app-icons.py
 ```
 
-The full export refreshes the Expo assets, the desktop PNG, the web touch icon, the previews and the ZIP. Expo uses the full-bleed iOS icon as its fallback. Its launch screens use the transparent ink and white PNGs from `assets/identity/png/`.
+The web script refreshes the adaptive header marks and the inline Ask Navigator symbol. The platform export refreshes the tab icons, maskable web icons, public logo, Expo assets, desktop PNG, web touch icon, previews and ZIP. Expo uses the full-bleed iOS icon as its fallback. Its launch screens use the transparent ink and white PNGs from `assets/identity/png/`.
 
 For local changes, use `--windows-only`, `--android-only` or `--mobile-ios-only`. Run the full export before committing to keep the previews and ZIP in sync.
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useAtomValue } from "jotai";
-import { Ship } from "lucide-react";
+import { NavigatorMark } from "@/components/navigator-mark";
 import { Button } from "@/components/ui/button";
 import { MediaPlayerTooltip } from "@/components/ui/media-player";
 import { useNavigatorShortcut } from "@/hooks/use-navigator-shortcut";
@@ -26,7 +26,7 @@ export function PlayerNavigatorButton({ onToggle }: { onToggle: () => void }) {
         onPointerEnter={preloadNavigator}
         onFocus={preloadNavigator}
       >
-        <Ship aria-hidden="true" />
+        <NavigatorMark />
       </Button>
     </MediaPlayerTooltip>
   );

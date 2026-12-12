@@ -1,6 +1,6 @@
 "use client";
 
-import { Ship } from "lucide-react";
+import { NavigatorMark } from "@/components/navigator-mark";
 import { Button } from "@/components/ui/button";
 import { Kbd, KbdGroup } from "./focus-ui/kbd";
 import "./launcher.css";
@@ -25,7 +25,7 @@ export function NavigatorLauncher({ onClick, onIntent, busy = false, expanded = 
         onClick={onClick} onPointerEnter={onIntent} onFocus={onIntent}
         type="button" variant="outline"
     >
-        <Ship aria-hidden="true" className="size-4 stroke-[1.5] text-muted-foreground" />
+        <NavigatorMark className="size-4 text-muted-foreground" />
         <span>Ask Navigator</span>
         <KbdGroup className="ml-1 hidden sm:inline-flex">{shortcut.map(key => <Kbd key={key}>{key}</Kbd>)}</KbdGroup>
     </Button>;
