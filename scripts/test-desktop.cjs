@@ -309,6 +309,17 @@ function testBridge() {
     }
 }
 
+function testStartupMark() {
+    const startup = fs.readFileSync("desktop/src/startup.html", "utf8");
+    const master = fs.readFileSync("assets/identity/navigator-mark.svg", "utf8");
+    const mark = startup.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1];
+    assert.ok(mark, "The offline startup page must contain the Navigator mark");
+    assert.match(mark, /<svg\b[^>]*fill="currentColor"/);
+    assert.equal(mark.match(/viewBox="[^"]+"/)?.[0], master.match(/viewBox="[^"]+"/)[0]);
+    assert.deepEqual(mark.match(/<path\b[^>]*>/g), master.match(/<path\b[^>]*>/g),
+        "The bundled startup mark must keep the approved path and play cutout");
+}
+
 function testAskPlayback() {
     const { createStore } = require("jotai/vanilla");
     const artwork = load("lib/artwork.ts");
@@ -324,6 +335,7 @@ function testAskPlayback() {
 
 Promise.all([testController("android"), testController("ios")]).then(() => {
     testAetherController();
+    testStartupMark();
     testBridge();
     require("./test-desktop-drag.cjs");
     testAskPlayback();

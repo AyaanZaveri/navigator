@@ -68,8 +68,8 @@ run `navigator-desktop.exe --prepare-install` once after extraction.
 The first frame is a small native loading view. Backend and mpv initialization
 run on a worker while the window remains responsive. WebView2 starts in parallel
 and paints a bundled startup document that requires no server or network. The
-document keeps the ship mark centered over static teal light fields throughout
-startup, with no timer or service/player progress page. The same WebView
+document centers the white [Spindle mark](../assets/identity/navigator-mark.svg)
+on a dark teal gradient. It shows no timer or progress page. The same WebView
 navigates as soon as the backend listens, while mpv continues
 initializing. Up to 64 validated playback commands can wait for the player;
 overflow reports a session error. A painted React readiness signal removes the
@@ -166,9 +166,10 @@ unverified diagnostic case. This probe must not be reported as a passed check.
 Native renderer/runtime source: `da0e546`; shared packaged UI: `5c5a90e`.
 
 The initial native frame contains no GDI text and shares the splash's base color.
-The offline splash embeds the same regular and semibold Sunghyun Sans WOFF2 files
-as the app. Its CSP permits only data fonts; its exact generated document remains
-the navigation allowlist entry, without granting the splash a privileged origin.
+Windows and macOS share the [startup page](src/startup.html). It embeds the SVG
+directly so the mark can appear before the server starts. Its content security
+policy allows inline styles and blocks scripts, fonts and external resources.
+Windows allows the exact bundled document without granting it a privileged origin.
 
 ### Windows verification and performance
 
@@ -413,7 +414,6 @@ Output is `dist/desktop-<platform>-<arch>`; macOS produces `Navigator.app` with
 an ad hoc development signature. Packaging generates the macOS icon from
 `public/logo/desktop/navigator.png`, includes all standard/Retina sizes in
 `Contents/Resources/Navigator.icns`, and registers it in `Info.plist`.
-The web logo remains `public/logo/navigator.png`.
 Public distribution still needs release
 signing/notarization, installers, and a full dependency license review.
 Packaging refuses to overwrite an existing output directory.
