@@ -49,8 +49,7 @@ public final class AppSettings {
         didSet { defaults.set(liquidGlassEnabled, forKey: Key.liquidGlassEnabled) }
     }
 
-    /// When off, the ship leaves the tab bar and Ask Navigator cannot be
-    /// opened. On by default.
+    /// Shows Ask Navigator in the tab bar. On by default.
     public var askNavigatorEnabled: Bool {
         didSet { defaults.set(askNavigatorEnabled, forKey: Key.askNavigatorEnabled) }
     }

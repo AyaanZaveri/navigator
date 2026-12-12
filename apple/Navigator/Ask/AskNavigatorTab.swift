@@ -2,40 +2,35 @@
 import NavigatorKit
 import SwiftUI
 
-/// The ship in the tab bar. Tab bars take only images, so the Lucide ship
-/// is drawn once into a template image that takes the bar's tint.
+/// Render the Navigator mark once per size as a template for the tab bar.
+/// The bar applies its own tint.
 enum AskNavigatorTabIcon {
     @MainActor static let image = render(inset: 0)
 
-    /// The ship for the iPad top bar, with clear space around it.
+    /// The iPad top bar scales and crops images. Inset the mark so both
+    /// tips stay visible.
     @MainActor static let regularImage = render(inset: 2)
 
-    /// The ship for a window's width.
     @MainActor static func image(regularWidth: Bool) -> UIImage {
-        // the ipad top bar scales the image and then crops its edges, which
-        // cut the round ends off the waves; a margin keeps them whole
         regularWidth ? regularImage : image
     }
 
     @MainActor private static func render(inset: CGFloat) -> UIImage {
-        let icon = LucideIcon(.ship, size: 24 - inset * 2)
-            .foregroundStyle(.black)
+        let icon = NavigatorMark(size: 24 - inset * 2)
             .frame(width: 24, height: 24)
         let renderer = ImageRenderer(content: icon)
         renderer.scale = 3
         return (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysTemplate)
     }
 
-    /// The role that sets the ship apart as its own glass circle at the
-    /// bar's trailing end, so it reads as an action, not a place. iOS 27
-    /// gives that circle to a prominent tab; iOS 26 gave it to search.
+    /// Show Ask Navigator in a separate glass circle at the trailing edge.
+    /// iOS 27 gives that circle to a prominent tab. iOS 26 gave it to search.
     static var role: TabRole? { role(regularWidth: false) }
 
     /// The role for a window's width. The iPad top bar draws a prominent
     /// tab as one more text tab, so a regular width uses search there.
     static func role(regularWidth: Bool) -> TabRole? {
-        // the ipad top bar shows a search tab as just its icon at the end,
-        // which keeps the ship apart from the text tabs
+        // A search tab keeps the mark apart from the text tabs on iPad.
         if regularWidth { return .search }
         if #available(iOS 27, *) { return .prominent }
         return .search
@@ -43,7 +38,7 @@ enum AskNavigatorTabIcon {
 }
 
 /// The titles on screen that Ask Navigator can talk about, newest first.
-/// Each title page reports itself while it is visible, so the ship knows
+/// Each title page reports itself while it is visible, so Navigator knows
 /// "play this" means the page under it.
 @MainActor @Observable
 final class AskContextTracker {
@@ -70,7 +65,7 @@ final class AskContextTracker {
 }
 
 extension View {
-    /// Tells the tab bar's ship which title this screen shows.
+    /// Tells Ask Navigator which title this screen shows.
     func askContext(_ context: AskContext) -> some View {
         modifier(AskContextReporter(context: context))
     }

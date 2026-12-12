@@ -39,9 +39,8 @@ enum AppTab: String, Hashable, CaseIterable {
     var accessibilityIdentifier: String { "tab-\(rawValue)" }
 }
 
-/// What the tab bar selects: one of the app's tabs, or the Ask Navigator
-/// ship on iOS. The ship never becomes the selected tab; it opens Ask
-/// Navigator over the screen you are on.
+/// The tab bar offers the app's tabs and, on iOS, an Ask Navigator action.
+/// The action opens over the current tab and leaves it selected.
 enum ShellTab: Hashable {
     case app(AppTab)
     case ask

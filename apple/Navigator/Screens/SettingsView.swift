@@ -40,7 +40,7 @@ struct SettingsView: View {
             .onChange(of: settings.appearance) { haptics.play(.selection) }
 
             #if os(iOS)
-            // no toggle where the device cannot run it; the ship is hidden anyway
+            // Hide the toggle on devices without the Ask Navigator action.
             if AskAvailability.current != .unsupported {
                 Section {
                     Toggle("Ask Navigator", isOn: $settings.askNavigatorEnabled)

@@ -8,6 +8,7 @@ import UIKit
 enum Palette {
     static let background = Color(light: 0xFFFFFF, dark: 0x0A0A0A)
     static let foreground = Color(light: 0x0A0A0A, dark: 0xFAFAFA)
+    static let brand = Color(light: 0x27272A, dark: 0xFFFFFF)
     static let card = Color(light: 0xFFFFFF, dark: 0x171717)
     static let cardForeground = foreground
     static let popover = card

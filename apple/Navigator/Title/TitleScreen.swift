@@ -166,7 +166,7 @@ struct TitleScreen: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .background { InteractivePopGesture(isEnabled: true) }
-        // the tab bar's ship talks about this title while it is on screen
+        // Ask Navigator uses this title while it is on screen.
         .askContext(AskContext(page: model))
         // Several versions open the Streams page in download mode, so you
         // choose a file on the same cards, with the file names, as for Play.

@@ -15,9 +15,8 @@ import SwiftUI
 /// into a sidebar, as `sidebarAdaptable={false}` does on mobile.
 struct MainTabView: View {
     @Environment(AppRouter.self) private var router
-    /// What the bar shows as selected. It follows the router's tab, and
-    /// snaps back from the ship in the same update, so the ship's empty
-    /// page never shows.
+    /// Restore the router's tab in the same update that opens Ask Navigator.
+    /// This keeps the empty page behind the action off screen.
     @State private var selection = ShellTab.app(.home)
     #if os(iOS)
     @Environment(AppModel.self) private var app
@@ -28,8 +27,7 @@ struct MainTabView: View {
     @State private var askShown = false
     /// The title Ask Navigator opened over, held while it is open.
     @State private var askContext = AskContext.none
-    /// Picks how the ship sits in the bar: apart at the bottom on iPhone,
-    /// an icon at the end of the top bar on iPad.
+    /// The Ask button sits at the bottom on iPhone and in the top bar on iPad.
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
@@ -68,7 +66,6 @@ struct MainTabView: View {
             .accessibilityIdentifier(AppTab.settings.accessibilityIdentifier)
 
             #if os(iOS)
-            // the setting lets people who never use it take the ship away
             if settings.askNavigatorEnabled && AskAvailability.current != .unsupported {
                 Tab(value: ShellTab.ask, role: AskNavigatorTabIcon.role(regularWidth: sizeClass == .regular)) {
                     Color.clear
@@ -95,8 +92,7 @@ struct MainTabView: View {
 }
 
 extension MainTabView {
-    /// Picking a tab moves the router there. Picking the ship opens Ask
-    /// Navigator and leaves the current tab selected.
+    /// Opening Ask Navigator leaves the current tab selected.
     private func select(_ tab: ShellTab) {
         switch tab {
         case let .app(tab):

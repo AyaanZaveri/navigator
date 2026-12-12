@@ -59,7 +59,7 @@ private let restingGap: CGFloat = 22
 /// as one set.
 private let askRadius: CGFloat = 26
 
-/// How far the panel's content and the composer's ship sit in from the
+/// How far the panel's content and the composer's mark sit in from the
 /// glass, so both share one leading edge. More than the 16-point gap
 /// between messages, so the messages read as inside the card. A 6-point
 /// poster in a corner is concentric with the 26-point card.
@@ -181,15 +181,10 @@ private struct AskNavigatorPanel: View {
 
     // MARK: Composer
 
-    /// The web composer: the ship, the field and the send button in one
-    /// glass capsule.
+    /// The mark, field and send button share one glass capsule.
     private func composer(_ conversation: AskNavigatorConversation) -> some View {
         HStack(spacing: Spacing.m) {
-            // the web's 1.5 stroke, so the ship is as light as the
-            // placeholder beside it
-            LucideIcon(.ship, size: 22, strokeWidth: 1.5)
-                .foregroundStyle(Palette.mutedForeground)
-                .accessibilityHidden(true)
+            NavigatorMark(size: 22)
             TextField("", text: $draft, prompt: navigatorPrompt(placeholder))
                 .foregroundStyle(Palette.foreground)
                 .focused($composerFocused)
@@ -484,9 +479,7 @@ private struct AskUnavailableView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s) {
             HStack(spacing: Spacing.s) {
-                LucideIcon(.ship, size: 20)
-                    .foregroundStyle(Palette.mutedForeground)
-                    .accessibilityHidden(true)
+                NavigatorMark(size: 20)
                 Text(title)
                     .navigatorFont(.headline)
                     .foregroundStyle(Palette.foreground)

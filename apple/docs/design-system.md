@@ -38,6 +38,7 @@ a dark value for each color.
 | Token | Use |
 | --- | --- |
 | `background`, `foreground` | Page fill and text |
+| `brand` | Navigator mark in ink on light surfaces and white on dark surfaces |
 | `card`, `popover` | Raised surfaces |
 | `primary`, `primaryForeground` | Accent fills (teal) |
 | `secondary`, `secondaryForeground` | Quiet fills such as chips |
@@ -189,7 +190,12 @@ Liquid Glass tab bar ignores the `UITabBarItem` proxy, so the fonts go on a
 
 ## Icons
 
-Icons are Lucide icons from `lucide-react-native` 1.82.0, the version in
+Use `NavigatorMark(size:)` for the Spindle S11 mark in Ask Navigator. Its
+template image is a copy of [the approved SVG](../../assets/identity/navigator-mark.svg).
+Keep the full square canvas and the transparent play cutout. The mark uses
+`Palette.brand` on glass and the system tint in the tab bar.
+
+Standard icons come from `lucide-react-native` 1.82.0, the version in
 `mobile/package-lock.json`. Each icon is drawn as a SwiftUI shape, so the
 stroke width stays live:
 
