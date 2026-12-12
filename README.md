@@ -24,11 +24,12 @@
 
 You can browse before signing in. To watch, connect your Jellyfin server or use your Stremio or Nuvio add-ons. If you use more than one service, add them in **Settings → Accounts**. Navigator keeps your progress in sync on web and desktop.
 
-| Platform | Getting started |
+<!-- the spaces after Platform widen the column so each icon stays on the same line as its name -->
+| Platform&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Getting started |
 | :--- | :--- |
-| [Web](https://navigator-strm.vercel.app) | Open Navigator in your browser or [watch the demo](https://github.com/user-attachments/assets/697d0384-1f3b-45df-8cd4-6d2bb6405e46). |
-| [Mac](https://github.com/AyaanZaveri/navigator/releases/latest) | On an Apple silicon Mac with macOS 13.5 or later, unzip the app and drag it to Applications. |
-| [Windows](https://github.com/AyaanZaveri/navigator/releases/latest) | On Windows 11 x64, run the setup installer or extract the entire portable ZIP. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/platforms/web-dark.svg"><img src="docs/media/platforms/web-light.svg" width="15" height="18" align="absmiddle" alt=""></picture>&nbsp;[Web](https://navigator-strm.vercel.app) | Open Navigator in your browser or [watch the demo](https://github.com/user-attachments/assets/697d0384-1f3b-45df-8cd4-6d2bb6405e46). |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/platforms/mac-dark.svg"><img src="docs/media/platforms/mac-light.svg" width="15" height="18" align="absmiddle" alt=""></picture>&nbsp;[Mac](https://github.com/AyaanZaveri/navigator/releases/latest) | On an Apple silicon Mac with macOS 13.5 or later, unzip the app and drag it to Applications. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/platforms/windows-dark.svg"><img src="docs/media/platforms/windows-light.svg" width="15" height="18" align="absmiddle" alt=""></picture>&nbsp;[Windows](https://github.com/AyaanZaveri/navigator/releases/latest) | On Windows 11 x64, run the setup installer or extract the entire portable ZIP. |
 
 > [!TIP]
 > **Jellyfin on your home network?** Use the desktop app or [run Navigator locally](#run-locally). The hosted web app needs a public server address.
