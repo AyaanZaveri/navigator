@@ -1,0 +1,758 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spindle · Navigator identity study</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --sheet: oklch(.978 0 0);
+  --ink: oklch(.145 0 0);
+  --hint: oklch(.46 0 0);
+  --line: oklch(.86 0 0);
+  --control: oklch(1 0 0);
+  --action: oklch(.415 .07 185);
+  --tile-ink: oklch(.96 .038 183);
+  --deep: oklch(.23 .035 193);
+  --teal: oklch(.43 .065 185);
+  --curve: var(--radius, 14px);
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --sheet: oklch(.145 0 0);
+    --ink: oklch(.985 0 0);
+    --hint: oklch(.74 0 0);
+    --line: oklch(.35 0 0);
+    --control: oklch(.205 0 0);
+    --action: oklch(.79 .115 183);
+  }
+}
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  font: 400 .9375rem/1.5 "Sunghyun Sans", var(--font-sans, system-ui), sans-serif;
+  color: var(--foreground,var(--ink));
+  font-variant-numeric: tabular-nums;
+}
+main { max-width: 72rem; margin-inline: auto }
+h1,h2,p { margin: 0 }
+h1,h2 { letter-spacing: -.015em; font-weight: 600; line-height: 1.22; text-wrap: balance }
+h1 { font-size: 1.75rem }
+h2 { font-size: 1.125rem }
+p { text-wrap: pretty; max-width: 70ch }
+button,select,a { color: inherit; font: inherit; min-height: 44px }
+button,select {
+  cursor: pointer; background: transparent; padding: 6px 12px;
+  border-radius: 10px; border: 1px solid var(--muted-foreground,var(--hint));
+}
+button,a { font-weight: 550 }
+select { font-size: 1rem; padding-inline: 9px 4px; width: 100%; background: var(--background,var(--control)) }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 2px }
+@media (forced-colors:active) { :focus-visible { outline-color: Highlight } }
+svg { display: block; flex-shrink: 0; height: auto; max-width: 100% }
+[hidden] { display: none !important }
+.fine, .info, label, .detail { font-size: .875rem; color: var(--muted-foreground,var(--hint)) }
+.toolbar,.actions,.filters,.views,.row,.samples { display: flex; align-items: center; flex-wrap: wrap; gap: 12px }
+.row,.toolbar { justify-content: space-between }
+header { margin-block-end: 20px }
+.actions { gap: 8px 14px }
+a { display: inline-flex; align-items: center; text-decoration-thickness: 1px; text-underline-offset: .22em }
+.stage {
+  display: grid;
+  grid-template-columns: minmax(0,3fr) minmax(0,1fr);
+  border-radius: var(--curve);
+  overflow: hidden;
+}
+.feature,.single {
+  background: radial-gradient(ellipse at 35% 0% in oklab, var(--teal), var(--deep) 105%);
+  color: var(--tile-ink);
+  padding: 16px;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  container-type: inline-size;
+}
+.feature { min-height: clamp(168px,26vw,272px) }
+.feature .word { font-size: min(13.6cqi,6.4rem) }
+.single { background: oklch(.918 .025 183); color: var(--deep); gap: 10px; align-content: center }
+.single > svg { width: min(82%, 148px) }
+.samples { gap: 10px; justify-content: center }
+.samples svg { width: var(--sample) }
+.toolbar { margin-block: 14px 20px }
+#selected { font-size: 1rem; font-weight: 600 }
+#pin { background: var(--foreground,var(--ink)); color: var(--background,var(--sheet)); border-color: transparent }
+#pin[aria-pressed=true] { background: transparent; color: inherit; border-color: currentColor }
+#pin:focus-visible { outline-color: var(--foreground,var(--ink)) }
+.filters { display: grid; grid-template-columns: minmax(0,1.85fr) repeat(5,minmax(0,1fr)) }
+label { min-width: 0; display: grid; gap: 4px }
+select { color: var(--foreground,var(--ink)) }
+.views { margin-block: 24px 10px; gap: 0 18px; border-bottom: 1px solid var(--border,var(--line)) }
+.views button {
+  padding: 10px 0; border: 0; border-radius: 0; font-size: .9375rem;
+  color: var(--muted-foreground,var(--hint)); border-bottom: 2px solid transparent;
+}
+.views [aria-pressed=true] { color: inherit; border-color: currentColor }
+#hint { min-height: 1.5em; margin-block-end: 14px; max-width: none }
+.proofs {
+  --paper: oklch(1 0 0);
+  --print: oklch(.145 0 0);
+  --caption: oklch(.46 0 0);
+  --ruling: oklch(.88 0 0);
+  --picked: oklch(.415 .07 185);
+  --wash: oklch(.95 .021 183);
+  --columns: 2;
+  display: grid; grid-template-columns: repeat(var(--columns), minmax(0,1fr));
+  background: var(--ruling); color: var(--print); gap: 1px;
+  border-radius: var(--curve); overflow: hidden;
+}
+.proofs[data-ink=night] {
+  --paper: oklch(.205 0 0); --print: oklch(.985 0 0); --caption: oklch(.74 0 0);
+  --ruling: oklch(.35 0 0); --picked: oklch(.79 .115 183); --wash: oklch(.29 .03 183)
+}
+.proofs[data-ink=sea] {
+  --paper: var(--deep); --print: var(--tile-ink); --caption: oklch(.8 .032 183);
+  --ruling: oklch(.41 .039 183); --picked: oklch(.88 .08 183); --wash: oklch(.33 .052 185)
+}
+@media (min-width: 581px) {
+  .proofs[data-view=saved]:has(> .choice:last-child:nth-child(odd)) .choice:last-child {
+    grid-column: 1/-1;
+  }
+  .proofs[data-view=saved]:has(> .choice:last-child:nth-child(odd)) .choice:last-child .word {
+    font-size: min(6cqi, 3rem);
+  }
+}
+.proofs[data-view=corners], .proofs[data-view=contours] { --columns: 4 }
+.proofs[data-view=type] { --columns: 5 }
+.choice {
+  display: flex; flex-direction: column; align-items: stretch; justify-content: center;
+  position: relative; gap: 8px; color: var(--print); background: var(--paper);
+  font-weight: 400; border: 2px solid transparent; border-radius: 0;
+  min-width: 0; padding: 16px;
+  container-type: inline-size;
+}
+.choice[aria-pressed=true] { background: var(--wash); border-color: var(--picked) }
+.choice:focus-visible { outline: 2px solid currentColor; outline-offset: -6px }
+.choice[aria-pressed=true] .code { color: var(--picked); text-decoration: underline 2px; text-underline-offset: 3px }
+.word { display: flex; justify-content: center; align-items: center; width: 100%; min-width: 0 }
+.choice .word { font-size: min(12.6cqi, 3rem); min-height: 2.35em }
+.key { font-size: .8125rem; display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; line-height: 1.45; color: var(--caption) }
+.code { font-weight: 600; color: var(--print) }
+.detail { font-size: .8125rem; color: var(--caption); text-align: start; margin-block-start: -4px }
+.shape .word { font-size: min(14cqi,1.4rem); min-height: 1.75em }
+.shape > svg { width: min(75%,116px); margin: auto }
+.shape .key,.letters .key { justify-content: center }
+.letters .word { font-size: min(14.25cqi,1.875rem); min-height: 2.55em }
+.letters { padding: 16px 8px; gap: 4px }
+#baseline { border: none; padding: 0; margin-block-start: 8px }
+#baseline summary { font-size: .875rem; min-height: 44px; width: fit-content }
+#baseline + .views { margin-block-start: 8px }
+#duo { margin-block: 2px 20px }
+#duo .choice { text-align: center; padding: 16px 10px }
+#duo .choice > svg { width: min(71%, 200px); margin: auto }
+#duo .word { font-size: min(13.5cqi, 2rem) }
+#duo .code { font-size: .875rem }
+aside { margin-top: 28px; color: var(--muted-foreground,var(--hint)); font-size: .9375rem }
+details { padding-block: 12px; border-top: 1px solid var(--border,var(--line)) }
+summary { font-weight: 600; cursor:pointer; color: var(--foreground,var(--ink)); padding-block: 10px }
+details p { margin-block: 12px }
+.steps { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; margin-block: 16px; max-width: 46rem }
+.steps > span { display: grid; gap: 8px; align-content: start; font-size: .8125rem; text-align: center; color: var(--foreground,var(--ink)) }
+.steps svg { width: min(88%,104px); margin: auto }
+@media (hover:hover) {
+  .choice:hover { background: var(--wash) }
+  .views button:hover, summary:hover { color: var(--foreground,var(--ink)); border-color: currentColor }
+  a:hover { text-decoration-thickness: 2px }
+}
+@media (max-width: 1000px) {
+  .filters { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px 12px }
+  .views { gap: 0 16px }
+  .letters { padding: 14px 5px }
+  .shape { padding: 14px 8px }
+}
+@media (max-width: 679px) {
+  .proofs[data-view=type] { --columns: 2 }
+  .proofs[data-view=type] .letters:last-child { grid-column: 1/-1 }
+  .proofs[data-view=type] .letters:last-child .word { font-size: min(6.6cqi, 1.875rem) }
+}
+@media (max-width: 580px) {
+  .stage { grid-template-columns: minmax(0,3fr) minmax(0,1.1fr) }
+  .single { padding: 10px }
+  .feature { min-height: 126px; padding: 10px }
+  .single > svg { width: min(100%,88px) }
+  .samples { gap: 6px }
+  .samples span:last-child { display: none }
+  .proofs[data-view=corners], .proofs[data-view=contours] { --columns: 2 }
+  .proofs[data-view=picks], .proofs[data-view=saved] { --columns: 1 }
+  .shape > svg { width: min(72%,90px) }
+  .choice { padding: 12px }
+  .filters { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .actions { gap: 2px 12px; width: 100%; justify-content: space-between }
+  .actions:has(a) #pin { width: 100% }
+  .actions a { font-size: .875rem }
+  .views { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 0 8px }
+  .views button { grid-column: span 2 }
+  .views button:nth-child(n+4) { grid-column: span 3 }
+  .views button { font-size: .875rem }
+  .choice:not(.shape,.letters) .word { font-size: min(11cqi, 2.625rem); min-height: 2.1em }
+}
+@media (max-width: 359px) {
+  .samples { gap: 4px }
+  .single { padding-inline: 6px }
+  .choice.letters { padding-inline: 4px }
+  .actions { column-gap: 8px; justify-content: flex-start }
+  .actions a { font-size: .8125rem }
+}
+body { background: var(--sheet); padding: clamp(16px, 3%, 44px) }
+</style>
+</head>
+<body>
+<main>
+<header class="row"><h1>Spindle</h1><p class="fine">Navigator &nbsp; / &nbsp; Sunghyun Sans &nbsp; / &nbsp; 32 shapes</p></header>
+<div class="stage">
+  <div class="feature"><div id="hero" class="word" role="img" aria-label="Navigator"></div></div>
+  <div class="single" aria-hidden="true" id="single"></div>
+</div>
+<div class="toolbar">
+  <div role="status"><p id="selected"></p><p class="info" id="description"></p></div>
+  <div class="actions">
+    <button type="button" id="pin">Add to shortlist</button>
+    <a id="save-mark" download>Save icon</a>
+    <a id="save-type" download>Save wordmark</a>
+    <a id="save-pair" download>Save full logo</a>
+  </div>
+</div>
+<div class="filters">
+  <label>Spindle<select id="icon"></select></label>
+  <label>Weight<select id="weight"></select></label>
+  <label>Letter spacing<select id="track"></select></label>
+  <label>Icon size<select id="size"></select></label>
+  <label>Gap before N<select id="gap"></select></label>
+  <label>Proof color<select id="ink"><option value="paper">Black ink</option><option value="night">White ink</option><option value="sea">Mint ink</option></select></label>
+</div>
+<details id="baseline">
+  <summary id="compare">Compare with the original A2</summary>
+  <div id="duo" class="proofs"></div>
+</details>
+<div class="views" role="group" aria-label="Compare designs">
+  <button type="button" data-view="picks">Pairings</button>
+  <button type="button" data-view="corners">Roundness</button>
+  <button type="button" data-view="contours">Proportions</button>
+  <button type="button" data-view="type">Wordmarks</button>
+  <button type="button" data-view="saved">Shortlist <span id="count">0</span></button>
+</div>
+<p class="fine" id="hint"></p>
+<div class="proofs" id="grid" role="group" aria-label="Designs"></div>
+<aside>
+  <details>
+    <summary>Where Spindle came from</summary>
+    <div class="steps"><span><svg viewBox="0 0 100 100" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="3" stroke-linejoin="round">
+  <defs><mask id="pivot" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+    <rect width="100" height="100" fill="white" stroke="none"/>
+    <path d="M46.5 44V56L56 50Z" stroke="black" fill="black" stroke-width="2.5"/>
+  </mask></defs>
+  <g mask="url(#pivot)"><path d="M78.284 21.716L59.192 59.192 40.808 40.808Z"/>
+  <path opacity=".3" d="M21.716 78.284L59.192 59.192 40.808 40.808Z"/></g></svg>Pivot</span><span><svg viewBox="0 0 100 100" aria-hidden="true" fill="currentColor"><path fill-rule="evenodd" d="M92 8 73 65Q71 71 65 73L8 92 27 35Q29 29 35 27ZM41 34V66L68 50Z"/></svg>True bearing</span><span><svg viewBox="0 0 100 100" aria-hidden="true" fill="currentColor"><path fill-rule="evenodd" d="M92 8C76 30 87 56 67 72C51 84 28 77 8 92C24 70 13 44 33 28C49 16 72 23 92 8ZM41 33V67L69 50Z"/></svg>Spindle A2</span><span><svg viewBox="0 0 100 100" aria-hidden="true" fill="currentColor"><path fill-rule="evenodd" d="M87.06 8.52A3.2 3.2 0 0 1 91.48 12.94C77.87 33.91 86.5 56.4 67 72C51.85 84.12 33.07 78.41 12.94 91.48A3.2 3.2 0 0 1 8.52 87.06C22.13 66.09 13.5 43.6 33 28C48.15 15.88 66.93 21.59 87.06 8.52ZM45.66 35.58A3.2 3.2 0 0 0 40.8 38.31L40.8 61.69A3.2 3.2 0 0 0 45.66 64.42L64.9 52.74A3.2 3.2 0 0 0 64.9 47.26Z"/></svg>Spindle S11</span></div>
+    <p>The starting brief was a compass needle that also says play. The early Pivot sketch cut a level triangle into a two-tone needle. True bearing enlarged the opening. Spindle joined the halves into a curved silhouette. S01 preserves that drawing exactly.</p>
+    <p>Two details in <i>Logo Modernism</i> informed A2. On PDF page 25, a film reel takes the place of the pupil in a CBS eye. On PDF page 113, Karol Śliwka extends a sewing needle past a striped circle. In Spindle the opening tells you what the app does. The tips tell you which way the needle points.</p>
+    <p>The studies document the development of this drawing. Similar designs may exist elsewhere.</p>
+  </details>
+  <details>
+    <summary>How to compare the marks</summary>
+    <p>Start with Roundness. S01 through S16 test tip radii and play radii of 0, 1.4, 3.2 and 5.8 on a 100-unit square. Each group of four holds the outer shape fixed. The area of the play opening stays nearly constant as its corners soften.</p>
+    <p>S11 takes its cue from the uppercase N. The top corner of the semibold N turns over 120 of 2,896 font units. At an icon size of 1.30em, a 3.2-unit radius covers almost exactly the same distance. See how S07 handles that same play button with finer tips.</p>
+    <p>Try Proportions for changes to the cutout, width and tilt. The Wordmarks view keeps the icon and gap fixed as you compare five weights and five letter spacings. The gap runs from the rightmost point of the icon to the N. An em equals the type size.</p>
+    <p>Choose a design and add it to the shortlist. Select it again to change or remove it. This file saves your shortlist in this browser when local storage is available. Save any version as a transparent SVG. The lettering uses outlines of Sunghyun Sans, so you can open the artwork without the font.</p>
+  </details>
+</aside>
+</main>
+<script>
+const marks = [
+  {
+    "id": "S01",
+    "name": "Original A2",
+    "d": "M92 8C76 30 87 56 67 72C51 84 28 77 8 92C24 70 13 44 33 28C49 16 72 23 92 8ZM41 33V67L69 50Z",
+    "detail": "Tip radius 0 · Play radius 0",
+    "left": 8.0,
+    "right": 92.0
+  },
+  {
+    "id": "S02",
+    "name": "Fine play",
+    "d": "M92 8C76 30 87 56 67 72C51 84 28 77 8 92C24 70 13 44 33 28C49 16 72 23 92 8ZM43.09 34.22A1.4 1.4 0 0 0 40.96 35.42L40.96 64.58A1.4 1.4 0 0 0 43.09 65.78L67.11 51.2A1.4 1.4 0 0 0 67.11 48.8Z",
+    "detail": "Tip radius 0 · Play radius 1.4",
+    "left": 8.0,
+    "right": 92.0
+  },
+  {
+    "id": "S03",
+    "name": "Soft play",
+    "d": "M92 8C76 30 87 56 67 72C51 84 28 77 8 92C24 70 13 44 33 28C49 16 72 23 92 8ZM45.66 35.58A3.2 3.2 0 0 0 40.8 38.31L40.8 61.69A3.2 3.2 0 0 0 45.66 64.42L64.9 52.74A3.2 3.2 0 0 0 64.9 47.26Z",
+    "detail": "Tip radius 0 · Play radius 3.2",
+    "left": 8.0,
+    "right": 92.0
+  },
+  {
+    "id": "S04",
+    "name": "Round play",
+    "d": "M92 8C76 30 87 56 67 72C51 84 28 77 8 92C24 70 13 44 33 28C49 16 72 23 92 8ZM49.15 37.15A5.8 5.8 0 0 0 40.34 42.11L40.34 57.89A5.8 5.8 0 0 0 49.15 62.85L62.15 54.96A5.8 5.8 0 0 0 62.15 45.04Z",
+    "detail": "Tip radius 0 · Play radius 5.8",
+    "left": 8.0,
+    "right": 92.0
+  },
+  {
+    "id": "S05",
+    "name": "Fine tips",
+    "d": "M89.8 8.25A1.4 1.4 0 0 1 91.75 10.2C77.41 30.68 86.5 56.4 67 72C51.85 84.12 29.86 77.98 10.2 91.75A1.4 1.4 0 0 1 8.25 89.8C22.59 69.32 13.5 43.6 33 28C48.15 15.88 70.14 22.02 89.8 8.25ZM41 33V67L69 50Z",
+    "detail": "Tip radius 1.4 · Play radius 0",
+    "left": 8.0,
+    "right": 92.0
+  },
+  {
+    "id": "S06",
+    "name": "Fine match",
+    "d": "M89.8 8.25A1.4 1.4 0 0 1 91.75 10.2C77.41 30.68 86.5 56.4 67 72C51.85 84.12 29.86 77.98 10.2 91.75A1.4 1.4 0 0 1 8.25 89.8C22.59 69.32 13.5 43.6 33 28C48.15 15.88 70.14 22.02 89.8 8.25ZM43.09 34.22A1.4 1.4 0 0 0 40.96 35.42L40.96 64.58A1.4 1.4 0 0 0 43.09 65.78L67.11 51.2A1.4 1.4 0 0 0 67.11 48.8Z",
+    "detail": "Tip radius 1.4 · Play radius 1.4",
+    "left": 8.0,
+    "right": 92.0
+  },
+  {
+    "id": "S07",
+    "name": "Light touch",
+    "d": "M89.8 8.25A1.4 1.4 0 0 1 91.75 10.2C77.41 30.68 86.5 56.4 67 72C51.85 84.12 29.86 77.98 10.2 91.75A1.4 1.4 0 0 1 8.25 89.8C22.59 69.32 13.5 43.6 33 28C48.15 15.88 70.14 22.02 89.8 8.25ZM45.66 35.58A3.2 3.2 0 0 0 40.8 38.31L40.8 61.69A3.2 3.2 0 0 0 45.66 64.42L64.9 52.74A3.2 3.2 0 0 0 64.9 47.26Z",
+    "detail": "Tip radius 1.4 · Play radius 3.2",
+    "left": 8.0,
+    "right": 92.0
+  },
+  {
+    "id": "S08",
+    "name": "Pillowed play",
+    "d": "M89.8 8.25A1.4 1.4 0 0 1 91.75 10.2C77.41 30.68 86.5 56.4 67 72C51.85 84.12 29.86 77.98 10.2 91.75A1.4 1.4 0 0 1 8.25 89.8C22.59 69.32 13.5 43.6 33 28C48.15 15.88 70.14 22.02 89.8 8.25ZM49.15 37.15A5.8 5.8 0 0 0 40.34 42.11L40.34 57.89A5.8 5.8 0 0 0 49.15 62.85L62.15 54.96A5.8 5.8 0 0 0 62.15 45.04Z",
+    "detail": "Tip radius 1.4 · Play radius 5.8",
+    "left": 8.0,
+    "right": 92.0
+  },
+  {
+    "id": "S09",
+    "name": "Soft tips",
+    "d": "M87.06 8.52A3.2 3.2 0 0 1 91.48 12.94C77.87 33.91 86.5 56.4 67 72C51.85 84.12 33.07 78.41 12.94 91.48A3.2 3.2 0 0 1 8.52 87.06C22.13 66.09 13.5 43.6 33 28C48.15 15.88 66.93 21.59 87.06 8.52ZM41 33V67L69 50Z",
+    "detail": "Tip radius 3.2 · Play radius 0",
+    "left": 8.02,
+    "right": 91.98
+  },
+  {
+    "id": "S10",
+    "name": "Soft and fine",
+    "d": "M87.06 8.52A3.2 3.2 0 0 1 91.48 12.94C77.87 33.91 86.5 56.4 67 72C51.85 84.12 33.07 78.41 12.94 91.48A3.2 3.2 0 0 1 8.52 87.06C22.13 66.09 13.5 43.6 33 28C48.15 15.88 66.93 21.59 87.06 8.52ZM43.09 34.22A1.4 1.4 0 0 0 40.96 35.42L40.96 64.58A1.4 1.4 0 0 0 43.09 65.78L67.11 51.2A1.4 1.4 0 0 0 67.11 48.8Z",
+    "detail": "Tip radius 3.2 · Play radius 1.4",
+    "left": 8.02,
+    "right": 91.98
+  },
+  {
+    "id": "S11",
+    "name": "Type match",
+    "d": "M87.06 8.52A3.2 3.2 0 0 1 91.48 12.94C77.87 33.91 86.5 56.4 67 72C51.85 84.12 33.07 78.41 12.94 91.48A3.2 3.2 0 0 1 8.52 87.06C22.13 66.09 13.5 43.6 33 28C48.15 15.88 66.93 21.59 87.06 8.52ZM45.66 35.58A3.2 3.2 0 0 0 40.8 38.31L40.8 61.69A3.2 3.2 0 0 0 45.66 64.42L64.9 52.74A3.2 3.2 0 0 0 64.9 47.26Z",
+    "detail": "Tip radius 3.2 · Play radius 3.2",
+    "left": 8.02,
+    "right": 91.98
+  },
+  {
+    "id": "S12",
+    "name": "Soft and round",
+    "d": "M87.06 8.52A3.2 3.2 0 0 1 91.48 12.94C77.87 33.91 86.5 56.4 67 72C51.85 84.12 33.07 78.41 12.94 91.48A3.2 3.2 0 0 1 8.52 87.06C22.13 66.09 13.5 43.6 33 28C48.15 15.88 66.93 21.59 87.06 8.52ZM49.15 37.15A5.8 5.8 0 0 0 40.34 42.11L40.34 57.89A5.8 5.8 0 0 0 49.15 62.85L62.15 54.96A5.8 5.8 0 0 0 62.15 45.04Z",
+    "detail": "Tip radius 3.2 · Play radius 5.8",
+    "left": 8.02,
+    "right": 91.98
+  },
+  {
+    "id": "S13",
+    "name": "Round tips",
+    "d": "M83.3 8.78A5.8 5.8 0 0 1 91.22 16.7C78.72 38.35 86.5 56.4 67 72C51.85 84.12 37.48 79.22 16.7 91.22A5.8 5.8 0 0 1 8.78 83.3C21.28 61.65 13.5 43.6 33 28C48.15 15.88 62.52 20.78 83.3 8.78ZM41 33V67L69 50Z",
+    "detail": "Tip radius 5.8 · Play radius 0",
+    "left": 8.01,
+    "right": 91.99
+  },
+  {
+    "id": "S14",
+    "name": "Round and fine",
+    "d": "M83.3 8.78A5.8 5.8 0 0 1 91.22 16.7C78.72 38.35 86.5 56.4 67 72C51.85 84.12 37.48 79.22 16.7 91.22A5.8 5.8 0 0 1 8.78 83.3C21.28 61.65 13.5 43.6 33 28C48.15 15.88 62.52 20.78 83.3 8.78ZM43.09 34.22A1.4 1.4 0 0 0 40.96 35.42L40.96 64.58A1.4 1.4 0 0 0 43.09 65.78L67.11 51.2A1.4 1.4 0 0 0 67.11 48.8Z",
+    "detail": "Tip radius 5.8 · Play radius 1.4",
+    "left": 8.01,
+    "right": 91.99
+  },
+  {
+    "id": "S15",
+    "name": "Round and soft",
+    "d": "M83.3 8.78A5.8 5.8 0 0 1 91.22 16.7C78.72 38.35 86.5 56.4 67 72C51.85 84.12 37.48 79.22 16.7 91.22A5.8 5.8 0 0 1 8.78 83.3C21.28 61.65 13.5 43.6 33 28C48.15 15.88 62.52 20.78 83.3 8.78ZM45.66 35.58A3.2 3.2 0 0 0 40.8 38.31L40.8 61.69A3.2 3.2 0 0 0 45.66 64.42L64.9 52.74A3.2 3.2 0 0 0 64.9 47.26Z",
+    "detail": "Tip radius 5.8 · Play radius 3.2",
+    "left": 8.01,
+    "right": 91.99
+  },
+  {
+    "id": "S16",
+    "name": "Full round",
+    "d": "M83.3 8.78A5.8 5.8 0 0 1 91.22 16.7C78.72 38.35 86.5 56.4 67 72C51.85 84.12 37.48 79.22 16.7 91.22A5.8 5.8 0 0 1 8.78 83.3C21.28 61.65 13.5 43.6 33 28C48.15 15.88 62.52 20.78 83.3 8.78ZM49.15 37.15A5.8 5.8 0 0 0 40.34 42.11L40.34 57.89A5.8 5.8 0 0 0 49.15 62.85L62.15 54.96A5.8 5.8 0 0 0 62.15 45.04Z",
+    "detail": "Tip radius 5.8 · Play radius 5.8",
+    "left": 8.01,
+    "right": 91.99
+  },
+  {
+    "id": "S17",
+    "name": "Small pupil",
+    "d": "M87.06 8.52A3.2 3.2 0 0 1 91.48 12.94C77.87 33.91 86.5 56.4 67 72C51.85 84.12 33.07 78.41 12.94 91.48A3.2 3.2 0 0 1 8.52 87.06C22.13 66.09 13.5 43.6 33 28C48.15 15.88 66.93 21.59 87.06 8.52ZM45.94 38.18A2 2 0 0 0 42.9 39.89L42.9 60.11A2 2 0 0 0 45.94 61.82L62.42 51.7A2 2 0 0 0 62.42 48.3Z",
+    "detail": "More ink around a smaller play button",
+    "left": 8.02,
+    "right": 91.98
+  },
+  {
+    "id": "S18",
+    "name": "Wide screen",
+    "d": "M87.06 8.52A3.2 3.2 0 0 1 91.48 12.94C77.87 33.91 86.5 56.4 67 72C51.85 84.12 33.07 78.41 12.94 91.48A3.2 3.2 0 0 1 8.52 87.06C22.13 66.09 13.5 43.6 33 28C48.15 15.88 66.93 21.59 87.06 8.52ZM43.18 36.64A3 3 0 0 0 38.94 39.37L38.94 60.63A3 3 0 0 0 43.18 63.36L66.57 52.73A3 3 0 0 0 66.57 47.27Z",
+    "detail": "A lower, wider triangle",
+    "left": 8.02,
+    "right": 91.98
+  },
+  {
+    "id": "S19",
+    "name": "Tall play",
+    "d": "M87.06 8.52A3.2 3.2 0 0 1 91.48 12.94C77.87 33.91 86.5 56.4 67 72C51.85 84.12 33.07 78.41 12.94 91.48A3.2 3.2 0 0 1 8.52 87.06C22.13 66.09 13.5 43.6 33 28C48.15 15.88 66.93 21.59 87.06 8.52ZM46.87 33.49A3 3 0 0 0 42 35.84L42 64.16A3 3 0 0 0 46.87 66.51L64.58 52.34A3 3 0 0 0 64.58 47.66Z",
+    "detail": "A narrow cut with a longer vertical edge",
+    "left": 8.02,
+    "right": 91.98
+  },
+  {
+    "id": "S20",
+    "name": "Large print",
+    "d": "M87.06 8.52A3.2 3.2 0 0 1 91.48 12.94C77.87 33.91 86.5 56.4 67 72C51.85 84.12 33.07 78.41 12.94 91.48A3.2 3.2 0 0 1 8.52 87.06C22.13 66.09 13.5 43.6 33 28C48.15 15.88 66.93 21.59 87.06 8.52ZM43.6 32.12A3.2 3.2 0 0 0 38.75 34.86L38.75 65.14A3.2 3.2 0 0 0 43.6 67.88L68.71 52.74A3.2 3.2 0 0 0 68.71 47.26Z",
+    "detail": "A larger opening for the smallest sizes",
+    "left": 8.02,
+    "right": 91.98
+  },
+  {
+    "id": "S21",
+    "name": "Arrow",
+    "d": "M89.8 8.25A1.4 1.4 0 0 1 91.75 10.2C77.41 30.68 86.5 56.4 67 72C51.85 84.12 29.86 77.98 10.2 91.75A1.4 1.4 0 0 1 8.25 89.8C22.59 69.32 13.5 43.6 33 28C48.15 15.88 70.14 22.02 89.8 8.25ZM47.3 35.82A4.8 4.8 0 0 0 40.03 39.94L40.03 60.06A4.8 4.8 0 0 0 47.3 64.18L70.43 50.3A0.35 0.35 0 0 0 70.43 49.7Z",
+    "detail": "Rounded back corners and a fine point",
+    "left": 8.0,
+    "right": 92.0
+  },
+  {
+    "id": "S22",
+    "name": "Blunt play",
+    "d": "M89.8 8.25A1.4 1.4 0 0 1 91.75 10.2C77.41 30.68 86.5 56.4 67 72C51.85 84.12 29.86 77.98 10.2 91.75A1.4 1.4 0 0 1 8.25 89.8C22.59 69.32 13.5 43.6 33 28C48.15 15.88 70.14 22.02 89.8 8.25ZM40.56 32.1A0.5 0.5 0 0 0 39.81 32.54L39.81 67.46A0.5 0.5 0 0 0 40.56 67.9L63.19 54.76A5.5 5.5 0 0 0 63.19 45.24Z",
+    "detail": "Square back corners and a curved nose",
+    "left": 8.0,
+    "right": 92.0
+  },
+  {
+    "id": "S23",
+    "name": "Lens",
+    "d": "M89.8 8.25A1.4 1.4 0 0 1 91.75 10.2C77.41 30.68 86.5 56.4 67 72C51.85 84.12 29.86 77.98 10.2 91.75A1.4 1.4 0 0 1 8.25 89.8C22.59 69.32 13.5 43.6 33 28C48.15 15.88 70.14 22.02 89.8 8.25ZM39 34.1C39 31.98 40.83 30.92 42.83 31.81C52.42 36.09 61.38 41.54 69.14 47.46C70.96 48.85 70.96 51.15 69.14 52.54C61.38 58.46 52.42 63.91 42.83 68.19C40.83 69.08 39 68.02 39 65.9C38.08 53.11 38.08 46.89 39 34.1Z",
+    "detail": "The three sides bow out like a lens",
+    "left": 8.0,
+    "right": 92.0
+  },
+  {
+    "id": "S24",
+    "name": "Scoop",
+    "d": "M89.8 8.25A1.4 1.4 0 0 1 91.75 10.2C77.41 30.68 86.5 56.4 67 72C51.85 84.12 29.86 77.98 10.2 91.75A1.4 1.4 0 0 1 8.25 89.8C22.59 69.32 13.5 43.6 33 28C48.15 15.88 70.14 22.02 89.8 8.25ZM39 34C38.35 31.5 40.36 29.77 42.82 31.17L70.5 47.6C72.44 48.75 72.44 51.25 70.5 52.4L42.82 68.83C40.36 70.23 38.35 68.5 39 66C41.74 55.46 41.74 44.54 39 34Z",
+    "detail": "The back of the triangle curves inward",
+    "left": 8.0,
+    "right": 92.0
+  },
+  {
+    "id": "S25",
+    "name": "Slender",
+    "d": "M89.07 8.4A1.8 1.8 0 0 1 91.6 10.93C75.87 30.36 78.8 57.3 64 68.5C51.24 78.16 30.36 75.87 10.93 91.6A1.8 1.8 0 0 1 8.4 89.07C24.13 69.64 21.2 42.7 36 31.5C48.76 21.84 69.64 24.13 89.07 8.4ZM45.54 36.54A2.4 2.4 0 0 0 41.87 38.58L41.87 61.42A2.4 2.4 0 0 0 45.54 63.46L63.96 52.04A2.4 2.4 0 0 0 63.96 47.96Z",
+    "detail": "Less weight through the waist",
+    "left": 8.01,
+    "right": 91.99
+  },
+  {
+    "id": "S26",
+    "name": "Broad",
+    "d": "M88.34 8.22A2.6 2.6 0 0 1 91.78 11.66C81.2 35.41 94 57 71 76C54.04 90.01 36.32 80.79 11.66 91.78A2.6 2.6 0 0 1 8.22 88.34C18.8 64.59 6 43 29 24C45.96 9.99 63.68 19.21 88.34 8.22ZM44.32 33.54A3.2 3.2 0 0 0 39.48 36.3L39.48 63.7A3.2 3.2 0 0 0 44.32 66.46L67.4 52.75A3.2 3.2 0 0 0 67.4 47.25Z",
+    "detail": "Full shoulders around a wide opening",
+    "left": 7.99,
+    "right": 92.01
+  },
+  {
+    "id": "S27",
+    "name": "Lozenge",
+    "d": "M87.65 8.21A3.2 3.2 0 0 1 91.79 12.35C84.26 31.95 78 62 70 70C62 78 31.95 84.26 12.35 91.79A3.2 3.2 0 0 1 8.21 87.65C15.74 68.05 22 38 30 30C38 22 68.05 15.74 87.65 8.21ZM44.39 34.69A2.8 2.8 0 0 0 40.18 37.11L40.18 62.89A2.8 2.8 0 0 0 44.39 65.31L66.49 52.42A2.8 2.8 0 0 0 66.49 47.58Z",
+    "detail": "Straighter sides echo the diagonal of the N",
+    "left": 7.99,
+    "right": 92.01
+  },
+  {
+    "id": "S28",
+    "name": "Almond",
+    "d": "M89.61 8.01A2.2 2.2 0 0 1 91.99 10.39C89.73 36.29 86 52 69 69C52 86 36.29 89.73 10.39 91.99A2.2 2.2 0 0 1 8.01 89.61C10.27 63.71 14 48 31 31C48 14 63.71 10.27 89.61 8.01ZM45.74 34.79A3.2 3.2 0 0 0 40.81 37.49L40.81 62.51A3.2 3.2 0 0 0 45.74 65.21L65.2 52.69A3.2 3.2 0 0 0 65.2 47.31Z",
+    "detail": "A continuous arc flows between the tips",
+    "left": 8.0,
+    "right": 92.0
+  },
+  {
+    "id": "S29",
+    "name": "North",
+    "d": "M74.76 5A2 2 0 0 1 78.11 7.01C69.97 30.65 86.96 47.38 71.82 67.23C60.05 82.66 41.61 77.45 25.24 95A2 2 0 0 1 21.89 92.99C30.03 69.35 13.04 52.62 28.18 32.77C39.95 17.34 58.39 22.55 74.76 5ZM44.85 34.74A2.6 2.6 0 0 0 40.87 36.94L40.87 63.06A2.6 2.6 0 0 0 44.85 65.26L65.74 52.2A2.6 2.6 0 0 0 65.74 47.8Z",
+    "detail": "A steeper axis with play held level",
+    "left": 21.63,
+    "right": 78.37
+  },
+  {
+    "id": "S30",
+    "name": "East",
+    "d": "M92.99 21.89A2 2 0 0 1 95 25.24C76.72 42.29 83.87 65.04 61.17 75.46C43.54 83.55 29.7 70.3 7.01 78.11A2 2 0 0 1 5 74.76C23.28 57.71 16.13 34.96 38.83 24.54C56.46 16.45 70.3 29.7 92.99 21.89ZM44.85 34.74A2.6 2.6 0 0 0 40.87 36.94L40.87 63.06A2.6 2.6 0 0 0 44.85 65.26L65.74 52.2A2.6 2.6 0 0 0 65.74 47.8Z",
+    "detail": "A flatter axis with play held level",
+    "left": 4.37,
+    "right": 95.63
+  },
+  {
+    "id": "S31",
+    "name": "Leading point",
+    "d": "M90.71 8.12A0.85 0.85 0 0 1 91.88 9.29C79 30.72 86.5 56.4 67 72C51.85 84.12 42.21 78.35 21.64 90.71A9 9 0 0 1 9.29 78.36C22.16 56.94 13.5 43.6 33 28C48.15 15.88 70.14 20.48 90.71 8.12ZM45.36 34.67A3.2 3.2 0 0 0 40.47 37.39L40.47 62.61A3.2 3.2 0 0 0 45.36 65.33L65.67 52.72A3.2 3.2 0 0 0 65.67 47.28Z",
+    "detail": "A crisp leading tip and a round heel",
+    "left": 8.0,
+    "right": 92.01
+  },
+  {
+    "id": "S32",
+    "name": "Counterweight",
+    "d": "M79.88 9.14A8 8 0 0 1 90.86 20.12C77.98 41.55 86.5 56.4 67 72C51.85 84.12 30.24 79.48 9.67 91.84A1.1 1.1 0 0 1 8.16 90.33C21.03 68.9 13.5 43.6 33 28C48.15 15.88 59.31 21.5 79.88 9.14ZM45.36 34.67A3.2 3.2 0 0 0 40.47 37.39L40.47 62.61A3.2 3.2 0 0 0 45.36 65.33L65.67 52.72A3.2 3.2 0 0 0 65.67 47.28Z",
+    "detail": "The upper tip carries more weight",
+    "left": 8.0,
+    "right": 92.01
+  }
+]
+
+// Outlines for the word Navigator, shaped in the five local Sunghyun Sans faces.
+const type = {
+  400: {"em":2896,"cap":2048,"xHeight":1536,"advance":12302,"glyphs":[[-224,"M1762 2048H1690C1632 2048 1600 2018 1600 1958V450H1580L510 1992C484 2032 450 2048 402 2048H314C256 2048 224 2018 224 1958V90C224 32 256 0 314 0H390C448 0 480 32 480 90V1594H500L1566 58C1594 18 1628 0 1676 0H1762C1820 0 1852 32 1852 90V1958C1852 2018 1820 2048 1762 2048Z"],[1852,"M120 436C120 136 352 -36 644 -36C910 -36 1052 108 1100 208H1112V90C1112 32 1144 0 1202 0H1264C1322 0 1354 32 1354 90V1012C1354 1496 976 1556 776 1556C484 1556 264 1428 190 1234C168 1174 206 1136 270 1136H344C394 1136 422 1160 448 1204C502 1288 608 1344 764 1344C996 1344 1110 1230 1110 1036L1112 912C1042 908 794 896 696 888C428 868 120 788 120 436ZM364 424C364 592 502 670 726 684L1112 712V556C1112 366 960 180 684 180C498 180 364 262 364 424Z"],[3344,"M1346 1536H1270C1218 1536 1184 1512 1168 1464L772 318H756L362 1464C344 1512 312 1536 260 1536H182C116 1536 88 1494 110 1432L614 72C632 24 664 0 716 0H814C866 0 898 24 916 72L1418 1432C1442 1494 1412 1536 1346 1536Z"],[4872,"M282 0H346C404 0 436 32 436 90V1446C436 1506 404 1536 346 1536H282C224 1536 192 1504 192 1446V90C192 32 224 0 282 0ZM316 1790C410 1790 486 1862 486 1952C486 2042 410 2114 316 2114C222 2114 146 2042 146 1952C146 1862 222 1790 316 1790Z"],[5502,"M816 -608C1190 -608 1484 -438 1484 -42V1446C1484 1506 1452 1536 1394 1536H1338C1280 1536 1248 1504 1248 1446V1292H1224C1172 1374 1074 1556 776 1556C390 1556 122 1262 122 788C122 306 402 24 772 24C1070 24 1168 198 1220 284H1240V-28C1240 -282 1078 -396 816 -396C634 -396 502 -342 446 -232C422 -184 396 -160 344 -160H266C204 -160 166 -198 184 -258C254 -482 490 -608 816 -608ZM808 240C516 240 366 462 366 780C366 1090 512 1338 808 1338C1092 1338 1244 1110 1244 780C1244 442 1090 240 808 240Z"],[7178,"M120 436C120 136 352 -36 644 -36C910 -36 1052 108 1100 208H1112V90C1112 32 1144 0 1202 0H1264C1322 0 1354 32 1354 90V1012C1354 1496 976 1556 776 1556C484 1556 264 1428 190 1234C168 1174 206 1136 270 1136H344C394 1136 422 1160 448 1204C502 1288 608 1344 764 1344C996 1344 1110 1230 1110 1036L1112 912C1042 908 794 896 696 888C428 868 120 788 120 436ZM364 424C364 592 502 670 726 684L1112 712V556C1112 366 960 180 684 180C498 180 364 262 364 424Z"],[8726,"M776 1536H540V1814C540 1874 508 1904 450 1904H386C328 1904 296 1872 296 1814V1536H156C98 1536 66 1504 66 1446V1422C66 1364 98 1332 156 1332H296V378C296 110 512 -20 716 -20C746 -20 776 -18 802 -18C858 -14 886 22 886 78V126C886 186 854 216 794 214C776 212 758 212 742 212C640 212 540 244 540 442V1332H776C834 1332 866 1364 866 1422V1446C866 1506 834 1536 776 1536Z"],[9694,"M820 -32C1238 -32 1518 284 1518 760C1518 1240 1238 1556 820 1556C402 1556 122 1240 122 760C122 284 402 -32 820 -32ZM820 184C508 184 366 454 366 760C366 1066 508 1340 820 1340C1132 1340 1274 1066 1274 760C1274 454 1132 184 820 184Z"],[11334,"M282 0H346C404 0 436 32 436 90V968C436 1174 600 1326 822 1326C846 1326 872 1324 896 1322C942 1316 968 1346 968 1408V1468C968 1526 938 1558 880 1560C866 1560 852 1560 842 1560C660 1560 500 1456 444 1302H428V1446C428 1506 396 1536 338 1536H282C224 1536 192 1504 192 1446V90C192 32 224 0 282 0Z"]]},
+  500: {"em":2896,"cap":2048,"xHeight":1536,"advance":12522,"glyphs":[[-208,"M1756 2048H1664C1596 2048 1558 2012 1558 1944V538H1538L538 1982C506 2028 468 2048 412 2048H314C246 2048 208 2012 208 1944V106C208 38 246 0 314 0H410C478 0 514 38 514 106V1508H532L1532 66C1564 20 1604 0 1660 0H1756C1824 0 1860 38 1860 106V1944C1860 2012 1824 2048 1756 2048Z"],[1860,"M112 434C112 132 338 -34 632 -34C886 -34 1028 96 1086 210H1098V106C1098 38 1136 0 1204 0H1282C1350 0 1386 38 1386 106V1020C1386 1470 1026 1556 784 1556C480 1556 266 1428 188 1234C160 1164 204 1118 278 1118H368C426 1118 456 1146 490 1196C542 1268 638 1316 774 1316C982 1316 1090 1214 1090 1040V916C1022 912 788 900 686 892C412 874 112 782 112 434ZM402 430C402 582 526 658 728 672L1090 698V554C1092 370 946 204 694 204C524 204 402 280 402 430Z"],[3372,"M1366 1536H1270C1208 1536 1170 1510 1150 1450L786 352H770L408 1450C390 1510 350 1536 290 1536H192C116 1536 82 1488 108 1416L592 84C612 26 650 0 712 0H848C908 0 946 26 968 84L1450 1416C1476 1488 1444 1536 1366 1536Z"],[4930,"M290 0H376C444 0 480 38 480 106V1432C480 1500 444 1536 376 1536H290C222 1536 184 1500 184 1432V106C184 38 222 0 290 0ZM334 1774C436 1774 522 1854 522 1952C522 2048 436 2128 334 2128C230 2128 146 2048 146 1952C146 1854 230 1774 334 1774Z"],[5594,"M826 -608C1220 -608 1518 -430 1518 -34V1432C1518 1500 1482 1536 1414 1536H1334C1266 1536 1228 1500 1228 1432V1288H1206C1152 1382 1048 1556 762 1556C390 1556 116 1272 116 784C116 294 396 24 760 24C1042 24 1150 182 1204 280H1224V-22C1224 -264 1072 -370 830 -370C670 -370 550 -324 492 -232C460 -180 432 -150 372 -150H276C204 -150 158 -194 182 -264C260 -482 494 -608 826 -608ZM824 270C554 270 414 476 414 778C414 1074 552 1304 824 1304C1086 1304 1226 1090 1226 778C1226 460 1082 270 824 270Z"],[7296,"M112 434C112 132 338 -34 632 -34C886 -34 1028 96 1086 210H1098V106C1098 38 1136 0 1204 0H1282C1350 0 1386 38 1386 106V1020C1386 1470 1026 1556 784 1556C480 1556 266 1428 188 1234C160 1164 204 1118 278 1118H368C426 1118 456 1146 490 1196C542 1268 638 1316 774 1316C982 1316 1090 1214 1090 1040V916C1022 912 788 900 686 892C412 874 112 782 112 434ZM402 430C402 582 526 658 728 672L1090 698V554C1092 370 946 204 694 204C524 204 402 280 402 430Z"],[8864,"M794 1536H582V1800C582 1868 546 1904 478 1904H394C326 1904 288 1868 288 1800V1536H168C100 1536 62 1500 62 1432V1404C62 1336 100 1298 168 1298H288V388C286 110 500 -20 734 -20C768 -20 798 -18 826 -18C888 -14 918 26 918 92V142C918 212 880 246 810 244C794 244 780 244 768 244C670 244 582 276 582 450V1298H794C862 1298 898 1336 898 1404V1432C898 1500 862 1536 794 1536Z"],[9858,"M830 -32C1262 -32 1544 286 1544 760C1544 1240 1262 1556 830 1556C398 1556 114 1240 114 760C114 286 398 -32 830 -32ZM830 218C546 218 412 466 412 762C412 1056 546 1308 830 1308C1114 1308 1246 1056 1246 762C1246 466 1114 218 830 218Z"],[11518,"M290 0H376C444 0 480 38 480 106V940C480 1142 636 1286 848 1286C874 1286 902 1284 926 1282C976 1276 1004 1310 1004 1380V1452C1004 1518 970 1558 904 1560C894 1560 884 1560 876 1560C696 1560 542 1456 486 1292H470V1432C470 1500 434 1536 366 1536H290C222 1536 184 1500 184 1432V106C184 38 222 0 290 0Z"]]},
+  600: {"em":2896,"cap":2048,"xHeight":1536,"advance":12774,"glyphs":[[-190,"M1750 2048H1628C1550 2048 1508 2006 1508 1928V640H1490L572 1972C534 2026 490 2048 426 2048H310C232 2048 190 2006 190 1928V120C190 42 232 0 310 0H434C512 0 554 42 554 120V1408H572L1494 76C1530 22 1574 0 1638 0H1750C1828 0 1870 42 1870 120V1928C1870 2006 1828 2048 1750 2048Z"],[1872,"M102 432C102 130 324 -32 616 -32C858 -32 1002 84 1068 212H1080V106C1080 38 1122 0 1200 0H1302C1380 0 1422 42 1422 120V1028C1422 1438 1082 1556 796 1556C480 1556 266 1422 186 1232C152 1152 204 1100 290 1100H398C466 1100 496 1132 538 1186C588 1248 672 1284 786 1284C968 1284 1066 1194 1066 1042L1068 918C1002 916 782 906 674 898C388 878 102 778 102 432ZM444 436C444 572 556 644 728 656C802 664 1002 676 1068 680V552C1068 380 928 232 706 232C554 232 444 302 444 436Z"],[3406,"M1394 1536H1266C1196 1536 1152 1506 1132 1438L804 390H788L462 1438C440 1506 396 1536 326 1536H198C110 1536 72 1482 102 1398L566 98C590 32 634 0 702 0H890C960 0 1004 30 1026 96L1492 1398C1522 1482 1482 1536 1394 1536Z"],[4998,"M294 0H408C486 0 528 42 528 120V1416C528 1494 486 1536 408 1536H294C216 1536 174 1494 174 1416V120C174 42 216 0 294 0ZM352 1756C464 1756 558 1844 558 1950C558 2058 464 2146 352 2146C238 2146 144 2058 144 1950C144 1844 238 1756 352 1756Z"],[5700,"M838 -608C1254 -608 1558 -420 1558 -26V1416C1558 1494 1516 1536 1438 1536H1326C1248 1536 1206 1494 1206 1416V1282H1188C1132 1392 1018 1556 746 1556C390 1556 110 1284 110 780C110 280 390 22 744 22C1010 22 1132 166 1186 276H1206V-16C1206 -244 1064 -338 844 -338C706 -338 600 -302 546 -228C504 -172 474 -138 406 -138H288C204 -138 152 -190 182 -268C264 -482 500 -608 838 -608ZM842 302C600 302 472 490 472 776C472 1056 598 1264 842 1264C1078 1264 1208 1068 1208 776C1208 480 1076 302 842 302Z"],[7432,"M102 432C102 130 324 -32 616 -32C858 -32 1002 84 1068 212H1080V106C1080 38 1122 0 1200 0H1302C1380 0 1422 42 1422 120V1028C1422 1438 1082 1556 796 1556C480 1556 266 1422 186 1232C152 1152 204 1100 290 1100H398C466 1100 496 1132 538 1186C588 1248 672 1284 786 1284C968 1284 1066 1194 1066 1042L1068 918C1002 916 782 906 674 898C388 878 102 778 102 432ZM444 436C444 572 556 644 728 656C802 664 1002 676 1068 680V552C1068 380 928 232 706 232C554 232 444 302 444 436Z"],[9022,"M816 1536H632V1784C632 1862 590 1904 512 1904H396C318 1904 276 1862 276 1784V1536H168C98 1536 58 1494 58 1416V1380C58 1302 100 1260 178 1260H276V400C274 112 484 -20 752 -20C790 -20 824 -18 854 -18C922 -14 956 34 956 108V164C956 242 912 280 832 280C820 280 808 280 798 280C704 282 632 312 632 460V1260H816C894 1260 936 1302 936 1380V1416C936 1494 894 1536 816 1536Z"],[10046,"M842 -30C1290 -30 1576 288 1576 762C1576 1238 1290 1556 842 1556C394 1556 108 1238 108 762C108 288 394 -30 842 -30ZM842 256C590 256 468 480 468 764C468 1046 590 1274 842 1274C1092 1274 1216 1046 1216 764C1216 480 1092 256 842 256Z"],[11730,"M294 0H408C486 0 528 42 528 120V908C528 1104 676 1242 878 1242C904 1242 934 1240 962 1236C1014 1230 1044 1268 1044 1350V1434C1044 1510 1006 1556 930 1558C924 1558 920 1558 914 1558C738 1558 590 1458 534 1282H518V1416C518 1494 476 1536 398 1536H294C216 1536 174 1494 174 1416V120C174 42 216 0 294 0Z"]]},
+  700: {"em":2896,"cap":2048,"xHeight":1536,"advance":13026,"glyphs":[[-172,"M1746 2048H1596C1508 2048 1460 2002 1460 1914V742H1442L604 1962C562 2022 512 2048 440 2048H308C220 2048 172 2002 172 1914V136C172 48 220 0 308 0H462C548 0 596 48 596 136V1306H610L1456 86C1496 26 1546 0 1618 0H1746C1832 0 1880 48 1880 136V1914C1880 2002 1832 2048 1746 2048Z"],[1882,"M92 430C92 126 308 -30 602 -30C832 -30 978 72 1052 212H1064V106C1064 38 1112 0 1200 0H1324C1410 0 1458 48 1458 136V1034C1458 1408 1140 1556 806 1556C478 1556 264 1420 182 1228C144 1140 204 1080 298 1080H430C504 1080 536 1118 588 1176C632 1224 704 1250 798 1250C954 1250 1042 1176 1042 1046L1044 922C978 920 772 910 662 902C368 884 92 772 92 430ZM488 442C488 560 582 630 730 642C802 650 984 660 1044 664V550C1046 386 912 260 720 260C584 260 488 322 488 442Z"],[3438,"M1420 1536H1264C1186 1536 1136 1500 1114 1424L820 430H804L514 1424C492 1500 442 1536 362 1536H206C108 1536 64 1476 96 1382L542 110C568 34 618 0 696 0H930C1008 0 1058 34 1084 110L1530 1382C1564 1476 1520 1536 1420 1536Z"],[5064,"M300 0H444C530 0 578 48 578 136V1402C578 1490 530 1536 444 1536H300C212 1536 164 1490 164 1402V136C164 48 212 0 300 0ZM372 1738C498 1738 600 1832 600 1950C600 2066 498 2162 372 2162C248 2162 146 2066 146 1950C146 1832 248 1738 372 1738Z"],[5806,"M852 -608C1288 -608 1596 -410 1596 -16V1402C1596 1490 1548 1536 1462 1536H1322C1234 1536 1186 1490 1186 1402V1278H1168C1112 1400 988 1556 730 1556C388 1556 106 1296 106 776C106 268 382 22 730 22C978 22 1112 148 1168 272H1186V-10C1186 -224 1056 -308 860 -308C746 -308 654 -280 602 -222C550 -164 520 -126 444 -126H298C202 -126 142 -184 180 -274C268 -480 506 -608 852 -608ZM860 336C644 336 528 506 528 774C528 1038 642 1224 860 1224C1070 1224 1188 1046 1188 774C1188 498 1068 336 860 336Z"],[7566,"M92 430C92 126 308 -30 602 -30C832 -30 978 72 1052 212H1064V106C1064 38 1112 0 1200 0H1324C1410 0 1458 48 1458 136V1034C1458 1408 1140 1556 806 1556C478 1556 264 1420 182 1228C144 1140 204 1080 298 1080H430C504 1080 536 1118 588 1176C632 1224 704 1250 798 1250C954 1250 1042 1176 1042 1046L1044 922C978 920 772 910 662 902C368 884 92 772 92 430ZM488 442C488 560 582 630 730 642C802 650 984 660 1044 664V550C1046 386 912 260 720 260C584 260 488 322 488 442Z"],[9178,"M838 1536H680V1770C680 1858 632 1904 546 1904H402C314 1904 266 1858 266 1770V1536H160C92 1536 54 1490 54 1402V1358C54 1270 102 1222 190 1222H266V414C262 114 470 -22 772 -22C814 -22 850 -20 882 -18C956 -14 992 38 992 122V184C992 274 944 316 854 316C844 316 836 316 828 316C742 318 680 348 680 470V1222H838C924 1222 972 1270 972 1358V1402C972 1490 924 1536 838 1536Z"],[10234,"M854 -30C1316 -30 1606 288 1606 762C1606 1238 1316 1556 854 1556C390 1556 100 1238 100 762C100 288 390 -30 854 -30ZM856 294C634 294 522 494 522 764C522 1034 634 1238 856 1238C1072 1238 1184 1034 1184 764C1184 494 1072 294 856 294Z"],[11940,"M300 0H444C530 0 578 48 578 136V874C578 1064 718 1196 908 1196C936 1196 968 1194 998 1190C1054 1184 1086 1226 1086 1318V1418C1086 1502 1044 1556 960 1558C958 1558 954 1558 952 1558C780 1558 638 1458 582 1270H566V1404C566 1490 518 1536 432 1536H300C212 1536 164 1490 164 1402V136C164 48 212 0 300 0Z"]]},
+  800: {"em":2896,"cap":2048,"xHeight":1536,"advance":13280,"glyphs":[[-156,"M1740 2048H1562C1466 2048 1412 1996 1412 1898V844H1394L636 1952C590 2018 536 2048 454 2048H306C210 2048 156 1996 156 1898V150C156 54 210 0 306 0H486C584 0 636 52 636 150V1206H650L1416 96C1462 30 1518 0 1598 0H1740C1838 0 1890 52 1890 150V1898C1890 1996 1838 2048 1740 2048Z"],[1890,"M82 426C82 122 294 -26 588 -26C804 -26 952 60 1034 214H1046V108C1046 38 1100 0 1196 0H1344C1442 0 1494 52 1494 150V1042C1494 1376 1196 1556 818 1556C478 1556 266 1418 180 1226C136 1128 204 1062 310 1062H462C546 1062 576 1106 638 1164C678 1200 736 1218 808 1218C938 1218 1018 1156 1018 1048L1020 926C956 922 764 916 650 908C346 890 82 768 82 426ZM532 448C532 550 608 616 730 628C802 636 964 644 1022 646V546C1022 394 894 288 732 288C614 288 532 344 532 448Z"],[3470,"M1450 1536H1262C1174 1536 1118 1494 1096 1408L838 468H822L566 1408C542 1494 488 1536 398 1536H212C102 1536 54 1470 90 1366L516 122C544 40 600 0 688 0H972C1058 0 1114 40 1142 122L1572 1366C1608 1470 1560 1536 1450 1536Z"],[5130,"M304 0H478C576 0 628 52 628 150V1386C628 1484 576 1536 478 1536H304C208 1536 154 1484 154 1386V150C154 54 208 0 304 0ZM390 1720C526 1720 636 1822 636 1948C636 2076 526 2178 390 2178C254 2178 144 2076 144 1948C144 1822 254 1720 390 1720Z"],[5912,"M864 -608C1322 -608 1636 -400 1636 -8V1386C1636 1484 1584 1536 1486 1536H1314C1218 1536 1164 1484 1164 1386V1274H1150C1092 1410 958 1556 714 1556C388 1556 100 1308 100 772C100 254 376 20 716 20C946 20 1094 130 1152 268H1168V-4C1168 -204 1048 -276 876 -276C782 -276 706 -258 656 -216C594 -160 564 -116 482 -116H310C204 -116 136 -182 180 -280C272 -480 512 -608 864 -608ZM876 368C690 368 586 520 586 770C586 1020 688 1184 876 1184C1062 1184 1170 1024 1170 770C1170 518 1062 368 876 368Z"],[7702,"M82 426C82 122 294 -26 588 -26C804 -26 952 60 1034 214H1046V108C1046 38 1100 0 1196 0H1344C1442 0 1494 52 1494 150V1042C1494 1376 1196 1556 818 1556C478 1556 266 1418 180 1226C136 1128 204 1062 310 1062H462C546 1062 576 1106 638 1164C678 1200 736 1218 808 1218C938 1218 1018 1156 1018 1048L1020 926C956 922 764 916 650 908C346 890 82 768 82 426ZM532 448C532 550 608 616 730 628C802 636 964 644 1022 646V546C1022 394 894 288 732 288C614 288 532 344 532 448Z"],[9338,"M868 1536H728V1754C728 1852 676 1904 578 1904H404C308 1904 254 1852 254 1754V1536H152C86 1536 50 1484 50 1386V1336C50 1240 104 1186 200 1186H254V426C252 118 454 -22 790 -22C836 -22 876 -20 910 -18C988 -12 1028 44 1028 138V206C1028 304 974 350 874 352C868 352 864 352 858 352C778 354 728 384 728 480V1186H868C960 1186 1008 1240 1008 1336V1386C1008 1484 960 1536 868 1536Z"],[10424,"M864 -28C1344 -28 1636 290 1636 764C1636 1236 1344 1556 864 1556C386 1556 94 1236 94 764C94 290 386 -28 864 -28ZM868 330C678 330 576 508 576 766C576 1024 678 1202 868 1202C1050 1202 1152 1024 1152 766C1152 508 1050 330 868 330Z"],[12154,"M304 0H478C576 0 628 54 628 150V842C628 1026 760 1150 938 1150C966 1150 1000 1148 1034 1144C1094 1138 1126 1184 1126 1286V1400C1126 1494 990 1556 990 1556C822 1556 686 1458 630 1258H614V1398C614 1488 562 1536 464 1536H304C208 1536 154 1484 154 1386V150C154 54 208 0 304 0Z"]]},
+}
+const weights = [400, 500, 600, 700, 800]
+const tracking = [-40, -20, 0, 20, 40]
+const scales = [110, 120, 130, 140, 150]
+const gaps = [12, 20, 28, 36]
+const fields = ['icon', 'weight', 'track', 'size', 'gap']
+const options = [marks.map(m => m.id), weights, tracking, scales, gaps]
+
+// Tracking uses thousandths of an em, size and gap use hundredths.
+// The gap starts at the right edge of the ink, including on the rotated marks.
+const picks = [
+  ['S01', 600, -20, 130, 20],
+  ['S11', 600, -20, 130, 20],
+  ['S07', 500, -20, 130, 20],
+  ['S20', 700, -20, 130, 20],
+  ['S03', 600, -40, 120, 12],
+  ['S16', 800, 0, 140, 28],
+  ['S25', 400, 20, 130, 28],
+  ['S27', 700, -40, 120, 12],
+  ['S23', 500, 0, 130, 20],
+  ['S31', 600, 0, 130, 28],
+  ['S29', 500, 40, 120, 36],
+  ['S30', 700, 20, 140, 20]
+]
+const markFor = id => marks.find(m => m.id === id)
+const key = params => params.join('_')
+const em = value => (value / 100).toFixed(2) + 'em'
+const trackLabel = v => (v < 0 ? '−' : v > 0 ? '+' : '') + em(Math.abs(v) / 10)
+const typography = ([,w,t]) => `${w} · ${trackLabel(t)}`
+const dimensions = ([,,,s,g]) => `${em(s)} size · ${em(g)} gap`
+const tag = p => `${p[0]} · ${typography(p)} · ${dimensions(p)}`
+const round = n => Math.round(n * 100) / 100
+
+// These paths preserve Sunghyun Sans letter shapes and the kerning of “Navigator”.
+// Only the eight spaces between glyph origins change with tracking.
+function lettering(weight, track) {
+  const {em, advance, glyphs} = type[weight]
+  const factor = 1000 / em
+  const width = round(advance * factor + (glyphs.length - 1) * track)
+  const paths = glyphs.map(([x,d],j) =>
+    `<path transform="translate(${round(x + j * track / factor)} 0)" d="${d}"/>`
+  ).join('')
+  return { width, paths: `<g transform="scale(${factor} ${-factor})">${paths}</g>` }
+}
+
+function spindle(m) {
+  return `<path fill-rule="evenodd" d="${m.d}"/>`
+}
+function drawing(params, part = 'pair') {
+  const [id,w,t,s,g] = params
+  const m = markFor(id)
+  if (part === 'mark') {
+    return {label: `Spindle ${id} · ${m.name}`, width: 100, height: 100, paths: spindle(m)}
+  }
+  const word = lettering(w,t)
+  if (part === 'type') {
+    return {label: `Navigator · Sunghyun Sans ${typography(params)}`, width: word.width + 40,
+      height: 1010, paths: `<g transform="translate(20 770)">${word.paths}</g>`}
+  }
+  const k = s / 10
+  const textX = round((m.right - m.left) * k + g * 10 + 20)
+  const center = Math.max(560, 50 * k)
+  const symbol = `<g transform="translate(${round(20 - m.left * k)} ${center - 50*k}) scale(${k})">${spindle(m)}</g>`
+  const name = `<g transform="translate(${textX} ${center + 305})">${word.paths}</g>`
+  return { label: `Navigator · Spindle ${tag(params)}`, width: round(textX + word.width + 20),
+    height: center * 2, paths: symbol + name }
+}
+function svg(params,part = 'pair',exported = false) {
+  const {label, width, height, paths} = drawing(params, part)
+  const attr = exported ? '' : ' aria-hidden="true"' + (part === 'mark' ? '' : ` style="width:${width/1000}em"`)
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" fill="currentColor"${attr}>` +
+    (exported ? `<title>${label}</title>` : '') + paths + '</svg>'
+}
+function fileName(params,part) {
+  const [id,w,t,s,g] = params
+  if (part === 'mark') return `Spindle-${id}.svg`
+  const word = `${w}-${t < 0 ? 'minus' : 'plus'}${Math.abs(t)}`
+  return part === 'type' ? `Navigator-${word}.svg` : `Navigator-${id}-${word}-${s}-${g}.svg`
+}
+const get = id => document.getElementById(id)
+const viewButtons = [...document.querySelectorAll('.views button')]
+const local = Boolean(get('save-pair'))
+const storageKey = 'navigator.spindle.shortlist.1'
+const valid = p => Array.isArray(p) && p.length === fields.length && p.every((v,i) => options[i].includes(v))
+let current = picks[1]
+let view = 'picks'
+let saved = []
+if (local) {
+  try {
+    const list = JSON.parse(localStorage.getItem(storageKey))
+    if (Array.isArray(list)) saved = list.filter(valid)
+  } catch { /* File viewers may limit this list to the current session. */ }
+}
+
+function candidates() {
+  const [id,w,t,s,g] = current
+  if (view === 'saved') return saved
+  if (view === 'picks') return picks
+  if (view === 'type') return weights.flatMap(weight => tracking.map(track => [id,weight,track,s,g]))
+  const start = view === 'corners' ? 0 : 16
+  return marks.slice(start,start+16).map(m => [m.id,w,t,s,g])
+}
+
+function renderGrid() {
+  const grid = get('grid')
+  const shape = view === 'corners' || view === 'contours'
+  const letters = view === 'type'
+  grid.dataset.ink = get('ink').value
+  grid.dataset.view = view
+  get('duo').dataset.ink = grid.dataset.ink
+  const instructions = {
+    picks: 'Select a pairing to see it above. Try a different weight or add it to the shortlist.',
+    corners: 'Each group of four keeps the same tips and softens the play corners. S01 is the original A2.',
+    contours: 'Compare opening size, curved edges, body width, tilt and the two tips. Select a shape to try it above.',
+    type: `Compare ${current[0]} with five weights and five letter spacings in Sunghyun Sans.`,
+    saved: saved.length ? 'Select a saved pairing to adjust it or remove it from the shortlist.' :
+      'Choose a pairing, then use Add to shortlist to compare it here.'
+  }
+  get('hint').textContent = instructions[view]
+  for (const button of viewButtons) {
+    const on = button.dataset.view === view
+    button.setAttribute('aria-pressed', String(on))
+    if (on) grid.setAttribute('aria-label',button.textContent)
+  }
+
+  const list = candidates()
+  // Keep each focus target mounted while the artwork changes.
+  while (grid.childElementCount > list.length) grid.lastElementChild.remove()
+  list.forEach((p,j) => {
+    let button = grid.children[j]
+    if (!button) {
+      button = document.createElement('button')
+      button.type = 'button'
+      button.addEventListener('click', () => select(candidates()[j]))
+      grid.append(button)
+    }
+    const mark = markFor(p[0])
+    const label = `${mark.id} ${mark.name}`
+    const title = shape ? `${label}. ${mark.detail}` : `${label}. Sunghyun Sans ${typography(p)}. ${dimensions(p)}`
+    const pressed = key(p) === key(current)
+    button.setAttribute('aria-pressed', String(pressed))
+    button.setAttribute('aria-label', letters ? `${typography(p)}. ${label}` : title)
+    button.className = 'choice' + (shape ? ' shape' : letters ? ' letters' : '')
+    const proof = `<span class="word">${svg(p)}</span>`
+    const caption = text => `<span class="key">${text}</span>`
+    const code = text => `<span class="code">${text}</span>`
+    if (shape) {
+      const short = view === 'corners' ? mark.id : label
+      button.innerHTML = svg(p,'mark') + proof + caption(code(short))
+    } else if (letters) {
+      button.innerHTML = proof + caption(code(typography(p)))
+    } else {
+      button.innerHTML = proof + caption(code(label) + `<span>${typography(p)}</span>`) +
+        `<span class="detail">${dimensions(p)}</span>`
+    }
+  })
+}
+
+function compareWithOriginal(params) {
+  const id = params[0] === 'S01' ? 'S11' : params[0]
+  get('compare').textContent = `Compare the original A2 with ${id}`
+  get('duo').innerHTML = ['S01',id].map(code => {
+    const p = [code, ...params.slice(1)]
+    return `<div class="choice">${svg(p,'mark')}<span class="word">${svg(p)}</span>` +
+      `<span class="code">${code} ${markFor(code).name}</span></div>`
+  }).join('')
+}
+
+function select(params) {
+  current = params
+  compareWithOriginal(params)
+  const m = markFor(params[0])
+  for (const [i,field] of fields.entries()) get(field).value = params[i]
+  get('hero').innerHTML = svg(params)
+  get('hero').setAttribute('aria-label', `Navigator · ${tag(params)}`)
+  const thumbnail = svg(params,'mark')
+  const small = [16,24,32].map(n => `<span style="--sample:${n}px">${thumbnail}</span>`)
+  get('single').innerHTML = thumbnail + `<div class="samples">${small.join('')}</div>`
+  get('selected').textContent = `${m.id} ${m.name} · ${typography(params)}`
+  get('description').textContent = m.detail
+  const pinned = saved.some(p => key(p) === key(params))
+  get('pin').textContent = pinned ? 'Remove from shortlist' : 'Add to shortlist'
+  get('pin').setAttribute('aria-pressed',String(pinned))
+  get('count').textContent = saved.length
+  if (local) {
+    for (const part of ['pair','mark','type']) {
+      const link = get('save-' + part)
+      link.href = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg(params,part,true))
+      link.download = fileName(params, part)
+    }
+  }
+  renderGrid()
+}
+
+const labels = [id => `${id} ${markFor(id).name}`, String, trackLabel, em, em]
+fields.forEach((field,i) => {
+  const input = get(field)
+  for (const value of options[i]) input.add(new Option(labels[i](value), value))
+  input.addEventListener('change', () => {
+    const next = current.slice()
+    next[i] = options[i][input.selectedIndex]
+    select(next)
+  })
+})
+for (const button of viewButtons) {
+  button.addEventListener('click', () => {
+    view = button.dataset.view
+    renderGrid()
+  })
+}
+get('pin').addEventListener('click', () => {
+  const others = saved.filter(p => key(p) !== key(current))
+  saved = others.length === saved.length ? [...others, current] : others
+  if (local) {
+    try { localStorage.setItem(storageKey,JSON.stringify(saved)) } catch { /* Keep the in-memory list. */ }
+  }
+  select(current)
+})
+get('ink').addEventListener('change',renderGrid)
+select(current)
+</script>
+</body>
+</html>
