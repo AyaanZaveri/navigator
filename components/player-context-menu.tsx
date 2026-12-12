@@ -146,9 +146,11 @@ export function PlayerContextMenu({ stats, pip = false, streamUrl, externalPlaye
                     className="pointer-events-none absolute size-0"
                     style={{ left: position?.x ?? 0, top: position?.y ?? 0 }} />
             </DropdownMenuTrigger>
+            {/* Both menus are positioned so they clip the window-sized sampled glass
+                canvas the Windows app adds. Unpositioned, it escaped and covered the window. */}
             <DropdownMenuContent key={position?.id ?? 0} data-player-native-glass="" align="start" side="bottom" sideOffset={2}
                 collisionPadding={12} container={root} aria-label="Player actions"
-                className={`w-56 ${glass.surface} ${playerSettingsStyles.settingsMenu}`}
+                className={`relative w-56 ${glass.surface} ${playerSettingsStyles.settingsMenu}`}
                 onCloseAutoFocus={event => { event.preventDefault(); root?.focus({ preventScroll: true }); }}>
                 <DropdownMenuLabel className="sr-only">Player actions</DropdownMenuLabel>
                 <DropdownMenuGroup {...groupProps}>
@@ -187,7 +189,7 @@ export function PlayerContextMenu({ stats, pip = false, streamUrl, externalPlaye
                             </DropdownMenuSubTrigger>
                             <DropdownMenuPortal container={root}>
                                 <DropdownMenuSubContent data-player-native-glass="" sideOffset={6} collisionPadding={12} aria-label="Open in external player"
-                                    className={`min-w-44 ${glass.surface} ${playerSettingsStyles.settingsMenu}`}>
+                                    className={`relative min-w-44 ${glass.surface} ${playerSettingsStyles.settingsMenu}`}>
                                     <DropdownMenuGroup {...playerMenu.groupProps}>
                                         {playerMenu.highlightElement}
                                         {environment.players.map(player => (
