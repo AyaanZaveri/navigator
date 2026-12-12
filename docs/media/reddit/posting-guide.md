@@ -31,19 +31,19 @@ Skip a generic Jellyfin launch post in [r/Stremio](https://www.reddit.com/r/Stre
 
 ## Visual choices
 
-The 16:9 film places the icon, name and platform to the left of the iPad. The square edit places the title above a smaller iPad with more room at the top. See the [films and thumbnails](README.md) for both themes.
+The dark 16:9 film places the Spindle logo and platform line to the left of the iPad. The square edit places both above the iPad. The mark and name scale together. See the [films and thumbnails](README.md) for both themes.
 
-In the dark film, a shaft of light passes through smoke and reaches the sand. The camera cuts overhead. Two Chladni patterns form in the sand. The animation then guides the grains into the shape of the [Navigator ship](../../../public/logo/navigator-header-dark.svg).
+In the dark film, a shaft of light passes through smoke and reaches the sand. At 1.40 seconds the camera cuts overhead. The grains trace two Chladni patterns and settle into the [Spindle S11 mark](../../../assets/identity/navigator-mark.svg). This last shape is an animation target. At 5.30 seconds the film returns to the low angle.
 
-Blender Cycles renders the sand, smoke and shadows in the opening. A moving flag blocks the light as the iPad rises. A local Metal renderer draws the devices, screen recordings and motion blur. The device models are custom approximations made in Blender. The light film keeps its earlier opening.
+Blender Cycles renders the sand, smoke and shadows in the opening. A moving flag casts a shadow across the plate. A local Metal renderer continues the beam through the smoke behind the rising iPad. It also draws the reflections, device models, screen recordings and motion blur. The device models are custom approximations made in Blender. The light film keeps its earlier opening.
 
 The dark edit starts on Home. “Watch offline.” covers the change to Pluribus. The camera settles before the long press. A tap on Download episode starts the transfer. The progress ring, size and speed appear on the episode card for about three quarters of a second. The widescreen edit shows the episode row and cast. The square edit shows the whole iPad.
 
-The screens come from iPad and iPhone simulators. Touch indicators mark the episode hold, Download episode, Skip intro and Send. The background picks up a faint tint from the artwork, seek preview and player. The filter samples frames on both sides of each displayed frame to keep the light in sync.
+The screens come from iPad and iPhone simulators. The dark film and gallery replace the old tab and composer symbols with the current Spindle artwork. Touch indicators mark the episode hold, Download episode, Skip intro and Send. The background picks up a faint tint from the artwork, seek preview and player. The filter samples frames on both sides of each displayed frame to keep the light in sync.
 
 “Find the moment.” appears one word at a time. The title clears for the seek preview. The landscape phone stays level as the blue Brooklyn Nine-Nine title comes into focus. “Skip the intro.” appears above the phone and fades before the close view of the button. After playback resumes, Ask Navigator fills the frame. The title clears for the upright phone. The viewer can read the question and answer without a second block of text.
 
-The headings use Sunghyun Sans. The renderer blends four font weights and keeps the letter spacing stable. A small change in weight emphasizes the last word.
+The feature headings in the dark film settle at Sunghyun Sans SemiBold (600). The Ask title has no subtitle. The dark gallery uses “Runs on your device” above the name of Apple’s Foundation Models framework.
 
 The edit skips file selection and cuts ahead in the same transfer. It shortens scrolling, typing, buffering, the opening credits and the wait for the answer. It uses adjacent recorded images to fill three gaps in the seek preview, 12 frames in total. It also keeps the question visible across a five-frame gap as the answer card expands. The timing does not measure app performance.
 
@@ -64,4 +64,4 @@ The [2024 Apple keynote grids](https://512pixels.net/2024/06/wwdc24-the-os-bento
 | Light download and player tiles | Cream, peach and copper gradients | #ffffff |
 | Light Ask tile | #f8fcfb with olive and teal gradients | #ffffff with 17% of the original tint |
 
-The least favorable measured contrast for the light slide copy was 6.82:1 on the compressed GIF. Light cover teal reached 7.18:1. These measurements concern the marketing copy outside the devices. The original screens and playback controls remain as captured. Offline file checks covered the embedded downloads, simulated gallery controls and reduced motion. Browser rendering and playback on Reddit were not tested.
+The least favorable measured contrast for the light slide copy was 6.82:1 on the compressed GIF. Light cover teal reached 7.18:1. These measurements concern the marketing copy outside the devices. The light screens and playback controls remain as captured. Offline file checks covered the embedded downloads, simulated gallery controls and reduced motion. Browser rendering and playback on Reddit were not tested.
