@@ -15,7 +15,7 @@ These are the final Reddit layouts for the [native Apple client](../../../apple/
 
 Start with the Severance cover. Slide three is an animated GIF. If the Reddit preview does not play it, replace it with the matching still.
 
-For a video post, choose a 30-second MP4. Both versions show a long press on Download episode, thumbnail seeking, a tap on Skip intro and a typed question in Ask Navigator. The recordings show the menu, the playback jump and the answer. The edit shortens typing and wait times.
+For a video post, choose a 30-second MP4. Both versions show a long press on Download episode, thumbnail seeking, a press on Skip intro and a typed question in Ask Navigator. The recordings show the menu, the playback jump and the answer. The glow in the video follows the seek preview and the player. The edit shortens typing and wait times.
 
 Review the [draft text](post.txt) and [community guide](posting-guide.md) before posting. Check the release status, star count and current subreddit rules. Describe the development process and AI assistance in your own words.
 
