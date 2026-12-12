@@ -25,7 +25,7 @@
 You can browse before signing in. To watch, connect your Jellyfin server or use your Stremio or Nuvio add-ons. If you use more than one service, add them in **Settings → Accounts**. Navigator keeps your progress in sync on web and desktop.
 
 | Platform | Getting started |
-| --- | --- |
+| :--- | :--- |
 | [Web](https://navigator-strm.vercel.app) | Open Navigator in your browser or [watch the demo](https://github.com/user-attachments/assets/697d0384-1f3b-45df-8cd4-6d2bb6405e46). |
 | [Mac](https://github.com/AyaanZaveri/navigator/releases/latest) | On an Apple silicon Mac with macOS 13.5 or later, unzip the app and drag it to Applications. |
 | [Windows](https://github.com/AyaanZaveri/navigator/releases/latest) | On Windows 11 x64, run the setup installer or extract the entire portable ZIP. |
@@ -42,18 +42,25 @@ Looking for a 4K stream with Dolby Vision? Open **Filters** and select **2160p**
   <img src="docs/media/stream-filters-light.png" width="530" alt="Stream filters include Dolby Vision, HDR10+, Dolby Atmos, DTS:X and AV1">
 </picture>
 
-These labels describe the stream. Playback depends on your player, display and audio setup. The desktop app uses **mpv** by default.
+These labels describe the stream. What you can play depends on your device, display and audio setup.
 
 - **Find your spot.** Drag the timeline to preview a scene before you jump.
 - **Get to the episode.** Skip intros, recaps and credits when [timings are available](docs/skip-provider-audit.md).
 - **Fix late subtitles.** Adjust the delay while you watch, or change the text size, color and outline.
 - **Check how much is left.** Click the runtime to switch between total duration and time remaining.
 
+| Platform | Playback engine |
+| :--- | :--- |
+| [Web](docs/webgpu-playback.md) | <img src="docs/media/webgpu-player.svg" width="18" align="absmiddle" alt=""> **WebGPU-Player** or your browser’s built-in player. |
+| [Mac, Windows, Linux](desktop/README.md) | <img src="public/logo/players/mpv.webp" width="18" align="absmiddle" alt=""> **mpv** (libmpv). [AetherEngine](desktop/README.md#experimental-aetherengine-playback-on-macos) is optional on macOS&nbsp;15+. |
+| [iPhone, iPad, Apple&nbsp;TV](apple/README.md#player) | <img src="apple/Navigator/Assets.xcassets/credit-aetherengine.imageset/credit-aetherengine.png" width="18" align="absmiddle" alt=""> **AetherEngine** for direct play, **AVPlayer** for HLS. |
+| [Android (Expo)](mobile/docs/playback.md) | <img src="docs/media/media3.png" width="18" align="absmiddle" alt=""> **Media3 ExoPlayer** through Expo Video. |
+
 <details>
 <summary><strong>Player shortcuts</strong></summary>
 
 | Key | Action |
-| --- | --- |
+| :--- | :--- |
 | <kbd>K</kbd> | Play or pause |
 | <kbd>←</kbd> / <kbd>→</kbd> | Seek backward or forward |
 | <kbd>C</kbd> | Toggle subtitles |
@@ -62,19 +69,22 @@ These labels describe the stream. Playback depends on your player, display and a
 
 </details>
 
-## <img src="public/logo/navigator-header.png" height="24" alt=""> Ask Navigator
+## <picture><source media="(prefers-color-scheme: dark)" srcset="public/logo/navigator-header-dark.svg"><img src="public/logo/navigator-header-light.svg" width="22" height="22" align="absmiddle" alt=""></picture> Ask Navigator
 
 > Which episode of *Nathan for You* has Jimmy Kimmel?
 
-Press <kbd>⌘</kbd> + <kbd>K</kbd> on Mac or <kbd>Ctrl</kbd> + <kbd>K</kbd> on Windows and describe the bit you remember. If the video has subtitles, you can also ask Navigator to explain a scene or [jump to a line of dialogue](docs/navigator-tool-reliability.md).
+Press <kbd>⌘</kbd> + <kbd>K</kbd> on Mac or <kbd>Ctrl</kbd> + <kbd>K</kbd> on Windows and describe what you remember. With subtitles, Navigator can explain a scene or [jump to a line of dialogue](docs/navigator-tool-reliability.md).
 
 Choose an AI provider or turn off the assistant in **Settings → Navigator**. On desktop or a local development server, you can use Ollama to run a model on your computer.
 
 <details>
 <summary><strong>Optional artwork and web search</strong></summary>
 
-- **Artwork and title details.** Navigator can browse with Cinemeta without a key. To use TMDB, get an [API Read Access Token](https://www.themoviedb.org/settings/api) and save it in **Settings → Connections → Metadata and artwork**. Turn on **Prefer add-on metadata** to use your add-ons’ posters and descriptions when available.
-- **Web search.** Connect [TinyFish](https://agent.tinyfish.ai/api-keys) in **Settings → Connections**, then turn on **Use TinyFish web search** in **Settings → Navigator**.
+<img src="apple/Navigator/Assets.xcassets/credit-tmdb.imageset/credit-tmdb.svg" width="22" align="absmiddle" alt=""> **TMDB artwork and title details**<br>
+Cinemeta works without a key. To use TMDB, save your [API Read Access Token](https://www.themoviedb.org/settings/api) in **Settings → Connections → Metadata and artwork**. Turn on **Prefer add-on metadata** to use your add-ons’ posters and descriptions when available.
+
+<img src="docs/media/tinyfish.png" width="22" align="absmiddle" alt=""> **TinyFish web search**<br>
+Save your [TinyFish API key](https://agent.tinyfish.ai/api-keys) in **Settings → Connections → Web search**. Then turn on **Use TinyFish web search** in **Settings → Navigator**.
 
 </details>
 
@@ -119,11 +129,11 @@ Open [localhost:3000](http://localhost:3000). You can start browsing without API
 
 Generate a secret with `openssl rand -hex 32`. Save the result as `NAVIGATOR_SESSION_SECRET` in your host’s secret store. Keep it private and use the same value across restarts and replicas.
 
-| Optional variable | What it does |
-| --- | --- |
-| `TMDB_API_READ_ACCESS_TOKEN` | Enables TMDB discovery, search and artwork for guests. |
-| `TMDB_WATCH_REGION` | Sets the region for streaming catalogs. The default is `US`. TMDB popularity sets the order of Netflix rows. |
-| `TINYFISH_API_KEY` | Provides a shared key for web search. |
+**Optional settings**
+
+- `TMDB_API_READ_ACCESS_TOKEN` enables TMDB discovery, search and artwork for guests.
+- `TMDB_WATCH_REGION` sets the region for streaming catalogs. The default is `US`. TMDB popularity sets the order of Netflix rows.
+- `TINYFISH_API_KEY` provides a shared key for web search.
 
 For a Node.js deployment, run `npm run build` and then `npm start`.
 
