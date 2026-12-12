@@ -1,20 +1,22 @@
 # Navigator Mobile
 
-A separate Expo application for iPhone, iPad and Android. Navigator web and desktop stay on Next.js. This project owns its native screens and components; it will use the existing backend through HTTP APIs rather than import Next.js server actions or DOM components.
+This is the Expo app for Android, iPhone and iPad. The [native Apple app](../apple/README.md) is a separate SwiftUI project.
+
+The default build connects to Jellyfin. To use Stremio add-ons instead, set `NAVIGATOR_DISTRIBUTION=full` when you build the app and start Metro. See [how the app selects a media source](lib/media-source.ts).
 
 ## Development
 
-Home loads guest discovery catalogs and opens native movie and series details. Home, Search and Settings use native bottom tabs. On iOS 26 the tab bar uses system Liquid Glass. Sign in with Stremio to find streams from your add-ons. A native playback lab in Settings tests local media and direct HTTPS videos. The design-system preview is accessible from Settings.
+Home, Search and Settings use native bottom tabs. On iOS 26 the tab bar uses system Liquid Glass. In development builds, open Settings to preview the design system or test local media and direct HTTPS videos in the playback lab.
 
 ```sh
 cd mobile
 npm ci
 npm run typecheck
 npm test
-npm run dev
+npm run dev:client
 ```
 
-Use the Expo SDK 56 development environment. Fast Refresh avoids rebuilding the native application for JavaScript-only changes. NativeWind 4 and React Native Reusables are paired intentionally with the upstream minimal template. The playback lab uses native Expo Video and requires an updated custom development build. Do not prebuild or install native packages from the repository root.
+Use the Expo SDK 56 development environment and Navigator’s custom development client. Fast Refresh avoids rebuilding the native application for JavaScript-only changes. NativeWind 4 and React Native Reusables are paired intentionally with the upstream minimal template. Do not prebuild or install native packages from the repository root.
 
 Add more local components with `npx @react-native-reusables/cli@0.7.1 add <component>` from this directory. Do not overwrite an adapted component without reviewing its changes. The template was downloaded from [upstream revision ecdc14b](https://github.com/founded-labs/react-native-reusables-templates/tree/ecdc14b50fa9ad4d905085dc394cf783d48ad66d/minimal). Registry and template code is MIT licensed; see `REUSABLES-LICENSE`. The bundled Sunghyun Sans fonts are decoded copies of the web app's original WOFF2 assets, with the original license included.
 
@@ -64,9 +66,13 @@ References: [Expo development builds](https://docs.expo.dev/develop/development-
 - [Expo mobile checks](../.github/workflows/mobile-expo.yml) uses standard GitHub-hosted runners to compile and install the standalone app on Android, iPhone and iPad simulators. Actual screenshots use ADB and simctl before the Maestro interaction suite. CI uses live Cinemeta data, not fixture media. The Android suite tests increased text size and a system edge-back gesture. The native predictive stack is experimental in SDK 56. Artifacts stay in GitHub Actions for seven days. No signing, deployment or desktop build runs in this workflow.
 - Emulator and simulator results check interaction behavior and layouts. They do not establish actual tactile feedback, hardware HDR, device playback quality, or frame pacing.
 
-Home, Search and title details use the selected public metadata provider (Cinemeta by default or TMDB with a configured token). Search results appear as movie and TV show requests finish. Missing metadata is omitted. Play opens the Sign in drawer for guests and the stream selector for signed-in users. Sign in with Stremio uses official device linking. Email sign-in and the installed add-on list use Stremio directly, and stream requests go directly to the add-ons. The app stores the Stremio session key in SecureStore and never sends it to add-ons. No Navigator server, provider key or sample catalog is required.
+## Playback
 
-Choosing a direct HTTPS stream opens the native player with Media3 ExoPlayer on Android and AVPlayer on iOS. Choose a source in a format supported by the device, such as H.264 MP4 or HLS. External links open in the system browser or associated app.
+The default build uses your Jellyfin server for playback and watch progress. Connect it in Settings.
+
+In the Stremio build, Home, Search and title details use Cinemeta by default or TMDB with a configured token. Play opens the sign-in drawer for guests and the stream selector for signed-in users. You can sign in with device linking or email. The app gets your add-on list from Stremio and requests streams directly from the add-ons. It stores your Stremio session key in SecureStore and never sends it to add-ons.
+
+The [native player](docs/playback.md) uses Media3 ExoPlayer on Android and AetherEngine by default on iOS. Set `NAVIGATOR_IOS_AETHER=0` at build time to compare AVPlayer on iOS. External links open in the system browser or associated app.
 
 Existing development clients from before SecureStore was added need one native rebuild. Later JavaScript-only changes can reuse the matching client.
 
