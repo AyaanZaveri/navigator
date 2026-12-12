@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Navigator · Icon studies 03</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: oklch(.98 0 0);
+  --ink: oklch(.145 0 0);
+  --proof: oklch(1 0 0);
+  --print: oklch(.145 0 0);
+  --quiet: oklch(.48 0 0);
+  --action: oklch(.425 .071 185);
+  --rule: oklch(.88 0 0);
+  --art: oklch(.96 .038 183);
+  --tile-center: oklch(.43 .065 185);
+  --tile-edge: oklch(.23 .035 193);
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --paper: oklch(.145 0 0);
+    --ink: oklch(.985 0 0);
+    --quiet: oklch(.74 0 0);
+    --rule: oklch(.36 0 0);
+    --action: oklch(.79 .115 183);
+  }
+}
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  font: 400 .9375rem/1.5 "Sunghyun Sans", var(--font-sans, system-ui), sans-serif;
+  color: var(--foreground,var(--ink));
+}
+main { max-width: 60rem; margin: auto }
+p,h1,h2 { margin: 0 }
+h1,h2 { font-weight: 600; line-height: 1.25; text-wrap: balance }
+h1 { font-size: 1.75rem; letter-spacing: -.02em }
+h2 { font-size: 1.0625rem; letter-spacing: -.01em }
+p { text-wrap: pretty; max-width: 72ch }
+header, .row-head, .foot, .sizes, .tools { display: flex; align-items: center; gap: 12px }
+header,.row-head,.foot { justify-content: space-between; flex-wrap: wrap }
+header { margin-block-end: 16px; font-size: .875rem }
+header p, .ref, .sizes { color: var(--muted-foreground,var(--quiet)) }
+.tools { flex-wrap: wrap }
+label { font-weight: 500 }
+select {
+  min-height: 40px;
+  font: inherit;
+  font-size: 1rem;
+  color: inherit;
+  border: 1px solid var(--muted-foreground,var(--quiet));
+  border-radius: 10px;
+  background: var(--background,var(--paper));
+  padding-inline: 10px;
+}
+section { padding-block: 14px 16px; border-block-start: 1px solid var(--border,var(--rule)) }
+.row-head { gap: 4px 12px; margin-block-end: 10px }
+.ref, .sizes, .index, .code, .save { font-size: .8125rem; font-variant-numeric: tabular-nums }
+.index { margin-inline-end: 10px; color: var(--muted-foreground,var(--quiet)); font-weight: 500 }
+.samples {
+  display: grid;
+  grid-template-columns: minmax(0,4fr) minmax(0,1fr);
+  gap: 16px;
+  align-items: center;
+}
+.paper {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  background: var(--proof);
+  color: var(--print);
+  border-radius: var(--radius,14px);
+  padding: 6px;
+}
+button {
+  font: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  color: inherit;
+  padding: 6px 0;
+  min-width: 0;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  gap: 5px;
+}
+button[aria-pressed=true] .code { font-weight: 650; text-decoration: underline 2px; text-underline-offset: 3px }
+@media (hover:hover) {
+  button:hover { background: color-mix(in oklab,currentColor 6%,transparent) }
+}
+:focus-visible { outline: 2px solid currentColor; outline-offset: 2px }
+svg { display: block; width: 100%; flex-shrink: 0; aspect-ratio: 1 }
+button svg { width: min(76px,80%) }
+.tile {
+  width: min(100%,116px);
+  aspect-ratio: 1;
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  border-radius: 23%;
+  background: radial-gradient(ellipse at 40% 0%,var(--tile-center),var(--tile-edge) 95%);
+  color: var(--art);
+}
+.tile svg { width: 76% }
+.foot { margin-block-start: 10px; align-items: flex-start; gap: 6px 16px; min-height: 42px }
+.reading { flex: 1 1 20rem; font-size: .875rem; line-height: 1.5 }
+strong { font-weight: 600; margin-inline-end: .4em }
+.sizes { flex: 0 0 auto; gap: 10px }
+.sizes svg { color: var(--foreground,var(--ink)) }
+.sizes svg:first-child { width: 32px }
+.sizes svg:nth-child(2) { width: 16px }
+.save { color: inherit; padding-block: 6px; text-underline-offset: 3px }
+[data-mode=reverse] { --print: oklch(.985 0 0); --proof: oklch(.205 0 0) }
+[data-mode=small] button { min-height: 92px; justify-content: center; gap: 16px }
+[data-mode=small] button svg { width: 16px }
+[data-mode=tiles] .paper { background: transparent; color: inherit; padding-inline: 0; gap: 4px }
+[data-mode=tiles] button svg {
+  box-sizing: border-box;
+  background: radial-gradient(ellipse at 40% 0%,var(--tile-center),var(--tile-edge) 95%);
+  padding: min(12px, 10.8%);
+  color: var(--art);
+  border-radius: 23%;
+  width: min(100px,90%);
+}
+@media (max-width:560px) {
+  .samples { gap: 8px }
+  .paper { padding: 4px }
+  .foot { display: grid; grid-template-columns: minmax(0,1fr) auto; min-height: 0 }
+  .sizes { gap: 6px }
+  .sizes svg:first-child { width: 24px }
+  .tools select { min-height: 44px }
+}
+@media (max-width:420px) {
+  .reading { grid-column: 1/-1 }
+  .sizes { gap: 12px }
+  .sizes svg:first-child { width: 32px }
+}
+@media print {
+  header,.sizes,.save { display:none }
+  section { break-inside: avoid }
+  .tile { print-color-adjust: exact }
+}
+body { background: var(--paper); padding: clamp(16px, 3%, 36px) }
+.subtitle { font-size:.9375rem; margin-block: 4px 22px; color:var(--quiet) }
+footer { margin-block-start: 32px; padding-block: 24px; border-top:1px solid var(--rule) }
+footer p { margin-top: 10px; font-size: .9rem }
+</style>
+</head>
+<body>
+<main>
+<h1>Navigator icon studies</h1>
+<p class="subtitle">Round 3 · 32 drawings in eight families</p>
+<header>
+  <p>Select a mark in each row to try it on the app tile.</p>
+  <div class="tools">
+    <label for="mode">View</label>
+    <select id="mode">
+      <option value="ink">Black ink</option>
+      <option value="reverse">White ink</option>
+      <option value="tiles">App tiles</option>
+      <option value="small">16 pixels</option>
+    </select>
+  </div>
+</header>
+<section aria-labelledby="family-A">
+  <div class="row-head">
+    <h2 id="family-A"><span class="index">A</span>Pivot</h2>
+    <span class="ref"></span>
+  </div>
+  <div class="samples">
+    <div class="paper" role="group" aria-label="Pivot variations">
+      <button type="button" id="A1" aria-label="A1 True bearing" aria-pressed="false"
+        data-name="True bearing" data-pages="10, 103"
+        data-reading="The needle aims northeast. The opening points due east, so play stays level even as the compass turns.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M92 8 73 65Q71 71 65 73L8 92 27 35Q29 29 35 27ZM41 34V66L68 50Z"/>
+        </svg>
+        <span class="code">A1</span>
+      </button>
+      <button type="button" id="A2" aria-label="A2 Spindle" aria-pressed="true"
+        data-name="Spindle" data-pages="25, 113"
+        data-reading="The play opening stays level while the two tips turn northeast and southwest. The curve gives the needle the outline of an eye.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M92 8C76 30 87 56 67 72C51 84 28 77 8 92C24 70 13 44 33 28C49 16 72 23 92 8ZM41 33V67L69 50Z"/>
+        </svg>
+        <span class="code">A2</span>
+      </button>
+      <button type="button" id="A3" aria-label="A3 Magnetic north" aria-pressed="false"
+        data-name="Magnetic north" data-pages="25, 114"
+        data-reading="An isolated pin sits inside a long diamond. Trade the play cue for a stronger sense of a rotating instrument.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M9 91 26 32 91 9 74 68ZM50 30A20 20 0 1 0 50 70A20 20 0 1 0 50 30Z"/><circle cx="50" cy="50" r="11"/>
+        </svg>
+        <span class="code">A3</span>
+      </button>
+      <button type="button" id="A4" aria-label="A4 Crosswind" aria-pressed="false"
+        data-name="Crosswind" data-pages="30, 60"
+        data-reading="Two opposing pointers trade places across a horizontal gap. The diagonal between them stays implied.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M8 45 54 9 46 27H89L69 45ZM92 55 46 91 54 73H11L31 55Z"/>
+        </svg>
+        <span class="code">A4</span>
+      </button>
+    </div>
+    <div class="tile" aria-hidden="true"></div>
+  </div>
+  <div class="foot">
+    <p class="reading" aria-live="polite"></p>
+    <div class="sizes"></div>
+  </div>
+</section>
+<section aria-labelledby="family-B">
+  <div class="row-head">
+    <h2 id="family-B"><span class="index">B</span>Playhead</h2>
+    <span class="ref"></span>
+  </div>
+  <div class="samples">
+    <div class="paper" role="group" aria-label="Playhead variations">
+      <button type="button" id="B1" aria-label="B1 Chapter" aria-pressed="false"
+        data-name="Chapter" data-pages="16, 21"
+        data-reading="A blunt cut splits the track in two. The marker points at the break between chapters.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M31 13H69L50 42ZM8 48H40V84H27V64H8ZM60 48H92V64H73V84H60Z"/>
+        </svg>
+        <span class="code">B1</span>
+      </button>
+      <button type="button" id="B2" aria-label="B2 Meridian" aria-pressed="false"
+        data-name="Meridian" data-pages="21, 56"
+        data-reading="Bend the track into an arc under the marker. A single point on a dial replaces the row of ticks.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M7 42H22A28 28 0 1 0 78 42H93A43 43 0 0 1 7 42ZM27 17H73L50 57Z"/>
+        </svg>
+        <span class="code">B2</span>
+      </button>
+      <button type="button" id="B3" aria-label="B3 Dial" aria-pressed="false"
+        data-name="Dial" data-pages="51, 116"
+        data-reading="Four oversized ticks frame the long needle. The small top pointer is where the time scale and compass agree.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M34 10H66L50 33Z M50 42 65 88H35Z M8 45 22 32 33 44 19 57Z M92 45 78 32 67 44 81 57Z M8 67H24V82H8ZM76 67H92V82H76Z"/>
+        </svg>
+        <span class="code">B3</span>
+      </button>
+      <button type="button" id="B4" aria-label="B4 Interval" aria-pressed="true"
+        data-name="Interval" data-pages="51, 116"
+        data-reading="An editing marker takes the place of the third tick. The row still works as a scale when the thin timeline disappears.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M6 49H20V77H6ZM28 49H42V77H28ZM51 77V42L33 21H84L66 42V77ZM75 49H93V77H75Z"/>
+        </svg>
+        <span class="code">B4</span>
+      </button>
+    </div>
+    <div class="tile" aria-hidden="true"></div>
+  </div>
+  <div class="foot">
+    <p class="reading" aria-live="polite"></p>
+    <div class="sizes"></div>
+  </div>
+</section>
+<section aria-labelledby="family-C">
+  <div class="row-head">
+    <h2 id="family-C"><span class="index">C</span>Aperture rose</h2>
+    <span class="ref"></span>
+  </div>
+  <div class="samples">
+    <div class="paper" role="group" aria-label="Aperture rose variations">
+      <button type="button" id="C1" aria-label="C1 Daystar" aria-pressed="false"
+        data-name="Daystar" data-pages="10, 56"
+        data-reading="Four quarters of a disc leave a star between them. Its points reach the edge through equal gaps.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <g transform="rotate(0 50 50)"><path fill-rule="evenodd" d="M45 7V19C45 36 36 45 19 45H7A43 43 0 0 1 45 7Z"/></g>
+          <g transform="rotate(90 50 50)"><path fill-rule="evenodd" d="M45 7V19C45 36 36 45 19 45H7A43 43 0 0 1 45 7Z"/></g>
+          <g transform="rotate(180 50 50)"><path fill-rule="evenodd" d="M45 7V19C45 36 36 45 19 45H7A43 43 0 0 1 45 7Z"/></g>
+          <g transform="rotate(270 50 50)"><path fill-rule="evenodd" d="M45 7V19C45 36 36 45 19 45H7A43 43 0 0 1 45 7Z"/></g>
+        </svg>
+        <span class="code">C1</span>
+      </button>
+      <button type="button" id="C2" aria-label="C2 Shutter" aria-pressed="false"
+        data-name="Shutter" data-pages="65, 117"
+        data-reading="The four needle tips stay on the compass axes. The offset shoulders keep the eye moving around the square opening.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <g transform="rotate(0 50 50)"><path fill-rule="evenodd" d="M50 4 62 35H47L21 28Z"/></g>
+          <g transform="rotate(90 50 50)"><path fill-rule="evenodd" d="M50 4 62 35H47L21 28Z"/></g>
+          <g transform="rotate(180 50 50)"><path fill-rule="evenodd" d="M50 4 62 35H47L21 28Z"/></g>
+          <g transform="rotate(270 50 50)"><path fill-rule="evenodd" d="M50 4 62 35H47L21 28Z"/></g>
+        </svg>
+        <span class="code">C2</span>
+      </button>
+      <button type="button" id="C3" aria-label="C3 Iris" aria-pressed="false"
+        data-name="Iris" data-pages="45, 65"
+        data-reading="Four curved blades exchange places around an empty center. Their outer arcs describe the camera body.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <g transform="rotate(0 50 50)"><path fill-rule="evenodd" d="M48 7A43 43 0 0 1 90 34L68 29Q51 25 35 36Z"/></g>
+          <g transform="rotate(90 50 50)"><path fill-rule="evenodd" d="M48 7A43 43 0 0 1 90 34L68 29Q51 25 35 36Z"/></g>
+          <g transform="rotate(180 50 50)"><path fill-rule="evenodd" d="M48 7A43 43 0 0 1 90 34L68 29Q51 25 35 36Z"/></g>
+          <g transform="rotate(270 50 50)"><path fill-rule="evenodd" d="M48 7A43 43 0 0 1 90 34L68 29Q51 25 35 36Z"/></g>
+        </svg>
+        <span class="code">C3</span>
+      </button>
+      <button type="button" id="C4" aria-label="C4 Matinee" aria-pressed="true"
+        data-name="Matinee" data-pages="10, 65"
+        data-reading="Three blades turn around a play triangle. The gaps let the eye finish the three corners.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <g transform="rotate(0 50 50)"><path fill-rule="evenodd" d="M36 37V68L11 55Q6 52 7 46A43 43 0 0 1 39 8Z"/></g>
+          <g transform="rotate(120 50 50)"><path fill-rule="evenodd" d="M36 37V68L11 55Q6 52 7 46A43 43 0 0 1 39 8Z"/></g>
+          <g transform="rotate(240 50 50)"><path fill-rule="evenodd" d="M36 37V68L11 55Q6 52 7 46A43 43 0 0 1 39 8Z"/></g>
+        </svg>
+        <span class="code">C4</span>
+      </button>
+    </div>
+    <div class="tile" aria-hidden="true"></div>
+  </div>
+  <div class="foot">
+    <p class="reading" aria-live="polite"></p>
+    <div class="sizes"></div>
+  </div>
+</section>
+<section aria-labelledby="family-D">
+  <div class="row-head">
+    <h2 id="family-D"><span class="index">D</span>North N</h2>
+    <span class="ref"></span>
+  </div>
+  <div class="samples">
+    <div class="paper" role="group" aria-label="North N variations">
+      <button type="button" id="D1" aria-label="D1 North N" aria-pressed="true"
+        data-name="North N" data-pages="87, 113"
+        data-reading="Two stems stop short of the center. A floating compass needle completes the diagonal of the N.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M10 86V9L33 28 28 33V86ZM90 14V91L67 72 72 67V14ZM36 36 56 41 64 64 44 59Z"/>
+        </svg>
+        <span class="code">D1</span>
+      </button>
+      <button type="button" id="D2" aria-label="D2 Uptrack" aria-pressed="false"
+        data-name="Uptrack" data-pages="33, 87"
+        data-reading="The last stem extends into an arrow. The N doubles as the north label on a compass.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M10 85V20H27L60 54V33H47L70 8 93 33H80V85H64L30 50V85Z"/>
+        </svg>
+        <span class="code">D2</span>
+      </button>
+      <button type="button" id="D3" aria-label="D3 North gate" aria-pressed="false"
+        data-name="North gate" data-pages="87, 119"
+        data-reading="Diagonal gaps release both uprights from the cross stroke. The whole letter holds even as its parts pull away.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M10 84V40L29 59V84ZM90 16V60L71 41V16ZM10 16H33L90 73V84H67L10 27Z"/>
+        </svg>
+        <span class="code">D3</span>
+      </button>
+      <button type="button" id="D4" aria-label="D4 Transit" aria-pressed="false"
+        data-name="Transit" data-pages="89, 109"
+        data-reading="A continuous route turns back at two round bends. The soft turns give the capital a lowercase rhythm.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M10 84V35C10 14 34 8 46 25L71 61V16H90V65C90 86 66 92 54 75L29 39V84Z"/>
+        </svg>
+        <span class="code">D4</span>
+      </button>
+    </div>
+    <div class="tile" aria-hidden="true"></div>
+  </div>
+  <div class="foot">
+    <p class="reading" aria-live="polite"></p>
+    <div class="sizes"></div>
+  </div>
+</section>
+<section aria-labelledby="family-E">
+  <div class="row-head">
+    <h2 id="family-E"><span class="index">E</span>Resume</h2>
+    <span class="ref"></span>
+  </div>
+  <div class="samples">
+    <div class="paper" role="group" aria-label="Resume variations">
+      <button type="button" id="E1" aria-label="E1 Hold" aria-pressed="false"
+        data-name="Hold" data-pages="57, 114"
+        data-reading="A single hole turns the bookmark into a location tag. The notch points back to the saved frame.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M13 13H87V86L50 65 13 86ZM50 24A15 15 0 1 0 50 54A15 15 0 1 0 50 24Z"/>
+        </svg>
+        <span class="code">E1</span>
+      </button>
+      <button type="button" id="E2" aria-label="E2 Return" aria-pressed="false"
+        data-name="Return" data-pages="11, 57"
+        data-reading="A semicircular window sits above the notch of a bookmark. The gap between the two marks a return point.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M13 78V47A37 37 0 1 1 87 47V78L50 51ZM34 43H66A16 16 0 0 0 34 43Z"/>
+        </svg>
+        <span class="code">E2</span>
+      </button>
+      <button type="button" id="E3" aria-label="E3 Afterimage" aria-pressed="true"
+        data-name="Afterimage" data-pages="51, 58"
+        data-reading="Two frames lead into a third that opens around a dot. That position is the point to resume.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M6 27H18V73H6ZM26 17H39V83H26ZM61 9 96 50 61 91V69A19 19 0 0 0 61 31Z"/><circle cx="58" cy="50" r="11"/>
+        </svg>
+        <span class="code">E3</span>
+      </button>
+      <button type="button" id="E4" aria-label="E4 Intermission" aria-pressed="false"
+        data-name="Intermission" data-pages="25, 114"
+        data-reading="A cue dot holds the gap between two pause bars. The sides curve to make room for it.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M9 84V16H43V29A22 22 0 0 0 43 71V84ZM91 84V16H57V29A22 22 0 0 1 57 71V84Z"/><circle cx="50" cy="50" r="14"/>
+        </svg>
+        <span class="code">E4</span>
+      </button>
+    </div>
+    <div class="tile" aria-hidden="true"></div>
+  </div>
+  <div class="foot">
+    <p class="reading" aria-live="polite"></p>
+    <div class="sizes"></div>
+  </div>
+</section>
+<section aria-labelledby="family-F">
+  <div class="row-head">
+    <h2 id="family-F"><span class="index">F</span>Projection</h2>
+    <span class="ref"></span>
+  </div>
+  <div class="samples">
+    <div class="paper" role="group" aria-label="Projection variations">
+      <button type="button" id="F1" aria-label="F1 Vista" aria-pressed="false"
+        data-name="Vista" data-pages="20, 58"
+        data-reading="Three successive frames open into a cone of light. The same widening angle describes time and projection.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M8 35 26 29V71L8 65ZM34 26 56 19V81L34 74ZM64 16 92 7V93L64 84Z"/>
+        </svg>
+        <span class="code">F1</span>
+      </button>
+      <button type="button" id="F2" aria-label="F2 Light gate" aria-pressed="false"
+        data-name="Light gate" data-pages="20, 117"
+        data-reading="The rays open from a short gap. A triangle on the right catches the beam and turns it back.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M8 28H32L23 45H8ZM8 55H23L32 72H8ZM33 45 47 20 89 7 53 45ZM33 55H53L89 93 47 80ZM65 50 92 22V78Z"/>
+        </svg>
+        <span class="code">F2</span>
+      </button>
+      <button type="button" id="F3" aria-label="F3 Flicker" aria-pressed="true"
+        data-name="Flicker" data-pages="51, 112"
+        data-reading="A play symbol appears in the blank space between scan lines. The screen keeps its square outline.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M11 11H89V24H11ZM11 32H36V46H11ZM54 32H89V46H78ZM11 54H36V68H11ZM54 68 78 54H89V68ZM11 76H89V89H11Z"/>
+        </svg>
+        <span class="code">F3</span>
+      </button>
+      <button type="button" id="F4" aria-label="F4 Orbit" aria-pressed="false"
+        data-name="Orbit" data-pages="41, 109"
+        data-reading="A moving point faces a curved shutter. The pointed space between them gives the still dot a direction.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M70 11A44 44 0 1 0 70 89L31 50Z"/><circle cx="72" cy="50" r="19"/>
+        </svg>
+        <span class="code">F4</span>
+      </button>
+    </div>
+    <div class="tile" aria-hidden="true"></div>
+  </div>
+  <div class="foot">
+    <p class="reading" aria-live="polite"></p>
+    <div class="sizes"></div>
+  </div>
+</section>
+<section aria-labelledby="family-G">
+  <div class="row-head">
+    <h2 id="family-G"><span class="index">G</span>Flight</h2>
+    <span class="ref"></span>
+  </div>
+  <div class="samples">
+    <div class="paper" role="group" aria-label="Flight variations">
+      <button type="button" id="G1" aria-label="G1 Swift" aria-pressed="false"
+        data-name="Swift" data-pages="50, 105"
+        data-reading="A bent arrow becomes a bird with one eye and a beak. Take the head away and the rest still points forward.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M5 22H42L57 37 72 22 98 48H78L45 81H12L37 56Z M65 40A5 5 0 1 0 75 40A5 5 0 1 0 65 40Z"/>
+        </svg>
+        <span class="code">G1</span>
+      </button>
+      <button type="button" id="G2" aria-label="G2 Scout" aria-pressed="false"
+        data-name="Scout" data-pages="11, 104"
+        data-reading="A round breast and a pointed beak turn the arrow into a bird. Three steps in the tail hint at frames left behind.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M12 20 47 34 67 20 95 48H77V52Q77 84 40 84H19L35 68H12L27 53H9L22 40ZM53 40A6 6 0 1 0 65 40A6 6 0 1 0 53 40Z"/>
+        </svg>
+        <span class="code">G2</span>
+      </button>
+      <button type="button" id="G3" aria-label="G3 Night watch" aria-pressed="false"
+        data-name="Night watch" data-pages="13, 50"
+        data-reading="Two cuts turn the compass into a night owl. The downward needle survives as its beak.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M10 13 50 29 90 13V52L50 91 10 52ZM17 32A15 15 0 0 0 44 46ZM83 32A15 15 0 0 1 56 46ZM40 61H60L50 74Z"/>
+        </svg>
+        <span class="code">G3</span>
+      </button>
+      <button type="button" id="G4" aria-label="G4 Wingbeat" aria-pressed="true"
+        data-name="Wingbeat" data-pages="31, 115"
+        data-reading="The upright wing points north. The beak looks east. A play triangle sits where the wing meets the body.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M7 44 47 9V36L71 25 97 47H79L32 90V65L5 76 27 51ZM43 42V64L62 53Z"/>
+        </svg>
+        <span class="code">G4</span>
+      </button>
+    </div>
+    <div class="tile" aria-hidden="true"></div>
+  </div>
+  <div class="foot">
+    <p class="reading" aria-live="polite"></p>
+    <div class="sizes"></div>
+  </div>
+</section>
+<section aria-labelledby="family-H">
+  <div class="row-head">
+    <h2 id="family-H"><span class="index">H</span>East needle</h2>
+    <span class="ref"></span>
+  </div>
+  <div class="samples">
+    <div class="paper" role="group" aria-label="East needle variations">
+      <button type="button" id="H1" aria-label="H1 Due east" aria-pressed="false"
+        data-name="Due east" data-pages="30, 36"
+        data-reading="The long point is a play button. A shorter counterweight leaves a narrow vertical break at the pivot.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M4 50 38 26V74ZM47 15 97 50 47 85Z"/>
+        </svg>
+        <span class="code">H1</span>
+      </button>
+      <button type="button" id="H2" aria-label="H2 Axle" aria-pressed="false"
+        data-name="Axle" data-pages="34, 114"
+        data-reading="Cut the same circle out of both halves. The dot between them is the pin that lets the needle turn.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M4 50 45 21V33A18 18 0 0 0 45 67V79ZM54 16 97 50 54 84V67A18 18 0 0 0 54 33Z"/><circle cx="49.5" cy="50" r="10"/>
+        </svg>
+        <span class="code">H2</span>
+      </button>
+      <button type="button" id="H3" aria-label="H3 Leading edge" aria-pressed="false"
+        data-name="Leading edge" data-pages="51, 58"
+        data-reading="Only the outer edges of the tail remain. The solid play point carries the weight of the whole needle.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M4 50 43 22V36L24 50 43 64V78ZM53 15 97 50 53 85Z"/>
+        </svg>
+        <span class="code">H3</span>
+      </button>
+      <button type="button" id="H4" aria-label="H4 Cardinal" aria-pressed="true"
+        data-name="Cardinal" data-pages="33, 116"
+        data-reading="Two short ticks mark north and south. The long half of the compass needle points east and doubles as play.">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd" d="M7 50 39 37V63ZM47 26 95 50 47 74Z M45 6H57V19H45ZM45 81H57V94H45Z"/>
+        </svg>
+        <span class="code">H4</span>
+      </button>
+    </div>
+    <div class="tile" aria-hidden="true"></div>
+  </div>
+  <div class="foot">
+    <p class="reading" aria-live="polite"></p>
+    <div class="sizes"></div>
+  </div>
+</section>
+<footer>
+  <h2>Reading the drawings</h2>
+  <p>Each row tests one idea. A through D revisit the previous sketches. E through G start from a saved position, a projected image and a bird in flight. H uses the play button itself as the east end of a compass needle. The two small samples show how the selected mark holds up beside text.</p>
+  <p>Page numbers refer to the supplied PDF of <i>Logo Modernism</i>. They identify design questions behind each drawing. The studies explore how a mark can suggest direction and playback in one color.</p>
+  <p>For A2, compare the changing pupil on PDF 25 with the protruding needle on PDF 113. For C4, look at the star between the four lobes on PDF 10 and the rotation studies on PDF 65. For G4, compare how little of a bird remains in the angular work on PDF 115.</p>
+  <p>The teal tile is a preview. Save SVG exports the transparent, single-color mark.</p>
+</footer>
+</main>
+<script>
+const view = document.getElementById('mode')
+function repaint() { document.querySelector('main').dataset.mode = view.value }
+view.addEventListener('change', repaint)
+repaint()
+
+for (const section of document.querySelectorAll('section')) {
+  const choices = section.querySelectorAll('button')
+  function select(choice) {
+    for (const button of choices) button.setAttribute('aria-pressed', String(button === choice))
+    const shape = choice.querySelector('svg')
+    const { name, reading, pages } = choice.dataset
+    section.querySelector('.tile').replaceChildren(shape.cloneNode(true))
+    section.querySelector('.ref').textContent = 'PDF ' + pages
+    const label = document.createElement('strong')
+    label.textContent = choice.id + ' ' + name
+    section.querySelector('.reading').replaceChildren(label, ' ' + reading)
+    const sizes = section.querySelector('.sizes')
+    sizes.replaceChildren(shape.cloneNode(true), shape.cloneNode(true))
+    const source = shape.cloneNode(true)
+    source.removeAttribute('aria-hidden')
+    const title = document.createElementNS('http://www.w3.org/2000/svg','title')
+    title.textContent = label.textContent
+    source.prepend(title)
+    const link = document.createElement('a')
+    link.className = 'save'
+    link.textContent = 'Save SVG'
+    link.download = choice.id + '-' + name.toLowerCase().replaceAll(' ', '-') + '.svg'
+    link.setAttribute('aria-label', 'Save SVG for ' + label.textContent)
+    link.href = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(source))
+    sizes.append(link)
+  }
+  for (const button of choices) button.addEventListener('click', () => select(button))
+  select(section.querySelector('[aria-pressed=true]'))
+}
+</script>
+</body>
+</html>
