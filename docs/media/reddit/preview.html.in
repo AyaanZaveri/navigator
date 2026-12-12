@@ -1,0 +1,695 @@
+<!doctype html>
+<html lang="en" data-theme="@@theme@@">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Navigator · @@label@@ gallery</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --page: #080c0d;
+        --ink: #f1f4f5;
+        --subtle: #b5c3c5;
+        --active: #87e5ce;
+        --on-active: #072722;
+        --panel: #131c1e;
+        --edge: #334043;
+        --ring: var(--active);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--ink);
+        font:
+          1rem/1.5 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+      }
+      main {
+        width: min(100%, 842px);
+        padding: clamp(1rem, 4vw, 3rem) 1rem;
+        margin: auto;
+        display: grid;
+        grid-template-columns: minmax(0, 390px) minmax(0, 1fr);
+        gap: 2.25rem;
+        align-items: start;
+      }
+      article {
+        --faint: #adb9bf;
+        --edge: #3c474e;
+        background: #0e1113;
+        color: var(--ink);
+        border-radius: var(--radius, 16px);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        padding: 16px 0 12px;
+        overflow: hidden;
+      }
+      header,
+      footer {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 16px;
+        font-size: 13px;
+      }
+      header span {
+        color: var(--faint);
+        font-size: 12px;
+      }
+      header img {
+        width: 26px;
+        height: 26px;
+        background: #182130;
+        padding: 3px;
+        border-radius: 50%;
+      }
+      header svg,
+      footer span:last-child {
+        margin-left: auto;
+      }
+      svg {
+        width: 19px;
+        height: 19px;
+        flex-shrink: 0;
+        vertical-align: middle;
+      }
+      h1 {
+        font-size: 1.125rem;
+        line-height: 1.25;
+        letter-spacing: -0.013em;
+        font-weight: 650;
+        margin: 12px 16px 14px;
+        text-wrap: pretty;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+        border: 0;
+        background: none;
+        padding: 0;
+      }
+      button:focus-visible {
+        outline: 3px solid var(--ring, #258bdc);
+        outline-offset: 2px;
+      }
+      #media {
+        display: block;
+        position: relative;
+        width: 100%;
+        aspect-ratio: 1;
+        touch-action: pan-y pinch-zoom;
+        user-select: none;
+      }
+      #media:focus-visible {
+        outline-offset: -3px;
+        outline-color: white;
+      }
+      #media img {
+        inset: 0;
+        position: absolute;
+        width: 100%;
+        height: auto;
+        pointer-events: none;
+      }
+      #count {
+        position: absolute;
+        top: 9px;
+        right: 12px;
+        background: rgb(0 0 0/0.75);
+        border-radius: 20px;
+        font: 600 11px/1.8 system-ui;
+        padding: 0 9px;
+        color: white;
+      }
+      #dots {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 24px;
+        gap: 5px;
+      }
+      #dots i {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #536067;
+      }
+      #dots .on {
+        background: #e6f0f4;
+      }
+      footer {
+        font-size: 12px;
+        font-weight: 600;
+        gap: 7px;
+        padding-inline: 12px;
+      }
+      footer span {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        border: 1px solid var(--edge);
+        border-radius: 24px;
+        min-height: 32px;
+        min-width: 34px;
+        padding: 0 10px;
+      }
+      footer span:nth-child(3) {
+        padding: 0 6px;
+      }
+
+      article {
+        border: 1px solid var(--edge);
+      }
+      header svg,
+      footer svg {
+        flex-shrink: 0;
+      }
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h2 {
+        font-size: 1.45rem;
+        letter-spacing: -0.025em;
+        line-height: 1.2;
+        font-weight: 630;
+      }
+      h3 {
+        font-size: 1rem;
+        line-height: 1.35;
+      }
+      a {
+        color: var(--active);
+        text-underline-offset: 0.2em;
+      }
+      :focus-visible {
+        outline: 3px solid var(--ring);
+        outline-offset: 3px;
+      }
+      aside {
+        min-width: 0;
+        display: grid;
+        gap: 1rem;
+      }
+      small,
+      .hint,
+      #status {
+        color: var(--subtle);
+        font-size: 0.875rem;
+        line-height: 1.5;
+        text-wrap: pretty;
+      }
+      .hint {
+        margin-top: 0.45rem;
+      }
+      ol {
+        padding: 0;
+        list-style: none;
+        display: grid;
+        gap: 0.375rem;
+        margin: 0;
+      }
+      li {
+        display: flex;
+        align-items: center;
+        border-radius: 12px;
+        border: 1px solid transparent;
+        padding: 3px 9px 3px 3px;
+        gap: 4px;
+      }
+      li:has([aria-pressed="true"]) {
+        background: var(--panel);
+        border-color: var(--edge);
+      }
+      li button {
+        display: flex;
+        align-items: center;
+        text-align: start;
+        flex: 1;
+        min-width: 0;
+        gap: 10px;
+        padding: 4px;
+        font-weight: 550;
+        font-size: 0.93rem;
+        border-radius: 8px;
+      }
+      li img {
+        width: 44px;
+        aspect-ratio: 1;
+        border-radius: 5px;
+        flex-shrink: 0;
+      }
+      .num {
+        font-variant-numeric: tabular-nums;
+        color: var(--subtle);
+        font-size: 0.8rem;
+      }
+      [aria-pressed="true"] .num,
+      [aria-pressed="true"] .label {
+        color: var(--active);
+      }
+      li a,
+      .tool {
+        font-size: 0.85rem;
+        min-height: 44px;
+        min-width: 44px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--active);
+        font-weight: 550;
+      }
+      #bundle {
+        display: flex;
+        background: var(--active);
+        color: var(--on-active);
+        align-items: center;
+        justify-content: center;
+        border-radius: 12px;
+        font-weight: 650;
+        text-decoration: none;
+        min-height: 48px;
+        padding: 0.6rem 0.8rem;
+        text-align: center;
+      }
+      .under {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .under a {
+        font-size: 0.875rem;
+      }
+      #play[hidden] {
+        display: none;
+      }
+      #play {
+        padding: 0 6px;
+      }
+      section {
+        grid-column: 1/-1;
+        border-top: 1px solid var(--edge);
+        padding-top: 1.25rem;
+        min-width: 0;
+      }
+      section h2 {
+        font-size: 1.25rem;
+      }
+      section p {
+        margin: 0.35rem 0 1.1rem;
+        white-space: pre-wrap;
+        line-height: 1.55;
+        overflow-wrap: anywhere;
+        text-wrap: pretty;
+      }
+      #body {
+        color: #dce4e5;
+      }
+      #status {
+        min-height: 1.5em;
+      }
+      @media (hover: hover) {
+        li:has(button:hover) {
+          background: var(--panel);
+        }
+        .tool:hover,
+        li a:hover {
+          text-decoration: underline;
+        }
+        #bundle:hover {
+          filter: brightness(1.08);
+        }
+      }
+      @media (max-width: 745px) {
+        main {
+          max-width: 422px;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 1.5rem;
+          padding: 0.75rem 1rem 2rem;
+        }
+      }
+      @media (max-width: 350px) {
+        main {
+          padding-inline: 0.5rem;
+        }
+        footer span {
+          padding-inline: 6px;
+        }
+        footer span:nth-child(3) {
+          display: none;
+        }
+        footer {
+          gap: 4px;
+          padding-inline: 8px;
+        }
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --page: #f8fcfb;
+        --ink: #101d1d;
+        --subtle: #3a4c4b;
+        --active: #095e56;
+        --on-active: #ffffff;
+        --panel: #e5f2ef;
+        --edge: #738380;
+        --ring: var(--active);
+      }
+      [data-theme="light"] article {
+        --faint: #3a4c4b;
+        --edge: #738380;
+        background: #fff;
+      }
+      [data-theme="light"] #media:focus-visible {
+        outline-color: var(--ring);
+      }
+      [data-theme="light"] #dots i {
+        background: #758682;
+      }
+      [data-theme="light"] #dots .on {
+        background: var(--ink);
+      }
+      #dots .on {
+        transform: scale(1.4);
+      }
+      [data-theme="light"] #body {
+        color: #243636;
+      }
+      @media (hover: hover) {
+        [data-theme="light"] #bundle:hover {
+          filter: brightness(0.92);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div>
+        <article aria-label="Reddit feed preview">
+          <header>
+            <img
+              alt=""
+              src="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPCEtLSAqKioqKiBCRUdJTiBMSUNFTlNFIEJMT0NLICoqKioqCiAgLSBQYXJ0IG9mIHRoZSBKZWxseWZpbiBwcm9qZWN0IChodHRwczovL2plbGx5ZmluLm1lZGlhKQogIC0gCiAgLSBBbGwgY29weXJpZ2h0IGJlbG9uZ3MgdG8gdGhlIEplbGx5ZmluIGNvbnRyaWJ1dG9yczsgYSBmdWxsIGxpc3QgY2FuCiAgLSBiZSBmb3VuZCBpbiB0aGUgZmlsZSBDT05UUklCVVRPUlMubWQKICAtIAogIC0gVGhpcyB3b3JrIGlzIGxpY2Vuc2VkIHVuZGVyIHRoZSBDcmVhdGl2ZSBDb21tb25zIEF0dHJpYnV0aW9uLVNoYXJlQWxpa2UgNC4wIEludGVybmF0aW9uYWwgTGljZW5zZS4KICAtIFRvIHZpZXcgYSBjb3B5IG9mIHRoaXMgbGljZW5zZSwgdmlzaXQgaHR0cDovL2NyZWF0aXZlY29tbW9ucy5vcmcvbGljZW5zZXMvYnktc2EvNC4wLy4KLSAqKioqKiBFTkQgTElDRU5TRSBCTE9DSyAqKioqKiAtLT4KPHN2ZyB2ZXJzaW9uPSIxLjEiIGlkPSJpY29uLXRyYW5zcGFyZW50IiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB2aWV3Qm94PSIwIDAgNTEyIDUxMiI+Cgk8ZGVmcz4KCQk8bGluZWFyR3JhZGllbnQgaWQ9ImxpbmVhci1ncmFkaWVudCIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiIHgxPSIxMTAuMjUiIHkxPSIyMTMuMyIgeDI9IjQ5Ni4xNCIgeTI9IjQzNi4wOSI+CgkJCTxzdG9wIG9mZnNldD0iMCIgc3R5bGU9InN0b3AtY29sb3I6I0FBNUNDMyIvPgoJCQk8c3RvcCBvZmZzZXQ9IjEiIHN0eWxlPSJzdG9wLWNvbG9yOiMwMEE0REMiLz4KCQk8L2xpbmVhckdyYWRpZW50PgoJPC9kZWZzPgoJPHRpdGxlPmljb24tdHJhbnNwYXJlbnQ8L3RpdGxlPgoJPGcgaWQ9Imljb24tdHJhbnNwYXJlbnQiPgoJCTxwYXRoIGlkPSJpbm5lci1zaGFwZSIgZD0iTTI1NiwyMDEuNmMtMjAuNCwwLTg2LjIsMTE5LjMtNzYuMiwxMzkuNHMxNDIuNSwxOS45LDE1Mi40LDBTMjc2LjUsMjAxLjYsMjU2LDIwMS42eiIgZmlsbD0idXJsKCNsaW5lYXItZ3JhZGllbnQpIi8+CgkJPHBhdGggaWQ9Im91dGVyLXNoYXBlIiBkPSJNMjU2LDIzLjNjLTYxLjYsMC0yNTkuOCwzNTkuNC0yMjkuNiw0MjAuMXM0MjkuMyw2MCw0NTkuMiwwUzMxNy42LDIzLjMsMjU2LDIzLjN6CgkJTTQwNi41LDM5MC44Yy0xOS42LDM5LjMtMjgxLjEsMzkuOC0zMDAuOSwwczExMC4xLTI3NS4zLDE1MC40LTI3NS4zUzQyNi4xLDM1MS40LDQwNi41LDM5MC44eiIgZmlsbD0idXJsKCNsaW5lYXItZ3JhZGllbnQpIi8+Cgk8L2c+Cjwvc3ZnPgo="
+            /><strong>r/jellyfin</strong><span>·&nbsp; now</span
+            ><svg
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="12" cy="12" r="1" />
+              <circle cx="19" cy="12" r="1" />
+              <circle cx="5" cy="12" r="1" />
+            </svg>
+          </header>
+          <h1 id="title">@@title@@</h1>
+          <button type="button" id="media" aria-label="Next slide">
+            <img id="base" width="1500" height="1500" alt="" draggable="false" /><span
+              id="count"
+              aria-hidden="true"
+              >1/5</span
+            >
+          </button>
+          <div id="dots" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i><i></i></div>
+          <footer aria-hidden="true">
+            <span
+              ><svg
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M9 13a1 1 0 0 0-1-1H5.061a1 1 0 0 1-.75-1.811l6.836-6.835a1.207 1.207 0 0 1 1.707 0l6.835 6.835a1 1 0 0 1-.75 1.811H16a1 1 0 0 0-1 1v6a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1z"
+                />
+              </svg>
+              Vote
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M15 11a1 1 0 0 0 1 1h2.939a1 1 0 0 1 .75 1.811l-6.835 6.836a1.207 1.207 0 0 1-1.707 0L4.31 13.81a1 1 0 0 1 .75-1.811H8a1 1 0 0 0 1-1V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1z"
+                /></svg></span
+            ><span
+              ><svg
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"
+                />
+              </svg>
+              Comment</span
+            ><span
+              ><svg
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47l-3.58-2.687a1 1 0 0 0-1.197 0l-3.586 2.686a.5.5 0 0 1-.81-.469l1.514-8.526"
+                />
+                <circle cx="12" cy="8" r="6" /></svg></span
+            ><span
+              ><svg
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="m15 17 5-5-5-5" />
+                <path d="M4 18v-2a4 4 0 0 1 4-4h12" />
+              </svg>
+              Share</span
+            >
+          </footer>
+        </article>
+        <div class="under">
+          <small>Swipe, tap or use the arrow keys.</small
+          ><button type="button" class="tool" id="play" hidden>Show still</button>
+        </div>
+      </div>
+      <aside aria-label="Upload files">
+        <div>
+          <h2>@@label@@ gallery</h2>
+          <p class="hint">
+            Select a slide to preview it. Slide three in the ZIP is an animated GIF.
+          </p>
+        </div>
+        <ol>
+          <li>
+            <button type="button" id="s0" aria-pressed="true">
+              <img alt="" /><span class="num">01</span><span class="label">Navigator</span></button
+            ><a id="file0" download="01-Navigator.png" aria-label="Download Navigator as PNG"
+              >PNG</a
+            >
+          </li>
+          <li>
+            <button type="button" id="s1" aria-pressed="false">
+              <img alt="" /><span class="num">02</span
+              ><span class="label">Download for later</span></button
+            ><a
+              id="file1"
+              download="02-Downloads.png"
+              aria-label="Download the offline viewing slide as PNG"
+              >PNG</a
+            >
+          </li>
+          <li>
+            <button type="button" id="s2" aria-pressed="false">
+              <img alt="" /><span class="num">03</span
+              ><span class="label">Preview as you seek</span></button
+            ><a id="file2" download="03-Seek.gif" aria-label="Download Preview as you seek as GIF"
+              >GIF</a
+            >
+          </li>
+          <li>
+            <button type="button" id="s3" aria-pressed="false">
+              <img alt="" /><span class="num">04</span
+              ><span class="label">Skip intros and recaps</span></button
+            ><a
+              id="file3"
+              download="04-Skip.png"
+              aria-label="Download Skip intros and recaps as PNG"
+              >PNG</a
+            >
+          </li>
+          <li>
+            <button type="button" id="s4" aria-pressed="false">
+              <img alt="" /><span class="num">05</span
+              ><span class="label">Ask Navigator</span></button
+            ><a id="file4" download="05-Ask.png" aria-label="Download Ask Navigator as PNG">PNG</a>
+          </li>
+        </ol>
+        <a id="bundle" download="Gallery-@@label@@.zip">Download all five slides (.zip)</a>
+        <small
+          >If slide 3 doesn’t animate in Reddit’s preview, replace it with the
+          <a id="still" download="03-Seek.png">still image</a>.</small
+        >
+      </aside>
+      <section aria-label="Reddit post text">
+        <p>
+          <strong>Draft only.</strong> For r/jellyfin, describe how you used AI in development and
+          in these visuals. Write this in your own words before posting.
+        </p>
+        <div class="under">
+          <h2>Post title</h2>
+          <button type="button" class="tool" id="copyTitle">Copy title</button>
+        </div>
+        <p id="titleText">@@title@@</p>
+        <div class="under">
+          <h2>Post body</h2>
+          <button type="button" class="tool" id="copyBody">Copy body</button>
+        </div>
+        <p id="body">@@body@@</p>
+        <div class="under">
+          <a id="textFile" download="Post.txt">Download post text</a
+          ><span id="status" role="status"></span>
+        </div>
+      </section>
+    </main>
+    <script type="application/octet-stream" id="archive">
+      @@archive@@
+    </script>
+    <script type="application/octet-stream" id="static">
+      @@still@@
+    </script>
+    <script id="offsets" type="application/json">
+      @@offsets@@
+    </script>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const unpack = (id) => Uint8Array.from(atob($(id).textContent), (c) => c.charCodeAt(0));
+      const file = (data, type) => URL.createObjectURL(new Blob([data], { type }));
+      const zip = unpack("archive");
+      $("bundle").href = file(zip, "application/zip");
+      const slides = JSON.parse($("offsets").textContent).map(
+        ([a, b, type], i) => ($("file" + i).href = file(zip.subarray(a, b), type)),
+      );
+      const still = ($("still").href = file(unpack("static"), "image/png"));
+      $("textFile").href = file(
+        $("title").textContent + "\n\n" + $("body").textContent + "\n",
+        "text/plain;charset=utf-8",
+      );
+      document.querySelectorAll("li button img").forEach((img, i) => {
+        img.src = i === 2 ? still : slides[i];
+      });
+      const descriptions = [
+        "Jellyfin for iPhone and iPad. Open source. Built with Swift. Dolby Vision. 250+ GitHub stars. Severance on an iPhone.",
+        "Pluribus on iPad. Tap Download episode for one episode or hold to save a season.",
+        "Dragging the timeline in the Pluribus player previews a different scene.",
+        "The Brooklyn Nine-Nine player shows the Skip intro button. Timings from Jellyfin or online sources.",
+        "Ask Navigator on an iPhone with the keyboard open. The Severance card shows the answer to “Who created Severance?” Dan Erickson. On-device AI uses Apple’s Foundation Models framework.",
+      ];
+      const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+      let current = 0,
+        animate = motion.matches;
+      function show(i) {
+        current = (i + 5) % 5;
+        $("base").src = current === 2 && !animate ? still : slides[current];
+        $("media").setAttribute(
+          "aria-label",
+          "Slide " + (current + 1) + " of 5. " + descriptions[current] + " Show next slide.",
+        );
+        $("count").textContent = current + 1 + "/5";
+        $("play").hidden = current !== 2;
+        $("play").textContent = animate ? "Show still" : "Play GIF";
+        for (let j = 0; j < 5; j++) {
+          $("s" + j).setAttribute("aria-pressed", String(current === j));
+          $("dots").children[j].classList.toggle("on", current === j);
+        }
+      }
+      for (let i = 0; i < 5; i++) $("s" + i).onclick = () => show(i);
+      $("play").onclick = () => {
+        animate = !animate;
+        show(2);
+      };
+      motion.addEventListener("change", (event) => {
+        animate = event.matches;
+        show(current);
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          show(current + (e.key === "ArrowRight" ? 1 : -1));
+        }
+      });
+      let touch = null,
+        ignoreUntil = 0;
+      $("media").onpointerdown = (e) => {
+        touch = [e.clientX, e.clientY];
+      };
+      $("media").onpointercancel = () => {
+        touch = null;
+      };
+      $("media").onpointerup = (e) => {
+        if (!touch) return;
+        const dx = e.clientX - touch[0],
+          dy = e.clientY - touch[1];
+        touch = null;
+        if (Math.abs(dx) > 35 && Math.abs(dx) > Math.abs(dy)) {
+          ignoreUntil = Date.now() + 400;
+          show(current + (dx < 0 ? 1 : -1));
+        }
+      };
+      $("media").onclick = (e) => {
+        if (!e.detail || Date.now() > ignoreUntil) show(current + 1);
+      };
+      for (const [button, id, what] of [
+        ["copyTitle", "titleText", "Title"],
+        ["copyBody", "body", "Body"],
+      ]) {
+        $(button).onclick = async () => {
+          try {
+            await navigator.clipboard.writeText($(id).textContent);
+            $("status").textContent = what + " copied.";
+          } catch {
+            const selection = window.getSelection();
+            selection.selectAllChildren($(id));
+            $("status").textContent = what + " selected. Use Copy to copy it.";
+          }
+        };
+      }
+      show(0);
+    </script>
+  </body>
+</html>

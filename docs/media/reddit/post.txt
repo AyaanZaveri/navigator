@@ -1,0 +1,17 @@
+I’m building Navigator, an open-source Jellyfin client for iPhone and iPad
+
+My Jellyfin server didn’t have an intro marker for the Brooklyn Nine-Nine episode on slide 4. Navigator still showed the “Skip intro” button.
+
+Navigator checks your server first for intro and recap timings. If any are missing, it can look them up online through TheIntroDB, SkipDB and IntroDB. Online lookups are on by default. They send the title ID, season and episode numbers, and sometimes the runtime. Turn off “Online skip timings” in Settings to use only your server.
+
+I built Navigator in Swift and use AetherEngine for playback. It can play compatible Dolby Vision® and HDR10 files directly from Jellyfin. HDR output depends on the file and your device.
+
+You can drag the timeline to preview a scene or press and hold “Download episode” to save a season for offline viewing.
+
+On the last slide, I asked “Who created Severance?” from the Home screen. Ask Navigator showed the series card and answered “Dan Erickson created Severance.” It uses Apple’s Foundation Models framework to run the model on your device with Apple Intelligence enabled.
+
+If you use Jellyfin on an iPhone or iPad, what’s one thing you’d want me to work on next?
+
+[Source code on GitHub](https://github.com/AyaanZaveri/navigator/tree/main/apple)
+
+Dolby, Dolby Vision, and the double-D symbol are registered trademarks of Dolby Laboratories Licensing Corporation. Swift and the Swift logo are trademarks of Apple Inc. iPhone and iPad are trademarks of Apple Inc., registered in the U.S. and other countries.
