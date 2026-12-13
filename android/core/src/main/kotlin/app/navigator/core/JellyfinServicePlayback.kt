@@ -110,6 +110,7 @@ public suspend fun JellyfinService.playbackSession(
       subtitleIndex = source.defaultSubtitleStreamIndex,
     ),
     streamingQuality = streamingQuality,
+    trickplay = Trickplay.select(detail?.trickplay, mediaSourceID = sourceID),
   )
 }
 

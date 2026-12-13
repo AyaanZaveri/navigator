@@ -115,6 +115,14 @@ class PlayerTimelineMathTests {
     assertEquals(90.0, PlayerTimelineMath.scrubTooltipOffset(0.5, 300.0, 120.0))
     assertEquals(180.0, PlayerTimelineMath.scrubTooltipOffset(1.0, 300.0, 120.0))
     assertEquals(0.0, PlayerTimelineMath.scrubTooltipOffset(0.5, 0.0, 120.0))
+    // phone 8dp and tablet 12dp edge insets clamp inside the track ends.
+    assertEquals(8.0, PlayerTimelineMath.scrubTooltipOffset(0.0, 300.0, 120.0, inset = 8.0))
+    assertEquals(172.0, PlayerTimelineMath.scrubTooltipOffset(1.0, 300.0, 120.0, inset = 8.0))
+    assertEquals(90.0, PlayerTimelineMath.scrubTooltipOffset(0.5, 300.0, 120.0, inset = 8.0))
+    assertEquals(12.0, PlayerTimelineMath.scrubTooltipOffset(0.0, 500.0, 240.0, inset = 12.0))
+    assertEquals(248.0, PlayerTimelineMath.scrubTooltipOffset(1.0, 500.0, 240.0, inset = 12.0))
+    // track narrower than tooltip + 2*inset never overflows.
+    assertEquals(0.0, PlayerTimelineMath.scrubTooltipOffset(1.0, 100.0, 100.0, inset = 8.0))
   }
 
   @Test

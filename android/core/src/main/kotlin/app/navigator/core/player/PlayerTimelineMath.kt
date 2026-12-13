@@ -116,13 +116,22 @@ public object PlayerTimelineMath {
     return Size(width, width / ratio)
   }
 
-  /** Leading offset of the preview, clamped to the timeline edges. */
-  public fun scrubTooltipOffset(fraction: Double, trackWidth: Double, tooltipWidth: Double): Double {
+  /** Leading offset of the preview, clamped inside the timeline edges by [inset]. */
+  public fun scrubTooltipOffset(
+    fraction: Double,
+    trackWidth: Double,
+    tooltipWidth: Double,
+    inset: Double = 0.0,
+  ): Double {
     if (!trackWidth.isFinite() || trackWidth <= 0) return 0.0
     val clamped = max(0.0, min(1.0, if (fraction.isFinite()) fraction else 0.0))
-    val half = max(0.0, tooltipWidth) / 2
+    val width = max(0.0, tooltipWidth)
+    val edge = min(max(0.0, inset), max(0.0, (trackWidth - width) / 2))
+    val half = width / 2
     val center = clamped * trackWidth
-    return max(half, min(max(half, trackWidth - half), center)) - half
+    val minCenter = edge + half
+    val maxCenter = max(minCenter, trackWidth - edge - half)
+    return max(minCenter, min(maxCenter, center)) - half
   }
 
   /** The `Ends at 9:41 PM` line, at the current speed. */

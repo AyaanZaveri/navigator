@@ -17,6 +17,8 @@ public data class PlaybackPreferenceValues(
   val enabledOnlineSources: Set<SkipSegment.Source> = onlineSources.toSet(),
   // MARK: Streaming quality
   val streamingQuality: StreamingQuality = StreamingQuality.original,
+  /** Use server trickplay tiles for seek previews when available. On by default. */
+  val preferTrickplay: Boolean = true,
 ) {
   public fun action(kind: SkipSegment.Kind): SkipSegmentAction =
     actions[kind] ?: defaultActions[kind] ?: SkipSegmentAction.off
@@ -60,6 +62,7 @@ public class PlaybackPreferences(private val defaults: SettingsStore) {
     public const val onlineSkipTimingSources: String = "navigator.playback.onlineSkipTimings.sources"
     public const val streamingQuality: String = "navigator.playback.streamingQuality"
     public const val prefetchPlayback: String = "navigator.playback.prefetch"
+    public const val preferTrickplay: String = "navigator.playback.preferTrickplay"
   }
 
   // MARK: Streaming quality
@@ -127,6 +130,16 @@ public class PlaybackPreferences(private val defaults: SettingsStore) {
     defaults.setBoolean(Key.prefetchPlayback, value)
   }
 
+  private val _preferTrickplay = MutableStateFlow(defaults.getBoolean(Key.preferTrickplay) ?: true)
+
+  /** Use the server's trickplay preview tiles when available. On by default. */
+  public val preferTrickplay: StateFlow<Boolean> = _preferTrickplay.asStateFlow()
+
+  public fun setPreferTrickplay(value: Boolean) {
+    _preferTrickplay.value = value
+    defaults.setBoolean(Key.preferTrickplay, value)
+  }
+
   private val _enabledOnlineSources = MutableStateFlow(
     defaults.getStringList(Key.onlineSkipTimingSources)?.let { saved ->
       saved.mapNotNull { SkipSegment.Source.fromRawValue(it) }.toSet()
@@ -167,5 +180,6 @@ public class PlaybackPreferences(private val defaults: SettingsStore) {
       onlineSkipTimingsEnabled = _onlineSkipTimingsEnabled.value,
       enabledOnlineSources = _enabledOnlineSources.value,
       streamingQuality = _streamingQuality.value,
+      preferTrickplay = _preferTrickplay.value,
     )
 }
