@@ -201,7 +201,7 @@ export function AdaptiveHeaderLogo({ adaptive }: { adaptive: boolean }) {
     return (
         <span ref={ref} className={styles.frame} data-logo-tone={tone ?? "theme"}>
             {(Object.keys(HEADER_LOGO_SOURCES) as LogoTone[]).map(variant => <Image
-                key={variant} src={HEADER_LOGO_SOURCES[variant]} alt="" width={32} height={32} draggable={false}
+                key={variant} src={HEADER_LOGO_SOURCES[variant]} alt="" width={36} height={36} draggable={false}
                 className={styles.mark} data-tone={variant} data-active={tone === variant || undefined}
             />)}
         </span>
