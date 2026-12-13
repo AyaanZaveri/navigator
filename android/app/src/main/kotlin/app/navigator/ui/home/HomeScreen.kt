@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -358,6 +359,10 @@ internal fun HomeFeed(
   LazyColumn(
     state = listState,
     overscrollEffect = overscroll,
+    // a rail costs 5 to 9 ms to compose, and a fast scroll brings in several
+    // at once. a viewport ahead composes them in idle frames before they
+    // show; a viewport behind keeps them, so scrolling back costs nothing.
+    cacheWindow = HomeCacheWindow,
     modifier = Modifier
       .fillMaxSize()
       .testTag("home"),
@@ -470,6 +475,8 @@ internal fun HomeFeed(
   }
   }
 }
+
+private val HomeCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f)
 
 /**
  * Home's loading layout, shaped like the rows that replace it: the hero

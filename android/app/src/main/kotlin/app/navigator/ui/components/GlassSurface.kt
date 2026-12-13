@@ -26,6 +26,7 @@ import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
@@ -138,7 +139,13 @@ fun Modifier.glassSurface(
 internal fun Modifier.tabBarMaterial(shape: Shape, target: BlurTarget?, tint: Color, solid: Color): Modifier {
   val clipped = this.clip(shape)
   return if (target != null && blurAvailable) {
-    clipped.hazeBlur(input = HazeInput.Sources(target.state), style = materialStyle(tint, TabBarBlurRadius))
+    clipped.hazeBlur(
+      input = HazeInput.Sources(target.state),
+      style = materialStyle(tint, TabBarBlurRadius),
+      // the bar redraws its blur on every scroll frame; a half-size input
+      // costs the gpu a quarter of the pixels and looks the same under this radius.
+      performanceMode = HazePerformanceMode.Performance,
+    )
   } else {
     // no blur below android 12: a near-opaque plate keeps labels legible.
     clipped.background(solid, shape)
