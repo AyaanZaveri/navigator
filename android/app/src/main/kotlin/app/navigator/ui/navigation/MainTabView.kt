@@ -1,6 +1,8 @@
 package app.navigator.ui.navigation
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -17,6 +19,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -32,11 +35,16 @@ import androidx.compose.ui.unit.Constraints
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.scene.SinglePaneSceneStrategy
+import androidx.navigation3.scene.rememberSceneState
+import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import androidx.navigation3.scene.rememberNavigationEventState as rememberSceneEventState
 import app.navigator.ui.components.LocalBlurTarget
 import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.rememberBlurTarget
@@ -71,31 +79,44 @@ fun MainTabView(router: AppRouter = LocalAppRouter.current) {
 
   val previews = remember { PagePreviews() }
   val leaving = rememberLeavingPages()
+  val onBack: () -> Unit = {
+    // a completed gesture carries the previewed page on out instead of restarting a pop.
+    previews.commit(router.stacks.value[router.tab.value]?.lastOrNull()?.id)
+    router.pop()
+  }
+  val entries = rememberDecoratedNavEntries(
+    backStack = backStack,
+    entryDecorators = listOf(
+      rememberSaveableStateHolderNavEntryDecorator(),
+      // each pushed page owns its viewmodels, cleared when it pops.
+      rememberViewModelStoreNavEntryDecorator(),
+    ),
+    entryProvider = { key ->
+      when (key) {
+        is RoutePush -> NavEntry(key, contentKey = key.id) {
+          PageTransitions.PredictiveBackPage(previews.rememberFor(key.id, leaving), reduceMotion) { RouteDestination(key) }
+        }
+        else -> NavEntry(key, contentKey = ShellRoot.toString()) { TabsHost(router) }
+      }
+    },
+  )
+  val sceneState = rememberSceneState(entries, listOf(SinglePaneSceneStrategy()), onBack = onBack)
+  val navigationState = rememberSceneEventState(sceneState)
+  // a back gesture reaches navigation 3 only once the push or pop on screen has settled.
+  SettledBackHandler(
+    sceneState = sceneState,
+    navigationState = navigationState,
+    settled = { previews.settled((backStack.lastOrNull() as? RoutePush)?.id) },
+    onBack = onBack,
+  )
   Box(Modifier.fillMaxSize()) {
     NavDisplay(
-      backStack = backStack,
+      sceneState = sceneState,
+      navigationEventState = navigationState,
       modifier = Modifier.fillMaxSize(),
-      onBack = {
-        // a completed gesture carries the previewed page on out instead of restarting a pop.
-        previews.commit(router.stacks.value[router.tab.value]?.lastOrNull()?.id)
-        router.pop()
-      },
-      entryDecorators = listOf(
-        rememberSaveableStateHolderNavEntryDecorator(),
-        // each pushed page owns its viewmodels, cleared when it pops.
-        rememberViewModelStoreNavEntryDecorator(),
-      ),
       transitionSpec = { PageTransitions.push(reduceMotion) },
       popTransitionSpec = { PageTransitions.pop(reduceMotion) },
       predictivePopTransitionSpec = { PageTransitions.predictivePop() },
-      entryProvider = { key ->
-        when (key) {
-          is RoutePush -> NavEntry(key, contentKey = key.id) {
-            PageTransitions.PredictiveBackPage(previews.rememberFor(key.id, leaving), reduceMotion) { RouteDestination(key) }
-          }
-          else -> NavEntry(key, contentKey = ShellRoot.toString()) { TabsHost(router) }
-        }
-      },
     )
     // a page a gesture took away finishes leaving here, after navigation 3 has dropped it.
     leaving.Overlay(reduceMotion)
@@ -104,20 +125,33 @@ fun MainTabView(router: AppRouter = LocalAppRouter.current) {
 
 /**
  * The predictive back preview of each pushed page on screen, so the pop
- * that a completed gesture starts can tell the page it was previewing.
+ * that a completed gesture starts can tell the page it was previewing,
+ * and each page's transition, so back can wait for it to settle.
  */
 private class PagePreviews {
   private val byID = mutableMapOf<String, PredictiveBackPreview>()
+  private val transitions = mutableStateMapOf<String, Transition<EnterExitState>>()
 
   @Composable
   fun rememberFor(id: String, leaving: LeavingPages): PredictiveBackPreview {
     val preview = remember(id) { PredictiveBackPreview(holdMillis = PredictiveBackMotion.pageHoldMillis) }
     leaving.attach(preview)
-    DisposableEffect(id, preview) {
+    val transition = LocalNavAnimatedContentScope.current.transition
+    DisposableEffect(id, preview, transition) {
       byID[id] = preview
-      onDispose { if (byID[id] === preview) byID.remove(id) }
+      transitions[id] = transition
+      onDispose {
+        if (byID[id] === preview) byID.remove(id)
+        if (transitions[id] === transition) transitions.remove(id)
+      }
     }
     return preview
+  }
+
+  /** True when page [id] is on screen and no push or pop is moving it. */
+  fun settled(id: String?): Boolean {
+    val transition = transitions[id ?: return false] ?: return false
+    return transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible
   }
 
   fun commit(id: String?) {

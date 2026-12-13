@@ -174,6 +174,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -264,8 +265,10 @@ internal fun StreamScreen(
   // with the filters open, the swipe seeks the move back toward the list. on a phone the list then
   // holds still while the pane takes a title page's back pose; the tablet column scrubs its shared axis.
   LaunchedEffect(backState, model) {
-    snapshotFlow { backState.transitionState }.collect { gesture ->
-      if (gesture is NavigationEventTransitionState.InProgress && model.filterPane) {
+    combine(snapshotFlow { backState.transitionState }, snapshotFlow { model.pane.currentState }) { gesture, _ -> gesture }.collect { gesture ->
+      // a seek that interrupts the pane's open move has nothing to move between, so it waits for the move to settle.
+      val settled = model.pane.currentState && model.pane.targetState
+      if (gesture is NavigationEventTransitionState.InProgress && model.filterPane && (model.paneGesture || settled)) {
         model.paneGesture = true
         model.pane.seekTo(gesture.latestEvent.progress.coerceIn(0f, 1f), targetState = false)
       }
