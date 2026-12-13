@@ -48,6 +48,34 @@ Not run: `LiveOwnerDataTests` (needs the `NAVIGATOR_OWNER_*` variables) and `Dow
 - Network mark ink coverage uses a small Kotlin rasterizer in place of Core Graphics. Values pass every Swift range check.
 - Cache and settings files are not readable across platforms. They are local only.
 
+## Step 2: App shell, design system, Home and Title (done, not yet seen on a device)
+
+The architecture is described in `docs/app-architecture.md`.
+
+### What exists
+- `AppContainer` (manual DI) and the Android platform seams: Keystore secure store, settings store, caches, haptics.
+- The theme tokens from DESIGN.md: palette, type roles with Sunghyun Sans, spacing, radius, motion.
+- Shared components:
+  - Buttons, glass surfaces with Haze, ArtworkImage on Coil 3, BackControl, grouped lists.
+  - Media cards, rails, progressive artwork, title wordmarks.
+- The Navigation 3 shell: per-tab back stacks, a floating pill tab bar and Shared Axis Z page transitions.
+- Screens:
+  - Home: the hero carousel, Continue Watching and rails.
+  - Title: movie, series, episode and catalog title pages.
+  - Sign in: sheet on phones, dialog on tablets.
+  - Settings, with Quick Connect authorize, metadata keys and licenses.
+
+### Verification
+- `./gradlew :app:assembleDebug :app:testDebugUnitTest :core:test` passes: 121 app tests and 468 core tests (9 skipped), 0 failures.
+- Not checked on an emulator or device yet: visuals, TalkBack, RTL and font scaling.
+
+### Left as TODOs
+- The stream picker (the Swift `Streams/` folder).
+- The downloads button on Title, the networks rail and the `TitleLaunchRoute` hook in MainActivity.
+- The credit logo drawables. The licenses screen shows monograms for now.
+- The Search and Downloads tabs are still slots.
+- The ShimmerText, PageDots and GlassGroup components.
+
 ## Reference guides consulted
 
 - `SKILL.md` (full)
@@ -60,7 +88,7 @@ Guides for the UI steps (`ui-layout-swiftui-to-compose.md`, `navigation-compose.
 
 ## Next steps
 
-1. App shell, design system, Home and Title screens in Compose (Navigation 3).
+1. Check step 2 on an emulator or device, then port Search, Downloads and the stream picker.
 2. Player on Media3, using the Expo app's playback settings in `mobile/scripts/patch-expo-video-android.cjs`, and a port of `NavigatorPlayerCore`.
 3. Downloads driver, hold previews, predictive back, Picture in Picture.
 4. Shared Maestro flows with the Swift app (same test tags and accessibility labels).
