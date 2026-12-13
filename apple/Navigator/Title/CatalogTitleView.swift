@@ -64,11 +64,7 @@ struct CatalogTitleView: View {
         failed = false
         availability = nil
         do {
-            let found = if let id = entry.libraryItemID {
-                LibraryAvailability.available(itemID: id)
-            } else {
-                try await service.libraryAvailability(for: entry.title)
-            }
+            let found = try await service.libraryAvailability(for: entry)
             try Task.checkCancellation()
             availability = found
             guard case let .available(id) = found else { return }

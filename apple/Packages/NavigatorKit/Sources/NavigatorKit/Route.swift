@@ -37,7 +37,7 @@ public enum Route: Hashable, Sendable {
 
     /// The title page for a library item. An episode opens its show with the
     /// episode selected.
-    public static func title(for item: MediaItem) -> Route {
+    public static func title(for item: MediaItem, selectEpisode: Bool = true) -> Route {
         switch item.kind {
         case .movie:
             return .movie(item)
@@ -53,7 +53,7 @@ public enum Route: Hashable, Sendable {
                 poster: item.poster,
                 logo: item.logo
             )
-            guard let season = item.seasonNumber, let episode = item.episodeNumber else { return .series(show) }
+            guard selectEpisode, let season = item.seasonNumber, let episode = item.episodeNumber else { return .series(show) }
             return .episode(series: show, season: season, episode: episode)
         }
     }

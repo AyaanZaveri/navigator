@@ -364,6 +364,8 @@ struct TitleDownloadButton: View {
             }
         }
         Button("Show in Downloads", systemImage: "arrow.down.circle") {
+            // show the shelf even if the downloads tab still has a title open.
+            router.popToRoot(.downloads)
             router.tab = .downloads
         }
         Button(role: .destructive) {

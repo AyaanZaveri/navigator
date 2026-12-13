@@ -497,6 +497,7 @@ struct TitleScreen: View {
             selectSeason: selectSeason
         )
         #if os(iOS)
+        rail.access = access
         // Library titles only: a catalog page has no versions to choose yet.
         if access == nil, app.service != nil {
             rail.chooseVersion = { chooseEpisodeVersion($0) }

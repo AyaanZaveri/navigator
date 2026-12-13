@@ -17,6 +17,7 @@ struct EpisodeRail: View {
     let play: (SeriesEpisode) -> Void
     let selectSeason: (Int) -> Void
     #if os(iOS)
+    var access: CatalogAccess?
     /// Opens the stream page for one episode, from its context menu. A tap
     /// plays the default version, as Play does.
     var chooseVersion: ((SeriesEpisode) -> Void)?
@@ -88,6 +89,13 @@ struct EpisodeRail: View {
             play: { play(episode) }
         )
         #if os(iOS)
+        // catalog episodes may offer sign-in or a retry while the library match is unavailable.
+        switch access {
+        case .checking?, .missing?: card.primaryEnabled = false
+        case .unknown?: card.primary = ("Try again", "arrow.clockwise")
+        case .signedOut?: break
+        case nil: card.primaryEnabled = episode.isPlayable
+        }
         if let chooseVersion, episode.isPlayable { card.chooseVersion = { chooseVersion(episode) } }
         if let downloadState, episode.isPlayable {
             let phase = downloadState.phase(for: episode.item.id, account: app.downloadAccount, downloads: downloads)
@@ -342,6 +350,7 @@ struct EpisodeCard: View {
     /// The context menu's first item, when a tap does something other than
     /// play, as on a download that is still on its way.
     var primary: (title: String, systemImage: String)?
+    var primaryEnabled = true
     /// Removes the saved file, from the context menu.
     var remove: (title: String, systemImage: String, action: () -> Void)?
     /// A small download ring at the start of the facts line.
@@ -378,6 +387,7 @@ struct EpisodeCard: View {
         #if os(iOS)
         .contextMenu {
             Button(primary?.title ?? "Play", systemImage: primary?.systemImage ?? "play.fill", action: play)
+                .disabled(!primaryEnabled)
             if let chooseVersion {
                 // the same words as the chevron beside the title's Play button
                 Button("Choose a version", systemImage: "list.bullet", action: chooseVersion)
