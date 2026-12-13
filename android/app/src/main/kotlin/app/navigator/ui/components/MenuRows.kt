@@ -16,13 +16,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -48,9 +60,56 @@ internal class MenuRowContext(
   val inset: Dp,
   /** Anchored menus use expo's 22sp-based row; card menus size subtitle rows taller. */
   val anchored: Boolean,
+  /** The held card menu's drag to select; null where a menu opens on a tap. */
+  val drag: MenuDrag? = null,
 )
 
+/**
+ * Drag to select in a held card menu, as in an iOS context menu: the
+ * finger that held the card stays down, slides onto a row, which lights
+ * up with a selection tick, and lifting it there runs the row. Lifting it
+ * anywhere else leaves the menu open for a tap. Rows and the finger are
+ * compared in root coordinates, so the menu's lift pose is included.
+ */
+@Stable
+internal class MenuDrag {
+  class Target(val bounds: Rect, val enabled: Boolean, val select: () -> Unit)
+
+  private val targets = mutableMapOf<Any, Target>()
+
+  /** The row under the finger, or null. */
+  var highlighted by mutableStateOf<Any?>(null)
+    private set
+
+  fun register(key: Any, target: Target) {
+    targets[key] = target
+  }
+
+  fun unregister(key: Any) {
+    targets.remove(key)
+    if (highlighted === key) highlighted = null
+  }
+
+  private fun hit(position: Offset): Map.Entry<Any, Target>? =
+    targets.entries.firstOrNull { it.value.enabled && it.value.bounds.contains(position) }
+
+  fun move(position: Offset) {
+    highlighted = hit(position)?.key
+  }
+
+  /** The finger lifted: runs the row under it, if any. */
+  fun release(position: Offset) {
+    val target = hit(position)?.value
+    highlighted = null
+    target?.select?.invoke()
+  }
+}
+
 internal val LocalMenuRowContext = staticCompositionLocalOf<MenuRowContext?> { null }
+
+/** Expo's androidSelectedFill: 10% white in dark mode, 6% black in light. */
+internal fun menuSelectedFill(dark: Boolean): Color =
+  if (dark) Color.White.copy(alpha = 0x1A / 255f) else Color.Black.copy(alpha = 0x0F / 255f)
 
 /** The android row radius in both menus (mobile DESIGN.md: 14dp rows in a 20dp or 22dp surface). */
 internal val MenuRowRadius: Dp = 14.dp
@@ -88,13 +147,32 @@ fun MenuItem(
 ) {
   val palette = NavigatorTheme.palette
   val context = LocalMenuRowContext.current
+  val haptics = LocalHaptics.current
   val color = if (destructive) palette.destructive else palette.foreground
+  val drag = context?.drag
+  val key = remember { Any() }
+  val action by rememberUpdatedState(onClick)
+  val highlighted = drag != null && drag.highlighted === key
+  if (drag != null) DisposableEffect(drag, key) { onDispose { drag.unregister(key) } }
+  // one tick as the dragging finger reaches a row, as a native context menu does.
+  LaunchedEffect(highlighted) { if (highlighted) haptics.play(HapticFeedback.selection) }
   Box(Modifier.padding(horizontal = context?.inset ?: 0.dp)) {
     Row(
       modifier
         .fillMaxWidth()
         .heightIn(min = rowMinHeight(subtitle != null, context?.anchored ?: false))
+        .then(
+          if (drag != null) {
+            Modifier.onGloballyPositioned { coordinates ->
+              drag.register(key, MenuDrag.Target(coordinates.boundsInRoot(), enabled) { context.select { action() } })
+            }
+          } else {
+            Modifier
+          },
+        )
         .clip(RoundedCornerShape(MenuRowRadius))
+        // the row under a dragging finger takes the selected row's fill.
+        .background(if (highlighted) menuSelectedFill(palette.isDark) else Color.Transparent)
         .clickable(
           enabled = enabled,
           role = Role.Button,
@@ -134,8 +212,7 @@ fun MenuChoice(
   val palette = NavigatorTheme.palette
   val haptics = LocalHaptics.current
   val context = LocalMenuRowContext.current
-  // expo's androidSelectedFill: 10% white in dark mode, 6% black in light.
-  val selectedFill = if (palette.isDark) Color.White.copy(alpha = 0x1A / 255f) else Color.Black.copy(alpha = 0x0F / 255f)
+  val selectedFill = menuSelectedFill(palette.isDark)
   Row(
     modifier
       .padding(horizontal = context?.inset ?: 0.dp)

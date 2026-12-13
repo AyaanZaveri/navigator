@@ -66,6 +66,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -208,6 +209,9 @@ internal class CardMenuSource(val layer: GraphicsLayer) {
 @Stable
 internal class CardMenuRequest(val id: Int, val source: CardMenuSource, val anchor: MenuRect) {
   var shown by mutableStateOf(false)
+
+  /** The holding finger's drag onto a row. */
+  val drag = MenuDrag()
 }
 
 @Stable
@@ -318,6 +322,8 @@ fun Modifier.cardMenuButton(
   val scope = rememberCoroutineScope()
   val holdMillis = CardMenuGeometry.holdMillis(LocalViewConfiguration.current.longPressTimeoutMillis)
   val interaction = remember { MutableInteractionSource() }
+  // where the gesture's touches sit in the root, inside the press scale, for drag to select.
+  val touchArea = remember { arrayOfNulls<LayoutCoordinates>(1) }
   if (onPressBegan != null) {
     val pressed by interaction.collectIsPressedAsState()
     LaunchedEffect(pressed) { if (pressed) onPressBegan() }
@@ -345,6 +351,7 @@ fun Modifier.cardMenuButton(
       scaleX = source.scale.value
       scaleY = source.scale.value
     }
+    .onGloballyPositioned { touchArea[0] = it }
     .focusRing(interaction, RoundedCornerShape(Radius.card))
     .pointerInput(controller, holdMillis, reduceMotion) {
       awaitEachGesture {
@@ -369,11 +376,19 @@ fun Modifier.cardMenuButton(
           if (ended == null) {
             opened = true
             controller.open(source, density)
+            val drag = controller.request?.takeIf { it.source === source }?.drag
             // the finger is still down: take the rest of its gesture, so the
-            // tap does not fire and the rail under it does not scroll.
+            // tap does not fire and the rail under it does not scroll. it can
+            // slide onto a row and lift there to choose it.
             do {
               val event = awaitPointerEvent(PointerEventPass.Initial)
               event.changes.forEach { it.consume() }
+              val change = event.changes.firstOrNull { it.id == down.id }
+              val area = touchArea[0]
+              if (drag != null && change != null && area != null && area.isAttached) {
+                val position = area.localToRoot(change.position)
+                if (change.pressed) drag.move(position) else drag.release(position)
+              }
             } while (event.changes.any { it.pressed })
           }
         } finally {
@@ -478,7 +493,7 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
 
   val prepared = { progress.value == 0f && dismissal.value == 0f }
   val alphas = { CardMenuGeometry.alphas(progress.value, dismissal.value, handoff.value, reduceMotion) }
-  val rows = remember(request) { MenuRowContext(select = { action -> close(action) }, inset = CardMenuGeometry.MENU_PADDING.dp, anchored = false) }
+  val rows = remember(request) { MenuRowContext(select = { action -> close(action) }, inset = CardMenuGeometry.MENU_PADDING.dp, anchored = false, drag = request.drag) }
   val dismissLabel = stringResource(R.string.menu_dismiss_actions)
   val menuTitle = stringResource(R.string.menu_actions_for, label)
 
