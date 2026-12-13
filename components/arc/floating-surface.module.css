@@ -12,12 +12,10 @@
   backdrop-filter: var(--floating-blur);
 }
 :global(html:not(.dark)) .surface { --dropdown-opacity: 98%; }
-:global(html[data-native-platform="windows"][data-native-playing]) .surface[data-player-native-glass]:not([data-player-selection-drawer]) {
-  --dropdown-opacity: 68%;
-}
+/* windows sampled glass keeps the same 90% tint as web and macos menus, so a
+   bright video does not tint the menu the video's color. */
 @media (prefers-reduced-transparency: reduce) {
-  .surface, :global(html:not(.dark)) .surface,
-  :global(html[data-native-platform="windows"][data-native-playing]) .surface[data-player-native-glass]:not([data-player-selection-drawer]) {
+  .surface, :global(html:not(.dark)) .surface {
     --dropdown-opacity: 100%;
     --floating-blur: none;
   }

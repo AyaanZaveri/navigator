@@ -227,6 +227,7 @@ expect_true "(() => {
       && canvas.offsetParent === menu
       && getComputedStyle(menu).overflow.startsWith('hidden')
       && parseFloat(getComputedStyle(menu).borderTopLeftRadius) >= 8
+      && getComputedStyle(menu).getPropertyValue('--dropdown-opacity').trim() === '90%'
       && rect.width > 100 && rect.height > 60;
   });
   return clipped;

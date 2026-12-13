@@ -59,7 +59,7 @@ try{
  if(!$result.pausedCached -or !$result.pausedSeekUpdated -or !$result.resumed){throw 'Pause cache, paused seek refresh or resume failed'}
  if($result.fps -lt $MinimumFps -or $result.p95GapMs -gt $MaximumGapMs){throw "Glass is visibly slow: $($result.fps) fps, p95 gap $($result.p95GapMs) ms"}
  if($result.paintFps -lt $MinimumFps -or $result.p95PaintGapMs -gt $MaximumGapMs){throw "Glass paint is stalling: $($result.paintFps) fps, p95 gap $($result.p95PaintGapMs) ms"}
- if($material.material[1].dropdownOpacity.Trim() -ne '68%'){throw 'Player menu tint hides the video glass'}
+ if($material.material[1].dropdownOpacity.Trim() -ne '90%'){throw 'Player menu tint does not match web and macOS'}
  "Preview and dropdown glass painted actual video; subtitles use an outline. Glass ran at $([Math]::Round($result.fps,1)) fps; hidden surfaces stopped sampling."
 }finally{
  $env:RUST_LOG=$oldLog
