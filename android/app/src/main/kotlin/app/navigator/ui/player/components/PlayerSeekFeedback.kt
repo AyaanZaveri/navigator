@@ -123,7 +123,7 @@ fun PlayerSeekFeedback(
           Modifier
             .size(diameter.dp)
             .clip(CircleShape)
-            .videoGlass(tint = PlayerColors.controlGlass, fallback = PlayerColors.controlFill),
+            .videoGlass(veil = PlayerColors.controlGlass, fallback = PlayerColors.controlFill),
           contentAlignment = Alignment.Center,
         ) {
           PlayerIconView(

@@ -184,7 +184,7 @@ private fun PlayerSpeedMenuPopup(
           .dropShadow(shape, Shadow(radius = 20.dp, color = Color.Black.copy(alpha = 0.24f), offset = DpOffset(0.dp, 6.dp)))
           .clip(shape)
           // the popup is its own window; the glass maps by screen position, so it still lines up.
-          .videoGlass(tint = PlayerColors.menuGlass, fallback = PlayerColors.menuFill)
+          .videoGlass(veil = PlayerColors.menuGlass, fallback = PlayerColors.menuFill)
           .verticalScroll(rememberScrollState())
           .padding(PlayerSpeedMenuMetrics.padding)
           .semantics { paneTitle = title }

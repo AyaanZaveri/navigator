@@ -119,7 +119,7 @@ fun PlayerChromeButton(
         .size(size)
         .graphicsLayer { this.alpha = alpha * (if (enabled) 1f else 0.45f) }
         .clip(CircleShape)
-        .videoGlass(tint = glass, fallback = fill)
+        .videoGlass(veil = glass, fallback = fill)
         .indication(interaction, ripple(bounded = true, color = Color.White)),
       contentAlignment = Alignment.Center,
       content = content,
@@ -178,7 +178,7 @@ fun PlayerChromePill(
         .height(height)
         .graphicsLayer { this.alpha = alpha }
         .clip(CircleShape)
-        .videoGlass(tint = PlayerColors.controlGlass, fallback = PlayerColors.controlFill)
+        .videoGlass(veil = PlayerColors.controlGlass, fallback = PlayerColors.controlFill)
         .indication(interaction, ripple(bounded = true, color = Color.White))
         .padding(horizontal = 14.dp),
       horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -208,7 +208,7 @@ fun PlayerStatusPill(
     modifier = modifier
       .graphicsLayer { this.alpha = alpha }
       .clip(CircleShape)
-      .videoGlass(tint = PlayerColors.statusGlass, fallback = PlayerColors.statusFill)
+      .videoGlass(veil = PlayerColors.statusGlass, fallback = PlayerColors.statusFill)
       .padding(horizontal = 12.dp, vertical = 6.dp),
     horizontalArrangement = Arrangement.spacedBy(6.dp),
     verticalAlignment = Alignment.CenterVertically,

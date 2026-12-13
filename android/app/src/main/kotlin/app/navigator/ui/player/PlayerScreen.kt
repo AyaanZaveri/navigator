@@ -34,6 +34,7 @@ import app.navigator.player.PlayerUiState
 import app.navigator.ui.player.components.LocalPlayerBackdrop
 import app.navigator.ui.player.components.PlayerBackdrop
 import app.navigator.ui.player.components.PlayerBackdropCopier
+import app.navigator.ui.player.components.isHdrVideo
 import app.navigator.ui.player.components.PlayerChaptersPanel
 import app.navigator.ui.player.components.PlayerChrome
 import app.navigator.ui.player.components.PlayerChromeActions
@@ -99,6 +100,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -269,7 +271,7 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
       state.upNextVisible || state.skipPillVisible || state.seekFeedback != null ||
       state.speedBoost || state.isBuffering
     )
-  PlayerBackdropCopier(backdrop, active = glassVisible, playing = state.isPlaying, pausedFrame = state.position)
+  PlayerBackdropCopier(backdrop, active = glassVisible)
 
   CompositionLocalProvider(LocalPlayerBackdrop provides backdrop) {
     BoxWithConstraints(
@@ -591,6 +593,17 @@ private fun PlayerVideoSurface(player: Player?, backdrop: PlayerBackdrop, fit: P
   val size by settings.subtitleSize.collectAsStateWithLifecycle()
   val color by settings.subtitleColor.collectAsStateWithLifecycle()
   val outline by settings.subtitleOutline.collectAsStateWithLifecycle()
+  DisposableEffect(player, backdrop) {
+    // hdr frames copy dim; the backdrop lifts them (see PlayerBackdrop.hdr).
+    val listener = object : Player.Listener {
+      override fun onTracksChanged(tracks: Tracks) {
+        backdrop.hdr = isHdrVideo(tracks)
+      }
+    }
+    backdrop.hdr = player?.let { isHdrVideo(it.currentTracks) } ?: false
+    player?.addListener(listener)
+    onDispose { player?.removeListener(listener) }
+  }
   AndroidView(
     factory = { context ->
       PlayerView(context).apply {

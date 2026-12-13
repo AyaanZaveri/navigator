@@ -188,28 +188,51 @@ class PlayerVideoGlassTest {
   }
 
   @Test
-  fun `white keeps its contrast over each glass veil on an all-white frame`() {
+  fun `white keeps its contrast over each glass veil at any video brightness`() {
     // icons need 3:1; text needs 4.5:1, measured with its own alpha where it is dimmed.
-    assertTrue(contrastOverWhite(PlayerColors.controlGlass) >= 3.0)
-    assertTrue(contrastOverWhite(PlayerColors.statusGlass) >= 4.5)
-    assertTrue(contrastOverWhite(PlayerColors.menuGlass) >= 4.5)
-    assertTrue(contrastOverWhite(PlayerColors.drawerGlass, textAlpha = PlayerColors.drawerDetail.alpha) >= 4.5)
+    assertTrue(worstContrast(PlayerColors.controlGlass) >= 3.0)
+    assertTrue(worstContrast(PlayerColors.statusGlass) >= 4.5)
+    assertTrue(worstContrast(PlayerColors.menuGlass) >= 4.5)
+    assertTrue(worstContrast(PlayerColors.drawerGlass, textAlpha = PlayerColors.drawerDetail.alpha) >= 4.5)
     // the on veil stays visibly lighter than the off veil over black video.
     assertTrue(veiledOver(PlayerColors.controlActiveGlass, 0f) - veiledOver(PlayerColors.controlGlass, 0f) > 0.1f)
   }
 
-  /** The WCAG contrast of white text at [textAlpha] over [veil] composited on a white frame. */
-  private fun contrastOverWhite(veil: androidx.compose.ui.graphics.Color, textAlpha: Float = 1f): Double {
-    val background = veiledOver(veil, 1f)
-    val text = background + (1f - background) * textAlpha
-    val lighter = luminance(text)
-    val darker = luminance(background)
-    return (lighter + 0.05) / (darker + 0.05)
+  @Test
+  fun `a veil stays thin over dark video and darkens over bright video`() {
+    val veil = PlayerColors.controlGlass
+    assertEquals(veil.minAlpha, veil.alpha(0.1f))
+    assertTrue(veil.liftAlpha(0.1f) > 0f)
+    assertEquals(0f, veil.liftAlpha(0.9f))
+    assertTrue(veil.alpha(0.9f) > veil.alpha(0.6f))
+    assertTrue(veil.alpha(1f) <= veil.maxAlpha)
+    // a fixed veil ignores the picture.
+    val fixed = VideoVeil.fixed(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f))
+    assertEquals(0.4f, fixed.alpha(0f), 0.001f)
+    assertEquals(0.4f, fixed.alpha(1f), 0.001f)
   }
 
+  @Test
+  fun `luma reads an argb pixel`() {
+    assertEquals(0f, luma(0xFF000000.toInt()), 0.001f)
+    assertEquals(1f, luma(0xFFFFFFFF.toInt()), 0.001f)
+  }
+
+  /** The lowest WCAG contrast of white text at [textAlpha] over [veil] on grey frames from black to white. */
+  private fun worstContrast(veil: VideoVeil, textAlpha: Float = 1f): Double =
+    (0..100).minOf { step ->
+      val background = veiledOver(veil, step / 100f)
+      val text = background + (1f - background) * textAlpha
+      (luminance(text) + 0.05) / (luminance(background) + 0.05)
+    }
+
   /** The grey sRGB channel of [veil] drawn over a grey frame of [frame] (0 to 1); the veils are near neutral. */
-  private fun veiledOver(veil: androidx.compose.ui.graphics.Color, frame: Float): Float =
-    frame * (1f - veil.alpha) + veil.red * veil.alpha
+  private fun veiledOver(veil: VideoVeil, frame: Float): Float {
+    val alpha = veil.alpha(frame)
+    val lift = veil.liftAlpha(frame)
+    val veiled = frame * (1f - alpha) + veil.color.red * alpha
+    return veiled * (1f - lift) + lift
+  }
 
   private fun luminance(channel: Float): Double {
     val c = channel.toDouble()

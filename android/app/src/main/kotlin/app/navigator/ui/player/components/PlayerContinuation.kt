@@ -213,7 +213,7 @@ fun PlayerUpNextCard(
     modifier
       .width(width)
       .clip(shape)
-      .videoGlass(tint = PlayerColors.drawerGlass, fallback = PlayerColors.drawerFill)
+      .videoGlass(veil = PlayerColors.drawerGlass, fallback = PlayerColors.drawerFill)
       .padding(PlayerUpNextMetrics.padding)
       .semantics { paneTitle = caption },
     horizontalArrangement = Arrangement.spacedBy(12.dp),

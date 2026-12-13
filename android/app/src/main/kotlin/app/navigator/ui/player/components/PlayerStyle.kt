@@ -51,9 +51,7 @@ object PlayerColors {
 
   // the *Fill colors are the fallbacks: what a surface draws where it cannot
   // blur the video (below android 12, before the first frame is copied, or a
-  // protected stream). the *Glass colors are the veils over the blurred video.
-  // each veil is dark enough that white over it holds its contrast on an
-  // all-white frame (worked figures are next to each value).
+  // protected stream). the *Glass values are the veils over the blurred video.
 
   /** The static translucent fill of round chrome controls, the expo android value. */
   val controlFill: Color = Color(28, 28, 32).copy(alpha = 0.72f)
@@ -70,25 +68,31 @@ object PlayerColors {
   /** The speed menu where the video cannot be blurred: the dark app popover, about #171717, opaque. */
   val menuFill: Color = Color(0xFF171717)
 
-  /** The veil on round controls and pills over blurred video. A white glyph keeps about 3.3:1 on a white frame (icons need 3:1). */
-  val controlGlass: Color = Color(28, 28, 32).copy(alpha = 0.5f)
+  // the veils adapt to the video under them (see [VideoVeil]): thin with a faint white lift on
+  // dark scenes, so the blur reads as glass, and only as dark as white content needs on bright
+  // ones. fixed veils dark enough for an all-white frame made every control look black on the
+  // dark scenes most of a film is. the minimum contrast over any brightness is next to each value
+  // (gamma-encoded mix, checked in PlayerVideoGlassTest).
+
+  /** The veil on round controls: oklch(0.30 0.006 285). A white glyph keeps about 3.9:1 at worst (icons need 3:1). */
+  val controlGlass: VideoVeil = VideoVeil(Color(45, 45, 49), minAlpha = 0.16f, maxAlpha = 0.7f, target = 0.5f, lift = 0.08f)
 
   /**
-   * An on control over blurred video: the control veil with 16% white over
-   * it, flattened to one colour. Clearly lighter than [controlGlass] on dark
-   * video; a white glyph keeps about 2.6:1 on a white frame, where the old
-   * 24% white fill over the raw video had none.
+   * An on control over blurred video: a fixed lighter veil, so the on state
+   * stays a steady cue. Clearly lighter than [controlGlass] on dark video;
+   * a white glyph keeps about 2.6:1 on a white frame, where the old 24%
+   * white fill over the raw video had none.
    */
-  val controlActiveGlass: Color = Color(91, 91, 94).copy(alpha = 0.58f)
+  val controlActiveGlass: VideoVeil = VideoVeil.fixed(Color(91, 91, 94).copy(alpha = 0.58f))
 
-  /** The veil on status pills and the time bubble, which hold 13sp text: about 4.7:1 on a white frame. */
-  val statusGlass: Color = Color(18, 18, 22).copy(alpha = 0.62f)
+  /** The veil on status pills and the time bubble, which hold 13sp text: about 4.9:1 at worst. */
+  val statusGlass: VideoVeil = VideoVeil(Color(45, 45, 49), minAlpha = 0.28f, maxAlpha = 0.74f, target = 0.44f, lift = 0.06f)
 
-  /** The veil on the drawer and Up Next card: their 58% white detail text keeps about 4.5:1 on a white frame. */
-  val drawerGlass: Color = Color(20, 20, 24).copy(alpha = 0.8f)
+  /** The veil on the drawer and Up Next card: oklch(0.24 0.006 285); their 58% white detail text keeps about 4.6:1 at worst. */
+  val drawerGlass: VideoVeil = VideoVeil(Color(31, 31, 34), minAlpha = 0.5f, maxAlpha = 0.9f, target = 0.26f)
 
-  /** The veil on the speed menu, which holds only white 15sp rows: about 5.5:1 on a white frame. */
-  val menuGlass: Color = Color(23, 23, 23).copy(alpha = 0.66f)
+  /** The veil on the speed menu, which holds only white 15sp rows: about 4.9:1 at worst. */
+  val menuGlass: VideoVeil = VideoVeil(Color(31, 31, 34), minAlpha = 0.4f, maxAlpha = 0.78f, target = 0.44f, lift = 0.05f)
   val menuSelectedFill: Color = Color.White.copy(alpha = 0.1f)
 
   val drawerSection: Color = Color.White.copy(alpha = 0.58f)

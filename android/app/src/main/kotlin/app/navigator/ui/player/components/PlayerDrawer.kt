@@ -249,7 +249,7 @@ fun PlayerDrawer(
         )
         .dropShadow(shape, Shadow(radius = 40.dp, color = Color.Black.copy(alpha = 0.45f), offset = DpOffset(0.dp, 16.dp)))
         .clip(shape)
-        .videoGlass(tint = PlayerColors.drawerGlass, fallback = PlayerColors.drawerFill)
+        .videoGlass(veil = PlayerColors.drawerGlass, fallback = PlayerColors.drawerFill)
         .semantics { paneTitle = title },
     ) {
       // the padding sits outside the 44dp line and the title centers in it,

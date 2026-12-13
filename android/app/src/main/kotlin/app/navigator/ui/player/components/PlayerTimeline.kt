@@ -302,7 +302,7 @@ private fun BoxScope.PlayerTimeBubble(text: String, fraction: Double, trackWidth
       .offset { IntOffset(left.dp.roundToPx(), -(PlayerTimelineMetrics.hitHeight + 12.dp).roundToPx()) }
       .onSizeChanged { bubbleWidth = it.width }
       .clip(CircleShape)
-      .videoGlass(tint = PlayerColors.statusGlass, fallback = PlayerColors.statusFill)
+      .videoGlass(veil = PlayerColors.statusGlass, fallback = PlayerColors.statusFill)
       .padding(horizontal = 10.dp, vertical = 5.dp),
   ) {
     Text(text, style = PlayerType.status, color = Color.White, maxLines = 1)
