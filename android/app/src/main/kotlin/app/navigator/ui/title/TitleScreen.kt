@@ -770,6 +770,7 @@ private fun TitleToolbar(
       onBack = onBack,
       collapsed = collapsed,
       testTag = "title-back",
+      blur = blur,
       // the 48dp target overhangs the 40dp circle, so the circle lines up with the gutter.
       modifier = Modifier.padding(
         start = (toolbar.backGutter.dp - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2).coerceAtLeast(0.dp),

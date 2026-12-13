@@ -209,6 +209,33 @@ internal fun Modifier.headerMaterial(target: BlurTarget, background: Color): Mod
     performanceMode = HazePerformanceMode.Performance,
   )
 
+/**
+ * Glass controls over a page (Back, the stream controls, round icon
+ * buttons), the Android stand-in for the Liquid Glass the Swift app gives
+ * them: on Android 12 and later, with a [target] to sample, the page under
+ * the control blurs under [fill], over [background] where the page has no
+ * fill of its own. Elsewhere [fill] draws solid. Keep [fill] translucent
+ * where it should blur, or the blur cannot show through.
+ */
+internal fun Modifier.controlMaterial(shape: Shape, target: BlurTarget?, fill: Color, background: Color): Modifier {
+  val clipped = this.clip(shape)
+  if (target == null || !blurAvailable) return clipped.background(fill, shape)
+  return clipped.hazeBlur(
+    // controls sit inside the sheet's and tab shell's targets too; only their own page is under them.
+    input = HazeInput.Sources(target.state, selection = HazeSourceSelection.All),
+    style = HazeBlurStyle {
+      blurRadius(ControlBlurRadius)
+      backgroundColor(background)
+      colorEffects(listOf(HazeColorEffect.tint(fill)))
+      // where the renderer cannot blur, the tint at near full strength keeps the glyph legible.
+      fallbackColorEffect(HazeColorEffect.tint(fill.copy(alpha = maxOf(fill.alpha, 0.9f))))
+      noiseFactor(0f)
+    },
+    // small surfaces, but they redraw on every scroll frame like the header.
+    performanceMode = HazePerformanceMode.Performance,
+  )
+}
+
 private fun materialStyle(tint: Color, radius: Dp): HazeBlurStyle =
   HazeBlurStyle {
     blurRadius(radius)
@@ -232,6 +259,9 @@ internal val BackdropBlurRadius: Dp = 32.dp
 
 /** The scroll edge blur under a page header: text under it reads as frost, not as words. */
 internal val HeaderBlurRadius: Dp = 24.dp
+
+/** Glass controls: the artwork under Back reads as color, not as shapes. */
+internal val ControlBlurRadius: Dp = 16.dp
 
 /** A one-pixel-class hairline. */
 internal val HairlineWidth: Dp = 0.5.dp

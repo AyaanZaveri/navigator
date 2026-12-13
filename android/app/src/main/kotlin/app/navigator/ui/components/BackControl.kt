@@ -38,10 +38,11 @@ import app.navigator.ui.theme.Spacing
  * chevron on a 40dp circle inside a 48dp touch target, with a bounded
  * ripple and a selection haptic.
  *
- * Over artwork ([collapsed] false) the circle is a static translucent tint
- * with a white chevron, so it never samples or blurs the scroll surface.
- * Once the header collapses to a solid fill, the circle turns to the theme's
- * muted fill and the chevron to the foreground color.
+ * Over artwork ([collapsed] false) the circle is a translucent dark tint
+ * with a white chevron. Once the header collapses, the circle turns to the
+ * theme's muted fill and the chevron to the foreground color. With a [blur]
+ * target on Android 12 and later, the circle is glass: the page under it
+ * blurs beneath a lighter tint, as the Swift app's Liquid Glass control.
  *
  *     BackControl(onBack = { router.pop() }, collapsed = headerProgress > 0.5f)
  */
@@ -52,12 +53,12 @@ fun BackControl(
   collapsed: Boolean = false,
   contentDescription: String = stringResource(R.string.back_control),
   testTag: String = "back",
+  blur: BlurTarget? = null,
 ) {
   val palette = NavigatorTheme.palette
   val haptics = LocalHaptics.current
   val interaction = remember { MutableInteractionSource() }
-  val collapsedFill = if (palette.isDark) FixedPalette.detailControlCollapsedDark else palette.muted
-  val fill by animateColorAsState(if (collapsed) collapsedFill else FixedPalette.detailControlTint, Motion.select(), label = "back fill")
+  val fill by animateColorAsState(controlFill(collapsed, glass = blur != null && blurAvailable), Motion.select(), label = "back fill")
   val tint by animateColorAsState(if (collapsed) palette.foreground else Color.White, Motion.select(), label = "back tint")
   Box(
     modifier
@@ -73,13 +74,28 @@ fun BackControl(
     Box(
       Modifier
         .size(ControlMetrics.compactHeight)
-        .clip(CircleShape)
-        .background(fill, CircleShape)
+        .controlMaterial(CircleShape, blur, fill, palette.background)
         .indicationFrom(interaction, tint),
       contentAlignment = Alignment.Center,
     ) {
       LucideIcon(Lucide.chevronLeft, size = 21.dp, tint = tint)
     }
+  }
+}
+
+/**
+ * The fill of a page control (Back, the stream controls). Glass fills are
+ * lighter, since the blur under them already softens the artwork; they stay
+ * dark enough for the white glyph over bright art.
+ */
+@Composable
+internal fun controlFill(collapsed: Boolean, glass: Boolean): Color {
+  val palette = NavigatorTheme.palette
+  return if (collapsed) {
+    val solid = if (palette.isDark) FixedPalette.detailControlCollapsedDark else palette.muted
+    if (glass) solid.copy(alpha = 0.72f) else solid
+  } else {
+    if (glass) FixedPalette.detailControlTint.copy(alpha = 0.5f) else FixedPalette.detailControlTint
   }
 }
 

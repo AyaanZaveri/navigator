@@ -1,6 +1,8 @@
 package app.navigator.ui.streams
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -46,6 +48,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -98,6 +101,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import app.navigator.LocalAppContainer
@@ -131,7 +135,10 @@ import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.ShimmerText
 import app.navigator.ui.components.TitleWordmark
 import app.navigator.ui.components.artworkURL
+import app.navigator.ui.components.blurAvailable
 import app.navigator.ui.components.blurTarget
+import app.navigator.ui.components.controlFill
+import app.navigator.ui.components.controlMaterial
 import app.navigator.ui.components.elasticBackdrop
 import app.navigator.ui.components.elasticContent
 import app.navigator.ui.components.rememberBlurTarget
@@ -226,6 +233,10 @@ internal fun StreamScreen(
   NavigationBackHandler(
     state = backState,
     isBackEnabled = active,
+    onBackCancelled = {
+      // a cancelled swipe settles the filters back in place.
+      if (model.filterPane) scope.launch { model.pane.animateTo(true) }
+    },
     onBackCompleted = {
       backPreview.commit()
       back()
@@ -233,6 +244,15 @@ internal fun StreamScreen(
   )
   LaunchedEffect(backState, backPreview) {
     backPreview.follow(snapshotFlow { backState.transitionState }) { !model.filterPane }
+  }
+  // with the filters open, the swipe scrubs their shared axis move back toward the list, as the
+  // android 14 predictive back previews a pop; the commit then plays the rest of it.
+  LaunchedEffect(backState, model) {
+    snapshotFlow { backState.transitionState }.collect { gesture ->
+      if (gesture is NavigationEventTransitionState.InProgress && model.filterPane) {
+        model.pane.seekTo(gesture.latestEvent.progress.coerceIn(0f, 1f), targetState = false)
+      }
+    }
   }
 
   val density = LocalDensity.current.density
@@ -272,6 +292,9 @@ internal class StreamPageModel(
   var filters by mutableStateOf(filters)
   var filterPane by mutableStateOf(filterPane)
   var refreshing by mutableStateOf(refreshing)
+
+  /** The move between the list and the filters, seekable so the back gesture can scrub it. */
+  val pane = SeekableTransitionState(filterPane)
 
   val results: List<JellyfinMediaSource> get() = StreamFilterRules.results(selection, filters)
 
@@ -336,16 +359,15 @@ internal fun StreamPage(
   ) {
     if (page.fullBackdrop) FullBackdrop(url = artwork, identity = request.item.id, columns = page.columns != null)
     val columns = page.columns
+    // the filter pane is a level below the list, so it moves along material's shared x axis instead of blinking in.
+    LaunchedEffect(model.filterPane) { model.pane.animateTo(model.filterPane) }
     if (columns != null) {
       TabletPage(request, model, page, columns, actions, active)
     } else {
-      // the filter pane is a level below the list, so it moves along material's shared x axis instead of blinking in.
       val transition = FilterPaneMotion.rememberTransition()
-      AnimatedContent(
-        targetState = model.filterPane,
+      rememberTransition(model.pane, label = "filter pane").AnimatedContent(
         modifier = Modifier.fillMaxSize(),
         transitionSpec = { transition(targetState) },
-        label = "filter pane",
       ) { filters ->
         if (filters) PhoneFilterPane(request, model, page, onBack) else PhonePage(request, model, page, artwork, actions, active)
       }
@@ -578,6 +600,7 @@ private fun PhonePage(
           collapsed = collapsed,
           onRefresh = actions.onRefresh,
           onOpenFilters = { model.filterPane = true },
+          blur = headerBlur,
         )
       },
       controlsWidth = StreamControlGroup.width(model.filters.size),
@@ -723,6 +746,9 @@ private fun PhoneFilterPane(request: StreamRequest, model: StreamPageModel, page
   val top = page.toolbar.height.dp + Spacing.m
   val bottom = page.insets.bottom + Spacing.xxl
   val headerBlur = rememberBlurTarget()
+  val scroll = rememberScrollState()
+  // the title always shows; the scroll edge (and its divider) only once the filters scroll under it.
+  val progress by remember(scroll) { derivedStateOf { ArtworkToolbar.Progress(if (scroll.value > 0) 1.0 else 0.0, 1.0) } }
   Box(Modifier.fillMaxSize()) {
     StreamFilterPane(
       groups = model.selection.filterGroups,
@@ -735,14 +761,14 @@ private fun PhoneFilterPane(request: StreamRequest, model: StreamPageModel, page
       minHeight = page.window.height - top - bottom,
       modifier = Modifier
         .blurTarget(headerBlur)
-        .verticalScroll(rememberScrollState())
+        .verticalScroll(scroll)
         .padding(top = top, bottom = bottom)
         .padding(horizontal = page.sidePadding),
     )
     StreamToolbar(
       request = request,
       page = page,
-      progress = { ArtworkToolbar.Progress(1.0, 1.0) },
+      progress = { progress },
       filterPane = true,
       onBack = onBack,
       blur = headerBlur,
@@ -774,11 +800,9 @@ private fun TabletPage(
       TabletIdentity(request, page, Modifier.width(columns.leftWidth.dp))
       Spacer(Modifier.width(columns.gap.dp))
       val transition = FilterPaneMotion.rememberTransition()
-      AnimatedContent(
-        targetState = model.filterPane,
+      rememberTransition(model.pane, label = "filter pane").AnimatedContent(
         modifier = Modifier.fillMaxHeight(),
         transitionSpec = { transition(targetState) },
-        label = "filter pane",
       ) { filterPane ->
         if (filterPane) {
           val top = page.insets.top + Spacing.s + Spacing.s
@@ -1130,6 +1154,7 @@ private fun StreamToolbar(
         collapsed = collapsed || filterPane,
         contentDescription = stringResource(if (filterPane) R.string.streams_back_to_streams else R.string.streams_back_to_title),
         testTag = "stream-selector-close",
+        blur = blur,
       )
       if (phone) {
         val titleModifier = Modifier
@@ -1192,26 +1217,21 @@ private fun StreamControlGroup(
   collapsed: Boolean,
   onRefresh: () -> Unit,
   onOpenFilters: () -> Unit,
+  blur: BlurTarget? = null,
 ) {
   val palette = NavigatorTheme.palette
-  val collapsedFill = if (palette.isDark) FixedPalette.detailControlCollapsedDark else palette.muted
-  val fill by animateColorAsState(if (collapsed) collapsedFill else FixedPalette.detailControlTint, Motion.select(), label = "controls fill")
+  val fill by animateColorAsState(controlFill(collapsed, glass = blur != null && blurAvailable), Motion.select(), label = "controls fill")
   val tint by animateColorAsState(if (collapsed) palette.foreground else Color.White, Motion.select(), label = "controls tint")
-  Row(
+  Box(Modifier.height(ControlMetrics.minHeight).testTag("stream-controls"), contentAlignment = Alignment.Center) {
+  // the visible capsule is 40dp tall; each half keeps the full 48dp row as its touch target.
+  Box(
     Modifier
-      .height(ControlMetrics.minHeight)
-      // the visible capsule is 40dp tall; each half keeps the full 48dp row as its touch target.
-      .drawBehind {
-        val visible = ControlMetrics.compactHeight.toPx()
-        drawRoundRect(
-          color = fill,
-          topLeft = Offset(0f, (size.height - visible) / 2),
-          size = Size(size.width, visible),
-          cornerRadius = CornerRadius(visible / 2),
-        )
-      }
-      .padding(horizontal = StreamControlGroup.inset.dp)
-      .testTag("stream-controls"),
+      .matchParentSize()
+      .padding(vertical = (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
+      .controlMaterial(CircleShape, blur, fill, palette.background),
+  )
+  Row(
+    Modifier.padding(horizontal = StreamControlGroup.inset.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     ControlSegment(
@@ -1245,6 +1265,7 @@ private fun StreamControlGroup(
         }
       }
     }
+  }
   }
 }
 
