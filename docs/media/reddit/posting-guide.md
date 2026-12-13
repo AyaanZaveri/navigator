@@ -33,9 +33,9 @@ Skip a generic Jellyfin launch post in [r/Stremio](https://www.reddit.com/r/Stre
 
 The dark 16:9 film places the Spindle logo and platform line to the left of the iPad and iPhone. The square edit places the logo and text above both devices. The mark and name scale together. See the [films and thumbnails](README.md) for both themes.
 
-A beam of light passes through smoke and hits black sand. At 1.67 seconds the camera cuts overhead. Two rings form six linked loops and settle into the [Spindle S11 mark](../../../assets/identity/navigator-mark.svg). At 5.30 seconds the diagonal of the mark lines up with the iPad rim. The camera follows the edge as the iPad turns to face the viewer. The iPhone rises into place in front of it.
+A beam of light passes through smoke and hits black sand. The camera pans across the sand and rises as the grains gather into two rings. The rings form six linked loops and settle into the [Spindle S11 mark](../../../assets/identity/navigator-mark.svg). At 5.30 seconds the diagonal of the mark lines up with the iPad rim. The camera follows the edge as the iPad turns to face the viewer. The iPhone rises into place in front of it.
 
-Blender Cycles renders the sand, smoke and shadows. In the overhead shot, the grains collide and stack as they move toward three designed shapes. A local Metal renderer draws the haze behind the iPad, reflections, device models, screen recordings and motion blur. The device models are custom approximations made in Blender. The light film keeps its earlier opening.
+Blender Cycles renders the sand, smoke and shadows. The animation matches 65,536 grains from the opening shot to the Chladni simulation. The grains collide and stack as the pattern changes. A local Metal renderer draws the haze behind the iPad, reflections, device models, screen recordings and motion blur. The device models are custom approximations made in Blender. The light film keeps its earlier opening.
 
 “Watch offline.” opens on the Pluribus page. The camera moves closer as the page scrolls to the episode row. Episodes 4 and 6 are already downloading. The viewer presses and holds episode 5, then taps Download episode. The camera tilts and follows the row from episode 4 to episode 6. All three progress rings, sizes and speeds come from the same iPad simulator session.
 
