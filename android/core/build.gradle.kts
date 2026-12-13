@@ -1,0 +1,31 @@
+plugins {
+  alias(libs.plugins.kotlin.jvm)
+  alias(libs.plugins.kotlin.serialization)
+}
+
+kotlin {
+  jvmToolchain(17)
+}
+
+dependencies {
+  api(libs.kotlinx.coroutines.core)
+  api(libs.kotlinx.serialization.json)
+  api(libs.okhttp)
+  api(libs.jellyfin.core)
+
+  testImplementation(kotlin("test"))
+  testImplementation(platform(libs.junit.bom))
+  testImplementation(libs.junit.jupiter)
+  testImplementation(libs.kotlinx.coroutines.test)
+  testRuntimeOnly(libs.junit.platform.launcher)
+}
+
+tasks.test {
+  useJUnitPlatform()
+  // live tests hit the public jellyfin demo server, like NAVIGATOR_LIVE_DEMO=1 swift test.
+  environment("NAVIGATOR_LIVE_DEMO", System.getenv("NAVIGATOR_LIVE_DEMO") ?: "")
+  testLogging {
+    events("failed")
+    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+  }
+}
