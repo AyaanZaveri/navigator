@@ -8,6 +8,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,11 +18,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventTransitionState
@@ -63,6 +70,21 @@ internal object PredictiveBackMotion {
 
   // one frame of slack: navigation 3 seeks to the progress a frame after the event.
   private const val frameMillis = 16
+
+  /**
+   * The exit after a committed gesture. Expo's 120ms fade read as a blink
+   * here: its settle curve drops half the alpha in the first frame. The
+   * page instead keeps its pose while it slides on toward the finger and
+   * fades late, as the material predictive back exit does.
+   */
+  const val exitMillis: Int = 240
+
+  /** How far the leaving page slides on after the gesture, as a share of its width. */
+  const val exitSlide: Float = 0.12f
+
+  // material's emphasized decelerate for the slide, and an accelerating fade so the page stays readable early.
+  val exitMove: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+  val exitFade: Easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
   /** The page's scale at [progress]. */
   fun scale(progress: Float): Float = 1f - (1f - previewScale) * progress.coerceIn(0f, 1f)
@@ -133,6 +155,18 @@ internal class PredictiveBackPreview(private val holdMillis: Int? = null) {
   internal val progress = Animatable(0f)
   internal val alpha = Animatable(1f)
 
+  /**
+   * Where the page records what it draws while it previews, owned by the
+   * screen that hosts the page, so the last frame outlives the page.
+   */
+  var snapshot: GraphicsLayer? = null
+
+  /** True once a frame is in [snapshot]. */
+  var recorded = false
+
+  /** True once the host draws the leaving page from [snapshot]; the page then draws nothing. */
+  var handedOff by mutableStateOf(false)
+
   /** True once a committed gesture is taking the page away. */
   val isDismissing: Boolean get() = phase == Phase.commit || phase == Phase.gone
 
@@ -157,6 +191,18 @@ internal class PredictiveBackPreview(private val holdMillis: Int? = null) {
   /** Shows the page at rest again. */
   fun reset() {
     phase = Phase.idle
+    handedOff = false
+  }
+
+  /**
+   * Gives the page's last frame and pose to the host for its exit, when a
+   * gesture is previewing it. Null when there is nothing to hand off.
+   */
+  fun handOff(): LeavingPage? {
+    val layer = snapshot?.takeIf { phase == Phase.preview && recorded } ?: return null
+    snapshot = null
+    handedOff = true
+    return LeavingPage(layer, edge, progress.value)
   }
 
   /**
@@ -219,7 +265,8 @@ internal fun PredictiveBackPose(
 ) {
   LaunchedEffect(preview) { preview.animate() }
   Box(
-    modifier.graphicsLayer {
+    modifier
+      .graphicsLayer {
       val travel = if (reduceMotion) 0f else preview.progress.value
       val scale = PredictiveBackMotion.scale(travel)
       scaleX = scale
@@ -230,10 +277,66 @@ internal fun PredictiveBackPose(
       val rounded = !reduceMotion && preview.phase != PredictiveBackPreview.Phase.idle
       shape = RoundedCornerShape(PredictiveBackMotion.cornerRadius)
       clip = rounded
-    },
+    }
+      .drawWithContent {
+        // the host draws the leaving page from its last frame.
+        if (preview.handedOff) return@drawWithContent
+        val layer = preview.snapshot
+        if (layer != null && preview.phase == PredictiveBackPreview.Phase.preview) {
+          layer.record { this@drawWithContent.drawContent() }
+          drawLayer(layer)
+          preview.recorded = true
+        } else {
+          drawContent()
+        }
+      },
     propagateMinConstraints = true,
   ) {
     // a page that finished leaving draws nothing, so taps reach the page under it.
     if (preview.phase != PredictiveBackPreview.Phase.gone) content()
   }
+}
+
+/** A page that a gesture took away: its last frame, the edge and the progress at release. */
+internal class LeavingPage(val layer: GraphicsLayer, val edge: Int, val progress: Float)
+
+/**
+ * Draws [page] leaving after Navigation 3 has removed it: from the pose at
+ * release it shrinks the rest of the way, slides on toward the finger and
+ * fades. Reduce motion only fades it. [onFinished] runs when it is gone.
+ */
+@Composable
+internal fun LeavingPageOverlay(page: LeavingPage, reduceMotion: Boolean, onFinished: (LeavingPage) -> Unit) {
+  val time = remember(page) { Animatable(0f) }
+  LaunchedEffect(page) {
+    time.animateTo(1f, tween(PredictiveBackMotion.exitMillis, easing = LinearEasing))
+    onFinished(page)
+  }
+  Spacer(
+    Modifier
+      .fillMaxSize()
+      .graphicsLayer {
+        val t = time.value
+        val move = if (reduceMotion) 0f else PredictiveBackMotion.exitMove.transform(t)
+        val progress = page.progress + (1f - page.progress) * move
+        val scale = if (reduceMotion) 1f else PredictiveBackMotion.scale(progress)
+        scaleX = scale
+        scaleY = scale
+        val direction = when (page.edge) {
+          NavigationEvent.EDGE_LEFT -> 1f
+          NavigationEvent.EDGE_RIGHT -> -1f
+          else -> 0f
+        }
+        translationX = if (reduceMotion) {
+          0f
+        } else {
+          PredictiveBackMotion.travel(size.width, 8.dp.toPx(), page.edge) * progress +
+            size.width * PredictiveBackMotion.exitSlide * direction * move
+        }
+        alpha = 1f - PredictiveBackMotion.exitFade.transform(t)
+        shape = RoundedCornerShape(PredictiveBackMotion.cornerRadius)
+        clip = !reduceMotion
+      }
+      .drawBehind { drawLayer(page.layer) },
+  )
 }

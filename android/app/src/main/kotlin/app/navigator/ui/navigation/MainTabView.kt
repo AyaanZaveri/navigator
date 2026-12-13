@@ -15,11 +15,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
@@ -60,53 +64,80 @@ fun MainTabView(router: AppRouter = LocalAppRouter.current) {
     onBackCompleted = { router.goBack() },
   )
 
-  val previews = remember { PagePreviews() }
-  NavDisplay(
-    backStack = backStack,
-    modifier = Modifier.fillMaxSize(),
-    onBack = {
-      // a completed gesture carries the previewed page on out instead of restarting a pop.
-      previews.commit(router.stacks.value[router.tab.value]?.lastOrNull()?.id)
-      router.pop()
-    },
-    entryDecorators = listOf(
-      rememberSaveableStateHolderNavEntryDecorator(),
-      // each pushed page owns its viewmodels, cleared when it pops.
-      rememberViewModelStoreNavEntryDecorator(),
-    ),
-    transitionSpec = { PageTransitions.push(reduceMotion) },
-    popTransitionSpec = { PageTransitions.pop(reduceMotion) },
-    predictivePopTransitionSpec = { PageTransitions.predictivePop() },
-    entryProvider = { key ->
-      when (key) {
-        is RoutePush -> NavEntry(key, contentKey = key.id) {
-          PageTransitions.PredictiveBackPage(previews.rememberFor(key.id), reduceMotion) { RouteDestination(key) }
+  val graphics = LocalGraphicsContext.current
+  val previews = remember(graphics) { PagePreviews(graphics) }
+  Box(Modifier.fillMaxSize()) {
+    NavDisplay(
+      backStack = backStack,
+      modifier = Modifier.fillMaxSize(),
+      onBack = {
+        // a completed gesture carries the previewed page on out instead of restarting a pop.
+        previews.commit(router.stacks.value[router.tab.value]?.lastOrNull()?.id)
+        router.pop()
+      },
+      entryDecorators = listOf(
+        rememberSaveableStateHolderNavEntryDecorator(),
+        // each pushed page owns its viewmodels, cleared when it pops.
+        rememberViewModelStoreNavEntryDecorator(),
+      ),
+      transitionSpec = { PageTransitions.push(reduceMotion) },
+      popTransitionSpec = { PageTransitions.pop(reduceMotion) },
+      predictivePopTransitionSpec = { PageTransitions.predictivePop() },
+      entryProvider = { key ->
+        when (key) {
+          is RoutePush -> NavEntry(key, contentKey = key.id) {
+            PageTransitions.PredictiveBackPage(previews.rememberFor(key.id), reduceMotion) { RouteDestination(key) }
+          }
+          else -> NavEntry(key, contentKey = ShellRoot.toString()) { TabsHost(router) }
         }
-        else -> NavEntry(key, contentKey = ShellRoot.toString()) { TabsHost(router) }
-      }
-    },
-  )
+      },
+    )
+    // a page a gesture took away finishes leaving here, after navigation 3 has dropped it.
+    previews.leaving?.let { LeavingPageOverlay(it, reduceMotion, previews::finished) }
+  }
 }
 
 /**
  * The predictive back preview of each pushed page on screen, so the pop
  * that a completed gesture starts can tell the page it was previewing.
  */
-private class PagePreviews {
+private class PagePreviews(private val graphics: GraphicsContext) {
   private val byID = mutableMapOf<String, PredictiveBackPreview>()
+
+  /** The page leaving after a completed gesture, drawn above the pages. */
+  var leaving by mutableStateOf<LeavingPage?>(null)
+    private set
 
   @Composable
   fun rememberFor(id: String): PredictiveBackPreview {
     val preview = remember(id) { PredictiveBackPreview(holdMillis = PredictiveBackMotion.pageHoldMillis) }
     DisposableEffect(id, preview) {
       byID[id] = preview
-      onDispose { if (byID[id] === preview) byID.remove(id) }
+      // the host owns the layer, so the page's last frame survives the page for its exit.
+      val layer = graphics.createGraphicsLayer()
+      preview.snapshot = layer
+      onDispose {
+        if (byID[id] === preview) byID.remove(id)
+        // a handed off layer belongs to the exit now, which releases it.
+        preview.snapshot?.let(graphics::releaseGraphicsLayer)
+        preview.snapshot = null
+      }
     }
     return preview
   }
 
   fun commit(id: String?) {
-    byID[id ?: return]?.commit()
+    val preview = byID[id ?: return] ?: return
+    preview.handOff()?.let { page ->
+      leaving?.let(::finished)
+      leaving = page
+    }
+    preview.commit()
+  }
+
+  fun finished(page: LeavingPage) {
+    if (leaving === page) leaving = null
+    graphics.releaseGraphicsLayer(page.layer)
   }
 }
 
