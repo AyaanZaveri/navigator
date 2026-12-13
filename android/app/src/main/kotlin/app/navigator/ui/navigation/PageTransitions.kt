@@ -1,10 +1,10 @@
 package app.navigator.ui.navigation
 
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -78,7 +78,12 @@ internal object PageTransitions {
    * [PredictiveBackMotion.pageHoldMillis]).
    */
   fun predictivePop(): ContentTransform =
-    EnterTransition.None togetherWith PredictiveBackMotion.hold(PredictiveBackMotion.pageHoldMillis)
+    // a back right after a push catches both pages mid-slide. with no slide here the seekable
+    // gesture eased them from those offsets to rest with the finger, so the page behind drifted
+    // and the leaving page jumped back at the end. snapping both offsets to zero puts the pages
+    // at rest as the gesture starts, so it plays as from a settled page.
+    slideInHorizontally(snap()) { 0 } togetherWith
+      (PredictiveBackMotion.hold(PredictiveBackMotion.pageHoldMillis) + slideOutHorizontally(snap()) { 0 })
 
   /**
    * A pushed page under the predictive back preview of
