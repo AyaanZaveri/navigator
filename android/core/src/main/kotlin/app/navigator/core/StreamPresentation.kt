@@ -117,7 +117,7 @@ public object StreamFormat {
    * Dolby Digital mark.
    */
   public fun logoKey(format: String): String? {
-    val normalized = format.lowercase().split(Regex("(?U)\\s+")).filter { it.isNotEmpty() }.joinToString("-")
+    val normalized = format.lowercase().split(unicodeWhitespace).filter { it.isNotEmpty() }.joinToString("-")
     val aliases = mapOf("blu-ray" to "bluray", "dolby-atmos" to "atmos", "hdr10+" to "hdr10plus", "dts:x" to "dts-x")
     val key = aliases[normalized] ?: normalized
     val logos = setOf("bluray", "dvd", "dolby-vision", "hdr10plus", "atmos", "truehd", "dts-x", "imax", "av1", "dd", "dd+")
@@ -138,3 +138,7 @@ public object StreamFormat {
       else -> null
     }
 }
+
+
+// android's icu regex rejects the (?U) flag; icuPattern already reads \s as unicode there.
+private val unicodeWhitespace: Regex = icuPattern("\\s+").toRegex()
