@@ -77,6 +77,8 @@ Every component has a `@Preview`. Each interactive one has a 48dp touch target.
 
 For a frosted surface over scrolling content, mark the content with `Modifier.blurTarget(target)` and provide the target through `LocalBlurTarget`. The tab shell already does this for tab screens.
 
+Haze cannot sample the player's video, because the video draws through a `SurfaceView`. For glass over the video, use `Modifier.videoGlass(tint, fallback)` from `ui.player.components`. `PlayerScreen` provides a `PlayerBackdrop` through `LocalPlayerBackdrop`. While a control or menu shows, the backdrop copies the video with `PixelCopy` into a bitmap at 1/8 size. It copies once per frame during playback and a few times after a seek while paused. Each glass surface blurs its slice of that copy (20dp, API 31+) under a dark veil. Without a copy, or below API 31, the surface draws its solid fallback fill.
+
 ## Router
 
 `AppRouter` owns the selected tab, one back stack per tab and playback. Get it with `LocalAppRouter.current`.

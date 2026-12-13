@@ -2,7 +2,6 @@ package app.navigator.ui.player.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,8 +58,8 @@ object PlayerSeekFeedbackMetrics {
 
 /**
  * Double-tap seek feedback, the iOS effect drawn in the Android player's
- * look: a static translucent circle (no blur, as every Android control
- * over video) with the transport's own seek glyph, level with the
+ * look: a glass circle (the video blurred under a dark veil, as every
+ * Android control over video, or a static fill where it cannot) with the transport's own seek glyph, level with the
  * transport in the tapped third, and the running total ("+20s") under it.
  * Each tap winds the glyph in its direction and springs it back.
  *
@@ -124,7 +123,7 @@ fun PlayerSeekFeedback(
           Modifier
             .size(diameter.dp)
             .clip(CircleShape)
-            .background(PlayerColors.controlFill),
+            .videoGlass(tint = PlayerColors.controlGlass, fallback = PlayerColors.controlFill),
           contentAlignment = Alignment.Center,
         ) {
           PlayerIconView(

@@ -110,7 +110,9 @@ internal fun Modifier.layeredMaterial(
  *   Swift fallback does; Android never shows actions on translucent glass.
  *
  * Do not change the tint or blur for one surface; change this shared
- * material. Never use it over moving video (the player keeps opaque menus).
+ * material. Do not use it over the player's video: Haze cannot sample the
+ * player's `SurfaceView`. The player's controls and menus use
+ * `Modifier.videoGlass` instead, which blurs a small live copy of the frame.
  *
  *     Box(Modifier.glassSurface(RoundedCornerShape(Radius.surface))) { ... }
  */

@@ -115,8 +115,9 @@ object PlayerDrawerMetrics {
  * The compact floating panel on the trailing side for Audio & subtitles
  * and Chapters. As on the expo android player, it slides in over 240ms
  * while a dim fades in over 200ms, and closes over 180ms (a fling keeps
- * its speed on a critically damped spring); the dim follows a swipe. It is fully opaque
- * and never blurs the video (mobile DESIGN.md).
+ * its speed on a critically damped spring); the dim follows a swipe. It
+ * blurs the video under a dark veil ([videoGlass]), or is fully opaque
+ * where it cannot.
  *
  * Tap outside, swipe right, system Back or the TalkBack dismiss element
  * closes it: it animates out, then calls [onDismiss]. With reduce motion it
@@ -213,7 +214,7 @@ fun PlayerDrawer(
         )
         .dropShadow(shape, Shadow(radius = 40.dp, color = Color.Black.copy(alpha = 0.45f), offset = DpOffset(0.dp, 16.dp)))
         .clip(shape)
-        .background(PlayerColors.drawerFill)
+        .videoGlass(tint = PlayerColors.drawerGlass, fallback = PlayerColors.drawerFill)
         .semantics { paneTitle = title },
     ) {
       Text(

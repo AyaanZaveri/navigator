@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Color as AndroidColor
 import android.graphics.Typeface
 import android.util.TypedValue
+import android.view.SurfaceView
 import android.view.accessibility.CaptioningManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -30,6 +31,9 @@ import app.navigator.core.player.PlayerChapter
 import app.navigator.core.player.PlayerLayoutMetrics
 import app.navigator.player.PlayerDrawer
 import app.navigator.player.PlayerUiState
+import app.navigator.ui.player.components.LocalPlayerBackdrop
+import app.navigator.ui.player.components.PlayerBackdrop
+import app.navigator.ui.player.components.PlayerBackdropCopier
 import app.navigator.ui.player.components.PlayerChaptersPanel
 import app.navigator.ui.player.components.PlayerChrome
 import app.navigator.ui.player.components.PlayerChromeActions
@@ -50,6 +54,7 @@ import app.navigator.ui.player.components.PlayerTracksPanel
 import app.navigator.ui.player.components.PlayerUpNextCard
 import app.navigator.ui.player.components.PlayerUpNextState
 import app.navigator.ui.player.components.playerAnchored
+import app.navigator.ui.player.components.rememberPlayerBackdrop
 import app.navigator.ui.player.components.rememberPlayerLayoutMetrics
 import app.navigator.ui.player.components.skipLabel
 import app.navigator.ui.settings.label
@@ -61,6 +66,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -256,39 +262,51 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
     }
   }
 
-  BoxWithConstraints(
-    Modifier
-      .fillMaxSize()
-      .alpha(fade.value)
-      .background(Color.Black)
-      .testTag("player"),
-  ) {
-    val layout = rememberPlayerLayoutMetrics(maxWidth, maxHeight)
-    val live = state.firstFrame && !state.failed
-    PlayerVideoSurface(
-      player = player,
-      fit = state.videoFit,
-      // cues sit on the layout's baseline and lift above the bottom chrome while it shows, as the swift subtitles do.
-      bottomFraction = subtitleBottomFraction(layout, maxHeight.value.toDouble(), raised = state.controlsVisible && live && !pictureInPicture.active),
+  // the controls and menus blur a small live copy of the video; copy only while one of them shows.
+  val backdrop = rememberPlayerBackdrop()
+  val glassVisible = !pictureInPicture.active && (
+    state.controlsVisible || state.scrubbing || state.drawer != null || state.speedMenuOpen ||
+      state.upNextVisible || state.skipPillVisible || state.seekFeedback != null ||
+      state.speedBoost || state.isBuffering
     )
-    if (!pictureInPicture.active) {
-      PlayerOverlay(
-        state = state,
-        model = model,
-        layout = layout,
-        width = maxWidth,
-        height = maxHeight,
-        pictureInPicture = pictureInPicture,
-        onClose = ::close,
+  PlayerBackdropCopier(backdrop, active = glassVisible, playing = state.isPlaying, pausedFrame = state.position)
+
+  CompositionLocalProvider(LocalPlayerBackdrop provides backdrop) {
+    BoxWithConstraints(
+      Modifier
+        .fillMaxSize()
+        .alpha(fade.value)
+        .background(Color.Black)
+        .testTag("player"),
+    ) {
+      val layout = rememberPlayerLayoutMetrics(maxWidth, maxHeight)
+      val live = state.firstFrame && !state.failed
+      PlayerVideoSurface(
+        player = player,
+        backdrop = backdrop,
+        fit = state.videoFit,
+        // cues sit on the layout's baseline and lift above the bottom chrome while it shows, as the swift subtitles do.
+        bottomFraction = subtitleBottomFraction(layout, maxHeight.value.toDouble(), raised = state.controlsVisible && live && !pictureInPicture.active),
+      )
+      if (!pictureInPicture.active) {
+        PlayerOverlay(
+          state = state,
+          model = model,
+          layout = layout,
+          width = maxWidth,
+          height = maxHeight,
+          pictureInPicture = pictureInPicture,
+          onClose = ::close,
+        )
+      }
+      // one stable polite region for the model's announcements, as `AccessibilityNotification.Announcement`.
+      Box(
+        Modifier.semantics {
+          liveRegion = LiveRegionMode.Polite
+          contentDescription = announcement
+        },
       )
     }
-    // one stable polite region for the model's announcements, as `AccessibilityNotification.Announcement`.
-    Box(
-      Modifier.semantics {
-        liveRegion = LiveRegionMode.Polite
-        contentDescription = announcement
-      },
-    )
   }
 }
 
@@ -568,7 +586,7 @@ private fun rememberVideoSize(player: Player?): VideoSize {
  */
 @OptIn(UnstableApi::class)
 @Composable
-private fun PlayerVideoSurface(player: Player?, fit: PlayerVideoFit, bottomFraction: Float) {
+private fun PlayerVideoSurface(player: Player?, backdrop: PlayerBackdrop, fit: PlayerVideoFit, bottomFraction: Float) {
   val settings = LocalAppContainer.current.appSettings
   val size by settings.subtitleSize.collectAsStateWithLifecycle()
   val color by settings.subtitleColor.collectAsStateWithLifecycle()
@@ -587,6 +605,8 @@ private fun PlayerVideoSurface(player: Player?, fit: PlayerVideoFit, bottomFract
     },
     update = { view ->
       if (view.player !== player) view.player = player
+      // the glass copies this surface; media3 keeps one surface view per player view.
+      backdrop.attach(view.videoSurfaceView as? SurfaceView)
       view.resizeMode = when (fit) {
         PlayerVideoFit.fit -> AspectRatioFrameLayout.RESIZE_MODE_FIT
         PlayerVideoFit.fill -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -594,7 +614,10 @@ private fun PlayerVideoSurface(player: Player?, fit: PlayerVideoFit, bottomFract
       }
       view.subtitleView?.let { subtitles -> styleSubtitles(subtitles, view.context, size, color, outline, bottomFraction) }
     },
-    onRelease = { it.player = null },
+    onRelease = {
+      backdrop.attach(null)
+      it.player = null
+    },
     modifier = Modifier.fillMaxSize(),
   )
 }

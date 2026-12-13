@@ -57,13 +57,14 @@ import kotlin.math.max
 
 /**
  * The playback speed control: a chrome circle with a gauge, or the rate
- * when it is not 1x, that opens a compact opaque menu of plain rates
+ * when it is not 1x, that opens a compact glass menu of plain rates
  * (`0.5×` to `2×`, `1×` without a "Normal" label).
  *
  * On Android the 144dp menu centers over the measured button, sits as
  * close above it as the window permits, keeps 48dp rows and scrolls only
  * when the window is too short (mobile DESIGN.md, Video player). The menu
- * is opaque and never blurs the video. Back, a tap outside or a choice
+ * blurs the video under a dark veil ([videoGlass]), or is opaque where it
+ * cannot. Back, a tap outside or a choice
  * closes it. [open] is hoisted so the integration can keep the chrome up
  * while it shows.
  */
@@ -182,7 +183,8 @@ private fun PlayerSpeedMenuPopup(
           .width(PlayerSpeedMenuMetrics.width)
           .dropShadow(shape, Shadow(radius = 20.dp, color = Color.Black.copy(alpha = 0.24f), offset = DpOffset(0.dp, 6.dp)))
           .clip(shape)
-          .background(PlayerColors.menuFill)
+          // the popup is its own window; the glass maps by screen position, so it still lines up.
+          .videoGlass(tint = PlayerColors.menuGlass, fallback = PlayerColors.menuFill)
           .verticalScroll(rememberScrollState())
           .padding(PlayerSpeedMenuMetrics.padding)
           .semantics { paneTitle = title }

@@ -1,7 +1,6 @@
 package app.navigator.ui.player.components
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -41,9 +40,10 @@ import app.navigator.ui.theme.ControlMetrics
 
 /**
  * A round control over video, as the mobile `PlayerChromeButton` on
- * Android: a static translucent circle with a bounded ripple, no border and
- * no press scale (mobile DESIGN.md, Touch actions and Video player). The
- * video is never sampled or blurred behind it.
+ * Android: a glass circle with a bounded ripple, no border and no press
+ * scale (mobile DESIGN.md, Touch actions and Video player). On Android 12
+ * and later it blurs a small live copy of the video under a dark veil
+ * ([videoGlass]); elsewhere it draws the static translucent fill.
  *
  * While [visible] is false the control fades out and stops taking touches,
  * so a tap reaches the video's gesture layer under it. It stays in the
@@ -52,8 +52,9 @@ import app.navigator.ui.theme.ControlMetrics
  *
  * [on] marks a control whose panel is open or whose setting is moved off
  * its default (subtitles on, a speed other than 1x, a framing other than
- * fit): a 24% white fill under the white glyph, as the Expo Android
- * player. A disabled control dims as a whole, fill included.
+ * fit): a lighter veil under the white glyph (a 24% white fill without
+ * blur, as the Expo Android player). A disabled control dims as a whole,
+ * fill included.
  */
 @Composable
 fun PlayerChromeButton(
@@ -77,6 +78,7 @@ fun PlayerChromeButton(
   )
   // the fill switches at once, as on expo: the glyph and panel carry the change.
   val fill = if (on) PlayerColors.controlActiveFill else PlayerColors.controlFill
+  val glass = if (on) PlayerColors.controlActiveGlass else PlayerColors.controlGlass
   val activate = {
     haptics.play(HapticFeedback.selection)
     onClick()
@@ -117,7 +119,7 @@ fun PlayerChromeButton(
         .size(size)
         .graphicsLayer { this.alpha = alpha * (if (enabled) 1f else 0.45f) }
         .clip(CircleShape)
-        .background(fill)
+        .videoGlass(tint = glass, fallback = fill)
         .indication(interaction, ripple(bounded = true, color = Color.White)),
       contentAlignment = Alignment.Center,
       content = content,
@@ -176,7 +178,7 @@ fun PlayerChromePill(
         .height(height)
         .graphicsLayer { this.alpha = alpha }
         .clip(CircleShape)
-        .background(PlayerColors.controlFill)
+        .videoGlass(tint = PlayerColors.controlGlass, fallback = PlayerColors.controlFill)
         .indication(interaction, ripple(bounded = true, color = Color.White))
         .padding(horizontal = 14.dp),
       horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -187,8 +189,8 @@ fun PlayerChromePill(
 }
 
 /**
- * A small status capsule, such as "2× speed" or "Buffering…": a static
- * fill, 12dp by 6dp padding. Decorative layout only; give it semantics
+ * A small status capsule, such as "2× speed" or "Buffering…": video glass
+ * (or a static fill), 12dp by 6dp padding. Decorative layout only; give it semantics
  * where it is used.
  */
 @Composable
@@ -206,7 +208,7 @@ fun PlayerStatusPill(
     modifier = modifier
       .graphicsLayer { this.alpha = alpha }
       .clip(CircleShape)
-      .background(PlayerColors.statusFill)
+      .videoGlass(tint = PlayerColors.statusGlass, fallback = PlayerColors.statusFill)
       .padding(horizontal = 12.dp, vertical = 6.dp),
     horizontalArrangement = Arrangement.spacedBy(6.dp),
     verticalAlignment = Alignment.CenterVertically,

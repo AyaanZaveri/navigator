@@ -168,3 +168,41 @@ class PlayerPresentationLogicTest {
     assertEquals(1.75f, PlayerIcon.seekBack.strokeWidth)
   }
 }
+
+class PlayerVideoGlassTest {
+  @Test
+  fun `the video copy is an eighth of the surface on each side`() {
+    assertEquals(IntSize(374, 168), PlayerBackdrop.copySize(2992, 1344))
+    // a tiny surface still copies one pixel.
+    assertEquals(IntSize(1, 1), PlayerBackdrop.copySize(5, 3))
+  }
+
+  @Test
+  fun `white keeps its contrast over each glass veil on an all-white frame`() {
+    // icons need 3:1; text needs 4.5:1, measured with its own alpha where it is dimmed.
+    assertTrue(contrastOverWhite(PlayerColors.controlGlass) >= 3.0)
+    assertTrue(contrastOverWhite(PlayerColors.statusGlass) >= 4.5)
+    assertTrue(contrastOverWhite(PlayerColors.menuGlass) >= 4.5)
+    assertTrue(contrastOverWhite(PlayerColors.drawerGlass, textAlpha = PlayerColors.drawerDetail.alpha) >= 4.5)
+    // the on veil stays visibly lighter than the off veil over black video.
+    assertTrue(veiledOver(PlayerColors.controlActiveGlass, 0f) - veiledOver(PlayerColors.controlGlass, 0f) > 0.1f)
+  }
+
+  /** The WCAG contrast of white text at [textAlpha] over [veil] composited on a white frame. */
+  private fun contrastOverWhite(veil: androidx.compose.ui.graphics.Color, textAlpha: Float = 1f): Double {
+    val background = veiledOver(veil, 1f)
+    val text = background + (1f - background) * textAlpha
+    val lighter = luminance(text)
+    val darker = luminance(background)
+    return (lighter + 0.05) / (darker + 0.05)
+  }
+
+  /** The grey sRGB channel of [veil] drawn over a grey frame of [frame] (0 to 1); the veils are near neutral. */
+  private fun veiledOver(veil: androidx.compose.ui.graphics.Color, frame: Float): Float =
+    frame * (1f - veil.alpha) + veil.red * veil.alpha
+
+  private fun luminance(channel: Float): Double {
+    val c = channel.toDouble()
+    return if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+  }
+}

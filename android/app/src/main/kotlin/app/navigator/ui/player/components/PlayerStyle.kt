@@ -49,7 +49,13 @@ object PlayerColors {
   val time: Color = Color.White.copy(alpha = 0.72f)
   val metadata: Color = Color.White.copy(alpha = 0.78f)
 
-  /** The static translucent fill of round chrome controls, the expo android value (mobile DESIGN.md: never blur the video). */
+  // the *Fill colors are the fallbacks: what a surface draws where it cannot
+  // blur the video (below android 12, before the first frame is copied, or a
+  // protected stream). the *Glass colors are the veils over the blurred video.
+  // each veil is dark enough that white over it holds its contrast on an
+  // all-white frame (worked figures are next to each value).
+
+  /** The static translucent fill of round chrome controls, the expo android value. */
   val controlFill: Color = Color(28, 28, 32).copy(alpha = 0.72f)
 
   /** A control that is on: its panel is open or its setting moved off the default. */
@@ -58,11 +64,31 @@ object PlayerColors {
   /** Status pills: "2× speed", "Buffering…", "+10s". */
   val statusFill: Color = Color(18, 18, 22).copy(alpha = 0.84f)
 
-  /** The drawer, the speed menu and the Up Next card: fully opaque. */
+  /** The drawer and the Up Next card where the video cannot be blurred: fully opaque. */
   val drawerFill: Color = Color(20, 20, 24)
 
-  /** The speed menu: the dark app popover, about #171717, opaque over the video. */
+  /** The speed menu where the video cannot be blurred: the dark app popover, about #171717, opaque. */
   val menuFill: Color = Color(0xFF171717)
+
+  /** The veil on round controls and pills over blurred video. A white glyph keeps about 3.3:1 on a white frame (icons need 3:1). */
+  val controlGlass: Color = Color(28, 28, 32).copy(alpha = 0.5f)
+
+  /**
+   * An on control over blurred video: the control veil with 16% white over
+   * it, flattened to one colour. Clearly lighter than [controlGlass] on dark
+   * video; a white glyph keeps about 2.6:1 on a white frame, where the old
+   * 24% white fill over the raw video had none.
+   */
+  val controlActiveGlass: Color = Color(91, 91, 94).copy(alpha = 0.58f)
+
+  /** The veil on status pills and the time bubble, which hold 13sp text: about 4.7:1 on a white frame. */
+  val statusGlass: Color = Color(18, 18, 22).copy(alpha = 0.62f)
+
+  /** The veil on the drawer and Up Next card: their 58% white detail text keeps about 4.5:1 on a white frame. */
+  val drawerGlass: Color = Color(20, 20, 24).copy(alpha = 0.8f)
+
+  /** The veil on the speed menu, which holds only white 15sp rows: about 5.5:1 on a white frame. */
+  val menuGlass: Color = Color(23, 23, 23).copy(alpha = 0.66f)
   val menuSelectedFill: Color = Color.White.copy(alpha = 0.1f)
 
   val drawerSection: Color = Color.White.copy(alpha = 0.58f)

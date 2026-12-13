@@ -182,7 +182,8 @@ object PlayerUpNextMetrics {
  * In [PlayerUpNextMode.stillWatching] it is the ask-if-still-watching
  * prompt: "Still watching?" with Continue and Stop, and no countdown.
  *
- * The card is opaque and never blurs the video.
+ * The card blurs the video under a dark veil ([videoGlass]), or is opaque
+ * where it cannot.
  */
 @Composable
 fun PlayerUpNextCard(
@@ -212,7 +213,7 @@ fun PlayerUpNextCard(
     modifier
       .width(width)
       .clip(shape)
-      .background(PlayerColors.drawerFill)
+      .videoGlass(tint = PlayerColors.drawerGlass, fallback = PlayerColors.drawerFill)
       .padding(PlayerUpNextMetrics.padding)
       .semantics { paneTitle = caption },
     horizontalArrangement = Arrangement.spacedBy(12.dp),
