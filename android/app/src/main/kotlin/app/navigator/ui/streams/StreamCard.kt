@@ -243,23 +243,26 @@ private fun StreamName(source: JellyfinMediaSource) {
 }
 
 /**
- * A small format badge. Swift draws a bundled logo for some formats
- * (Dolby Vision, Atmos, IMAX); android has no format artwork yet, so every
- * badge shows its name, Swift's own fallback.
+ * A small format badge: the format's logo where one is bundled (Dolby
+ * Vision, Atmos, IMAX and the rest in [StreamFormatLogo]), otherwise its
+ * name, as `StreamBadge` in Swift.
  */
 @Composable
 private fun StreamBadge(text: String) {
   val palette = NavigatorTheme.palette
-  Text(
-    text,
-    modifier = Modifier
+  Box(
+    Modifier
       .defaultMinSize(minHeight = ControlMetrics.chipHeight)
       .background(if (palette.isDark) palette.secondary else palette.background, RoundedCornerShape(Radius.small))
       .padding(horizontal = 7.dp, vertical = Spacing.xs),
-    style = TypeRole.chip.face(NavigatorFace.semibold).style,
-    color = palette.foreground,
-    maxLines = 1,
-  )
+    contentAlignment = Alignment.Center,
+  ) {
+    if (hasStreamFormatLogo(text)) {
+      StreamFormatLogo(text, color = palette.foreground, compact = true)
+    } else {
+      Text(text, style = TypeRole.chip.face(NavigatorFace.semibold).style, color = palette.foreground, maxLines = 1)
+    }
+  }
 }
 
 // MARK: previews
@@ -311,7 +314,7 @@ private fun StreamCardPreview() {
       verticalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
       StreamCard(previewSource("a", stars = listOf(true, true, true, false), lightning = true), onSelect = {})
-      StreamCard(previewSource("b", resolution = "1080p", source = "WEB-DL", size = "6.1 GB", badges = listOf("SDR", "DD+")), onSelect = {})
+      StreamCard(previewSource("b", resolution = "1080p", source = "WEB-DL", size = "6.1 GB", badges = listOf("SDR", "DD+", "AV1", "IMAX")), onSelect = {})
     }
   }
 }
