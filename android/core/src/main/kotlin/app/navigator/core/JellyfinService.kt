@@ -26,6 +26,7 @@ import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
 import org.jellyfin.sdk.api.client.extensions.sessionApi
 import org.jellyfin.sdk.api.client.extensions.showApi
 import org.jellyfin.sdk.api.okhttp.OkHttpFactory
+import org.jellyfin.sdk.JellyfinOptions
 import org.jellyfin.sdk.createJellyfin
 import org.jellyfin.sdk.model.DeviceInfo
 import org.jellyfin.sdk.model.api.AuthenticationResult
@@ -251,6 +252,14 @@ public class JellyfinService internal constructor(
       socketTimeout = timeout.seconds,
     )
 
+    /**
+     * Platform options for the SDK. The Android build of the SDK refuses to
+     * start without an Android context, which this plain JVM module cannot
+     * name, so the app sets it here before the first client is made.
+     */
+    @Volatile
+    public var platformOptions: (JellyfinOptions.Builder.() -> Unit)? = null
+
     internal fun makeClient(
       url: String,
       token: String?,
@@ -265,6 +274,7 @@ public class JellyfinService internal constructor(
         deviceInfo = DeviceInfo(id = deviceID, name = info.deviceName)
         apiClientFactory = factory
         socketConnectionFactory = factory
+        platformOptions?.invoke(this)
       }
       return jellyfin.createApi(baseUrl = url, accessToken = token, httpClientOptions = httpClientOptions(timeout))
     }

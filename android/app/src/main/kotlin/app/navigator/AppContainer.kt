@@ -94,6 +94,8 @@ class AppContainer(
       StartupCache.configureShared(File(app.cacheDir, "Navigator/Startup"))
       SkipTimingCache.configureShared(File(app.cacheDir, "Navigator/SkipTimings"))
       SkipTimingProviders.appVersion = BuildConfig.VERSION_NAME
+      // the android build of the jellyfin sdk throws without a context, so every server call failed.
+      JellyfinService.platformOptions = { this.context = app }
 
       val http = NavigatorHttp.default
       val settingsStore = SharedPreferencesSettingsStore.create(app)

@@ -22,8 +22,7 @@ dependencies {
   testImplementation(libs.junit.jupiter)
   testImplementation(libs.kotlinx.coroutines.test)
   testRuntimeOnly(libs.junit.platform.launcher)
-  // the jellyfin sdk logs through kotlin-logging-jvm, which needs slf4j on the jvm. android
-  // resolves kotlin-logging-android instead, so only the jvm tests need it. nop keeps test output quiet.
+  // the jellyfin sdk logs through slf4j and does not ship it; the app adds it for android too. nop keeps test output quiet.
   testRuntimeOnly("org.slf4j:slf4j-nop:2.0.17")
 }
 
