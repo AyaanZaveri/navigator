@@ -23,7 +23,7 @@ The README uses the [2048 × 512 animated banner](../../docs/media/navigator-ban
 
 Center the visible logo and subtitle as one group. Keep the title fixed and the smoke steady. Use a faint tint of Navigator teal in the haze on the right. Stagger the gusts so the sand rises and settles across the width, with lower arcs below the subtitle and higher arcs at the sides.
 
-In the [animated film cover](../../docs/media/navigator-iphone-ipad.avif), only the background light and haze move. Keep the devices, screens and lettering fixed. Use the still cover for reduced motion and as the fallback. Both versions link to the same film.
+In the [animated film cover](../../docs/media/navigator-iphone-ipad.avif), the haze drifts up and to the right. Keep the lighting, devices, screens and lettering fixed. Use the still cover for reduced motion and as the fallback. Both versions link to the same film.
 
 For the README banner and [iPhone and iPad film cover](../../docs/media/navigator-iphone-ipad.png), set the corner radius to 1/64 of the image width. That gives the banner a 64 px radius and the cover a 30 px radius. Export transparent corners so both images work on light and dark backgrounds. Keep the masters and social preview square at the corners.
 
