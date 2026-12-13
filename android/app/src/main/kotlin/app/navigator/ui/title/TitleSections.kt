@@ -87,8 +87,9 @@ import app.navigator.ui.theme.TypeRole
  * The chevron beside Play ([onChooseStream], null hides it) opens the
  * stream page to choose a version and spins while [isChoosing].
  *
- * The Download pill is `TitleDownloadSlot` (ui/downloads), which the page
- * places under this row.
+ * With a [secondary] action (the Download pill), Play and the chevron
+ * take the first row and the secondary action leads a second row with
+ * Shuffle, Watched and Like, so the primary action stands apart.
  */
 @Composable
 internal fun TitleActions(
@@ -101,62 +102,91 @@ internal fun TitleActions(
   modifier: Modifier = Modifier,
   onChooseStream: (() -> Unit)? = null,
   isChoosing: Boolean = false,
+  secondary: (@Composable (Modifier) -> Unit)? = null,
 ) {
+  val gap = Arrangement.spacedBy(Spacing.s)
+  if (secondary != null && !action.missing) {
+    // the rows sit farther apart than the buttons in a row, so they read as two groups.
+    Column(modifier.testTag("title-actions"), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
+        PlayButton(action, onPlay, Modifier.weight(1f))
+        ChooserButton(action, onChooseStream, isChoosing)
+      }
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
+        secondary(Modifier.weight(1f))
+        MarkButtons(action, liked, onShuffle, onLike, onToggleWatched)
+      }
+    }
+    return
+  }
   Row(
     modifier.testTag("title-actions"),
-    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+    horizontalArrangement = gap,
     verticalAlignment = Alignment.CenterVertically,
   ) {
     if (action.missing) {
       NotInLibrary(Modifier.weight(1f))
     } else {
       PlayButton(action, onPlay, Modifier.weight(1f))
-      onChooseStream?.let { choose ->
-        StreamChooserButton(onClick = { if (!isChoosing) choose() }, enabled = action.canPlay, isChoosing = isChoosing)
-      }
-      if (action.showsShuffle) {
-        GlassIconButton(
-          icon = Lucide.shuffle,
-          contentDescription = stringResource(R.string.title_shuffle),
-          onClick = onShuffle,
-          enabled = action.canShuffle,
-          haptic = HapticFeedback.selection,
-          modifier = Modifier.testTag("title-shuffle"),
-        )
-      }
-      action.watched?.let { watched ->
-        val state = stringResource(R.string.title_selected)
-        GlassIconButton(
-          icon = Lucide.check,
-          contentDescription = stringResource(if (watched) R.string.title_mark_unwatched else R.string.title_mark_watched),
-          onClick = onToggleWatched,
-          haptic = HapticFeedback.selection,
-          tint = if (watched) NavigatorTheme.palette.primary else NavigatorTheme.palette.foreground,
-          modifier = Modifier
-            .testTag("title-watched")
-            .semantics {
-              selected = watched
-              if (watched) stateDescription = state
-            },
-        )
-      }
+      ChooserButton(action, onChooseStream, isChoosing)
     }
-    val likedState = stringResource(R.string.title_selected)
-    GlassIconButton(
-      icon = Lucide.heart,
-      contentDescription = stringResource(if (liked) R.string.title_unlike else R.string.title_like),
-      onClick = onLike,
-      filled = liked,
-      haptic = HapticFeedback.selection,
-      tint = if (liked) NavigatorTheme.palette.primary else NavigatorTheme.palette.foreground,
-      modifier = Modifier
-        .testTag("title-like")
-        .semantics {
-          selected = liked
-          if (liked) stateDescription = likedState
-        },
-    )
+    MarkButtons(action, liked, onShuffle, onLike, onToggleWatched)
   }
+}
+
+@Composable
+private fun ChooserButton(action: PlayAction, onChooseStream: (() -> Unit)?, isChoosing: Boolean) {
+  onChooseStream?.let { choose ->
+    StreamChooserButton(onClick = { if (!isChoosing) choose() }, enabled = action.canPlay, isChoosing = isChoosing)
+  }
+}
+
+/** Shuffle for shows and Watched (both hidden for a missing title), then Like. */
+@Composable
+private fun MarkButtons(action: PlayAction, liked: Boolean, onShuffle: () -> Unit, onLike: () -> Unit, onToggleWatched: () -> Unit) {
+  if (!action.missing) {
+    if (action.showsShuffle) {
+      GlassIconButton(
+        icon = Lucide.shuffle,
+        contentDescription = stringResource(R.string.title_shuffle),
+        onClick = onShuffle,
+        enabled = action.canShuffle,
+        haptic = HapticFeedback.selection,
+        modifier = Modifier.testTag("title-shuffle"),
+      )
+    }
+    action.watched?.let { watched ->
+      val state = stringResource(R.string.title_selected)
+      GlassIconButton(
+        icon = Lucide.check,
+        contentDescription = stringResource(if (watched) R.string.title_mark_unwatched else R.string.title_mark_watched),
+        onClick = onToggleWatched,
+        haptic = HapticFeedback.selection,
+        tint = if (watched) NavigatorTheme.palette.primary else NavigatorTheme.palette.foreground,
+        modifier = Modifier
+          .testTag("title-watched")
+          .semantics {
+            selected = watched
+            if (watched) stateDescription = state
+          },
+      )
+    }
+  }
+  val likedState = stringResource(R.string.title_selected)
+  GlassIconButton(
+    icon = Lucide.heart,
+    contentDescription = stringResource(if (liked) R.string.title_unlike else R.string.title_like),
+    onClick = onLike,
+    filled = liked,
+    haptic = HapticFeedback.selection,
+    tint = if (liked) NavigatorTheme.palette.primary else NavigatorTheme.palette.foreground,
+    modifier = Modifier
+      .testTag("title-like")
+      .semantics {
+        selected = liked
+        if (liked) stateDescription = likedState
+      },
+  )
 }
 
 @Composable

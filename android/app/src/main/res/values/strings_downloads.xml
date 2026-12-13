@@ -90,6 +90,8 @@
     <!-- title page pill -->
     <string name="downloads_download_episode">Download episode</string>
     <string name="downloads_finding_versions">Finding versions</string>
+    <!-- the one-word fallback when "Finding versions" does not fit the pill beside Shuffle. -->
+    <string name="downloads_finding_versions_short">Searching</string>
     <string name="downloads_pill_downloading">Downloading %d%%</string>
     <string name="downloads_pill_paused">Paused · %d%%</string>
     <string name="downloads_more_episodes">Download more episodes</string>

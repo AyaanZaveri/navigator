@@ -106,7 +106,7 @@ import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.components.artworkURL
 import app.navigator.ui.components.mediaSummary
-import app.navigator.ui.downloads.TitleDownloadSlot
+import app.navigator.ui.downloads.titleDownloadAction
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.TitleArtwork
 import app.navigator.ui.signin.SignInSheet
@@ -753,17 +753,9 @@ private fun TitleDetailsSection(
         onToggleWatched = onToggleWatched,
         onChooseStream = onChooseStream,
         isChoosing = isChoosing,
+        // downloads: the Download pill leads the row under Play on a library title (ui/downloads/TitleDownloads.kt).
+        secondary = titleDownloadAction(state, access),
         modifier = Modifier
-          .then(TitleLayout.actionsMaxWidth(roomy)?.let { Modifier.widthIn(max = it.dp) } ?: Modifier)
-          .fillMaxWidth(),
-      )
-      // downloads: the Download pill under Play on a library title (ui/downloads/TitleDownloads.kt).
-      // swift spaces the two action rows 12dp apart, closer than the page's 20dp, so they read as one group.
-      TitleDownloadSlot(
-        state = state,
-        access = access,
-        modifier = Modifier
-          .raise(20.dp - Spacing.m)
           .then(TitleLayout.actionsMaxWidth(roomy)?.let { Modifier.widthIn(max = it.dp) } ?: Modifier)
           .fillMaxWidth(),
       )

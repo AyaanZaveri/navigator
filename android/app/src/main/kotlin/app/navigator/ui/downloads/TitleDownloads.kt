@@ -63,6 +63,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.navigator.LocalAppContainer
 import app.navigator.R
+import app.navigator.ui.components.FittingText
 import app.navigator.ui.components.FloatingSheet
 import app.navigator.core.DownloadManager
 import app.navigator.core.DownloadRecord
@@ -274,30 +275,33 @@ data class TitleBatchOptions(
 // MARK: title page slot
 
 /**
- * The Download pill under Play on a library title page, with the version
- * sheet and the error alert it leads to. Nothing on catalog pages, while
- * signed out, before the page knows what Play starts, and in previews.
+ * The Download pill for the row under Play on a library title page, or
+ * null when the page has none: on catalog pages, while signed out, before
+ * the page knows what Play starts, and in previews. It also hosts the
+ * version sheet and the error alert the pill leads to, so call it on every
+ * composition. As `downloadAction` in `TitleScreen.swift`.
  */
 @Composable
-internal fun TitleDownloadSlot(state: TitleState, access: CatalogAccess?, modifier: Modifier = Modifier) {
-  if (LocalInspectionMode.current) return
+internal fun titleDownloadAction(state: TitleState, access: CatalogAccess?): (@Composable (Modifier) -> Unit)? {
+  if (LocalInspectionMode.current) return null
   val container = LocalAppContainer.current
   val service by container.appModel.service.collectAsStateWithLifecycle()
-  val downloads = rememberTitleDownloadState(state.summary.id) ?: return
+  val downloads = rememberTitleDownloadState(state.summary.id) ?: return null
   val enabled = access == null && service != null
   SideEffect { downloads.setEnabled(enabled) }
   val target = state.playTarget
   val current = service
   val manager = rememberDownloadManager()
-  if (enabled && target != null && current != null && manager != null) {
-    val batch = if (state.isSeries && target.kind == MediaKind.episode) {
-      TitleBatchOptions(next = state.playEpisode?.coordinates, season = state.season, seasonName = state.seasonName())
-    } else {
-      null
-    }
+  if (manager != null) DownloadStateHost(downloads, manager, current)
+  if (!enabled || target == null || current == null || manager == null) return null
+  val batch = if (state.isSeries && target.kind == MediaKind.episode) {
+    TitleBatchOptions(next = state.playEpisode?.coordinates, season = state.season, seasonName = state.seasonName())
+  } else {
+    null
+  }
+  return { modifier ->
     TitleDownloadButton(item = target, state = downloads, manager = manager, service = current, seriesID = state.summary.id, batch = batch, modifier = modifier)
   }
-  if (manager != null) DownloadStateHost(downloads, manager, current)
 }
 
 /** The version sheet and the error alert for one page's [TitleDownloadState]. */
@@ -542,19 +546,18 @@ private fun PillLabel(phase: DownloadPhase, downloadTitle: String, findingVersio
           DownloadRing(if (none) DownloadPhase.None else phase, diameter = ringSize)
         }
       }
-      val text = when {
-        none -> downloadTitle
-        findingVersions -> stringResource(R.string.downloads_finding_versions)
-        phase is DownloadPhase.Transferring && phase.percent != null -> stringResource(R.string.downloads_pill_downloading, phase.percent!!)
-        phase is DownloadPhase.Paused -> phase.percent?.let { stringResource(R.string.downloads_pill_paused, it) } ?: stringResource(R.string.downloads_phase_paused)
-        else -> stringResource(phase.label)
+      // beside shuffle the pill is narrow, so a long label falls back to a shorter one, as swift's ViewThatFits.
+      val options = when {
+        none -> listOf(downloadTitle, stringResource(R.string.downloads_phase_none))
+        findingVersions -> listOf(stringResource(R.string.downloads_finding_versions), stringResource(R.string.downloads_finding_versions_short))
+        phase is DownloadPhase.Transferring && phase.percent != null -> listOf(stringResource(R.string.downloads_pill_downloading, phase.percent!!))
+        phase is DownloadPhase.Paused -> listOf(phase.percent?.let { stringResource(R.string.downloads_pill_paused, it) } ?: stringResource(R.string.downloads_phase_paused))
+        else -> listOf(stringResource(phase.label))
       }
-      Text(
-        text,
+      FittingText(
+        options = options,
         style = TypeRole.action.style.copy(fontFeatureSettings = "tnum"),
         color = if (phase.shimmers && !none) palette.mutedForeground else palette.foreground,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
       )
     }
   }
