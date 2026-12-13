@@ -39,8 +39,9 @@ enum class HeaderEdge {
   /**
    * iOS `.hard`, the title and stream pages: an even blur and dim over the
    * whole header (status bar, controls and the padding under them), then a
-   * clean edge with a hairline. It fades in over 200ms once content reaches
-   * the header, not with the scroll offset.
+   * clean edge with a hairline. It fades in over 200ms once progress is
+   * full (the large title has slid under the header), not with the scroll
+   * offset.
    */
   hard,
 
@@ -77,10 +78,13 @@ fun HeaderSurface(
   edge: HeaderEdge = HeaderEdge.soft,
 ) {
   val current by rememberUpdatedState(progress)
-  val shown by remember { derivedStateOf { current() > 0.001f } }
-  val blocking by remember { derivedStateOf { current() > 0.5f } }
   val frosted = target != null && blurAvailable
   val hard = frosted && edge == HeaderEdge.hard
+  // the hard edge switches on whole, so it waits for full progress: the large title has slid
+  // under the header and the compact one is coming in. earlier it showed an empty, blurred band
+  // over the artwork. the solid and soft paths fade in from the first scroll, as before.
+  val shown by remember(hard) { derivedStateOf { if (hard) current() >= 0.999f else current() > 0.001f } }
+  val blocking by remember { derivedStateOf { current() > 0.5f } }
   // ios animates its edge effect in and out over 0.2s once content reaches the header.
   val reveal = remember { Animatable(if (shown) 1f else 0f) }
   LaunchedEffect(shown, hard) {
