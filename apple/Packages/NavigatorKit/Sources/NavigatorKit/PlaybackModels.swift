@@ -169,6 +169,7 @@ public struct PlaybackSession: Sendable {
     /// server does not say.
     public var hasSegments: Bool?
     public var trackDefaults: ServerTrackDefaults?
+    public var trickplay: TrickplaySource?
 
     public init(
         itemID: String,
@@ -187,7 +188,8 @@ public struct PlaybackSession: Sendable {
         technicalLine: String? = nil,
         hasSegments: Bool? = nil,
         trackDefaults: ServerTrackDefaults? = nil,
-        streamingQuality: StreamingQuality = .original
+        streamingQuality: StreamingQuality = .original,
+        trickplay: TrickplaySource? = nil
     ) {
         self.itemID = itemID
         self.mediaSourceID = mediaSourceID
@@ -206,6 +208,7 @@ public struct PlaybackSession: Sendable {
         self.hasSegments = hasSegments
         self.trackDefaults = trackDefaults
         self.streamingQuality = streamingQuality
+        self.trickplay = trickplay
     }
 
     public var audioStreams: [PlaybackStream] { streams.filter { $0.kind == .audio } }

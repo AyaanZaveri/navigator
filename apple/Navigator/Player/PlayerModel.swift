@@ -368,6 +368,10 @@ final class PlayerModel {
             loadSegments(service: service, session: session)
             self.engine = engine
             scrubPreviews.attach(engine)
+            #if os(iOS)
+            scrubPreviews.setSource(ScrubPreviewSource(trickplay: session.trickplay, preferTrickplay: preferences.preferTrickplay,
+                                                       isDownloaded: downloadID != nil))
+            #endif
             let nowPlaying = PlayerNowPlaying(title: metadata.title, subtitle: metadata.metadataLine, artwork: metadata.artwork)
             let resume = qualityResume
             if let resume {
@@ -812,18 +816,18 @@ final class PlayerModel {
 
     // MARK: Scrubbing
 
-    func beginScrub(at time: Double) {
+    func beginScrub(at time: Double, trackWidth: Double, windowHeight: Double, displayScale: Double) {
         recordInput()
         scrubbing = true
         scrubTime = time
         chromeVisible = true
         if let engine { scrubPreviews.attach(engine) }
-        scrubPreviews.request(time, duration: duration)
+        scrubPreviews.begin(time, duration: duration, trackWidth: trackWidth, windowHeight: windowHeight, displayScale: displayScale)
     }
 
-    func scrub(to time: Double) {
-        scrubTime = time
-        scrubPreviews.request(time, duration: duration)
+    func scrub(to time: Double, updateClock: Bool) {
+        if updateClock { scrubTime = time }
+        scrubPreviews.request(time, duration: duration, updateNative: updateClock)
     }
 
     func endScrub(commit time: Double?) {

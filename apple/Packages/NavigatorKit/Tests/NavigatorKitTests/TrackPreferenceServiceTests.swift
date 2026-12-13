@@ -39,6 +39,15 @@ struct TrackPreferenceServiceTests {
         try await service.reportPlayback(.progress, session: playback, positionSeconds: 2,
                                          isPaused: false, audioStreamIndex: 4, subtitleStreamIndex: -1)
     }
+
+    @Test func playbackDetailRequestsTrickplayAndKeepsChaptersAndResume() async throws {
+        let item = MediaItem(id: "trickplay-episode", kind: .episode, name: "Episode")
+        let playback = try await service.playbackSession(for: item, client: .aether, mediaSourceID: "alternate")
+        #expect(playback.mediaSourceID == "alternate")
+        #expect(playback.trickplay?.closestVariant(toPixelWidth: { _ in 320 })?.width == 320)
+        #expect(playback.chapters.first?.name == "Chapter 1")
+        #expect(playback.startSeconds == 12)
+    }
 }
 
 private final class TrackPreferenceFixture: URLProtocol, @unchecked Sendable {
@@ -86,6 +95,20 @@ private final class TrackPreferenceFixture: URLProtocol, @unchecked Sendable {
             return (200, #"{"PlaySessionId":"play","MediaSources":[{"Id":"source","DefaultAudioStreamIndex":8,"DefaultSubtitleStreamIndex":0,"MediaStreams":[{"Index":4,"Type":"Audio","Language":"jpn"},{"Index":8,"Type":"Audio","Language":"eng"},{"Index":0,"Type":"Subtitle","Language":"eng","IsExternal":true,"IsTextSubtitleStream":true}]}]}"#)
         case ("GET", "/Items/episode"):
             return (200, #"{"Id":"episode","RunTimeTicks":1000000000}"#)
+        case ("POST", "/Items/trickplay-episode/PlaybackInfo"):
+            return (200, #"{"MediaSources":[{"Id":"original"},{"Id":"alternate"}]}"#)
+        case ("GET", "/Items"):
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            guard query.contains(URLQueryItem(name: "ids", value: "trickplay-episode")),
+                  query.contains(URLQueryItem(name: "enableUserData", value: "true")),
+                  Set(query.filter { $0.name == "fields" }.compactMap(\.value)) == ["Chapters", "Trickplay"]
+            else { return (404, "{}") }
+            return (200, """
+                {"Items":[{"Id":"trickplay-episode","UserData":{"Key":"episode","PlaybackPositionTicks":120000000},
+                  "Chapters":[{"Name":"Chapter 1","StartPositionTicks":0}],
+                  "Trickplay":{"alternate":{"320":{"Width":320,"Height":180,"TileWidth":10,"TileHeight":10,
+                    "ThumbnailCount":190,"Interval":10000}}}}]}
+                """)
         case ("POST", "/Sessions/Playing"):
             return body?["AudioStreamIndex"] as? Int == 8 && body?["SubtitleStreamIndex"] as? Int == 0 && body?["MediaSourceId"] as? String == "source" ? (204, "") : (422, "{}")
         case ("POST", "/Sessions/Playing/Progress"):

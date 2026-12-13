@@ -20,6 +20,7 @@ struct PlaybackPreferencesTests {
         #expect(preferences.action(for: .commercial) == .off)
         #expect(preferences.stillWatching == .threeEpisodes)
         #expect(preferences.onlineSkipTimingsEnabled)
+        #expect(preferences.preferTrickplay)
         #expect(preferences.values.activeOnlineSources == [.theIntroDB, .skipDB, .introDB])
         #expect(preferences.values == PlaybackPreferenceValues())
         #expect(preferences.values.wantedKinds == [.intro, .recap, .credits])
@@ -34,6 +35,7 @@ struct PlaybackPreferencesTests {
         preferences.onlineSkipTimingsEnabled = false
         preferences.setEnabled(false, for: .skipDB)
         preferences.setEnabled(false, for: .jellyfin)
+        preferences.preferTrickplay = false
         #expect(store.string(forKey: "navigator.playback.skip.intro") == "skip")
 
         let restored = PlaybackPreferences(defaults: store)
@@ -41,6 +43,8 @@ struct PlaybackPreferencesTests {
         #expect(restored.action(for: .credits) == .off)
         #expect(restored.stillWatching == .fiveEpisodes)
         #expect(!restored.onlineSkipTimingsEnabled)
+        #expect(!restored.preferTrickplay)
+        #expect(!restored.values.preferTrickplay)
         #expect(restored.values.activeOnlineSources.isEmpty)
         #expect(restored.enabledOnlineSources == [.theIntroDB, .introDB])
         restored.onlineSkipTimingsEnabled = true
