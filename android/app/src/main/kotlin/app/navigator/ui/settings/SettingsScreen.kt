@@ -1,5 +1,10 @@
 package app.navigator.ui.settings
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import android.content.res.Resources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -154,93 +159,97 @@ private fun SettingsContent(
   }
   val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
-  GroupedList(contentPadding = PaddingValues(top = statusBarTop, bottom = LocalTabBarClearance.current + Spacing.l)) {
-    item(key = "title", contentType = "title") {
-      Text(
-        resources.getString(R.string.settings_title),
-        modifier = Modifier
-          .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.l)
-          .semantics { heading() },
-        style = TypeRole.largeTitle.style,
-        color = NavigatorTheme.palette.foreground,
-      )
-    }
+  Box(Modifier.fillMaxSize()) {
+    GroupedList(contentPadding = PaddingValues(top = statusBarTop, bottom = LocalTabBarClearance.current + Spacing.l)) {
+      item(key = "title", contentType = "title") {
+        Text(
+          resources.getString(R.string.settings_title),
+          modifier = Modifier
+            .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.l)
+            .semantics { heading() },
+          style = TypeRole.largeTitle.style,
+          color = NavigatorTheme.palette.foreground,
+        )
+      }
 
-    jellyfinSection(
-      resources = resources,
-      session = session,
-      quickConnectEnabled = quickConnectEnabled,
-      homeLibraryOnly = homeLibraryOnly,
-      onSignIn = {
-        haptics.play(HapticFeedback.selection)
-        showsSignIn = true
-      },
-      onAuthorize = { router.open(Route.AuthorizeDevice) },
-      onHomeLibraryOnly = appModel::setHomeLibraryOnly,
-    )
-
-    groupedSection(
-      key = "general",
-      header = resources.getString(R.string.settings_general_header),
-      footer = resources.getString(R.string.settings_haptics_footer),
-    ) {
-      pickerRow(
-        key = "appearance",
-        label = resources.getString(R.string.settings_appearance),
-        options = AppearancePreference.entries,
-        selected = appearance,
-        optionLabel = { resources.getString(it.labelRes()) },
-        menu = menu,
-        onSelect = {
+      jellyfinSection(
+        resources = resources,
+        session = session,
+        quickConnectEnabled = quickConnectEnabled,
+        homeLibraryOnly = homeLibraryOnly,
+        onSignIn = {
           haptics.play(HapticFeedback.selection)
-          appSettings.setAppearance(it)
+          showsSignIn = true
         },
+        onAuthorize = { router.open(Route.AuthorizeDevice) },
+        onHomeLibraryOnly = appModel::setHomeLibraryOnly,
       )
-      toggleRow(
-        key = "haptics",
-        label = resources.getString(R.string.settings_haptics),
-        checked = hapticsEnabled,
-        onChange = appSettings::setHapticsEnabled,
+
+      groupedSection(
+        key = "general",
+        header = resources.getString(R.string.settings_general_header),
+        footer = resources.getString(R.string.settings_haptics_footer),
+      ) {
+        pickerRow(
+          key = "appearance",
+          label = resources.getString(R.string.settings_appearance),
+          options = AppearancePreference.entries,
+          selected = appearance,
+          optionLabel = { resources.getString(it.labelRes()) },
+          menu = menu,
+          onSelect = {
+            haptics.play(HapticFeedback.selection)
+            appSettings.setAppearance(it)
+          },
+        )
+        toggleRow(
+          key = "haptics",
+          label = resources.getString(R.string.settings_haptics),
+          checked = hapticsEnabled,
+          onChange = appSettings::setHapticsEnabled,
+        )
+      }
+
+      // TODO(ask-navigator): port the Ask Navigator toggle once Android has an on-device model
+      // driver; swift hides it on devices without one.
+
+      playbackSettingsSections(
+        resources = resources,
+        menu = menu,
+        haptics = haptics,
+        signedIn = session != null,
+        preferences = playbackPreferences,
+        values = playback,
+        autoplay = autoplay,
+        tracks = tracks,
+        server = server,
+        subtitles = SubtitleAppearanceValues(subtitleSize, subtitleColor, subtitleOutline),
+        onSubtitleAppearance = SubtitleAppearanceActions(
+          setSize = appSettings::setSubtitleSize,
+          setColor = appSettings::setSubtitleColor,
+          setOutline = appSettings::setSubtitleOutline,
+          reset = appSettings::resetSubtitleAppearance,
+        ),
       )
+
+      // TODO(downloads): port DownloadsSettingsSection once the downloads driver exists on android.
+
+      metadataSettingsSection(
+        resources = resources,
+        state = MetadataSectionState(metadataStatus, metadataPreferences, metadataSaving, pendingProvider, metadataError),
+        onRetry = metadataSettings::restore,
+        onSelect = selectProvider,
+        onOpenCredential = { router.open(Route.MetadataCredential(it.rawValue)) },
+      )
+
+      aboutSection(resources, onLicenses = { router.open(Route.Licenses) })
+
+      if (session != null) {
+        signOutSection(resources, session, haptics, signOut, onSignOut)
+      }
     }
-
-    // TODO(ask-navigator): port the Ask Navigator toggle once Android has an on-device model
-    // driver; swift hides it on devices without one.
-
-    playbackSettingsSections(
-      resources = resources,
-      menu = menu,
-      haptics = haptics,
-      signedIn = session != null,
-      preferences = playbackPreferences,
-      values = playback,
-      autoplay = autoplay,
-      tracks = tracks,
-      server = server,
-      subtitles = SubtitleAppearanceValues(subtitleSize, subtitleColor, subtitleOutline),
-      onSubtitleAppearance = SubtitleAppearanceActions(
-        setSize = appSettings::setSubtitleSize,
-        setColor = appSettings::setSubtitleColor,
-        setOutline = appSettings::setSubtitleOutline,
-        reset = appSettings::resetSubtitleAppearance,
-      ),
-    )
-
-    // TODO(downloads): port DownloadsSettingsSection once the downloads driver exists on android.
-
-    metadataSettingsSection(
-      resources = resources,
-      state = MetadataSectionState(metadataStatus, metadataPreferences, metadataSaving, pendingProvider, metadataError),
-      onRetry = metadataSettings::restore,
-      onSelect = selectProvider,
-      onOpenCredential = { router.open(Route.MetadataCredential(it.rawValue)) },
-    )
-
-    aboutSection(resources, onLicenses = { router.open(Route.Licenses) })
-
-    if (session != null) {
-      signOutSection(resources, session, haptics, signOut, onSignOut)
-    }
+    // rows scrolled under the clock were unreadable; a solid band with a short fade keeps the status bar clear.
+    StatusBarScrim(statusBarTop)
   }
 
   SignInSheet(visible = showsSignIn && session == null, onDismiss = { showsSignIn = false })
@@ -413,3 +422,15 @@ private fun SettingsSignedInPreview() = SettingsPreview(signedIn = true, dark = 
 @Preview(heightDp = 900)
 @Composable
 private fun SettingsSignedOutDarkPreview() = SettingsPreview(signedIn = false, dark = true)
+
+/** A solid theme band over the status bar that fades out just below it. */
+@Composable
+private fun StatusBarScrim(height: Dp) {
+  val background = NavigatorTheme.palette.background
+  Box(
+    Modifier
+      .fillMaxWidth()
+      .height(height + Spacing.m)
+      .background(Brush.verticalGradient(0f to background, height / (height + Spacing.m) to background.copy(alpha = 0.92f), 1f to background.copy(alpha = 0f))),
+  )
+}

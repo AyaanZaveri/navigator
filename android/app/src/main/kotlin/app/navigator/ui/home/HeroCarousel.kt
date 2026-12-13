@@ -470,7 +470,10 @@ internal fun HeroCarousel(
             .testTag("hero-play")
             .semantics { contentDescription = playLabel },
         ) {
-          PlayActionLabel(verb = stringResource(R.string.home_hero_play), isLoading = resolving)
+          // the button already says "play <title>"; the visible verb would be read a second time.
+          Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+            PlayActionLabel(verb = stringResource(R.string.home_hero_play), isLoading = resolving)
+          }
         }
         GlassIconButton(
           icon = Lucide.info,
