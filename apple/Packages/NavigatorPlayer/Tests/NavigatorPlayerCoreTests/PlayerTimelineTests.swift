@@ -109,6 +109,13 @@ struct PlayerTimelineTests {
         #expect(PlayerTimelineMath.scrubTooltipOffset(fraction: 0.5, trackWidth: 0, tooltipWidth: 120) == 0)
     }
 
+    @Test func scrubTooltipKeepsTheInsetAtBothEnds() {
+        #expect(PlayerTimelineMath.scrubTooltipOffset(fraction: 0, trackWidth: 300, tooltipWidth: 120, inset: 8) == 8)
+        #expect(PlayerTimelineMath.scrubTooltipOffset(fraction: 0.3, trackWidth: 300, tooltipWidth: 120, inset: 8) == 30)
+        #expect(PlayerTimelineMath.scrubTooltipOffset(fraction: 1, trackWidth: 300, tooltipWidth: 120, inset: 8) == 172)
+        #expect(PlayerTimelineMath.scrubTooltipOffset(fraction: 1, trackWidth: 100, tooltipWidth: 84, inset: 8) == 8)
+    }
+
     @Test func speedsMatchApple() {
         #expect(PlayerTimelineMath.speeds == [0.5, 1, 1.25, 1.5, 2])
         #expect(PlayerTimelineMath.speeds.map(PlayerTimelineMath.speedLabel) == ["0.5×", "1×", "1.25×", "1.5×", "2×"])
