@@ -190,7 +190,7 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
   var announcement by remember { mutableStateOf("") }
   val skipped = skippedLabels()
   val skipLabels = skipLabels()
-  val upNextFormat = stringResource(R.string.player_up_next)
+  val upNextFormat = stringResource(R.string.player_up_next_named)
   val availableFormat = stringResource(R.string.player_skip_available)
   val stillWatching = stringResource(R.string.player_still_watching)
   LaunchedEffect(model) {

@@ -266,7 +266,7 @@ private fun SeekBar(state: PlayerUiState, model: PlayerModel) {
   val position = (state.scrubTime ?: state.position).coerceIn(0.0, max(duration, 0.0))
   var dragging by remember { mutableStateOf(false) }
   val spoken = stringResource(R.string.player_time_of, clock(position), clock(duration))
-  val name = stringResource(R.string.player_timeline)
+  val name = stringResource(R.string.player_position)
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Text(clock(position), style = TypeRole.cardSubtitle.style, color = Ink, modifier = Modifier.widthIn(min = 44.dp))
     Slider(
@@ -338,7 +338,7 @@ private fun TrackPanel(state: PlayerUiState, model: PlayerModel) {
       }
       item(key = "subtitle-heading") { PanelHeading(stringResource(R.string.player_subtitles)) }
       item(key = "subtitle-off") {
-        TrackRow(stringResource(R.string.player_subtitles_off), null, state.selectedSubtitleTrackID == null) { model.selectSubtitle(null) }
+        TrackRow(stringResource(R.string.player_track_off), null, state.selectedSubtitleTrackID == null) { model.selectSubtitle(null) }
       }
       items(state.subtitleTracks, key = { "subtitle-${it.id}" }) { row: PlayerTrackRow ->
         TrackRow(row.display.label, row.display.detail, state.selectedSubtitleTrackID == row.id) { model.selectSubtitle(row.id) }
@@ -410,7 +410,7 @@ private fun UpNextCard(state: PlayerUiState, model: PlayerModel) {
       Text(next.upNextLine, style = TypeRole.bodyMedium.style, color = Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
       Spacer(Modifier.height(12.dp))
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PlayerPill(stringResource(R.string.player_play_next), onClick = model::playNext)
+        PlayerPill(stringResource(R.string.player_play_next_episode), onClick = model::playNext)
         if (state.upNext != UpNextPhase.ended) {
           PlayerPill(stringResource(R.string.player_watch_credits), onClick = model::dismissUpNext)
         }
