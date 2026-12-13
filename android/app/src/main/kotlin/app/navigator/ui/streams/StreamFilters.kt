@@ -176,14 +176,18 @@ internal fun StreamFilterChip(option: StreamFilterGroup.Option, selected: Boolea
   val slot by animateDpAsState(if (selected) 22.dp else 0.dp, if (reduceMotion) snap() else Motion.easeOut(240), label = "chip slot")
   val check by animateFloatAsState(if (selected) 1f else 0f, if (reduceMotion) snap() else Motion.easeOut(180), label = "chip check")
   val shift = with(LocalDensity.current) { 4.dp.toPx() }
+  val logo = hasStreamFormatLogo(option.id)
   Row(
     Modifier
       .defaultMinSize(minWidth = ControlMetrics.minHeight, minHeight = ControlMetrics.minHeight)
       .cardButton(onClick = onToggle, haptic = HapticFeedback.selection)
       .background(fill, CircleShape)
       .padding(horizontal = Spacing.l, vertical = Spacing.s)
-      // the label text names the chip; the state says whether it is on.
-      .semantics { this.selected = selected }
+      // the label text names the chip, or the spoken label when a logo replaces it; the state says whether it is on.
+      .semantics {
+        if (logo) contentDescription = option.label
+        this.selected = selected
+      }
       .testTag("stream-filter-${option.id}"),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.Center,
@@ -205,7 +209,12 @@ internal fun StreamFilterChip(option: StreamFilterGroup.Option, selected: Boolea
         },
       )
     }
-    Text(option.label, style = TypeRole.control.face(NavigatorFace.semibold).style, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    // formats with bundled artwork show the logo, as swift does.
+    if (logo) {
+      StreamFormatLogo(option.id, color = ink, lightInk = palette.isDark != selected)
+    } else {
+      Text(option.label, style = TypeRole.control.face(NavigatorFace.semibold).style, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
   }
 }
 
