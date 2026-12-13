@@ -2,7 +2,7 @@ package app.navigator.ui.settings
 
 import android.content.res.Resources
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
@@ -18,13 +18,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -130,10 +130,9 @@ internal fun LazyListScope.subtitleAppearanceSection(
 }
 
 /**
- * Two lines over a bright sky, drawn the way the player draws text
- * subtitles, so the preview shows what each outline does. The Swift app
- * uses a photograph here; Android draws the scene so it needs no bundled
- * image.
+ * Two lines over the web and Swift preview's photograph (a bright sky over
+ * mountains), drawn the way the player draws text subtitles, so the
+ * preview shows what each outline does.
  */
 @Composable
 private fun SubtitlePreview(values: SubtitleAppearanceValues, modifier: Modifier = Modifier) {
@@ -152,7 +151,12 @@ private fun SubtitlePreview(values: SubtitleAppearanceValues, modifier: Modifier
       .clip(RoundedCornerShape(Radius.small))
       .clearAndSetSemantics { contentDescription = description },
   ) {
-    PreviewScene(Modifier.fillMaxSize())
+    Image(
+      painterResource(R.drawable.subtitle_preview),
+      contentDescription = null,
+      modifier = Modifier.fillMaxSize(),
+      contentScale = ContentScale.Crop,
+    )
     val scale by animateFloatAsState(values.size.scale.toFloat(), Motion.easeOut(150), label = "subtitle size")
     Box(
       Modifier
@@ -200,37 +204,6 @@ internal fun SubtitleText(text: String, fontSizeSp: Float, color: SubtitleColor,
 }
 
 private const val PreviewFontSize = 20f
-
-/** A bright evening sky over two mountain ridges: light enough to test every outline. */
-@Composable
-private fun PreviewScene(modifier: Modifier) {
-  Canvas(modifier) {
-    drawRect(Brush.verticalGradient(listOf(Color(0xFF8EC5E8), Color(0xFFF3D9B1), Color(0xFFF6B98A))))
-    val far = Path().apply {
-      moveTo(0f, size.height * 0.62f)
-      lineTo(size.width * 0.18f, size.height * 0.48f)
-      lineTo(size.width * 0.34f, size.height * 0.58f)
-      lineTo(size.width * 0.55f, size.height * 0.42f)
-      lineTo(size.width * 0.78f, size.height * 0.56f)
-      lineTo(size.width, size.height * 0.46f)
-      lineTo(size.width, size.height)
-      lineTo(0f, size.height)
-      close()
-    }
-    drawPath(far, Color(0xFF6E7F99))
-    val near = Path().apply {
-      moveTo(0f, size.height * 0.8f)
-      lineTo(size.width * 0.25f, size.height * 0.66f)
-      lineTo(size.width * 0.5f, size.height * 0.78f)
-      lineTo(size.width * 0.72f, size.height * 0.64f)
-      lineTo(size.width, size.height * 0.76f)
-      lineTo(size.width, size.height)
-      lineTo(0f, size.height)
-      close()
-    }
-    drawPath(near, Color(0xFF2E3747))
-  }
-}
 
 @Preview(widthDp = 360)
 @Composable
