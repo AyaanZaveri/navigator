@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,7 +27,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -65,6 +63,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.navigator.LocalAppContainer
 import app.navigator.R
+import app.navigator.ui.components.FloatingSheet
 import app.navigator.core.DownloadManager
 import app.navigator.core.DownloadRecord
 import app.navigator.core.DownloadState
@@ -572,11 +571,13 @@ private fun PillLabel(phase: DownloadPhase, downloadTitle: String, findingVersio
 @Composable
 internal fun DownloadVersionSheet(choice: DownloadVersionChoice, onChoose: (JellyfinMediaSource) -> Unit, onDismiss: () -> Unit) {
   val palette = NavigatorTheme.palette
-  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = palette.background) {
+  // the shared floating sheet: detached, elastic and over a blurred page, as the mobile drawers are.
+  FloatingSheet(onDismissRequest = onDismiss, paneTitle = choice.heading ?: stringResource(R.string.downloads_choose_version)) {
     LazyColumn(
       Modifier
         .fillMaxWidth()
-        .navigationBarsPadding()
+        // the list scrolls inside the sheet instead of pushing it past the status bar.
+        .weight(1f, fill = false)
         .testTag("download-versions"),
       contentPadding = PaddingValues(bottom = Spacing.l),
     ) {
@@ -591,7 +592,8 @@ internal fun DownloadVersionSheet(choice: DownloadVersionChoice, onChoose: (Jell
           Text(
             choice.note ?: choice.item.name,
             style = TypeRole.footnote.style,
-            color = palette.mutedForeground,
+            // the frosted sheet needs the glass shade to keep 4.5:1 over bright artwork.
+            color = palette.glassMutedForeground,
           )
         }
       }
@@ -619,10 +621,10 @@ private fun VersionRow(source: JellyfinMediaSource, onClick: () -> Unit) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
       Text(title, style = TypeRole.row.style, color = palette.foreground, maxLines = 2, overflow = TextOverflow.Ellipsis)
       if (detail.isNotEmpty()) {
-        Text(detail, style = TypeRole.rowDetail.style.copy(fontFeatureSettings = "tnum"), color = palette.mutedForeground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(detail, style = TypeRole.rowDetail.style.copy(fontFeatureSettings = "tnum"), color = palette.glassMutedForeground, maxLines = 2, overflow = TextOverflow.Ellipsis)
       }
     }
-    DownloadRing(DownloadPhase.None, diameter = ControlMetrics.iconSize + 2.dp, tint = palette.mutedForeground)
+    DownloadRing(DownloadPhase.None, diameter = ControlMetrics.iconSize + 2.dp, tint = palette.glassMutedForeground)
   }
 }
 
