@@ -82,12 +82,7 @@ public final class HomeStore {
         let visible = Task { await metadata.prefetchCardArtwork(first) }
         // unstructured, so the rows below the fold fill after this returns.
         Task { await visible.value; await metadata.prefetchCardArtwork(rest) }
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await visible.value }
-            group.addTask { try? await Task.sleep(for: deadline) }
-            await group.next()
-            group.cancelAll()
-        }
+        await TaskDeadline.wait(for: visible, within: deadline)
     }
 
     public func load(force: Bool = false) async {

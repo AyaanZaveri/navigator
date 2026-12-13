@@ -250,16 +250,8 @@ struct TitleWordmark: View {
     /// The task's value, or nil when `limit` passes first. The task keeps
     /// running after the limit, and its answer is still kept per title.
     private static func value(of task: Task<URL?, Never>, within limit: Duration) async -> URL? {
-        await withTaskGroup(of: URL?.self) { group in
-            group.addTask { await task.value }
-            group.addTask {
-                try? await Task.sleep(for: limit)
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
-        }
+        // a task group race would still wait for the whole lookup.
+        await TaskDeadline.value(of: task, within: limit) ?? nil
     }
 
     /// Shows the slot. A logo that was already in memory appears at once.
