@@ -128,4 +128,9 @@
     <string name="downloads_watched">Watched</string>
     <string name="downloads_runtime_hours">%1$dh %2$dm</string>
     <string name="downloads_runtime_minutes">%dm</string>
+    <!-- settings -->
+    <string name="downloads_settings_used">Used by downloads</string>
+    <string name="downloads_settings_available_phone">Available on this phone</string>
+    <string name="downloads_settings_available_tablet">Available on this tablet</string>
+    <string name="downloads_settings_footer">Downloads use Wi-Fi and pause on mobile data or a metered network.</string>
 </resources>

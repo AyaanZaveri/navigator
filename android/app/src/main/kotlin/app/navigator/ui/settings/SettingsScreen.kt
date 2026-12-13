@@ -62,6 +62,8 @@ import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.GroupedList
 import app.navigator.ui.components.JellyfinMark
 import app.navigator.ui.components.groupedSection
+import app.navigator.ui.downloads.downloadsSettingsSection
+import app.navigator.ui.downloads.rememberDownloadsStorage
 import app.navigator.ui.navigation.AppRouter
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.LocalTabBarClearance
@@ -158,6 +160,8 @@ private fun SettingsContent(
     }
   }
   val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+  // downloads: measured here because the section's rows are built outside composition.
+  val downloadsStorage = rememberDownloadsStorage()
 
   Box(Modifier.fillMaxSize()) {
     GroupedList(contentPadding = PaddingValues(top = statusBarTop, bottom = LocalTabBarClearance.current + Spacing.l)) {
@@ -232,7 +236,8 @@ private fun SettingsContent(
         ),
       )
 
-      // TODO(downloads): port DownloadsSettingsSection once the downloads driver exists on android.
+      // downloads: storage used and space left, where swift shows it (ui/downloads).
+      downloadsSettingsSection(resources, downloadsStorage)
 
       metadataSettingsSection(
         resources = resources,
