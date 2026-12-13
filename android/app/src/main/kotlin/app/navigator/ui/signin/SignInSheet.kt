@@ -81,6 +81,8 @@ fun SignInSheet(visible: Boolean, onDismiss: () -> Unit) {
 @Composable
 private fun SignInBottomSheet(signedIn: Boolean, onDismiss: () -> Unit) {
   val palette = NavigatorTheme.palette
+  // the form is content-sized, so it opens fully expanded with no half step.
+  @Suppress("DEPRECATION")
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val scope = rememberCoroutineScope()
   var closing by remember { mutableStateOf(false) }

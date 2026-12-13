@@ -1,57 +1,63 @@
 package app.navigator.ui.settings
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import app.navigator.R
-import app.navigator.ui.components.BackControl
+import app.navigator.core.Route
+import app.navigator.ui.components.CreditLogoView
+import app.navigator.ui.components.DisclosureChevron
+import app.navigator.ui.components.SubtitleRow
+import app.navigator.ui.components.groupedSection
+import app.navigator.ui.navigation.AppRouter
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.theme.NavigatorTheme
-import app.navigator.ui.theme.Spacing
-import app.navigator.ui.theme.TypeRole
-import app.navigator.ui.theme.rememberLayoutMetrics
 
 /**
- * The open source licenses list (`Route.Licenses`). Screen slot for the
- * Settings agent: port `apple/Navigator/Screens/LicensesView.swift` with
- * `GroupedList`, opening `Route.License(id)` for each entry.
+ * The open source list (`Route.Licenses`), ported from `LicensesView`: one
+ * section per group and a row per item with its logo, version and
+ * license. Each row opens `Route.License(id)`.
  */
 @Composable
 fun LicensesScreen() {
   val router = LocalAppRouter.current
-  val metrics = rememberLayoutMetrics()
-  Column(
-    Modifier
-      .fillMaxSize()
-      .background(NavigatorTheme.palette.groupedBackground)
-      .statusBarsPadding()
-      .padding(horizontal = metrics.gutter - Spacing.xs, vertical = Spacing.s),
-  ) {
-    BackControl(onBack = { router.pop() }, collapsed = true)
-    Text(
-      stringResource(R.string.licenses_title),
-      modifier = Modifier
-        .padding(horizontal = Spacing.xs, vertical = Spacing.l)
-        .semantics { heading() },
-      style = TypeRole.largeTitle.style,
-      color = NavigatorTheme.palette.foreground,
-    )
+  val resources = LocalResources.current
+  SettingsPage(title = stringResource(R.string.licenses_page_title)) {
+    for ((group, entries) in BundledLicense.sections) {
+      groupedSection(
+        key = group.rawValue,
+        header = resources.getString(group.titleRes),
+        footer = when (group) {
+          LicenseGroup.packages -> resources.getString(R.string.licenses_packages_footer)
+          LicenseGroup.services -> resources.getString(R.string.licenses_services_footer)
+          else -> null
+        },
+      ) {
+        for (license in entries) {
+          val summary = license.summary(license.useRes?.let(resources::getString))
+          row(
+            key = license.id,
+            onClick = { router.open(Route.License(license.id)) },
+            onClickLabel = resources.getString(
+              if (license.kind == BundledLicense.Kind.service) R.string.licenses_open_service else R.string.licenses_open_software,
+            ),
+          ) {
+            CreditLogoView(license.logo, size = LicenseLogoSize)
+            SubtitleRow(license.name, summary, Modifier.weight(1f))
+            DisclosureChevron()
+          }
+        }
+      }
+    }
   }
 }
 
-@Preview
+@Preview(heightDp = 720)
 @Composable
 private fun LicensesScreenPreview() {
   NavigatorTheme(darkTheme = false) {
-    androidx.compose.runtime.CompositionLocalProvider(LocalAppRouter provides app.navigator.ui.navigation.AppRouter()) { LicensesScreen() }
+    androidx.compose.runtime.CompositionLocalProvider(LocalAppRouter provides AppRouter()) { LicensesScreen() }
   }
 }

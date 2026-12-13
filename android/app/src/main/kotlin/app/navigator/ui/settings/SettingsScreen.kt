@@ -1,56 +1,415 @@
 package app.navigator.ui.settings
 
+import android.content.res.Resources
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.navigator.BuildConfig
+import app.navigator.LocalAppContainer
 import app.navigator.R
+import app.navigator.appContainer
+import app.navigator.core.AppModel
+import app.navigator.core.AppSettings
+import app.navigator.core.AppearancePreference
+import app.navigator.core.HapticFeedback
+import app.navigator.core.InMemorySecureStore
+import app.navigator.core.InMemorySettingsStore
+import app.navigator.core.JellyfinService
+import app.navigator.core.KeychainStore
+import app.navigator.core.MetadataPreferences
+import app.navigator.core.MetadataProvider
+import app.navigator.core.MetadataSettings
+import app.navigator.core.PlaybackPreferences
+import app.navigator.core.Route
+import app.navigator.core.StoredSession
+import app.navigator.core.TrackPreferences
+import app.navigator.platform.HapticsService
+import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.GroupedList
+import app.navigator.ui.components.JellyfinMark
+import app.navigator.ui.components.groupedSection
+import app.navigator.ui.navigation.AppRouter
+import app.navigator.ui.navigation.LocalAppRouter
+import app.navigator.ui.navigation.LocalTabBarClearance
+import app.navigator.ui.signin.SignInSheet
+import app.navigator.ui.signin.personFacingMessage
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
-import app.navigator.ui.theme.rememberLayoutMetrics
+import java.net.URI
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.launch
 
 /**
- * The Settings tab root. Screen slot for the Sign-in and Settings agent.
- *
- * Build: the port of `apple/Navigator/Screens/SettingsView.swift` with
- * `GroupedList` and `groupedSection` from `ui.components`: account, appearance
- * (`AppSettings.setAppearance`, applied app-wide at once), haptics, playback,
- * subtitles, metadata, about and sign out. Signed out, present `SignInScreen`
- * in a bottom sheet on phones, a dialog when `LayoutMetrics.isRoomy`. Open
- * sub-pages with `router.open(Route.Licenses)` and the other settings routes;
- * their slots live in this package. Reserve `LocalTabBarClearance.current`
- * at the end of the list.
+ * The Settings tab, ported from `SettingsView.swift`: a grouped list as in
+ * the iOS Settings app. The Jellyfin account comes first, then general
+ * preferences, playback, metadata and About, and Sign out at the end, as
+ * on an Apple Account page. Signed out, the account row opens the sign-in
+ * sheet.
  */
 @Composable
 fun SettingsScreen() {
-  val metrics = rememberLayoutMetrics()
-  Column(
-    Modifier
-      .fillMaxSize()
-      .background(NavigatorTheme.palette.groupedBackground)
-      .statusBarsPadding()
-      .padding(horizontal = metrics.gutter, vertical = Spacing.l),
+  val container = LocalAppContainer.current
+  val viewModel: SettingsViewModel = viewModel { SettingsViewModel(appContainer.appModel, appContainer.settingsStore) }
+  val autoplay by viewModel.server.autoplay.collectAsStateWithLifecycle()
+  val tracks by viewModel.server.tracks.collectAsStateWithLifecycle()
+  val quickConnectEnabled by viewModel.server.quickConnectEnabled.collectAsStateWithLifecycle()
+  val signOut by viewModel.signOut.collectAsStateWithLifecycle()
+  SettingsContent(
+    appModel = container.appModel,
+    appSettings = container.appSettings,
+    metadataSettings = container.metadataSettings,
+    playbackPreferences = container.playbackPreferences,
+    server = viewModel.server,
+    autoplay = autoplay,
+    tracks = tracks,
+    quickConnectEnabled = quickConnectEnabled,
+    signOut = signOut,
+    onSignOut = viewModel::signOut,
+  )
+}
+
+@Composable
+private fun SettingsContent(
+  appModel: AppModel,
+  appSettings: AppSettings,
+  metadataSettings: MetadataSettings,
+  playbackPreferences: PlaybackPreferences,
+  server: ServerSettingsController?,
+  autoplay: ServerSettingsController.AutoplayState,
+  tracks: ServerSettingsController.TracksState,
+  quickConnectEnabled: Boolean,
+  signOut: SettingsViewModel.SignOutState,
+  onSignOut: () -> Unit,
+) {
+  val router = LocalAppRouter.current
+  val haptics = LocalHaptics.current
+  val resources = LocalResources.current
+  val scope = rememberCoroutineScope()
+  val menu = remember { SettingsMenuState() }
+  var showsSignIn by rememberSaveable { mutableStateOf(false) }
+
+  val service by appModel.service.collectAsStateWithLifecycle()
+  val homeLibraryOnly by appModel.homeLibraryOnly.collectAsStateWithLifecycle()
+  val appearance by appSettings.appearance.collectAsStateWithLifecycle()
+  val hapticsEnabled by appSettings.hapticsEnabled.collectAsStateWithLifecycle()
+  val subtitleSize by appSettings.subtitleSize.collectAsStateWithLifecycle()
+  val subtitleColor by appSettings.subtitleColor.collectAsStateWithLifecycle()
+  val subtitleOutline by appSettings.subtitleOutline.collectAsStateWithLifecycle()
+  val playback = collectPlaybackValues(playbackPreferences)
+  val metadataStatus by metadataSettings.status.collectAsStateWithLifecycle()
+  val metadataPreferences by metadataSettings.preferences.collectAsStateWithLifecycle()
+  val metadataSaving by metadataSettings.isSaving.collectAsStateWithLifecycle()
+  var pendingProvider by remember { mutableStateOf<MetadataProvider?>(null) }
+  var metadataError by remember { mutableStateOf<String?>(null) }
+
+  val session = service?.session
+  val selectProvider: (MetadataProvider) -> Unit = { provider ->
+    val current = metadataSettings.preferences.value
+    if (current.provider != provider && !metadataSettings.isSaving.value) {
+      haptics.play(HapticFeedback.selection)
+      pendingProvider = provider
+      metadataError = null
+      scope.launch {
+        try {
+          metadataSettings.save(MetadataPreferences(provider = provider, tmdbToken = current.tmdbToken, mdbListKey = current.mdbListKey))
+        } catch (cancel: CancellationException) {
+          throw cancel
+        } catch (error: Throwable) {
+          metadataError = personFacingMessage(error) ?: resources.getString(R.string.metadata_save_failed)
+        } finally {
+          pendingProvider = null
+        }
+      }
+    }
+  }
+  val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
+  GroupedList(contentPadding = PaddingValues(top = statusBarTop, bottom = LocalTabBarClearance.current + Spacing.l)) {
+    item(key = "title", contentType = "title") {
+      Text(
+        resources.getString(R.string.settings_title),
+        modifier = Modifier
+          .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.l)
+          .semantics { heading() },
+        style = TypeRole.largeTitle.style,
+        color = NavigatorTheme.palette.foreground,
+      )
+    }
+
+    jellyfinSection(
+      resources = resources,
+      session = session,
+      quickConnectEnabled = quickConnectEnabled,
+      homeLibraryOnly = homeLibraryOnly,
+      onSignIn = {
+        haptics.play(HapticFeedback.selection)
+        showsSignIn = true
+      },
+      onAuthorize = { router.open(Route.AuthorizeDevice) },
+      onHomeLibraryOnly = appModel::setHomeLibraryOnly,
+    )
+
+    groupedSection(
+      key = "general",
+      header = resources.getString(R.string.settings_general_header),
+      footer = resources.getString(R.string.settings_haptics_footer),
+    ) {
+      pickerRow(
+        key = "appearance",
+        label = resources.getString(R.string.settings_appearance),
+        options = AppearancePreference.entries,
+        selected = appearance,
+        optionLabel = { resources.getString(it.labelRes()) },
+        menu = menu,
+        onSelect = {
+          haptics.play(HapticFeedback.selection)
+          appSettings.setAppearance(it)
+        },
+      )
+      toggleRow(
+        key = "haptics",
+        label = resources.getString(R.string.settings_haptics),
+        checked = hapticsEnabled,
+        onChange = appSettings::setHapticsEnabled,
+      )
+    }
+
+    // TODO(ask-navigator): port the Ask Navigator toggle once Android has an on-device model
+    // driver; swift hides it on devices without one.
+
+    playbackSettingsSections(
+      resources = resources,
+      menu = menu,
+      haptics = haptics,
+      signedIn = session != null,
+      preferences = playbackPreferences,
+      values = playback,
+      autoplay = autoplay,
+      tracks = tracks,
+      server = server,
+      subtitles = SubtitleAppearanceValues(subtitleSize, subtitleColor, subtitleOutline),
+      onSubtitleAppearance = SubtitleAppearanceActions(
+        setSize = appSettings::setSubtitleSize,
+        setColor = appSettings::setSubtitleColor,
+        setOutline = appSettings::setSubtitleOutline,
+        reset = appSettings::resetSubtitleAppearance,
+      ),
+    )
+
+    // TODO(downloads): port DownloadsSettingsSection once the downloads driver exists on android.
+
+    metadataSettingsSection(
+      resources = resources,
+      state = MetadataSectionState(metadataStatus, metadataPreferences, metadataSaving, pendingProvider, metadataError),
+      onRetry = metadataSettings::restore,
+      onSelect = selectProvider,
+      onOpenCredential = { router.open(Route.MetadataCredential(it.rawValue)) },
+    )
+
+    aboutSection(resources, onLicenses = { router.open(Route.Licenses) })
+
+    if (session != null) {
+      signOutSection(resources, session, haptics, signOut, onSignOut)
+    }
+  }
+
+  SignInSheet(visible = showsSignIn && session == null, onDismiss = { showsSignIn = false })
+}
+
+/**
+ * The Jellyfin account: the server and user, Authorize a device when the
+ * server offers Quick Connect, and the Home catalog choice. Signed out, one
+ * row opens the sign-in sheet.
+ */
+private fun LazyListScope.jellyfinSection(
+  resources: Resources,
+  session: StoredSession?,
+  quickConnectEnabled: Boolean,
+  homeLibraryOnly: Boolean,
+  onSignIn: () -> Unit,
+  onAuthorize: () -> Unit,
+  onHomeLibraryOnly: (Boolean) -> Unit,
+) {
+  val header = resources.getString(R.string.settings_jellyfin_header)
+  if (session == null) {
+    groupedSection(key = "jellyfin-signed-out", header = header, footer = resources.getString(R.string.settings_sign_in_footer)) {
+      row(key = "sign-in", onClick = onSignIn) {
+        JellyfinTile()
+        Text(resources.getString(R.string.signin_title), Modifier.weight(1f), color = NavigatorTheme.palette.primary)
+      }
+    }
+    return
+  }
+  val host = hostOf(session.server)
+  val serverName = session.serverName ?: host ?: "Jellyfin"
+  groupedSection(
+    key = "jellyfin",
+    header = header,
+    footer = resources.getString(if (homeLibraryOnly) R.string.settings_home_library_only_on else R.string.settings_home_library_only_off),
   ) {
-    Text(
-      stringResource(R.string.settings_title),
-      modifier = Modifier.semantics { heading() },
-      style = TypeRole.largeTitle.style,
-      color = NavigatorTheme.palette.foreground,
+    val spoken = resources.getString(R.string.settings_signed_in_as, session.userName, session.server)
+    row(key = "account") {
+      JellyfinTile()
+      Column(
+        Modifier
+          .weight(1f)
+          .padding(vertical = Spacing.xxs)
+          .semantics(mergeDescendants = true) { contentDescription = "$serverName, $spoken" },
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
+        Text(serverName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+          resources.getString(R.string.settings_account_detail, session.userName, host ?: session.server),
+          style = TypeRole.rowDetail.style,
+          color = NavigatorTheme.palette.mutedForeground,
+          maxLines = 1,
+          overflow = TextOverflow.MiddleEllipsis,
+        )
+      }
+    }
+    if (quickConnectEnabled) {
+      navigationRow(key = "authorize", label = resources.getString(R.string.settings_authorize_device), onClick = onAuthorize)
+    }
+    toggleRow(
+      key = "home-library-only",
+      label = resources.getString(R.string.settings_home_library_only),
+      checked = homeLibraryOnly,
+      onChange = onHomeLibraryOnly,
     )
   }
 }
 
-@Preview
+/** The Jellyfin mark on a rounded tile, the size of a Settings row icon. */
 @Composable
-private fun SettingsScreenPreview() {
-  NavigatorTheme(darkTheme = false) { SettingsScreen() }
+private fun JellyfinTile() {
+  val palette = NavigatorTheme.palette
+  Box(
+    Modifier
+      .size(30.dp)
+      .background(palette.foreground, RoundedCornerShape(7.dp)),
+    contentAlignment = Alignment.Center,
+  ) {
+    JellyfinMark(size = 20.dp, color = palette.background)
+  }
 }
+
+/** The host of a server address, for the account line ("demo.jellyfin.org"). */
+internal fun hostOf(server: String): String? = runCatching { URI(server).host }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+/** Licenses, the app version and the TMDB attribution. */
+private fun LazyListScope.aboutSection(resources: Resources, onLicenses: () -> Unit) {
+  // TODO(tmdb-logo): show the TMDB logo above the attribution once it is added as a drawable.
+  groupedSection(
+    key = "about",
+    header = resources.getString(R.string.settings_about_header),
+    footer = resources.getString(R.string.settings_attribution),
+  ) {
+    navigationRow(key = "licenses", label = resources.getString(R.string.licenses_page_title), onClick = onLicenses)
+    valueRow(
+      key = "version",
+      label = resources.getString(R.string.settings_version),
+      value = versionLabel(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong()),
+    )
+  }
+}
+
+/** Sign out, alone at the end of the list in red, as on an Apple Account page. */
+private fun LazyListScope.signOutSection(
+  resources: Resources,
+  session: StoredSession,
+  haptics: HapticsService,
+  state: SettingsViewModel.SignOutState,
+  onSignOut: () -> Unit,
+) {
+  groupedSection(
+    key = "sign-out",
+    footer = if (state.failed) resources.getString(R.string.settings_sign_out_failed) else null,
+    footerIsError = true,
+  ) {
+    buttonRow(
+      key = "sign-out",
+      label = resources.getString(R.string.settings_sign_out),
+      color = { NavigatorTheme.palette.destructive },
+      working = state.working,
+      onClick = {
+        haptics.play(HapticFeedback.selection)
+        onSignOut()
+      },
+    )
+  }
+}
+
+// MARK: Previews
+
+@Composable
+private fun SettingsPreview(signedIn: Boolean, dark: Boolean) {
+  val store = remember { InMemorySettingsStore() }
+  val secure = remember { InMemorySecureStore() }
+  val metadata = remember { MetadataSettings(store = secure).apply { restore() } }
+  val model = remember {
+    val keychain = KeychainStore(store = secure)
+    if (signedIn) {
+      keychain.save(StoredSession("https://demo.jellyfin.org", "Living room", "u1", "ayaan", "token", "device"))
+    }
+    AppModel(
+      keychain = keychain,
+      clientInfo = JellyfinService.ClientInfo(name = "Navigator", version = "0.1.0", deviceName = "Preview"),
+      defaults = store,
+      metadataSettings = metadata,
+    ).apply { restore() }
+  }
+  NavigatorTheme(darkTheme = dark) {
+    CompositionLocalProvider(LocalAppRouter provides AppRouter()) {
+      SettingsContent(
+        appModel = model,
+        appSettings = remember { AppSettings(store) },
+        metadataSettings = metadata,
+        playbackPreferences = model.playbackPreferences,
+        server = null,
+        autoplay = ServerSettingsController.AutoplayState(load = ServerSettingsController.Autoplay.Loaded(true)),
+        tracks = ServerSettingsController.TracksState(value = TrackPreferences(audioLanguage = "eng", playDefaultAudio = false)),
+        quickConnectEnabled = true,
+        signOut = SettingsViewModel.SignOutState(),
+        onSignOut = {},
+      )
+    }
+  }
+}
+
+@Preview(heightDp = 1600)
+@Composable
+private fun SettingsSignedInPreview() = SettingsPreview(signedIn = true, dark = false)
+
+@Preview(heightDp = 900)
+@Composable
+private fun SettingsSignedOutDarkPreview() = SettingsPreview(signedIn = false, dark = true)
