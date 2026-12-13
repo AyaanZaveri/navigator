@@ -15,7 +15,11 @@ struct HomeView: View {
     /// The new store whose first hero backdrop is warmed, or that gave up
     /// waiting for it.
     @State private var readyStore: ObjectIdentifier?
-    @State private var heroSize: CGSize = .zero
+    @State private var warmMetrics: LayoutMetrics?
+    /// False until the first rows' hero and Continue Watching art is warm.
+    /// Until then the skeleton covers the rows, which lay out and start
+    /// loading underneath it.
+    @State private var launched = false
 
     private var displayedStore: HomeStore {
         let next = model.homeStore
@@ -35,9 +39,13 @@ struct HomeView: View {
                 }
                 .id(ObjectIdentifier(store))
                 .transition(.opacity)
+                if !launched {
+                    HomeLaunchSkeleton(metrics: metrics)
+                        .transition(.opacity)
+                }
             }
             .animation(Motion.easeOut(0.3), value: ObjectIdentifier(store))
-            .onChange(of: CGSize(width: metrics.width, height: metrics.heroHeight), initial: true) { heroSize = $1 }
+            .onChange(of: metrics, initial: true) { warmMetrics = $1 }
             .sheet(isPresented: $showsSignIn, onDismiss: { offeredSignIn = true }) {
                 #if os(iOS)
                 // Mobile shows a dialog on wide windows and a drawer on phones.
@@ -52,6 +60,10 @@ struct HomeView: View {
         .onChange(of: ObjectIdentifier(displayedStore), initial: true) { shownStore = displayedStore }
         .task(id: WarmKey(store: ObjectIdentifier(model.homeStore), hasContent: model.homeStore.content != nil)) {
             await warmFirstHero()
+        }
+        .onChange(of: model.homeStore.error != nil, initial: true) { _, failed in
+            // an error message replaces the rows, so there is nothing to warm.
+            if failed { finishLaunch() }
         }
         .task(id: model.phase) {
             if model.phase == .signedOut, !offeredSignIn {
@@ -77,23 +89,80 @@ private struct WarmKey: Hashable {
 
 extension HomeView {
     /// Makes the new store's first hero backdrop ready to draw whole, so the
-    /// crossfade lands on artwork and not on a blank hero. Waits at most
-    /// 1.5 seconds, then shows the new rows anyway.
+    /// crossfade lands on artwork and not on a blank hero. The first Continue
+    /// Watching backdrops and the logos over them warm with it, so they draw
+    /// on the first frame instead of a moment after it. A store swap waits at
+    /// most 1.5 seconds, while the old rows stay on screen; launch waits at
+    /// most 0.8 seconds under the skeleton. Then the new rows show anyway.
     fileprivate func warmFirstHero() async {
         let next = model.homeStore
         guard let content = next.content, readyStore != ObjectIdentifier(next) else { return }
-        if shownStore !== next, let first = content.featured.first,
-           let url = ArtworkURL.hero(first.title).first, heroSize.width > 0 {
-            let size = heroSize
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { await ProgressiveArtwork.prewarm(url, quality: .carousel, size: size) }
-                group.addTask { try? await Task.sleep(for: .seconds(1.5)) }
-                await group.next()
-                group.cancelAll()
+        if shownStore !== next || !launched, let metrics = warmMetrics {
+            let metadata = model.metadataSettings.client
+            // the provider copy in memory, as the hero and cards draw it.
+            func merged(_ entry: CatalogEntry) -> CatalogTitle {
+                CatalogTitle.merge(entry.title, entry.memoryDetail(metadata: metadata)) ?? entry.title
             }
+            let hero = content.featured.first.map(merged)
+            let backdrop = hero.flatMap { ArtworkURL.hero($0).first }
+            let resumes = content.continueWatching.filter { $0.state == .resume }.prefix(3).map { merged($0.entry) }
+            // the first source each continue watching card tries, as ContinueCard orders them.
+            let resumeBackdrops = resumes.compactMap {
+                (ArtworkURL.candidates([$0.textlessBackdrop], usage: .episode)
+                    + ArtworkURL.candidates([$0.backdrop, $0.poster], usage: .episode)).first
+            }
+            let logos = Array(Set([hero?.logo].compactMap { $0 } + resumes.compactMap {
+                $0.logo ?? URL(string: "https://images.metahub.space/logo/medium/\($0.id)/img")
+            }))
+            let heroSize = CGSize(width: metrics.width, height: metrics.heroHeight)
+            let resumeSize = CGSize(width: metrics.continueWidth, height: (metrics.continueWidth * 9 / 16).rounded())
+            let wait: Duration = launched ? .seconds(1.5) : .milliseconds(800)
+            // unstructured, so a slow download keeps filling the cache after the wait ends.
+            let warm = Task {
+                await withTaskGroup(of: Void.self) { group in
+                    if let backdrop {
+                        group.addTask { await ProgressiveArtwork.prewarm(backdrop, quality: .carousel, size: heroSize) }
+                    }
+                    for url in resumeBackdrops {
+                        group.addTask { await ProgressiveArtwork.prewarm(url, quality: .resume, size: resumeSize) }
+                    }
+                    for logo in logos {
+                        group.addTask { _ = await ImagePipeline.shared.wordmark(for: logo) }
+                    }
+                }
+            }
+            await TaskDeadline.wait(for: warm, within: wait)
         }
         guard !Task.isCancelled, model.homeStore === next else { return }
         readyStore = ObjectIdentifier(next)
+        finishLaunch()
+    }
+
+    /// Dissolves the launch skeleton into the rows under it.
+    fileprivate func finishLaunch() {
+        guard !launched else { return }
+        // opacity only, so it fades under reduce motion too.
+        withAnimation(Motion.easeOut(0.3)) { launched = true }
+    }
+}
+
+/// The launch cover: the loading hero and a rail, laid out as the empty
+/// feed draws them, over the background.
+private struct HomeLaunchSkeleton: View {
+    let metrics: LayoutMetrics
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HomeLoadingHero(metrics: metrics)
+            HomeLoadingRail(metrics: metrics)
+                .padding(.top, metrics.isRoomy ? 16 : 8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Palette.background)
+        #if os(iOS)
+        .ignoresSafeArea(edges: [.top, .bottom])
+        #endif
+        .allowsHitTesting(false)
     }
 }
 
@@ -285,7 +354,9 @@ private struct HomeLoadingHero: View {
 
     var body: some View {
         VStack(alignment: metrics.isWide ? .leading : .center, spacing: 18) {
-            placeholder(min(metrics.logoSize.width, 240), height: 64, radius: 12)
+            // no logo block: logos vary in shape, so a block where one lands
+            // reads as one more blink when it swaps. the fixed-size facts,
+            // play button and dot rail keep their silhouettes.
             placeholder(min(metrics.logoSize.width, 190), height: 12, radius: 6)
             placeholder(128, height: 48, radius: 24)
             placeholder(142, height: 28, radius: 14)
