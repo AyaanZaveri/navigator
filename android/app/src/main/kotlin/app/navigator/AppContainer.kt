@@ -20,6 +20,7 @@ import app.navigator.core.SkipTimingProviders
 import app.navigator.core.StartupCache
 import app.navigator.platform.KeystoreSecureStore
 import app.navigator.platform.SharedPreferencesSettingsStore
+import app.navigator.platform.downloads.DownloadDriver
 import app.navigator.ui.components.ImagePipeline
 import app.navigator.ui.components.PlainLogos
 import app.navigator.ui.components.PosterCrop
@@ -105,6 +106,8 @@ class AppContainer(
       PlainLogos.install(PlainLogos(store = settingsStore, session = http))
       // title prefetch warms pages with the title page's own loading and artwork rules.
       TitlePrefetch.shared.page = TitlePageRules(settingsStore)
+      // downloads: installs DownloadManager.shared with its wi-fi gated transport (platform/downloads).
+      DownloadDriver.install(app, http)
       return AppContainer(
         settingsStore = settingsStore,
         secureStore = secureStore,
@@ -115,7 +118,10 @@ class AppContainer(
           deviceName = deviceName(app),
         ),
         imageLoader = imageLoader,
-      )
+      ).also {
+        // downloads: account activation, progress sync, resume after a restart and the foreground service.
+        DownloadDriver.start(app, it.appModel)
+      }
     }
 
     /** Coil with the shared client and caches sized like the Swift app's `URLCache`. */

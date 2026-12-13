@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Downloads: the tab, the offline title page, the Download pill, the ring and the notification. -->
+<resources>
+    <!-- notification -->
+    <string name="downloads_notification_channel">Downloads</string>
+    <string name="downloads_notification_channel_description">Progress of the movies and episodes you download.</string>
+    <plurals name="downloads_notification_items">
+        <item quantity="one">Downloading %d item</item>
+        <item quantity="other">Downloading %d items</item>
+    </plurals>
+    <string name="downloads_notification_episode">%1$s · %2$s</string>
+    <string name="downloads_notification_progress">%1$d%% · %2$s of %3$s</string>
+    <string name="downloads_notification_waiting">Waiting for Wi-Fi</string>
+    <string name="downloads_action_pause">Pause</string>
+    <string name="downloads_action_cancel">Cancel</string>
+
+    <!-- phases -->
+    <string name="downloads_phase_none">Download</string>
+    <string name="downloads_phase_preparing">Starting</string>
+    <string name="downloads_phase_queued">Queued</string>
+    <string name="downloads_phase_waiting">Waiting for network</string>
+    <string name="downloads_phase_transferring">Downloading</string>
+    <string name="downloads_phase_paused">Paused</string>
+    <string name="downloads_phase_failed">Download failed</string>
+    <string name="downloads_phase_ready">Downloaded</string>
+    <string name="downloads_phase_spoken_percent">%1$s, %2$d percent</string>
+    <string name="downloads_percent">%d%%</string>
+</resources>
