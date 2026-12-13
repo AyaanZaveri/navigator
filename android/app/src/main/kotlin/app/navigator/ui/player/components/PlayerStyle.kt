@@ -1,0 +1,219 @@
+package app.navigator.ui.player.components
+
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.navigator.core.IconElement
+import app.navigator.core.Lucide
+import app.navigator.core.SVGPath
+import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.toComposePath
+import app.navigator.ui.theme.Motion
+import app.navigator.ui.theme.NavigatorFace
+import app.navigator.ui.theme.TypeRole
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Colour for the player chrome, from `PlayerStyle.swift` and the mobile
+ * player components. The player is always dark, whatever the app's
+ * appearance, so these are fixed values and not palette tokens.
+ */
+object PlayerColors {
+  /** The top and bottom legibility gradient behind the chrome. */
+  val scrim: Brush = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = 0.49f),
+    0.22f to Color.Black.copy(alpha = 0.22f),
+    0.56f to Color.Black.copy(alpha = 0.22f),
+    0.78f to Color.Black.copy(alpha = 0.56f),
+    1f to Color.Black.copy(alpha = 0.88f),
+  )
+
+  val time: Color = Color.White.copy(alpha = 0.72f)
+  val metadata: Color = Color.White.copy(alpha = 0.78f)
+
+  /** The static translucent fill of round chrome controls (mobile DESIGN.md: never blur the video). */
+  val controlFill: Color = Color(26, 26, 30).copy(alpha = 0.8f)
+
+  /** Status pills: "2× speed", "Buffering…", "+10s". */
+  val statusFill: Color = Color(18, 18, 22).copy(alpha = 0.84f)
+
+  /** The drawer, the speed menu and the Up Next card: fully opaque. */
+  val drawerFill: Color = Color(20, 20, 24)
+
+  val drawerSection: Color = Color.White.copy(alpha = 0.58f)
+  val drawerDetail: Color = Color.White.copy(alpha = 0.58f)
+  val drawerRow: Color = Color.White.copy(alpha = 0.92f)
+  val drawerSelectedFill: Color = Color.White.copy(alpha = 0.14f)
+  val drawerIcon: Color = Color.White.copy(alpha = 0.62f)
+
+  /** The dim behind an open drawer, over the video. */
+  val drawerDim: Color = Color.Black.copy(alpha = 0.3f)
+}
+
+/**
+ * Every text style in the player, one per style in `PlayerFont` in
+ * `PlayerStyle.swift`. Sizes are sp, so they follow the system font size,
+ * except subtitles, which are sized by the window.
+ */
+object PlayerType {
+  // tabular figures, so a ticking clock never changes width.
+  private const val tabular = "tnum"
+
+  /** The show or movie name: 22 on phones, 28 on tablets, tracking -0.3. */
+  fun title(size: Float, lineHeight: Float): TextStyle =
+    TypeRole(NavigatorFace.semibold, size, lineHeight, -0.3f / size).style
+
+  /** The year or episode line above the title. */
+  val metadata: TextStyle = TypeRole(NavigatorFace.medium, 14f).style
+  val time: TextStyle = TypeRole(NavigatorFace.semibold, 13f).style.copy(fontFeatureSettings = tabular)
+  val status: TextStyle = TypeRole(NavigatorFace.semibold, 13f).style.copy(fontFeatureSettings = tabular)
+  val speedBadge: TextStyle = TypeRole(NavigatorFace.semibold, 12f).style.copy(fontFeatureSettings = tabular)
+  val errorTitle: TextStyle = TypeRole(NavigatorFace.semibold, 18f).style
+  val errorDetail: TextStyle = TypeRole(NavigatorFace.regular, 14f, 20f).style
+  val retry: TextStyle = TypeRole(NavigatorFace.semibold, 15f).style
+  val loadingTitle: TextStyle = TypeRole(NavigatorFace.semibold, 24f).style
+  val drawerTitle: TextStyle = TypeRole(NavigatorFace.semibold, 17f).style
+  val drawerSection: TextStyle = TypeRole(NavigatorFace.semibold, 12f).style
+  val drawerRow: TextStyle = TypeRole(NavigatorFace.medium, 15f).style
+  val drawerDetail: TextStyle = TypeRole(NavigatorFace.regular, 13f).style.copy(fontFeatureSettings = tabular)
+  val drawerEmpty: TextStyle = TypeRole(NavigatorFace.regular, 14f, 20f).style
+  val speedRow: TextStyle = TypeRole(NavigatorFace.medium, 15f).style.copy(fontFeatureSettings = tabular)
+  fun skipPill(size: Float): TextStyle = TypeRole(NavigatorFace.semibold, size).style
+  val upNextCaption: TextStyle = TypeRole(NavigatorFace.medium, 12f).style
+  val upNextTitle: TextStyle = TypeRole(NavigatorFace.semibold, 15f, 20f).style
+  val upNextAction: TextStyle = TypeRole(NavigatorFace.semibold, 14f).style
+  val upNextTimer: TextStyle = TypeRole(NavigatorFace.medium, 12f).style.copy(fontFeatureSettings = tabular)
+}
+
+/** Durations from the Swift chrome, on the app's ease-out curve. */
+object PlayerMotion {
+  /** cubic-bezier(0.23, 1, 0.32, 1), the overlay ease. */
+  fun <T> ease(durationMillis: Int): TweenSpec<T> = tween(durationMillis, easing = Motion.easeOutCurve)
+
+  /** Chrome fades in over 200ms and out over 160ms: exits run shorter than enters. */
+  const val chromeIn: Int = 200
+  const val chromeOut: Int = 160
+
+  /** The title and utility row: a little quicker, so they leave first while scrubbing. */
+  const val secondaryIn: Int = 180
+  const val secondaryOut: Int = 120
+
+  /** Status pills. */
+  const val pillIn: Int = 140
+  const val pillOut: Int = 120
+
+  /** The drawer opens on a 0.45 s spring with no bounce and closes on 0.3 s. */
+  const val drawerOpenSeconds: Float = 0.45f
+  const val drawerCloseSeconds: Float = 0.3f
+}
+
+/**
+ * The one place the player draws icons: Lucide icons from the shared set,
+ * plus the four the shared set lacks (picture in picture, skip forward,
+ * minus and plus), drawn from their Lucide path data. Mapping and sizes
+ * follow `PlayerIcons.swift`.
+ */
+enum class PlayerIcon(internal val lucide: Lucide?, internal val paths: List<String> = emptyList()) {
+  close(Lucide.x),
+  play(Lucide.play),
+  pause(Lucide.pause),
+  replay(Lucide.rotateCcw),
+  chevronsLeft(Lucide.chevronsLeft),
+  chevronsRight(Lucide.chevronsRight),
+  fastForward(Lucide.fastForward),
+  captions(Lucide.captions),
+  captionsOff(Lucide.captionsOff),
+  listVideo(Lucide.listVideo),
+  check(Lucide.check),
+  circleHelp(Lucide.circleHelp),
+  clapperboard(Lucide.clapperboard),
+  earth(Lucide.globe2),
+  gauge(Lucide.gauge),
+  fitScan(Lucide.scan),
+  fitCrop(Lucide.crop),
+  fitStretch(Lucide.moveHorizontal),
+  seekBack(Lucide.seek10Backward),
+  seekForward(Lucide.seek10Forward),
+  pip(null, listOf("M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4", "M14 13h6a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z")),
+  skipForward(null, listOf("M21 4v16", "M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .01-3.437z")),
+  minus(null, listOf("M5 12h14")),
+  plus(null, listOf("M5 12h14", "M12 5v14")),
+  ;
+
+  /** Mobile fills these with the icon colour. */
+  val filled: Boolean get() = this == play || this == pause || this == fastForward
+
+  /** The stroke width on the 24-point grid: the custom seek glyphs use 1.75. */
+  val strokeWidth: Float get() = if (this == seekBack || this == seekForward) 1.75f else 2f
+}
+
+/** Draws a [PlayerIcon] at [size]. Decorative: label the control that holds it. */
+@Composable
+fun PlayerIconView(
+  icon: PlayerIcon,
+  modifier: Modifier = Modifier,
+  size: Dp = 20.dp,
+  color: Color = Color.White,
+  strokeWidth: Float? = null,
+) {
+  val lucide = icon.lucide
+  if (lucide != null) {
+    LucideIcon(lucide, modifier, size = size, strokeWidth = strokeWidth ?: icon.strokeWidth, filled = icon.filled, tint = color)
+    return
+  }
+  val path = PlayerIconPaths.path(icon)
+  val width = strokeWidth ?: icon.strokeWidth
+  Canvas(modifier.size(size).clearAndSetSemantics { }) {
+    val scale = minOf(this.size.width, this.size.height) / 24f
+    translate(left = (this.size.width - 24f * scale) / 2f, top = (this.size.height - 24f * scale) / 2f) {
+      scale(scale, pivot = Offset.Zero) {
+        if (icon.filled) drawPath(path, color, style = Fill)
+        drawPath(path, color, style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+      }
+    }
+  }
+}
+
+private object PlayerIconPaths {
+  private val cache = ConcurrentHashMap<PlayerIcon, Path>()
+
+  fun path(icon: PlayerIcon): Path = cache.getOrPut(icon) {
+    SVGPath.path(icon.paths.map { IconElement.Path(it) }).toComposePath()
+  }
+}
+
+/** The framing modes the fit button cycles, mapped from the engine's `PlayerVideoFit`. */
+@Immutable
+enum class PlayerFraming {
+  fit,
+  fill,
+  stretch,
+  ;
+
+  val next: PlayerFraming get() = entries[(ordinal + 1) % entries.size]
+
+  internal val icon: PlayerIcon
+    get() = when (this) {
+      fit -> PlayerIcon.fitScan
+      fill -> PlayerIcon.fitCrop
+      stretch -> PlayerIcon.fitStretch
+    }
+}
