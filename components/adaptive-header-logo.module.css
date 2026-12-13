@@ -2,9 +2,10 @@
     position: relative;
     display: block;
     /* the diagonal spindle covers about a third of its box, so it needs a
-       larger frame than a square glyph to balance the 44px search field. */
-    width: 2.25rem;
-    height: 2.25rem;
+       larger frame than a square glyph. 40px matches the avatar at the other
+       end of the header and balances the 44px search field. */
+    width: 2.5rem;
+    height: 2.5rem;
     isolation: isolate;
 }
 
