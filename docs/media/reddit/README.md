@@ -1,13 +1,13 @@
 # Navigator for iPhone and iPad
 
-Use the **16:9 launch film** for the [native Apple client](../../../apple/README.md) on the web and in landscape players. The square edit gives the phone more space in a narrow feed. The dark edit runs for 50.7 seconds. The light edit runs for 48 seconds. Both formats play at 60 fps without sound.
+Use the **16:9 launch film** for the [native Apple client](../../../apple/README.md) on the web and in landscape players. The square edit gives the phone more space in a narrow feed. The dark edit runs for 52.7 seconds. The light edit runs for 48 seconds. Both formats play at 60 fps without sound.
 
 | Theme | 1920 × 1080 | 1080 × 1080 |
 | --- | --- | --- |
 | Dark | [Film](dark/demo-16x9.mp4) · [Thumbnail](dark/thumbnail-16x9.png) | [Film](dark/demo.mp4) · [Thumbnail](dark/thumbnail.png) |
 | Light | [Film](light/demo-16x9.mp4) · [Thumbnail](light/thumbnail-16x9.png) | [Film](light/demo.mp4) · [Thumbnail](light/thumbnail.png) |
 
-The dark films show the Spindle logo beside both devices in widescreen and above them in square. The dark thumbnails show the iPad and iPhone at 9.70 seconds. The light thumbnails show the earlier edit at 11.95 seconds.
+The dark films show the Spindle logo beside both devices in widescreen and above them in square. The dark thumbnails show the iPad and iPhone at 11.70 seconds. The light thumbnails show the earlier edit at 11.95 seconds.
 
 ## Reddit galleries
 
