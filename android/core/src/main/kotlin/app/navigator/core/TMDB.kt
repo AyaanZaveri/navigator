@@ -34,6 +34,7 @@ public data class MovieCollection(
 }
 
 /** The art a poster card draws: a textless poster with the logo over it. */
+@Serializable
 public data class CardArtwork(
   val textlessPoster: String? = null,
   /** A backdrop with no language, for a card when no textless poster exists. */

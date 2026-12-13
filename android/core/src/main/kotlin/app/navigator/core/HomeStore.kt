@@ -23,6 +23,8 @@ public class HomeStore(
   private val cache: StartupCache = StartupCache.shared,
   private val includeNextUp: Boolean = true,
   private val libraryOnly: Boolean = true,
+  private val details: HomeDetailCache = HomeDetailCache.shared,
+  private val cardArtwork: CardArtworkCache = CardArtworkCache.shared,
 ) {
   private val _content = MutableStateFlow<LibraryHomeContent?>(null)
   public val content: StateFlow<LibraryHomeContent?> = _content.asStateFlow()
@@ -39,6 +41,9 @@ public class HomeStore(
   private var hiddenEpisodeIDs: List<String> = emptyList()
   private var updatedAt: Instant? = null
   private var isActive = true
+  // what the record on disk holds, so a save that would change nothing is skipped.
+  private var savedDetails: List<CatalogTitle> = emptyList()
+  private var savedArtwork: Map<String, CardArtwork> = emptyMap()
 
   /** Publishes the disk snapshot before any network work. */
   public suspend fun restore() {
@@ -47,8 +52,17 @@ public class HomeStore(
     // Rows saved under the other catalog setting are not this Home.
     if (!((cached.libraryOnly ?: true) == libraryOnly || library == null)) return
     if (!isActive || _content.value != null) return
+    val seeds = restoredDetails(cached)
+    if (!isActive || _content.value != null) return
     hiddenEpisodeIDs = cached.hiddenEpisodeIDs
     updatedAt = cached.updatedAt
+    // the provider copies go into the memory caches before the rows publish,
+    // so the first frame of the hero, continue watching and poster cards
+    // reads the selected provider's artwork, not the summary's.
+    savedDetails = cached.details.orEmpty()
+    savedArtwork = cached.cardArtwork.orEmpty()
+    details.seed(seeds, revision = titleRevision)
+    cardArtwork.seed(savedArtwork)
     var restored = cached.content
     if (!includeNextUp) {
       restored = restored.copy(
@@ -146,6 +160,19 @@ public class HomeStore(
   }
 
   /**
+   * Saves the provider copies and card artwork that Home's cards loaded
+   * since the last save, with the rows, so the next launch draws them at
+   * once. Does nothing when the snapshot would not change.
+   */
+  public suspend fun saveDetails() {
+    if (!isActive) return
+    val content = _content.value ?: return
+    val (titles, artwork) = snapshot(content)
+    if (titles == savedDetails && artwork == savedArtwork) return
+    persist()
+  }
+
+  /**
    * Call when a new store replaces this one. Its cache stays, and an
    * in-flight refresh cannot publish or save.
    */
@@ -164,11 +191,50 @@ public class HomeStore(
     _error.value = null
     updatedAt = null
     hiddenEpisodeIDs = emptyList()
+    savedDetails = emptyList()
+    savedArtwork = emptyMap()
     runCatchingCancellable { cache.clearHome(scope) }
+  }
+
+  /**
+   * The provider copies to seed at launch: the record's, then the title
+   * cache's for any hero or Continue Watching title the record lacks (a
+   * record saved before it kept copies, or a title page loaded it since).
+   * With Jellyfin as the source, library titles keep the server's copy.
+   */
+  private suspend fun restoredDetails(record: StartupCache.HomeRecord): List<CatalogTitle> {
+    val wanted = providerTitles(record.content).map { it.kind to it.id }.toSet()
+    val saved = record.details.orEmpty().filter { (it.kind to it.id) in wanted }
+    val missing = wanted - saved.map { it.kind to it.id }.toSet()
+    val loaded = runCatchingCancellable { cache.titles(missing, titleRevision = titleRevision) }.getOrNull().orEmpty()
+    return saved + loaded
+  }
+
+  /** The hero and Continue Watching titles whose cards load the provider's copy (see `loadHomeDetail`). */
+  private fun providerTitles(content: LibraryHomeContent): List<CatalogTitle> {
+    val shown = content.featured + content.continueWatching.map { it.entry }
+    return unique(
+      shown.filterNot { metadata.usesLibraryMetadata && it.libraryItemID != null }.map { it.title },
+    ) { "${it.kind.rawValue}:${it.id}" }
+  }
+
+  /**
+   * The provider copies of the titles that load them on Home (the hero and
+   * Continue Watching), and the card artwork found for every title in it.
+   */
+  internal fun snapshot(content: LibraryHomeContent): Pair<List<CatalogTitle>, Map<String, CardArtwork>> {
+    val shown = content.featured + content.continueWatching.map { it.entry }
+    val titles = providerTitles(content).mapNotNull { title ->
+      // a home card needs no episode or cast lists, and they would crowd the record.
+      details.cached(title.kind, title.id, titleRevision)?.copy(episodes = null, seasons = null, people = null, castNames = null)
+    }
+    val cards = (shown + content.sections.flatMap { it.items }).map { "${it.title.kind.rawValue}:${it.title.id}" }.toSet()
+    return titles to cardArtwork.entries(cards)
   }
 
   private suspend fun persist() {
     val content = _content.value ?: return
+    val (titles, artwork) = snapshot(content)
     runCatchingCancellable {
       cache.saveHomeRecord(
         StartupCache.HomeRecord(
@@ -178,8 +244,12 @@ public class HomeStore(
           content = content,
           hiddenEpisodeIDs = hiddenEpisodeIDs,
           libraryOnly = libraryOnly,
+          details = titles.ifEmpty { null },
+          cardArtwork = artwork.ifEmpty { null },
         ),
       )
+      savedDetails = titles
+      savedArtwork = artwork
     }
   }
 }

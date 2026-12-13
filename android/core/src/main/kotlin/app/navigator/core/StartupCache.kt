@@ -98,8 +98,13 @@ public class StartupCache(private val directory: File) {
     try {
       write(record, HomeRecord.serializer(), url)
     } catch (tooLarge: EntryTooLarge) {
-      val compact = record.content.copy(index = null)
-      write(record.copy(content = compact), HomeRecord.serializer(), url)
+      val compact = record.copy(content = record.content.copy(index = null))
+      try {
+        write(compact, HomeRecord.serializer(), url)
+      } catch (stillTooLarge: EntryTooLarge) {
+        // the rows matter more than their provider copies, which load again.
+        write(compact.copy(details = null, cardArtwork = null), HomeRecord.serializer(), url)
+      }
     }
   }
 
@@ -107,6 +112,16 @@ public class StartupCache(private val directory: File) {
     mutex.withLock {
       titles(titleRevision, now).firstOrNull { it.title.id == imdbID && it.title.kind == kind }?.title
     }
+
+  /** The saved titles among these, by kind and IMDb ID, in one read. */
+  internal suspend fun titles(
+    keys: Set<Pair<CatalogKind, String>>,
+    titleRevision: Int = 0,
+    now: Instant = Instant.now(),
+  ): List<CatalogTitle> = mutex.withLock {
+    if (keys.isEmpty()) return@withLock emptyList()
+    titles(titleRevision, now).map { it.title }.filter { (it.kind to it.id) in keys }
+  }
 
   public suspend fun saveTitle(title: CatalogTitle, titleRevision: Int = 0, now: Instant = Instant.now()): Unit = mutex.withLock {
     if (!title.id.isIMDbID) return@withLock
@@ -176,6 +191,14 @@ public class StartupCache(private val directory: File) {
      * before this setting existed have none and were library only.
      */
     val libraryOnly: Boolean? = null,
+    /**
+     * The selected provider's copies of the hero and Continue Watching
+     * titles, so a launch draws their artwork on the first frame instead of
+     * the summary's and then a swap. Older records have none.
+     */
+    val details: List<CatalogTitle>? = null,
+    /** Poster card artwork found for the rows, by `CardArtworkCache` key. */
+    val cardArtwork: Map<String, CardArtwork>? = null,
   )
 
   @Serializable
