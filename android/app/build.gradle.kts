@@ -39,6 +39,15 @@ android {
 
   buildFeatures {
     compose = true
+    // SkipTimingProviders.appVersion and the jellyfin client info read BuildConfig.VERSION_NAME.
+    buildConfig = true
+  }
+
+  testOptions {
+    unitTests.all {
+      // the jvm tests use junit 5, like :core.
+      it.useJUnitPlatform()
+    }
   }
 
   packaging {
@@ -67,5 +76,16 @@ dependencies {
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.navigation3.runtime)
   implementation(libs.androidx.navigation3.ui)
+  implementation(libs.androidx.navigationevent.compose)
+  implementation(libs.coil.compose)
+  implementation(libs.coil.network.okhttp)
+  implementation(libs.haze)
+  implementation(libs.haze.blur)
   debugImplementation(libs.androidx.compose.ui.tooling)
+
+  testImplementation(kotlin("test"))
+  testImplementation(platform(libs.junit.bom))
+  testImplementation(libs.junit.jupiter)
+  testImplementation(libs.kotlinx.coroutines.test)
+  testRuntimeOnly(libs.junit.platform.launcher)
 }

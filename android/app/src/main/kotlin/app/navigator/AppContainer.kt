@@ -1,0 +1,143 @@
+package app.navigator
+
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.CreationExtras
+import app.navigator.core.AppModel
+import app.navigator.core.AppSettings
+import app.navigator.core.JellyfinService
+import app.navigator.core.KeychainStore
+import app.navigator.core.MetadataSettings
+import app.navigator.core.NavigatorHttp
+import app.navigator.core.PlaybackPreferences
+import app.navigator.core.SecureStore
+import app.navigator.core.SettingsStore
+import app.navigator.core.SkipTimingCache
+import app.navigator.core.SkipTimingProviders
+import app.navigator.core.StartupCache
+import app.navigator.platform.KeystoreSecureStore
+import app.navigator.platform.SharedPreferencesSettingsStore
+import coil3.ImageLoader
+import coil3.disk.DiskCache
+import coil3.memory.MemoryCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import java.io.File
+import okhttp3.OkHttpClient
+import okio.Path.Companion.toOkioPath
+
+/**
+ * The app's long-lived objects, made once by [NavigatorApplication]. This is
+ * manual dependency injection: screens and ViewModels read what they need
+ * from here instead of building their own.
+ *
+ * In a composable: `val container = LocalAppContainer.current`.
+ * In a ViewModel factory: `extras.appContainer` (see [appContainer]).
+ * Anywhere with a context: `context.appContainer`.
+ *
+ * It mirrors `NavigatorApp.init` in the Swift app: one `AppModel`, one
+ * `AppSettings`, and the shared image cache sized like its `URLCache`.
+ */
+class AppContainer(
+  /** `UserDefaults.standard`: settings, playback preferences, track choices. */
+  val settingsStore: SettingsStore,
+  /** The Keychain stand-in. Also installed as `SecureStore.default`. */
+  val secureStore: SecureStore,
+  /** The one OkHttp client. Jellyfin, metadata providers and Coil share its pool and cache. */
+  val http: OkHttpClient,
+  val clientInfo: JellyfinService.ClientInfo,
+  val imageLoader: ImageLoader,
+) {
+  /** Person-facing preferences: appearance, haptics, subtitles. */
+  val appSettings: AppSettings = AppSettings(settingsStore)
+
+  /** The metadata provider and its keys. Its secrets go in [secureStore]. */
+  val metadataSettings: MetadataSettings = MetadataSettings(session = http, store = secureStore)
+
+  /** The session and Home content. Call `restore()` once at launch (the root view does). */
+  val appModel: AppModel = AppModel(
+    keychain = KeychainStore(store = secureStore),
+    clientInfo = clientInfo,
+    defaults = settingsStore,
+    metadataSettings = metadataSettings,
+    http = http,
+  )
+
+  /** Skip segment actions, online skip timings and the still watching check. */
+  val playbackPreferences: PlaybackPreferences
+    get() = appModel.playbackPreferences
+
+  companion object {
+    /** The memory cache for decoded artwork, as the Swift `URLCache` memory capacity. */
+    const val IMAGE_MEMORY_BYTES: Long = 64L shl 20
+
+    /** The disk cache for artwork, as the Swift `URLCache` disk capacity. */
+    const val IMAGE_DISK_BYTES: Long = 512L shl 20
+
+    /**
+     * Builds the container and fills the platform seams `:core` leaves open
+     * (see android/.migration/migration_walkthrough.md, "Platform seams").
+     * Runs once, in `Application.onCreate`, before any screen exists.
+     */
+    fun create(context: Context): AppContainer {
+      val app = context.applicationContext
+      val secureStore = KeystoreSecureStore.create(app)
+      // core types that default to `SecureStore.default` (a `KeychainStore()`, say) now use the keystore.
+      SecureStore.default = secureStore
+      StartupCache.configureShared(File(app.cacheDir, "Navigator/Startup"))
+      SkipTimingCache.configureShared(File(app.cacheDir, "Navigator/SkipTimings"))
+      SkipTimingProviders.appVersion = BuildConfig.VERSION_NAME
+
+      val http = NavigatorHttp.default
+      return AppContainer(
+        settingsStore = SharedPreferencesSettingsStore.create(app),
+        secureStore = secureStore,
+        http = http,
+        clientInfo = JellyfinService.ClientInfo(
+          name = "Navigator",
+          version = BuildConfig.VERSION_NAME,
+          deviceName = deviceName(app),
+        ),
+        imageLoader = imageLoader(app, http),
+      )
+    }
+
+    /** Coil with the shared client and caches sized like the Swift app's `URLCache`. */
+    fun imageLoader(context: Context, http: OkHttpClient): ImageLoader =
+      ImageLoader.Builder(context)
+        .components { add(OkHttpNetworkFetcherFactory(callFactory = { http })) }
+        .memoryCache { MemoryCache.Builder().maxSizeBytes(IMAGE_MEMORY_BYTES).build() }
+        .diskCache {
+          DiskCache.Builder()
+            .directory(File(context.cacheDir, "Navigator/Images").toOkioPath())
+            .maxSizeBytes(IMAGE_DISK_BYTES)
+            .build()
+        }
+        // ArtworkImage owns the reveal, so a cache hit never replays a fade.
+        .build()
+
+    /** The name Jellyfin lists for this device: the one the person set, else the model. */
+    private fun deviceName(context: Context): String =
+      Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() }
+        ?: Build.MODEL
+  }
+}
+
+/** The container, for composables. [MainActivity] provides it at the root. */
+val LocalAppContainer = staticCompositionLocalOf<AppContainer> {
+  error("LocalAppContainer is not provided. MainActivity sets it at the root of the composition.")
+}
+
+/** The container from any context in this app. */
+val Context.appContainer: AppContainer
+  get() = (applicationContext as NavigatorApplication).container
+
+/**
+ * The container inside a ViewModel factory:
+ *
+ *     val viewModel: HomeViewModel = viewModel { HomeViewModel(appContainer.appModel) }
+ */
+val CreationExtras.appContainer: AppContainer
+  get() = (checkNotNull(this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]) as NavigatorApplication).container
