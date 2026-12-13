@@ -6,14 +6,23 @@ public struct MetadataClient: Sendable {
     private let session: URLSession
     private let http: CatalogHTTP
     private let cache: StartupCache?
+    private let details: TitleDetailCache?
+    private let cards: CardArtworkCache
     public let titleRevision: Int
+    public let tmdbRevision: Int
 
+    /// `details` and `cards` default to the app-wide memory caches only
+    /// when a disk cache is given, so tests stay isolated.
     public init(preferences: MetadataPreferences = .init(), session: URLSession? = nil,
-                cache: StartupCache? = nil, titleRevision: Int = 0) {
+                cache: StartupCache? = nil, titleRevision: Int = 0, tmdbRevision: Int = 0,
+                details: TitleDetailCache? = nil, cards: CardArtworkCache? = nil) {
         self.preferences = MetadataPreferences(provider: preferences.provider, tmdbToken: preferences.tmdbToken, mdbListKey: preferences.mdbListKey)
         self.session = session ?? CatalogHTTP.providerSession
         self.cache = cache
         self.titleRevision = titleRevision
+        self.tmdbRevision = tmdbRevision
+        self.details = details ?? (cache == nil ? nil : .shared)
+        self.cards = cards ?? (cache == nil ? CardArtworkCache(file: nil) : .shared)
         cinemeta = CinemetaClient(session: session)
         http = CatalogHTTP(session: session ?? CatalogHTTP.providerSession)
     }
@@ -25,8 +34,17 @@ public struct MetadataClient: Sendable {
     private var tmdb: TMDBClient? { preferences.tmdbToken.map { TMDBClient(token: $0, session: session) } }
     private var selectedTMDB: TMDBClient? { preferences.provider == .tmdb ? tmdb : nil }
 
+    /// The provider copy already in memory, without waiting, so a view
+    /// made again draws it on its first frame.
+    public func memoryTitle(kind: CatalogKind, imdbID: String) -> CatalogTitle? {
+        details?.cached(kind: kind, id: imdbID, revision: titleRevision)
+    }
+
     public func cachedTitle(kind: CatalogKind, imdbID: String) async -> CatalogTitle? {
-        await cache?.title(imdbID: imdbID, kind: kind, titleRevision: titleRevision)
+        if let memory = memoryTitle(kind: kind, imdbID: imdbID) { return memory }
+        let saved = await cache?.title(imdbID: imdbID, kind: kind, titleRevision: titleRevision)
+        if let saved { details?.put(saved, revision: titleRevision) }
+        return saved
     }
 
     public func title(kind: CatalogKind, imdbID: String) async throws -> CatalogTitle {
@@ -35,6 +53,7 @@ public struct MetadataClient: Sendable {
             let cached = await cachedTitle(kind: kind, imdbID: imdbID)
             let title = CatalogTitle.merge(cached, fresh) ?? fresh
             try Task.checkCancellation()
+            details?.put(title, revision: titleRevision)
             try? await cache?.saveTitle(title, titleRevision: titleRevision)
             return title
         } catch {
@@ -80,6 +99,60 @@ public struct MetadataClient: Sendable {
     public func cardArtwork(for title: CatalogTitle) async throws -> CardArtwork {
         guard let tmdb else { return CardArtwork() }
         return try await tmdb.cardArtwork(kind: title.kind, imdbID: title.id, tmdbID: title.tmdbID)
+    }
+
+    /// Whether a poster card for `title` looks its art up: TMDB titles
+    /// already carry their textless art.
+    public static func needsCardArtwork(_ title: CatalogTitle) -> Bool {
+        title.textlessPoster == nil && title.textlessBackdrop == nil && title.id.isIMDbID
+    }
+
+    public func cardArtworkKey(for title: CatalogTitle) -> String {
+        CardArtworkCache.key(kind: title.kind, id: title.id, tmdbRevision: tmdbRevision)
+    }
+
+    /// The card art already found for `title`, without waiting.
+    public func cachedCardArtwork(for title: CatalogTitle) -> CardArtwork? {
+        cards.cached(cardArtworkKey(for: title))
+    }
+
+    /// The card art for `title`, from the shared cache or one shared lookup.
+    public func sharedCardArtwork(for title: CatalogTitle) async -> CardArtwork? {
+        guard findsCardArtwork else { return nil }
+        return await cards.artwork(key: cardArtworkKey(for: title)) { [self] in try? await cardArtwork(for: title) }
+    }
+
+    static let cardArtworkWidth = 8
+
+    /// Looks up the card art of every title that needs it, in order, with
+    /// at most eight lookups in flight (TMDB allows about 40 a second, and
+    /// each lookup is one or two requests). Titles already found or in
+    /// flight are skipped. A lookup this starts finishes even when the
+    /// caller stops waiting.
+    public func prefetchCardArtwork(_ titles: [CatalogTitle]) async {
+        guard findsCardArtwork else { return }
+        await cards.restore()
+        var seen = Set<String>()
+        let wanted = titles.filter {
+            Self.needsCardArtwork($0) && seen.insert(cardArtworkKey(for: $0)).inserted && cachedCardArtwork(for: $0) == nil
+        }
+        guard !wanted.isEmpty else { return }
+        await withTaskGroup(of: Void.self) { group in
+            var queue = wanted.makeIterator()
+            for _ in 0..<Self.cardArtworkWidth {
+                guard let title = queue.next() else { break }
+                group.addTask { _ = await sharedCardArtwork(for: title) }
+            }
+            for await _ in group {
+                guard !Task.isCancelled, let title = queue.next() else { continue }
+                group.addTask { _ = await sharedCardArtwork(for: title) }
+            }
+        }
+    }
+
+    /// Reads the card art saved on disk, once per launch.
+    public func restoreCardArtwork() async {
+        await cards.restore()
     }
 
     public func movieCollection(for title: CatalogTitle) async throws -> MovieCollection? {

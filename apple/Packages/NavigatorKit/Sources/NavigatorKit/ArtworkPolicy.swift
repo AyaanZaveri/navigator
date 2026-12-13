@@ -116,6 +116,16 @@ public enum ArtworkURL {
         return result
     }
 
+    /// A logo sized for a poster card: TMDB's 500 pixel copy instead of
+    /// the original, which is often thousands of pixels wide. Cards keep
+    /// many logos decoded in memory, so each must stay small.
+    public static func cardLogo(_ url: URL) -> URL {
+        let text = url.absoluteString
+        let prefix = "https://image.tmdb.org/t/p/original/"
+        guard text.hasPrefix(prefix) else { return url }
+        return URL(string: "https://image.tmdb.org/t/p/w500/" + text.dropFirst(prefix.count)) ?? url
+    }
+
     /// The Home hero's backdrop order on iOS: the title's backdrop, the public
     /// Metahub backdrop, then a large poster rather than an empty hero.
     public static func hero(_ title: CatalogTitle) -> [URL] {

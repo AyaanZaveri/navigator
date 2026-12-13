@@ -52,11 +52,14 @@ struct StartupCacheTests {
         #expect(restored?.name == "Updated")
         #expect(restored?.logo == summary.logo)
         #expect(await cache.title(imdbID: "tt0", kind: .movie, titleRevision: 6, now: time + 2) == nil)
-        for number in 1...32 {
+        // a fresh instance reads what the first one wrote, not only its memory copy.
+        let reopened = StartupCache(directory: directory)
+        #expect(await reopened.title(imdbID: "tt0", kind: .movie, titleRevision: 5, now: time + 2)?.name == "Updated")
+        for number in 1...StartupCache.maxTitles {
             try await cache.saveTitle(.init(id: "tt\(number)", kind: .movie, name: "Movie"), titleRevision: 5, now: time + 2)
         }
         #expect(await cache.title(imdbID: "tt0", kind: .movie, titleRevision: 5, now: time + 2) == nil)
-        #expect(await cache.title(imdbID: "tt32", kind: .movie, titleRevision: 5, now: time + 2) != nil)
+        #expect(await cache.title(imdbID: "tt\(StartupCache.maxTitles)", kind: .movie, titleRevision: 5, now: time + 2) != nil)
     }
 
     @Test func libraryTitleRoundTripStaysInItsAccountAndRevision() async throws {

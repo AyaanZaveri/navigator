@@ -866,6 +866,7 @@ struct TitleToolbar: View {
 /// "More like this": titles similar to this one, as poster cards. A
 /// catalog page lists catalog titles, which open their own catalog page.
 private struct RelatedRail: View {
+    @Environment(AppModel.self) private var model
     private let items: [MediaItem]
     private let catalog: [CatalogEntry]
     let metrics: LayoutMetrics
@@ -901,6 +902,13 @@ private struct RelatedRail: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("title-recommendations")
+        .task(id: catalog.map(\.id)) {
+            // card art before the cards scroll in, so they draw composed.
+            let client = model.metadataSettings.client
+            await client.prefetchCardArtwork(catalog.map(\.title))
+            guard !Task.isCancelled else { return }
+            await CardArtWarmer.warm(rows: [catalog.map(\.title)], client: client, cardWidth: metrics.posterWidth)
+        }
     }
 }
 

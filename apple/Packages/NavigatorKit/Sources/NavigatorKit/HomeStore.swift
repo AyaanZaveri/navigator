@@ -38,17 +38,67 @@ public final class HomeStore {
               // Rows saved under the other catalog setting are not this Home.
               (cached.libraryOnly ?? true) == libraryOnly || library == nil,
               isActive, content == nil else { return }
-        hiddenEpisodeIDs = cached.hiddenEpisodeIDs
-        updatedAt = cached.updatedAt
         var restored = cached.content
         if !includeNextUp { restored.continueWatching.removeAll { $0.state == .nextUp } }
+        // the saved card art and provider copies go into memory before the
+        // rows publish, so the first frame draws composed posters and the
+        // provider's hero art, not the summary's and then a swap.
+        await metadata.restoreCardArtwork()
+        for title in providerTitles(restored) {
+            _ = await metadata.cachedTitle(kind: title.kind, imdbID: title.id)
+        }
+        guard isActive, content == nil else { return }
+        hiddenEpisodeIDs = cached.hiddenEpisodeIDs
+        updatedAt = cached.updatedAt
         content = restored
+    }
+
+    /// The hero and Continue Watching titles that load the provider's copy
+    /// (see `loadHomeDetail`). With Jellyfin as the source, library titles
+    /// keep the server's copy.
+    private func providerTitles(_ content: LibraryHomeContent) -> [CatalogTitle] {
+        let shown = content.featured + content.continueWatching.map(\.entry)
+        return shown.filter { !(metadata.usesLibraryMetadata && $0.libraryItemID != nil) }.map(\.title)
+    }
+
+    /// Titles whose poster cards look up card art, most visible first: the
+    /// first eight of every row, then the rest. Library rows drawn with the
+    /// server's art are skipped (HomeView's `showsServerArtwork`).
+    nonisolated static func cardArtworkTitles(_ content: LibraryHomeContent, usesLibraryMetadata: Bool,
+                                              visible: Int = 8) -> (first: [CatalogTitle], rest: [CatalogTitle]) {
+        let rows = content.sections
+            .filter { !($0.id.hasPrefix("jellyfin:") && usesLibraryMetadata) }
+            .map { $0.items.map(\.title) }
+        return (rows.flatMap { $0.prefix(visible) }, rows.flatMap { $0.dropFirst(visible) })
+    }
+
+    /// Finds the card art for the new rows before they publish, so cards
+    /// draw composed from their first frame. Waits for the visible titles
+    /// up to `deadline`; the rest keep loading into the shared cache.
+    private func prefetchCardArtwork(_ content: LibraryHomeContent, deadline: Duration) async {
+        guard metadata.findsCardArtwork else { return }
+        let (first, rest) = Self.cardArtworkTitles(content, usesLibraryMetadata: metadata.usesLibraryMetadata)
+        let metadata = metadata
+        let visible = Task { await metadata.prefetchCardArtwork(first) }
+        // unstructured, so the rows below the fold fill after this returns.
+        Task { await visible.value; await metadata.prefetchCardArtwork(rest) }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await visible.value }
+            group.addTask { try? await Task.sleep(for: deadline) }
+            await group.next()
+            group.cancelAll()
+        }
     }
 
     public func load(force: Bool = false) async {
         guard isActive else { return }
         await restore()
-        if !force, let updatedAt, updatedAt.timeIntervalSinceNow > (library == nil ? -300 : -60) { return }
+        if !force, let updatedAt, updatedAt.timeIntervalSinceNow > (library == nil ? -300 : -60) {
+            // a recent snapshot skips the network, but rows saved before
+            // their card art was found still fill it in now.
+            if let content { Task { await prefetchCardArtwork(content, deadline: .zero) } }
+            return
+        }
         await refresh()
     }
 
@@ -66,6 +116,11 @@ public final class HomeStore {
             } else {
                 try await metadata.loadPublicHome()
             }
+            try Task.checkCancellation()
+            guard isActive, generation == request else { return }
+            // with cached rows on screen there is time to wait; on a first
+            // launch the skeleton should not hang on slow lookups.
+            await prefetchCardArtwork(result, deadline: content == nil ? .milliseconds(1500) : .seconds(4))
             try Task.checkCancellation()
             guard isActive, generation == request else { return }
             let resumed = Set(result.continueWatching.filter { $0.state == .resume }.map(\.playableItem.id))

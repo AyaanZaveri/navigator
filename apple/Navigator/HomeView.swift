@@ -222,6 +222,18 @@ private struct HomeFeed: View {
         }
         .padding(.top, sections.isEmpty ? 0 : firstRailGap)
         .padding(.bottom, Spacing.s)
+        .task(id: "\(sections.map(\.id))-\(sections.map(\.items.count))-\(model.metadataSettings.tmdbRevision)") {
+            await warmPosters(sections)
+        }
+    }
+
+    /// Gets every rail's card art ready (`CardArtWarmer`). A second pass
+    /// picks up card art that landed after the rows published.
+    private func warmPosters(_ sections: [CatalogSection]) async {
+        let rows = sections.filter { !showsServerArtwork($0) }.map { $0.items.map(\.title) }
+        await CardArtWarmer.warm(rows: rows, client: model.metadataSettings.client, cardWidth: metrics.posterWidth)
+        guard (try? await Task.sleep(for: .seconds(4))) != nil else { return }
+        await CardArtWarmer.warm(rows: rows, client: model.metadataSettings.client, cardWidth: metrics.posterWidth)
     }
 
     /// With Jellyfin as the source, the library rows show the server's own
@@ -341,6 +353,15 @@ extension CatalogEntry {
         if let fresh = try? await metadata.title(kind: title.kind, imdbID: title.id), !Task.isCancelled {
             update(fresh)
         }
+    }
+
+    /// The provider copy already in memory, so a hero slide or card made
+    /// again draws it on its first frame. Nil where `loadHomeDetail` keeps
+    /// the server's copy.
+    @MainActor
+    func memoryDetail(metadata: MetadataClient) -> CatalogTitle? {
+        if metadata.usesLibraryMetadata, libraryItemID != nil { return nil }
+        return metadata.memoryTitle(kind: title.kind, imdbID: title.id)
     }
 
     /// The router still accepts the library summary used by the title and player screens.

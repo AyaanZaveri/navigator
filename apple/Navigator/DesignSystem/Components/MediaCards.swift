@@ -111,7 +111,7 @@ struct MediaCard: View {
                     .overlay(alignment: .bottom) {
                         VStack(spacing: (width * 0.055).rounded()) {
                             TitleWordmark(
-                                url: composed.logo,
+                                url: composed.logo.map(ArtworkURL.cardLogo),
                                 title: item.name,
                                 slot: CGSize(width: (width * 0.8).rounded(), height: (width * 0.34).rounded()),
                                 alignment: .bottom,
@@ -151,21 +151,30 @@ struct MediaCard: View {
     /// text reads worse than the studio poster.
     private var composed: (poster: URL, logo: URL?)? {
         guard let title = artworkTitle else { return nil }
-        if let poster = title.textlessPoster { return (poster, title.logo ?? foundArtwork?.logo) }
-        let logo = foundArtwork?.logo ?? title.logo
-        if let poster = foundArtwork?.textlessPoster { return (poster, logo) }
-        if let logo, let crop = croppedBackdrop { return (crop, logo) }
+        return Self.composed(title: title, found: foundArtwork ?? cachedArtwork)
+    }
+
+    static func composed(title: CatalogTitle, found: CardArtwork?) -> (poster: URL, logo: URL?)? {
+        if let poster = title.textlessPoster { return (poster, title.logo ?? found?.logo) }
+        let logo = found?.logo ?? title.logo
+        if let poster = found?.textlessPoster { return (poster, logo) }
+        if let logo, let crop = (found?.textlessBackdrop ?? title.textlessBackdrop).flatMap(PosterCrop.url(backdrop:)) {
+            return (crop, logo)
+        }
         return nil
     }
 
-    private var croppedBackdrop: URL? {
-        (foundArtwork?.textlessBackdrop ?? artworkTitle?.textlessBackdrop).flatMap(PosterCrop.url(backdrop:))
+    // read synchronously on every layout, so a card made again (rail
+    // recycling, scrolling back) draws the composed poster on its first
+    // frame instead of the plain one and then a dissolve.
+    private var cachedArtwork: CardArtwork? {
+        guard let title = artworkTitle, MetadataClient.needsCardArtwork(title) else { return nil }
+        return model.metadataSettings.client.cachedCardArtwork(for: title)
     }
 
     /// A TMDB title carries its textless art. A Cinemeta title looks it up.
     private var needsArtworkLookup: Bool {
-        guard let title = artworkTitle else { return false }
-        return title.textlessPoster == nil && title.textlessBackdrop == nil
+        artworkTitle.map(MetadataClient.needsCardArtwork) ?? false
     }
 
     private var artworkLookupID: String? {
@@ -176,11 +185,14 @@ struct MediaCard: View {
 
     private func findArtwork() async {
         guard let title = artworkTitle, needsArtworkLookup else { return }
-        let settings = model.metadataSettings
-        let client = settings.client
+        let client = model.metadataSettings.client
         guard client.findsCardArtwork else { foundArtwork = nil; return }
-        let key = "\(title.kind.rawValue):\(title.id)-\(settings.tmdbRevision)"
-        let found = await CardArtworkCache.shared.artwork(key: key) { try? await client.cardArtwork(for: title) }
+        // Home and Search usually found it before the card drew.
+        if let cached = client.cachedCardArtwork(for: title) {
+            foundArtwork = cached
+            return
+        }
+        let found = await client.sharedCardArtwork(for: title)
         // Swap in the textless poster or crop only once it can draw on the
         // first frame, so the card never blanks between the two posters.
         let poster = found?.textlessPoster
@@ -244,7 +256,8 @@ struct MediaCard: View {
             let target = try await service.playTarget(for: libraryItem)
             guard model.service?.session == service.session else { return }
             // the player reads the current resume position as it opens the default version.
-            let artwork = (catalog?.title ?? artworkTitle).map { PlayerArtwork(backdrop: ArtworkURL.hero($0).first, logo: $0.logo) }
+            // the cached candidate first, so the loading screen never loads one that failed.
+            let artwork = (catalog?.title ?? artworkTitle).map { PlayerArtwork.catalog($0) }
             onOpen?()
             router.open(.player(target, artwork: artwork))
         } catch {
@@ -330,25 +343,58 @@ struct PosterCardSkeleton: View {
     }
 }
 
-/// Card artwork lookups for titles without a textless poster, shared by
-/// every card, so a title in several rows looks up once.
-actor CardArtworkCache {
-    static let shared = CardArtworkCache()
-    private var found: [String: CardArtwork] = [:]
-    private var pending: [String: Task<CardArtwork?, Never>] = [:]
-
-    /// A failed lookup is not kept, so the next card tries again.
-    func artwork(key: String, lookup: @escaping @Sendable () async -> CardArtwork?) async -> CardArtwork? {
-        if let artwork = found[key] { return artwork }
-        let task = pending[key] ?? Task { await lookup() }
-        pending[key] = task
-        let artwork = await task.value
-        pending[key] = nil
-        if let artwork {
-            if found.count >= 600 { found.removeAll(keepingCapacity: true) }
-            found[key] = artwork
+/// Gets poster cards' art ready before they scroll into view: the cards
+/// near the screen get their logo decoded and measured and their poster
+/// decoded with its blur planes, so they draw whole on the first frame.
+/// The rest are downloaded to the disk cache only, which keeps memory low
+/// and still skips the network when they appear.
+@MainActor
+enum CardArtWarmer {
+    /// Warms `rows` of titles. `memory` cards at the start of each row are
+    /// decoded; every card is downloaded.
+    static func warm(rows: [[CatalogTitle]], client: MetadataClient, cardWidth: CGFloat, memory: Int = 10) async {
+        var decoded: [(poster: URL, logo: URL?)] = []
+        var downloaded: [URL] = []
+        for row in rows {
+            for (index, title) in row.enumerated() {
+                let found = MetadataClient.needsCardArtwork(title) ? client.cachedCardArtwork(for: title) : nil
+                guard let composed = MediaCard.composed(title: title, found: found) else { continue }
+                let logo = composed.logo.map(ArtworkURL.cardLogo)
+                if index < memory {
+                    decoded.append((composed.poster, logo))
+                } else {
+                    // a cropped backdrop is made on device from its source.
+                    downloaded.append(PosterCrop.source(of: composed.poster) ?? composed.poster)
+                    if let logo { downloaded.append(logo) }
+                }
+            }
         }
-        return artwork
+        let size = CGSize(width: cardWidth, height: (cardWidth * 1.5).rounded())
+        var jobs: [@Sendable @MainActor () async -> Void] = []
+        for art in decoded {
+            if let logo = art.logo, ImagePipeline.shared.cachedWordmark(logo) == nil {
+                jobs.append { _ = await ImagePipeline.shared.wordmark(for: logo) }
+            }
+            if ImagePipeline.shared.cached(art.poster) == nil {
+                jobs.append { await ProgressiveArtwork.prewarm(art.poster, quality: .poster, size: size) }
+            }
+        }
+        var seen = Set<URL>()
+        for url in downloaded where seen.insert(url).inserted && ImagePipeline.shared.cached(url) == nil {
+            jobs.append { await ImagePipeline.shared.download(url) }
+        }
+        // six at a time keeps the visible cards' own loads ahead.
+        await withTaskGroup(of: Void.self) { group in
+            var queue = jobs.makeIterator()
+            for _ in 0..<6 {
+                guard let job = queue.next() else { break }
+                group.addTask { await job() }
+            }
+            for await _ in group {
+                guard !Task.isCancelled, let job = queue.next() else { continue }
+                group.addTask { await job() }
+            }
+        }
     }
 }
 
@@ -373,7 +419,9 @@ struct ContinueCard: View {
 
     private var item: MediaItem { entry.playableItem }
     private var catalog: CatalogTitle {
-        CatalogTitle.merge(entry.entry.title, detail) ?? entry.entry.title
+        // the memory copy draws on a recycled card's first frame, before its task runs.
+        CatalogTitle.merge(entry.entry.title, detail ?? entry.entry.memoryDetail(metadata: model.metadataSettings.client))
+            ?? entry.entry.title
     }
 
     var body: some View {

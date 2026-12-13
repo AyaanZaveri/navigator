@@ -37,6 +37,14 @@ struct SearchView: View {
                                 .accessibilityIdentifier("search-discovery-heading")
                         }
                         results(layout: layout, phase: phase(for: request), discoveryReady: finishedDiscovery?.revision == discovery.revision)
+                        .task(id: cardTitles.map(\.id)) {
+                            // card art for the grid as results arrive, so cards draw composed.
+                            let client = model.metadataSettings.client
+                            await client.prefetchCardArtwork(cardTitles)
+                            guard !Task.isCancelled else { return }
+                            // the grid is one long row, so decode the first two screens.
+                            await CardArtWarmer.warm(rows: [cardTitles], client: client, cardWidth: layout.cardWidth, memory: 24)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, layout.gutter)
@@ -201,6 +209,12 @@ struct SearchView: View {
         haptics.play(.selection)
         store.selectFilter(filter)
         scrollPosition.scrollTo(edge: .top)
+    }
+
+    /// The titles the grid shows: the results, else the discovery row.
+    private var cardTitles: [CatalogTitle] {
+        let results = store.results.items(for: store.filter)
+        return (results.isEmpty ? store.discovery?.items ?? [] : results).map(\.title)
     }
 
     @ViewBuilder
