@@ -20,6 +20,9 @@ import app.navigator.core.SkipTimingProviders
 import app.navigator.core.StartupCache
 import app.navigator.platform.KeystoreSecureStore
 import app.navigator.platform.SharedPreferencesSettingsStore
+import app.navigator.ui.components.ImagePipeline
+import app.navigator.ui.components.PlainLogos
+import app.navigator.ui.components.PosterCrop
 import coil3.ImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
@@ -91,8 +94,13 @@ class AppContainer(
       SkipTimingProviders.appVersion = BuildConfig.VERSION_NAME
 
       val http = NavigatorHttp.default
+      val settingsStore = SharedPreferencesSettingsStore.create(app)
+      val imageLoader = imageLoader(app, http)
+      // cards and wordmarks reach these like the swift `.shared` singletons; previews leave them null.
+      ImagePipeline.install(ImagePipeline(app, imageLoader))
+      PlainLogos.install(PlainLogos(store = settingsStore, session = http))
       return AppContainer(
-        settingsStore = SharedPreferencesSettingsStore.create(app),
+        settingsStore = settingsStore,
         secureStore = secureStore,
         http = http,
         clientInfo = JellyfinService.ClientInfo(
@@ -100,14 +108,18 @@ class AppContainer(
           version = BuildConfig.VERSION_NAME,
           deviceName = deviceName(app),
         ),
-        imageLoader = imageLoader(app, http),
+        imageLoader = imageLoader,
       )
     }
 
     /** Coil with the shared client and caches sized like the Swift app's `URLCache`. */
     fun imageLoader(context: Context, http: OkHttpClient): ImageLoader =
       ImageLoader.Builder(context)
-        .components { add(OkHttpNetworkFetcherFactory(callFactory = { http })) }
+        .components {
+          add(OkHttpNetworkFetcherFactory(callFactory = { http }))
+          // poster crops have their own urls, so they cache and draw like any image.
+          add(PosterCrop.FetcherFactory())
+        }
         .memoryCache { MemoryCache.Builder().maxSizeBytes(IMAGE_MEMORY_BYTES).build() }
         .diskCache {
           DiskCache.Builder()
