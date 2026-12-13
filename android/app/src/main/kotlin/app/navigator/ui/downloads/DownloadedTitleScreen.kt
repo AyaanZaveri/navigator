@@ -318,6 +318,23 @@ object DownloadEpisodeFacts {
     }
   }
 
+  /** The facts for a file that may not exist yet: a lookup shows only its phase. */
+  fun factsOrPhase(context: Context, record: DownloadRecord?, phase: DownloadPhase): List<EpisodeFact> =
+    if (record != null) facts(context, record, phase) else context.getString(phase.label).let { listOf(EpisodeFact(text = it, spoken = it)) }
+
+  /**
+   * Shorter transfer lines, tried in order when the full one does not fit
+   * a narrow card: the amount saved with the speed, then the amount alone.
+   */
+  fun shorter(context: Context, record: DownloadRecord?): List<List<EpisodeFact>> {
+    val speed = DownloadDisplay.speed(context, record) ?: return emptyList()
+    val received = DownloadDisplay.bytes(context, record!!.receivedBytes)
+    return listOf(
+      listOf(EpisodeFact(text = received, spoken = received), EpisodeFact(text = speed, spoken = speed)),
+      listOf(EpisodeFact(text = received, spoken = received)),
+    )
+  }
+
   /** "2h 46m" or "48m". */
   fun runtimeText(context: Context, seconds: Double): String {
     val (hours, minutes) = DownloadedTitle.runtime(seconds)
@@ -951,10 +968,13 @@ private fun DownloadEpisodeCard(
           overview?.let { Text(it, style = TypeRole.episodeSynopsis.style, color = Color(0xFFDEDEDE), maxLines = 3, overflow = TextOverflow.Ellipsis) }
         }
         Spacer(Modifier.heightIn(min = 6.dp).weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-          if (!ready) EpisodeDownloadBadge(phase)
-          EpisodeFactsLine(facts = facts, progress = if (ready && episode?.timeLeft != null) episode.userData.progress else null)
-        }
+        // a file on its way starts the line with its small ring, in place of the watch bar (swift factsRing).
+        EpisodeFactsLine(
+          facts = facts,
+          progress = if (ready && episode?.timeLeft != null) episode.userData.progress else null,
+          ring = if (ready) null else phase,
+          alternatives = DownloadEpisodeFacts.shorter(LocalContext.current, record),
+        )
       }
     }
   }

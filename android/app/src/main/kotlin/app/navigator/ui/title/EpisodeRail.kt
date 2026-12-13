@@ -47,7 +47,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -60,6 +62,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -84,10 +87,15 @@ import app.navigator.ui.components.MenuChoice
 import app.navigator.ui.components.MenuItem
 import app.navigator.ui.components.cardMenuButton
 import app.navigator.ui.components.focusRing
-import app.navigator.ui.downloads.EpisodeDownloadBadgeSlot
+import app.navigator.ui.downloads.DownloadEpisodeFacts
+import app.navigator.ui.downloads.DownloadPhase
+import app.navigator.ui.downloads.DownloadRing
+import app.navigator.ui.downloads.EpisodeDownload
 import app.navigator.ui.downloads.EpisodeDownloadContext
 import app.navigator.ui.downloads.EpisodeDownloadMenuItems
 import app.navigator.ui.downloads.LocalEpisodeDownloadContext
+import app.navigator.ui.downloads.episodeDownload
+import app.navigator.ui.downloads.spokenValue
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.LayoutMetrics
 import app.navigator.ui.theme.Motion
@@ -302,10 +310,19 @@ internal fun EpisodeCard(
 
   val title = episode.item.name.ifEmpty { catalog?.name ?: stringResource(R.string.title_episode_fallback, episode.coordinates.episode) }
   val overview = episode.item.overview?.trim()?.takeIf { it.isNotEmpty() } ?: catalog?.overview
-  val facts = remember(episode, catalog) { EpisodeFact.facts(episode, catalog) }
+  val download = episodeDownload(episode)
+  val context = LocalContext.current
+  // the transfer takes the date's place until the file is saved.
+  val facts = if (download != null && download.phase != DownloadPhase.Ready) {
+    DownloadEpisodeFacts.factsOrPhase(context, download.record, download.phase)
+  } else {
+    remember(episode, catalog) { EpisodeFact.facts(episode, catalog) }
+  }
   val spokenFacts = facts.map { spokenFact(it) }
-  val spoken = (listOf(TitleFormat.episodeCode(episode.coordinates.season, episode.coordinates.episode), title) + spokenFacts + listOfNotNull(overview))
-    .joinToString(", ")
+  val spoken = (
+    listOf(TitleFormat.episodeCode(episode.coordinates.season, episode.coordinates.episode), title) +
+      listOfNotNull(download?.phase?.spokenValue()) + spokenFacts + listOfNotNull(overview)
+    ).joinToString(", ")
   val playLabel = stringResource(R.string.title_play)
 
   Box(modifier) {
@@ -397,16 +414,21 @@ internal fun EpisodeCard(
           Box(Modifier.fillMaxSize().background(Brush.verticalGradient(*stops)))
         }
       }
-      EpisodeCopy(episode, title, overview, facts, layout)
-      // downloads: the ring while the episode downloads or once it is saved.
-      EpisodeDownloadBadgeSlot(episode)
+      EpisodeCopy(episode, title, overview, facts, layout, download)
     }
   }
 }
 
 /** The card's copy, below the artwork band. The facts line keeps the bottom; the space above it gives way. */
 @Composable
-private fun EpisodeCopy(episode: SeriesEpisode, title: String, overview: String?, facts: List<EpisodeFact>, layout: EpisodeCardLayout) {
+private fun EpisodeCopy(
+  episode: SeriesEpisode,
+  title: String,
+  overview: String?,
+  facts: List<EpisodeFact>,
+  layout: EpisodeCardLayout,
+  download: EpisodeDownload? = null,
+) {
   // the veil carries contrast. a light lift on the eyebrow and title keeps the copy crisp.
   val lift = Shadow(Color.Black.copy(alpha = 0.26f), offset = Offset(0f, 1f), blurRadius = 1f)
   // the card's label reads the copy, so the copy itself stays out of talkback.
@@ -439,7 +461,15 @@ private fun EpisodeCopy(episode: SeriesEpisode, title: String, overview: String?
     }
     // the 6dp minimum is the gap mobile keeps above the facts.
     Spacer(Modifier.heightIn(min = 6.dp).weight(1f))
-    EpisodeFactsLine(facts = facts, progress = if (episode.timeLeft == null) null else episode.userData.progress)
+    // while the file downloads its ring takes the watch bar's place, so the line never shows two kinds of
+    // progress. once saved, the check stays beside the bar and the time left.
+    val ring = download?.phase
+    EpisodeFactsLine(
+      facts = facts,
+      progress = if (episode.timeLeft == null || (ring != null && ring != DownloadPhase.Ready)) null else episode.userData.progress,
+      ring = ring,
+      alternatives = if (ring != null && ring != DownloadPhase.Ready) DownloadEpisodeFacts.shorter(LocalContext.current, download.record) else emptyList(),
+    )
   }
 }
 
@@ -462,6 +492,11 @@ private val factSeparator = TypeRole(NavigatorFace.bold, 14f, 18f)
  * and bold middle dots, the IMDb wordmark in IMDb yellow or a star before a
  * rating, and a progress track before the time left. The card's label
  * already reads the facts, so the line is hidden from TalkBack.
+ *
+ * A download [ring] starts the line, sized to the 13sp digits with a line
+ * about as heavy as their strokes, in the progress bar's colors. When the
+ * facts do not fit, the first of [alternatives] that does shows instead,
+ * as swift's ViewThatFits.
  */
 @Composable
 internal fun EpisodeFactsLine(
@@ -471,8 +506,39 @@ internal fun EpisodeFactsLine(
   color: Color = Color(0xFFDEDEDE),
   separatorColor: Color = Color(0xFFC7C7C7),
   imdbColor: Color = Color(0xFFF5C518),
+  ring: DownloadPhase? = null,
+  alternatives: List<List<EpisodeFact>> = emptyList(),
+) {
+  if (alternatives.isEmpty()) {
+    FactsRow(facts, progress, modifier, color, separatorColor, imdbColor, ring)
+    return
+  }
+  val options = listOf(facts) + alternatives
+  SubcomposeLayout(modifier) { constraints ->
+    // measure each line at its natural width and keep the first that fits.
+    val loose = constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)
+    val index = options.indices.firstOrNull { i ->
+      subcompose("probe-$i") { FactsRow(options[i], progress, Modifier, color, separatorColor, imdbColor, ring) }
+        .first().measure(loose).width <= constraints.maxWidth
+    } ?: options.lastIndex
+    val shown = subcompose("shown") { FactsRow(options[index], progress, Modifier, color, separatorColor, imdbColor, ring) }
+      .first().measure(constraints.copy(minWidth = 0))
+    layout(shown.width, shown.height) { shown.place(0, 0) }
+  }
+}
+
+@Composable
+private fun FactsRow(
+  facts: List<EpisodeFact>,
+  progress: Double?,
+  modifier: Modifier,
+  color: Color,
+  separatorColor: Color,
+  imdbColor: Color,
+  ring: DownloadPhase?,
 ) {
   Row(modifier.clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically) {
+    ring?.let { DownloadRing(it, diameter = 12.dp, tint = color, track = Color.White.copy(alpha = 0.25f), stroke = 1.5.dp, modifier = Modifier.padding(end = 6.dp)) }
     if (progress != null) {
       Box(
         Modifier

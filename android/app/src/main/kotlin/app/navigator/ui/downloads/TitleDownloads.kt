@@ -694,20 +694,28 @@ internal fun EpisodeDownloadMenuItems(episode: SeriesEpisode) {
   }
 }
 
-/** The ring in an episode card's corner while it downloads or once it is saved. */
+/** An episode's file on a title page card: its phase and record, or null without one. */
+class EpisodeDownload(val phase: DownloadPhase, val record: DownloadRecord?)
+
+/**
+ * The episode's download for its card's facts line, as on the downloads
+ * page (`EpisodeRail.swift`): a small ring starts the line, and the
+ * transfer takes the date's place until the file is saved. Null on
+ * catalog pages, while signed out, in previews and without a file.
+ */
 @Composable
-internal fun BoxScope.EpisodeDownloadBadgeSlot(episode: SeriesEpisode) {
-  val context = LocalEpisodeDownloadContext.current ?: return
-  if (LocalInspectionMode.current) return
-  val state = rememberTitleDownloadState(context.seriesID) ?: return
+internal fun episodeDownload(episode: SeriesEpisode): EpisodeDownload? {
+  val context = LocalEpisodeDownloadContext.current ?: return null
+  if (LocalInspectionMode.current || !episode.isPlayable) return null
+  val state = rememberTitleDownloadState(context.seriesID) ?: return null
   val enabled by state.enabled.collectAsStateWithLifecycle()
-  val manager = rememberDownloadManager() ?: return
+  val manager = rememberDownloadManager() ?: return null
   val service by LocalAppContainer.current.appModel.service.collectAsStateWithLifecycle()
   val records = manager.collectVisibleRecords(service?.downloadAccount)
   val preparing by state.preparing.collectAsStateWithLifecycle()
   val phase = state.phase(episode.item.id, records, preparing)
-  if (!enabled || phase == DownloadPhase.None) return
-  EpisodeDownloadBadge(phase, Modifier.align(Alignment.TopEnd).padding(Spacing.s))
+  if (!enabled || phase == DownloadPhase.None) return null
+  return EpisodeDownload(phase, DownloadRecords.forItem(records, episode.item.id))
 }
 
 @Preview(widthDp = 390)
