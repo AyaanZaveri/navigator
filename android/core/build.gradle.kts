@@ -5,6 +5,10 @@ plugins {
 
 kotlin {
   jvmToolchain(17)
+  compilerOptions {
+    // data classes with a private constructor (swift failable inits) must not leak it through copy().
+    freeCompilerArgs.add("-Xconsistent-data-class-copy-visibility")
+  }
 }
 
 dependencies {

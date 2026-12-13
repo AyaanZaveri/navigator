@@ -1,0 +1,485 @@
+package app.navigator.core
+
+import java.time.Instant
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.min
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import org.jellyfin.sdk.api.client.exception.InvalidStatusException
+import org.jellyfin.sdk.api.client.extensions.get
+import org.jellyfin.sdk.api.client.extensions.libraryApi
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemDtoQueryResult
+import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.ItemFields
+import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.LocationType
+import org.jellyfin.sdk.model.api.MediaType
+import org.jellyfin.sdk.model.api.SortOrder
+import org.jellyfin.sdk.model.api.request.GetItemsRequest
+
+@Serializable
+public data class JellyfinLibraryIndex(
+  val movies: Map<String, String> = emptyMap(),
+  val series: Map<String, String> = emptyMap(),
+  @Serializable(with = JellyfinInstantSerializer::class)
+  val updatedAt: Instant = Instant.now(),
+) {
+  public fun itemID(kind: CatalogKind, imdbID: String): String? =
+    (if (kind == CatalogKind.movie) movies else series)[imdbID]
+
+  public fun entry(title: CatalogTitle): CatalogEntry =
+    CatalogEntry(title = title, libraryItemID = itemID(kind = title.kind, imdbID = title.id))
+
+  public companion object {
+    internal operator fun invoke(rows: List<BaseItemDto>): JellyfinLibraryIndex {
+      val movies = mutableMapOf<String, String>()
+      val series = mutableMapOf<String, String>()
+      for (row in rows) {
+        val kind = row.catalogKind ?: continue
+        val imdbID = row.imdbID ?: continue
+        val id = row.id.jellyfinId()
+        when (kind) {
+          CatalogKind.movie -> movies.putIfAbsent(imdbID, id)
+          CatalogKind.series -> series.putIfAbsent(imdbID, id)
+        }
+      }
+      return JellyfinLibraryIndex(movies = movies, series = series)
+    }
+  }
+}
+
+public sealed interface LibraryAvailability {
+  public data class Available(val itemID: String) : LibraryAvailability
+
+  public data object Missing : LibraryAvailability
+
+  public data object Unknown : LibraryAvailability
+}
+
+internal class LibraryIndexMemory {
+  private val mutex = Mutex()
+  private var cached: JellyfinLibraryIndex? = null
+  private var inFlight: Deferred<JellyfinLibraryIndex>? = null
+
+  // swift runs the fetch in an unstructured Task, so it finishes even when the caller
+  // that started it goes away. this scope plays that part.
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+  suspend fun load(force: Boolean, fetch: suspend () -> JellyfinLibraryIndex): JellyfinLibraryIndex {
+    val (task, owner) = mutex.withLock {
+      val hit = cached
+      if (!force && hit != null && hit.updatedAt.isAfter(Instant.now().minusSeconds(300))) return hit
+      val running = inFlight
+      if (running != null) {
+        running to false
+      } else {
+        val started = scope.async { fetch() }
+        inFlight = started
+        started to true
+      }
+    }
+    // a caller that joins a running fetch shares its result or error, as in swift.
+    if (!owner) return task.await()
+    return awaitOwned(task, force)
+  }
+
+  private suspend fun awaitOwned(task: Deferred<JellyfinLibraryIndex>, force: Boolean): JellyfinLibraryIndex {
+    try {
+      val result = task.await()
+      mutex.withLock { cached = result }
+      return result
+    } catch (cancel: CancellationException) {
+      throw cancel
+    } catch (error: Throwable) {
+      val fallback = mutex.withLock { cached }
+      if (fallback != null && !force) return fallback
+      throw error
+    } finally {
+      withContext(NonCancellable) {
+        mutex.withLock { if (inFlight === task) inFlight = null }
+      }
+    }
+  }
+}
+
+@Serializable
+public data class ContinueWatchingEntry(
+  val entry: CatalogEntry,
+  val playableItem: MediaItem,
+  val coordinates: EpisodeCoordinates?,
+  val state: State,
+  val positionSeconds: Double,
+  val durationSeconds: Double,
+) {
+  @Serializable
+  public enum class State(public val rawValue: String) {
+    @SerialName("resume")
+    resume("resume"),
+
+    @SerialName("nextUp")
+    nextUp("nextUp"),
+    ;
+
+    public companion object {
+      public fun fromRawValue(raw: String): State? = entries.firstOrNull { it.rawValue == raw }
+    }
+  }
+
+  val id: String
+    get() = entry.id
+
+  val caption: String?
+    get() = coordinates?.code
+
+  val progress: Double?
+    get() = if (state == State.resume && durationSeconds > 0) min(1.0, positionSeconds / durationSeconds) else null
+
+  val timeLeft: TimeLeftLabel?
+    get() = if (state == State.resume && durationSeconds > 0) TimeLeftLabel(seconds = durationSeconds - positionSeconds) else null
+
+  val resumeMenuSubtitle: String?
+    get() {
+      val text = listOfNotNull(caption, timeLeft?.label).joinToString(" · ")
+      return text.ifEmpty { null }
+    }
+}
+
+@Serializable
+public data class LibraryHomeContent(
+  val featured: List<CatalogEntry> = emptyList(),
+  val sections: List<CatalogSection> = emptyList(),
+  val continueWatching: List<ContinueWatchingEntry> = emptyList(),
+  val index: JellyfinLibraryIndex? = null,
+)
+
+public suspend fun JellyfinService.loadLibraryIndex(force: Boolean = false): JellyfinLibraryIndex {
+  val index = libraryIndexMemory.load(force) {
+    val request = libraryParameters().copy(
+      includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+      fields = listOf(ItemFields.PROVIDER_IDS),
+    )
+    val result = clientWithTimeout(30.0).libraryApi.getItems(request).content
+    JellyfinLibraryIndex(result.items)
+  }
+  currentCoroutineContext().ensureActive()
+  return index
+}
+
+public suspend fun JellyfinService.findLibraryItem(
+  kind: CatalogKind,
+  imdbID: String,
+  index: JellyfinLibraryIndex? = null,
+): String? {
+  if (!imdbID.isIMDbID) return null
+  val known = index ?: runCatchingCancellable { loadLibraryIndex() }.getOrNull()
+  currentCoroutineContext().ensureActive()
+  known?.itemID(kind = kind, imdbID = imdbID)?.let { return it }
+  // the kotlin sdk's getItems has no anyProviderIdEquals, so this sends the same
+  // query getItems would, plus that filter.
+  val query = mapOf<String, Any?>(
+    "userId" to session.userID.jellyfinUUID(),
+    "recursive" to true,
+    "enableImages" to false,
+    "enableUserData" to false,
+    "enableTotalRecordCount" to false,
+    "includeItemTypes" to listOf(if (kind == CatalogKind.movie) BaseItemKind.MOVIE else BaseItemKind.SERIES),
+    "fields" to listOf(ItemFields.PROVIDER_IDS),
+    "limit" to 2,
+    "anyProviderIdEquals" to "imdb.$imdbID",
+  )
+  val result = client.get<BaseItemDtoQueryResult>("/Items", queryParameters = query).content
+  return JellyfinService.exactLibraryMatch(result.items, kind = kind, imdbID = imdbID)
+}
+
+public suspend fun JellyfinService.libraryAvailability(
+  title: CatalogTitle,
+  index: JellyfinLibraryIndex? = null,
+): LibraryAvailability =
+  try {
+    val id = findLibraryItem(kind = title.kind, imdbID = title.id, index = index)
+    if (id != null) LibraryAvailability.Available(itemID = id) else LibraryAvailability.Missing
+  } catch (cancel: CancellationException) {
+    throw cancel
+  } catch (error: Throwable) {
+    currentCoroutineContext().ensureActive()
+    LibraryAvailability.Unknown
+  }
+
+internal fun JellyfinService.Companion.exactLibraryMatch(rows: List<BaseItemDto>, kind: CatalogKind, imdbID: String): String? {
+  if (rows.size != 1) return null
+  val row = rows.first()
+  if (row.catalogKind != kind || row.imdbID != imdbID) return null
+  return row.id.jellyfinId()
+}
+
+internal fun JellyfinService.libraryArtwork(dto: BaseItemDto): JellyfinService.LibraryArtwork? {
+  val item = JellyfinService.mediaItem(dto) ?: return null
+  return JellyfinService.LibraryArtwork(
+    poster = item.poster?.let { imageURL(it, maxWidth = 780) },
+    backdrop = item.backdrop?.let { imageURL(it, maxWidth = 1920) },
+    logo = item.logo?.let { imageURL(it, maxWidth = 1000) },
+  )
+}
+
+public suspend fun JellyfinService.loadRecentlyAdded(
+  kind: CatalogKind,
+  limit: Int = 24,
+  libraryArtwork: Boolean = false,
+): List<CatalogEntry> {
+  if (limit <= 0) return emptyList()
+  val request = libraryParameters().copy(
+    includeItemTypes = listOf(if (kind == CatalogKind.movie) BaseItemKind.MOVIE else BaseItemKind.SERIES),
+    sortBy = listOf(ItemSortBy.DATE_CREATED),
+    sortOrder = listOf(SortOrder.DESCENDING),
+    limit = limit,
+    fields = listOf(ItemFields.PROVIDER_IDS, ItemFields.GENRES, ItemFields.OVERVIEW),
+  )
+  val result = client.libraryApi.getItems(request).content
+  val artwork: ((BaseItemDto) -> JellyfinService.LibraryArtwork?)? =
+    if (libraryArtwork) { dto -> this.libraryArtwork(dto) } else null
+  return JellyfinService.recentEntries(result.items, kind = kind, artwork = artwork)
+}
+
+public suspend fun JellyfinService.loadContinueWatching(
+  index: JellyfinLibraryIndex,
+  includeNextUp: Boolean = true,
+  libraryArtwork: Boolean = false,
+): List<ContinueWatchingEntry> {
+  val items = coroutineScope {
+    val resume = async { loadResumeItems() }
+    val next = async {
+      if (includeNextUp) runCatchingCancellable { loadNextUpItems() }.getOrNull() ?: emptyList() else emptyList()
+    }
+    val artwork: ((BaseItemDto) -> JellyfinService.LibraryArtwork?)? =
+      if (libraryArtwork) { dto -> this@loadContinueWatching.libraryArtwork(dto) } else null
+    JellyfinService.continueWatching(resume = resume.await(), nextUp = next.await(), index = index, artwork = artwork)
+  }
+  currentCoroutineContext().ensureActive()
+  return items
+}
+
+/**
+ * `libraryOnly` keeps a discovery row only where it has at least three
+ * library titles, as the mobile store build does. Without it, every
+ * discovery row shows in full, as Home does when signed out.
+ */
+public suspend fun JellyfinService.loadLibraryHome(
+  metadata: MetadataClient = MetadataClient(),
+  cached: LibraryHomeContent? = null,
+  includeNextUp: Boolean = true,
+  libraryOnly: Boolean = true,
+): LibraryHomeContent {
+  val content = coroutineScope {
+    // With Jellyfin as the source, library cards show the server's
+    // artwork, as the title pages they open do.
+    val libraryArtwork = metadata.usesLibraryMetadata
+    val recentMovies = async { loadRecentlyAdded(kind = CatalogKind.movie, libraryArtwork = libraryArtwork) }
+    val recentSeries = async { loadRecentlyAdded(kind = CatalogKind.series, libraryArtwork = libraryArtwork) }
+    val discovery = async { runCatchingCancellable { metadata.discoverySections() }.getOrNull() }
+    val index = runCatchingCancellable { loadLibraryIndex() }.getOrNull() ?: cached?.index
+    val resume = async<List<ContinueWatchingEntry>?> {
+      if (index == null) {
+        null
+      } else {
+        runCatchingCancellable {
+          loadContinueWatching(index = index, includeNextUp = includeNextUp, libraryArtwork = libraryArtwork)
+        }.getOrNull()
+      }
+    }
+    val movies = recentMovies.await()
+    val shows = recentSeries.await()
+    val librarySections = listOf(
+      CatalogSection(id = "jellyfin:recent-movies", name = "Recently added movies", items = movies),
+      CatalogSection(id = "jellyfin:recent-shows", name = "Recently added shows", items = shows),
+    ).filter { it.items.isNotEmpty() }
+    val featured = interleave(movies, shows).take(HomeLayout.heroLimit)
+    val discoverySections: List<CatalogSection>
+    val discovered = discovery.await()
+    if (!libraryOnly) {
+      // Library titles open their library page; the rest open the
+      // provider's title page. A failed fetch keeps the cached rows.
+      val rows = discovered ?: (cached?.sections ?: emptyList()).mapNotNull { section ->
+        if (section.id.startsWith("catalog:")) {
+          CatalogSection(id = section.id.removePrefix("catalog:"), name = section.name, items = section.items)
+        } else {
+          null
+        }
+      }
+      discoverySections = rows.map {
+        CatalogSection(id = "catalog:${it.id}", name = it.name, items = mapToLibrary(it.items, index))
+      }
+    } else if (discovered != null && index != null) {
+      discoverySections = JellyfinService.libraryDiscoverySections(discovered, index = index, shown = librarySections)
+    } else {
+      // Recheck cached matches against the refreshed index and recent rail.
+      val previous = (cached?.sections ?: emptyList()).filter { it.id.startsWith("library:") }
+      val original = previous.map { CatalogSection(id = it.id.removePrefix("library:"), name = it.name, items = it.items) }
+      discoverySections = index?.let { JellyfinService.libraryDiscoverySections(original, index = it, shown = librarySections) }
+        ?: emptyList()
+    }
+    val resumeItems = resume.await() ?: cached?.continueWatching ?: emptyList()
+    LibraryHomeContent(
+      featured = featured,
+      sections = librarySections + discoverySections,
+      continueWatching = resumeItems,
+      index = index,
+    )
+  }
+  currentCoroutineContext().ensureActive()
+  return content
+}
+
+internal fun JellyfinService.Companion.libraryDiscoverySections(
+  sections: List<CatalogSection>,
+  index: JellyfinLibraryIndex,
+  shown: List<CatalogSection>,
+  minimum: Int = 3,
+): List<CatalogSection> {
+  val shownIDs = shown.flatMap { it.items }.map { it.id }.toSet()
+  return sections.mapNotNull { section ->
+    val matches = mapToLibrary(section.items, index).filter { it.libraryItemID != null && it.id !in shownIDs }
+    if (matches.size < minimum) return@mapNotNull null
+    CatalogSection(id = "library:${section.id}", name = section.name, items = matches)
+  }
+}
+
+internal fun JellyfinService.Companion.recentEntries(
+  rows: List<BaseItemDto>,
+  kind: CatalogKind,
+  artwork: ((BaseItemDto) -> JellyfinService.LibraryArtwork?)? = null,
+): List<CatalogEntry> =
+  unique(
+    rows.mapNotNull { row ->
+      if (row.catalogKind != kind) return@mapNotNull null
+      val imdb = row.imdbID ?: return@mapNotNull null
+      val id = row.id.jellyfinId()
+      val name = row.name?.nonBlank ?: return@mapNotNull null
+      var title = CatalogTitle(id = imdb, kind = kind, name = name)
+      title = if (artwork != null) {
+        val server = artwork(row)
+        title.copy(poster = server?.poster, backdrop = server?.backdrop, logo = server?.logo)
+      } else {
+        title.copy(
+          poster = metahubArtwork("poster", size = "small", id = imdb),
+          backdrop = metahubArtwork("background", id = imdb),
+          logo = metahubArtwork("logo", id = imdb),
+        )
+      }
+      title = title.copy(
+        overview = row.overview?.nonBlank,
+        year = row.productionYear,
+        releaseInfo = row.productionYear?.toString(),
+        certification = row.officialRating?.nonBlank,
+        genres = row.genres?.mapNotNull { it.nonBlank },
+      )
+      CatalogEntry(title = title, libraryItemID = id)
+    },
+  ) { it.id }
+
+internal fun JellyfinService.Companion.continueWatching(
+  resume: List<BaseItemDto>,
+  nextUp: List<BaseItemDto>,
+  index: JellyfinLibraryIndex,
+  artwork: ((BaseItemDto) -> JellyfinService.LibraryArtwork?)? = null,
+): List<ContinueWatchingEntry> {
+  val movieIMDb = mutableMapOf<String, String>()
+  val seriesIMDb = mutableMapOf<String, String>()
+  for ((imdb, id) in index.movies.entries.sortedBy { it.key }) movieIMDb.putIfAbsent(id, imdb)
+  for ((imdb, id) in index.series.entries.sortedBy { it.key }) seriesIMDb.putIfAbsent(id, imdb)
+
+  fun entry(dto: BaseItemDto, state: ContinueWatchingEntry.State): ContinueWatchingEntry? {
+    val item = mediaItem(dto) ?: return null
+    if (dto.locationType == LocationType.VIRTUAL) return null
+    val position = secondsFromTicks(dto.userData?.playbackPositionTicks)
+    if (!(state == ContinueWatchingEntry.State.nextUp || position > 0)) return null
+    val coordinates = dto.episodeCoordinates
+    val title: CatalogTitle
+    val titleID: String
+    val movieIMDbID = dto.imdbID ?: movieIMDb[item.id]
+    val movieName = dto.name?.nonBlank
+    val seriesID = dto.seriesId?.jellyfinId()
+    val seriesIMDbID = seriesID?.let { seriesIMDb[it] }
+    val seriesName = dto.seriesName?.nonBlank
+    if (item.kind == MediaKind.movie && state == ContinueWatchingEntry.State.resume && movieIMDbID != null && movieName != null) {
+      titleID = item.id
+      title = CatalogTitle(id = movieIMDbID, kind = CatalogKind.movie, name = movieName)
+    } else if (item.kind == MediaKind.episode && coordinates != null && seriesID != null && seriesIMDbID != null &&
+      seriesName != null
+    ) {
+      titleID = seriesID
+      title = CatalogTitle(id = seriesIMDbID, kind = CatalogKind.series, name = seriesName)
+    } else {
+      return null
+    }
+    val artworkTitle = if (artwork != null) {
+      // An episode's row carries its show's backdrop and logo.
+      val server = artwork(dto)
+      title.copy(backdrop = server?.backdrop, logo = server?.logo)
+    } else {
+      title.copy(backdrop = metahubArtwork("background", id = title.id))
+    }
+    return ContinueWatchingEntry(
+      entry = CatalogEntry(title = artworkTitle, libraryItemID = titleID),
+      playableItem = item,
+      coordinates = coordinates,
+      state = state,
+      positionSeconds = if (state == ContinueWatchingEntry.State.resume) position else 0.0,
+      durationSeconds = secondsFromTicks(dto.runTimeTicks),
+    )
+  }
+
+  val merged = resume.mapNotNull { entry(it, ContinueWatchingEntry.State.resume) } +
+    nextUp.mapNotNull { entry(it, ContinueWatchingEntry.State.nextUp) }
+  return unique(merged) { it.id }.take(24)
+}
+
+private suspend fun JellyfinService.loadResumeItems(): List<BaseItemDto> {
+  val userID = session.userID.jellyfinUUID()
+  return try {
+    client.libraryApi.getResumeItems(
+      userId = userID,
+      limit = 24,
+      mediaTypes = listOf(MediaType.VIDEO),
+      enableUserData = true,
+      fields = listOf(ItemFields.PROVIDER_IDS),
+      enableTotalRecordCount = false,
+    ).content.items
+  } catch (error: InvalidStatusException) {
+    if (error.status != 404) throw error
+    // servers before 10.9 only serve the per-user path.
+    val query = mapOf<String, Any?>(
+      "userId" to userID,
+      "limit" to 24,
+      "mediaTypes" to listOf(MediaType.VIDEO),
+      "enableUserData" to true,
+      "fields" to listOf(ItemFields.PROVIDER_IDS),
+      "enableTotalRecordCount" to false,
+    )
+    client.get<BaseItemDtoQueryResult>(
+      "/Users/{userId}/Items/Resume",
+      pathParameters = mapOf("userId" to userID),
+      queryParameters = query,
+    ).content.items
+  }
+}
+
+private fun JellyfinService.libraryParameters(): GetItemsRequest = GetItemsRequest(
+  userId = session.userID.jellyfinUUID(),
+  recursive = true,
+  enableImages = false,
+  enableUserData = false,
+  enableTotalRecordCount = false,
+)

@@ -1,0 +1,166 @@
+package app.navigator.core
+
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+
+/**
+ * When to try failed artwork again, from the mobile app's
+ * `lib/artwork-retry.ts`.
+ */
+public object ArtworkRetry {
+  /**
+   * Delay before retry `attempt` (0 or 1) once every source has failed, or
+   * nil when the budget is spent. A small spread keyed by `identity` keeps
+   * exhausted cards from all retrying at once.
+   */
+  public fun delay(attempt: Int, identity: String): Duration? {
+    val base = listOf(2000, 6000)
+    if (attempt !in base.indices) return null
+    // a wrapping 32-bit hash over the UTF-16 units, like the Swift `&*` and `&+`.
+    var hash = 0u
+    for (unit in identity) {
+      hash = hash * 31u + unit.code.toUInt()
+    }
+    return (base[attempt] + (hash % 1000u).toInt()).milliseconds
+  }
+}
+
+/** Hero copy rules from the mobile app's `lib/hero-presentation.ts`. */
+public object HeroPresentation {
+  /**
+   * One quiet line: the media type, up to two genres and the age rating.
+   * Year, runtime and scores stay on the title page. The title page
+   * repeats the line under its logo without the rating, which its fact
+   * chips already show.
+   */
+  public fun metadata(item: MediaItem, rating: Boolean = true): List<String> {
+    val seen = HashSet<String>()
+    val genres = item.genres
+      .map { it.trim() }
+      .filter { it.isNotEmpty() && seen.add(it) }
+      .take(2)
+    val parts = mutableListOf(if (item.kind == MediaKind.series) "TV show" else "Movie")
+    parts += genres
+    val certification = item.officialRating?.trim()
+    if (rating && !certification.isNullOrEmpty()) parts += certification
+    return parts
+  }
+}
+
+/**
+ * Server image widths. Requests round up to a tier so one card asks for the
+ * same URL at every layout, which keeps caches warm across resizes.
+ */
+public object ArtworkSize {
+  public val tiers: List<Int> = listOf(240, 360, 480, 720, 960, 1280, 1920, 2560, 3840)
+
+  /** The smallest tier at least `pixels` wide, or the largest tier. */
+  public fun tier(pixels: Double): Int {
+    if (!pixels.isFinite() || pixels <= 0) return tiers[0]
+    return tiers.firstOrNull { it.toDouble() >= pixels } ?: tiers[tiers.size - 1]
+  }
+}
+
+/**
+ * Provider artwork sizes from the mobile app's `lib/artwork-quality.ts`
+ * (`displayArtworkUrl`, `artworkCandidates`, `heroArtworkCandidates`).
+ * Metahub serves different pictures at different sizes for some titles, so
+ * asking for the same size as mobile also shows the same image.
+ */
+public object ArtworkURL {
+  public enum class Usage {
+    /** Full-bleed backdrops: the original size. */
+    full,
+
+    /** 16:9 cards: TMDB w1280, Metahub medium backdrops. */
+    episode,
+
+    /** 2:3 posters, sized by the card's pixel width. */
+    poster,
+  }
+
+  /**
+   * The provider size for this display, never smaller than the incoming
+   * URL. Other hosts pass through unchanged.
+   */
+  public fun display(url: String, usage: Usage, pixelWidth: Double = 500.0): String {
+    val posterSize = if (pixelWidth > 780) "original" else if (pixelWidth > 500) "w780" else "w500"
+    val wanted = when (usage) {
+      Usage.full -> "original"
+      Usage.episode -> "w1280"
+      Usage.poster -> posterSize
+    }
+    fun upgrade(current: String): String {
+      if (current == "original" || wanted == "original") return "original"
+      return if ((current.drop(1).toIntOrNull() ?: 0) >= (wanted.drop(1).toIntOrNull() ?: 0)) current else wanted
+    }
+    val lower = url.lowercase()
+    val parts = url.split("/").toMutableList()
+    if (lower.startsWith("https://image.tmdb.org/t/p/")) {
+      // https: "" image.tmdb.org t p <size> ...
+      if (parts.size <= 5 || !isSize(parts[5])) return url
+      parts[5] = upgrade(parts[5])
+    } else if (lower.startsWith("https://episodes.metahub.space/")) {
+      val last = parts.last()
+      val dot = last.lastIndexOf('.')
+      if (dot < 0) return url
+      val size = last.substring(0, dot)
+      if (!isSize(size)) return url
+      parts[parts.size - 1] = upgrade(size) + last.substring(dot)
+    } else if (lower.startsWith("https://images.metahub.space/")) {
+      // https: "" images.metahub.space <kind> <size> <id> img
+      if (parts.size <= 4 || parts[3] !in listOf("poster", "background")) return url
+      val sizes = listOf("small", "medium", "large", "original")
+      val current = sizes.indexOf(parts[4])
+      if (current < 0) return url
+      // Metahub medium backdrops are already large; poster tiers are smaller.
+      val desired = if (wanted == "original") {
+        "original"
+      } else if (parts[3] == "background") {
+        "medium"
+      } else if (wanted == "w500") {
+        "medium"
+      } else {
+        "large"
+      }
+      parts[4] = sizes[maxOf(current, sizes.indexOf(desired).let { if (it < 0) 0 else it })]
+    } else {
+      return url
+    }
+    return parts.joinToString("/")
+  }
+
+  /**
+   * Each URL at its display size, then as given, without repeats. Full
+   * backdrops also try the card size before the original URL.
+   */
+  public fun candidates(urls: List<String?>, usage: Usage, pixelWidth: Double = 500.0): List<String> {
+    val result = ArrayList<String>()
+    for (url in urls.filterNotNull()) {
+      val options = mutableListOf(display(url, usage = usage, pixelWidth = pixelWidth))
+      if (usage == Usage.full) options += display(url, usage = Usage.episode)
+      options += url
+      for (option in options) {
+        if (option !in result) result += option
+      }
+    }
+    return result
+  }
+
+  /**
+   * The Home hero's backdrop order on iOS: the title's backdrop, the public
+   * Metahub backdrop, then a large poster rather than an empty hero.
+   */
+  public fun hero(title: CatalogTitle): List<String> {
+    val backdrops = candidates(listOf(title.backdrop, metahubArtwork("background", id = title.id)), usage = Usage.full)
+    val posters = candidates(
+      listOf(title.poster, metahubArtwork("poster", size = "small", id = title.id)),
+      usage = Usage.poster,
+      pixelWidth = 780.0,
+    )
+    return backdrops + posters.filter { it !in backdrops }
+  }
+
+  private fun isSize(value: String): Boolean =
+    value == "original" || (value.firstOrNull() == 'w' && value.drop(1).toIntOrNull() != null)
+}

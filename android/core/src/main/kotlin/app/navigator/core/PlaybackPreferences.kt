@@ -1,0 +1,171 @@
+package app.navigator.core
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * A copy of the playback preferences that can cross threads, for the
+ * segment loader and the player.
+ */
+public data class PlaybackPreferenceValues(
+  val actions: Map<SkipSegment.Kind, SkipSegmentAction> = defaultActions,
+  val stillWatching: StillWatchingPreset = StillWatchingPreset.default,
+  /** The master switch for online skip timings. On by default. */
+  val onlineSkipTimingsEnabled: Boolean = true,
+  /** Providers left on. Used only when the master switch is on. */
+  val enabledOnlineSources: Set<SkipSegment.Source> = onlineSources.toSet(),
+  // MARK: Streaming quality
+  val streamingQuality: StreamingQuality = StreamingQuality.original,
+) {
+  public fun action(kind: SkipSegment.Kind): SkipSegmentAction =
+    actions[kind] ?: defaultActions[kind] ?: SkipSegmentAction.off
+
+  /** Kinds the viewer has not turned off. */
+  val wantedKinds: Set<SkipSegment.Kind>
+    get() = SkipSegment.Kind.entries.filter { action(it) != SkipSegmentAction.off }.toSet()
+
+  /** The online sources to ask: none when the master switch is off. */
+  val activeOnlineSources: Set<SkipSegment.Source>
+    get() = if (onlineSkipTimingsEnabled) enabledOnlineSources.intersect(onlineSources.toSet()) else emptySet()
+
+  public companion object {
+    /** Intro, recap and credits ask. Previews and commercials are off. */
+    public val defaultActions: Map<SkipSegment.Kind, SkipSegmentAction> = mapOf(
+      SkipSegment.Kind.intro to SkipSegmentAction.ask,
+      SkipSegment.Kind.recap to SkipSegmentAction.ask,
+      SkipSegment.Kind.credits to SkipSegmentAction.ask,
+      SkipSegment.Kind.preview to SkipSegmentAction.off,
+      SkipSegment.Kind.commercial to SkipSegmentAction.off,
+    )
+
+    /** Online providers available in settings. */
+    public val onlineSources: List<SkipSegment.Source> =
+      listOf(SkipSegment.Source.theIntroDB, SkipSegment.Source.skipDB, SkipSegment.Source.introDB)
+  }
+}
+
+/**
+ * Playback preferences, saved in a `SettingsStore`: what to do with each
+ * kind of segment, the still watching check and online skip timings. The
+ * server's autoplay setting lives on the server; see
+ * `JellyfinService.nextEpisodeAutoplay()`.
+ */
+public class PlaybackPreferences(private val defaults: SettingsStore) {
+  public object Key {
+    public fun action(kind: SkipSegment.Kind): String = "navigator.playback.skip.${kind.rawValue}"
+
+    public const val stillWatching: String = "navigator.playback.stillWatching"
+    public const val onlineSkipTimingsEnabled: String = "navigator.playback.onlineSkipTimings.enabled"
+    public const val onlineSkipTimingSources: String = "navigator.playback.onlineSkipTimings.sources"
+    public const val streamingQuality: String = "navigator.playback.streamingQuality"
+    public const val prefetchPlayback: String = "navigator.playback.prefetch"
+  }
+
+  // MARK: Streaming quality
+  private val _streamingQuality = MutableStateFlow(
+    // UserDefaults.integer(forKey:) reads a missing key as 0, which is original.
+    StreamingQuality.fromRawValue(defaults.getInt(Key.streamingQuality) ?: 0) ?: StreamingQuality.original,
+  )
+  public val streamingQuality: StateFlow<StreamingQuality> = _streamingQuality.asStateFlow()
+
+  public fun setStreamingQuality(value: StreamingQuality) {
+    _streamingQuality.value = value
+    defaults.setInt(Key.streamingQuality, value.rawValue)
+  }
+
+  private val _actions = MutableStateFlow(
+    PlaybackPreferenceValues.defaultActions.toMutableMap().also { actions ->
+      for (kind in SkipSegment.Kind.entries) {
+        val saved = defaults.getString(Key.action(kind))?.let { SkipSegmentAction.fromRawValue(it) }
+        if (saved != null) actions[kind] = saved
+      }
+    }.toMap(),
+  )
+
+  /** The action for each kind. Set one with `setAction(action, kind)`. */
+  public val actions: StateFlow<Map<SkipSegment.Kind, SkipSegmentAction>> = _actions.asStateFlow()
+
+  private val _stillWatching = MutableStateFlow(
+    defaults.getString(Key.stillWatching)?.let { StillWatchingPreset.fromRawValue(it) } ?: StillWatchingPreset.default,
+  )
+
+  /** After how many episodes the player asks "Still watching?". */
+  public val stillWatching: StateFlow<StillWatchingPreset> = _stillWatching.asStateFlow()
+
+  public fun setStillWatching(value: StillWatchingPreset) {
+    _stillWatching.value = value
+    defaults.setString(Key.stillWatching, value.rawValue)
+  }
+
+  private val _onlineSkipTimingsEnabled = MutableStateFlow(defaults.getBoolean(Key.onlineSkipTimingsEnabled) ?: true)
+
+  /**
+   * Online skip timings are on by default. Providers receive public
+   * media IDs and, for episodes, season and episode numbers. Some
+   * providers also receive the runtime.
+   */
+  public val onlineSkipTimingsEnabled: StateFlow<Boolean> = _onlineSkipTimingsEnabled.asStateFlow()
+
+  public fun setOnlineSkipTimingsEnabled(value: Boolean) {
+    _onlineSkipTimingsEnabled.value = value
+    defaults.setBoolean(Key.onlineSkipTimingsEnabled, value)
+  }
+
+  // on by default like desktop's playbackPrefetch; the app still skips
+  // it in low data mode.
+  private val _prefetchPlayback = MutableStateFlow(defaults.getBoolean(Key.prefetchPlayback) ?: true)
+
+  /**
+   * Starts a title's playback lookup and its first bytes while its
+   * page is open, so Play starts sooner. On by default.
+   */
+  public val prefetchPlayback: StateFlow<Boolean> = _prefetchPlayback.asStateFlow()
+
+  public fun setPrefetchPlayback(value: Boolean) {
+    _prefetchPlayback.value = value
+    defaults.setBoolean(Key.prefetchPlayback, value)
+  }
+
+  private val _enabledOnlineSources = MutableStateFlow(
+    defaults.getStringList(Key.onlineSkipTimingSources)?.let { saved ->
+      saved.mapNotNull { SkipSegment.Source.fromRawValue(it) }.toSet()
+        .intersect(PlaybackPreferenceValues.onlineSources.toSet())
+    } ?: PlaybackPreferenceValues.onlineSources.toSet(),
+  )
+
+  /**
+   * All providers are on by default. The master switch controls
+   * whether the loader uses them.
+   */
+  public val enabledOnlineSources: StateFlow<Set<SkipSegment.Source>> = _enabledOnlineSources.asStateFlow()
+
+  public fun action(kind: SkipSegment.Kind): SkipSegmentAction =
+    _actions.value[kind] ?: PlaybackPreferenceValues.defaultActions[kind] ?: SkipSegmentAction.off
+
+  public fun setAction(action: SkipSegmentAction, kind: SkipSegment.Kind) {
+    _actions.value = _actions.value + (kind to action)
+    defaults.setString(Key.action(kind), action.rawValue)
+  }
+
+  public fun isEnabled(source: SkipSegment.Source): Boolean = source in _enabledOnlineSources.value
+
+  /** Turns one online provider on or off. Jellyfin is always on. */
+  public fun setEnabled(enabled: Boolean, source: SkipSegment.Source) {
+    if (source !in PlaybackPreferenceValues.onlineSources) return
+    val next = if (enabled) _enabledOnlineSources.value + source else _enabledOnlineSources.value - source
+    _enabledOnlineSources.value = next
+    val saved = PlaybackPreferenceValues.onlineSources.filter { it in next }.map { it.rawValue }
+    defaults.setStringList(Key.onlineSkipTimingSources, saved)
+  }
+
+  /** A copy for the segment loader and the player. */
+  public val values: PlaybackPreferenceValues
+    get() = PlaybackPreferenceValues(
+      actions = _actions.value,
+      stillWatching = _stillWatching.value,
+      onlineSkipTimingsEnabled = _onlineSkipTimingsEnabled.value,
+      enabledOnlineSources = _enabledOnlineSources.value,
+      streamingQuality = _streamingQuality.value,
+    )
+}
