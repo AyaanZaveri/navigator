@@ -40,7 +40,7 @@ struct TrackPreferenceServiceTests {
                                          isPaused: false, audioStreamIndex: 4, subtitleStreamIndex: -1)
     }
 
-    @Test func playbackDetailRequestsTrickplayAndKeepsChaptersAndResume() async throws {
+    @Test func playbackDetailReadsTrickplayChaptersAndResume() async throws {
         let item = MediaItem(id: "trickplay-episode", kind: .episode, name: "Episode")
         let playback = try await service.playbackSession(for: item, client: .aether, mediaSourceID: "alternate")
         #expect(playback.mediaSourceID == "alternate")
@@ -97,17 +97,13 @@ private final class TrackPreferenceFixture: URLProtocol, @unchecked Sendable {
             return (200, #"{"Id":"episode","RunTimeTicks":1000000000}"#)
         case ("POST", "/Items/trickplay-episode/PlaybackInfo"):
             return (200, #"{"MediaSources":[{"Id":"original"},{"Id":"alternate"}]}"#)
-        case ("GET", "/Items"):
-            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            guard query.contains(URLQueryItem(name: "ids", value: "trickplay-episode")),
-                  query.contains(URLQueryItem(name: "enableUserData", value: "true")),
-                  Set(query.filter { $0.name == "fields" }.compactMap(\.value)) == ["Chapters", "Trickplay"]
-            else { return (404, "{}") }
+        case ("GET", "/Items/trickplay-episode"):
+            // the single item response carries trickplay with chapters and user data.
             return (200, """
-                {"Items":[{"Id":"trickplay-episode","UserData":{"Key":"episode","PlaybackPositionTicks":120000000},
+                {"Id":"trickplay-episode","UserData":{"Key":"episode","PlaybackPositionTicks":120000000},
                   "Chapters":[{"Name":"Chapter 1","StartPositionTicks":0}],
                   "Trickplay":{"alternate":{"320":{"Width":320,"Height":180,"TileWidth":10,"TileHeight":10,
-                    "ThumbnailCount":190,"Interval":10000}}}}]}
+                    "ThumbnailCount":190,"Interval":10000}}}}
                 """)
         case ("POST", "/Sessions/Playing"):
             return body?["AudioStreamIndex"] as? Int == 8 && body?["SubtitleStreamIndex"] as? Int == 0 && body?["MediaSourceId"] as? String == "source" ? (204, "") : (422, "{}")

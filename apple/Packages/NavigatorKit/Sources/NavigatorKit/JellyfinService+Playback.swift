@@ -123,15 +123,9 @@ extension JellyfinService {
     /// The item with chapters and the latest resume point. Playback still
     /// opens without it.
     private func playbackDetail(itemID: String) async -> BaseItemDto? {
-        // request trickplay alongside the data already used for chapters and resume.
-        let parameters = Paths.GetItemsParameters(userID: session.userID, fields: [.chapters, .trickplay],
-                                                  enableUserData: true, ids: [itemID])
-        if let result = try? await client.send(Paths.getItems(parameters: parameters)).value,
-           let item = result.items?.first(where: { $0.id?.caseInsensitiveCompare(itemID) == .orderedSame }) {
-            return item
-        }
-        // keep playback detail available on servers that reject the item query.
-        return try? await client.send(Paths.getItem(itemID: itemID, userID: session.userID)).value
+        // the single item response already carries trickplay, chapters and user data
+        // (checked on jellyfin 12.4), so no field list or second query is needed.
+        try? await client.send(Paths.getItem(itemID: itemID, userID: session.userID)).value
     }
 
     /// The header that signs media requests, in Jellyfin's `MediaBrowser` form.
