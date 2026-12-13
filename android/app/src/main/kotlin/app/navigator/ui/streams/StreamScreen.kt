@@ -44,9 +44,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -98,6 +98,7 @@ import app.navigator.core.StreamLayout
 import app.navigator.core.StreamSelection
 import app.navigator.core.TitleLayout
 import app.navigator.core.WordmarkAnalysis
+import app.navigator.core.downloadAccount
 import app.navigator.core.loadMediaSources
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.ArtworkParallax
@@ -112,6 +113,9 @@ import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.TitleWordmark
 import app.navigator.ui.components.artworkURL
 import app.navigator.ui.components.indicationFrom
+import app.navigator.ui.downloads.DownloadPhase
+import app.navigator.ui.downloads.collectVisibleRecords
+import app.navigator.ui.downloads.rememberDownloadManager
 import app.navigator.ui.navigation.PredictiveBackPose
 import app.navigator.ui.navigation.PredictiveBackPreview
 import app.navigator.ui.theme.ControlMetrics
@@ -162,6 +166,14 @@ internal fun StreamScreen(
   val service: JellyfinService? = container?.appModel?.service?.collectAsStateWithLifecycle()?.value
   val model = remember(request.id) { StreamPageModel(request.selection) }
   val scope = rememberCoroutineScope()
+  // each version's saved file, for the ring after its size (swift `downloadPhase(_:)`).
+  val records = rememberDownloadManager().collectVisibleRecords(service?.downloadAccount)
+  val downloadsFile = request.purpose == StreamRequest.Purpose.download
+  fun downloadPhase(source: JellyfinMediaSource): DownloadPhase? {
+    val phase = DownloadPhase.of(records.firstOrNull { it.item.id == request.item.id && it.mediaSourceID == source.id })
+    // the download page always shows the ring, since the whole card downloads; play shows it once a file exists.
+    return if (downloadsFile || phase != DownloadPhase.None) phase else null
+  }
 
   fun back() {
     if (model.filterPane) model.filterPane = false else onClose()
@@ -214,6 +226,7 @@ internal fun StreamScreen(
       onRefresh = ::refresh,
       onChoose = { source -> onChoose(request, source) },
       onDownload = onDownload?.let { download -> { source -> download(request, source) } },
+      downloadPhase = ::downloadPhase,
     )
   }
 }
@@ -251,6 +264,7 @@ internal fun StreamPage(
   onChoose: (JellyfinMediaSource) -> Unit,
   modifier: Modifier = Modifier,
   onDownload: ((JellyfinMediaSource) -> Unit)? = null,
+  downloadPhase: (JellyfinMediaSource) -> DownloadPhase? = { null },
 ) {
   val metrics = rememberLayoutMetrics()
   val density = LocalDensity.current
@@ -280,6 +294,7 @@ internal fun StreamPage(
     onChoose = onChoose,
     onDownload = onDownload,
     downloadsFile = request.purpose == StreamRequest.Purpose.download,
+    downloadPhase = downloadPhase,
   )
 
   Box(
@@ -307,6 +322,8 @@ private class StreamActions(
   val onDownload: ((JellyfinMediaSource) -> Unit)?,
   /** Download mode: a tap saves the file instead of playing it. */
   val downloadsFile: Boolean = false,
+  /** Each version's saved file, or null to hide its ring. */
+  val downloadPhase: (JellyfinMediaSource) -> DownloadPhase? = { null },
 )
 
 // MARK: geometry
@@ -480,6 +497,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.streamResults(
       onSelect = { actions.onChoose(source) },
       onDownload = actions.onDownload?.let { download -> { download(source) } },
       downloadsFile = actions.downloadsFile,
+      downloadPhase = actions.downloadPhase(source),
       modifier = Modifier
         .padding(horizontal = horizontal)
         .padding(bottom = Spacing.m),

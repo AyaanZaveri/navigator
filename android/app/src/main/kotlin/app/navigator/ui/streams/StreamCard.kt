@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -30,12 +31,15 @@ import app.navigator.R
 import app.navigator.core.HapticFeedback
 import app.navigator.core.JellyfinMediaSource
 import app.navigator.core.Lucide
+import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.FlowLayout
 import app.navigator.ui.components.LucideIcon
-import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.MenuItem
 import app.navigator.ui.components.cardButton
 import app.navigator.ui.components.cardMenuButton
+import app.navigator.ui.downloads.DownloadPhase
+import app.navigator.ui.downloads.DownloadRing
+import app.navigator.ui.downloads.spokenValue
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorFace
@@ -105,6 +109,8 @@ fun StreamCard(
   onDownload: (() -> Unit)? = null,
   /** Download mode, as swift's `purpose == .download`: the whole card saves the file and has no hold menu. */
   downloadsFile: Boolean = false,
+  /** The saved file's phase: a small ring after the size. Null hides it. */
+  downloadPhase: DownloadPhase? = null,
 ) {
   val palette = NavigatorTheme.palette
   val shape = RoundedCornerShape(Radius.surface)
@@ -112,6 +118,7 @@ fun StreamCard(
   val stars = if (source.stars.isEmpty()) null else stringResource(R.string.streams_stars, StreamCardText.filledStars(source), source.stars.size)
   val spoken = StreamCardText.spokenParts(source, lightning, stars).joinToString(", ")
   val playLabel = stringResource(R.string.streams_play)
+  val phaseValue = downloadPhase?.takeIf { it != DownloadPhase.None }?.spokenValue()
 
   Box(modifier) {
     Column(
@@ -143,10 +150,13 @@ fun StreamCard(
                 MenuItem(playLabel, icon = Lucide.play, filled = true, onClick = onSelect, modifier = Modifier.testTag("stream-menu-play"))
                 // swift labels this with the file's download phase; that state comes with the downloads port.
                 onDownload?.let { download ->
+                  // once a file exists, the item names its phase and cannot start it again.
+                  val saved = downloadPhase != null && downloadPhase != DownloadPhase.None
                   MenuItem(
-                    stringResource(R.string.streams_download),
+                    if (saved) stringResource(downloadPhase!!.label) else stringResource(R.string.streams_download),
                     icon = Lucide.download,
                     onClick = download,
+                    enabled = !saved,
                     modifier = Modifier.testTag("stream-menu-download"),
                   )
                 }
@@ -156,18 +166,21 @@ fun StreamCard(
         )
         .background(if (palette.isDark) palette.card else palette.muted, shape)
         .padding(Spacing.l)
-        .semantics { contentDescription = spoken }
+        .semantics {
+          contentDescription = spoken
+          phaseValue?.let { stateDescription = it }
+        }
         .testTag("stream-card-${source.id}"),
       verticalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
-      StreamCardFace(source)
+      StreamCardFace(source, downloadPhase)
     }
   }
 }
 
 /** The card's content. TalkBack reads the card's one label instead. */
 @Composable
-private fun StreamCardFace(source: JellyfinMediaSource) {
+private fun StreamCardFace(source: JellyfinMediaSource, downloadPhase: DownloadPhase?) {
   val palette = NavigatorTheme.palette
   val detail = StreamCardText.detailText(source)
   Column(Modifier.clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
@@ -177,13 +190,17 @@ private fun StreamCardFace(source: JellyfinMediaSource) {
         StreamName(source)
         if (source.hasLightning) LucideIcon(Lucide.zap, size = 14.dp, filled = true, tint = lightningColor)
       }
-      source.sizeLabel?.let {
-        Text(
-          it,
-          style = TypeRole.metadata.face(NavigatorFace.semibold).style.copy(fontFeatureSettings = "tnum"),
-          color = palette.foreground,
-          maxLines = 1,
-        )
+      // the size and the ring read as one pair, so they sit closer together than the gap before the name.
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        source.sizeLabel?.let {
+          Text(
+            it,
+            style = TypeRole.metadata.face(NavigatorFace.semibold).style.copy(fontFeatureSettings = "tnum"),
+            color = palette.foreground,
+            maxLines = 1,
+          )
+        }
+        downloadPhase?.let { DownloadRing(it, diameter = 18.dp, tint = palette.foreground, stroke = 1.5.dp) }
       }
     }
     if (source.stars.isNotEmpty()) {
