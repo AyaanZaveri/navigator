@@ -373,6 +373,8 @@ internal fun TitlePage(
         }
       },
       modifier = Modifier.fillMaxSize(),
+      // touch and hold on a play page's card offers Download beside Play, on a library title (swift streamDownload).
+      onDownload = if (access == null && service != null) ({ chosen, source -> chooseDownload(chosen, source) }) else null,
     )
   }
 
