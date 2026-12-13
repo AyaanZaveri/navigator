@@ -248,24 +248,27 @@ fun PlayerTopBar(
 fun PlayerStatusPills(speedBoost: Boolean, buffering: Boolean, modifier: Modifier = Modifier) {
   val boostLabel = stringResource(R.string.player_speed_boost)
   val bufferingLabel = stringResource(R.string.player_buffering)
-  Box(modifier, contentAlignment = Alignment.Center) {
+  val label = when {
+    speedBoost -> boostLabel
+    buffering -> bufferingLabel
+    else -> null
+  }
+  // the live region stays mounted and only its text changes; talkback skips
+  // a region that appears already holding its text.
+  Box(
+    modifier.clearAndSetSemantics {
+      liveRegion = LiveRegionMode.Polite
+      if (label != null) contentDescription = label
+    },
+    contentAlignment = Alignment.Center,
+  ) {
     if (speedBoost) {
-      PlayerStatusPill(
-        Modifier.semantics(mergeDescendants = true) {
-          contentDescription = boostLabel
-          liveRegion = LiveRegionMode.Polite
-        },
-      ) {
+      PlayerStatusPill {
         PlayerIconView(PlayerIcon.fastForward, size = 15.dp)
         PlayerStatusText(boostLabel)
       }
     } else if (buffering) {
-      PlayerStatusPill(
-        Modifier.semantics(mergeDescendants = true) {
-          contentDescription = bufferingLabel
-          liveRegion = LiveRegionMode.Polite
-        },
-      ) {
+      PlayerStatusPill {
         CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp, trackColor = Color.White.copy(alpha = 0.2f))
         PlayerStatusText(bufferingLabel)
       }

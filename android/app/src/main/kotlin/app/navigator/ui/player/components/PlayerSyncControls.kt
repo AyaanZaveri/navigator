@@ -226,7 +226,8 @@ private fun PlayerSyncStepButton(
   val step by rememberUpdatedState(onStep)
   var pressed by remember { mutableStateOf(false) }
   val scale by animateFloatAsState(
-    targetValue = if (pressed && !reduceMotion) 0.94f else 1f,
+    // the project's 0.97 press scale, not swift's 0.94 (DESIGN.md wins on press feedback).
+    targetValue = if (pressed && !reduceMotion) app.navigator.ui.theme.Motion.cardPressScale else 1f,
     animationSpec = PlayerMotion.ease(if (pressed) 100 else 150),
     label = "step press",
   )
