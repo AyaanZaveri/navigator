@@ -58,6 +58,11 @@ All live in `app.navigator.ui.components` and keep the Swift names.
 | `Modifier.focusRing` | Focus ring for clickables that pass `indication = null`. |
 | `MediaCard`, `PosterCardSkeleton`, `ContinueCard` | Poster and Continue Watching cards: press scale, long-press menu, TalkBack custom actions. |
 | `HorizontalRail`, `MediaSection` | Keyed `LazyRow` rails that start at the gutter and snap to cards. |
+
+Press feedback follows Material: buttons, menu items and the player's drawer
+and speed menu rows show a bounded ripple. A selected row also keeps its fill
+and check, because the ripple only confirms the touch. Media cards keep the
+0.97 press scale with no ripple. Never combine a ripple with a press scale.
 | `ProgressiveArtwork`, `ArtworkScrim` | Backdrops with masked blur planes toward the bottom and the readability scrim. |
 | `TitleWordmark` | A title logo fitted to its slot by visible ink, with the light-mode plain logo and the text fallback. |
 | `FlowLayout` | A wrapping row on `FlowRow`. |
