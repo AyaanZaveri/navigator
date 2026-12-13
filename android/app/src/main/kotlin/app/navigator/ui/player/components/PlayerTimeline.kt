@@ -55,6 +55,8 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -337,6 +339,7 @@ fun PlayerTrailingTime(
   onToggle: () -> Unit,
   modifier: Modifier = Modifier,
   width: Dp? = null,
+  visible: Boolean = true,
 ) {
   val text = when {
     duration <= 0 -> "--:--"
@@ -350,12 +353,22 @@ fun PlayerTrailingTime(
       .then(if (width != null) Modifier.width(width) else Modifier)
       // a 48dp tall target around the small label, without moving it.
       .heightIn(min = 48.dp)
-      .clickable(
-        interactionSource = remember { MutableInteractionSource() },
-        indication = null,
-        role = Role.Button,
-        onClickLabel = hint,
-        onClick = onToggle,
+      .then(
+        if (visible) {
+          Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            role = Role.Button,
+            onClickLabel = hint,
+            onClick = onToggle,
+          )
+        } else {
+          // hidden: taps fall through to the video, talkback can still toggle it.
+          Modifier.semantics {
+            role = Role.Button
+            onClick(label = hint) { onToggle(); true }
+          }
+        },
       )
       .semantics { contentDescription = label },
     contentAlignment = Alignment.CenterEnd,
@@ -407,7 +420,7 @@ fun PlayerTimelineRow(
           previewAspect = previewAspect,
           scrubPreview = scrubPreview,
         )
-        PlayerTrailingTime(state.currentTime, state.duration, state.showTotalDuration, onToggleTimeDisplay, width = columns.trailing.dp)
+        PlayerTrailingTime(state.currentTime, state.duration, state.showTotalDuration, onToggleTimeDisplay, width = columns.trailing.dp, visible = visible)
       }
     } else {
       Column(modifier.fillMaxWidth()) {
@@ -430,7 +443,7 @@ fun PlayerTimelineRow(
         ) {
           PlayerElapsedTime(state.currentTime, state.duration)
           Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
-          PlayerTrailingTime(state.currentTime, state.duration, state.showTotalDuration, onToggleTimeDisplay)
+          PlayerTrailingTime(state.currentTime, state.duration, state.showTotalDuration, onToggleTimeDisplay, visible = visible)
         }
       }
     }

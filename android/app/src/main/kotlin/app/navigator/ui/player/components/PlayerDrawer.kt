@@ -1,0 +1,495 @@
+package app.navigator.ui.player.components
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import app.navigator.R
+import app.navigator.core.HapticFeedback
+import app.navigator.core.player.PlayerChapter
+import app.navigator.core.player.PlayerClockFormat
+import app.navigator.core.player.PlayerInsets
+import app.navigator.core.player.PlayerLayoutMetrics
+import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.ArtworkImage
+import app.navigator.ui.theme.Motion
+import app.navigator.ui.theme.NavigatorTheme
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+
+/** Drawer rules from `PlayerDrawer.swift`. */
+object PlayerDrawerMetrics {
+  /** Concentric with the drawer: its 24dp corner minus the 8dp inset. */
+  val rowRadius: Dp = (PlayerLayoutMetrics.drawerRadius - 8).dp
+
+  /** A swipe past this share of the width closes the drawer. */
+  const val dismissShare: Float = 0.28f
+
+  /** Or a fling right faster than this, in dp per second. */
+  const val dismissVelocity: Float = 650f
+
+  /** The chapter frame: a quarter of the drawer, 56dp to 96dp wide. */
+  fun chapterThumbnailWidth(drawerWidth: Double): Double = Math.round(minOf(96.0, maxOf(56.0, drawerWidth * 0.25))).toDouble()
+
+  /** Whether a released swipe closes the drawer. */
+  fun shouldDismiss(drag: Float, width: Float, velocity: Float): Boolean =
+    drag > width * dismissShare || velocity > dismissVelocity
+}
+
+/**
+ * The compact floating panel on the trailing side for Audio & subtitles
+ * and Chapters. It slides in on a 0.45 s spring with no bounce over a dim
+ * that fades in, and closes on a faster 0.3 s spring. It is fully opaque
+ * and never blurs the video (mobile DESIGN.md).
+ *
+ * Tap outside, swipe right, system Back or the TalkBack dismiss element
+ * closes it: it animates out, then calls [onDismiss]. With reduce motion it
+ * fades instead of sliding.
+ */
+@Composable
+fun PlayerDrawer(
+  title: String,
+  layout: PlayerLayoutMetrics,
+  onDismiss: () -> Unit,
+  modifier: Modifier = Modifier,
+  content: @Composable ColumnScope.() -> Unit,
+) {
+  val reduceMotion = NavigatorTheme.reduceMotion
+  val density = LocalDensity.current
+  val scope = rememberCoroutineScope()
+  val width = layout.drawerWidth.dp
+  val slide = with(density) { (width + layout.drawerTrailingInset.dp + 24.dp).toPx() }
+  val offset = remember { Animatable(if (reduceMotion) 0f else slide) }
+  var shown by remember { mutableStateOf(false) }
+  var closing by remember { mutableStateOf(false) }
+  val dim by animateFloatAsState(
+    targetValue = if (shown) 1f else 0f,
+    // a fade, not a spring: an opacity change shows no spring.
+    animationSpec = PlayerMotion.ease(if (shown) 300 else 200),
+    label = "drawer dim",
+  )
+  LaunchedEffect(Unit) {
+    shown = true
+    if (!reduceMotion) offset.animateTo(0f, Motion.spring(PlayerMotion.drawerOpenSeconds))
+  }
+  val dismiss: () -> Unit = {
+    if (!closing) {
+      closing = true
+      shown = false
+      scope.launch {
+        if (!reduceMotion) offset.animateTo(slide, Motion.spring(PlayerMotion.drawerCloseSeconds))
+        onDismiss()
+      }
+    }
+  }
+  BackHandler(enabled = !closing, onBack = dismiss)
+
+  val dismissLabel = stringResource(R.string.player_drawer_dismiss, title)
+  Box(modifier.fillMaxSize()) {
+    Box(
+      Modifier
+        .fillMaxSize()
+        .graphicsLayer { alpha = dim }
+        .background(PlayerColors.drawerDim)
+        .clickable(interactionSource = null, indication = null, onClickLabel = dismissLabel, onClick = dismiss)
+        .semantics {
+          contentDescription = dismissLabel
+          role = Role.Button
+        },
+    )
+    val shape = RoundedCornerShape(
+      topStart = PlayerLayoutMetrics.drawerRadius.dp,
+      bottomStart = PlayerLayoutMetrics.drawerRadius.dp,
+      topEnd = layout.drawerTrailingRadius.dp,
+      bottomEnd = layout.drawerTrailingRadius.dp,
+    )
+    Column(
+      Modifier
+        .align(Alignment.CenterEnd)
+        .padding(top = layout.drawerTopInset.dp, bottom = layout.drawerBottomInset.dp, end = layout.drawerTrailingInset.dp)
+        .width(width)
+        .fillMaxHeight()
+        .offset { IntOffset(offset.value.roundToInt(), 0) }
+        .graphicsLayer { if (reduceMotion) alpha = dim }
+        .draggable(
+          state = rememberDraggableState { delta ->
+            if (!closing) scope.launch { offset.snapTo((offset.value + delta).coerceAtLeast(0f)) }
+          },
+          orientation = Orientation.Horizontal,
+          onDragStopped = { velocity ->
+            val widthPx = with(density) { width.toPx() }
+            val velocityDp = with(density) { velocity.toDp().value }
+            if (PlayerDrawerMetrics.shouldDismiss(offset.value, widthPx, velocityDp)) {
+              dismiss()
+            } else {
+              offset.animateTo(0f, Motion.spring(PlayerMotion.drawerCloseSeconds))
+            }
+          },
+        )
+        .shadow(20.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+        .clip(shape)
+        .background(PlayerColors.drawerFill)
+        .semantics { paneTitle = title },
+    ) {
+      Text(
+        title,
+        modifier = Modifier
+          .heightIn(min = 44.dp)
+          .padding(horizontal = 18.dp, vertical = 8.dp)
+          .semantics { heading() },
+        style = PlayerType.drawerTitle,
+        color = Color.White,
+      )
+      content()
+    }
+  }
+}
+
+/** A section heading inside the drawer: "Audio", "Subtitles", "Timing". */
+@Composable
+fun PlayerDrawerSection(title: String, modifier: Modifier = Modifier, rows: @Composable ColumnScope.() -> Unit) {
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Text(
+      title,
+      modifier = Modifier
+        .padding(horizontal = 10.dp)
+        .semantics { heading() },
+      style = PlayerType.drawerSection,
+      color = PlayerColors.drawerSection,
+    )
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp), content = rows)
+  }
+}
+
+/** What leads a drawer row. */
+sealed interface PlayerDrawerLeading {
+  data object None : PlayerDrawerLeading
+
+  data class Icon(val icon: PlayerIcon) : PlayerDrawerLeading
+
+  /** A language: its flag when known, a globe for a known language without one, a help icon when unknown. */
+  data class Language(val language: String?, val flag: String?) : PlayerDrawerLeading
+}
+
+/**
+ * One selectable row: a leading flag or icon (or [thumbnail]), the label and
+ * detail, and a checkmark when selected. A selected row keeps its weight;
+ * the fill and the check mark it. List choices take no ripple on Android
+ * (mobile DESIGN.md, Touch actions): a press brightens the row instead.
+ */
+@Composable
+fun PlayerDrawerRow(
+  label: String,
+  selected: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  detail: String? = null,
+  leading: PlayerDrawerLeading = PlayerDrawerLeading.None,
+  flagImage: (@Composable (region: String) -> Unit)? = null,
+  thumbnail: (@Composable () -> Unit)? = null,
+) {
+  val haptics = LocalHaptics.current
+  val interaction = remember { MutableInteractionSource() }
+  val pressed by interaction.collectIsPressedAsState()
+  val shape = RoundedCornerShape(PlayerDrawerMetrics.rowRadius)
+  val spoken = if (detail != null) stringResource(R.string.player_row_with_detail, label, detail) else label
+  Row(
+    modifier
+      .fillMaxWidth()
+      .heightIn(min = 48.dp)
+      .clip(shape)
+      .background(if (selected) PlayerColors.drawerSelectedFill else Color.Transparent)
+      .background(Color.White.copy(alpha = if (pressed) 0.1f else 0f))
+      .selectable(selected = selected, interactionSource = interaction, indication = null, role = Role.RadioButton) {
+        haptics.play(HapticFeedback.selection)
+        onClick()
+      }
+      .semantics(mergeDescendants = true) { contentDescription = spoken }
+      .padding(start = if (thumbnail != null) 6.dp else 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+    horizontalArrangement = Arrangement.spacedBy(if (thumbnail != null) 12.dp else 10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    if (thumbnail != null) {
+      thumbnail()
+    } else {
+      when (leading) {
+        PlayerDrawerLeading.None -> Unit
+        is PlayerDrawerLeading.Icon -> Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+          PlayerIconView(leading.icon, size = 18.dp, color = PlayerColors.drawerIcon)
+        }
+        is PlayerDrawerLeading.Language -> Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+          val flag = leading.flag
+          if (flag != null && flagImage != null) {
+            Box(
+              Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape),
+            ) { flagImage(flag) }
+          } else {
+            PlayerIconView(if (leading.language == null) PlayerIcon.circleHelp else PlayerIcon.earth, size = 18.dp, color = PlayerColors.drawerIcon)
+          }
+        }
+      }
+    }
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text(label, style = PlayerType.drawerRow, color = if (selected) Color.White else PlayerColors.drawerRow, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      if (detail != null) {
+        Text(detail, style = PlayerType.drawerDetail, color = PlayerColors.drawerDetail, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+    }
+    Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+      if (selected) PlayerIconView(PlayerIcon.check, size = 17.dp)
+    }
+  }
+}
+
+/**
+ * The Audio & subtitles drawer content: audio tracks, subtitles with Off
+ * first, an optional Video section (the quality picker), then Timing last,
+ * because timing is the rarer change. Selections take effect at once.
+ */
+@Composable
+fun ColumnScope.PlayerTracksPanel(
+  state: PlayerTracksState,
+  onSelectAudio: (Int) -> Unit,
+  onSelectSubtitle: (Int?) -> Unit,
+  onTimingStep: (kind: PlayerSyncKind, direction: Int, large: Boolean) -> Unit,
+  onTimingReset: () -> Unit,
+  flagImage: (@Composable (region: String) -> Unit)? = null,
+  videoSection: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+  Column(
+    Modifier
+      .weight(1f, fill = false)
+      .verticalScroll(rememberScrollState())
+      .padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 8.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    if (state.audio.isNotEmpty()) {
+      PlayerDrawerSection(stringResource(R.string.player_audio)) {
+        for (track in state.audio) {
+          PlayerDrawerRow(
+            label = track.label,
+            detail = track.detail,
+            leading = PlayerDrawerLeading.Language(track.language, track.flag),
+            selected = track.selected,
+            flagImage = flagImage,
+            onClick = { onSelectAudio(track.id) },
+          )
+        }
+      }
+    }
+    if (state.subtitles.isNotEmpty()) {
+      PlayerDrawerSection(stringResource(R.string.player_subtitles)) {
+        PlayerDrawerRow(
+          label = stringResource(R.string.player_subtitles_off_row),
+          leading = PlayerDrawerLeading.Icon(PlayerIcon.captionsOff),
+          selected = state.subtitlesOff,
+          onClick = { onSelectSubtitle(null) },
+        )
+        for (track in state.subtitles) {
+          PlayerDrawerRow(
+            label = track.label,
+            detail = track.detail,
+            leading = PlayerDrawerLeading.Language(track.language, track.flag),
+            selected = track.selected,
+            flagImage = flagImage,
+            onClick = { onSelectSubtitle(track.id) },
+          )
+        }
+      }
+    }
+    if (state.audio.isEmpty() && state.subtitles.isEmpty()) {
+      Text(
+        stringResource(R.string.player_no_tracks),
+        modifier = Modifier.padding(12.dp),
+        style = PlayerType.drawerEmpty,
+        color = Color.White.copy(alpha = 0.65f),
+      )
+    }
+    if (videoSection != null) {
+      // a header keeps the row from reading as one more subtitle track.
+      PlayerDrawerSection(stringResource(R.string.player_video), rows = videoSection)
+    }
+    state.timing?.let { timing ->
+      PlayerTimingSection(timing, onStep = onTimingStep, onReset = onTimingReset)
+    }
+  }
+}
+
+/**
+ * The Chapters drawer content: a frame, the title and the start time for
+ * each chapter, the current one selected and scrolled to the middle when
+ * the drawer opens. [thumbnail] draws a chapter's frame over the 16:9 slot;
+ * by default it loads the server's chapter image, with a clapperboard
+ * until it loads.
+ */
+@Composable
+fun ColumnScope.PlayerChaptersPanel(
+  chapters: List<PlayerChapter>,
+  activeIndex: Int?,
+  drawerWidth: Double,
+  onSelect: (PlayerChapter) -> Unit,
+  thumbnail: (@Composable BoxScope.(index: Int, chapter: PlayerChapter) -> Unit)? = null,
+) {
+  val list = rememberLazyListState()
+  val frameWidth = PlayerDrawerMetrics.chapterThumbnailWidth(drawerWidth).dp
+  val frameShape = RoundedCornerShape(PlayerDrawerMetrics.rowRadius - 6.dp)
+  LaunchedEffect(Unit) {
+    // center the current chapter: scroll to it, then back by half the viewport.
+    val index = activeIndex ?: return@LaunchedEffect
+    list.scrollToItem(index)
+    val viewport = list.layoutInfo.viewportSize.height
+    val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.size ?: 0
+    list.scrollToItem(index, -(viewport - item) / 2)
+  }
+  LazyColumn(
+    state = list,
+    modifier = Modifier
+      .weight(1f, fill = false)
+      .selectableGroup(),
+    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 8.dp),
+    verticalArrangement = Arrangement.spacedBy(2.dp),
+  ) {
+    itemsIndexed(chapters, key = { index, chapter -> "$index-${chapter.time}" }) { index, chapter ->
+      PlayerDrawerRow(
+        label = chapter.title.ifEmpty { stringResource(R.string.player_chapter_number, index + 1) },
+        detail = PlayerClockFormat.playbackTime(chapter.time),
+        selected = index == activeIndex,
+        onClick = { onSelect(chapter) },
+        thumbnail = {
+          Box(
+            Modifier
+              .size(frameWidth, (frameWidth.value * 9 / 16).roundToInt().dp)
+              .clip(frameShape)
+              .background(Color.White.copy(alpha = 0.08f))
+              .border(1.dp, Color.White.copy(alpha = 0.1f), frameShape),
+            contentAlignment = Alignment.Center,
+          ) {
+            PlayerIconView(PlayerIcon.clapperboard, size = 16.dp, color = Color.White.copy(alpha = 0.5f))
+            if (thumbnail != null) {
+              thumbnail(index, chapter)
+            } else if (chapter.imageURL != null) {
+              ArtworkImage(
+                sources = listOfNotNull(chapter.imageURL),
+                modifier = Modifier.fillMaxSize(),
+                placeholder = Color.Transparent,
+                symbol = false,
+                outline = false,
+              )
+            }
+          }
+        },
+      )
+    }
+  }
+}
+
+@Preview(name = "Tracks drawer", widthDp = 852, heightDp = 393, showBackground = true, backgroundColor = 0xFF2B3A44)
+@Composable
+private fun PlayerTracksDrawerPreview() {
+  NavigatorTheme(darkTheme = true) {
+    val layout = PlayerLayoutMetrics(width = 852.0, height = 393.0, insets = PlayerInsets(bottom = 21.0))
+    PlayerDrawer(title = stringResource(R.string.player_tracks), layout = layout, onDismiss = {}) {
+      PlayerTracksPanel(
+        state = PlayerTracksState(
+          audio = listOf(
+            PlayerTrackOption(1, "English", "Dolby Digital Plus 5.1", "en", "GB", selected = true),
+            PlayerTrackOption(2, "English", "Commentary · AAC", "en", "GB"),
+            PlayerTrackOption(3, "Japanese", "AAC", "ja", "JP"),
+          ),
+          subtitles = listOf(
+            PlayerTrackOption(4, "English", "SDH · SRT", "en", "GB", selected = true),
+            PlayerTrackOption(5, "Track 3", "PGS", null, null),
+          ),
+          subtitlesOff = false,
+          timing = PlayerTimingState(
+            subtitles = PlayerSyncRowState(0.5, canEarlier = true, canLater = true),
+            audio = PlayerSyncRowState(0.0, canEarlier = true, canLater = true),
+          ),
+        ),
+        onSelectAudio = {},
+        onSelectSubtitle = {},
+        onTimingStep = { _, _, _ -> },
+        onTimingReset = {},
+      )
+    }
+  }
+}
+
+@Preview(name = "Chapters drawer", widthDp = 852, heightDp = 393, showBackground = true, backgroundColor = 0xFF2B3A44)
+@Composable
+private fun PlayerChaptersDrawerPreview() {
+  NavigatorTheme(darkTheme = true) {
+    val layout = PlayerLayoutMetrics(width = 852.0, height = 393.0, insets = PlayerInsets(bottom = 21.0))
+    PlayerDrawer(title = stringResource(R.string.player_chapters), layout = layout, onDismiss = {}) {
+      PlayerChaptersPanel(
+        chapters = PlayerPreviewData.chapters,
+        activeIndex = 1,
+        drawerWidth = layout.drawerWidth,
+        onSelect = {},
+      )
+      Spacer(Modifier.size(0.dp))
+    }
+  }
+}
