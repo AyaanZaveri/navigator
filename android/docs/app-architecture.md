@@ -1,0 +1,119 @@
+# App architecture: the `:app` module
+
+`:app` is the Compose shell for the Android port. It uses the finished `:core` module (package `app.navigator.core`) for all data, settings and sessions. The Swift app in `apple/Navigator/` is the behavior spec. `DESIGN.md` and `mobile/DESIGN.md` are the design rules.
+
+## Container
+
+`NavigatorApplication` creates one `AppContainer` at startup. The container owns:
+
+| Property | What it is |
+| --- | --- |
+| `appModel` | Session, phase (`launching`, `signedOut`, `signedIn`) and the Jellyfin service. |
+| `appSettings` | `AppSettings` from `:core`, on a SharedPreferences `SettingsStore`. |
+| `metadataSettings` | `MetadataSettings` from `:core`. |
+| `playbackPreferences` | The signed-in user's `PlaybackPreferences`. |
+| `http` | The shared OkHttp client (`NavigatorHttp.default`). |
+| `imageLoader` | The Coil image loader: 64 MB memory, 512 MB disk cache. |
+
+There is no Hilt. Get the container in one of three ways:
+
+- In a composable: `LocalAppContainer.current`.
+- From a `Context`: `context.appContainer`.
+- In a ViewModel factory: `viewModel { MyModel(appContainer) }`, which reads `CreationExtras.appContainer`.
+
+`AppContainer.create` also sets the platform seams from `:core`: `SecureStore.default` (Android Keystore AES-GCM), `StartupCache` and `SkipTimingCache` folders under the cache directory, and `SkipTimingProviders.appVersion`.
+
+Haptics go through `LocalHaptics.current.play(HapticFeedback.selection)`. It respects the haptics setting.
+
+## Theme
+
+Wrap content in `NavigatorTheme(...)`. `MainActivity` does this at the root and applies the appearance setting (system, light or dark).
+
+- Colors: `NavigatorTheme.palette` (`Palette`, Swift token names such as `background`, `mutedForeground`, `groupedRow`, `onArtwork.title`). `FixedPalette` holds colors that do not change with the theme. Surfaces are neutral. Teal (`brand`, `primary`) appears only where the Swift app uses it.
+- Type: `TypeRole.<role>.style`, for example `TypeRole.largeTitle.style` or `TypeRole.metadata.style`. All roles use Sunghyun Sans. Use `TypeRole.body.size(17f)` to change one value.
+- Spacing and shape: `Spacing`, `Radius`, `ControlMetrics`.
+- Layout: `rememberLayoutMetrics()` gives the gutter, hero sizes, poster widths and `isRoomy` for the current window.
+- Motion: `Motion.reveal()`, `Motion.segment()`, `Motion.pressIn()` and the other specs. Check `NavigatorTheme.reduceMotion` and drop scale or movement when it is true. Press scale is `Motion.cardPressScale` (0.97).
+
+Text is sentence case. Put every string in `res/values/strings.xml` and read it with `stringResource`.
+
+## Components
+
+All live in `app.navigator.ui.components` and keep the Swift names.
+
+| Component | Use |
+| --- | --- |
+| `PillButton`, `PlayActionLabel` | The 48dp capsule action buttons on heroes and title pages. |
+| `NavigatorButton` | Primary, secondary, outline, ghost, destructive and link buttons. |
+| `GlassIconButton` | A round icon button. `contentDescription` is required. |
+| `Modifier.cardButton` | Media card press: 0.97 scale, no ripple. |
+| `BackControl` | The left chevron on pushed pages: a 40dp circle in a 48dp target. |
+| `LucideIcon` | Any Lucide icon from `core`'s `Lucide` enum. |
+| `ArtworkImage` | Coil image with fade-in, retries, a placeholder and the inset outline. |
+| `Modifier.glassSurface`, `HeaderSurface` | Frosted surfaces (blur on API 31+, solid below) and the fading header plate. |
+| `MetadataLine`, `Badge`, `DetailChip`, `SectionHeader` | Labels. |
+| `NavigatorTextField` | Text field on a `TextFieldState`. |
+| `GroupedList`, `groupedSection` | Settings-style grouped lists. |
+| `NavigatorMark` | The Navigator logo mark. |
+| `Modifier.focusRing` | Focus ring for clickables that pass `indication = null`. |
+
+Every component has a `@Preview`. Each interactive one has a 48dp touch target.
+
+For a frosted surface over scrolling content, mark the content with `Modifier.blurTarget(target)` and provide the target through `LocalBlurTarget`. The tab shell already does this for tab screens.
+
+## Router
+
+`AppRouter` owns the selected tab, one back stack per tab and playback. Get it with `LocalAppRouter.current`.
+
+| Call | Result |
+| --- | --- |
+| `open(route, zoomSourceID, artwork)` | Pushes a `Route` on the selected tab. `Route.Player` starts playback instead. |
+| `pop()` | Pops the top page. Returns false at the root. |
+| `goBack()` | System Back: pop, else go to Home, else false. |
+| `select(tab)` | Selects a tab. On the current tab it pops to the root, or emits on `reselections` at the root. |
+| `popToRoot(tab)` | Clears one tab's stack. |
+| `tab`, `stacks` | `StateFlow`s to read with `collectAsStateWithLifecycle()`. |
+| `playback.request` | The current `PlaybackRequest`. The player screen will read it. |
+
+Pushed pages open above the tabs and cover the tab bar. They use Material Shared Axis Z (280ms) and shrink with predictive back on Android 14 and later.
+
+Tab screens must keep their last row clear of the floating tab bar:
+
+```kotlin
+LazyColumn(contentPadding = PaddingValues(bottom = LocalTabBarClearance.current)) { ... }
+```
+
+`LocalTabBarClearance` is zero on pushed pages. There, use `rememberLayoutMetrics().endClearance(bottomInset)`.
+
+## Screens
+
+Each screen is one file with a KDoc that says what to build.
+
+| Screen | File |
+| --- | --- |
+| Home | `ui/home/HomeScreen.kt` |
+| Search | `ui/search/SearchScreen.kt` |
+| Downloads | `ui/downloads/DownloadsScreen.kt` |
+| Settings | `ui/settings/SettingsScreen.kt` |
+| Title page | `ui/title/TitleScreen.kt` |
+| Sign in | `ui/signin/SignInScreen.kt` (a sheet, shown from Home and Settings) |
+
+`RootView` restores the session and shows the tabs. Signed out, the tabs still show, and Home and Settings offer sign in.
+
+### Add a screen
+
+1. Create the composable in its feature folder, with a `@Preview`.
+2. If it is a new `Route` case, add it in `core` (report this, because it changes a `:core` API).
+3. Map the route in `ui/navigation/RouteDestinations.kt`, in `RouteDestination`.
+4. Open it with `router.open(Route.X(...))`.
+
+## Tests
+
+Run these from `android/`:
+
+```sh
+./gradlew :app:assembleDebug :core:test --console=plain
+./gradlew :app:testDebugUnitTest --console=plain
+```
+
+App unit tests use JUnit 5 and run on the JVM. They cover the secure store, the settings store, haptics, the router and the tab bar metrics. Put new tests in `app/src/test/kotlin/`.
