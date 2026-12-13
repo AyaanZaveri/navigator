@@ -68,6 +68,8 @@ import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.ContinueCard
+import app.navigator.ui.components.ImagePipeline
+import app.navigator.ui.components.continueLogo
 import app.navigator.ui.components.MediaCard
 import app.navigator.ui.components.MediaSection
 import app.navigator.ui.components.NavigatorButton
@@ -89,6 +91,8 @@ import app.navigator.ui.theme.TypeRole
 import app.navigator.ui.theme.rememberLayoutMetrics
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
+import kotlin.math.roundToInt
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -127,6 +131,10 @@ fun HomeScreen() {
   var shown by remember { mutableStateOf<HomeStore?>(null) }
   // the new store whose first hero backdrop is warm, or that gave up waiting for it.
   var readyStore by remember { mutableStateOf<HomeStore?>(null) }
+  // false until the first store's artwork is warm: a cold launch keeps the
+  // skeleton that moment, then shows the rows with their images and logos
+  // in one step, not in stages as each one decodes.
+  var launched by remember { mutableStateOf(false) }
   val displayed = HomeSections.displayedStore(
     shown = shown,
     next = next,
@@ -145,16 +153,37 @@ fun HomeScreen() {
     if (readyStore === next) return@LaunchedEffect
     // the provider's backdrop when its copy is cached, as the hero draws it.
     val revision = container.metadataSettings.titleRevision.value
-    val url = content.featured.firstOrNull()?.let { entry ->
-      val detail = HomeDetailCache.shared.cached(entry.title.kind, entry.title.id, revision)
-      ArtworkURL.hero(CatalogTitle.merge(entry.title, detail) ?: entry.title).firstOrNull()
+    fun merged(entry: CatalogEntry): CatalogTitle =
+      CatalogTitle.merge(entry.title, HomeDetailCache.shared.cached(entry.title.kind, entry.title.id, revision)) ?: entry.title
+    val hero = content.featured.firstOrNull()?.let(::merged)
+    val url = hero?.let { ArtworkURL.hero(it).firstOrNull() }
+    // the logos over the first hero slide and the first continue watching
+    // cards decode with the backdrop, so they draw on the first frame and
+    // do not appear a moment after it. same fallback as ContinueCard.
+    val resumes = content.continueWatching.take(3).map { merged(it.entry) }
+    val logos = (listOfNotNull(hero?.logo) + resumes.map(::continueLogo)).distinct()
+    // the first source each continue watching card tries, as ContinueCard orders them.
+    val resumeBackdrops = resumes.mapNotNull { title ->
+      (
+        ArtworkURL.candidates(listOf(title.textlessBackdrop), ArtworkURL.Usage.episode) +
+          ArtworkURL.candidates(listOf(title.backdrop, title.poster), ArtworkURL.Usage.episode)
+        ).firstOrNull()
     }
-    if (shown !== next && url != null && metrics.width > 0.dp) {
-      withTimeoutOrNull(1_500) {
-        ProgressiveArtwork.prewarm(url, ArtworkQuality.carousel, DpSize(metrics.width, metrics.heroHeight), density)
+    val resumeSize = DpSize(metrics.continueWidth, (metrics.continueWidth.value * 9 / 16).roundToInt().dp)
+    if ((shown !== next || !launched) && url != null && metrics.width > 0.dp) {
+      // a store swap can wait longer: the old rows stay on screen meanwhile.
+      withTimeoutOrNull(if (launched) 1_500 else 800) {
+        coroutineScope {
+          launch { ProgressiveArtwork.prewarm(url, ArtworkQuality.carousel, DpSize(metrics.width, metrics.heroHeight), density) }
+          resumeBackdrops.forEach { launch { ProgressiveArtwork.prewarm(it, ArtworkQuality.resume, resumeSize, density) } }
+          logos.forEach { logo -> launch { ImagePipeline.shared?.let { if (it.image(logo) != null) it.wordmark(logo) } } }
+        }
       }
     }
-    if (model.homeStore.value === next) readyStore = next
+    if (model.homeStore.value === next) {
+      readyStore = next
+      launched = true
+    }
   }
 
   // closing the player sends its last progress; reload so Continue Watching matches.
@@ -191,6 +220,7 @@ fun HomeScreen() {
         metrics = metrics,
         elasticEnabled = !showsSignIn,
         signIn = { showsSignIn = true },
+        holdContent = !launched,
       )
     }
   }
@@ -210,9 +240,12 @@ private fun HomeStoreFeed(
   metrics: LayoutMetrics,
   elasticEnabled: Boolean,
   signIn: () -> Unit,
+  holdContent: Boolean = false,
 ) {
   val container = LocalAppContainer.current
-  val content by store.content.collectAsStateWithLifecycle()
+  val storeContent by store.content.collectAsStateWithLifecycle()
+  // held at launch while the first artwork decodes; the skeleton stays.
+  val content = if (holdContent) null else storeContent
   val error by store.error.collectAsStateWithLifecycle()
   val preferences by container.metadataSettings.preferences.collectAsStateWithLifecycle()
   val scope = rememberCoroutineScope()
@@ -471,7 +504,7 @@ private fun HomeLoadingHero(metrics: LayoutMetrics, modifier: Modifier = Modifie
     horizontalAlignment = if (metrics.isWide) Alignment.Start else Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom),
   ) {
-    Placeholder(min(metrics.logoSize.width, 240.dp), 64.dp, 12.dp)
+    // no logo block: a placeholder where the logo lands reads as one more blink when it swaps.
     Placeholder(min(metrics.logoSize.width, 190.dp), 12.dp, 6.dp)
     Placeholder(128.dp, 48.dp, 24.dp)
     Placeholder(142.dp, 28.dp, 14.dp)

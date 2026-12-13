@@ -440,6 +440,9 @@ private fun SkeletonBar(width: Dp, height: Dp, line: Dp) {
 
 // MARK: Continue Watching card
 
+/** The logo a Continue Watching card draws: the title's, or Metahub's by IMDb id. */
+internal fun continueLogo(title: CatalogTitle): String = title.logo ?: "https://images.metahub.space/logo/medium/${title.id}/img"
+
 /**
  * A dark 16:9 resume card (`mobile/components/home/continue-watching.tsx`),
  * ported from `ContinueCard` in `MediaCards.swift`: the backdrop with a lower
@@ -505,7 +508,7 @@ fun ContinueCard(
         listOfNotNull(service?.let { container?.appModel?.artworkURL(item.backdrop, width.value, density) })
       ).distinct()
   }
-  val logo = catalog.logo ?: "https://images.metahub.space/logo/medium/${catalog.id}/img"
+  val logo = continueLogo(catalog)
   val pageArtwork = remember(catalog, logo) { catalogTitleArtwork(catalog).copy(logo = logo) }
   val pressBegan = rememberTitlePrefetch(entry.entry.title, artwork = pageArtwork)
   val zoomID = "continue-${item.id}"

@@ -177,7 +177,8 @@ fun TitleWordmark(
     val inMemory = pipeline.isCached(url)
     var attempt = 0
     while (isActive) {
-      val image = pipeline.image(url)
+      val result = pipeline.load(url)
+      val image = result?.image
       if (image != null) {
         val analysis = pipeline.wordmark(url)
         val primary = LoadedLogo(url, image, analysis)
@@ -190,7 +191,8 @@ fun TitleWordmark(
         failed = false
         // the identity is still loading: stay hidden, and look up the plain logo when it arrives.
         if (light && plain == null && plainTitle == null && waitsForPlainTitle && wantsPlain(primary)) return@LaunchedEffect
-        reveal(animated = !inMemory)
+        // a disk hit shows at once, as artwork does; only a network load fades in.
+        reveal(animated = !inMemory && !result.fromCache)
         return@LaunchedEffect
       }
       if (loaded != null || plain != null) return@LaunchedEffect
