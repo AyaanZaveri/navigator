@@ -215,6 +215,17 @@ class TitleDownloadState(private val context: Context) : ViewModel() {
     _versionChoice.value = choice
   }
 
+  /**
+   * Hands the pending choice to the title page, which opens the Streams
+   * page in download mode for it, as swift does. A batch keeps waiting for
+   * the page's choice; closing the page cancels it there.
+   */
+  fun takeVersionChoice(): DownloadVersionChoice? {
+    val choice = _versionChoice.value ?: return null
+    _versionChoice.value = null
+    return choice
+  }
+
   /** The sheet closed. A batch stops, keeping what is already queued. */
   fun dismissVersions() {
     val choice = _versionChoice.value ?: return
@@ -292,7 +303,8 @@ internal fun titleDownloadAction(state: TitleState, access: CatalogAccess?): (@C
   val target = state.playTarget
   val current = service
   val manager = rememberDownloadManager()
-  if (manager != null) DownloadStateHost(downloads, manager, current)
+  // the title page chooses versions on the Streams page, not in the sheet.
+  if (manager != null) DownloadStateHost(downloads, manager, current, showsVersionSheet = false)
   if (!enabled || target == null || current == null || manager == null) return null
   val batch = if (state.isSeries && target.kind == MediaKind.episode) {
     TitleBatchOptions(next = state.playEpisode?.coordinates, season = state.season, seasonName = state.seasonName())
@@ -304,13 +316,16 @@ internal fun titleDownloadAction(state: TitleState, access: CatalogAccess?): (@C
   }
 }
 
-/** The version sheet and the error alert for one page's [TitleDownloadState]. */
+/**
+ * The version sheet and the error alert for one page's [TitleDownloadState].
+ * A page that opens the Streams page for versions turns the sheet off.
+ */
 @Composable
-internal fun DownloadStateHost(state: TitleDownloadState, manager: DownloadManager, service: JellyfinService?) {
+internal fun DownloadStateHost(state: TitleDownloadState, manager: DownloadManager, service: JellyfinService?, showsVersionSheet: Boolean = true) {
   val haptics = LocalHaptics.current
   val choice by state.versionChoice.collectAsStateWithLifecycle()
   val error by state.errorMessage.collectAsStateWithLifecycle()
-  choice?.let { shown ->
+  choice?.takeIf { showsVersionSheet }?.let { shown ->
     DownloadVersionSheet(
       choice = shown,
       onChoose = { source -> service?.let { state.choose(source, it, manager, haptics) } },
@@ -566,9 +581,9 @@ private fun PillLabel(phase: DownloadPhase, downloadTitle: String, findingVersio
 // MARK: version sheet
 
 /**
- * The versions of one title, to choose which file to save. Swift opens
- * the Streams page in download mode; this sheet stands in until the stream
- * picker is ported. Rows keep Jellyfin's order.
+ * The versions of one title, to choose which file to save. The title page
+ * opens the Streams page in download mode instead, as swift does; this
+ * sheet serves pages that have no Streams page. Rows keep Jellyfin's order.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

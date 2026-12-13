@@ -19,6 +19,7 @@
 
     <!-- stream cards, as StreamCard.swift -->
     <string name="streams_card_hint">Play this stream</string>
+    <string name="streams_card_download_hint">Download this file</string>
     <string name="streams_card_options">Stream options</string>
     <string name="streams_play">Play</string>
     <string name="streams_download">Download</string>

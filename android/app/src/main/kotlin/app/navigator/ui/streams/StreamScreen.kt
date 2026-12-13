@@ -274,7 +274,13 @@ internal fun StreamPage(
     StreamPageGeometry(metrics, insets, density.fontScale.toDouble(), request.hasArtwork, logo)
   }
   val artwork = artworkURL(max(page.window.width.value, page.artworkHeight.value * 16 / 9))
-  val actions = StreamActions(onBack = onBack, onRefresh = onRefresh, onChoose = onChoose, onDownload = onDownload)
+  val actions = StreamActions(
+    onBack = onBack,
+    onRefresh = onRefresh,
+    onChoose = onChoose,
+    onDownload = onDownload,
+    downloadsFile = request.purpose == StreamRequest.Purpose.download,
+  )
 
   Box(
     modifier
@@ -299,6 +305,8 @@ private class StreamActions(
   val onRefresh: () -> Unit,
   val onChoose: (JellyfinMediaSource) -> Unit,
   val onDownload: ((JellyfinMediaSource) -> Unit)?,
+  /** Download mode: a tap saves the file instead of playing it. */
+  val downloadsFile: Boolean = false,
 )
 
 // MARK: geometry
@@ -471,6 +479,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.streamResults(
       source = source,
       onSelect = { actions.onChoose(source) },
       onDownload = actions.onDownload?.let { download -> { download(source) } },
+      downloadsFile = actions.downloadsFile,
       modifier = Modifier
         .padding(horizontal = horizontal)
         .padding(bottom = Spacing.m),

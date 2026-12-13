@@ -33,14 +33,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import app.navigator.core.loadMediaSources
-import app.navigator.ui.streams.StreamPageHost
-import app.navigator.ui.streams.StreamRequest
-import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,10 +47,10 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -78,6 +70,7 @@ import app.navigator.core.ArtworkToolbar
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogTitle
 import app.navigator.core.EpisodeCoordinates
+import app.navigator.core.JellyfinMediaSource
 import app.navigator.core.LibraryUserData
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
@@ -89,27 +82,35 @@ import app.navigator.core.TitleLayout
 import app.navigator.core.TitlePerson
 import app.navigator.core.Wordmark
 import app.navigator.core.WordmarkAnalysis
+import app.navigator.core.downloadAccount
+import app.navigator.core.loadMediaSources
+import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BackControl
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.HorizontalRail
-import app.navigator.ui.components.LocalBlurTarget
 import app.navigator.ui.components.ImagePipeline
+import app.navigator.ui.components.LocalBlurTarget
 import app.navigator.ui.components.MediaCard
 import app.navigator.ui.components.MetadataFact
 import app.navigator.ui.components.MetadataLine
 import app.navigator.ui.components.PlainLogoTitle
 import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.TitleWordmark
-import app.navigator.ui.components.blurTarget
-import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.components.artworkURL
+import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.mediaSummary
+import app.navigator.ui.components.rememberBlurTarget
+import app.navigator.ui.downloads.records
+import app.navigator.ui.downloads.rememberDownloadManager
+import app.navigator.ui.downloads.rememberTitleDownloadState
 import app.navigator.ui.downloads.titleDownloadAction
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.TitleArtwork
 import app.navigator.ui.signin.SignInSheet
+import app.navigator.ui.streams.StreamPageHost
+import app.navigator.ui.streams.StreamRequest
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.LayoutMetrics
 import app.navigator.ui.theme.Motion
@@ -118,6 +119,11 @@ import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
 import app.navigator.ui.theme.rememberLayoutMetrics
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * A movie or show page (`mobile/components/details/media-detail-screen.tsx`),
@@ -269,6 +275,45 @@ internal fun TitlePage(
   }
   val intent = if (access == null) StreamIntent.playDefault else StreamIntent.automatic
 
+  // several versions to download open the Streams page in download mode, so you choose a file on the
+  // same cards, with the file names, as for Play (swift TitleScreen). a batch keeps the show's artwork.
+  val titleDownloads = rememberTitleDownloadState(state.summary.id)
+  val downloadManager = rememberDownloadManager()
+  val haptics = LocalHaptics.current
+  val versionChoice = titleDownloads?.versionChoice?.collectAsStateWithLifecycle()?.value
+  LaunchedEffect(versionChoice) {
+    if (versionChoice == null) return@LaunchedEffect
+    val choice = titleDownloads.takeVersionChoice() ?: return@LaunchedEffect
+    val now = model.state.value
+    val base = StreamRequest.of(
+      target = choice.item,
+      state = now,
+      selection = choice.selection,
+      logoURL = logoURL,
+      plainTitle = TitleArtworkRules.plainLogoTitle(artwork, now),
+      fallbackArtworkURL = TitleArtworkRules.backdropURL(handed, now.details, now.item, service, metrics.width.value.toDouble() * density),
+    )
+    streams = base.copy(
+      purpose = StreamRequest.Purpose.download,
+      heading = choice.heading,
+      note = choice.note,
+      artwork = if (choice.forBatch) now.item.backdrop ?: now.item.poster else base.artwork,
+    )
+  }
+
+  /** Saves the file chosen on a download-mode Streams page. A file already on the device is not saved twice. */
+  fun chooseDownload(chosen: StreamRequest, source: JellyfinMediaSource) {
+    val downloads = titleDownloads ?: return
+    if (downloads.episodes.awaiting == chosen.item.id) {
+      downloads.episodes.choose(source, chosen.item)
+      return
+    }
+    val current = service ?: return
+    val manager = downloadManager ?: return
+    val saved = manager.records(current.downloadAccount).any { it.item.id == chosen.item.id && it.mediaSourceID == source.id }
+    if (!saved) downloads.download(chosen.item, source, current, manager, haptics)
+  }
+
   // the stream page shows over the title page, so the two share one box. it is also what
   // the sign-in sheet blurs; the sheet sits outside it, in its own window.
   val sheetBlur = rememberBlurTarget()
@@ -305,8 +350,21 @@ internal fun TitlePage(
 
     StreamPageHost(
       request = streams,
-      onClose = { streams = null },
+      onClose = {
+        val closing = streams
+        streams = null
+        // closing the page without a choice stops the batch, keeping what is already queued.
+        if (closing?.purpose == StreamRequest.Purpose.download && titleDownloads?.episodes?.awaiting == closing.item.id) {
+          titleDownloads.episodes.cancelChoice()
+        }
+      },
       onChoose = { chosen, source ->
+        if (chosen.purpose == StreamRequest.Purpose.download) {
+          // the Download pill under the page shows the progress.
+          chooseDownload(chosen, source)
+          streams = null
+          return@StreamPageHost
+        }
         router.open(Route.Player(chosen.item, mediaSourceID = source.id))
         // the player covers the page; the streams close under it.
         scope.launch {

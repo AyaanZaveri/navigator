@@ -34,6 +34,7 @@ import app.navigator.ui.components.FlowLayout
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.MenuItem
+import app.navigator.ui.components.cardButton
 import app.navigator.ui.components.cardMenuButton
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.Motion
@@ -102,6 +103,8 @@ fun StreamCard(
   onSelect: () -> Unit,
   modifier: Modifier = Modifier,
   onDownload: (() -> Unit)? = null,
+  /** Download mode, as swift's `purpose == .download`: the whole card saves the file and has no hold menu. */
+  downloadsFile: Boolean = false,
 ) {
   val palette = NavigatorTheme.palette
   val shape = RoundedCornerShape(Radius.surface)
@@ -116,27 +119,39 @@ fun StreamCard(
         .fillMaxWidth()
         .defaultMinSize(minHeight = ControlMetrics.minHeight)
         // a wide card: a hold shrinks it to 96% and lifts it on the shared card menu,
-        // scaled down to fit when the plate is wider than the window.
-        .cardMenuButton(
-          onClick = onSelect,
-          label = StreamCardText.heading(source),
-          onLongClickLabel = stringResource(R.string.streams_card_options),
-          onClickLabel = stringResource(R.string.streams_card_hint),
-          holdScale = CardMenuDefaults.wideHoldScale,
-          pressScale = Motion.episodePressScale,
-          // one light tick when a stream is chosen, never while scrolling the list.
-          haptic = HapticFeedback.selection,
-          menu = {
-            MenuItem(playLabel, icon = Lucide.play, filled = true, onClick = onSelect, modifier = Modifier.testTag("stream-menu-play"))
-            // swift labels this with the file's download phase; that state comes with the downloads port.
-            onDownload?.let { download ->
-              MenuItem(
-                stringResource(R.string.streams_download),
-                icon = Lucide.download,
-                onClick = download,
-                modifier = Modifier.testTag("stream-menu-download"),
-              )
-            }
+        // scaled down to fit when the plate is wider than the window. in download mode
+        // the whole card saves the file, so it has no menu, as on swift.
+        .then(
+          if (downloadsFile) {
+            Modifier.cardButton(
+              onClick = onSelect,
+              onClickLabel = stringResource(R.string.streams_card_download_hint),
+              scale = Motion.episodePressScale,
+              haptic = HapticFeedback.selection,
+            )
+          } else {
+            Modifier.cardMenuButton(
+              onClick = onSelect,
+              label = StreamCardText.heading(source),
+              onLongClickLabel = stringResource(R.string.streams_card_options),
+              onClickLabel = stringResource(R.string.streams_card_hint),
+              holdScale = CardMenuDefaults.wideHoldScale,
+              pressScale = Motion.episodePressScale,
+              // one light tick when a stream is chosen, never while scrolling the list.
+              haptic = HapticFeedback.selection,
+              menu = {
+                MenuItem(playLabel, icon = Lucide.play, filled = true, onClick = onSelect, modifier = Modifier.testTag("stream-menu-play"))
+                // swift labels this with the file's download phase; that state comes with the downloads port.
+                onDownload?.let { download ->
+                  MenuItem(
+                    stringResource(R.string.streams_download),
+                    icon = Lucide.download,
+                    onClick = download,
+                    modifier = Modifier.testTag("stream-menu-download"),
+                  )
+                }
+              },
+            )
           },
         )
         .background(if (palette.isDark) palette.card else palette.muted, shape)
