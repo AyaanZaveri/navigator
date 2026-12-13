@@ -1,0 +1,353 @@
+package app.navigator.core
+
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import org.jellyfin.sdk.model.api.BaseItemDtoQueryResult
+import org.jellyfin.sdk.model.api.PlaybackInfoResponse
+import org.jellyfin.sdk.model.api.UserItemDataDto
+import org.junit.jupiter.api.Test
+
+class DataServiceTests {
+  @Test
+  fun `card actions send the expected jellyfin requests`() = runBlocking {
+    val service = mockService()
+    assertTrue(service.setPlayed(true, itemID = jf("movie")).isPlayed)
+    assertFalse(service.setPlayed(false, itemID = jf("movie")).isPlayed)
+    assertTrue(service.setFavorite(true, itemID = jf("movie")).isFavorite)
+    assertFalse(service.setFavorite(false, itemID = jf("movie")).isFavorite)
+    assertEquals(true, service.setLike(true, itemID = jf("movie")).likes)
+    assertEquals(false, service.setLike(false, itemID = jf("movie")).likes)
+    assertNull(service.setLike(null, itemID = jf("movie")).likes)
+    assertEquals(0.0, service.removeFromContinueWatching(itemID = jf("movie")).positionSeconds)
+  }
+
+  @Test
+  fun `sdk queries carry user and resolve episode ranges`() = runBlocking {
+    val service = mockService()
+    val seasons = service.loadSeasons(seriesID = jf("show"))
+    assertEquals(listOf("Specials", "Season 2"), seasons.map { it.name })
+    val code = assertNotNull(EpisodeCoordinates(season = 2, episode = 2))
+    val episode = service.loadEpisode(seriesID = jf("show"), coordinates = code)
+    assertEquals(jf("episode"), episode?.id)
+    assertEquals(jf("episode"), service.loadNextUpEpisode(seriesID = jf("show"))?.id)
+    val title = CatalogTitle(id = "tt500", kind = CatalogKind.series, name = "Show")
+    assertEquals(LibraryAvailability.Available(itemID = jf("show")), service.libraryAvailability(title, index = JellyfinLibraryIndex()))
+    val selection = service.loadMediaSources(CatalogEntry(title = title, libraryItemID = jf("show")), episode = code)
+    assertEquals(listOf("source-a", "source-b"), selection.sources.map { it.id })
+  }
+
+  @Test
+  fun `home refresh restores and keeps a dismissed next up episode hidden`() = runBlocking {
+    val directory = temporaryDirectory()
+    try {
+      val cache = StartupCache(directory = directory)
+      val library = mockService()
+      val metadata = MetadataClient(session = DataFixture.http.client)
+      val store = HomeStore(library = library, metadata = metadata, cache = cache)
+      store.load()
+      val home = assertNotNull(store.content.value)
+      assertNull(store.error.value)
+      assertEquals(listOf("tt40", "tt500"), home.featured.map { it.title.id })
+      assertEquals(listOf("jellyfin:recent-movies", "jellyfin:recent-shows", "library:cinemeta-movie"), home.sections.map { it.id })
+      assertEquals(listOf<String?>(jf("movie-41"), jf("movie-42"), jf("movie-43")), home.sections.lastOrNull()?.items?.map { it.libraryItemID })
+      assertEquals(listOf(ContinueWatchingEntry.State.resume, ContinueWatchingEntry.State.nextUp), home.continueWatching.map { it.state })
+      val next = assertNotNull(home.continueWatching.lastOrNull())
+      store.removeFromContinueWatching(next)
+      assertEquals(listOf(ContinueWatchingEntry.State.resume), store.content.value?.continueWatching?.map { it.state })
+      val restored = HomeStore(library = library, metadata = metadata, cache = cache)
+      restored.restore()
+      assertEquals(store.content.value, restored.content.value)
+      restored.refresh()
+      assertEquals(listOf(ContinueWatchingEntry.State.resume), restored.content.value?.continueWatching?.map { it.state })
+      restored.clear()
+      assertNull(restored.content.value)
+      assertNull(cache.home(scope = StartupCache.Scope(session = library.session)))
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun `a new title revision skips the old providers home and a retired store stays quiet`() = runBlocking {
+    val directory = temporaryDirectory()
+    try {
+      val cache = StartupCache(directory = directory)
+      val library = mockService()
+      val metadata = MetadataClient(session = DataFixture.http.client)
+      val old = HomeStore(library = library, metadata = metadata, titleRevision = 0, cache = cache)
+      old.load()
+      assertNotNull(old.content.value)
+
+      // The provider changed: the next store must not show the old titles.
+      val next = HomeStore(library = library, metadata = metadata, titleRevision = 1, cache = cache)
+      next.restore()
+      assertNull(next.content.value)
+
+      // A retired store neither publishes nor saves a refresh.
+      val retired = HomeStore(library = library, metadata = metadata, titleRevision = 2, cache = cache)
+      retired.retire()
+      retired.load(force = true)
+      assertNull(retired.content.value)
+      assertNull(cache.home(scope = StartupCache.Scope(session = library.session), titleRevision = 2))
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun `full catalog home keeps every discovery title and skips the library only cache`() = runBlocking {
+    val directory = temporaryDirectory()
+    try {
+      val cache = StartupCache(directory = directory)
+      val library = mockService()
+      val metadata = MetadataClient(session = DataFixture.http.client)
+      val filtered = HomeStore(library = library, metadata = metadata, cache = cache)
+      filtered.load()
+      val libraryRow = assertNotNull(filtered.content.value?.sections?.firstOrNull { it.id == "library:cinemeta-movie" })
+
+      // The library-only Home saved above must not stand in for the full one.
+      val full = HomeStore(library = library, metadata = metadata, cache = cache, libraryOnly = false)
+      full.restore()
+      assertNull(full.content.value)
+      full.refresh()
+      val sections = assertNotNull(full.content.value?.sections)
+      assertFalse(sections.any { it.id.startsWith("library:") })
+      val row = assertNotNull(sections.firstOrNull { it.id == "catalog:cinemeta-movie" })
+      // The filter drops titles the recent rails already show; full rows keep them.
+      assertTrue(row.items.size > libraryRow.items.size)
+      assertTrue(row.items.any { it.libraryItemID == jf("movie-41") })
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun `credential validation checks provider responses`() = runBlocking {
+    val metadata = MetadataClient(
+      preferences = MetadataPreferences(provider = MetadataProvider.tmdb, tmdbToken = "fixture-token", mdbListKey = "fixture-key"),
+      session = DataFixture.http.client,
+    )
+    metadata.validateTMDBToken()
+    metadata.validateMDBListKey()
+    val invalid = TMDBClient(token = "wrong-token", session = DataFixture.http.client)
+    val error = assertFailsWith<CatalogError> { invalid.validateToken() }
+    assertEquals(CatalogError.RejectedCredential, error)
+  }
+
+  @Test
+  fun `tmdb resolves imdb ids in rank order with adult and invalid results removed`() = runBlocking {
+    val client = TMDBClient(token = "fixture-token", session = DataFixture.http.client)
+    val results = client.search(kind = CatalogKind.movie, query = "a+b/c")
+    assertEquals(listOf("tt40", "tt41"), results.map { it.id })
+    assertEquals(listOf("Updated duplicate", "Second"), results.map { it.name })
+    assertEquals(40, results.firstOrNull()?.tmdbID)
+    // The row's one detail request brings the card art: the textless
+    // poster (not the better voted English one) and the logo.
+    assertEquals("https://image.tmdb.org/t/p/w500/plain.jpg", results.firstOrNull()?.textlessPoster)
+    assertEquals("https://image.tmdb.org/t/p/original/logo.png", results.firstOrNull()?.logo)
+    assertNull(results.lastOrNull()?.textlessPoster)
+    // List rows carry only genre IDs, so the names come from the details.
+    assertEquals(listOf("Drama", "Thriller"), results.firstOrNull()?.genres)
+  }
+
+  @Test
+  fun `card artwork needs a tmdb token`() = runBlocking {
+    val metadata = MetadataClient(preferences = MetadataPreferences(provider = MetadataProvider.cinemeta), session = DataFixture.http.client)
+    assertFalse(metadata.findsCardArtwork)
+    assertEquals(CardArtwork(), metadata.cardArtwork(CatalogTitle(id = "tt40", kind = CatalogKind.movie, name = "Base")))
+  }
+
+  @Test
+  fun `card artwork falls back to the best textless backdrop`() = runBlocking {
+    val metadata = MetadataClient(
+      preferences = MetadataPreferences(provider = MetadataProvider.cinemeta, tmdbToken = "fixture-token"),
+      session = DataFixture.http.client,
+    )
+    val title = CatalogTitle(id = "tt41", kind = CatalogKind.movie, name = "Second").copy(tmdbID = 41)
+    val artwork = metadata.cardArtwork(title)
+    // Every poster carries text, so the card crops the best voted
+    // backdrop with no language.
+    assertNull(artwork.textlessPoster)
+    assertEquals("https://image.tmdb.org/t/p/w1280/scene-better.jpg", artwork.textlessBackdrop)
+    assertEquals("https://image.tmdb.org/t/p/original/logo41.png", artwork.logo)
+  }
+
+  @Test
+  fun `provider fallback and search library mapping use the store rules`() = runBlocking {
+    val metadata = MetadataClient(
+      preferences = MetadataPreferences(provider = MetadataProvider.tmdb, tmdbToken = "fixture-token", mdbListKey = "fixture-key"),
+      session = DataFixture.http.client,
+    )
+    val detail = metadata.title(kind = CatalogKind.movie, imdbID = "tt40")
+    assertEquals("Enriched", detail.name)
+    assertEquals(8.2, detail.imdbRating)
+    assertEquals(88, metadata.rottenTomatoesRating(kind = CatalogKind.movie, imdbID = "tt40"))
+    val related = metadata.related(detail)
+    assertEquals(listOf("tt41", "tt42", "tt43"), related.map { it.id })
+
+    val results = metadata.searchTitles(query = "a+b/c", index = JellyfinLibraryIndex(movies = mapOf("tt40" to "jellyfin-movie")))
+    assertEquals(listOf<String?>("jellyfin-movie", null), results.all.map { it.libraryItemID })
+    val cinemeta = MetadataClient(session = DataFixture.http.client)
+    val search = cinemeta.search(kind = CatalogKind.movie, query = "a+b/c")
+    assertEquals(listOf("tt42"), search.map { it.id })
+    val discovery = cinemeta.searchDiscovery(index = JellyfinLibraryIndex(movies = mapOf("tt41" to "jellyfin-41")))
+    assertEquals(listOf<String?>(null, "jellyfin-41", null, null), discovery?.items?.map { it.libraryItemID })
+  }
+
+  private fun temporaryDirectory(): File =
+    Files.createTempDirectory("navigator-data-tests").toFile()
+
+  private fun mockService(): JellyfinService {
+    val base = "https://jellyfin.example.test/instance"
+    val session = StoredSession(
+      server = base,
+      serverName = "Fixture Jellyfin",
+      userID = jf("test-user"),
+      userName = "Fixture",
+      accessToken = "fixture-token",
+      deviceID = "fixture-device",
+    )
+    return JellyfinService(
+      session = session,
+      clientInfo = JellyfinService.ClientInfo(name = "Navigator", version = "1", deviceName = "Tests"),
+      http = DataFixture.http.client,
+    )
+  }
+}
+
+private object DataFixture {
+  val http = StubHttp { request -> response(request) }
+
+  private fun jellyfin(json: String, items: Boolean = true): String =
+    if (items) JellyfinSdkFixtures.complete(json, BaseItemDtoQueryResult.serializer()) else json
+
+  private fun userData(json: String): String = JellyfinSdkFixtures.complete(json, UserItemDataDto.serializer())
+
+  private fun response(request: StubRequest): StubResponse {
+    fun value(key: String): String? = request.query(key)?.let(::undashed)
+    val path = undashed(request.path)
+    val method = request.method
+    val (status, body) = when (request.url.host) {
+      "jellyfin.example.test" -> {
+        if (value("userId") != jf("test-user") || !path.startsWith("/instance/")) return StubResponse(422, "{}")
+        val route = path.removePrefix("/instance")
+        when {
+          method == "POST" && route == "/UserPlayedItems/${jf("movie")}" -> 200 to userData("""{"Key":"movie","Played":true}""")
+          method == "DELETE" && route == "/UserPlayedItems/${jf("movie")}" -> 200 to userData("""{"Key":"movie","Played":false}""")
+          method == "POST" && route == "/UserFavoriteItems/${jf("movie")}" -> 200 to userData("""{"Key":"movie","IsFavorite":true}""")
+          method == "DELETE" && route == "/UserFavoriteItems/${jf("movie")}" -> 200 to userData("""{"Key":"movie","IsFavorite":false}""")
+          method == "POST" && route == "/UserItems/${jf("movie")}/Rating" -> {
+            val likes = value("likes")
+            if (likes == null || likes !in listOf("true", "false")) return StubResponse(422, "{}")
+            200 to userData("""{"Key":"movie","Likes":$likes}""")
+          }
+          method == "DELETE" && route == "/UserItems/${jf("movie")}/Rating" -> 200 to userData("""{"Key":"movie"}""")
+          method == "POST" && (route == "/UserItems/${jf("movie")}/UserData" || route == "/UserItems/${jf("episode")}/UserData") -> {
+            if (!resumeResetBody(request)) return StubResponse(422, "{}")
+            200 to userData("""{"Key":"updated","PlaybackPositionTicks":0}""")
+          }
+          method == "GET" && route == "/Shows/${jf("show")}/Seasons" && value("enableUserData") == "true" ->
+            200 to jellyfin("""{"Items":[{"Id":"${jf("season")}","Type":"Season","IndexNumber":2},{"Id":"${jf("specials")}","Type":"Season","IndexNumber":0}]}""")
+          method == "GET" && route == "/Shows/${jf("show")}/Episodes" && value("season") == "2" && value("enableUserData") == "true" ->
+            200 to jellyfin(episodeResult)
+          method == "GET" && route == "/Shows/NextUp" && value("seriesId") == jf("show") && value("limit") == "1" ->
+            200 to jellyfin(episodeResult)
+          method == "GET" && route == "/Items" && value("anyProviderIdEquals") == "imdb.tt500" ->
+            200 to jellyfin("""{"Items":[{"Id":"${jf("show")}","Type":"Series","ProviderIds":{"Imdb":"tt500"}}]}""")
+          method == "GET" && route == "/Items" && value("limit") == "24" && value("sortBy") == "DateCreated" ->
+            when (value("includeItemTypes")) {
+              "Movie" -> 200 to jellyfin("""{"Items":[{"Id":"${jf("movie")}","Type":"Movie","Name":"Movie","ProviderIds":{"Imdb":"tt40"}}]}""")
+              "Series" -> 200 to jellyfin("""{"Items":[{"Id":"${jf("show")}","Type":"Series","Name":"Show","ProviderIds":{"Imdb":"tt500"}}]}""")
+              else -> 422 to "{}"
+            }
+          method == "GET" && route == "/Items" && value("recursive") == "true" && value("enableUserData") == "false" ->
+            200 to jellyfin(libraryIndexResult)
+          method == "GET" && route == "/UserItems/Resume" -> 404 to "{}"
+          method == "GET" && route == "/Users/${jf("test-user")}/Items/Resume" ->
+            200 to jellyfin("""{"Items":[{"Id":"${jf("movie")}","Type":"Movie","Name":"Movie","ProviderIds":{"Imdb":"tt40"},"UserData":{"Key":"movie","PlaybackPositionTicks":300000000}}]}""")
+          method == "GET" && route == "/Shows/NextUp" && value("enableResumable") == "false" ->
+            200 to jellyfin(episodeResult)
+          method == "GET" && route == "/Items/${jf("episode")}/PlaybackInfo" ->
+            200 to JellyfinSdkFixtures.complete(
+              """{"MediaSources":[{"Id":"source-a","Name":"4K"},{"Id":"source-b","Name":"1080p"}]}""",
+              PlaybackInfoResponse.serializer(),
+            )
+          else -> 422 to "{}"
+        }
+      }
+      "api.themoviedb.org" -> {
+        if (request.headers["Authorization"] != "Bearer fixture-token") return StubResponse(401, "{}")
+        when {
+          path == "/3/authentication" -> 200 to """{"success":true}"""
+          path == "/3/search/movie" && value("query") == "a+b/c" && value("include_adult") == "false" ->
+            200 to """{"results":[{"id":40,"title":"First"},{"id":43,"title":"Adult","adult":true},{"id":41,"title":"Second"},{"id":40,"title":"Updated duplicate"},{"id":42,"title":"No match"}]}"""
+          path == "/3/search/tv" && value("query") == "a+b/c" -> 200 to """{"results":[]}"""
+          path == "/3/movie/40" && value("append_to_response") == "external_ids,images" ->
+            200 to """{"id":40,"genres":[{"id":18,"name":"Drama"},{"id":53,"name":"Thriller"}],"external_ids":{"imdb_id":"tt40"},"images":{"posters":[{"file_path":"/titled.jpg","iso_639_1":"en","vote_average":9},{"file_path":"/plain.jpg","iso_639_1":null,"vote_average":5}],"logos":[{"file_path":"/logo.png","iso_639_1":"en"}]}}"""
+          path == "/3/movie/41" && value("append_to_response") == "external_ids,images" ->
+            200 to """{"id":41,"external_ids":{"imdb_id":"tt41"}}"""
+          path == "/3/movie/42" && value("append_to_response") == "external_ids,images" ->
+            200 to """{"id":99,"external_ids":{"imdb_id":"tt42"}}"""
+          path == "/3/find/tt40" && value("external_source") == "imdb_id" -> 200 to """{"movie_results":[{"id":40}]}"""
+          path == "/3/movie/40" && value("append_to_response") == "credits,images,external_ids,release_dates" ->
+            200 to """{"id":40,"title":"Enriched","external_ids":{"imdb_id":"tt40"}}"""
+          path == "/3/movie/40/recommendations" -> 503 to "{}"
+          path == "/3/movie/41/images" && value("include_image_language") == "en,null" ->
+            200 to """{"id":41,"posters":[{"file_path":"/titled.jpg","iso_639_1":"en"}],"backdrops":[{"file_path":"/scene-en.jpg","iso_639_1":"en","vote_average":9},{"file_path":"/scene.jpg","iso_639_1":null,"vote_average":4},{"file_path":"/scene-better.jpg","iso_639_1":null,"vote_average":6}],"logos":[{"file_path":"/logo41.png","iso_639_1":"en"}]}"""
+          else -> 422 to "{}"
+        }
+      }
+      "v3-cinemeta.strem.io" -> {
+        if (request.headers["Authorization"] != null) return StubResponse(422, "{}")
+        when (path) {
+          "/meta/movie/tt40.json" -> 200 to """{"meta":{"id":"tt40","type":"movie","name":"Base","imdbRating":"8.2"}}"""
+          "/catalog/movie/top.json" ->
+            200 to """{"metas":[{"id":"tt40","type":"movie","name":"Current"},{"id":"tt41","type":"movie","name":"Next"},{"id":"tt42","type":"movie","name":"Another"},{"id":"tt43","type":"movie","name":"Fourth"}]}"""
+          "/catalog/movie/top/search=a%2Bb%2Fc.json" -> 200 to """{"metas":[{"id":"tt42","type":"movie","name":"Another"}]}"""
+          else -> 422 to "{}"
+        }
+      }
+      "cinemeta-catalogs.strem.io" -> 503 to "{}"
+      "api.mdblist.com" -> {
+        if (value("apikey") != "fixture-key") return StubResponse(422, "{}")
+        when (path) {
+          "/user" -> 200 to """{"user":"fixture"}"""
+          "/imdb/movie/tt40" -> 200 to """{"type":"movie","ids":{"imdb":"tt40"},"ratings":[{"source":"tomatoes","value":88}]}"""
+          else -> 422 to "{}"
+        }
+      }
+      else -> 422 to "{}"
+    }
+    return StubResponse(status, body, mapOf("Content-Type" to "application/json"))
+  }
+
+  private val episodeResult: String
+    get() = """{"Items":[{"Id":"${jf("episode")}","Type":"Episode","Name":"Double","SeriesId":"${jf("show")}","SeriesName":"Show","ParentIndexNumber":2,"IndexNumber":1,"IndexNumberEnd":2}]}"""
+
+  private val libraryIndexResult = """
+    {"Items":[
+      {"Id":"${jf("movie")}","Type":"Movie","ProviderIds":{"Imdb":"tt40"}},
+      {"Id":"${jf("movie-41")}","Type":"Movie","ProviderIds":{"Imdb":"tt41"}},
+      {"Id":"${jf("movie-42")}","Type":"Movie","ProviderIds":{"Imdb":"tt42"}},
+      {"Id":"${jf("movie-43")}","Type":"Movie","ProviderIds":{"Imdb":"tt43"}},
+      {"Id":"${jf("show")}","Type":"Series","ProviderIds":{"Imdb":"tt500"}}
+    ]}
+  """.trimIndent()
+
+  private fun resumeResetBody(request: StubRequest): Boolean {
+    val json = request.body?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() } ?: return false
+    val ints = json.mapValues { (_, value) -> runCatching { value.jsonPrimitive.intOrNull }.getOrNull() }
+    return ints == mapOf("PlaybackPositionTicks" to 0)
+  }
+}
