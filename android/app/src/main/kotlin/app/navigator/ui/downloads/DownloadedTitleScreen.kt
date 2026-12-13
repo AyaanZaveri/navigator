@@ -109,6 +109,7 @@ import app.navigator.ui.components.ArtworkImage
 import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BackControl
+import app.navigator.ui.components.BlurTarget
 import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.ElasticOverscrollEffect
 import app.navigator.ui.components.HeaderSurface
@@ -125,9 +126,11 @@ import app.navigator.ui.components.PlayProgress
 import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.TitleWordmark
 import app.navigator.ui.components.artworkURL
+import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.cardMenuButton
 import app.navigator.ui.components.elasticBackdrop
 import app.navigator.ui.components.elasticContent
+import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.components.rememberElasticOverscroll
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.theme.ControlMetrics
@@ -403,6 +406,8 @@ internal fun DownloadedTitleContent(
   val scroll = rememberScrollState()
   val header = remember(scroll) { TitleHeaderState(scroll) }
   val overscroll = rememberElasticOverscroll(artworkHeight = page.artworkHeight)
+  // the header blurs only the page under it, never itself.
+  val headerBlur = rememberBlurTarget()
 
   Box(
     Modifier
@@ -413,6 +418,7 @@ internal fun DownloadedTitleContent(
     Column(
       Modifier
         .fillMaxSize()
+        .blurTarget(headerBlur)
         .verticalScroll(scroll, overscrollEffect = overscroll)
         .onPlaced { header.placeContent(it, density.density) },
     ) {
@@ -436,7 +442,7 @@ internal fun DownloadedTitleContent(
           .padding(bottom = metrics.endClearance(bottomInset) + Spacing.l),
       )
     }
-    DownloadedToolbar(header, page, displayName, logoURL, plainTitle, onBack)
+    DownloadedToolbar(header, page, displayName, logoURL, plainTitle, onBack, blur = headerBlur)
   }
 }
 
@@ -551,6 +557,7 @@ private fun DownloadedToolbar(
   logoURL: String?,
   plainTitle: PlainLogoTitle?,
   onBack: () -> Unit,
+  blur: BlurTarget? = null,
 ) {
   val density = LocalDensity.current.density
   val reduceMotion = NavigatorTheme.reduceMotion
@@ -564,13 +571,12 @@ private fun DownloadedToolbar(
       .fillMaxWidth()
       .height(toolbar.height.dp),
   ) {
-    // a static fill that fades in with the scroll, never a blur of the content under it.
+    // the scroll edge blur fades in as the page scrolls under the header.
     HeaderSurface(
-      progress = 1f,
-      modifier = Modifier
-        .fillMaxSize()
-        .graphicsLayer { alpha = progress.value.surface.toFloat() },
+      modifier = Modifier.fillMaxSize(),
+      progress = { progress.value.surface.toFloat() },
       fade = toolbar.paddingBottom.dp,
+      target = blur,
     )
     Box(
       Modifier

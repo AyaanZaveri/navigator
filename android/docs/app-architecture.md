@@ -53,7 +53,7 @@ All live in `app.navigator.ui.components` and keep the Swift names.
 | `BackControl` | The left chevron on pushed pages: a 40dp circle in a 48dp target. |
 | `LucideIcon` | Any Lucide icon from `core`'s `Lucide` enum. |
 | `ArtworkImage` | Coil image with fade-in, retries, a placeholder and the inset outline. |
-| `Modifier.glassSurface`, `HeaderSurface` | Frosted surfaces (blur on API 31+, solid below) and the fading header plate. |
+| `Modifier.glassSurface`, `HeaderSurface` | Frosted surfaces and the header scroll edge blur (Haze blur on API 31+, solid fill below). |
 | `MetadataLine`, `Badge`, `DetailChip`, `SectionHeader` | Labels. |
 | `NavigatorTextField` | Text field on a `TextFieldState`. |
 | `GroupedList`, `groupedSection` | Settings-style grouped lists. |

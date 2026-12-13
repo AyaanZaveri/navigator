@@ -59,6 +59,8 @@ import app.navigator.core.Lucide
 import app.navigator.core.runCatchingCancellable
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.HeaderSurface
+import app.navigator.ui.components.blurTarget
+import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
@@ -182,6 +184,7 @@ internal fun DownloadsContent(
   val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
   val clearance = LocalTabBarClearance.current
   val fontScale = LocalDensity.current.fontScale
+  val statusBlur = rememberBlurTarget()
   BoxWithConstraints(
     Modifier
       .fillMaxSize()
@@ -191,7 +194,7 @@ internal fun DownloadsContent(
     val layout = ShelfLayout(maxWidth, textScale = if (fontScale >= 1.3f) 1.5f else 1f)
     LazyVerticalGrid(
       columns = GridCells.Fixed(layout.columns),
-      modifier = Modifier.fillMaxSize(),
+      modifier = Modifier.fillMaxSize().blurTarget(statusBlur),
       contentPadding = PaddingValues(start = layout.gutter, end = layout.gutter, top = statusBarTop, bottom = clearance + Spacing.xxl),
       horizontalArrangement = Arrangement.spacedBy(layout.gap),
       verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
@@ -231,8 +234,8 @@ internal fun DownloadsContent(
         )
       }
     }
-    // rows scrolled under the clock were unreadable; a solid band with a short fade keeps it clear.
-    HeaderSurface(progress = 1f, modifier = Modifier.fillMaxWidth().height(statusBarTop + Spacing.m), fade = Spacing.m)
+    // rows scrolled under the clock were unreadable; the scroll edge blur keeps it clear.
+    HeaderSurface(modifier = Modifier.fillMaxWidth().height(statusBarTop + Spacing.m), fade = Spacing.m, target = statusBlur)
   }
 }
 

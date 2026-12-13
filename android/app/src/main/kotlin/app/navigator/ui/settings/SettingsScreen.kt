@@ -1,7 +1,5 @@
 package app.navigator.ui.settings
 
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
@@ -60,8 +58,11 @@ import app.navigator.core.TrackPreferences
 import app.navigator.platform.HapticsService
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.GroupedList
+import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.JellyfinMark
+import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.groupedSection
+import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.downloads.downloadsSettingsSection
 import app.navigator.ui.downloads.rememberDownloadsStorage
 import app.navigator.ui.navigation.AppRouter
@@ -163,8 +164,13 @@ private fun SettingsContent(
   // downloads: measured here because the section's rows are built outside composition.
   val downloadsStorage = rememberDownloadsStorage()
 
+  // the status bar blurs the list under it, never itself.
+  val statusBlur = rememberBlurTarget()
   Box(Modifier.fillMaxSize()) {
-    GroupedList(contentPadding = PaddingValues(top = statusBarTop, bottom = LocalTabBarClearance.current + Spacing.l)) {
+    GroupedList(
+      modifier = Modifier.blurTarget(statusBlur),
+      contentPadding = PaddingValues(top = statusBarTop, bottom = LocalTabBarClearance.current + Spacing.l),
+    ) {
       item(key = "title", contentType = "title") {
         Text(
           resources.getString(R.string.settings_title),
@@ -253,8 +259,13 @@ private fun SettingsContent(
         signOutSection(resources, session, haptics, signOut, onSignOut)
       }
     }
-    // rows scrolled under the clock were unreadable; a solid band with a short fade keeps the status bar clear.
-    StatusBarScrim(statusBarTop)
+    // rows scrolled under the clock were unreadable; the scroll edge blur keeps the status bar clear.
+    HeaderSurface(
+      modifier = Modifier.fillMaxWidth().height(statusBarTop + Spacing.m),
+      color = NavigatorTheme.palette.groupedBackground,
+      fade = Spacing.m,
+      target = statusBlur,
+    )
   }
 
   SignInSheet(visible = showsSignIn && session == null, onDismiss = { showsSignIn = false })
@@ -427,15 +438,3 @@ private fun SettingsSignedInPreview() = SettingsPreview(signedIn = true, dark = 
 @Preview(heightDp = 900)
 @Composable
 private fun SettingsSignedOutDarkPreview() = SettingsPreview(signedIn = false, dark = true)
-
-/** A solid theme band over the status bar that fades out just below it. */
-@Composable
-private fun StatusBarScrim(height: Dp) {
-  val background = NavigatorTheme.palette.background
-  Box(
-    Modifier
-      .fillMaxWidth()
-      .height(height + Spacing.m)
-      .background(Brush.verticalGradient(0f to background, height / (height + Spacing.m) to background.copy(alpha = 0.92f), 1f to background.copy(alpha = 0f))),
-  )
-}

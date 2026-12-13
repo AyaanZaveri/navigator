@@ -108,6 +108,7 @@ import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BackControl
+import app.navigator.ui.components.BlurTarget
 import app.navigator.ui.components.ElasticOverscrollEffect
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.ImagePipeline
@@ -118,8 +119,10 @@ import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.ShimmerText
 import app.navigator.ui.components.TitleWordmark
 import app.navigator.ui.components.artworkURL
+import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.elasticBackdrop
 import app.navigator.ui.components.elasticContent
+import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.components.rememberElasticOverscroll
 import app.navigator.ui.downloads.DownloadPhase
 import app.navigator.ui.downloads.collectVisibleRecords
@@ -466,6 +469,8 @@ private fun PhonePage(
     translateContainer = !showsArtwork,
   )
   val itemOverscroll = if (showsArtwork) overscroll else null
+  // the header blurs only the list under it, never itself.
+  val headerBlur = rememberBlurTarget()
 
   Box(Modifier.fillMaxSize()) {
     LazyColumn(
@@ -473,6 +478,7 @@ private fun PhonePage(
       overscrollEffect = overscroll,
       modifier = Modifier
         .fillMaxSize()
+        .blurTarget(headerBlur)
         .testTag("stream-results"),
       contentPadding = PaddingValues(bottom = page.insets.bottom + 20.dp),
     ) {
@@ -520,6 +526,7 @@ private fun PhonePage(
         )
       },
       controlsWidth = StreamControlGroup.width(model.filters.size),
+      blur = headerBlur,
     )
   }
 }
@@ -660,6 +667,7 @@ private fun EpisodeIdentity(request: StreamRequest, modifier: Modifier = Modifie
 private fun PhoneFilterPane(request: StreamRequest, model: StreamPageModel, page: StreamPageGeometry, onBack: () -> Unit) {
   val top = page.toolbar.height.dp + Spacing.m
   val bottom = page.insets.bottom + Spacing.xxl
+  val headerBlur = rememberBlurTarget()
   Box(Modifier.fillMaxSize()) {
     StreamFilterPane(
       groups = model.selection.filterGroups,
@@ -671,11 +679,19 @@ private fun PhoneFilterPane(request: StreamRequest, model: StreamPageModel, page
       onApply = { model.filterPane = false },
       minHeight = page.window.height - top - bottom,
       modifier = Modifier
+        .blurTarget(headerBlur)
         .verticalScroll(rememberScrollState())
         .padding(top = top, bottom = bottom)
         .padding(horizontal = page.sidePadding),
     )
-    StreamToolbar(request = request, page = page, progress = { ArtworkToolbar.Progress(1.0, 1.0) }, filterPane = true, onBack = onBack)
+    StreamToolbar(
+      request = request,
+      page = page,
+      progress = { ArtworkToolbar.Progress(1.0, 1.0) },
+      filterPane = true,
+      onBack = onBack,
+      blur = headerBlur,
+    )
   }
 }
 
@@ -1006,6 +1022,7 @@ private fun StreamToolbar(
   onBack: () -> Unit,
   controls: (@Composable () -> Unit)? = null,
   controlsWidth: Double = 0.0,
+  blur: BlurTarget? = null,
 ) {
   val palette = NavigatorTheme.palette
   val reduceMotion = NavigatorTheme.reduceMotion
@@ -1028,14 +1045,13 @@ private fun StreamToolbar(
       .height(toolbar.height.dp),
   ) {
     if (phone) {
-      // a static fill that fades in with the scroll, never a blur of the content under it.
+      // the scroll edge blur fades in as the list scrolls under the header.
       HeaderSurface(
-        progress = 1f,
+        modifier = Modifier.fillMaxSize(),
+        progress = { progress().surface.toFloat() },
         color = surface,
         fade = toolbar.paddingBottom.dp,
-        modifier = Modifier
-          .fillMaxSize()
-          .graphicsLayer { alpha = progress().surface.toFloat() },
+        target = blur,
       )
     }
     Row(

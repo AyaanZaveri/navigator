@@ -1,6 +1,7 @@
 package app.navigator.ui.components
 
 import android.os.Build
+import androidx.compose.animation.core.EaseInOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazePerformanceMode
+import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
@@ -181,6 +183,34 @@ internal fun Modifier.scrimMaterial(target: BlurTarget?, dim: Color): Modifier =
 internal fun Modifier.backdropMaterial(target: BlurTarget, tint: Color): Modifier =
   this.hazeBlur(input = HazeInput.Sources(target.state), style = materialStyle(tint, BackdropBlurRadius))
 
+/**
+ * The blur behind a page header, the Android form of the iOS scroll edge
+ * effect: full strength over [solidHeightPx], then easing out to none at
+ * [heightPx]. [HeaderSurface] draws its own veil on top, so this adds no
+ * tint. Draw it only where [blurAvailable].
+ */
+internal fun Modifier.progressiveHeaderMaterial(target: BlurTarget, solidHeightPx: Float, heightPx: Float): Modifier =
+  hazeBlur(
+    input = HazeInput.Sources(target.state),
+    style = HazeBlurStyle {
+      blurRadius(HeaderBlurRadius)
+      colorEffects(emptyList())
+      // where the renderer cannot blur, the veil on top still keeps the header legible.
+      noiseFactor(0f)
+      progressive(
+        HazeProgressive.verticalGradient(
+          easing = EaseInOut,
+          startY = solidHeightPx,
+          startIntensity = 1f,
+          endY = heightPx,
+          endIntensity = 0f,
+        ),
+      )
+    },
+    // the header redraws its blur on every scroll frame, as the tab bar does; half-size input keeps it cheap.
+    performanceMode = HazePerformanceMode.Performance,
+  )
+
 private fun materialStyle(tint: Color, radius: Dp): HazeBlurStyle =
   HazeBlurStyle {
     blurRadius(radius)
@@ -201,6 +231,9 @@ internal val SheetScrimBlurRadius: Dp = 16.dp
 
 /** expo-blur intensity 100 behind a held card menu, the heaviest blur in the app. */
 internal val BackdropBlurRadius: Dp = 32.dp
+
+/** The scroll edge blur under a page header: soft enough that shapes still read through it. */
+internal val HeaderBlurRadius: Dp = 20.dp
 
 /** A one-pixel-class hairline. */
 internal val HairlineWidth: Dp = 0.5.dp

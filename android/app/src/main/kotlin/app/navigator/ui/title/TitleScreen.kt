@@ -88,6 +88,7 @@ import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BackControl
+import app.navigator.ui.components.BlurTarget
 import app.navigator.ui.components.ElasticOverscrollEffect
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.HorizontalRail
@@ -429,6 +430,8 @@ internal fun TitlePageContent(
   val header = remember(scroll) { TitleHeaderState(scroll) }
   val overscroll = rememberElasticOverscroll(artworkHeight = page.artworkHeight, enabled = elasticEnabled)
   val waitsForPlainTitle = plainTitle == null && state.isLoadingDetails
+  // the header blurs only the page under it, never itself.
+  val headerBlur = rememberBlurTarget()
 
   Box(
     Modifier
@@ -439,6 +442,7 @@ internal fun TitlePageContent(
     Column(
       Modifier
         .fillMaxSize()
+        .blurTarget(headerBlur)
         .verticalScroll(scroll, overscrollEffect = overscroll)
         // the scrolled content's own coordinates, so the wordmark's frame never depends on the scroll offset.
         .onPlaced { header.placeContent(it, density.density) }
@@ -485,6 +489,7 @@ internal fun TitlePageContent(
       plainTitle = plainTitle,
       waitsForPlainTitle = waitsForPlainTitle,
       onBack = onBack,
+      blur = headerBlur,
     )
   }
 }
@@ -699,6 +704,7 @@ private fun TitleToolbar(
   plainTitle: PlainLogoTitle?,
   waitsForPlainTitle: Boolean,
   onBack: () -> Unit,
+  blur: BlurTarget? = null,
 ) {
   val density = LocalDensity.current.density
   val reduceMotion = NavigatorTheme.reduceMotion
@@ -712,13 +718,12 @@ private fun TitleToolbar(
       .fillMaxWidth()
       .height(toolbar.height.dp),
   ) {
-    // a static fill that fades in with the scroll, never a blur of the content under it.
+    // the scroll edge blur fades in as the page scrolls under the header.
     HeaderSurface(
-      progress = 1f,
-      modifier = Modifier
-        .fillMaxSize()
-        .graphicsLayer { alpha = progress.value.surface.toFloat() },
+      modifier = Modifier.fillMaxSize(),
+      progress = { progress.value.surface.toFloat() },
       fade = toolbar.paddingBottom.dp,
+      target = blur,
     )
     Box(
       Modifier
