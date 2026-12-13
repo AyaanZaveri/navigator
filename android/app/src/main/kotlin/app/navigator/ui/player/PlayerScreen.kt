@@ -10,6 +10,50 @@ import android.util.TypedValue
 import android.view.accessibility.CaptioningManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import app.navigator.core.player.PlayerChapter
+import app.navigator.core.player.PlayerLayoutMetrics
+import app.navigator.player.PlayerDrawer
+import app.navigator.player.PlayerUiState
+import app.navigator.ui.player.components.PlayerChaptersPanel
+import app.navigator.ui.player.components.PlayerChrome
+import app.navigator.ui.player.components.PlayerChromeActions
+import app.navigator.ui.player.components.PlayerChromeButton
+import app.navigator.ui.player.components.PlayerDrawer
+import app.navigator.ui.player.components.PlayerErrorView
+import app.navigator.ui.player.components.PlayerFlag
+import app.navigator.ui.player.components.PlayerGestureLayer
+import app.navigator.ui.player.components.PlayerIcon
+import app.navigator.ui.player.components.PlayerIconView
+import app.navigator.ui.player.components.PlayerLoadingView
+import app.navigator.ui.player.components.PlayerMotion
+import app.navigator.ui.player.components.PlayerQualityPicker
+import app.navigator.ui.player.components.PlayerSeekFeedback
+import app.navigator.ui.player.components.PlayerSkipPill
+import app.navigator.ui.player.components.PlayerSyncKind
+import app.navigator.ui.player.components.PlayerTracksPanel
+import app.navigator.ui.player.components.PlayerUpNextCard
+import app.navigator.ui.player.components.PlayerUpNextState
+import app.navigator.ui.player.components.playerAnchored
+import app.navigator.ui.player.components.rememberPlayerLayoutMetrics
+import app.navigator.ui.player.components.skipLabel
+import app.navigator.ui.settings.label
+import java.time.Instant
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -86,9 +130,9 @@ import kotlinx.coroutines.delay
  * the next episode swaps the model in place: the screen, orientation and
  * picture in picture stay.
  *
- * The controls drawn here are a minimal layer (play, pause, seek, close and
- * track menus). The full chrome in `ui/player/components` replaces them and
- * binds to the same `PlayerModel.state` and actions.
+ * The chrome is the stateless set in `ui/player/components`, fed from
+ * `PlayerModel.state` through `PlayerChromeBinding` and reporting back to
+ * the model's actions. The model alone owns chrome visibility and auto-hide.
  */
 @Composable
 fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
@@ -189,7 +233,7 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
   val haptics = LocalHaptics.current
   var announcement by remember { mutableStateOf("") }
   val skipped = skippedLabels()
-  val skipLabels = skipLabels()
+  val skipNames = SkipSegment.Kind.entries.associateWith { skipLabel(it) }
   val upNextFormat = stringResource(R.string.player_up_next_named)
   val availableFormat = stringResource(R.string.player_skip_available)
   val stillWatching = stringResource(R.string.player_still_watching)
@@ -198,7 +242,7 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
       when (event) {
         PlayerEvent.SelectionHaptic -> haptics.play(HapticFeedback.selection)
         is PlayerEvent.SegmentSkipped -> announcement = skipped.getValue(event.kind)
-        is PlayerEvent.SkipAvailable -> announcement = availableFormat.format(skipLabels.getValue(event.kind))
+        is PlayerEvent.SkipAvailable -> announcement = availableFormat.format(skipNames.getValue(event.kind))
         is PlayerEvent.UpNext -> announcement = upNextFormat.format(event.item.upNextLine)
         PlayerEvent.StillWatchingPrompt -> announcement = stillWatching
       }
@@ -212,16 +256,31 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
     }
   }
 
-  Box(
+  BoxWithConstraints(
     Modifier
       .fillMaxSize()
       .alpha(fade.value)
       .background(Color.Black)
       .testTag("player"),
   ) {
-    PlayerVideoSurface(player = player, fit = state.videoFit, raised = state.controlsVisible && !pictureInPicture)
-    if (!pictureInPicture) {
-      PlayerControls(state = state, model = model, onClose = ::close)
+    val layout = rememberPlayerLayoutMetrics(maxWidth, maxHeight)
+    val live = state.firstFrame && !state.failed
+    PlayerVideoSurface(
+      player = player,
+      fit = state.videoFit,
+      // cues sit on the layout's baseline and lift above the bottom chrome while it shows, as the swift subtitles do.
+      bottomFraction = subtitleBottomFraction(layout, maxHeight.value.toDouble(), raised = state.controlsVisible && live && !pictureInPicture.active),
+    )
+    if (!pictureInPicture.active) {
+      PlayerOverlay(
+        state = state,
+        model = model,
+        layout = layout,
+        width = maxWidth,
+        height = maxHeight,
+        pictureInPicture = pictureInPicture,
+        onClose = ::close,
+      )
     }
     // one stable polite region for the model's announcements, as `AccessibilityNotification.Announcement`.
     Box(
@@ -230,6 +289,216 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
         contentDescription = announcement
       },
     )
+  }
+}
+
+/**
+ * Everything over the video, in the Swift stage order: the gesture layer,
+ * seek feedback, the error, the loading artwork, the chrome, the skip pill
+ * and Up Next card, then the drawer. Each piece maps the model's state
+ * through `PlayerChromeBinding` and reports back to the model's actions.
+ */
+@Composable
+private fun BoxScope.PlayerOverlay(
+  state: PlayerUiState,
+  model: PlayerModel,
+  layout: PlayerLayoutMetrics,
+  width: Dp,
+  height: Dp,
+  pictureInPicture: PlayerPictureInPictureState,
+  onClose: () -> Unit,
+) {
+  val live = state.firstFrame && !state.failed
+  // a new episode keeps the screen but brings its own names and artwork.
+  val metadata = remember(model) { model.title.toMetadata() }
+  val chapters = remember(state.chapters) { state.timelineChapters() }
+  val density = LocalDensity.current
+  var cardSize by remember(model) { mutableStateOf(IntSize.Zero) }
+  val cardWidth = with(density) { cardSize.width.toDp().value.toDouble() }
+  val cardHeight = with(density) { cardSize.height.toDp().value.toDouble() }
+  val coversTransport = state.upNextVisible &&
+    PlayerContinuationPlacement.coversTransport(layout, width.value.toDouble(), height.value.toDouble(), cardWidth, cardHeight)
+  val actions = remember(model) {
+    PlayerChromeActions(
+      onClose = onClose,
+      onTogglePlay = model::togglePlay,
+      onSeekBy = model::seekBy,
+      onScrubBegin = model::beginScrub,
+      onScrub = model::scrub,
+      onScrubEnd = model::endScrub,
+      onToggleTimeDisplay = model::toggleTimeDisplay,
+      onPlayNext = model::playNext,
+      onToggleDrawer = { model.toggleDrawer(it.toDrawer()) },
+      onCycleFraming = model::cycleVideoFit,
+      onSelectSpeed = model::setSpeed,
+      onSpeedMenuOpenChange = model::setSpeedMenuOpen,
+      onShowChrome = model::showChrome,
+    )
+  }
+
+  if (live) {
+    // the model owns taps, double taps and the 2x hold; it also owns auto-hide.
+    PlayerGestureLayer(
+      onTap = model::surfaceTap,
+      onDoubleTap = { x, w -> model.surfaceDoubleTap(x.toDouble(), w.toDouble()) },
+      holdEnabled = state.canChangeSpeed,
+      onHoldBegan = model::beginSpeedBoost,
+      onHoldEnded = model::endSpeedBoost,
+    )
+    PlayerSeekFeedback(feedback = state.seekFeedback?.toState(), layout = layout)
+  }
+
+  if (state.failed) {
+    PlayerErrorView(onRetry = model::retry, horizontalInset = layout.horizontalInset.dp)
+  }
+
+  key(model) {
+    PlayerLoadingView(metadata = metadata, active = state.loading)
+  }
+
+  PlayerChrome(
+    state = state.chromeState(metadata, upNextCoversTransport = coversTransport),
+    timeline = state.timelineState(chapters),
+    actions = actions,
+    layout = layout,
+    speedMenuOpen = state.speedMenuOpen,
+    windowHeight = height,
+    topTrailing = if (live && pictureInPicture.available) {
+      {
+        PlayerChromeButton(
+          contentDescription = stringResource(R.string.player_pip),
+          onClick = pictureInPicture.enter,
+          size = layout.chromeButtonSize.dp,
+          visible = state.secondaryVisible,
+          onWake = model::showChrome,
+        ) {
+          PlayerIconView(PlayerIcon.pip, size = layout.chromeIconSize.dp)
+        }
+      }
+    } else {
+      null
+    },
+  )
+
+  if (live) {
+    val anchor = layout.skipAnchor
+    // hidden from talkback while a drawer holds focus, as the swift continuation.
+    Box(Modifier.matchParentSize().then(if (state.drawer != null) Modifier.clearAndSetSemantics { } else Modifier)) {
+      state.skipPromptState()?.let { prompt ->
+        PlayerSkipPill(
+          prompt = prompt,
+          visible = state.skipPillVisible,
+          anchor = anchor,
+          onClick = model::activateSkipPrompt,
+          onWake = model::showChrome,
+          modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .playerAnchored(trailing = anchor.trailing.dp, centerFromBottom = anchor.centerFromBottom.dp),
+        )
+      }
+      val received = remember(state.countdown, state.countdownRemaining) { Instant.now() }
+      val stills = remember(state.nextEpisode) { state.nextEpisode?.let(model::stillSources).orEmpty() }
+      val upNext = state.upNextState(stills, received)
+      PlayerUpNextVisibility(
+        visible = state.upNextVisible && upNext != null,
+        modifier = Modifier
+          .align(Alignment.BottomEnd)
+          .playerAnchored(
+            trailing = anchor.trailing.dp,
+            centerFromBottom = PlayerContinuationPlacement.upNextCenter(layout, cardHeight).dp,
+          ),
+      ) {
+        // the last card stays drawn while it fades out.
+        val kept = remember { arrayOfNulls<PlayerUpNextState>(1) }
+        if (upNext != null) kept[0] = upNext
+        kept[0]?.let { card ->
+          PlayerUpNextCard(
+            state = card,
+            tablet = layout.tablet,
+            availableWidth = width - (anchor.trailing * 2).dp,
+            onPlayNext = model::playNext,
+            onDismiss = model::dismissUpNext,
+            onStop = model::stopWatching,
+            modifier = Modifier.onSizeChanged { cardSize = it },
+          )
+        }
+      }
+    }
+  }
+
+  val panel = state.drawer
+  if (live && panel != null) {
+    key(panel) {
+      PlayerOpenDrawer(panel = panel, state = state, model = model, layout = layout, chapters = chapters)
+    }
+  }
+}
+
+/** The Up Next card's entrance: a fade with a 0.98 scale from its trailing edge, a fade alone with reduce motion. */
+@Composable
+private fun PlayerUpNextVisibility(visible: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+  val reduceMotion = NavigatorTheme.reduceMotion
+  val origin = TransformOrigin(1f, 0.5f)
+  AnimatedVisibility(
+    visible = visible,
+    modifier = modifier,
+    enter = if (reduceMotion) fadeIn(PlayerMotion.ease(240)) else fadeIn(PlayerMotion.ease(240)) + scaleIn(PlayerMotion.ease(240), initialScale = 0.98f, transformOrigin = origin),
+    exit = if (reduceMotion) fadeOut(PlayerMotion.ease(160)) else fadeOut(PlayerMotion.ease(160)) + scaleOut(PlayerMotion.ease(160), targetScale = 0.98f, transformOrigin = origin),
+  ) { content() }
+}
+
+/** The open drawer: Audio & subtitles (with the quality picker and timing when the engine allows), or Chapters. */
+@Composable
+private fun PlayerOpenDrawer(
+  panel: PlayerDrawer,
+  state: PlayerUiState,
+  model: PlayerModel,
+  layout: PlayerLayoutMetrics,
+  chapters: List<PlayerChapter>,
+) {
+  val resources = LocalContext.current.resources
+  val title = stringResource(if (panel == PlayerDrawer.tracks) R.string.player_tracks else R.string.player_chapters)
+  PlayerDrawer(title = title, layout = layout, onDismiss = model::closeDrawer) {
+    when (panel) {
+      PlayerDrawer.tracks -> PlayerTracksPanel(
+        state = state.tracksState(),
+        onSelectAudio = model::selectAudio,
+        onSelectSubtitle = model::selectSubtitle,
+        onTimingStep = { kind, direction, large ->
+          // read the latest offsets: a held button repeats faster than this lambda is rebuilt.
+          val value = model.state.value.steppedDelay(kind, direction, large)
+          when (kind) {
+            PlayerSyncKind.subtitles -> model.setSubtitleDelay(value)
+            PlayerSyncKind.audio -> model.setAudioDelay(value)
+          }
+        },
+        onTimingReset = {
+          val current = model.state.value
+          if (current.supportsSubtitleDelay) model.setSubtitleDelay(0.0)
+          if (current.supportsAudioDelay) model.setAudioDelay(0.0)
+        },
+        flagImage = { region -> PlayerFlag(region) },
+        videoSection = if (state.canChangeStreamingQuality) {
+          {
+            PlayerQualityPicker(
+              quality = state.streamingQuality,
+              label = { it.label(resources) },
+              onSelect = model::selectStreamingQuality,
+            )
+          }
+        } else {
+          null
+        },
+      )
+      PlayerDrawer.chapters -> PlayerChaptersPanel(
+        chapters = chapters,
+        activeIndex = state.activeChapterIndex(chapters),
+        drawerWidth = layout.drawerWidth,
+        onSelect = { chapter ->
+          state.chapters.getOrNull(chapters.indexOf(chapter))?.let(model::selectChapter)
+        },
+      )
+    }
   }
 }
 
@@ -299,7 +568,7 @@ private fun rememberVideoSize(player: Player?): VideoSize {
  */
 @OptIn(UnstableApi::class)
 @Composable
-private fun PlayerVideoSurface(player: Player?, fit: PlayerVideoFit, raised: Boolean) {
+private fun PlayerVideoSurface(player: Player?, fit: PlayerVideoFit, bottomFraction: Float) {
   val settings = LocalAppContainer.current.appSettings
   val size by settings.subtitleSize.collectAsStateWithLifecycle()
   val color by settings.subtitleColor.collectAsStateWithLifecycle()
@@ -323,7 +592,7 @@ private fun PlayerVideoSurface(player: Player?, fit: PlayerVideoFit, raised: Boo
         PlayerVideoFit.fill -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         PlayerVideoFit.stretch -> AspectRatioFrameLayout.RESIZE_MODE_FILL
       }
-      view.subtitleView?.let { subtitles -> styleSubtitles(subtitles, view.context, size, color, outline, raised) }
+      view.subtitleView?.let { subtitles -> styleSubtitles(subtitles, view.context, size, color, outline, bottomFraction) }
     },
     onRelease = { it.player = null },
     modifier = Modifier.fillMaxSize(),
@@ -337,7 +606,7 @@ private fun styleSubtitles(
   size: SubtitleSize,
   color: SubtitleColor,
   outline: SubtitleOutline,
-  raised: Boolean,
+  bottomFraction: Float,
 ) {
   val captioning = context.getSystemService(CaptioningManager::class.java)
   val system = captioning?.takeIf { it.isEnabled }?.userStyle
@@ -359,18 +628,19 @@ private fun styleSubtitles(
   val base = (widthDp * 0.021f).coerceIn(18f, 30f)
   val scale = (captioning?.fontScale ?: 1f) * size.scale.toFloat()
   view.setFixedTextSize(TypedValue.COMPLEX_UNIT_DIP, base * scale)
-  // lift cues above the bottom chrome while it shows, as the swift subtitles do.
-  view.setBottomPaddingFraction(if (raised) 0.2f else 0.08f)
+  view.setBottomPaddingFraction(bottomFraction)
 }
 
-@Composable
-private fun skipLabels(): Map<SkipSegment.Kind, String> = mapOf(
-  SkipSegment.Kind.intro to stringResource(R.string.player_skip_intro),
-  SkipSegment.Kind.recap to stringResource(R.string.player_skip_recap),
-  SkipSegment.Kind.credits to stringResource(R.string.player_skip_credits),
-  SkipSegment.Kind.preview to stringResource(R.string.player_skip_preview),
-  SkipSegment.Kind.commercial to stringResource(R.string.player_skip_ad),
-)
+/**
+ * Where Media3 puts the cues, as a share of the height: the layout's
+ * subtitle baseline, or above the title and utility row while the chrome
+ * shows. Media3 keeps drawing both text and picture (PGS) cues itself.
+ */
+internal fun subtitleBottomFraction(layout: PlayerLayoutMetrics, height: Double, raised: Boolean): Float {
+  if (height <= 0) return 0.08f
+  val bottom = if (raised) layout.subtitleRaisedBottom else layout.subtitleBaseBottom
+  return (bottom / height).toFloat().coerceIn(0f, 0.5f)
+}
 
 @Composable
 private fun skippedLabels(): Map<SkipSegment.Kind, String> = mapOf(
@@ -380,10 +650,6 @@ private fun skippedLabels(): Map<SkipSegment.Kind, String> = mapOf(
   SkipSegment.Kind.preview to stringResource(R.string.player_skipped_preview),
   SkipSegment.Kind.commercial to stringResource(R.string.player_skipped_ad),
 )
-
-/** The skip pill's label for a segment kind. */
-@Composable
-internal fun skipLabel(kind: SkipSegment.Kind): String = skipLabels().getValue(kind)
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
   is Activity -> this

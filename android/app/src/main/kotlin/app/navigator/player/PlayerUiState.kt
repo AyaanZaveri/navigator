@@ -160,6 +160,8 @@ data class PlayerUiState(
   val countdownRemaining: Double = 0.0,
   /** The server's autoplay setting. Off: the card never counts down. */
   val autoplay: Boolean = true,
+  /** End credits are playing under the offered card: dismiss reads "Watch credits", not "Cancel". */
+  val upNextInCredits: Boolean = false,
 
   // Quality
   val streamingQuality: StreamingQuality = StreamingQuality.original,

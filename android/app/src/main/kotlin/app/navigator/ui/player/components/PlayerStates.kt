@@ -203,7 +203,4 @@ data class PlayerSeekFeedbackState(
   val forward: Boolean,
   /** The running total in seconds: 10, 20, 30 while taps continue. */
   val amount: Int,
-  /** Where the last tap landed, in px from the layer's top-left, for the ripple. Null draws none. */
-  val tapX: Float? = null,
-  val tapY: Float? = null,
 )

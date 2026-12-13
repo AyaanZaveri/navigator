@@ -67,28 +67,6 @@ class PlayerGestureTest {
   }
 }
 
-class PlayerAutoHideTest {
-  private val playing = PlayerTimelineMath.AutoHideInput(
-    firstFrame = true, isPlaying = true, ended = false, failed = false,
-    isBuffering = false, isScrubbing = false, hasOpenPanel = false, isSpeedBoost = false,
-  )
-
-  @Test
-  fun `chrome hides after five seconds of playback`() {
-    assertEquals(5_000L, PlayerChromeAutoHide.hideDelay(visible = true, input = playing, touchExploration = false))
-  }
-
-  @Test
-  fun `chrome stays while hidden, paused, browsing or with talkback`() {
-    assertNull(PlayerChromeAutoHide.hideDelay(visible = false, input = playing, touchExploration = false))
-    assertNull(PlayerChromeAutoHide.hideDelay(visible = true, input = playing.copy(isPlaying = false), touchExploration = false))
-    assertNull(PlayerChromeAutoHide.hideDelay(visible = true, input = playing.copy(hasOpenPanel = true), touchExploration = false))
-    assertNull(PlayerChromeAutoHide.hideDelay(visible = true, input = playing.copy(isScrubbing = true), touchExploration = false))
-    // wcag 2.2.1: with talkback on, nothing hides by itself.
-    assertNull(PlayerChromeAutoHide.hideDelay(visible = true, input = playing, touchExploration = true))
-  }
-}
-
 class PlayerMenuAndDrawerTest {
   private val window = IntSize(2000, 900)
 

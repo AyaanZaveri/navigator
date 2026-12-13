@@ -13,6 +13,7 @@ import android.os.Build
 import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,7 +35,7 @@ private const val EXTRA_PLAY = "play"
  * The floating window carries a play or pause button.
  *
  * Returns whether the activity is in Picture in Picture now, so the screen
- * can hide its chrome.
+ * can hide its chrome, and a way to enter it from the chrome's button.
  */
 @Composable
 fun rememberPlayerPictureInPicture(
@@ -44,11 +45,11 @@ fun rememberPlayerPictureInPicture(
   videoHeight: Int,
   onPlay: () -> Unit,
   onPause: () -> Unit,
-): Boolean {
+): PlayerPictureInPictureState {
   var active by remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }
-  if (activity == null) return false
+  if (activity == null) return PlayerPictureInPictureState.unavailable
   val supported = remember(activity) { activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
-  if (!supported) return false
+  if (!supported) return PlayerPictureInPictureState.unavailable
   val currentPlay by rememberUpdatedState(onPlay)
   val currentPause by rememberUpdatedState(onPause)
   val playing by rememberUpdatedState(isPlaying)
@@ -83,7 +84,21 @@ fun rememberPlayerPictureInPicture(
     runCatching { activity.setPictureInPictureParams(params(activity, isPlaying, videoWidth, videoHeight, autoEnter = isPlaying)) }
     onDispose { }
   }
-  return active
+  val currentWidth by rememberUpdatedState(videoWidth)
+  val currentHeight by rememberUpdatedState(videoHeight)
+  return remember(activity, active) {
+    PlayerPictureInPictureState(active = active, available = true) {
+      runCatching { activity.enterPictureInPictureMode(params(activity, playing, currentWidth, currentHeight, autoEnter = playing)) }
+    }
+  }
+}
+
+/** Whether the floating window shows now, whether this device has one, and how to open it. */
+@Stable
+class PlayerPictureInPictureState(val active: Boolean, val available: Boolean, val enter: () -> Unit) {
+  companion object {
+    val unavailable = PlayerPictureInPictureState(active = false, available = false, enter = {})
+  }
 }
 
 private fun params(context: Context, playing: Boolean, width: Int, height: Int, autoEnter: Boolean): PictureInPictureParams {

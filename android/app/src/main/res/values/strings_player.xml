@@ -2,6 +2,7 @@
 <resources>
     <!-- top bar and status pills, as PlayerScreen.swift -->
     <string name="player_close">Close player</string>
+    <string name="player_pip">Picture in picture</string>
     <string name="player_speed_boost">2× speed</string>
     <string name="player_buffering">Buffering…</string>
 

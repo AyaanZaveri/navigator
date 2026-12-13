@@ -262,6 +262,7 @@ class PlayerModel(
       countdown = countdown,
       countdownRemaining = countdown?.remaining(now)?.coerceAtLeast(0.0) ?: 0.0,
       autoplay = autoplay,
+      upNextInCredits = upNext == UpNextPhase.offered && SkipSegmentPlan.endCredits(segments, s.totalDuration) != null,
       streamingQuality = streamingQuality,
       keepScreenOn = s.isPlaying,
     )

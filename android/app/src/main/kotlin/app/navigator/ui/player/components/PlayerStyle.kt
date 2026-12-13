@@ -143,6 +143,7 @@ enum class PlayerIcon(internal val lucide: Lucide?, internal val paths: List<Str
   captionsOff(Lucide.captionsOff),
   listVideo(Lucide.listVideo),
   check(Lucide.check),
+  chevronDown(Lucide.chevronDown),
   circleHelp(Lucide.circleHelp),
   clapperboard(Lucide.clapperboard),
   earth(Lucide.globe2),
