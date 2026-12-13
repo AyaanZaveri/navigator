@@ -1,0 +1,132 @@
+package app.navigator.ui.navigation
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import app.navigator.ui.components.LocalBlurTarget
+import app.navigator.ui.components.blurTarget
+import app.navigator.ui.components.rememberBlurTarget
+import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.rememberLayoutMetrics
+
+/**
+ * The shell, ported from `MainTabView.swift`: Home, Search, Downloads and
+ * Settings, each with its own back stack, under a floating tab bar.
+ *
+ * One Navigation 3 display shows the shell and the pages pushed on the
+ * selected tab. Pushed pages open above the tabs and cover the tab bar, as
+ * title pages open on the root stack in the Android mobile app; the tab
+ * screens keep their state underneath. Pushes and pops use Material Shared
+ * Axis Z, and Android 14 predictive back previews the pop.
+ */
+@Composable
+fun MainTabView(router: AppRouter = LocalAppRouter.current) {
+  val tab by router.tab.collectAsStateWithLifecycle()
+  val stacks by router.stacks.collectAsStateWithLifecycle()
+  val reduceMotion = NavigatorTheme.reduceMotion
+  val backStack: List<Any> = remember(tab, stacks) { listOf<Any>(ShellRoot) + stacks[tab].orEmpty() }
+
+  // the root of search, downloads or settings goes back to home; home's root leaves the app.
+  val tabBackState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+  NavigationBackHandler(
+    state = tabBackState,
+    isBackEnabled = backStack.size == 1 && tab != AppTab.home,
+    onBackCompleted = { router.goBack() },
+  )
+
+  NavDisplay(
+    backStack = backStack,
+    modifier = Modifier.fillMaxSize(),
+    onBack = { router.pop() },
+    entryDecorators = listOf(
+      rememberSaveableStateHolderNavEntryDecorator(),
+      // each pushed page owns its viewmodels, cleared when it pops.
+      rememberViewModelStoreNavEntryDecorator(),
+    ),
+    transitionSpec = { PageTransitions.push(reduceMotion) },
+    popTransitionSpec = { PageTransitions.pop(reduceMotion) },
+    predictivePopTransitionSpec = { edge -> PageTransitions.predictivePop(edge, reduceMotion) },
+    entryProvider = { key ->
+      when (key) {
+        is RoutePush -> NavEntry(key, contentKey = key.id) { RouteDestination(key) }
+        else -> NavEntry(key, contentKey = ShellRoot.toString()) { TabsHost(router) }
+      }
+    },
+  )
+}
+
+/** The back stack entry under every pushed page: the tab screens and the tab bar. */
+private data object ShellRoot
+
+/**
+ * The selected tab's root screen under the floating tab bar. Each tab keeps
+ * its saved state (scroll position, fields) while another tab shows.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TabsHost(router: AppRouter) {
+  // read here, not captured by the entry: the entry is reused while only the tab changes.
+  val tab by router.tab.collectAsStateWithLifecycle()
+  val palette = NavigatorTheme.palette
+  val metrics = rememberLayoutMetrics()
+  val density = LocalDensity.current
+  val holder = rememberSaveableStateHolder()
+  val blurTarget = rememberBlurTarget()
+  val navInset = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+  val clearance = FloatingTabBarMetrics.clearance(navInset)
+  // the bar would ride up on the keyboard; search needs that room for results.
+  val keyboardVisible = WindowInsets.isImeVisible
+  val tabs = AppTab.entries
+
+  Box(Modifier.fillMaxSize().background(palette.background)) {
+    // the bar blurs this content, so it must stay outside it.
+    Box(Modifier.fillMaxSize().blurTarget(blurTarget)) {
+      CompositionLocalProvider(
+        LocalTabBarClearance provides clearance,
+        LocalBlurTarget provides blurTarget,
+      ) {
+        holder.SaveableStateProvider(tab.name) { TabRoot(tab) }
+      }
+    }
+    AnimatedVisibility(
+      visible = !keyboardVisible,
+      modifier = Modifier
+        .align(Alignment.BottomCenter)
+        .padding(bottom = FloatingTabBarMetrics.offset(navInset)),
+      enter = fadeIn(),
+      exit = fadeOut(),
+    ) {
+      FloatingTabBar(
+        tabs = tabs,
+        selected = tab,
+        onSelect = router::select,
+        blurTarget = blurTarget,
+        itemWidth = FloatingTabBarMetrics.itemWidth(tabs.size, metrics.width),
+      )
+    }
+  }
+}

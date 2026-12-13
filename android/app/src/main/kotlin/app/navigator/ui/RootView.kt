@@ -1,0 +1,46 @@
+package app.navigator.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.navigator.LocalAppContainer
+import app.navigator.core.AppModel
+import app.navigator.ui.navigation.AppTab
+import app.navigator.ui.navigation.LocalAppRouter
+import app.navigator.ui.navigation.MainTabView
+import app.navigator.ui.theme.NavigatorTheme
+
+/**
+ * The app's root, ported from `RootView` in `NavigatorApp.swift`. It
+ * restores the saved session once, shows the page background while
+ * launching, and the tabs once the session is known. Signed out, the tabs
+ * still show: Home and Settings offer sign in, as on mobile.
+ */
+@Composable
+fun RootView() {
+  val model = LocalAppContainer.current.appModel
+  val router = LocalAppRouter.current
+  val phase by model.phase.collectAsStateWithLifecycle()
+
+  LaunchedEffect(model) { model.restore() }
+  LaunchedEffect(phase) {
+    // stay on the current tab (settings, where sign out is) and drop the pages above every tab.
+    if (phase == AppModel.Phase.signedOut) AppTab.entries.forEach { router.popToRoot(it) }
+  }
+
+  Box(
+    Modifier
+      .fillMaxSize()
+      .background(NavigatorTheme.palette.background),
+  ) {
+    when (phase) {
+      AppModel.Phase.launching -> Unit
+      AppModel.Phase.signedOut, AppModel.Phase.signedIn -> MainTabView(router)
+    }
+  }
+}

@@ -1,25 +1,70 @@
 package app.navigator
 
+import android.content.pm.ActivityInfo
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.ui.Modifier
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.navigator.platform.HapticsService
+import app.navigator.platform.LocalHaptics
+import app.navigator.platform.ViewHapticPerformer
+import app.navigator.ui.RootView
+import app.navigator.ui.navigation.AppRouter
+import app.navigator.ui.navigation.LocalAppRouter
+import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.isDark
 
+/**
+ * The single activity. It draws edge to edge, keeps phones in portrait and
+ * lets tablets rotate, and hosts [RootView] inside the theme with the app
+ * container, router and haptics provided.
+ */
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
-    super.onCreate(savedInstanceState)
+    // phones stay in portrait, as netflix does; tablets (smallest width 600dp) keep every
+    // orientation. the manifest locks portrait so phones never start sideways.
+    if (resources.configuration.smallestScreenWidthDp >= TABLET_SMALLEST_WIDTH_DP) {
+      requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
     enableEdgeToEdge()
-    // the shell and design system come in the next step; this host only proves the
-    // app module builds against :core.
+    super.onCreate(savedInstanceState)
+    // the floating tab bar draws over content; the system must not add its own scrim.
+    window.isNavigationBarContrastEnforced = false
+
+    val container = appContainer
     setContent {
-      MaterialTheme(colorScheme = darkColorScheme()) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
+      val appearance by container.appSettings.appearance.collectAsStateWithLifecycle()
+      val dark = appearance.isDark(isSystemInDarkTheme())
+      // the person's appearance can differ from the system's, so set the bar icons from it.
+      DisposableEffect(dark) {
+        val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        onDispose { }
+      }
+      val view = LocalView.current
+      val haptics = remember(view) { HapticsService(container.appSettings, ViewHapticPerformer(view)) }
+      val router: AppRouter = viewModel { AppRouter() }
+      CompositionLocalProvider(
+        LocalAppContainer provides container,
+        LocalAppRouter provides router,
+        LocalHaptics provides haptics,
+      ) {
+        NavigatorTheme(darkTheme = dark) { RootView() }
       }
     }
+  }
+
+  private companion object {
+    const val TABLET_SMALLEST_WIDTH_DP = 600
   }
 }
