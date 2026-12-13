@@ -116,7 +116,7 @@ Both mobile apps are in development. This short film shows the native Jellyfin a
 </p>
 
 <p align="center">
-  <a href="docs/media/reddit/dark/demo-16x9.mp4?raw=true">Download the film</a> (53&nbsp;seconds, 65&nbsp;MB) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp;
+  <a href="docs/media/reddit/dark/demo-16x9.mp4?raw=true">Download the film</a> (53&nbsp;seconds, 63&nbsp;MB) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp;
   <a href="docs/media/reddit/dark/overview.png">Screenshots</a>
 </p>
 
