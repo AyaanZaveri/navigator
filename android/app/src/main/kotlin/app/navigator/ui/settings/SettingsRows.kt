@@ -107,38 +107,41 @@ internal fun <T> GroupedSectionScope.pickerRow(
   row(key = key, onClick = if (enabled) ({ menu.open(key) }) else null, role = Role.DropdownList) {
     RowContent(merge = !enabled) {
       Text(label, Modifier.weight(1f))
-      Box(Modifier.weight(1f, fill = false)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
-          Text(
-            optionLabel(selected),
-            modifier = Modifier.weight(1f, fill = false),
-            color = NavigatorTheme.palette.mutedForeground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.End,
-          )
-          LucideIcon(Lucide.chevronsUpDown, size = 16.dp, tint = NavigatorTheme.palette.mutedForeground)
-        }
-        DropdownMenu(
-          expanded = menu.openKey == key,
-          onDismissRequest = menu::close,
-          containerColor = NavigatorTheme.palette.popover,
-        ) {
-          options.forEach { option ->
-            val isSelected = option == selected
-            DropdownMenuItem(
-              text = { Text(optionLabel(option), style = TypeRole.row.style, color = NavigatorTheme.palette.popoverForeground) },
-              onClick = {
-                menu.close()
-                if (!isSelected) onSelect(option)
-              },
-              modifier = Modifier.semantics { this.selected = isSelected },
-              trailingIcon = if (isSelected) {
-                { LucideIcon(Lucide.check, size = 18.dp, strokeWidth = 2.5f, tint = NavigatorTheme.palette.primary) }
-              } else {
-                null
-              },
+      // the value fills its share and hugs the trailing edge; a non-filling weight left it mid-row.
+      Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+        Box {
+          Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+              optionLabel(selected),
+              modifier = Modifier.weight(1f, fill = false),
+              color = NavigatorTheme.palette.mutedForeground,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              textAlign = TextAlign.End,
             )
+            LucideIcon(Lucide.chevronsUpDown, size = 16.dp, tint = NavigatorTheme.palette.mutedForeground)
+          }
+          DropdownMenu(
+            expanded = menu.openKey == key,
+            onDismissRequest = menu::close,
+            containerColor = NavigatorTheme.palette.popover,
+          ) {
+            options.forEach { option ->
+              val isSelected = option == selected
+              DropdownMenuItem(
+                text = { Text(optionLabel(option), style = TypeRole.row.style, color = NavigatorTheme.palette.popoverForeground) },
+                onClick = {
+                  menu.close()
+                  if (!isSelected) onSelect(option)
+                },
+                modifier = Modifier.semantics { this.selected = isSelected },
+                trailingIcon = if (isSelected) {
+                  { LucideIcon(Lucide.check, size = 18.dp, strokeWidth = 2.5f, tint = NavigatorTheme.palette.primary) }
+                } else {
+                  null
+                },
+              )
+            }
           }
         }
       }
