@@ -31,9 +31,9 @@ Skip a generic Jellyfin launch post in [r/Stremio](https://www.reddit.com/r/Stre
 
 ## Visual choices
 
-The dark 16:9 film places the Spindle logo and platform line to the left of the iPad. The square edit places both above the iPad. The mark and name scale together. See the [films and thumbnails](README.md) for both themes.
+The dark 16:9 film places the Spindle logo and platform line to the left of the iPad and iPhone. The square edit places the logo and text above both devices. The mark and name scale together. See the [films and thumbnails](README.md) for both themes.
 
-A beam of light passes through smoke and hits black sand. At 1.67 seconds the camera cuts overhead. Two rings gather into four compass points and form the [Spindle S11 mark](../../../assets/identity/navigator-mark.svg). At 5.30 seconds the diagonal of the mark lines up with the iPad rim. The film cuts straight to the metal edge.
+A beam of light passes through smoke and hits black sand. At 1.67 seconds the camera cuts overhead. Two rings form six linked loops and settle into the [Spindle S11 mark](../../../assets/identity/navigator-mark.svg). At 5.30 seconds the diagonal of the mark lines up with the iPad rim. The camera follows the edge as the iPad turns to face the viewer. The iPhone rises into place in front of it.
 
 Blender Cycles renders the sand, smoke and shadows. In the overhead shot, the grains collide and stack as they move toward three designed shapes. A local Metal renderer draws the haze behind the iPad, reflections, device models, screen recordings and motion blur. The device models are custom approximations made in Blender. The light film keeps its earlier opening.
 
@@ -41,11 +41,11 @@ Blender Cycles renders the sand, smoke and shadows. In the overhead shot, the gr
 
 The screens come from iPad and iPhone simulators. The dark film and gallery replace the old tab and composer symbols with the current Spindle artwork. Touch indicators mark the episode hold, Download episode, Skip intro and Send. The background picks up a faint tint from the artwork, seek preview and player. The filter samples frames on both sides of each displayed frame to keep the light in sync.
 
-“Find the moment.” appears one word at a time. The title clears for the seek preview. The landscape phone stays level as the blue Brooklyn Nine-Nine title comes into focus. “Skip the intro.” appears above the phone and fades before the close view of the button. After playback resumes, Ask Navigator fills the frame. The title clears for the upright phone. The viewer can read the question and answer without a second block of text. The 4.3-second closing shot keeps the play triangle, name and credit in place. The outer compass turns and settles as the sand rises. The name and credit stay fully visible together for 2.63 seconds.
+“Find the moment.” appears one word at a time. The camera follows the seek preview and softens the image behind it. The landscape phone stays level as the blue Brooklyn Nine-Nine title comes into focus. “Skip the intro.” appears above the phone and fades before the close view of the button. After playback resumes, Ask Navigator fills the frame. The title clears for the upright phone. The viewer can read the question and answer without a second block of text. The 4.3-second closing shot keeps the play triangle, name and credit in place. The outer compass turns and settles as the sand rises. The name and credit stay fully visible together for 2.63 seconds.
 
 The feature headings in the dark film settle at Sunghyun Sans SemiBold (600). The Ask title has no subtitle. The dark gallery uses “Runs on your device” above the name of Apple’s Foundation Models framework.
 
-The dark edit retimes the recorded key presses and removes the changing keyboard suggestions. The edit skips file selection, shortens the wait for transfer speeds and smooths the recorded swipe. It shortens scrolling, typing, buffering, the opening credits and the wait for the answer. It uses adjacent recorded images to fill three gaps in the seek preview, 12 frames in total. It also keeps the question visible across a five-frame gap as the answer card expands. The timing does not measure app performance.
+The dark edit retimes the recorded key presses and removes the changing keyboard suggestions. The edit skips file selection, shortens the wait for transfer speeds and smooths the recorded swipe. It shortens scrolling, typing, buffering, the opening credits and the wait for the answer. It uses cached previews from two recordings of the same episode to smooth the scrub. The Skip intro shot uses one take from the first controls through the tap. The Ask sequence keeps the question in view as the panel expands. It omits the brief Finding and Reading messages. The full Severance card fades in before the answer. The timing does not measure app performance.
 
 The [2024 Apple keynote grids](https://512pixels.net/2024/06/wwdc24-the-os-bento-boxes/) and [2025 examples](https://www.macstories.net/news/wwdc-2025-all-the-small-things-bento-box-version/) informed the narrow gutters, shared radius and flat surfaces. The new banners are 2954 × 1492 pixels.
 
