@@ -62,6 +62,8 @@ data class PlayerLoadRequest(
   val externalSubtitles: List<ExternalSubtitle> = emptyList(),
   val nowPlaying: PlayerNowPlaying,
   val autoplay: Boolean = true,
+  /** A direct play url, so the engine reads warmed opening bytes from the prefetch cache. */
+  val readsWarmBytes: Boolean = false,
 ) {
   constructor(session: PlaybackSession, nowPlaying: PlayerNowPlaying, autoplay: Boolean = true, headers: Map<String, String> = session.httpHeaders) : this(
     url = session.url,
@@ -70,6 +72,7 @@ data class PlayerLoadRequest(
     externalSubtitles = session.externalSubtitles,
     nowPlaying = nowPlaying,
     autoplay = autoplay,
+    readsWarmBytes = PlaybackPrefetch.canWarmBytes(session),
   )
 }
 

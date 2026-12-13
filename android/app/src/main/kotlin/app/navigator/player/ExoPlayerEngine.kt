@@ -18,6 +18,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -42,6 +43,8 @@ class ExoPlayerEngine(
   context: Context,
   override val client: PlaybackClient,
   private val http: OkHttpClient,
+  /** The prefetch's byte cache; null reads every url from the network. */
+  private val byteCache: Cache? = null,
 ) : PlayerEngine {
   private val context: Context = context.applicationContext
 
@@ -232,7 +235,12 @@ class ExoPlayerEngine(
       .setUserAgent(Util.getUserAgent(context, "Navigator"))
       .setDefaultRequestProperties(request.headers)
     // file:// downloads open from disk; http goes through the shared okhttp client.
-    val source = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, network)).createMediaSource(item)
+    val upstream = DefaultDataSource.Factory(context, network)
+    // a direct play url may have its opening bytes warmed on disk by the
+    // prefetch; hls and files skip the cache lookup.
+    val cache = byteCache
+    val factory = if (request.readsWarmBytes && cache != null) PlaybackByteCache.readThrough(cache, upstream) else upstream
+    val source = DefaultMediaSourceFactory(factory).createMediaSource(item)
     error = null
     suspendCancellableCoroutine { continuation ->
       pendingLoad = { failure ->

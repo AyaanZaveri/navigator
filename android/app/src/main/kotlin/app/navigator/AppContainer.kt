@@ -21,6 +21,9 @@ import app.navigator.core.StartupCache
 import app.navigator.platform.KeystoreSecureStore
 import app.navigator.platform.SharedPreferencesSettingsStore
 import app.navigator.platform.downloads.DownloadDriver
+import app.navigator.player.AndroidPrefetchNetwork
+import app.navigator.player.CacheByteWarmer
+import app.navigator.player.PlaybackPrefetch
 import app.navigator.ui.components.ImagePipeline
 import app.navigator.ui.components.PlainLogos
 import app.navigator.ui.components.PosterCrop
@@ -31,6 +34,9 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 
@@ -122,6 +128,14 @@ class AppContainer(
       TitlePrefetch.shared.page = TitlePageRules(settingsStore)
       // downloads: installs DownloadManager.shared with its wi-fi gated transport (platform/downloads).
       DownloadDriver.install(app, http)
+      // playback prefetch: lookups and opening bytes before play. main confined, like the swift @MainActor class.
+      PlaybackPrefetch.install(
+        PlaybackPrefetch(
+          scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+          warmer = CacheByteWarmer(app, http),
+          network = AndroidPrefetchNetwork(app),
+        ),
+      )
       return AppContainer(
         settingsStore = settingsStore,
         secureStore = secureStore,

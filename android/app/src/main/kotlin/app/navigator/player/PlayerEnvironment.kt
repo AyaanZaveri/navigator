@@ -87,6 +87,21 @@ interface PlayerEnvironment {
 
   suspend fun mediaVersions(item: MediaItem): List<MediaVersion>
 
+  // MARK: Prefetch
+
+  /**
+   * A session looked up (and its bytes warmed) while the title page or
+   * stream list was open, joining one still in flight. Null asks the
+   * server. Playing an item drops its other prefetched lookups.
+   */
+  suspend fun prefetchedSession(item: MediaItem, client: PlaybackClient, mediaSourceID: String?, streamingQuality: StreamingQuality): PlaybackSession? = null
+
+  /** Warms the next episode's opening bytes while this one plays. */
+  fun warmNext(session: PlaybackSession, name: String) = Unit
+
+  /** Lets the next episode's open finish its warm, up to the join limit. */
+  suspend fun joinNextWarm(session: PlaybackSession, name: String) = Unit
+
   suspend fun reportPlayback(
     event: PlaybackReportSchedule.Event,
     session: PlaybackSession,

@@ -61,7 +61,8 @@ class AppPlayerEnvironment(
 
   override val backgroundScope: CoroutineScope get() = Companion.backgroundScope
 
-  override fun makeEngine(client: PlaybackClient): PlayerEngine = ExoPlayerEngine(context, client, container.http)
+  override fun makeEngine(client: PlaybackClient): PlayerEngine =
+    ExoPlayerEngine(context, client, container.http, byteCache = PlaybackByteCache.get(context))
 
   override suspend fun openTrickplayPreview(
     session: PlaybackSession,
@@ -119,6 +120,38 @@ class AppPlayerEnvironment(
   override suspend fun mediaVersions(item: MediaItem): List<MediaVersion> {
     val service = service ?: return emptyList()
     return withContext(Dispatchers.IO) { service.mediaVersions(item) }
+  }
+
+  override suspend fun prefetchedSession(
+    item: MediaItem,
+    client: PlaybackClient,
+    mediaSourceID: String?,
+    streamingQuality: StreamingQuality,
+  ): PlaybackSession? {
+    val prefetch = PlaybackPrefetch.shared ?: return null
+    val service = service ?: return null
+    // the prefetch asks for the original file with the aether profile, so
+    // a capped quality or the hls fallback looks up its own session.
+    if (client != PlaybackClient.aether || streamingQuality != StreamingQuality.original) {
+      PlaybackPrefetch.note("play: prefetch not used (needs direct play at Original quality)")
+      prefetch.forget(item.id)
+      return null
+    }
+    return prefetch.take(item, mediaSourceID, PlaybackPrefetch.JellyfinServer(service))
+  }
+
+  override fun warmNext(session: PlaybackSession, name: String) {
+    val preferences = container.playbackPreferences
+    PlaybackPrefetch.shared?.warmNext(
+      session,
+      name,
+      enabled = preferences.prefetchPlayback.value,
+      streamingQuality = session.streamingQuality,
+    )
+  }
+
+  override suspend fun joinNextWarm(session: PlaybackSession, name: String) {
+    PlaybackPrefetch.shared?.joinNextWarm(session, name)
   }
 
   override suspend fun reportPlayback(
