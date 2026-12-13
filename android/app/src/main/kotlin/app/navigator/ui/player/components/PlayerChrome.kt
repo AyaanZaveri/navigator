@@ -269,8 +269,9 @@ fun PlayerStatusPills(speedBoost: Boolean, buffering: Boolean, modifier: Modifie
       }
     } else if (buffering) {
       PlayerStatusPill {
-        // the small android activity indicator: 20dp, no track.
-        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp, trackColor = Color.Transparent)
+        // the native indicator, sized as the 15dp icon in the 2x pill with the player's 1.75dp
+        // icon stroke: at 20dp it outweighed the 13sp label beside it.
+        CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 1.75.dp, trackColor = Color.Transparent)
         PlayerStatusText(bufferingLabel)
       }
     }
