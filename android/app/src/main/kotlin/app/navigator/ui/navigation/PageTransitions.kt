@@ -1,6 +1,7 @@
 package app.navigator.ui.navigation
 
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -12,8 +13,23 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import kotlinx.coroutines.flow.MutableStateFlow
 import app.navigator.ui.theme.Motion
 
 /**
@@ -79,5 +95,38 @@ internal object PageTransitions {
     )
     val exit = if (reduceMotion) fade else fade + scaleOut(tween(duration), targetScale = 0.9f, transformOrigin = TransformOrigin(pivotX, 0.5f))
     return EnterTransition.None togetherWith exit
+  }
+
+  // the corner radius of the shrinking page, close to a phone's screen corners.
+  private val previewCorner = 28.dp
+
+  /**
+   * Rounds the corners of a pushed page while a predictive back gesture
+   * shrinks it, as the system back preview does, so the page reads as a card
+   * over the one behind it. A plain pop or push keeps square corners.
+   */
+  @Composable
+  fun PredictiveBackCorners(reduceMotion: Boolean, content: @Composable () -> Unit) {
+    val transition = LocalNavAnimatedContentScope.current.transition
+    val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
+    val gesture by remember(dispatcher) { dispatcher?.transitionState ?: MutableStateFlow(NavigationEventTransitionState.Idle) }
+      .collectAsState()
+    // the corners follow the gesture, not the transition: a new transition target mid-seek restarts the seek.
+    var corner by remember { mutableFloatStateOf(0f) }
+    val leaving = transition.targetState == EnterExitState.PostExit
+    when (val now = gesture) {
+      // round fully by a third of the way, while the page is still large.
+      is NavigationEventTransitionState.InProgress -> if (leaving) corner = (now.latestEvent.progress * 3f).coerceIn(0f, 1f)
+      // a cancelled gesture squares the page again; a committed one keeps its corners while it leaves.
+      else -> if (!leaving) corner = 0f
+    }
+    // reduce motion keeps the page full size, so square corners suit it.
+    val radius = if (reduceMotion) 0.dp else previewCorner * corner
+    Box(
+      Modifier.graphicsLayer {
+        shape = RoundedCornerShape(radius)
+        clip = radius > 0.dp
+      },
+    ) { content() }
   }
 }

@@ -72,7 +72,9 @@ fun MainTabView(router: AppRouter = LocalAppRouter.current) {
     predictivePopTransitionSpec = { edge -> PageTransitions.predictivePop(edge, reduceMotion) },
     entryProvider = { key ->
       when (key) {
-        is RoutePush -> NavEntry(key, contentKey = key.id) { RouteDestination(key) }
+        is RoutePush -> NavEntry(key, contentKey = key.id) {
+          PageTransitions.PredictiveBackCorners(reduceMotion) { RouteDestination(key) }
+        }
         else -> NavEntry(key, contentKey = ShellRoot.toString()) { TabsHost(router) }
       }
     },
