@@ -171,7 +171,7 @@ private fun AnchoredMenuOverlay(
   onDismissRequest: () -> Unit,
   title: String,
   variant: AnchoredMenuVariant,
-  host: MenuOverlayHost,
+  host: MenuOverlayState,
   modifier: Modifier,
   content: @Composable ColumnScope.() -> Unit,
 ) {

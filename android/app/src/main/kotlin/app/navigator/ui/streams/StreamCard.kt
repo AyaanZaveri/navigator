@@ -10,14 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,7 +32,9 @@ import app.navigator.core.JellyfinMediaSource
 import app.navigator.core.Lucide
 import app.navigator.ui.components.FlowLayout
 import app.navigator.ui.components.LucideIcon
-import app.navigator.ui.components.cardButton
+import app.navigator.ui.components.CardMenuDefaults
+import app.navigator.ui.components.MenuItem
+import app.navigator.ui.components.cardMenuButton
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorFace
@@ -96,9 +92,9 @@ private val lightningColor = Color(0xFFEAB308)
  * then the format badges. The whole card is one button.
  *
  * Android draws the card on the solid surface (card in dark mode, muted in
- * light mode), as mobile DESIGN.md asks, and presses it to 98.5% like the
- * taller episode cards. Touch and hold opens the card's menu with Play and,
- * once downloads exist, Download ([onDownload]).
+ * light mode), as mobile DESIGN.md asks, and presses it like the taller
+ * episode cards. Touch and hold lifts it with a menu of Play and, once
+ * downloads exist, Download ([onDownload]) ([cardMenuButton]).
  */
 @Composable
 fun StreamCard(
@@ -109,7 +105,6 @@ fun StreamCard(
 ) {
   val palette = NavigatorTheme.palette
   val shape = RoundedCornerShape(Radius.surface)
-  var menuOpen by remember { mutableStateOf(false) }
   val lightning = stringResource(R.string.streams_lightning)
   val stars = if (source.stars.isEmpty()) null else stringResource(R.string.streams_stars, StreamCardText.filledStars(source), source.stars.size)
   val spoken = StreamCardText.spokenParts(source, lightning, stars).joinToString(", ")
@@ -120,14 +115,29 @@ fun StreamCard(
       Modifier
         .fillMaxWidth()
         .defaultMinSize(minHeight = ControlMetrics.minHeight)
-        .cardButton(
+        // a wide card: a hold shrinks it to 96% and lifts it on the shared card menu,
+        // scaled down to fit when the plate is wider than the window.
+        .cardMenuButton(
           onClick = onSelect,
+          label = StreamCardText.heading(source),
+          onLongClickLabel = stringResource(R.string.streams_card_options),
           onClickLabel = stringResource(R.string.streams_card_hint),
-          scale = Motion.episodePressScale,
+          holdScale = CardMenuDefaults.wideHoldScale,
+          pressScale = Motion.episodePressScale,
           // one light tick when a stream is chosen, never while scrolling the list.
           haptic = HapticFeedback.selection,
-          onLongClick = { menuOpen = true },
-          onLongClickLabel = stringResource(R.string.streams_card_options),
+          menu = {
+            MenuItem(playLabel, icon = Lucide.play, filled = true, onClick = onSelect, modifier = Modifier.testTag("stream-menu-play"))
+            // swift labels this with the file's download phase; that state comes with the downloads port.
+            onDownload?.let { download ->
+              MenuItem(
+                stringResource(R.string.streams_download),
+                icon = Lucide.download,
+                onClick = download,
+                modifier = Modifier.testTag("stream-menu-download"),
+              )
+            }
+          },
         )
         .background(if (palette.isDark) palette.card else palette.muted, shape)
         .padding(Spacing.l)
@@ -136,29 +146,6 @@ fun StreamCard(
       verticalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
       StreamCardFace(source)
-    }
-    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-      DropdownMenuItem(
-        text = { Text(playLabel) },
-        leadingIcon = { LucideIcon(Lucide.play, size = ControlMetrics.iconSize, filled = true) },
-        onClick = {
-          menuOpen = false
-          onSelect()
-        },
-        modifier = Modifier.testTag("stream-menu-play"),
-      )
-      // swift labels this with the file's download phase; that state comes with the downloads port.
-      onDownload?.let { download ->
-        DropdownMenuItem(
-          text = { Text(stringResource(R.string.streams_download)) },
-          leadingIcon = { LucideIcon(Lucide.download, size = ControlMetrics.iconSize) },
-          onClick = {
-            menuOpen = false
-            download()
-          },
-          modifier = Modifier.testTag("stream-menu-download"),
-        )
-      }
     }
   }
 }

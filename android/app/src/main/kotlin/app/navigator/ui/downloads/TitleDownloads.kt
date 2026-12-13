@@ -27,9 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -85,6 +83,8 @@ import app.navigator.core.loadMediaSources
 import app.navigator.platform.HapticsService
 import app.navigator.platform.LocalHaptics
 import app.navigator.platform.downloads.rememberNotificationPermissionRequest
+import app.navigator.ui.components.AnchoredMenu
+import app.navigator.ui.components.MenuDivider
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.theme.ControlMetrics
@@ -381,7 +381,7 @@ internal fun TitleDownloadButton(
       enabled = phase != DownloadPhase.Preparing || record != null,
       onClick = {
         if (record != null) {
-          haptics.play(HapticFeedback.selection)
+          // the anchored menu plays its own selection haptic as it opens.
           menuOpen = true
         } else {
           start()
@@ -402,7 +402,8 @@ internal fun TitleDownloadButton(
     ) {
       PillLabel(phase, downloadTitle, findingVersions)
     }
-    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+    // the shared anchored menu under the pill (mobile anchored-menu.tsx).
+    AnchoredMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, title = if (record != null) status else moreLabel) {
       if (record != null) {
         val action = DownloadRingAction.of(record, manager.canResume(record.id))
         val label = stringResource(action.title(record))
@@ -429,7 +430,7 @@ internal fun TitleDownloadButton(
           menuOpen = false
           removal = record
         }
-        if (batch != null) HorizontalDivider()
+        if (batch != null) MenuDivider()
       } else if (batch != null) {
         MenuItem(stringResource(R.string.downloads_download_episode), Lucide.download) {
           menuOpen = false
@@ -485,7 +486,6 @@ private fun DownloadPill(
   content: @Composable () -> Unit,
 ) {
   val palette = NavigatorTheme.palette
-  val haptics = LocalHaptics.current
   Box(
     modifier
       .defaultMinSize(minHeight = ControlMetrics.minHeight)
@@ -498,12 +498,8 @@ private fun DownloadPill(
         role = Role.Button,
         onClickLabel = onClickLabel,
         onLongClickLabel = onLongClickLabel,
-        onLongClick = onLongClick?.let { longClick ->
-          {
-            haptics.play(HapticFeedback.impact)
-            longClick()
-          }
-        },
+        // the anchored menu it opens plays the selection haptic.
+        onLongClick = onLongClick,
         onClick = onClick,
       )
       .padding(horizontal = ControlMetrics.pillPadding),
@@ -649,7 +645,7 @@ val LocalEpisodeDownloadContext = staticCompositionLocalOf<EpisodeDownloadContex
  * Nothing on catalog pages, while signed out or in previews.
  */
 @Composable
-internal fun EpisodeDownloadMenuItems(episode: SeriesEpisode, onDone: () -> Unit) {
+internal fun EpisodeDownloadMenuItems(episode: SeriesEpisode) {
   val context = LocalEpisodeDownloadContext.current ?: return
   if (LocalInspectionMode.current || !episode.isPlayable) return
   val state = rememberTitleDownloadState(context.seriesID) ?: return
@@ -663,7 +659,6 @@ internal fun EpisodeDownloadMenuItems(episode: SeriesEpisode, onDone: () -> Unit
   val preparing by state.preparing.collectAsStateWithLifecycle()
   if (state.phase(episode.item.id, records, preparing) == DownloadPhase.None) {
     MenuItem(stringResource(R.string.downloads_download_episode), Lucide.download) {
-      onDone()
       askNotifications()
       state.download(episode.item, service, manager, haptics)
     }
@@ -673,7 +668,6 @@ internal fun EpisodeDownloadMenuItems(episode: SeriesEpisode, onDone: () -> Unit
   if (missing.any { it.id != episode.id }) {
     val name = context.seasonName ?: if (context.season == 0) stringResource(R.string.downloads_specials) else stringResource(R.string.downloads_season_number, context.season)
     MenuItem(stringResource(R.string.downloads_batch_season, name), Lucide.tv) {
-      onDone()
       askNotifications()
       state.episodes.start(EpisodeDownloadScope.Season(context.season), context.seriesID, service.downloadAccount, anchor = null, service = service, manager = manager, haptics = haptics)
     }

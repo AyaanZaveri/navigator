@@ -28,8 +28,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -58,7 +56,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,10 +76,13 @@ import app.navigator.core.MediaKind
 import app.navigator.core.SeriesEpisode
 import app.navigator.core.SeriesSeason
 import app.navigator.core.TitleFormat
-import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.AnchoredMenu
 import app.navigator.ui.components.ArtworkImage
+import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.LucideIcon
-import app.navigator.ui.components.cardButton
+import app.navigator.ui.components.MenuChoice
+import app.navigator.ui.components.MenuItem
+import app.navigator.ui.components.cardMenuButton
 import app.navigator.ui.components.focusRing
 import app.navigator.ui.downloads.EpisodeDownloadBadgeSlot
 import app.navigator.ui.downloads.EpisodeDownloadContext
@@ -210,7 +210,6 @@ internal fun SeasonMenu(
   modifier: Modifier = Modifier,
 ) {
   val palette = NavigatorTheme.palette
-  val haptics = LocalHaptics.current
   val several = seasons.size > 1
   var expanded by remember { mutableStateOf(false) }
   val interaction = remember { MutableInteractionSource() }
@@ -243,24 +242,14 @@ internal fun SeasonMenu(
       Text(selectedName, modifier = Modifier.weight(1f, fill = false), style = TypeRole.railTitle.style, color = palette.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
       if (several) LucideIcon(Lucide.chevronsUpDown, size = 20.dp, strokeWidth = 2.25f, tint = palette.mutedForeground)
     }
-    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+    // the shared anchored menu, 4dp under the heading without dimming the page (mobile season-menu.tsx).
+    AnchoredMenu(expanded = expanded, onDismissRequest = { expanded = false }, title = chooseLabel) {
       seasons.forEach { season ->
-        val isSelected = season.number == selected
-        DropdownMenuItem(
-          text = { Text(season.name, style = TypeRole.body.style) },
-          trailingIcon = if (season.number == selected) {
-            { LucideIcon(Lucide.check, size = ControlMetrics.iconSize, tint = palette.foreground) }
-          } else {
-            null
-          },
-          onClick = {
-            haptics.play(HapticFeedback.selection)
-            expanded = false
-            if (season.number != selected) onChoose(season.number)
-          },
-          modifier = Modifier
-            .testTag("season-option-${season.number}")
-            .semantics { this.selected = isSelected },
+        MenuChoice(
+          season.name,
+          selected = season.number == selected,
+          onClick = { if (season.number != selected) onChoose(season.number) },
+          modifier = Modifier.testTag("season-option-${season.number}"),
         )
       }
     }
@@ -275,9 +264,9 @@ private val cardSurface = Color(0xFF171717)
  * A dark episode card (`episode-card.tsx`), ported from `EpisodeCard` in
  * Swift: the still at the top, frosted glass under it, then "EPISODE n",
  * the title, three lines of synopsis and the facts. It presses to 98.5%
- * like the Swift card. Long press opens a menu with Play and, with
- * [onChooseVersion], "Choose a version", which opens the stream page for
- * the episode.
+ * like the Swift card. Press and hold lifts it with a menu of Play and,
+ * with [onChooseVersion], "Choose a version", which opens the stream page
+ * for the episode ([cardMenuButton]).
  *
  * Downloads add "Download episode" and "Download season" to the menu and
  * a ring in the corner (ui/downloads/TitleDownloads.kt).
@@ -300,7 +289,6 @@ internal fun EpisodeCard(
   val height = layout.height.dp
   val imageHeight = layout.imageHeight.dp
   val still = stillURL ?: catalog?.thumbnail ?: fallback
-  var menuOpen by remember { mutableStateOf(false) }
 
   // a material already rendered draws on the first frame; a new one fades in.
   var material by remember(still, layout) { mutableStateOf(still?.let { EpisodeGlassCache.cached(it, width, height, imageHeight) }) }
@@ -324,13 +312,35 @@ internal fun EpisodeCard(
     Box(
       Modifier
         .size(width, height)
-        .cardButton(
+        // a hold shrinks the card to 96% and lifts it on the shared card menu.
+        .cardMenuButton(
           onClick = onPlay,
-          onClickLabel = playLabel,
-          scale = Motion.episodePressScale,
-          haptic = HapticFeedback.selection,
-          onLongClick = { menuOpen = true },
+          label = title,
           onLongClickLabel = stringResource(R.string.title_episode_options),
+          onClickLabel = playLabel,
+          holdScale = CardMenuDefaults.wideHoldScale,
+          pressScale = Motion.episodePressScale,
+          haptic = HapticFeedback.selection,
+          menu = {
+            MenuItem(
+              playLabel,
+              icon = Lucide.play,
+              filled = true,
+              subtitle = TitleFormat.episodeCode(episode.coordinates.season, episode.coordinates.episode),
+              onClick = onPlay,
+              modifier = Modifier.testTag("episode-menu-play"),
+            )
+            onChooseVersion?.let { choose ->
+              MenuItem(
+                stringResource(R.string.streams_choose_version),
+                icon = Lucide.listVideo,
+                onClick = choose,
+                modifier = Modifier.testTag("episode-menu-versions"),
+              )
+            }
+            // downloads: "Download episode" and "Download Season n".
+            EpisodeDownloadMenuItems(episode)
+          },
         )
         .clip(shape)
         .background(cardSurface)
@@ -391,30 +401,6 @@ internal fun EpisodeCard(
       EpisodeCopy(episode, title, overview, facts, layout)
       // downloads: the ring while the episode downloads or once it is saved.
       EpisodeDownloadBadgeSlot(episode)
-    }
-    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-      DropdownMenuItem(
-        text = { Text(playLabel) },
-        leadingIcon = { LucideIcon(Lucide.play, size = ControlMetrics.iconSize, filled = true) },
-        onClick = {
-          menuOpen = false
-          onPlay()
-        },
-        modifier = Modifier.testTag("episode-menu-play"),
-      )
-      onChooseVersion?.let { choose ->
-        DropdownMenuItem(
-          text = { Text(stringResource(R.string.streams_choose_version)) },
-          leadingIcon = { LucideIcon(Lucide.listVideo, size = ControlMetrics.iconSize) },
-          onClick = {
-            menuOpen = false
-            choose()
-          },
-          modifier = Modifier.testTag("episode-menu-versions"),
-        )
-      }
-      // downloads: "Download episode" and "Download Season n".
-      EpisodeDownloadMenuItems(episode) { menuOpen = false }
     }
   }
 }

@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
@@ -73,7 +71,6 @@ import app.navigator.core.Wordmark
 import app.navigator.core.runCatchingCancellable
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.navigation.LocalAppRouter
-import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.FixedPalette
 import app.navigator.ui.theme.LocalPalette
 import app.navigator.ui.theme.Motion
@@ -99,7 +96,8 @@ import kotlinx.coroutines.sync.withLock
  * A 2:3 poster with its title and year (`mobile/components/media/media-card.tsx`),
  * ported from `MediaCard` in `MediaCards.swift`. Tapping opens the title page;
  * the card presses to 97% with no ripple (mobile DESIGN.md, media cards).
- * Long press opens its menu: the title page, then Play.
+ * Press and hold lifts the card with its menu ([cardMenuButton]): the title
+ * page, then Play.
  *
  * A TMDB or Cinemeta title ([artworkTitle]) draws a textless TMDB poster
  * with its logo near the bottom over a soft blur, so every card reads the
@@ -152,7 +150,6 @@ fun MediaCard(
   var foundArtwork by remember(artworkTitle?.kind, artworkTitle?.id) { mutableStateOf<CardArtwork?>(null) }
   var resolving by remember { mutableStateOf(false) }
   var playError by remember { mutableStateOf<String?>(null) }
-  var menuOpen by remember { mutableStateOf(false) }
 
   val composed = composedArtwork(artworkTitle, foundArtwork)
   val genre = artworkTitle?.genres?.firstOrNull { it.isNotEmpty() }
@@ -241,12 +238,26 @@ fun MediaCard(
       Modifier
         .width(width)
         .testTag(catalog?.let { "media-card-${it.id}" } ?: "poster-${item.id}")
-        .cardButton(
+        // a hold shrinks the poster to 93% and lifts it with its menu (mobile card-menu.tsx).
+        .cardMenuButton(
           onClick = ::open,
-          onClickLabel = stringResource(R.string.media_card_open_hint),
-          onPressBegan = pressBegan,
-          onLongClick = { menuOpen = true },
+          label = item.name,
           onLongClickLabel = stringResource(R.string.media_card_options),
+          onClickLabel = stringResource(R.string.media_card_open_hint),
+          holdScale = CardMenuDefaults.posterHoldScale,
+          bottomPadding = CardMenuDefaults.posterBottomPadding,
+          onPressBegan = pressBegan,
+          menu = {
+            MenuItem(goTo, icon = Lucide.info, onClick = ::open, modifier = Modifier.testTag("poster-menu-details"))
+            MenuItem(
+              playLabel,
+              icon = Lucide.play,
+              filled = true,
+              enabled = !resolving,
+              onClick = ::play,
+              modifier = Modifier.testTag("poster-menu-play"),
+            )
+          },
         )
         .semantics {
           contentDescription = spoken
@@ -285,27 +296,6 @@ fun MediaCard(
           )
         }
       }
-    }
-    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-      DropdownMenuItem(
-        text = { Text(goTo) },
-        leadingIcon = { LucideIcon(Lucide.info, size = ControlMetrics.iconSize) },
-        onClick = {
-          menuOpen = false
-          open()
-        },
-        modifier = Modifier.testTag("poster-menu-details"),
-      )
-      DropdownMenuItem(
-        text = { Text(playLabel) },
-        leadingIcon = { LucideIcon(Lucide.play, size = ControlMetrics.iconSize, filled = true) },
-        enabled = !resolving,
-        onClick = {
-          menuOpen = false
-          play()
-        },
-        modifier = Modifier.testTag("poster-menu-play"),
-      )
     }
     playError?.let { message ->
       AlertDialog(
@@ -487,8 +477,8 @@ object CardArtworkCache {
  * ported from `ContinueCard` in `MediaCards.swift`: the backdrop with a lower
  * blur, the title's logo centered (or its name when there is none), and a
  * row with the progress track, the episode code and the time left. Tapping
- * opens the saved title or episode; it presses to 98.5%. Long press opens
- * Resume, the title page and Remove.
+ * opens the saved title or episode. Press and hold lifts it with Resume,
+ * the title page and Remove ([cardMenuButton]).
  *
  * TalkBack reads "Resume Severance, S2 • E3, 37 minutes left", with Resume,
  * the title page and Remove as custom actions. [remove] hides the card at
@@ -512,7 +502,6 @@ fun ContinueCard(
 
   var detail by remember(entry.id) { mutableStateOf<CatalogTitle?>(null) }
   var detailRevision by remember(entry.id) { mutableStateOf<Int?>(null) }
-  var menuOpen by remember { mutableStateOf(false) }
   LaunchedEffect(entry.id, titleRevision) {
     container ?: return@LaunchedEffect
     // drop the old provider's copy before the new one loads.
@@ -574,12 +563,35 @@ fun ContinueCard(
     Box(
       Modifier
         .testTag("continue-${item.id}")
-        .cardButton(
+        // a hold shrinks the card to 96% and lifts it; a tap on the lifted card resumes, its first action.
+        .cardMenuButton(
           onClick = ::open,
-          scale = Motion.episodePressScale,
-          onPressBegan = pressBegan,
-          onLongClick = { menuOpen = true },
+          label = title,
           onLongClickLabel = stringResource(R.string.media_card_options),
+          holdScale = CardMenuDefaults.wideHoldScale,
+          pressScale = Motion.episodePressScale,
+          liftedAction = ::resume,
+          liftedActionLabel = resumeLabel,
+          onPressBegan = pressBegan,
+          menu = {
+            MenuItem(
+              resumeLabel,
+              icon = Lucide.play,
+              filled = true,
+              subtitle = entry.resumeMenuSubtitle,
+              onClick = ::resume,
+              modifier = Modifier.testTag("continue-resume"),
+            )
+            MenuItem(goTo, icon = Lucide.info, onClick = ::open, modifier = Modifier.testTag("continue-view-details"))
+            MenuDivider()
+            MenuItem(
+              removeLabel,
+              icon = Lucide.circleMinus,
+              destructive = true,
+              onClick = remove,
+              modifier = Modifier.testTag("continue-remove"),
+            )
+          },
         )
         .semantics {
           contentDescription = spoken
@@ -619,43 +631,6 @@ fun ContinueCard(
           ResumeStatus(entry, Modifier.align(Alignment.BottomStart))
         }
       }
-    }
-    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-      DropdownMenuItem(
-        text = {
-          Column {
-            Text(resumeLabel)
-            entry.resumeMenuSubtitle?.let {
-              Text(it, style = TypeRole.footnote.style, color = NavigatorTheme.palette.mutedForeground)
-            }
-          }
-        },
-        leadingIcon = { LucideIcon(Lucide.play, size = ControlMetrics.iconSize, filled = true) },
-        onClick = {
-          menuOpen = false
-          resume()
-        },
-        modifier = Modifier.testTag("continue-resume"),
-      )
-      DropdownMenuItem(
-        text = { Text(goTo) },
-        leadingIcon = { LucideIcon(Lucide.info, size = ControlMetrics.iconSize) },
-        onClick = {
-          menuOpen = false
-          open()
-        },
-        modifier = Modifier.testTag("continue-view-details"),
-      )
-      val destructive = NavigatorTheme.palette.destructive
-      DropdownMenuItem(
-        text = { Text(removeLabel, color = destructive) },
-        leadingIcon = { LucideIcon(Lucide.circleMinus, size = ControlMetrics.iconSize, tint = destructive) },
-        onClick = {
-          menuOpen = false
-          remove()
-        },
-        modifier = Modifier.testTag("continue-remove"),
-      )
     }
   }
 }

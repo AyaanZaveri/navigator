@@ -108,7 +108,7 @@ import kotlinx.coroutines.launch
  * floating tab bar blurs with the page. Read it with [LocalMenuOverlay].
  */
 @Stable
-class MenuOverlayHost internal constructor(internal val blurTarget: BlurTarget) {
+class MenuOverlayState internal constructor(internal val blurTarget: BlurTarget) {
   internal val entries = mutableStateListOf<MenuOverlayEntry>()
   internal val card = CardMenuController(this)
   internal var coordinates: LayoutCoordinates? = null
@@ -134,7 +134,7 @@ internal class MenuOverlayEntry {
 }
 
 /** The host around the current page, or null in previews. */
-val LocalMenuOverlay = staticCompositionLocalOf<MenuOverlayHost?> { null }
+val LocalMenuOverlay = staticCompositionLocalOf<MenuOverlayState?> { null }
 
 /**
  * Wrap the app's pages once (`RootView` does). Keep the player outside it:
@@ -143,7 +143,7 @@ val LocalMenuOverlay = staticCompositionLocalOf<MenuOverlayHost?> { null }
 @Composable
 fun MenuOverlayHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
   val target = rememberBlurTarget()
-  val host = remember(target) { MenuOverlayHost(target) }
+  val host = remember(target) { MenuOverlayState(target) }
   val request = host.card.request
   val anchoredOpen = host.entries.isNotEmpty()
   // talkback stays in the menu while it is up, as accessibilityViewIsModal does on mobile.
@@ -211,7 +211,7 @@ internal class CardMenuRequest(val id: Int, val source: CardMenuSource, val anch
 }
 
 @Stable
-internal class CardMenuController(private val host: MenuOverlayHost) {
+internal class CardMenuController(private val host: MenuOverlayState) {
   var request by mutableStateOf<CardMenuRequest?>(null)
     private set
   private var sequence = 0
@@ -407,7 +407,7 @@ private const val PREPARE_ALPHA = 1f / 255f
 private fun <T> liftSpring() = spring<T>(dampingRatio = 0.72f, stiffness = 420f)
 
 @Composable
-private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayHost) {
+private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
   val source = request.source
   val palette = NavigatorTheme.palette
   val reduceMotion = NavigatorTheme.reduceMotion
@@ -460,9 +460,12 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayHost) {
         // the copy now sits sharp over the full-size card; only now does it dissolve.
         handoff.animateTo(1f, tween(40, easing = LinearEasing))
       }
-      host.card.finish(request)
       // a new page, stream list or removal waits until the card is back.
-      action?.invoke()
+      try {
+        action?.invoke()
+      } finally {
+        host.card.finish(request)
+      }
     }
   }
 
