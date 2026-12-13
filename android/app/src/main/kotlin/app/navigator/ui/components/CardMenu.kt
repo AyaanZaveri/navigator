@@ -274,7 +274,7 @@ internal class CardMenuController(private val host: MenuOverlayState) {
  *
  *     Column(Modifier.cardMenuButton(onClick = ::open, label = name, onLongClickLabel = options, menu = {
  *       MenuItem(goTo, icon = Lucide.info, onClick = ::open)
- *       MenuItem(play, icon = Lucide.play, filled = true, onClick = ::play)
+ *       MenuItem(play, icon = Lucide.play, onClick = ::play)
  *     })) { ... }
  */
 @Composable
@@ -446,7 +446,8 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
   }
 
   fun close(action: (() -> Unit)?) {
-    if (closing || !shown) return
+    // read the live flag: the menu rows keep the close from the hold, when the request was not shown yet.
+    if (closing || !request.shown) return
     closing = true
     scope.launch {
       // freeze the live pose; a new start scale mid-flight would jump the copy.
