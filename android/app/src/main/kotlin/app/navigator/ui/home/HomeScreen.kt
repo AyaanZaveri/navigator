@@ -1,6 +1,9 @@
 package app.navigator.ui.home
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -294,6 +298,9 @@ private fun HomeStoreFeed(
     },
     signIn = signIn,
     elasticEnabled = elasticEnabled,
+    // the skeleton draws a continue watching row only where one will land:
+    // the held snapshot says so, and with no snapshot a signed-in home expects one.
+    loadingResume = signedIn && storeContent?.continueWatching?.isNotEmpty() != false,
   )
 
   removalError?.let { message ->
@@ -324,6 +331,7 @@ internal fun HomeFeed(
   modifier: Modifier = Modifier,
   listState: LazyListState = rememberLazyListState(),
   elasticEnabled: Boolean = true,
+  loadingResume: Boolean = signedIn,
 ) {
   val router = if (LocalInspectionMode.current) null else LocalAppRouter.current
   val reduceMotion = NavigatorTheme.reduceMotion
@@ -346,10 +354,11 @@ internal fun HomeFeed(
     router?.reselections?.collect { tab -> if (tab == AppTab.home) listState.animateScrollToItem(0) }
   }
 
+  Box(modifier.fillMaxSize()) {
   LazyColumn(
     state = listState,
     overscrollEffect = overscroll,
-    modifier = modifier
+    modifier = Modifier
       .fillMaxSize()
       .testTag("home"),
     // the last rail clears the floating tab bar.
@@ -373,7 +382,8 @@ internal fun HomeFeed(
             Text(stringResource(R.string.home_retry))
           }
         }
-        HomeHeroState.loading -> HomeLoadingHero(metrics, Modifier.elasticContent(overscroll))
+        // the skeleton draws above the list (below), so it can fade out over the rows.
+        HomeHeroState.loading -> Spacer(Modifier.fillMaxWidth().height(metrics.heroHeight))
         HomeHeroState.empty -> HomeMessage(
           title = stringResource(if (signedIn) R.string.home_empty_library else R.string.home_empty_public),
           message = if (signedIn) stringResource(R.string.home_empty_library_message) else null,
@@ -439,15 +449,65 @@ internal fun HomeFeed(
           )
         }
       }
-    } else if (error == null) {
-      item(key = "loading-rail", contentType = "loading-rail") {
-        HomeLoadingRail(
-          metrics = metrics,
-          modifier = Modifier
-            .elasticContent(overscroll)
-            .padding(top = firstRailGap),
-        )
-      }
+    }
+  }
+
+  // the rows land under the skeleton, complete, and the skeleton dissolves
+  // off them: one crossfade, not a hard cut. it adds no wait, since the
+  // rows are already drawn underneath.
+  AnimatedVisibility(
+    visible = heroState == HomeHeroState.loading,
+    enter = EnterTransition.None,
+    exit = fadeOut(Motion.reveal()),
+    label = "home skeleton",
+  ) {
+    HomeSkeleton(
+      metrics = metrics,
+      resume = loadingResume,
+      firstRailGap = firstRailGap,
+      modifier = Modifier.elasticContent(overscroll),
+    )
+  }
+  }
+}
+
+/**
+ * Home's loading layout, shaped like the rows that replace it: the hero
+ * copy, a continue watching row of 16:9 cards when one will show, and a
+ * poster row. Drawn on the page background so it can fade over the rows.
+ */
+@Composable
+private fun HomeSkeleton(metrics: LayoutMetrics, resume: Boolean, firstRailGap: Dp, modifier: Modifier = Modifier) {
+  Column(
+    modifier
+      .fillMaxSize()
+      .background(NavigatorTheme.palette.background),
+  ) {
+    HomeLoadingHero(metrics)
+    if (resume) HomeLoadingResume(metrics, Modifier.padding(top = firstRailGap, bottom = 16.dp))
+    HomeLoadingRail(metrics, Modifier.padding(top = firstRailGap))
+  }
+}
+
+/** A loading continue watching row: a heading bar and 16:9 cards at the real card size. */
+@Composable
+private fun HomeLoadingResume(metrics: LayoutMetrics, modifier: Modifier = Modifier) {
+  val cards = ceil(metrics.width.value / (metrics.continueWidth + metrics.railSpacing).value).toInt().coerceAtLeast(1)
+  val height = (metrics.continueWidth.value * 9 / 16).roundToInt().dp
+  Column(
+    modifier
+      .fillMaxWidth()
+      .clipToBounds()
+      .padding(start = metrics.homeRailGutter)
+      .clearAndSetSemantics {},
+    verticalArrangement = Arrangement.spacedBy(Spacing.m),
+  ) {
+    Placeholder(144.dp, 18.dp, 5.dp)
+    Row(
+      Modifier.wrapContentWidth(Alignment.Start, unbounded = true),
+      horizontalArrangement = Arrangement.spacedBy(metrics.railSpacing),
+    ) {
+      repeat(cards) { Placeholder(metrics.continueWidth, height, Radius.card) }
     }
   }
 }
