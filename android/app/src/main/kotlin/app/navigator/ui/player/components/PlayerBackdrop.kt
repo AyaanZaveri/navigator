@@ -19,17 +19,15 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
@@ -37,13 +35,10 @@ import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
-import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 /**
  * A small live copy of the video frame, so the player's controls and menus
@@ -53,8 +48,8 @@ import kotlin.math.roundToInt
  * pacing need it), which Haze and other in-window blurs cannot sample, and
  * cross-window blur only works for whole windows. So while something that
  * uses it shows, this copies the surface with `PixelCopy` into a bitmap
- * about 1/8 of its size, and [videoGlass] draws the blurred slice under
- * each control.
+ * about 1/8 of its size, blurs that small copy once on the copy thread,
+ * and [videoGlass] draws its slice under each control.
  *
  * Two bitmaps take turns: a copy always writes the one that is not drawn,
  * then the two swap. A new frame bumps a counter that only the draw phase
@@ -77,6 +72,8 @@ class PlayerBackdrop {
   private var inFlight = false
   private var retryAt = 0L
   private val location = IntArray(2)
+  // used only on the copy thread.
+  private val blur = BoxBlur()
 
   /**
    * The latest copy, or null before the first one. Read it only while
@@ -122,27 +119,35 @@ class PlayerBackdrop {
     view.getLocationOnScreen(location)
     val rect = Rect(location[0].toFloat(), location[1].toFloat(), (location[0] + width).toFloat(), (location[1] + height).toFloat())
     inFlight = true
-    val finished = PixelCopy.OnPixelCopyFinishedListener { result ->
+    val publish = { result: Int ->
       inFlight = false
-      if (view !== surfaceView) return@OnPixelCopyFinishedListener
-      if (result == PixelCopy.SUCCESS) {
-        frontIndex = backIndex
-        front = Frame(image, rect)
-        version.intValue++
-      } else {
-        // no frame yet, a protected stream or a surface going away: keep the
-        // last copy (or the plain fill) and try again a little later, not every frame.
-        retryAt = SystemClock.uptimeMillis() + RETRY_MILLIS
+      if (view === surfaceView) {
+        if (result == PixelCopy.SUCCESS) {
+          frontIndex = backIndex
+          front = Frame(image, rect)
+          version.intValue++
+        } else {
+          // no frame yet, a protected stream or a surface going away: keep the
+          // last copy (or the plain fill) and try again a little later, not every frame.
+          retryAt = SystemClock.uptimeMillis() + RETRY_MILLIS
+        }
       }
     }
+    val handler = copyHandler()
+    val finished = PixelCopy.OnPixelCopyFinishedListener { result ->
+      // one blur of the small copy here replaces a render effect per control per frame,
+      // which kept the render thread past its 120hz deadline on a pixel 10.
+      if (result == PixelCopy.SUCCESS) blur.apply(target, BLUR_PASS_RADIUS)
+      mainHandler.post { publish(result) }
+    }
     // up to android 13 the request waits for the readback on the calling thread,
-    // so it runs off the main thread; the result comes back on the main thread.
-    copyHandler().post {
+    // so it runs off the main thread, and so does the blur.
+    handler.post {
       try {
-        PixelCopy.request(surface, target, finished, mainHandler)
+        PixelCopy.request(surface, target, finished, handler)
       } catch (_: IllegalArgumentException) {
         // the surface went away after the check.
-        mainHandler.post { finished.onPixelCopyFinished(PixelCopy.ERROR_SOURCE_INVALID) }
+        mainHandler.post { publish(PixelCopy.ERROR_SOURCE_INVALID) }
       }
     }
   }
@@ -167,6 +172,10 @@ class PlayerBackdrop {
     private const val DOWNSCALE = 8
     private const val RETRY_MILLIS = 250L
 
+    // three box passes of radius 4 at 1/8 scale come to about a 20dp gaussian on screen,
+    // the radius the app's other glass uses, so the slice reads as frost, not as picture.
+    private const val BLUR_PASS_RADIUS = 4
+
     /** The copy's size for a surface of [width] by [height] px: 1/8 on each side, at least 1. */
     fun copySize(width: Int, height: Int): IntSize = IntSize(max(1, width / DOWNSCALE), max(1, height / DOWNSCALE))
   }
@@ -186,8 +195,8 @@ fun rememberPlayerBackdrop(): PlayerBackdrop {
 val LocalPlayerBackdrop = staticCompositionLocalOf<PlayerBackdrop?> { null }
 
 /**
- * Drives [backdrop]'s copies. While [active] and [playing] it copies once
- * per frame; while [active] and paused it copies a few times after each
+ * Drives [backdrop]'s copies. While [active] and [playing] it copies about
+ * 30 times a second; while [active] and paused it copies a few times after each
  * change of [pausedFrame] (a seek moves the picture without playing), then
  * idles. It keeps copying briefly after [active] turns off, so the chrome
  * fades out over a moving picture, then stops entirely.
@@ -197,9 +206,15 @@ fun PlayerBackdropCopier(backdrop: PlayerBackdrop, active: Boolean, playing: Boo
   LaunchedEffect(backdrop, active, playing, if (playing) null else pausedFrame) {
     if (playing) {
       val stopAt = if (active) Long.MAX_VALUE else SystemClock.uptimeMillis() + LINGER_MILLIS
+      var last = 0L
       while (SystemClock.uptimeMillis() < stopAt) {
-        withFrameNanos { }
-        backdrop.requestCopy()
+        val now = withFrameNanos { it } / 1_000_000L
+        // video runs at 24 to 60 fps; copying on every 120hz frame redrew every control four
+        // times per picture. a slightly late blur behind frosted glass does not show.
+        if (now - last >= COPY_INTERVAL_MILLIS) {
+          last = now
+          backdrop.requestCopy()
+        }
       }
     } else if (active) {
       // a seek lands a moment after the state says so; copy again until the new frame shows.
@@ -213,10 +228,74 @@ fun PlayerBackdropCopier(backdrop: PlayerBackdrop, active: Boolean, playing: Boo
 
 // a little over the 160ms chrome fade-out.
 private const val LINGER_MILLIS = 240L
+
+// about 30 copies a second.
+private const val COPY_INTERVAL_MILLIS = 32L
 private val PAUSED_COPIES = longArrayOf(0L, 120L, 350L, 700L)
 
-/** True where [videoGlass] can blur: `RenderEffect` blur needs Android 12 (API 31). */
+/**
+ * True where [videoGlass] draws the video. The blur itself runs on the CPU,
+ * but Android 12 (API 31) is where the app's other glass starts, so the
+ * player matches it.
+ */
 val videoGlassAvailable: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+/**
+ * A three-pass box blur for the small video copy, an approximate gaussian.
+ * It keeps its buffers between calls; use one instance from one thread.
+ */
+internal class BoxBlur {
+  private var pixels = IntArray(0)
+  private var scratch = IntArray(0)
+
+  fun apply(bitmap: Bitmap, radius: Int) {
+    val width = bitmap.width
+    val height = bitmap.height
+    if (radius <= 0 || width < 2 || height < 2) return
+    val count = width * height
+    if (pixels.size != count) {
+      pixels = IntArray(count)
+      scratch = IntArray(count)
+    }
+    bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+    repeat(3) {
+      pass(pixels, scratch, width, height, radius, horizontal = true)
+      pass(scratch, pixels, width, height, radius, horizontal = false)
+    }
+    bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+  }
+
+  /** One running-sum box pass along rows or columns, edges clamped. */
+  private fun pass(source: IntArray, target: IntArray, width: Int, height: Int, radius: Int, horizontal: Boolean) {
+    val lines = if (horizontal) height else width
+    val length = if (horizontal) width else height
+    val window = radius * 2 + 1
+    for (line in 0 until lines) {
+      fun at(i: Int): Int {
+        val clamped = i.coerceIn(0, length - 1)
+        return if (horizontal) source[line * width + clamped] else source[clamped * width + line]
+      }
+      var r = 0
+      var g = 0
+      var b = 0
+      for (i in -radius..radius) {
+        val c = at(i)
+        r += (c shr 16) and 0xFF
+        g += (c shr 8) and 0xFF
+        b += c and 0xFF
+      }
+      for (i in 0 until length) {
+        val index = if (horizontal) line * width + i else i * width + line
+        target[index] = (0xFF shl 24) or ((r / window) shl 16) or ((g / window) shl 8) or (b / window)
+        val enter = at(i + radius + 1)
+        val leave = at(i - radius)
+        r += ((enter shr 16) and 0xFF) - ((leave shr 16) and 0xFF)
+        g += ((enter shr 8) and 0xFF) - ((leave shr 8) and 0xFF)
+        b += (enter and 0xFF) - (leave and 0xFF)
+      }
+    }
+  }
+}
 
 /**
  * Glass over the video: the blurred slice of the [LocalPlayerBackdrop]
@@ -254,14 +333,9 @@ private class VideoGlassNode(var tint: Color, var fallback: Color) :
   GlobalPositionAwareModifierNode,
   CompositionLocalConsumerModifierNode {
 
-  private var layer: GraphicsLayer? = null
   private var bounds: Rect? = null
-  private var blurPx = 0f
-  private var blur: BlurEffect? = null
 
   override fun onDetach() {
-    layer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
-    layer = null
     bounds = null
   }
 
@@ -286,36 +360,22 @@ private class VideoGlassNode(var tint: Color, var fallback: Color) :
       drawContent()
       return
     }
-    val glass = layer ?: requireGraphicsContext().createGraphicsLayer().also { layer = it }
-    val radius = BLUR_RADIUS.toPx()
-    if (blur == null || radius != blurPx) {
-      blurPx = radius
-      // clamp, so the blur does not fade to clear at the element's edges.
-      blur = BlurEffect(radius, radius, TileMode.Clamp)
-    }
-    glass.renderEffect = blur
-    glass.clip = true
     // local px per screen px: under 1 while a parent scales the element down.
     val kx = size.width / screen.width
     val ky = size.height / screen.height
     val surface = frame.surface
     val image = frame.image
-    glass.record(IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))) {
+    clipRect {
       // the player is black wherever the surface does not reach (letterbox bars).
       drawRect(Color.Black)
+      // the copy is already blurred; the bilinear upscale of the small image keeps it soft.
       translate(left = (surface.left - screen.left) * kx, top = (surface.top - screen.top) * ky) {
         scale(scaleX = surface.width * kx / image.width, scaleY = surface.height * ky / image.height, pivot = Offset.Zero) {
-          drawImage(image)
+          drawImage(image, filterQuality = FilterQuality.Low)
         }
       }
     }
-    drawLayer(glass)
     drawRect(tint)
     drawContent()
-  }
-
-  private companion object {
-    // about the Haze radius the app's other glass uses, so the slice reads as frost, not as picture.
-    val BLUR_RADIUS = 20.dp
   }
 }
