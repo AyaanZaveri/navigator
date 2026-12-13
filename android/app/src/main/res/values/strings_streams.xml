@@ -7,6 +7,7 @@
     <string name="streams_about_show">About the show</string>
     <string name="streams_refresh">Refresh streams</string>
     <string name="streams_finding">Finding streams</string>
+    <string name="streams_finding_ellipsis">Finding streams…</string>
     <string name="streams_filters">Filters</string>
     <string name="streams_filters_selected">Filters, %1$d selected</string>
     <string name="streams_none_found">No streams found</string>

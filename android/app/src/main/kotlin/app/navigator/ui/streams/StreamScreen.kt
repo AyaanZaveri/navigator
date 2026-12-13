@@ -114,6 +114,7 @@ import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
 import app.navigator.ui.components.ProgressiveArtwork
+import app.navigator.ui.components.ShimmerText
 import app.navigator.ui.components.TitleWordmark
 import app.navigator.ui.components.artworkURL
 import app.navigator.ui.downloads.DownloadPhase
@@ -230,6 +231,7 @@ internal fun StreamScreen(
       onChoose = { source -> onChoose(request, source) },
       onDownload = onDownload?.let { download -> { source -> download(request, source) } },
       downloadPhase = ::downloadPhase,
+      active = active,
     )
   }
 }
@@ -240,12 +242,17 @@ internal fun StreamScreen(
  * filters, the filter pane and Refresh's progress.
  */
 @Stable
-internal class StreamPageModel(selection: StreamSelection, filters: Set<String> = emptySet(), filterPane: Boolean = false) {
+internal class StreamPageModel(
+  selection: StreamSelection,
+  filters: Set<String> = emptySet(),
+  filterPane: Boolean = false,
+  refreshing: Boolean = false,
+) {
   var selection by mutableStateOf(selection)
     private set
   var filters by mutableStateOf(filters)
   var filterPane by mutableStateOf(filterPane)
-  var refreshing by mutableStateOf(false)
+  var refreshing by mutableStateOf(refreshing)
 
   val results: List<JellyfinMediaSource> get() = StreamFilterRules.results(selection, filters)
 
@@ -268,6 +275,7 @@ internal fun StreamPage(
   modifier: Modifier = Modifier,
   onDownload: ((JellyfinMediaSource) -> Unit)? = null,
   downloadPhase: (JellyfinMediaSource) -> DownloadPhase? = { null },
+  active: Boolean = true,
 ) {
   val metrics = rememberLayoutMetrics()
   val density = LocalDensity.current
@@ -310,9 +318,9 @@ internal fun StreamPage(
     if (page.fullBackdrop) FullBackdrop(url = artwork, identity = request.item.id, columns = page.columns != null)
     val columns = page.columns
     when {
-      columns != null -> TabletPage(request, model, page, columns, actions)
+      columns != null -> TabletPage(request, model, page, columns, actions, active)
       model.filterPane -> PhoneFilterPane(request, model, page, onBack)
-      else -> PhonePage(request, model, page, artwork, actions)
+      else -> PhonePage(request, model, page, artwork, actions, active)
     }
   }
 }
@@ -431,7 +439,14 @@ private class StreamHeaderState(val list: LazyListState) {
 // MARK: phone
 
 @Composable
-private fun PhonePage(request: StreamRequest, model: StreamPageModel, page: StreamPageGeometry, artwork: String?, actions: StreamActions) {
+private fun PhonePage(
+  request: StreamRequest,
+  model: StreamPageModel,
+  page: StreamPageGeometry,
+  artwork: String?,
+  actions: StreamActions,
+  active: Boolean,
+) {
   val density = LocalDensity.current.density
   // a new list each time the filter pane closes, so the page starts at its top, as swift resets the header.
   val list = rememberLazyListState()
@@ -439,6 +454,7 @@ private fun PhonePage(request: StreamRequest, model: StreamPageModel, page: Stre
   val progress = remember(header, page) { derivedStateOf { header.progress(page.toolbar.height, density) } }
   val collapsed by remember(progress) { derivedStateOf { progress.value.surface > 0.5 } }
   val results = model.results
+  val findingStreams = model.refreshing && results.isEmpty() && model.filters.isEmpty()
 
   Box(Modifier.fillMaxSize()) {
     LazyColumn(
@@ -457,9 +473,15 @@ private fun PhonePage(request: StreamRequest, model: StreamPageModel, page: Stre
         }
       }
       item(key = "heading", contentType = "heading") {
-        ListHeading(request, model.selection, Modifier.padding(horizontal = page.sidePadding).padding(vertical = Spacing.s))
+        ListHeading(
+          request = request,
+          selection = model.selection,
+          findingStreams = findingStreams,
+          active = active,
+          modifier = Modifier.padding(horizontal = page.sidePadding).padding(vertical = Spacing.s),
+        )
       }
-      streamResults(results, model, page.sidePadding, actions)
+      streamResults(results, model, page.sidePadding, actions, findingStreams = findingStreams)
     }
     StreamToolbar(
       request = request,
@@ -487,10 +509,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.streamResults(
   model: StreamPageModel,
   horizontal: Dp,
   actions: StreamActions,
+  findingStreams: Boolean = false,
 ) {
   if (results.isEmpty()) {
-    item(key = "empty", contentType = "empty") {
-      EmptyResults(filtered = model.filters.isNotEmpty(), onClear = { model.filters = emptySet() }, modifier = Modifier.padding(horizontal = horizontal))
+    if (!findingStreams) {
+      item(key = "empty", contentType = "empty") {
+        EmptyResults(filtered = model.filters.isNotEmpty(), onClear = { model.filters = emptySet() }, modifier = Modifier.padding(horizontal = horizontal))
+      }
     }
     return
   }
@@ -616,8 +641,17 @@ private fun PhoneFilterPane(request: StreamRequest, model: StreamPageModel, page
 
 /** The identity column beside the results over the full backdrop. Back sits over the identity. */
 @Composable
-private fun TabletPage(request: StreamRequest, model: StreamPageModel, page: StreamPageGeometry, columns: StreamLayout.TabletColumns, actions: StreamActions) {
+private fun TabletPage(
+  request: StreamRequest,
+  model: StreamPageModel,
+  page: StreamPageGeometry,
+  columns: StreamLayout.TabletColumns,
+  actions: StreamActions,
+  active: Boolean,
+) {
   val trailing = page.insets.end + columns.inset.dp
+  val results = model.results
+  val findingStreams = model.refreshing && results.isEmpty() && model.filters.isEmpty()
   Box(Modifier.fillMaxSize()) {
     Row(
       Modifier
@@ -633,7 +667,7 @@ private fun TabletPage(request: StreamRequest, model: StreamPageModel, page: Str
           groups = model.selection.filterGroups,
           selected = model.filters,
           onSelectedChange = { model.filters = it },
-          resultCount = model.results.size,
+          resultCount = results.size,
           contentWidth = page.contentWidth,
           showsHeading = true,
           onApply = { model.filterPane = false },
@@ -660,7 +694,13 @@ private fun TabletPage(request: StreamRequest, model: StreamPageModel, page: Str
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(Spacing.s),
             ) {
-              ListHeading(request, model.selection, Modifier.weight(1f))
+              ListHeading(
+                request = request,
+                selection = model.selection,
+                findingStreams = findingStreams,
+                active = active,
+                modifier = Modifier.weight(1f),
+              )
               StreamControlGroup(
                 refreshing = model.refreshing,
                 filterCount = model.filters.size,
@@ -670,7 +710,7 @@ private fun TabletPage(request: StreamRequest, model: StreamPageModel, page: Str
               )
             }
           }
-          streamResults(model.results, model, 0.dp, actions)
+          streamResults(results, model, 0.dp, actions, findingStreams = findingStreams)
         }
       }
     }
@@ -760,10 +800,29 @@ private fun identityCanvasWidth(page: StreamPageGeometry): Dp = page.columns?.le
 
 // MARK: shared parts
 
-/** The server heading, or the request's own heading and note. */
+/** The server heading, the request's own heading and note, or the shimmering finding-streams status while refreshing an empty list. */
 @Composable
-private fun ListHeading(request: StreamRequest, selection: StreamSelection, modifier: Modifier = Modifier) {
+private fun ListHeading(
+  request: StreamRequest,
+  selection: StreamSelection,
+  modifier: Modifier = Modifier,
+  findingStreams: Boolean = false,
+  active: Boolean = true,
+) {
   val palette = NavigatorTheme.palette
+  if (findingStreams) {
+    // wraps tightly around the label so the shimmer band tracks only the text width.
+    Box(modifier.fillMaxWidth()) {
+      ShimmerText(
+        text = stringResource(R.string.streams_finding_ellipsis),
+        role = TypeRole.bodyMedium.face(NavigatorFace.bold),
+        color = palette.mutedForeground,
+        highlight = palette.foreground,
+        active = active,
+      )
+    }
+    return
+  }
   val text = request.heading
     ?: if (request.purpose == StreamRequest.Purpose.download) stringResource(R.string.streams_download_from, selection.serverName) else selection.serverName
   Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {

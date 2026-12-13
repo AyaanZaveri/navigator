@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.navigator.core.Lucide
 import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.ShimmerText
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
@@ -239,6 +241,33 @@ fun EpisodeDownloadBadge(phase: DownloadPhase, modifier: Modifier = Modifier) {
       .background(Color.Black.copy(alpha = 0.55f), CircleShape)
       .padding(5.dp),
   )
+}
+
+/**
+ * The status text beside a ring, ported from `DownloadStatusText` in
+ * `DownloadRing.swift`: shimmer while the wait has no length, plain text
+ * with tabular digits once the ring shows real progress.
+ */
+@Composable
+fun DownloadStatusText(
+  phase: DownloadPhase,
+  modifier: Modifier = Modifier,
+  text: String? = null,
+  role: TypeRole = TypeRole.footnote,
+  color: Color = NavigatorTheme.palette.mutedForeground,
+  highlight: Color = NavigatorTheme.palette.foreground,
+) {
+  val value = text ?: stringResource(phase.label)
+  if (phase.shimmers) {
+    ShimmerText(text = value, modifier = modifier, role = role, color = color, highlight = highlight)
+  } else {
+    Text(
+      value,
+      modifier = modifier,
+      style = role.style.copy(fontFeatureSettings = "tnum"),
+      color = color,
+    )
+  }
 }
 
 @Preview
