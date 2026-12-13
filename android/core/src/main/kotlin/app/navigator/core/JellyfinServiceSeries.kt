@@ -216,6 +216,17 @@ public fun JellyfinService.Companion.selectedEpisode(
   return episodes.firstOrNull { it.coordinates.season == season }?.coordinates
 }
 
+/** The requested episode's file, or the first episode of the play season. */
+public fun JellyfinService.Companion.playEpisode(
+  episodes: List<SeriesEpisode>,
+  season: Int,
+  requested: EpisodeCoordinates? = null,
+): SeriesEpisode? {
+  val target = selectedEpisode(episodes, season, requested) ?: return null
+  return episodes.firstOrNull { it.coordinates.episode <= target.episode && target.episode <= it.lastEpisodeNumber }
+    ?: episodes.firstOrNull()
+}
+
 internal suspend fun JellyfinService.loadNextUpItems(seriesID: String? = null, limit: Int = 24): List<BaseItemDto> =
   client.showApi.getNextUp(
     userId = session.userID.jellyfinUUID(),

@@ -204,6 +204,9 @@ public suspend fun JellyfinService.findLibraryItem(
   return JellyfinService.exactLibraryMatch(result.items, kind = kind, imdbID = imdbID)
 }
 
+public suspend fun JellyfinService.libraryAvailability(entry: CatalogEntry): LibraryAvailability =
+  entry.libraryItemID?.let { LibraryAvailability.Available(itemID = it) } ?: libraryAvailability(entry.title)
+
 public suspend fun JellyfinService.libraryAvailability(
   title: CatalogTitle,
   index: JellyfinLibraryIndex? = null,

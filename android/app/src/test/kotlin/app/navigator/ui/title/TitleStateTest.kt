@@ -120,6 +120,21 @@ class TitleStateTest {
   }
 
   @Test
+  fun `play uses the file covering next up and keeps its resume position`() {
+    val doubleEpisode = episode(2, 1, position = 150.0).copy(lastEpisodeNumber = 2)
+    val state = series(episodes = mapOf(2 to listOf(doubleEpisode)), resume = episode(2, 2))
+    assertEquals(doubleEpisode.item, state.playTarget)
+    assertEquals(150.0, state.resumeSeconds)
+  }
+
+  @Test
+  fun `go to series opens the series without selecting the episode`() {
+    val item = episode(2, 2).item.copy(seriesID = show.id, seriesName = show.name)
+    assertIs<Route.Episode>(Route.title(item))
+    assertEquals(show.id, assertIs<Route.Series>(Route.title(item, selectEpisode = false)).item.id)
+  }
+
+  @Test
   fun `choosing a season marks its load pending until episodes arrive`() {
     val state = series(episodes = mapOf(1 to listOf(episode(1, 1))))
     assertSame(state, state.choosing(1, loads = true))

@@ -128,6 +128,7 @@ internal fun EpisodeRail(
   onSelectSeason: (Int) -> Unit,
   modifier: Modifier = Modifier,
   onChooseVersion: ((SeriesEpisode) -> Unit)? = null,
+  access: CatalogAccess? = null,
 ) {
   val density = LocalDensity.current
   val layout = remember(metrics.width, density.fontScale) {
@@ -192,7 +193,8 @@ internal fun EpisodeRail(
               fallback = fallback,
               density = density.density,
               onPlay = { onPlay(episode) },
-              onChooseVersion = onChooseVersion?.let { choose -> { choose(episode) } },
+              onChooseVersion = onChooseVersion?.takeIf { episode.isPlayable }?.let { choose -> { choose(episode) } },
+              access = access,
             )
             }
           }
@@ -290,6 +292,7 @@ internal fun EpisodeCard(
   onPlay: () -> Unit,
   modifier: Modifier = Modifier,
   onChooseVersion: (() -> Unit)? = null,
+  access: CatalogAccess? = null,
 ) {
   val shape = RoundedCornerShape(Radius.card)
   val width = layout.width.dp
@@ -312,6 +315,13 @@ internal fun EpisodeCard(
       listOfNotNull(download?.phase?.spokenValue()) + spokenFacts + listOfNotNull(overview)
     ).joinToString(", ")
   val playLabel = stringResource(R.string.title_play)
+  // catalog episodes may offer sign-in or a retry while the library match is unavailable.
+  val menuPlayEnabled = when (access) {
+    CatalogAccess.checking, CatalogAccess.missing -> false
+    CatalogAccess.signedOut, CatalogAccess.unknown -> true
+    null -> episode.isPlayable
+  }
+  val menuPlayLabel = if (access == CatalogAccess.unknown) stringResource(R.string.title_try_again) else playLabel
 
   Box(modifier) {
     Box(
@@ -326,10 +336,12 @@ internal fun EpisodeCard(
           holdScale = CardMenuDefaults.wideHoldScale,
           pressScale = Motion.episodePressScale,
           haptic = HapticFeedback.selection,
+          liftedAction = onPlay.takeIf { menuPlayEnabled },
           menu = {
             MenuItem(
-              playLabel,
+              menuPlayLabel,
               icon = Lucide.play,
+              enabled = menuPlayEnabled,
               subtitle = TitleFormat.episodeCode(episode.coordinates.season, episode.coordinates.episode),
               onClick = onPlay,
               modifier = Modifier.testTag("episode-menu-play"),

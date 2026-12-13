@@ -21,7 +21,7 @@ import app.navigator.core.TitleDetails
 import app.navigator.core.TitleFormat
 import app.navigator.core.TitlePerson
 import app.navigator.core.catalogSeasons
-import app.navigator.core.selectedEpisode
+import app.navigator.core.playEpisode
 import app.navigator.core.selectedSeason
 import app.navigator.ui.components.PlainLogoTitle
 import app.navigator.ui.components.mediaSummary
@@ -109,10 +109,7 @@ data class TitleState(
     get() {
       val season = playSeason
       val episodes = episodesBySeason[season].orEmpty()
-      val requested = selectedEpisode ?: resume?.coordinates?.takeIf { it.season == season }
-      val target = JellyfinService.selectedEpisode(episodes, season = season, requested = requested) ?: return null
-      return episodes.firstOrNull { it.coordinates.episode <= target.episode && target.episode <= it.lastEpisodeNumber }
-        ?: episodes.firstOrNull()
+      return JellyfinService.playEpisode(episodes, season = season, requested = selectedEpisode ?: resume?.coordinates)
     }
 
   /** Provider facts for an episode, with TMDB season facts applied. */

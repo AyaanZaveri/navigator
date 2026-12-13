@@ -7,6 +7,7 @@
     <string name="media_card_tv_series">TV series</string>
     <string name="media_card_go_to_series">Go to series</string>
     <string name="media_card_go_to_movie">Go to movie</string>
+    <string name="media_card_go_to_episode">Go to episode</string>
     <string name="media_card_play">Play</string>
     <string name="media_card_play_failed">Could not start playback</string>
     <string name="media_card_ok">OK</string>

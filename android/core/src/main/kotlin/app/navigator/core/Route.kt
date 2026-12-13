@@ -81,7 +81,7 @@ public sealed interface Route {
      * The title page for a library item. An episode opens its show with the
      * episode selected.
      */
-    public fun title(item: MediaItem): Route =
+    public fun title(item: MediaItem, selectEpisode: Boolean = true): Route =
       when (item.kind) {
         MediaKind.movie -> Movie(item)
         MediaKind.series -> Series(item)
@@ -100,7 +100,7 @@ public sealed interface Route {
             )
             val season = item.seasonNumber
             val episode = item.episodeNumber
-            if (season == null || episode == null) Series(show) else Episode(series = show, season = season, episode = episode)
+            if (!selectEpisode || season == null || episode == null) Series(show) else Episode(series = show, season = season, episode = episode)
           }
         }
       }
