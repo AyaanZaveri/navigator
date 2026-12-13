@@ -3,18 +3,19 @@ package app.navigator.ui.navigation
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.IntOffset
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
@@ -22,19 +23,32 @@ import app.navigator.ui.theme.Motion
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * Page transitions from mobile DESIGN.md ("Native navigation"): Material
- * Shared Axis Z for pushes and pops, and the Android 14 predictive back
- * preview of the Expo Android app, which shrinks the current page and moves
- * it with the finger over the still page behind.
+ * Page transitions: a horizontal push and pop, as iOS's navigation stack,
+ * and the Android 14 predictive back preview of the Expo Android app,
+ * which shrinks the current page and moves it with the finger over the
+ * still page behind.
  *
- * Shared Axis Z follows `MaterialSharedAxis(Z)`: the outgoing page fades out
- * over the first 35% while the incoming one fades in over the rest, and both
- * scale on the depth axis (0.8 to 1 in, 1 to 1.1 out on a push; reversed on
- * a pop). Compose scales the durations by the system animator setting.
- * Reduce motion keeps the fade and drops the scale.
+ * A push slides the new page in from the trailing edge over the old one,
+ * which drifts a quarter of its width the other way; a pop reverses it.
+ * Every way back (a pop, a back gesture thrown off the edge) then moves
+ * along the same axis. The fade-through of material's shared axis z read
+ * as a blink between pages that share artwork, such as the Home hero and
+ * its title page. Compose scales the durations by the system animator
+ * setting. Reduce motion crossfades instead.
  */
 internal object PageTransitions {
   private const val duration = Motion.pageTransitionMillis
+
+  /** A full-width slide runs longer than a fade, as full-screen mobile motion does. */
+  private const val slideMillis = 380
+
+  // a strong ease-out: the page arrives fast and settles, like a spring without overshoot.
+  private val slideEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+  private fun slideSpec() = tween<IntOffset>(slideMillis, easing = slideEasing)
+
+  /** How far the page underneath drifts, as a fraction of its width. */
+  private const val parallax = 4
 
   // the fade-through split of material's shared axis: out over 35%, in over the remaining 65%.
   private const val fadeOutMillis = (duration * 0.35f).toInt()
@@ -44,24 +58,22 @@ internal object PageTransitions {
 
   private fun fadeOutSpec() = tween<Float>(fadeOutMillis, easing = FastOutLinearInEasing)
 
-  private fun scaleSpec() = tween<Float>(duration, easing = FastOutSlowInEasing)
-
-  /** A push: the new page grows in from 80%, the old one grows past the screen to 110%. */
+  /** A push: the new page slides in from the trailing edge, the old one drifts a quarter width back. */
   fun push(reduceMotion: Boolean): ContentTransform =
     if (reduceMotion) {
       fadeIn(fadeInSpec()) togetherWith fadeOut(fadeOutSpec())
     } else {
-      (fadeIn(fadeInSpec()) + scaleIn(scaleSpec(), initialScale = 0.8f)) togetherWith
-        (fadeOut(fadeOutSpec()) + scaleOut(scaleSpec(), targetScale = 1.1f))
+      slideInHorizontally(slideSpec()) { it } togetherWith slideOutHorizontally(slideSpec()) { -it / parallax }
     }
 
-  /** A pop: the previous page settles in from 110%, the current one shrinks away to 80%. */
+  /** A pop: the current page slides out to the trailing edge, above the previous one sliding back. */
   fun pop(reduceMotion: Boolean): ContentTransform =
     if (reduceMotion) {
       fadeIn(fadeInSpec()) togetherWith fadeOut(fadeOutSpec())
     } else {
-      (fadeIn(fadeInSpec()) + scaleIn(scaleSpec(), initialScale = 1.1f)) togetherWith
-        (fadeOut(fadeOutSpec()) + scaleOut(scaleSpec(), targetScale = 0.8f))
+      (slideInHorizontally(slideSpec()) { -it / parallax } togetherWith slideOutHorizontally(slideSpec()) { it })
+        // the leaving page stays on top while it slides away.
+        .apply { targetContentZIndex = -1f }
     }
 
   /**

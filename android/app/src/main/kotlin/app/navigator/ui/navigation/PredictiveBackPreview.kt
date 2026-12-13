@@ -58,6 +58,12 @@ internal object PredictiveBackMotion {
   const val previewScale: Float = 0.9f
   val cornerRadius = 24.dp
   const val commitMillis: Int = 120
+
+  /**
+   * How long a committed gesture takes to throw the page off the screen.
+   * Longer than [commitMillis]: the page crosses the whole width, not a fade.
+   */
+  const val throwMillis: Int = 240
   const val cancelMillis: Int = 180
 
   // the expo preview's PathInterpolator(0.1f, 0.1f, 0f, 1f): it answers at once, then settles.
@@ -100,6 +106,12 @@ internal object PredictiveBackMotion {
     }
     return (width * 0.05f - inset).coerceAtLeast(0f) * direction
   }
+
+  /**
+   * Where a committed page lands: past the screen edge it was moving
+   * toward, as X throws a page off. A gesture with no edge goes right.
+   */
+  fun thrownOffset(width: Float, edge: Int): Float = if (edge == NavigationEvent.EDGE_RIGHT) -width else width
 
   /**
    * The commit's length from [progress]. With a [holdMillis] it ends before
@@ -306,16 +318,19 @@ internal fun PredictiveBackPose(
 internal class LeavingPage(val layer: GraphicsLayer, val edge: Int, val progress: Float)
 
 /**
- * Draws [page] leaving after Navigation 3 has removed it, with the expo
- * commit: from the pose at release it snaps on to 90% and full travel
- * while it fades, in 120ms on the system back curve. Navigation 3 no
- * longer cuts it short, which read as a blink. Reduce motion only fades it. [onFinished] runs when it is gone.
+ * Draws [page] leaving after Navigation 3 has removed it. From its pose
+ * at release it keeps its scale and corners and is thrown off the edge it
+ * was moving toward, in 240ms on the system back curve, as X does: the
+ * page leaves along the same axis a pop and a push use, and never fades
+ * or blinks out. Reduce motion only fades it. [onFinished] runs when it
+ * is gone.
  */
 @Composable
 internal fun LeavingPageOverlay(page: LeavingPage, reduceMotion: Boolean, onFinished: (LeavingPage) -> Unit) {
   val time = remember(page) { Animatable(0f) }
   LaunchedEffect(page) {
-    time.animateTo(1f, tween(PredictiveBackMotion.commitMillis, easing = PredictiveBackMotion.settle))
+    val millis = if (reduceMotion) PredictiveBackMotion.commitMillis else PredictiveBackMotion.throwMillis
+    time.animateTo(1f, tween(millis, easing = PredictiveBackMotion.settle))
     onFinished(page)
   }
   Spacer(
@@ -327,14 +342,17 @@ internal fun LeavingPageOverlay(page: LeavingPage, reduceMotion: Boolean, onFini
       }
       .graphicsLayer {
         val t = time.value
-        val progress = if (reduceMotion) 0f else page.progress + (1f - page.progress) * t
-        val scale = PredictiveBackMotion.scale(progress)
-        scaleX = scale
-        scaleY = scale
-        translationX = PredictiveBackMotion.travel(size.width, 8.dp.toPx(), page.edge) * progress
-        alpha = 1f - t
         shape = RoundedCornerShape(PredictiveBackMotion.cornerRadius)
         clip = !reduceMotion
+        if (reduceMotion) {
+          alpha = 1f - t
+          return@graphicsLayer
+        }
+        val scale = PredictiveBackMotion.scale(page.progress)
+        scaleX = scale
+        scaleY = scale
+        val start = PredictiveBackMotion.travel(size.width, 8.dp.toPx(), page.edge) * page.progress
+        translationX = start + (PredictiveBackMotion.thrownOffset(size.width, page.edge) - start) * t
       }
       .drawBehind { drawLayer(page.layer) },
   )
