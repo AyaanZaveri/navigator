@@ -14,6 +14,9 @@ struct PlaybackSettingsSection: View {
         }
         StillWatchingSection(showsHeader: !signedIn)
         StreamingQualitySection()
+        #if os(iOS)
+        TrickplaySection()
+        #endif
         if signedIn {
             AudioSubtitleSettingsSection()
         }
@@ -24,6 +27,25 @@ struct PlaybackSettingsSection: View {
         PrefetchSection()
     }
 }
+
+#if os(iOS)
+private struct TrickplaySection: View {
+    @Environment(PlaybackPreferences.self) private var preferences
+
+    var body: some View {
+        Section {
+            Toggle("Prefer trickplay", isOn: Binding(
+                get: { preferences.preferTrickplay },
+                set: { preferences.preferTrickplay = $0 }
+            ))
+            .accessibilityIdentifier("settings-prefer-trickplay")
+        } footer: {
+            ListFooter("Use the server’s preview images when it has them. Otherwise previews come from the video.")
+        }
+        .groupedRows()
+    }
+}
+#endif
 
 /// "Load before you press Play": the title page and stream list start the
 /// lookup and the first bytes early. On by default, as on desktop.

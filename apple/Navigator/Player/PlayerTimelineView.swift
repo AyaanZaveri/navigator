@@ -120,7 +120,8 @@ struct PlayerTimelineView: View {
                     segment = PlayerTimelineMath.chapterSegment(fraction: next, marks: marks)
                     lastSecond = Int(next * duration)
                     PlayerHaptics.railPress()
-                    model.beginScrub(at: PlayerTimelineMath.seekTarget(duration: duration, fraction: next) ?? 0)
+                    model.beginScrub(at: PlayerTimelineMath.seekTarget(duration: duration, fraction: next) ?? 0,
+                                     trackWidth: width, windowHeight: windowHeight, displayScale: displayScale)
                     return
                 }
                 fraction = next
@@ -130,10 +131,9 @@ struct PlayerTimelineView: View {
                     PlayerHaptics.railDot()
                 }
                 let second = Int(next * duration)
-                if second != lastSecond {
-                    lastSecond = second
-                    model.scrub(to: PlayerTimelineMath.seekTarget(duration: duration, fraction: next) ?? 0)
-                }
+                let updateClock = second != lastSecond
+                if updateClock { lastSecond = second }
+                model.scrub(to: PlayerTimelineMath.seekTarget(duration: duration, fraction: next) ?? 0, updateClock: updateClock)
             }
             .onEnded { value in
                 let end = width > 0 ? min(1, max(0, value.location.x / width)) : fraction

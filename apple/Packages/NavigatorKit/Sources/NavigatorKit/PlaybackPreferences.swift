@@ -20,17 +20,20 @@ public struct PlaybackPreferenceValues: Hashable, Sendable {
 
     // MARK: Streaming quality
     public var streamingQuality: StreamingQuality
+    public var preferTrickplay: Bool
 
     public init(actions: [SkipSegment.Kind: SkipSegmentAction] = defaultActions,
                 stillWatching: StillWatchingPreset = .default,
                 onlineSkipTimingsEnabled: Bool = true,
                 enabledOnlineSources: Set<SkipSegment.Source> = Set(onlineSources),
-                streamingQuality: StreamingQuality = .original) {
+                streamingQuality: StreamingQuality = .original,
+                preferTrickplay: Bool = true) {
         self.actions = actions
         self.stillWatching = stillWatching
         self.onlineSkipTimingsEnabled = onlineSkipTimingsEnabled
         self.enabledOnlineSources = enabledOnlineSources
         self.streamingQuality = streamingQuality
+        self.preferTrickplay = preferTrickplay
     }
 
     public func action(for kind: SkipSegment.Kind) -> SkipSegmentAction {
@@ -62,6 +65,7 @@ public final class PlaybackPreferences {
         public static let onlineSkipTimingSources = "navigator.playback.onlineSkipTimings.sources"
         public static let streamingQuality = "navigator.playback.streamingQuality"
         public static let prefetchPlayback = "navigator.playback.prefetch"
+        public static let preferTrickplay = "navigator.playback.preferTrickplay"
     }
 
     /// The action for each kind. Set one with `setAction(_:for:)`.
@@ -96,6 +100,10 @@ public final class PlaybackPreferences {
         didSet { defaults.set(prefetchPlayback, forKey: Key.prefetchPlayback) }
     }
 
+    public var preferTrickplay: Bool {
+        didSet { defaults.set(preferTrickplay, forKey: Key.preferTrickplay) }
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
 
     public init(defaults: UserDefaults = .standard) {
@@ -111,6 +119,7 @@ public final class PlaybackPreferences {
         stillWatching = defaults.string(forKey: Key.stillWatching).flatMap(StillWatchingPreset.init(rawValue:)) ?? .default
         onlineSkipTimingsEnabled = defaults.object(forKey: Key.onlineSkipTimingsEnabled) as? Bool ?? true
         prefetchPlayback = defaults.object(forKey: Key.prefetchPlayback) as? Bool ?? true
+        preferTrickplay = defaults.object(forKey: Key.preferTrickplay) as? Bool ?? true
         if let saved = defaults.stringArray(forKey: Key.onlineSkipTimingSources) {
             enabledOnlineSources = Set(saved.compactMap(SkipSegment.Source.init(rawValue:)))
                 .intersection(PlaybackPreferenceValues.onlineSources)
@@ -144,6 +153,7 @@ public final class PlaybackPreferences {
     public var values: PlaybackPreferenceValues {
         PlaybackPreferenceValues(actions: actions, stillWatching: stillWatching,
                                  onlineSkipTimingsEnabled: onlineSkipTimingsEnabled,
-                                 enabledOnlineSources: enabledOnlineSources, streamingQuality: streamingQuality)
+                                 enabledOnlineSources: enabledOnlineSources, streamingQuality: streamingQuality,
+                                 preferTrickplay: preferTrickplay)
     }
 }
