@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,7 +83,6 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import app.navigator.LocalAppContainer
@@ -112,6 +112,8 @@ import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.TitleWordmark
 import app.navigator.ui.components.artworkURL
 import app.navigator.ui.components.indicationFrom
+import app.navigator.ui.navigation.PredictiveBackPose
+import app.navigator.ui.navigation.PredictiveBackPreview
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.FixedPalette
 import app.navigator.ui.theme.LayoutMetrics
@@ -141,9 +143,9 @@ import kotlinx.coroutines.withContext
  * that keeps Back, the compact title, Refresh and Filters in reach. On a
  * roomy, tall window the identity stays in a column beside the results
  * over the full backdrop. System Back and the predictive gesture close the
- * filter pane first, then the page; the gesture shrinks the page as it
- * goes. [active] is false while the page leaves, so Back no longer reaches
- * it.
+ * filter pane first, then the page; the gesture previews closing the page
+ * with [backPreview], which [StreamPageHost] reads to skip its own exit.
+ * [active] is false while the page leaves, so Back no longer reaches it.
  */
 @Composable
 internal fun StreamScreen(
@@ -153,6 +155,7 @@ internal fun StreamScreen(
   modifier: Modifier = Modifier,
   onDownload: ((StreamRequest, JellyfinMediaSource) -> Unit)? = null,
   active: Boolean = true,
+  backPreview: PredictiveBackPreview = remember { PredictiveBackPreview() },
 ) {
   val preview = LocalInspectionMode.current
   val container = if (preview) null else LocalAppContainer.current
@@ -183,33 +186,36 @@ internal fun StreamScreen(
     }
   }
 
-  // back closes the filter pane first; the gesture's progress shrinks the page only when back would close it.
+  // back closes the filter pane first; the gesture previews closing the page only when back would close it.
   val backState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
-  NavigationBackHandler(state = backState, isBackEnabled = active, onBackCompleted = ::back)
-  val backProgress = {
-    val transition = backState.transitionState
-    if (!model.filterPane && transition is NavigationEventTransitionState.InProgress) transition.latestEvent.progress else 0f
+  NavigationBackHandler(
+    state = backState,
+    isBackEnabled = active,
+    onBackCompleted = {
+      backPreview.commit()
+      back()
+    },
+  )
+  LaunchedEffect(backState, backPreview) {
+    backPreview.follow(snapshotFlow { backState.transitionState }) { !model.filterPane }
   }
 
   val density = LocalDensity.current.density
   val reduceMotion = NavigatorTheme.reduceMotion
-  StreamPage(
-    request = request,
-    model = model,
-    artworkURL = { points ->
-      container?.appModel?.artworkURL(request.artwork, points = points, scale = density) ?: request.fallbackArtworkURL
-    },
-    onBack = ::back,
-    onRefresh = ::refresh,
-    onChoose = { source -> onChoose(request, source) },
-    onDownload = onDownload?.let { download -> { source -> download(request, source) } },
-    modifier = modifier.graphicsLayer {
-      // the predictive back preview: down to 90%, as the page's own exit. reduce motion keeps it still.
-      val scale = if (reduceMotion) 1f else 1f - (1f - StreamPageMotion.restingScale) * backProgress()
-      scaleX = scale
-      scaleY = scale
-    },
-  )
+  // the expo stream page's own back preview: the same pose as a pushed page, over the still title page.
+  PredictiveBackPose(backPreview, reduceMotion, modifier) {
+    StreamPage(
+      request = request,
+      model = model,
+      artworkURL = { points ->
+        container?.appModel?.artworkURL(request.artwork, points = points, scale = density) ?: request.fallbackArtworkURL
+      },
+      onBack = ::back,
+      onRefresh = ::refresh,
+      onChoose = { source -> onChoose(request, source) },
+      onDownload = onDownload?.let { download -> { source -> download(request, source) } },
+    )
+  }
 }
 
 /**

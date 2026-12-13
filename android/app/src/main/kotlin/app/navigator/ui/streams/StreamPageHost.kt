@@ -3,6 +3,7 @@ package app.navigator.ui.streams
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +36,8 @@ import app.navigator.core.HapticFeedback
 import app.navigator.core.JellyfinMediaSource
 import app.navigator.core.Lucide
 import app.navigator.ui.components.GlassIconButton
+import app.navigator.ui.navigation.PredictiveBackMotion
+import app.navigator.ui.navigation.PredictiveBackPreview
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
@@ -52,6 +57,11 @@ import app.navigator.ui.theme.Spacing
  * same-window selector, with the Android depth motion: 280ms of scale and
  * opacity from 90% in and back to 90% out. The leaving page keeps its
  * results until the motion ends. Reduce motion keeps only the fade.
+ *
+ * On Android 14 and later the back gesture previews the close as Expo's
+ * stream overlay does: the page shrinks and moves with the finger over the
+ * still title page ([PredictiveBackPreview]), and a commit carries it out
+ * from there instead of playing the exit above.
  */
 @Composable
 fun StreamPageHost(
@@ -62,14 +72,25 @@ fun StreamPageHost(
   onDownload: ((StreamRequest, JellyfinMediaSource) -> Unit)? = null,
 ) {
   val reduceMotion = NavigatorTheme.reduceMotion
+  // each shown page's back preview, so a gesture's close can skip the page's own exit.
+  val previews = remember { mutableMapOf<String, PredictiveBackPreview>() }
   AnimatedContent(
     targetState = request,
     modifier = modifier,
-    transitionSpec = { StreamPageMotion.transition(reduceMotion) },
+    transitionSpec = {
+      val dismissed = initialState?.let { previews[it.id] }?.isDismissing == true
+      // the back preview already carried the page out; a second exit would restart it from full size.
+      if (dismissed && targetState == null) StreamPageMotion.afterBackPreview() else StreamPageMotion.transition(reduceMotion)
+    },
     contentKey = { it?.id },
     label = "stream page",
   ) { shown ->
     if (shown != null) {
+      val backPreview = remember { PredictiveBackPreview() }
+      DisposableEffect(shown.id, backPreview) {
+        previews[shown.id] = backPreview
+        onDispose { if (previews[shown.id] === backPreview) previews.remove(shown.id) }
+      }
       StreamScreen(
         request = shown,
         onClose = onClose,
@@ -77,6 +98,7 @@ fun StreamPageHost(
         onDownload = onDownload,
         // a leaving page no longer takes back, so a second press reaches the title page.
         active = transition.targetState == EnterExitState.Visible,
+        backPreview = backPreview,
       )
     }
   }
@@ -93,6 +115,14 @@ internal object StreamPageMotion {
     return (fadeIn(fade) + scaleIn(scale, initialScale = restingScale)) togetherWith
       (fadeOut(fade) + scaleOut(scale, targetScale = restingScale))
   }
+
+  /**
+   * The close after a committed back gesture. The page's back preview
+   * fades it out from where the finger left it, as Expo holds its stream
+   * overlay at the committed pose; this only keeps it composed meanwhile.
+   */
+  fun afterBackPreview(): ContentTransform =
+    EnterTransition.None togetherWith PredictiveBackMotion.hold(PredictiveBackMotion.commitMillis + 32)
 }
 
 /**
