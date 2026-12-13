@@ -46,9 +46,11 @@ import kotlinx.coroutines.launch
  * back progress and moves with the finger, away from the swipe edge, by 5%
  * of its width less 8dp. Its corners round to 24dp as soon as the gesture
  * starts. The page behind stays still, at full size and with no scrim.
- * Cancelling settles the page back in 180ms. Committing continues from the
- * held pose to 90% and full travel while it fades out, in 120ms. Both use
- * cubic-bezier(0.1, 0.1, 0, 1).
+ * Cancelling settles the page back in 180ms. Committing keeps the page
+ * where the finger left it and only shrinks it on to 90% while it fades,
+ * as the android full screen guidance asks ("Predictive back design":
+ * scale and fade through, never a slide). Both use cubic-bezier(0.1, 0.1,
+ * 0, 1).
  */
 internal object PredictiveBackMotion {
   const val previewScale: Float = 0.9f
@@ -74,17 +76,21 @@ internal object PredictiveBackMotion {
   /**
    * The exit after a committed gesture. Expo's 120ms fade read as a blink
    * here: its settle curve drops half the alpha in the first frame. The
-   * page instead keeps its pose while it slides on toward the finger and
-   * fades late, as the material predictive back exit does.
+   * page shrinks on to 90% on the system curve ([settle]) and fades late,
+   * and it stays where the finger left it: a slide on release reads as the
+   * page jumping sideways.
    */
   const val exitMillis: Int = 240
 
-  /** How far the leaving page slides on after the gesture, as a share of its width. */
-  const val exitSlide: Float = 0.12f
-
-  // material's emphasized decelerate for the slide, and an accelerating fade so the page stays readable early.
-  val exitMove: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+  // an accelerating fade, so the page stays readable while it shrinks.
   val exitFade: Easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+
+  /**
+   * The gesture's linear progress feeds the preview through material's
+   * standard decelerate, PathInterpolator(0, 0, 0, 1), as the android
+   * guidance asks, so the page answers clearly at the start of the swipe.
+   */
+  val follow: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
 
   /** The page's scale at [progress]. */
   fun scale(progress: Float): Float = 1f - (1f - previewScale) * progress.coerceIn(0f, 1f)
@@ -153,6 +159,9 @@ internal class PredictiveBackPreview(private val holdMillis: Int? = null) {
 
   private var gestureProgress by mutableFloatStateOf(0f)
   internal val progress = Animatable(0f)
+
+  // the sideways travel follows the finger, then holds on a commit so the page never jumps sideways as it leaves.
+  internal val shift = Animatable(0f)
   internal val alpha = Animatable(1f)
 
   /**
@@ -202,7 +211,7 @@ internal class PredictiveBackPreview(private val holdMillis: Int? = null) {
     val layer = snapshot?.takeIf { phase == Phase.preview && recorded } ?: return null
     snapshot = null
     handedOff = true
-    return LeavingPage(layer, edge, progress.value)
+    return LeavingPage(layer, edge, progress.value, shift.value)
   }
 
   /**
@@ -228,9 +237,13 @@ internal class PredictiveBackPreview(private val holdMillis: Int? = null) {
   suspend fun animate() {
     snapshotFlow { phase }.collectLatest { now ->
       when (now) {
-        Phase.preview -> snapshotFlow { gestureProgress }.collect { progress.snapTo(it) }
+        Phase.preview -> snapshotFlow { gestureProgress }.collect {
+          val eased = PredictiveBackMotion.follow.transform(it)
+          progress.snapTo(eased)
+          shift.snapTo(eased)
+        }
         Phase.commit -> {
-          val millis = PredictiveBackMotion.commitMillis(progress.value, holdMillis)
+          val millis = PredictiveBackMotion.commitMillis(gestureProgress, holdMillis)
           coroutineScope {
             launch { progress.animateTo(1f, tween(millis, easing = PredictiveBackMotion.settle)) }
             launch { alpha.animateTo(0f, tween(millis, easing = PredictiveBackMotion.settle)) }
@@ -238,12 +251,16 @@ internal class PredictiveBackPreview(private val holdMillis: Int? = null) {
           phase = Phase.gone
         }
         Phase.cancel -> {
-          val millis = PredictiveBackMotion.cancelMillis(progress.value, holdMillis)
-          progress.animateTo(0f, tween(millis, easing = PredictiveBackMotion.settle))
+          val millis = PredictiveBackMotion.cancelMillis(gestureProgress, holdMillis)
+          coroutineScope {
+            launch { shift.animateTo(0f, tween(millis, easing = PredictiveBackMotion.settle)) }
+            progress.animateTo(0f, tween(millis, easing = PredictiveBackMotion.settle))
+          }
           phase = Phase.idle
         }
         Phase.idle -> {
           progress.snapTo(0f)
+          shift.snapTo(0f)
           alpha.snapTo(1f)
         }
         Phase.gone -> Unit
@@ -271,7 +288,8 @@ internal fun PredictiveBackPose(
       val scale = PredictiveBackMotion.scale(travel)
       scaleX = scale
       scaleY = scale
-      translationX = PredictiveBackMotion.travel(size.width, 8.dp.toPx(), preview.edge) * travel
+      val shift = if (reduceMotion) 0f else preview.shift.value
+      translationX = PredictiveBackMotion.travel(size.width, 8.dp.toPx(), preview.edge) * shift
       alpha = preview.alpha.value
       // the corners round as the gesture starts, as on expo, and stay round while the page leaves.
       val rounded = !reduceMotion && preview.phase != PredictiveBackPreview.Phase.idle
@@ -298,12 +316,11 @@ internal fun PredictiveBackPose(
 }
 
 /** A page that a gesture took away: its last frame, the edge and the progress at release. */
-internal class LeavingPage(val layer: GraphicsLayer, val edge: Int, val progress: Float)
+internal class LeavingPage(val layer: GraphicsLayer, val edge: Int, val progress: Float, val shift: Float)
 
 /**
  * Draws [page] leaving after Navigation 3 has removed it: from the pose at
- * release it shrinks the rest of the way, slides on toward the finger and
- * fades. Reduce motion only fades it. [onFinished] runs when it is gone.
+ * release it shrinks the rest of the way to 90% in place and fades. Reduce motion only fades it. [onFinished] runs when it is gone.
  */
 @Composable
 internal fun LeavingPageOverlay(page: LeavingPage, reduceMotion: Boolean, onFinished: (LeavingPage) -> Unit) {
@@ -317,22 +334,12 @@ internal fun LeavingPageOverlay(page: LeavingPage, reduceMotion: Boolean, onFini
       .fillMaxSize()
       .graphicsLayer {
         val t = time.value
-        val move = if (reduceMotion) 0f else PredictiveBackMotion.exitMove.transform(t)
-        val progress = page.progress + (1f - page.progress) * move
-        val scale = if (reduceMotion) 1f else PredictiveBackMotion.scale(progress)
+        val move = if (reduceMotion) 0f else PredictiveBackMotion.settle.transform(t)
+        val scale = if (reduceMotion) 1f else PredictiveBackMotion.scale(page.progress + (1f - page.progress) * move)
         scaleX = scale
         scaleY = scale
-        val direction = when (page.edge) {
-          NavigationEvent.EDGE_LEFT -> 1f
-          NavigationEvent.EDGE_RIGHT -> -1f
-          else -> 0f
-        }
-        translationX = if (reduceMotion) {
-          0f
-        } else {
-          PredictiveBackMotion.travel(size.width, 8.dp.toPx(), page.edge) * progress +
-            size.width * PredictiveBackMotion.exitSlide * direction * move
-        }
+        // held where the finger let go: no sideways motion after release.
+        translationX = if (reduceMotion) 0f else PredictiveBackMotion.travel(size.width, 8.dp.toPx(), page.edge) * page.shift
         alpha = 1f - PredictiveBackMotion.exitFade.transform(t)
         shape = RoundedCornerShape(PredictiveBackMotion.cornerRadius)
         clip = !reduceMotion
