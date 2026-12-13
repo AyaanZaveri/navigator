@@ -1,5 +1,7 @@
 package app.navigator.core
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
@@ -66,7 +68,8 @@ public suspend fun OkHttpClient.send(request: Request): Response =
 
 /** Sends a request and returns the status code and body text, closing the response. */
 public suspend fun OkHttpClient.sendForText(request: Request): Pair<Int, String> =
-  send(request).use { it.code to it.body.string() }
+  // reading the body blocks; keep it off the android main thread.
+  withContext(Dispatchers.IO) { send(request).use { it.code to it.body.string() } }
 
 /** `try?` that still lets cancellation through. */
 public inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =

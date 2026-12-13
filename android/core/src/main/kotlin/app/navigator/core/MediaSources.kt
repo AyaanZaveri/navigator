@@ -373,7 +373,7 @@ internal class StreamPattern(pattern: String) {
   /** A match's UTF-16 offsets in the searched text. */
   data class Bounds(val lowerBound: Int, val upperBound: Int)
 
-  val regex: Pattern = Pattern.compile(pattern, Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE or Pattern.UNICODE_CHARACTER_CLASS)
+  val regex: Pattern = icuPattern(pattern)
 
   fun first(text: String, group: Int = 0): Bounds? {
     val matcher = regex.matcher(text)

@@ -1,5 +1,7 @@
 package app.navigator.core
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import java.time.Year
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
@@ -105,8 +107,11 @@ internal class CatalogHTTP(val session: OkHttpClient) {
       .cookieJar(CookieJar.NO_COOKIES)
       .build()
     val (status, contentType, body) = try {
-      client.send(request).use { response ->
-        Triple(response.code, response.header("Content-Type") ?: response.body.contentType()?.toString(), response.body.string())
+      // the body read blocks, and android forbids network reads on the main thread callers run on.
+      withContext(Dispatchers.IO) {
+        client.send(request).use { response ->
+          Triple(response.code, response.header("Content-Type") ?: response.body.contentType()?.toString(), response.body.string())
+        }
       }
     } catch (cancel: CancellationException) {
       throw cancel
@@ -310,8 +315,18 @@ private val acceptedArtwork: List<Regex> = listOf(
  * A case-insensitive regex that reads `\w`, `\b`, `\d` and `\s` as Unicode
  * classes, as the ICU engine behind NSRegularExpression does.
  */
-internal fun icuRegex(pattern: String): Regex =
-  Pattern.compile(pattern, Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE or Pattern.UNICODE_CHARACTER_CLASS).toRegex()
+internal fun icuRegex(pattern: String): Regex = icuPattern(pattern).toRegex()
+
+/**
+ * Compiles [pattern] with ICU rules. The JVM needs `UNICODE_CHARACTER_CLASS`
+ * for that; android's regex engine is ICU already and throws on the flag.
+ */
+internal fun icuPattern(pattern: String): Pattern =
+  try {
+    Pattern.compile(pattern, Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE or Pattern.UNICODE_CHARACTER_CLASS)
+  } catch (_: IllegalArgumentException) {
+    Pattern.compile(pattern, Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE)
+  }
 
 internal fun artwork(value: String?): String? {
   if (value == null) return null
