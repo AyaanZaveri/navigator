@@ -29,9 +29,11 @@ interface LayoutContentProps {
   userId?: string;
   /** Resolves after the page renders, so profile reads never delay it. */
   profile?: Promise<HeaderProfile | null>;
+  /** The last avatar URL this browser saw, or "none", shown until the profile arrives. */
+  avatarHint?: string;
 }
 
-export function LayoutContent({ children, email, userId, profile }: LayoutContentProps) {
+export function LayoutContent({ children, email, userId, profile, avatarHint }: LayoutContentProps) {
     const { authenticated } = useAccountAccess();
     const pathname = usePathname();
     const seriesRoute = pathname.match(/^\/series\/([^/]+)(?:\/\d+\/\d+)?\/?$/);
@@ -122,7 +124,7 @@ export function LayoutContent({ children, email, userId, profile }: LayoutConten
                             event.preventDefault();
                             viewportRef.current?.focus({ preventScroll: true });
                         }}>Skip to content</a>
-                        <AppHeader email={email} profile={profile} overlay={detailHeader} />
+                        <AppHeader email={email} userId={userId} profile={profile} avatarHint={avatarHint} overlay={detailHeader} />
                         <ScrollAreaViewport ref={viewportRef} id="page-content" role="main" aria-label="Page content" tabIndex={-1} data-page-scroll="" data-header-overlay={hasHero ? "true" : "false"} className={`${styles.viewport} relative z-[1] col-start-1 min-h-0 min-w-0 overscroll-contain pb-[env(safe-area-inset-bottom)] row-start-1 row-span-2 [scroll-padding-top:calc(var(--app-header-height,5.25rem)+1rem)]`}>
                             <PersistentAuroraBackground />
                             {pathname === "/" && <HomeAuroraController />}

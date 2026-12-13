@@ -47,8 +47,7 @@
   --dot-size: 11px;
 }
 .face[data-size="md"] { --face-size: 34px; --dot-size: 10px; }
-.portrait { display: block; width: 100%; height: 100%; border-radius: var(--radius-pill); background: var(--surface-muted); object-fit: cover; object-position: 50% 15%; outline: 1px solid color-mix(in oklab, var(--foreground) 9%, transparent); outline-offset: -1px; user-select: none; }
-.portrait[data-artwork-state] { background-color: var(--surface-muted); }
+.portrait { display: block; width: 100%; height: 100%; border-radius: var(--radius-pill); background: var(--surface-muted); object-fit: cover; object-position: 50% 15%; outline: 1px solid oklch(1 0 0 / .1); outline-offset: -1px; user-select: none; }
 :global(html:not(.dark)) .portrait { outline-color: var(--artwork-edge); }
 .initials { display: grid; place-items: center; color: var(--text-secondary); font-size: calc(var(--face-size) * .36); font-weight: 500; line-height: 1; }
 .face .dot { position: absolute; right: -1px; bottom: -1px; box-shadow: 0 0 0 2px var(--presence-surface, var(--surface)); }
@@ -173,9 +172,10 @@
 /* Keep the hit area generous while the icon-only ring hugs the avatar. */
 .trigger { outline: none; }
 .trigger:not([data-name]):focus-visible { outline: none; box-shadow: none; }
+/* no decorative ring: the portrait's own hairline edge keeps it distinct on
+   bright backdrops, and a tinted ring clashed with colorful pictures. */
 .trigger .face {
   border-radius: var(--radius-pill);
-  box-shadow: 0 0 0 2px color-mix(in oklab, var(--primary) 20%, transparent);
   transition: box-shadow 200ms ease-in-out;
 }
 .trigger:not([data-name]):focus-visible .face,

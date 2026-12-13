@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, use, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { Suspense, use, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AdaptiveHeaderLogo } from "@/components/adaptive-header-logo";
@@ -17,6 +17,7 @@ import { useNavigatorShortcut } from "@/hooks/use-navigator-shortcut";
 import { desktopBridge } from "@/lib/desktop/bridge";
 import styles from "./app-header.module.css";
 import type { HeaderProfile } from "@/lib/server/header-profile";
+import { rememberHeaderAvatar } from "@/lib/header-avatar";
 import { ProgressiveBlur } from "@/components/motion-primitives/progressive-blur";
 
 const subscribe = () => () => {};
@@ -72,12 +73,16 @@ function DetailBackButton() {
     </Button>;
 }
 
-function LoadedProfileMenu({ profile, ...props }: Omit<ProfileMenuProps, "profile"> & { profile: Promise<HeaderProfile | null> }) {
-    return <ProfileMenu {...props} profile={use(profile)} />;
+function LoadedProfileMenu({ profile, userId, ...props }: Omit<ProfileMenuProps, "profile"> & { profile: Promise<HeaderProfile | null>; userId?: string }) {
+    const loaded = use(profile);
+    const avatarUrl = loaded?.avatarUrl ?? null;
+    // A failed profile read resolves to null; keep the last known picture then.
+    useEffect(() => { if (userId && loaded) rememberHeaderAvatar(userId, avatarUrl); }, [userId, loaded, avatarUrl]);
+    return <ProfileMenu {...props} profile={loaded} />;
 }
 
-export function AppHeader({ email, profile, overlay = false, onSignOut }: {
-    email: string; profile?: Promise<HeaderProfile | null>; overlay?: boolean; onSignOut?: typeof logout;
+export function AppHeader({ email, userId, profile, avatarHint, overlay = false, onSignOut }: {
+    email: string; userId?: string; profile?: Promise<HeaderProfile | null>; avatarHint?: string; overlay?: boolean; onSignOut?: typeof logout;
 }) {
     const { authenticated, requestSignIn } = useAccountAccess();
     const isPlayerVisible = useIsPlayerVisible();
@@ -145,8 +150,9 @@ export function AppHeader({ email, profile, overlay = false, onSignOut }: {
                 </div>
                 <div className={`${styles.profile} flex h-11 shrink-0 items-center justify-center gap-3`}>
                     <DesktopUpdateButton />
-                    {authenticated ? (profile ? <Suspense fallback={<ProfileMenu email={email} onSignOut={onSignOut} />}>
-                        <LoadedProfileMenu email={email} profile={profile} onSignOut={onSignOut} />
+                    {authenticated ? (profile ? <Suspense fallback={<ProfileMenu email={email} onSignOut={onSignOut}
+                        profile={avatarHint && avatarHint !== "none" ? { name: null, avatarUrl: avatarHint } : undefined} />}>
+                        <LoadedProfileMenu email={email} userId={userId} profile={profile} onSignOut={onSignOut} />
                     </Suspense> : <ProfileMenu email={email} onSignOut={onSignOut} />) : (
                         <Button variant="outline" className={`${styles.guestAccount} max-sm:size-11 max-sm:p-0`} onClick={requestSignIn} aria-label="Sign in">
                             <LogIn data-icon="inline-start" aria-hidden="true" />

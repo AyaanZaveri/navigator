@@ -9,7 +9,6 @@ import type { PanInfo, Transition, Variants } from "motion/react";
 import { ChevronDown, LoaderCircle, LogOut, Monitor, Moon, Sun, SunMoon } from "lucide-react";
 import { motionTokens } from "../lib/motion-tokens";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
-import { ArtworkImage } from "@/components/artwork-image";
 import styles from "./user-menu.module.css";
 import SegmentedControl from "../segmented-control/segmented-control";
 
@@ -109,6 +108,10 @@ export function PresenceDot({ status, className }: { status: UserStatus | "offli
 function Portrait({ user }: { user: UserMenuUser }) {
   const [failed, setFailed] = useState<string>();
   const unavailable = useCallback(() => setFailed(user.avatarSrc), [user.avatarSrc]);
+  // an image can fail before hydration attaches onError, so check it on attach.
+  const checkLoaded = useCallback((image: HTMLImageElement | null) => {
+    if (image?.complete && image.naturalWidth === 0) unavailable();
+  }, [unavailable]);
   if (!user.avatarSrc || failed === user.avatarSrc) {
     // Navigator keeps its username-seeded marble image inside Arc's Face.
     return <BoringAvatar
@@ -119,8 +122,12 @@ function Portrait({ user }: { user: UserMenuUser }) {
       colors={["#064e3b", "#059669", "#34d399", "#99f6e4", "#0d9488"]}
     />;
   }
-  return <ArtworkImage className={styles.portrait} src={user.avatarSrc} srcSet={user.avatarSrcSet} alt="" decoding="async" draggable={false}
-    reveal="late" waitForDecode fallbackText="" onUnavailable={unavailable} />;
+  // a plain image paints with the server html as soon as the browser has it, so
+  // a cached avatar is visible on reload instead of waiting for hydration.
+  // next/image would proxy a remote 32px picture for no gain.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className={styles.portrait} src={user.avatarSrc} srcSet={user.avatarSrcSet} alt="" draggable={false}
+    ref={checkLoaded} onError={unavailable} />;
 }
 
 function Face({ user, status, size }: { user: UserMenuUser; status?: UserStatus; size: "sm" | "md" }) {

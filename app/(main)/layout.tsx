@@ -12,6 +12,8 @@ import { AppUpdateProvider } from "@/components/desktop/app-update-provider";
 import { getAuthData } from "@/lib/server/auth";
 import { localProvidersAllowed } from "@/lib/server/outbound-fetch";
 import { readHeaderProfile } from "@/lib/server/header-profile";
+import { cookies } from "next/headers";
+import { decodeHeaderAvatar, HEADER_AVATAR_COOKIE } from "@/lib/header-avatar";
 import { StreamQueryProvider } from "@/components/stream-query-provider";
 import { HomeSnapshotProvider } from "@/components/home-snapshot-provider";
 
@@ -25,6 +27,8 @@ export default async function MainLayout({
     const scope = session ? `${session.user._id}:${session.scopeKey}` : "anonymous";
     // Not awaited: the header shows the email first and adds the profile when it arrives.
     const profile = session ? readHeaderProfile(session).catch(() => null) : undefined;
+    // The last picture this browser saw renders while the profile read runs.
+    const avatarHint = user ? decodeHeaderAvatar((await cookies()).get(HEADER_AVATAR_COOKIE)?.value, user._id) : undefined;
 
     return (
         <JotaiProvider key={scope}>
@@ -37,7 +41,7 @@ export default async function MainLayout({
                         <SettingsShortcut />
                         <WatchHistoryProvider key={session?.scopeKey ?? "anonymous"} enabled={Boolean(user)}>
                             <HomeSnapshotProvider scope={scope}>
-                                <LayoutContent email={user?.email ?? ""} userId={user?._id ?? ""} profile={profile}>{children}</LayoutContent>
+                                <LayoutContent email={user?.email ?? ""} userId={user?._id ?? ""} profile={profile} avatarHint={avatarHint}>{children}</LayoutContent>
                             </HomeSnapshotProvider>
                         </WatchHistoryProvider>
                     </AppUpdateProvider>
