@@ -79,11 +79,27 @@ The architecture is described in `docs/app-architecture.md`.
 - Android's ICU regex engine rejects `UNICODE_CHARACTER_CLASS` (`icuPattern` falls back).
 
 ### Left as TODOs
-- The stream picker (the Swift `Streams/` folder).
-- The downloads button on Title, the networks rail and the `TitleLaunchRoute` hook in MainActivity.
+- The networks rail and the `TitleLaunchRoute` hook in MainActivity.
 - The credit logo drawables. The licenses screen shows monograms for now.
-- The Search and Downloads tabs are still slots.
 - The ShimmerText, PageDots and GlassGroup components.
+
+## Step 3: Search, stream picker, Downloads and the player (done, checked on an emulator)
+
+### What exists
+- Search (`ui/search/`): popular titles, results and filters.
+- The stream picker (`ui/streams/`): an overlay on the title page, opened by the chevron beside Play or "Choose a version" in the episode menu. A failed lookup plays the default version, as in Swift.
+- Downloads (`platform/downloads/`, `ui/downloads/`): a Wi-Fi gated transport and a dataSync foreground service with a notification, the Downloads tab, the downloaded title page, the Download pill and episode menu items, and a storage section in Settings.
+- The player (`player/`, `ui/player/`): Media3 1.9.4 with the Jellyfin FFmpeg decoder (`media3-ffmpeg-decoder:1.9.0+1`), direct play first with the server's HLS as a fallback, a media session service and Picture in Picture. The chrome matches the Expo app's Android player (`mobile/components/playback/`) and carries the Swift player's features: double tap seek feedback, the speed menu and 2x hold, the tracks drawer with flags, chapters, skip prompts, Up Next and Still watching.
+- Predictive back rounds the shrinking page's corners. The corners follow the gesture progress, not the transition: a new child target during a seek restarts the seek.
+
+### Verification
+- `:core:test`, `:app:testDebugUnitTest` and `:app:assembleDebug` pass.
+- On the `medium_phone` emulator against the owner's server: the F1 and In a Holidaze version lists, Back closing the picker, a 1080p H.264 stream with DD+ 5.1 audio (decoded by FFmpeg; the emulator has no platform E-AC-3 decoder), subtitles, double tap seeks both ways, the tracks drawer and the speed menu, the Downloads tab, the Download pill and the Settings storage section.
+
+### Not checked yet
+- A real download and offline playback (the emulator has 3.8 GB free), Picture in Picture, the media notification, TrueHD and DTS audio, chapters and skip prompts on a title that has them, TalkBack.
+- Subtitle and audio delay: Media3 has no offset API, so the timing section is hidden.
+- Chapter frames and scrub previews need a keyframe reader; the drawer shows the server image or a clapperboard.
 
 ## Reference guides consulted
 
@@ -97,7 +113,6 @@ Guides for the UI steps (`ui-layout-swiftui-to-compose.md`, `navigation-compose.
 
 ## Next steps
 
-1. Check step 2 on an emulator or device, then port Search, Downloads and the stream picker.
-2. Player on Media3, using the Expo app's playback settings in `mobile/scripts/patch-expo-video-android.cjs`, and a port of `NavigatorPlayerCore`.
-3. Downloads driver, hold previews, predictive back, Picture in Picture.
-4. Shared Maestro flows with the Swift app (same test tags and accessibility labels).
+1. Check the items under "Not checked yet" on a phone.
+2. A keyframe reader for chapter frames and scrub previews.
+3. Shared Maestro flows with the Swift app (same test tags and accessibility labels).
