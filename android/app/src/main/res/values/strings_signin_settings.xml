@@ -172,7 +172,7 @@
     <string name="licenses_view_license">View license</string>
     <string name="licenses_file_of">License file %1$d of %2$d</string>
     <string name="licenses_open_failed">Could not open the link</string>
-    <string name="licenses_ok">OK</string>
+    <string name="licenses_ok">Close</string>
     <string name="licenses_use_media_server">Media server</string>
     <string name="licenses_use_title_details">Title details and artwork</string>
     <string name="licenses_use_ratings">Ratings</string>

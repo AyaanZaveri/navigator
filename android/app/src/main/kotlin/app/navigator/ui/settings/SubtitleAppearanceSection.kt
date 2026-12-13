@@ -148,7 +148,8 @@ private fun SubtitlePreview(values: SubtitleAppearanceValues, modifier: Modifier
     modifier
       .fillMaxWidth()
       .aspectRatio(16f / 9f)
-      .clip(RoundedCornerShape(Radius.medium))
+      // close to concentric with the 12dp row card around its 12dp inset.
+      .clip(RoundedCornerShape(Radius.small))
       .clearAndSetSemantics { contentDescription = description },
   ) {
     PreviewScene(Modifier.fillMaxSize())
