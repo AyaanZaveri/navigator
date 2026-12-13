@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
@@ -274,6 +275,9 @@ internal fun SearchContent(
     LazyVerticalGrid(
       columns = GridCells.Fixed(layout.columns),
       state = gridState,
+      // poster cards compose ahead of the scroll in idle frames and stay
+      // composed a screen behind it, as Home's rails do.
+      cacheWindow = SearchCacheWindow,
       modifier = Modifier
         .fillMaxSize()
         .nestedScroll(dismissKeyboard)
@@ -670,3 +674,5 @@ private fun SearchWidePreview() = SearchPreview(
     series = previewEntries.filter { it.title.kind == CatalogKind.series },
   ),
 )
+
+private val SearchCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f)
