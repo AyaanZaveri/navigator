@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -187,6 +188,11 @@ fun HomeScreen() {
         }
       }
     }
+    // at launch the rows compose under the opaque skeleton while the
+    // artwork warms; the first of them take hundreds of milliseconds on a
+    // cold process. the skeleton only starts to dissolve once frames are
+    // quick again, so its fade plays smoothly instead of in a few jumps.
+    if (!launched) withTimeoutOrNull(500) { awaitSmoothFrames() }
     if (model.homeStore.value === next) {
       readyStore = next
       launched = true
@@ -251,8 +257,9 @@ private fun HomeStoreFeed(
 ) {
   val container = LocalAppContainer.current
   val storeContent by store.content.collectAsStateWithLifecycle()
-  // held at launch while the first artwork decodes; the skeleton stays.
-  val content = if (holdContent) null else storeContent
+  // held at launch while the first artwork decodes: the rows compose
+  // under the skeleton, which stays until the hold ends.
+  val content = storeContent
   val error by store.error.collectAsStateWithLifecycle()
   val preferences by container.metadataSettings.preferences.collectAsStateWithLifecycle()
   val scope = rememberCoroutineScope()
@@ -304,6 +311,7 @@ private fun HomeStoreFeed(
     // the skeleton draws a continue watching row only where one will land:
     // the held snapshot says so, and with no snapshot a signed-in home expects one.
     loadingResume = signedIn && storeContent?.continueWatching?.isNotEmpty() != false,
+    holdSkeleton = holdContent,
   )
 
   removalError?.let { message ->
@@ -335,6 +343,7 @@ internal fun HomeFeed(
   listState: LazyListState = rememberLazyListState(),
   elasticEnabled: Boolean = true,
   loadingResume: Boolean = signedIn,
+  holdSkeleton: Boolean = false,
 ) {
   val router = if (LocalInspectionMode.current) null else LocalAppRouter.current
   val reduceMotion = NavigatorTheme.reduceMotion
@@ -463,7 +472,7 @@ internal fun HomeFeed(
   // off them: one crossfade, not a hard cut. it adds no wait, since the
   // rows are already drawn underneath.
   AnimatedVisibility(
-    visible = heroState == HomeHeroState.loading,
+    visible = heroState == HomeHeroState.loading || holdSkeleton,
     enter = EnterTransition.None,
     exit = fadeOut(Motion.reveal()),
     label = "home skeleton",
@@ -668,3 +677,17 @@ private fun HomeErrorPreview() = HomeFeedPreview(content = null, error = "offlin
 @Preview(widthDp = 390, heightDp = 844)
 @Composable
 private fun HomeEmptyPreview() = HomeFeedPreview(content = LibraryHomeContent())
+
+/**
+ * Returns once three frames in a row arrive within 20 ms of each other,
+ * the sign that a burst of first composition and image decoding is over.
+ */
+private suspend fun awaitSmoothFrames() {
+  var last = withFrameNanos { it }
+  var smooth = 0
+  while (smooth < 3) {
+    val now = withFrameNanos { it }
+    smooth = if (now - last < 20_000_000L) smooth + 1 else 0
+    last = now
+  }
+}
