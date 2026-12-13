@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -335,11 +336,12 @@ internal fun HomeFeed(
             ContinueCard(
               entry = entry,
               width = metrics.continueWidth,
-              // neighbors close the gap with one critically damped spring; reduce motion keeps a short ease.
+              // neighbors close the gap with one critically damped spring (a short ease under
+              // reduce motion); the leaving card only fades, so it eases rather than springs.
               modifier = Modifier.animateItem(
                 fadeInSpec = null,
                 placementSpec = if (reduceMotion) tween(200, easing = Motion.easeOutCurve) else Motion.removal(),
-                fadeOutSpec = if (reduceMotion) tween(200, easing = Motion.easeOutCurve) else Motion.removal(),
+                fadeOutSpec = tween(150, easing = Motion.easeOutCurve),
               ),
               remove = { onRemove(entry) },
             )
@@ -394,14 +396,15 @@ private fun HomeMessage(title: String, message: String?, action: (@Composable ()
     Text(
       title,
       modifier = Modifier.semantics { heading() },
-      style = TypeRole.sectionTitle.style,
+      // balanced lines, so a centered two-line heading does not leave one word alone.
+      style = TypeRole.sectionTitle.style.copy(lineBreak = LineBreak.Heading),
       color = NavigatorTheme.palette.foreground,
       textAlign = TextAlign.Center,
     )
     if (message != null) {
       Text(
         message,
-        style = TypeRole.caption.style,
+        style = TypeRole.caption.style.copy(lineBreak = LineBreak.Paragraph),
         color = NavigatorTheme.palette.mutedForeground,
         textAlign = TextAlign.Center,
       )
