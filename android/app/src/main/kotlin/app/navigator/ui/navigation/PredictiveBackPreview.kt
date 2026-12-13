@@ -25,6 +25,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -46,7 +47,9 @@ import kotlinx.coroutines.launch
  * back progress and moves with the finger, away from the swipe edge, by 5%
  * of its width less 8dp. Its corners round to 24dp as soon as the gesture
  * starts. The page behind stays still, at full size and with no scrim.
- * The page follows the raw gesture progress, so it tracks the thumb.
+ * The gesture progress feeds the pose through material's standard
+ * decelerate, as the android guidance asks, so the page squishes as soon
+ * as the swipe starts instead of only when it is pulled far.
  * Cancelling settles the page back in 180ms. Committing snaps on from the
  * held pose to 90% and full travel while it fades out, in 120ms. Both use
  * cubic-bezier(0.1, 0.1, 0, 1), the system back curve.
@@ -71,6 +74,16 @@ internal object PredictiveBackMotion {
 
   // one frame of slack: navigation 3 seeks to the progress a frame after the event.
   private const val frameMillis = 16
+
+  // material's standard decelerate, PathInterpolator(0, 0, 0, 1): most of the squish lands early in the swipe.
+  val follow: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
+
+  /**
+   * The dim over the page behind at full progress. The page behind is
+   * often as dark as the page itself, so without it the shrinking edges
+   * barely show; x dims the page behind the same way, more strongly.
+   */
+  const val scrimAlpha: Float = 0.35f
 
   /** The page's scale at [progress]. */
   fun scale(progress: Float): Float = 1f - (1f - previewScale) * progress.coerceIn(0f, 1f)
@@ -214,8 +227,8 @@ internal class PredictiveBackPreview(private val holdMillis: Int? = null) {
   suspend fun animate() {
     snapshotFlow { phase }.collectLatest { now ->
       when (now) {
-        // raw progress, as expo: an eased curve runs ahead of the thumb.
-        Phase.preview -> snapshotFlow { gestureProgress }.collect { progress.snapTo(it) }
+        // eased so a short pull already shows; navigation 3's timing below keeps the raw progress.
+        Phase.preview -> snapshotFlow { gestureProgress }.collect { progress.snapTo(PredictiveBackMotion.follow.transform(it)) }
         Phase.commit -> {
           val millis = PredictiveBackMotion.commitMillis(gestureProgress, holdMillis)
           coroutineScope {
@@ -253,6 +266,11 @@ internal fun PredictiveBackPose(
   LaunchedEffect(preview) { preview.animate() }
   Box(
     modifier
+      // the dim sits behind the page at full size, over the page behind.
+      .drawBehind {
+        if (reduceMotion || preview.handedOff || preview.phase == PredictiveBackPreview.Phase.idle) return@drawBehind
+        drawRect(Color.Black, alpha = PredictiveBackMotion.scrimAlpha * preview.progress.value * preview.alpha.value)
+      }
       .graphicsLayer {
       val travel = if (reduceMotion) 0f else preview.progress.value
       val scale = PredictiveBackMotion.scale(travel)
@@ -303,6 +321,10 @@ internal fun LeavingPageOverlay(page: LeavingPage, reduceMotion: Boolean, onFini
   Spacer(
     Modifier
       .fillMaxSize()
+      // the dim behind the page lifts as the page leaves.
+      .drawBehind {
+        if (!reduceMotion) drawRect(Color.Black, alpha = PredictiveBackMotion.scrimAlpha * page.progress * (1f - time.value))
+      }
       .graphicsLayer {
         val t = time.value
         val progress = if (reduceMotion) 0f else page.progress + (1f - page.progress) * t
