@@ -26,6 +26,15 @@ android {
       // lets a debug build sit next to a release build on the same phone.
       applicationIdSuffix = ".debug"
     }
+    // frame timing on a phone: not debuggable, so art compiles the app as it would a release, but it
+    // keeps the debug id and key, so it installs over a debug build without losing the sign-in.
+    create("profiling") {
+      initWith(getByName("debug"))
+      isDebuggable = false
+      isProfileable = true
+      signingConfig = signingConfigs.getByName("debug")
+      matchingFallbacks += listOf("debug")
+    }
     release {
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
