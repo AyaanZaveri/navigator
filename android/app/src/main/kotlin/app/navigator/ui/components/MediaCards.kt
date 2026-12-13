@@ -1,0 +1,814 @@
+package app.navigator.ui.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.navigator.LocalAppContainer
+import app.navigator.R
+import app.navigator.core.ArtworkURL
+import app.navigator.core.CardArtwork
+import app.navigator.core.CatalogEntry
+import app.navigator.core.CatalogKind
+import app.navigator.core.CatalogTitle
+import app.navigator.core.ContinueWatchingEntry
+import app.navigator.core.EpisodeCoordinates
+import app.navigator.core.HapticFeedback
+import app.navigator.core.Lucide
+import app.navigator.core.MediaItem
+import app.navigator.core.MediaKind
+import app.navigator.core.MetadataClient
+import app.navigator.core.PlayerArtwork
+import app.navigator.core.Route
+import app.navigator.core.Wordmark
+import app.navigator.core.runCatchingCancellable
+import app.navigator.platform.LocalHaptics
+import app.navigator.ui.navigation.LocalAppRouter
+import app.navigator.ui.theme.ControlMetrics
+import app.navigator.ui.theme.FixedPalette
+import app.navigator.ui.theme.LocalPalette
+import app.navigator.ui.theme.Motion
+import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.Palette
+import app.navigator.ui.theme.Radius
+import app.navigator.ui.theme.Spacing
+import app.navigator.ui.theme.TypeRole
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+// MARK: Poster card
+
+/**
+ * A 2:3 poster with its title and year (`mobile/components/media/media-card.tsx`),
+ * ported from `MediaCard` in `MediaCards.swift`. Tapping opens the title page;
+ * the card presses to 97% with no ripple (mobile DESIGN.md, media cards).
+ * Long press opens its menu: the title page, then Play.
+ *
+ * A TMDB or Cinemeta title ([artworkTitle]) draws a textless TMDB poster
+ * with its logo near the bottom over a soft blur, so every card reads the
+ * same way. The first genre sits under the logo, as on Apple TV. TMDB rows
+ * carry that poster. A Cinemeta title looks it up when a TMDB token is set.
+ * With no textless poster, a textless backdrop cropped around its subject
+ * ([PosterCrop]) stands in under the logo. Without either, or for a Jellyfin
+ * library poster, the card shows the ordinary poster.
+ *
+ * TalkBack reads one element: the title, year and type (and the genre on a
+ * composed poster), with "Play" as a custom action.
+ *
+ * [preferPressScale] is kept for the Swift call sites. Android has no zoom
+ * transition, so every card presses to scale.
+ */
+@Composable
+fun MediaCard(
+  item: MediaItem,
+  width: Dp,
+  modifier: Modifier = Modifier,
+  /** Adds "Movie" or "TV series" after the year. */
+  showType: Boolean = false,
+  titleLines: Int = 1,
+  /** A Search or catalog title: opens its catalog route and shows its poster. */
+  catalog: CatalogEntry? = null,
+  onOpen: (() -> Unit)? = null,
+  catalogPoster: String? = null,
+  @Suppress("UNUSED_PARAMETER") preferPressScale: Boolean = false,
+  zoomSource: String? = null,
+  /**
+   * The TMDB or Cinemeta title whose textless poster and logo the card
+   * draws. Null for Jellyfin library artwork, which stays as the server
+   * draws it.
+   */
+  artworkTitle: CatalogTitle? = null,
+) {
+  val inspection = LocalInspectionMode.current
+  val container = if (inspection) null else LocalAppContainer.current
+  val router = if (inspection) null else LocalAppRouter.current
+  val haptics = LocalHaptics.current
+  val density = LocalDensity.current.density
+  val reduceMotion = NavigatorTheme.reduceMotion
+  val scope = rememberCoroutineScope()
+  // collected so the server poster and play target follow sign in and provider changes.
+  val service = container?.appModel?.service?.collectAsStateWithLifecycle()?.value
+  val titleRevision = container?.metadataSettings?.titleRevision?.collectAsStateWithLifecycle()?.value ?: 0
+  val tmdbRevision = container?.metadataSettings?.tmdbRevision?.collectAsStateWithLifecycle()?.value ?: 0
+
+  // a textless poster and logo found for a title that carries none.
+  var foundArtwork by remember(artworkTitle?.kind, artworkTitle?.id) { mutableStateOf<CardArtwork?>(null) }
+  var resolving by remember { mutableStateOf(false) }
+  var playError by remember { mutableStateOf<String?>(null) }
+  var menuOpen by remember { mutableStateOf(false) }
+
+  val composed = composedArtwork(artworkTitle, foundArtwork)
+  val genre = artworkTitle?.genres?.firstOrNull { it.isNotEmpty() }
+  // a tmdb title carries its textless art; a cinemeta title looks it up.
+  val needsLookup = artworkTitle != null && artworkTitle.textlessPoster == null && artworkTitle.textlessBackdrop == null
+  val lookupID = if (needsLookup) "${artworkTitle.kind.rawValue}:${artworkTitle.id}-$titleRevision-$tmdbRevision" else null
+  LaunchedEffect(lookupID) {
+    val title = artworkTitle ?: return@LaunchedEffect
+    if (lookupID == null || container == null) return@LaunchedEffect
+    val client = container.metadataSettings.client
+    if (!client.findsCardArtwork) {
+      foundArtwork = null
+      return@LaunchedEffect
+    }
+    val key = "${title.kind.rawValue}:${title.id}-$tmdbRevision"
+    val found = CardArtworkCache.artwork(key) { runCatchingCancellable { client.cardArtwork(title) }.getOrNull() }
+    // swap in the textless poster or crop only once it can draw on the
+    // first frame, so the card never blanks between the two posters.
+    val poster = found?.textlessPoster ?: found?.takeIf { it.logo != null }?.textlessBackdrop?.let(PosterCrop::url)
+    val pipeline = ImagePipeline.shared
+    if (poster != null && pipeline != null && !pipeline.isCached(poster)) {
+      pipeline.load(poster) ?: return@LaunchedEffect
+    }
+    foundArtwork = found
+  }
+
+  // the composed poster dissolves in over the ordinary one when a lookup lands late.
+  val composedAlpha = remember { Animatable(if (composed != null) 1f else 0f) }
+  LaunchedEffect(composed != null) {
+    when {
+      composed == null -> composedAlpha.snapTo(0f)
+      reduceMotion -> composedAlpha.snapTo(1f)
+      else -> composedAlpha.animateTo(1f, Motion.reveal())
+    }
+  }
+
+  val zoomID = zoomSource ?: "poster-${catalog?.id ?: item.id}"
+  val posterSources = remember(catalogPoster, catalog, item.poster, width, density, service) {
+    ArtworkURL.candidates(listOf(catalogPoster ?: catalog?.title?.poster), ArtworkURL.Usage.poster, pixelWidth = (width.value * density).toDouble()) +
+      listOfNotNull(container?.appModel?.artworkURL(item.poster, width.value, density))
+  }
+  val pageArtwork = remember(catalog) { catalog?.let { catalogTitleArtwork(it.title) } }
+  val pressBegan = rememberTitlePrefetch(catalog?.title, item = if (catalog == null) item else null, artwork = pageArtwork)
+
+  fun open() {
+    haptics.play(HapticFeedback.selection)
+    onOpen?.invoke()
+    router?.open(catalog?.let { Route.CatalogTitle(it) } ?: Route.title(item), zoomSourceID = zoomID, artwork = pageArtwork)
+  }
+
+  // plays the library item as the hero's play does. without a server
+  // session, or for a title outside the library, it opens the title page.
+  fun play() {
+    // library items carry jellyfin ids; catalog-only titles keep their imdb id.
+    val current = service
+    if (current == null || item.id.startsWith("tt")) return open()
+    haptics.play(HapticFeedback.impact)
+    resolving = true
+    scope.launch {
+      try {
+        val target = current.playTarget(item)
+        if (container?.appModel?.service?.value?.session != current.session) return@launch
+        // a home rail card's summary has no library images.
+        val artwork = catalog?.let { PlayerArtwork(backdrop = ArtworkURL.hero(it.title).firstOrNull(), logo = it.title.logo) }
+        router?.open(Route.Player(target, artwork = artwork))
+      } catch (cancel: CancellationException) {
+        throw cancel
+      } catch (error: Exception) {
+        playError = error.message.orEmpty()
+      } finally {
+        resolving = false
+      }
+    }
+  }
+
+  val year = item.year?.toString()
+  val type = if (showType) stringResource(if (item.kind == MediaKind.series) R.string.media_card_tv_series else R.string.media_card_movie) else null
+  val subtitle = listOfNotNull(year, type).joinToString(" · ")
+  val spoken = (listOf(item.name) + listOfNotNull(subtitle, if (composed == null) null else genre).filter { it.isNotEmpty() })
+    .joinToString(", ")
+  val goTo = stringResource(if (item.kind == MediaKind.series) R.string.media_card_go_to_series else R.string.media_card_go_to_movie)
+  val playLabel = stringResource(R.string.media_card_play)
+
+  Box(modifier.width(width)) {
+    Column(
+      Modifier
+        .width(width)
+        .testTag(catalog?.let { "media-card-${it.id}" } ?: "poster-${item.id}")
+        .cardButton(
+          onClick = ::open,
+          onClickLabel = stringResource(R.string.media_card_open_hint),
+          onPressBegan = pressBegan,
+          onLongClick = { menuOpen = true },
+          onLongClickLabel = stringResource(R.string.media_card_options),
+        )
+        .semantics {
+          contentDescription = spoken
+          customActions = listOf(CustomAccessibilityAction(playLabel) { play(); true })
+        },
+    ) {
+      PosterFace(
+        item = item,
+        width = width,
+        composed = composed,
+        composedAlpha = { composedAlpha.value },
+        genre = genre,
+        posterSources = posterSources,
+      )
+      Column(
+        Modifier
+          .padding(top = Spacing.s)
+          .width(width)
+          .clearAndSetSemantics {},
+        verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+      ) {
+        Text(
+          item.name,
+          style = TypeRole.cardTitle.style,
+          color = NavigatorTheme.palette.foreground,
+          maxLines = titleLines,
+          overflow = TextOverflow.Ellipsis,
+        )
+        if (subtitle.isNotEmpty()) {
+          Text(
+            subtitle,
+            style = TypeRole.cardSubtitle.style.copy(fontFeatureSettings = "tnum"),
+            color = NavigatorTheme.palette.mutedForeground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+    }
+    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+      DropdownMenuItem(
+        text = { Text(goTo) },
+        leadingIcon = { LucideIcon(Lucide.info, size = ControlMetrics.iconSize) },
+        onClick = {
+          menuOpen = false
+          open()
+        },
+        modifier = Modifier.testTag("poster-menu-details"),
+      )
+      DropdownMenuItem(
+        text = { Text(playLabel) },
+        leadingIcon = { LucideIcon(Lucide.play, size = ControlMetrics.iconSize, filled = true) },
+        enabled = !resolving,
+        onClick = {
+          menuOpen = false
+          play()
+        },
+        modifier = Modifier.testTag("poster-menu-play"),
+      )
+    }
+    playError?.let { message ->
+      AlertDialog(
+        onDismissRequest = { playError = null },
+        confirmButton = { TextButton(onClick = { playError = null }) { Text(stringResource(R.string.media_card_ok)) } },
+        title = { Text(stringResource(R.string.media_card_play_failed)) },
+        text = { Text(message) },
+      )
+    }
+  }
+}
+
+/** A textless poster and the logo drawn over it. */
+private data class ComposedPoster(val poster: String, val logo: String?)
+
+/**
+ * The textless poster and logo, when the title has them or a lookup found
+ * them. With no textless poster, a textless backdrop cropped to 2:3 stands
+ * in, but only under a logo: a scene with the title in plain text reads
+ * worse than the studio poster.
+ */
+private fun composedArtwork(title: CatalogTitle?, found: CardArtwork?): ComposedPoster? {
+  title ?: return null
+  title.textlessPoster?.let { return ComposedPoster(it, title.logo ?: found?.logo) }
+  val logo = found?.logo ?: title.logo
+  found?.textlessPoster?.let { return ComposedPoster(it, logo) }
+  val crop = (found?.textlessBackdrop ?: title.textlessBackdrop)?.let(PosterCrop::url)
+  if (logo != null && crop != null) return ComposedPoster(crop, logo)
+  return null
+}
+
+@Composable
+private fun PosterFace(
+  item: MediaItem,
+  width: Dp,
+  composed: ComposedPoster?,
+  composedAlpha: () -> Float,
+  genre: String?,
+  posterSources: List<String>,
+) {
+  val shape = RoundedCornerShape(Radius.large)
+  val height = (width.value * 1.5f).roundToInt().dp
+  Box(
+    Modifier
+      .size(width, height)
+      .clip(shape)
+      .clearAndSetSemantics {},
+  ) {
+    if (composed == null || composedAlpha() < 1f) {
+      ArtworkImage(sources = posterSources, identity = item.id, shape = shape, modifier = Modifier.matchParentSize())
+    }
+    if (composed != null) {
+      // the composed poster is always dark, so its wordmark treats logos for a dark surface.
+      CompositionLocalProvider(LocalPalette provides Palette.dark) {
+        Box(
+          Modifier
+            .matchParentSize()
+            .graphicsLayer { alpha = composedAlpha() },
+        ) {
+          ProgressiveArtwork(
+            sources = listOf(composed.poster),
+            quality = ArtworkQuality.poster,
+            identity = item.id,
+            modifier = Modifier.matchParentSize(),
+          )
+          Column(
+            Modifier
+              .align(Alignment.BottomCenter)
+              .padding(bottom = (width.value * (if (genre == null) 0.1f else 0.07f)).roundToInt().dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy((width.value * 0.055f).roundToInt().dp),
+          ) {
+            TitleWordmark(
+              url = composed.logo,
+              title = item.name,
+              slot = DpSize((width.value * 0.8f).roundToInt().dp, (width.value * 0.34f).roundToInt().dp),
+              alignment = Alignment.BottomCenter,
+              fallbackRole = TypeRole.resumeWordmarkFallback,
+              fallbackColor = Color.White,
+              opticalSize = { aspect, bounds -> Wordmark.posterCardSize(width.value.toDouble(), aspect, bounds) },
+            )
+            if (genre != null) GenreLabel(genre)
+          }
+          Box(
+            Modifier
+              .matchParentSize()
+              .border(1.dp, NavigatorTheme.palette.imageOutline, shape),
+          )
+        }
+      }
+    }
+  }
+}
+
+/** The genre under a composed poster's logo. The card has a fixed size, so it grows with font size only one step. */
+@Composable
+private fun GenreLabel(genre: String) {
+  val density = LocalDensity.current
+  CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.15f))) {
+    Text(
+      genre,
+      style = TypeRole.chip.style.copy(
+        shadow = Shadow(Color.Black.copy(alpha = 0.4f), offset = Offset(0f, density.density), blurRadius = 4 * density.density),
+      ),
+      color = Color.White.copy(alpha = 0.8f),
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
+/**
+ * A loading stand-in the size of a [MediaCard]: the poster, a title bar on
+ * the title's line and, with [subtitle], a shorter bar on the year's line,
+ * so real cards replace it without moving. Hide groups of skeletons from
+ * TalkBack and label the group instead ("Loading results").
+ */
+@Composable
+fun PosterCardSkeleton(width: Dp, modifier: Modifier = Modifier, subtitle: Boolean = true) {
+  val palette = NavigatorTheme.palette
+  val density = LocalDensity.current
+  Column(modifier.width(width), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+    Box(
+      Modifier
+        .padding(bottom = Spacing.s - Spacing.xxs)
+        .size(width, width * 1.5f)
+        .background(palette.skeleton, RoundedCornerShape(Radius.large)),
+    )
+    SkeletonBar(width * 0.8f, 12.dp, with(density) { TypeRole.cardTitle.style.lineHeight.toDp() })
+    if (subtitle) SkeletonBar(width * 0.45f, 10.dp, with(density) { TypeRole.cardSubtitle.style.lineHeight.toDp() })
+  }
+}
+
+@Composable
+private fun SkeletonBar(width: Dp, height: Dp, line: Dp) {
+  Box(Modifier.height(line), contentAlignment = Alignment.CenterStart) {
+    Box(
+      Modifier
+        .size(width, height)
+        .background(NavigatorTheme.palette.skeleton, RoundedCornerShape(height / 2)),
+    )
+  }
+}
+
+/**
+ * Card artwork lookups for titles without a textless poster, shared by
+ * every card, so a title in several rows looks up once. A failed lookup is
+ * not kept, so the next card tries again.
+ */
+object CardArtworkCache {
+  private val mutex = Mutex()
+  private val found = HashMap<String, CardArtwork>()
+  private val pending = HashMap<String, Deferred<CardArtwork?>>()
+
+  // lookups outlive the card that started them, so a card scrolled away still fills the cache.
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+  suspend fun artwork(key: String, lookup: suspend () -> CardArtwork?): CardArtwork? {
+    val task = mutex.withLock {
+      found[key]?.let { return it }
+      pending.getOrPut(key) { scope.async { lookup() } }
+    }
+    val artwork = task.await()
+    mutex.withLock {
+      if (pending[key] === task) pending.remove(key)
+      if (artwork != null) {
+        if (found.size >= 600) found.clear()
+        found[key] = artwork
+      }
+    }
+    return artwork
+  }
+}
+
+// MARK: Continue Watching card
+
+/**
+ * A dark 16:9 resume card (`mobile/components/home/continue-watching.tsx`),
+ * ported from `ContinueCard` in `MediaCards.swift`: the backdrop with a lower
+ * blur, the title's logo centered (or its name when there is none), and a
+ * row with the progress track, the episode code and the time left. Tapping
+ * opens the saved title or episode; it presses to 98.5%. Long press opens
+ * Resume, the title page and Remove.
+ *
+ * TalkBack reads "Resume Severance, S2 • E3, 37 minutes left", with Resume,
+ * the title page and Remove as custom actions. [remove] hides the card at
+ * once; the feed then asks the server.
+ */
+@Composable
+fun ContinueCard(
+  entry: ContinueWatchingEntry,
+  width: Dp,
+  modifier: Modifier = Modifier,
+  remove: () -> Unit,
+) {
+  val inspection = LocalInspectionMode.current
+  val container = if (inspection) null else LocalAppContainer.current
+  val router = if (inspection) null else LocalAppRouter.current
+  val haptics = LocalHaptics.current
+  val density = LocalDensity.current.density
+  val titleRevision = container?.metadataSettings?.titleRevision?.collectAsStateWithLifecycle()?.value ?: 0
+  // read so the server backdrop follows sign in.
+  val service = container?.appModel?.service?.collectAsStateWithLifecycle()?.value
+
+  var detail by remember(entry.id) { mutableStateOf<CatalogTitle?>(null) }
+  var detailRevision by remember(entry.id) { mutableStateOf<Int?>(null) }
+  var menuOpen by remember { mutableStateOf(false) }
+  LaunchedEffect(entry.id, titleRevision) {
+    container ?: return@LaunchedEffect
+    // drop the old provider's copy before the new one loads.
+    if (detailRevision != titleRevision) {
+      detail = null
+      detailRevision = titleRevision
+    }
+    entry.entry.loadHomeDetail(container.metadataSettings.client) { detail = it }
+  }
+
+  val item = entry.playableItem
+  val catalog = CatalogTitle.merge(entry.entry.title, detail) ?: entry.entry.title
+  val title = catalog.name
+  val height = (width.value * 9 / 16).roundToInt().dp
+  val shape = RoundedCornerShape(Radius.card)
+  // mobile's resumeArtwork: a textless backdrop first, then the ordinary
+  // backdrop and poster, at the 16:9 card size.
+  val artwork = remember(catalog, detail, entry, width, density, service) {
+    (
+      ArtworkURL.candidates(listOf(catalog.textlessBackdrop), ArtworkURL.Usage.episode) +
+        ArtworkURL.candidates(
+          listOf(detail?.backdrop, entry.entry.title.backdrop, detail?.poster, entry.entry.title.poster),
+          ArtworkURL.Usage.episode,
+        ) +
+        listOfNotNull(service?.let { container?.appModel?.artworkURL(item.backdrop, width.value, density) })
+      ).distinct()
+  }
+  val logo = catalog.logo ?: "https://images.metahub.space/logo/medium/${catalog.id}/img"
+  val pageArtwork = remember(catalog, logo) { catalogTitleArtwork(catalog).copy(logo = logo) }
+  val pressBegan = rememberTitlePrefetch(entry.entry.title, artwork = pageArtwork)
+  val zoomID = "continue-${item.id}"
+
+  fun open() {
+    haptics.play(HapticFeedback.selection)
+    // the card's logo is already decoded; the backdrop is the full-size one the title page draws.
+    router?.open(Route.title(item), zoomSourceID = zoomID, artwork = pageArtwork)
+  }
+
+  fun resume() {
+    haptics.play(HapticFeedback.selection)
+    router?.open(Route.Player(item))
+  }
+
+  val spoken = buildList {
+    add(
+      stringResource(
+        if ((entry.progress ?: 0.0) > 0) R.string.continue_card_resume_title else R.string.continue_card_play_title,
+        title,
+      ),
+    )
+    entry.caption?.let(::add)
+    entry.timeLeft?.spoken?.let(::add)
+  }.joinToString(", ")
+  val resumeLabel = stringResource(R.string.continue_card_resume)
+  val goTo = stringResource(if (item.kind == MediaKind.episode) R.string.media_card_go_to_series else R.string.media_card_go_to_movie)
+  val removeLabel = stringResource(R.string.continue_card_remove)
+
+  Box(modifier) {
+    Box(
+      Modifier
+        .testTag("continue-${item.id}")
+        .cardButton(
+          onClick = ::open,
+          scale = Motion.episodePressScale,
+          onPressBegan = pressBegan,
+          onLongClick = { menuOpen = true },
+          onLongClickLabel = stringResource(R.string.media_card_options),
+        )
+        .semantics {
+          contentDescription = spoken
+          customActions = listOf(
+            CustomAccessibilityAction(resumeLabel) { resume(); true },
+            CustomAccessibilityAction(goTo) { open(); true },
+            CustomAccessibilityAction(removeLabel) { remove(); true },
+          )
+        },
+    ) {
+      // the card is always dark, whatever the theme.
+      CompositionLocalProvider(LocalPalette provides Palette.dark) {
+        Box(
+          Modifier
+            .size(width, height)
+            .clip(shape)
+            .border(1.dp, FixedPalette.Resume.outline, shape)
+            .clearAndSetSemantics {},
+        ) {
+          ProgressiveArtwork(
+            sources = artwork,
+            quality = ArtworkQuality.resume,
+            identity = item.id,
+            modifier = Modifier.matchParentSize(),
+          )
+          TitleWordmark(
+            url = logo,
+            title = title,
+            slot = DpSize((width.value * 0.78f).roundToInt().dp, (width.value * 0.2025f).roundToInt().dp),
+            alignment = Alignment.Center,
+            fallbackRole = TypeRole.resumeWordmarkFallback,
+            fallbackColor = Color.White,
+            modifier = Modifier
+              .align(Alignment.Center)
+              .padding(horizontal = Spacing.l),
+          )
+          ResumeStatus(entry, Modifier.align(Alignment.BottomStart))
+        }
+      }
+    }
+    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+      DropdownMenuItem(
+        text = {
+          Column {
+            Text(resumeLabel)
+            entry.resumeMenuSubtitle?.let {
+              Text(it, style = TypeRole.footnote.style, color = NavigatorTheme.palette.mutedForeground)
+            }
+          }
+        },
+        leadingIcon = { LucideIcon(Lucide.play, size = ControlMetrics.iconSize, filled = true) },
+        onClick = {
+          menuOpen = false
+          resume()
+        },
+        modifier = Modifier.testTag("continue-resume"),
+      )
+      DropdownMenuItem(
+        text = { Text(goTo) },
+        leadingIcon = { LucideIcon(Lucide.info, size = ControlMetrics.iconSize) },
+        onClick = {
+          menuOpen = false
+          open()
+        },
+        modifier = Modifier.testTag("continue-view-details"),
+      )
+      val destructive = NavigatorTheme.palette.destructive
+      DropdownMenuItem(
+        text = { Text(removeLabel, color = destructive) },
+        leadingIcon = { LucideIcon(Lucide.circleMinus, size = ControlMetrics.iconSize, tint = destructive) },
+        onClick = {
+          menuOpen = false
+          remove()
+        },
+        modifier = Modifier.testTag("continue-remove"),
+      )
+    }
+  }
+}
+
+/** The play icon, progress track, episode code and time left along the card's foot. */
+@Composable
+private fun ResumeStatus(entry: ContinueWatchingEntry, modifier: Modifier = Modifier) {
+  val text = FixedPalette.Resume.text
+  CompositionLocalProvider(LocalContentColor provides text) {
+    ProvideTextStyle(TypeRole.footnote.style.copy(color = text)) {
+      Row(
+        modifier
+          .fillMaxWidth()
+          .padding(start = Spacing.m, end = Spacing.m, top = 6.dp, bottom = Spacing.m),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        // the leading group takes the room left by the time, so a long code truncates instead of the time.
+        Row(
+          Modifier.weight(1f),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          LucideIcon(Lucide.play, size = 12.dp, filled = true, tint = text)
+          entry.progress?.let { progress ->
+            Box(
+              Modifier
+                .size(36.dp, 4.dp)
+                .clip(CircleShape)
+                .background(FixedPalette.Resume.track),
+            ) {
+              Box(
+                Modifier
+                  .fillMaxHeight()
+                  .width(36.dp * progress.coerceIn(0.0, 1.0).toFloat())
+                  .background(FixedPalette.Resume.fill, CircleShape),
+              )
+            }
+          }
+          entry.caption?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        entry.timeLeft?.let {
+          // tabular figures keep the time from shifting width as it counts down.
+          Text(it.label, maxLines = 1, style = TypeRole.footnote.style.copy(color = text, fontFeatureSettings = "tnum"))
+        }
+      }
+    }
+  }
+}
+
+// MARK: Summaries
+
+/**
+ * The title's public metadata, as mobile's title query reads it: the cached
+ * copy at once, then a fresh one, from Swift's `CatalogEntry.loadHomeDetail`
+ * (HomeView.swift). Home copy (genres, logo) comes from this, not from the
+ * library summary. [metadata] is the selected provider's client, so the
+ * copy matches the title page.
+ */
+suspend fun CatalogEntry.loadHomeDetail(metadata: MetadataClient, update: (CatalogTitle) -> Unit) {
+  // with jellyfin as the source, a library title already carries the
+  // server's copy and artwork. a provider copy would replace them.
+  if (metadata.usesLibraryMetadata && libraryItemID != null) return
+  runCatchingCancellable { metadata.cachedTitle(kind = title.kind, imdbID = title.id) }.getOrNull()?.let(update)
+  runCatchingCancellable { metadata.title(kind = title.kind, imdbID = title.id) }.getOrNull()?.let(update)
+}
+
+/** The library summary the router and title page accept, from Swift's `CatalogEntry.homeItem` (HomeView.swift). */
+val CatalogEntry.homeItem: MediaItem
+  get() = MediaItem(
+    id = libraryItemID ?: title.id,
+    kind = if (title.kind == CatalogKind.movie) MediaKind.movie else MediaKind.series,
+    name = title.name,
+    overview = title.overview,
+    year = title.year,
+    officialRating = title.certification,
+    communityRating = title.imdbRating,
+    genres = title.genres ?: emptyList(),
+  )
+
+/** A catalog title as a media summary, from Swift's `CatalogTitle.mediaSummary` (SearchView.swift). */
+val CatalogTitle.mediaSummary: MediaItem
+  get() = MediaItem(
+    id = id,
+    kind = if (kind == CatalogKind.movie) MediaKind.movie else MediaKind.series,
+    name = name,
+    overview = overview,
+    year = year,
+    officialRating = certification,
+    communityRating = imdbRating,
+    genres = genres ?: emptyList(),
+  )
+
+// MARK: Previews
+
+private val previewTitle = CatalogTitle(
+  id = "tt11280740",
+  kind = CatalogKind.series,
+  name = "Severance",
+  year = 2022,
+  genres = listOf("Drama", "Mystery"),
+)
+
+@Preview
+@Composable
+private fun MediaCardPreview() {
+  NavigatorTheme(darkTheme = true) {
+    Row(
+      Modifier
+        .background(NavigatorTheme.palette.background)
+        .padding(Spacing.l),
+      horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+    ) {
+      MediaCard(item = previewTitle.mediaSummary, width = 132.dp, showType = true)
+      MediaCard(
+        item = MediaItem(id = "1", kind = MediaKind.movie, name = "The Grand Budapest Hotel", year = 2014),
+        width = 132.dp,
+        titleLines = 2,
+      )
+      PosterCardSkeleton(width = 132.dp)
+    }
+  }
+}
+
+@Preview
+@Composable
+private fun ContinueCardPreview() {
+  NavigatorTheme(darkTheme = false) {
+    Box(
+      Modifier
+        .background(NavigatorTheme.palette.background)
+        .padding(Spacing.l),
+    ) {
+      ContinueCard(
+        entry = ContinueWatchingEntry(
+          entry = CatalogEntry(title = previewTitle, libraryItemID = "episode"),
+          playableItem = MediaItem(
+            id = "episode",
+            kind = MediaKind.episode,
+            name = "Hello, Ms. Cobel",
+            seriesID = "series",
+            seriesName = "Severance",
+            seasonNumber = 2,
+            episodeNumber = 1,
+          ),
+          coordinates = EpisodeCoordinates(season = 2, episode = 1),
+          state = ContinueWatchingEntry.State.resume,
+          positionSeconds = 1_200.0,
+          durationSeconds = 3_300.0,
+        ),
+        width = 264.dp,
+        remove = {},
+      )
+    }
+  }
+}

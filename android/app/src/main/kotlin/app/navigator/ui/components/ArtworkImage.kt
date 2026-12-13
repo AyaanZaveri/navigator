@@ -29,7 +29,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import app.navigator.core.AppModel
 import app.navigator.core.ArtworkRetry
+import app.navigator.core.ArtworkSize
+import app.navigator.core.ImageRef
 import app.navigator.core.Lucide
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
@@ -162,6 +165,17 @@ fun ArtworkImage(
       )
     }
   }
+}
+
+/**
+ * A sized server image URL, as Swift's `AppModel.artworkURL`. Requests a
+ * width tier for the physical pixel width, so the same card asks for the
+ * same URL every time. Null without a signed-in server.
+ */
+fun AppModel.artworkURL(ref: ImageRef?, points: Float, scale: Float): String? {
+  ref ?: return null
+  val service = service.value ?: return null
+  return service.imageURL(ref, maxWidth = ArtworkSize.tier((points * scale).toDouble()))
 }
 
 @Preview

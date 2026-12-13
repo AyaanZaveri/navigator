@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- poster cards, as MediaCards.swift -->
+    <string name="media_card_open_hint">Open title details</string>
+    <string name="media_card_options">Show options</string>
+    <string name="media_card_movie">Movie</string>
+    <string name="media_card_tv_series">TV series</string>
+    <string name="media_card_go_to_series">Go to series</string>
+    <string name="media_card_go_to_movie">Go to movie</string>
+    <string name="media_card_play">Play</string>
+    <string name="media_card_play_failed">Could not start playback</string>
+    <string name="media_card_ok">OK</string>
+
+    <!-- continue watching cards -->
+    <string name="continue_card_resume">Resume</string>
+    <string name="continue_card_resume_title">Resume %1$s</string>
+    <string name="continue_card_play_title">Play %1$s</string>
+    <string name="continue_card_remove">Remove from continue watching</string>
+</resources>

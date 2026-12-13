@@ -3,7 +3,9 @@ package app.navigator.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -418,9 +420,12 @@ internal fun Modifier.indicationFrom(interaction: MutableInteractionSource, colo
  * back on a 300ms one. No ripple, as mobile DESIGN.md asks for media cards.
  * Off with [pressScale] false and with reduce motion. [onPressBegan] runs
  * when the finger lands, so the page the card opens can start loading.
+ * [onLongClick] opens the card's menu (the Swift context menu), with an
+ * impact haptic.
  *
  *     Column(Modifier.cardButton(onClick = { router.open(Route.title(item)) })) { ... }
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.cardButton(
   onClick: () -> Unit,
@@ -429,6 +434,8 @@ fun Modifier.cardButton(
   scale: Float = Motion.cardPressScale,
   onPressBegan: (() -> Unit)? = null,
   haptic: HapticFeedback = HapticFeedback.none,
+  onLongClick: (() -> Unit)? = null,
+  onLongClickLabel: String? = null,
 ): Modifier {
   val haptics = LocalHaptics.current
   val interaction = remember { MutableInteractionSource() }
@@ -449,7 +456,19 @@ fun Modifier.cardButton(
       scaleY = current
     }
     .focusRing(interaction, RoundedCornerShape(Radius.card))
-    .clickable(interactionSource = interaction, indication = null, onClickLabel = onClickLabel, role = Role.Button) {
+    .combinedClickable(
+      interactionSource = interaction,
+      indication = null,
+      onClickLabel = onClickLabel,
+      role = Role.Button,
+      onLongClickLabel = onLongClickLabel,
+      onLongClick = onLongClick?.let { longClick ->
+        {
+          haptics.play(HapticFeedback.impact)
+          longClick()
+        }
+      },
+    ) {
       haptics.play(haptic)
       onClick()
     }

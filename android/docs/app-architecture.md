@@ -56,6 +56,14 @@ All live in `app.navigator.ui.components` and keep the Swift names.
 | `GroupedList`, `groupedSection` | Settings-style grouped lists. |
 | `NavigatorMark` | The Navigator logo mark. |
 | `Modifier.focusRing` | Focus ring for clickables that pass `indication = null`. |
+| `MediaCard`, `PosterCardSkeleton`, `ContinueCard` | Poster and Continue Watching cards: press scale, long-press menu, TalkBack custom actions. |
+| `HorizontalRail`, `MediaSection` | Keyed `LazyRow` rails that start at the gutter and snap to cards. |
+| `ProgressiveArtwork`, `ArtworkScrim` | Backdrops with masked blur planes toward the bottom and the readability scrim. |
+| `TitleWordmark` | A title logo fitted to its slot by visible ink, with the light-mode plain logo and the text fallback. |
+| `FlowLayout` | A wrapping row on `FlowRow`. |
+| `rememberTitlePrefetch` | Warms a card's title page while the card is composed. Returns the `onPressBegan` callback for `cardButton`. |
+
+`ImagePipeline.shared` (blur derivatives, logo measurements), `PlainLogos.shared` and `TitlePrefetch.shared` mirror the Swift singletons. `AppContainer.create` installs the first two; they are null in previews. Poster crops (`PosterCrop.url`) are image URLs that a Coil fetcher on the shared loader makes. The title screen sets `TitlePrefetch.shared.page` to its own backdrop, logo and first-load rules.
 
 Every component has a `@Preview`. Each interactive one has a 48dp touch target.
 
