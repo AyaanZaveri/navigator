@@ -215,15 +215,27 @@ object ElasticOverscrollMath {
   }
 
   /**
-   * Peak bounce distance in dp when a fling reaches an edge with no hero zoom:
-   * the bottom of any list, or the top of a list without artwork. Smaller
-   * than the hero bounce, as UIScrollView's. Returns `0f` below `0.35 dp/ms`.
-   * [limitDp] is that edge's drag limit, so a bounce never passes a pull.
+   * The outward velocity (dp/s) a fling carries past an edge with no hero
+   * zoom: the bottom of any list, or the top of a list without artwork.
+   *
+   * As UIScrollView does, the content keeps the fling's speed past the edge
+   * and a critically damped spring ([RELEASE_STIFFNESS]) turns it back, so
+   * the bounce is one continuous motion and not a stop, a rise and a fall.
+   * Such a spring peaks at `v / (omega * e)`, so the speed is capped where
+   * the peak would pass [EDGE_MOMENTUM_MAX_DP] or 70% of [limitDp].
+   * Returns `0f` below `0.35 dp/ms`.
    */
-  fun edgeMomentumPeak(speedDpPerMs: Float, limitDp: Float): Float {
-    if (speedDpPerMs < MOMENTUM_SPEED_THRESHOLD_DP_PER_MS) return 0f
-    return min(min(EDGE_MOMENTUM_MAX_DP, limitDp * 0.7f), speedDpPerMs * 8f)
+  fun edgeBounceVelocity(speedDpPerSec: Float, limitDp: Float): Float {
+    if (speedDpPerSec / 1000f < MOMENTUM_SPEED_THRESHOLD_DP_PER_MS) return 0f
+    val peak = min(EDGE_MOMENTUM_MAX_DP, limitDp * 0.7f)
+    return min(speedDpPerSec, peak * sqrt(RELEASE_STIFFNESS) * E)
   }
+
+  /** The farthest a critically damped spring at [stiffness] travels from rest after starting at [velocity]. */
+  fun criticalSpringPeak(velocity: Float, stiffness: Float = RELEASE_STIFFNESS): Float =
+    velocity / (sqrt(stiffness) * E)
+
+  private const val E: Float = 2.7182817f
 
   /**
    * Backdrop zoom scale anchored at the top edge (`TransformOrigin(0.5f, 0f)`),
@@ -415,15 +427,17 @@ class ElasticOverscrollEffect(
     val artDp = artworkHeightDp
     val leftoverY = velocity.y - consumed.y
     if (leftoverY == 0f) return
-    val speedDpPerMs = (abs(leftoverY) / density) / 1000f
-    val peakDp = when {
-      leftoverY > 0f && artDp > 0f -> ElasticOverscrollMath.momentumPeak(speedDpPerMs, artDp)
-      leftoverY > 0f -> ElasticOverscrollMath.edgeMomentumPeak(speedDpPerMs, ElasticOverscrollMath.topLimitDp(artDp))
-      else -> -ElasticOverscrollMath.edgeMomentumPeak(speedDpPerMs, ElasticOverscrollMath.bottomLimitDp(artDp))
+    val speedDpPerSec = abs(leftoverY) / density
+    if (leftoverY > 0f && artDp > 0f) {
+      // the hero top keeps mobile's rise and soft return, which carries the backdrop zoom.
+      val peakDp = ElasticOverscrollMath.momentumPeak(speedDpPerSec / 1000f, artDp)
+      if (peakDp > 0f) animateMomentumBounce(peakPx = peakDp * density)
+      return
     }
-    if (peakDp != 0f) {
-      animateMomentumBounce(peakPx = peakDp * density)
-    }
+    // everywhere else the fling's own speed carries past the edge and springs back.
+    val limitDp = if (leftoverY > 0f) ElasticOverscrollMath.topLimitDp(artDp) else ElasticOverscrollMath.bottomLimitDp(artDp)
+    val outward = ElasticOverscrollMath.edgeBounceVelocity(speedDpPerSec, limitDp)
+    if (outward > 0f) animateEdgeBounce(velocityPx = (if (leftoverY > 0f) outward else -outward) * density)
   }
 
   private suspend fun settleRelease(startX: Float, startY: Float, velocity: Velocity) {
@@ -466,6 +480,43 @@ class ElasticOverscrollEffect(
               if (myGen == generation) offsetXPx = 0f
             }
           }
+        }
+        launched = job
+        settleJob = job
+        job.join()
+      }
+    } catch (cancel: CancellationException) {
+      throw cancel
+    } finally {
+      if (settleJob === launched) {
+        settleJob = null
+        settling = false
+      }
+    }
+  }
+
+  /** A critically damped spring from rest at the edge, launched at [velocityPx] px/s. */
+  private suspend fun animateEdgeBounce(velocityPx: Float) {
+    cancelSettle()
+    val myGen = generation
+    val spec = spring<Float>(
+      dampingRatio = Spring.DampingRatioNoBouncy,
+      stiffness = ElasticOverscrollMath.RELEASE_STIFFNESS,
+      visibilityThreshold = 0.1f,
+    )
+    var launched: Job? = null
+    try {
+      settling = true
+      coroutineScope {
+        val job = launch {
+          AnimationState(initialValue = 0f, initialVelocity = velocityPx).animateTo(0f, spec) {
+            if (myGen != generation) {
+              cancelAnimation()
+              return@animateTo
+            }
+            offsetYPx = value
+          }
+          if (myGen == generation) offsetYPx = 0f
         }
         launched = job
         settleJob = job

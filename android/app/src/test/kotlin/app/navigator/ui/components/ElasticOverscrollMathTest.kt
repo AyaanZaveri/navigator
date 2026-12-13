@@ -220,12 +220,14 @@ class ElasticOverscrollMathTest {
   }
 
   @Test
-  fun edgeMomentumPeakIsSmallAndCapped() {
-    assertEquals(0f, ElasticOverscrollMath.edgeMomentumPeak(0.34f, 40f))
-    assertClose(0.5f * 8f, ElasticOverscrollMath.edgeMomentumPeak(0.5f, 40f))
-    // a hard fling stops at 70% of the edge's drag limit, and never past 28 dp.
-    assertClose(28f, ElasticOverscrollMath.edgeMomentumPeak(10f, 40f))
-    assertClose(14f, ElasticOverscrollMath.edgeMomentumPeak(10f, 20f))
-    assertClose(28f, ElasticOverscrollMath.edgeMomentumPeak(10f, 80f))
+  fun edgeBounceCarriesTheFlingSpeedUpToAPeakCap() {
+    assertEquals(0f, ElasticOverscrollMath.edgeBounceVelocity(340f, 40f))
+    // a gentle arrival keeps its own speed past the edge.
+    assertEquals(600f, ElasticOverscrollMath.edgeBounceVelocity(600f, 40f))
+    // a hard fling is capped where the spring would pass 28 dp.
+    val hard = ElasticOverscrollMath.edgeBounceVelocity(20_000f, 40f)
+    assertClose(28f, ElasticOverscrollMath.criticalSpringPeak(hard))
+    // a short edge caps at 70% of its drag limit.
+    assertClose(14f, ElasticOverscrollMath.criticalSpringPeak(ElasticOverscrollMath.edgeBounceVelocity(20_000f, 20f)))
   }
 }
