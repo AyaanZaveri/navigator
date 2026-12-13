@@ -1,59 +1,556 @@
 package app.navigator.ui.home
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.navigator.LocalAppContainer
 import app.navigator.R
+import app.navigator.core.AppModel
+import app.navigator.core.ArtworkURL
+import app.navigator.core.CatalogEntry
+import app.navigator.core.CatalogSection
+import app.navigator.core.ContinueWatchingEntry
+import app.navigator.core.HomeStore
+import app.navigator.core.LibraryHomeContent
+import app.navigator.core.MediaItem
+import app.navigator.core.MediaKind
+import app.navigator.ui.components.ArtworkQuality
+import app.navigator.ui.components.ContinueCard
+import app.navigator.ui.components.MediaCard
+import app.navigator.ui.components.MediaSection
+import app.navigator.ui.components.NavigatorButton
+import app.navigator.ui.components.PosterCardSkeleton
+import app.navigator.ui.components.ProgressiveArtwork
+import app.navigator.ui.components.homeItem
+import app.navigator.ui.navigation.AppTab
+import app.navigator.ui.navigation.LocalAppRouter
+import app.navigator.ui.navigation.LocalTabBarClearance
+import app.navigator.ui.signin.SignInScreen
+import app.navigator.ui.theme.LayoutMetrics
+import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
 import app.navigator.ui.theme.rememberLayoutMetrics
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.ceil
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Set once Home has offered sign in, as Swift's `@AppStorage`; swiping the sheet away is final. */
+private const val signInOfferedKey = "navigator.jellyfin-sign-in-offered"
 
 /**
- * The Home tab root. Screen slot for the Home agent.
+ * The Home tab root, ported from `HomeView.swift`: the full-bleed hero
+ * carousel under the status bar, Continue Watching and the catalog rails
+ * from `AppModel.homeStore`.
  *
- * Build: the port of `apple/Navigator/HomeView.swift`, `HeroCarousel.swift`
- * and `HeroMotion.swift`: the full-bleed hero carousel with page dots under
- * the status bar, Continue Watching and poster rails (`LazyRow` with keys),
- * driven by `AppModel.homeStore` (`LocalAppContainer.current.appModel`).
- * Signed out, offer sign in once: present `SignInScreen` in a bottom sheet
- * on phones, a dialog when `LayoutMetrics.isRoomy`.
- *
- * Contract: draw edge to edge (the hero runs under the status bar), reserve
- * `LocalTabBarClearance.current` at the end of the scroll content, open
- * titles with `LocalAppRouter.current.open(Route.title(item), artwork = ...)`,
- * and scroll to the top on `router.reselections` for `AppTab.home`.
+ * - Signing in or out, or a setting that changes the rows, swaps in a new
+ *   store. Home keeps the old rows until the new store has content and its
+ *   first hero backdrop is warm (at most 1.5 seconds), then crossfades.
+ * - Signed out, Home offers sign in once, on the first launch; Play on any
+ *   title offers it again. Phones get a bottom sheet, roomy windows a dialog.
+ * - Closing the player refreshes the rows, so Continue Watching is current.
+ * - Home does not pull to refresh (mobile DESIGN.md, Home).
  */
 @Composable
 fun HomeScreen() {
+  val container = LocalAppContainer.current
+  val model = container.appModel
+  val router = LocalAppRouter.current
   val metrics = rememberLayoutMetrics()
-  Column(
+  val density = LocalDensity.current.density
+  val next by model.homeStore.collectAsStateWithLifecycle()
+  val phase by model.phase.collectAsStateWithLifecycle()
+  val service by model.service.collectAsStateWithLifecycle()
+  val nextContent by next.content.collectAsStateWithLifecycle()
+  val nextError by next.error.collectAsStateWithLifecycle()
+
+  var shown by remember { mutableStateOf<HomeStore?>(null) }
+  // the new store whose first hero backdrop is warm, or that gave up waiting for it.
+  var readyStore by remember { mutableStateOf<HomeStore?>(null) }
+  val displayed = HomeSections.displayedStore(
+    shown = shown,
+    next = next,
+    shownHasContent = shown?.content?.value != null,
+    nextHasContent = nextContent != null,
+    nextHasError = nextError != null,
+    ready = readyStore,
+  )
+  SideEffect { if (shown !== displayed) shown = displayed }
+
+  LaunchedEffect(next) { next.load() }
+  LaunchedEffect(next, nextContent != null) {
+    // makes the new store's first backdrop ready to draw whole, so the
+    // crossfade lands on artwork and not on a blank hero.
+    val content = next.content.value ?: return@LaunchedEffect
+    if (readyStore === next) return@LaunchedEffect
+    val url = content.featured.firstOrNull()?.let { ArtworkURL.hero(it.title).firstOrNull() }
+    if (shown !== next && url != null && metrics.width > 0.dp) {
+      withTimeoutOrNull(1_500) {
+        ProgressiveArtwork.prewarm(url, ArtworkQuality.carousel, DpSize(metrics.width, metrics.heroHeight), density)
+      }
+    }
+    if (model.homeStore.value === next) readyStore = next
+  }
+
+  // closing the player sends its last progress; reload so Continue Watching matches.
+  LaunchedEffect(router) {
+    var previous = router.playback.request.value
+    router.playback.request.collect { current ->
+      if (previous != null && current == null && model.phase.value == AppModel.Phase.signedIn) {
+        launch { model.homeStore.value.refresh() }
+      }
+      previous = current
+    }
+  }
+
+  val settings = container.settingsStore
+  var offeredSignIn by remember { mutableStateOf(settings.getBoolean(signInOfferedKey) ?: false) }
+  var showsSignIn by rememberSaveable { mutableStateOf(false) }
+  LaunchedEffect(phase) {
+    if (phase == AppModel.Phase.signedOut && !offeredSignIn) {
+      showsSignIn = true
+    } else if (phase == AppModel.Phase.signedIn) {
+      showsSignIn = false
+    }
+  }
+
+  Box(
     Modifier
       .fillMaxSize()
-      .background(NavigatorTheme.palette.background)
-      .statusBarsPadding()
-      .padding(horizontal = metrics.gutter, vertical = Spacing.l),
+      .background(NavigatorTheme.palette.background),
   ) {
-    Text(
-      stringResource(R.string.home_title),
-      modifier = Modifier.semantics { heading() },
-      style = TypeRole.largeTitle.style,
-      color = NavigatorTheme.palette.foreground,
+    Crossfade(targetState = displayed, animationSpec = Motion.easeOut(300), label = "home store") { store ->
+      HomeStoreFeed(
+        store = store,
+        signedIn = service != null && store === next,
+        metrics = metrics,
+        signIn = { showsSignIn = true },
+      )
+    }
+  }
+
+  if (showsSignIn) {
+    SignInPresentation(roomy = metrics.isRoomy) {
+      showsSignIn = false
+      offeredSignIn = true
+      settings.setBoolean(signInOfferedKey, true)
+    }
+  }
+}
+
+/** One store's feed: its rows, retry and Continue Watching removal. */
+@Composable
+private fun HomeStoreFeed(store: HomeStore, signedIn: Boolean, metrics: LayoutMetrics, signIn: () -> Unit) {
+  val container = LocalAppContainer.current
+  val content by store.content.collectAsStateWithLifecycle()
+  val error by store.error.collectAsStateWithLifecycle()
+  val preferences by container.metadataSettings.preferences.collectAsStateWithLifecycle()
+  val scope = rememberCoroutineScope()
+  // continue watching cards hidden while their removal is sent.
+  var leaving by remember { mutableStateOf(emptySet<String>()) }
+  var removalError by remember { mutableStateOf<String?>(null) }
+
+  HomeFeed(
+    content = content,
+    error = error,
+    signedIn = signedIn,
+    metrics = metrics,
+    leaving = leaving,
+    usesLibraryMetadata = preferences.usesLibraryMetadata,
+    onRetry = { scope.launch { store.refresh() } },
+    onRemove = { entry ->
+      // the card leaves as soon as the menu closes, not after the server
+      // replies; a failed request brings it back.
+      if (entry.id !in leaving) {
+        leaving = leaving + entry.id
+        scope.launch {
+          try {
+            store.removeFromContinueWatching(entry)
+          } catch (cancel: CancellationException) {
+            throw cancel
+          } catch (failure: Exception) {
+            leaving = leaving - entry.id
+            removalError = failure.message ?: failure.toString()
+            return@launch
+          }
+          // the store dropped it already; clear the id so the title can come back the next time it is watched.
+          leaving = leaving - entry.id
+        }
+      }
+    },
+    signIn = signIn,
+  )
+
+  removalError?.let { message ->
+    AlertDialog(
+      onDismissRequest = { removalError = null },
+      confirmButton = { TextButton(onClick = { removalError = null }) { Text(stringResource(R.string.home_ok)) } },
+      title = { Text(stringResource(R.string.home_remove_failed)) },
+      text = { Text(message) },
     )
   }
 }
 
-@Preview
+/**
+ * The scrolling feed, from `HomeFeed` in `HomeView.swift`. Stateless apart
+ * from its scroll position, so previews can draw it with fake rows.
+ */
 @Composable
-private fun HomeScreenPreview() {
-  NavigatorTheme(darkTheme = true) { HomeScreen() }
+internal fun HomeFeed(
+  content: LibraryHomeContent?,
+  error: String?,
+  signedIn: Boolean,
+  metrics: LayoutMetrics,
+  leaving: Set<String>,
+  usesLibraryMetadata: Boolean,
+  onRetry: () -> Unit,
+  onRemove: (ContinueWatchingEntry) -> Unit,
+  signIn: () -> Unit,
+  modifier: Modifier = Modifier,
+  listState: LazyListState = rememberLazyListState(),
+) {
+  val router = if (LocalInspectionMode.current) null else LocalAppRouter.current
+  val reduceMotion = NavigatorTheme.reduceMotion
+  val clearance = LocalTabBarClearance.current
+  val heroState = HomeHeroState.of(content, error)
+  val resume = remember(content, leaving, signedIn) {
+    if (signedIn) HomeSections.resumeEntries(content, leaving) else emptyList()
+  }
+  val sections = remember(content) { content?.let { HomeSections.catalogs(it.sections) }.orEmpty() }
+  val firstRailGap = HomeSections.firstRailGap(metrics)
+  val railGap = HomeSections.railGap(metrics)
+  // read only while drawing the hero backdrop, so scrolling never recomposes the feed.
+  val scrolled = remember(listState) {
+    { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else 0f }
+  }
+
+  LaunchedEffect(router, listState) {
+    router?.reselections?.collect { tab -> if (tab == AppTab.home) listState.animateScrollToItem(0) }
+  }
+
+  LazyColumn(
+    state = listState,
+    modifier = modifier
+      .fillMaxSize()
+      .testTag("home"),
+    // the last rail clears the floating tab bar.
+    contentPadding = PaddingValues(bottom = clearance + Spacing.s),
+  ) {
+    item(key = "hero", contentType = "hero") {
+      when (heroState) {
+        HomeHeroState.carousel -> HeroCarousel(
+          items = content?.featured.orEmpty(),
+          metrics = metrics,
+          signIn = signIn,
+          scrolled = scrolled,
+        )
+        HomeHeroState.error -> HomeMessage(
+          title = stringResource(if (signedIn) R.string.home_error_library else R.string.home_error_featured),
+          message = stringResource(R.string.home_error_message),
+        ) {
+          NavigatorButton(onClick = onRetry, modifier = Modifier.testTag("home-retry")) {
+            Text(stringResource(R.string.home_retry))
+          }
+        }
+        HomeHeroState.loading -> HomeLoadingHero(metrics)
+        HomeHeroState.empty -> HomeMessage(
+          title = stringResource(if (signedIn) R.string.home_empty_library else R.string.home_empty_public),
+          message = if (signedIn) stringResource(R.string.home_empty_library_message) else null,
+        )
+      }
+    }
+
+    if (content != null) {
+      if (resume.isNotEmpty()) {
+        item(key = "continue", contentType = "continue") {
+          MediaSection(
+            title = stringResource(R.string.home_continue_watching),
+            id = "continue",
+            metrics = metrics,
+            items = resume,
+            key = { it.id },
+            contentType = { "continue" },
+            gutter = metrics.homeRailGutter,
+            modifier = Modifier.padding(top = firstRailGap, bottom = 16.dp),
+          ) { entry ->
+            ContinueCard(
+              entry = entry,
+              width = metrics.continueWidth,
+              // neighbors close the gap with one critically damped spring; reduce motion keeps a short ease.
+              modifier = Modifier.animateItem(
+                fadeInSpec = null,
+                placementSpec = if (reduceMotion) tween(200, easing = Motion.easeOutCurve) else Motion.removal(),
+                fadeOutSpec = if (reduceMotion) tween(200, easing = Motion.easeOutCurve) else Motion.removal(),
+              ),
+              remove = { onRemove(entry) },
+            )
+          }
+        }
+      }
+      itemsIndexed(sections, key = { _, section -> "section-${section.id}" }, contentType = { _, _ -> "rail" }) { index, section ->
+        val serverArtwork = HomeSections.showsServerArtwork(section, usesLibraryMetadata)
+        MediaSection(
+          title = section.name,
+          id = HomeSections.railID(section),
+          metrics = metrics,
+          items = section.items,
+          key = { it.id },
+          contentType = { "poster" },
+          gutter = metrics.homeRailGutter,
+          // rails keep 4dp under the cards for the press.
+          modifier = Modifier.padding(top = if (index == 0) firstRailGap else railGap, bottom = 4.dp),
+        ) { entry ->
+          // a title the library lacks opens the provider's title page.
+          MediaCard(
+            item = entry.homeItem,
+            width = metrics.posterWidth,
+            catalog = if (entry.libraryItemID == null) entry else null,
+            catalogPoster = entry.title.poster,
+            preferPressScale = true,
+            zoomSource = "${section.id}-${entry.id}",
+            artworkTitle = if (serverArtwork) null else entry.title,
+          )
+        }
+      }
+    } else if (error == null) {
+      item(key = "loading-rail", contentType = "loading-rail") {
+        HomeLoadingRail(metrics, Modifier.padding(top = firstRailGap))
+      }
+    }
+  }
 }
+
+/** A centered heading, note and action in place of the hero. */
+@Composable
+private fun HomeMessage(title: String, message: String?, action: (@Composable () -> Unit)? = null) {
+  Column(
+    Modifier
+      .fillMaxWidth()
+      .heightIn(min = 380.dp)
+      .padding(top = 64.dp)
+      .padding(horizontal = Spacing.xxxl),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(Spacing.l, Alignment.CenterVertically),
+  ) {
+    Text(
+      title,
+      modifier = Modifier.semantics { heading() },
+      style = TypeRole.sectionTitle.style,
+      color = NavigatorTheme.palette.foreground,
+      textAlign = TextAlign.Center,
+    )
+    if (message != null) {
+      Text(
+        message,
+        style = TypeRole.caption.style,
+        color = NavigatorTheme.palette.mutedForeground,
+        textAlign = TextAlign.Center,
+      )
+    }
+    action?.invoke()
+  }
+}
+
+/** The hero's loading stand-in: wordmark, facts, Play and dot rail silhouettes where the copy will sit. */
+@Composable
+private fun HomeLoadingHero(metrics: LayoutMetrics) {
+  val label = stringResource(R.string.home_loading_featured)
+  Column(
+    Modifier
+      .fillMaxWidth()
+      .height(metrics.heroHeight)
+      .padding(horizontal = metrics.heroPadding)
+      .padding(bottom = 28.dp)
+      .testTag("home-loading-hero")
+      .clearAndSetSemantics { contentDescription = label },
+    horizontalAlignment = if (metrics.isWide) Alignment.Start else Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom),
+  ) {
+    Placeholder(min(metrics.logoSize.width, 240.dp), 64.dp, 12.dp)
+    Placeholder(min(metrics.logoSize.width, 190.dp), 12.dp, 6.dp)
+    Placeholder(128.dp, 48.dp, 24.dp)
+    Placeholder(142.dp, 28.dp, 14.dp)
+  }
+}
+
+@Composable
+private fun Placeholder(width: Dp, height: Dp, radius: Dp) {
+  Box(
+    Modifier
+      .size(width, height)
+      .background(NavigatorTheme.palette.skeleton, RoundedCornerShape(radius)),
+  )
+}
+
+/** A loading rail: a heading bar and enough poster skeletons to fill the width. */
+@Composable
+private fun HomeLoadingRail(metrics: LayoutMetrics, modifier: Modifier = Modifier) {
+  val label = stringResource(R.string.home_loading_catalogs)
+  val cards = ceil(metrics.width.value / (metrics.posterWidth + metrics.railSpacing).value).toInt().coerceAtLeast(1)
+  Column(
+    modifier
+      .fillMaxWidth()
+      .clipToBounds()
+      .padding(start = metrics.homeRailGutter)
+      .testTag("home-loading-catalogs")
+      .clearAndSetSemantics { contentDescription = label },
+    verticalArrangement = Arrangement.spacedBy(Spacing.m),
+  ) {
+    Placeholder(144.dp, 18.dp, 5.dp)
+    // the row runs past the edge, as the real rail does.
+    Row(
+      Modifier.wrapContentWidth(Alignment.Start, unbounded = true),
+      horizontalArrangement = Arrangement.spacedBy(metrics.railSpacing),
+    ) {
+      repeat(cards) { PosterCardSkeleton(width = metrics.posterWidth, subtitle = false) }
+    }
+  }
+}
+
+/**
+ * Presents [SignInScreen] as mobile does: a bottom sheet on phones and a
+ * dialog on roomy windows. [onDismiss] runs once the sheet has slid away.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SignInPresentation(roomy: Boolean, onDismiss: () -> Unit) {
+  val palette = NavigatorTheme.palette
+  if (roomy) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+      Box(
+        Modifier
+          .padding(Spacing.xxl)
+          .widthIn(max = 480.dp)
+          .clip(RoundedCornerShape(Radius.plate))
+          .background(palette.background)
+          .imePadding(),
+      ) {
+        SignInScreen(onDismiss = onDismiss)
+      }
+    }
+  } else {
+    // hidden first, so the sheet slides up; no half-open stop, so the form shows whole.
+    val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+    val scope = rememberCoroutineScope()
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = palette.background) {
+      SignInScreen(
+        onDismiss = { scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() } },
+        modifier = Modifier.imePadding(),
+      )
+    }
+  }
+}
+
+// MARK: Previews
+
+private val previewContent = LibraryHomeContent(
+  featured = previewHeroItems,
+  sections = listOf(
+    CatalogSection(id = "jellyfin:recent-movies", name = "Recently added movies", items = previewHeroItems),
+    CatalogSection(id = "tmdb:trending", name = "Trending", items = previewHeroItems.reversed()),
+  ),
+  continueWatching = listOf(
+    ContinueWatchingEntry(
+      entry = previewHeroItems.first().copy(libraryItemID = "series"),
+      playableItem = MediaItem(id = "episode", kind = MediaKind.episode, name = "Hello, Ms. Cobel", seriesID = "series", seriesName = "Severance"),
+      coordinates = null,
+      state = ContinueWatchingEntry.State.resume,
+      positionSeconds = 1_200.0,
+      durationSeconds = 3_300.0,
+    ),
+  ),
+)
+
+@Composable
+private fun HomeFeedPreview(content: LibraryHomeContent?, error: String? = null, dark: Boolean = true) {
+  NavigatorTheme(darkTheme = dark) {
+    Box(Modifier.background(NavigatorTheme.palette.background)) {
+      HomeFeed(
+        content = content,
+        error = error,
+        signedIn = true,
+        metrics = LayoutMetrics(DpSize(390.dp, 844.dp)),
+        leaving = emptySet(),
+        usesLibraryMetadata = false,
+        onRetry = {},
+        onRemove = {},
+        signIn = {},
+      )
+    }
+  }
+}
+
+@Preview(widthDp = 390, heightDp = 844)
+@Composable
+private fun HomeScreenPreview() = HomeFeedPreview(previewContent)
+
+@Preview(widthDp = 390, heightDp = 844)
+@Composable
+private fun HomeLoadingPreview() = HomeFeedPreview(content = null, dark = false)
+
+@Preview(widthDp = 390, heightDp = 844)
+@Composable
+private fun HomeErrorPreview() = HomeFeedPreview(content = null, error = "offline")
+
+@Preview(widthDp = 390, heightDp = 844)
+@Composable
+private fun HomeEmptyPreview() = HomeFeedPreview(content = LibraryHomeContent())
