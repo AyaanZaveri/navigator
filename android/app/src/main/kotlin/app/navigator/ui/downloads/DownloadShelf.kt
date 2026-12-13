@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -57,13 +55,14 @@ import app.navigator.core.Lucide
 import app.navigator.core.MediaKind
 import app.navigator.core.Wordmark
 import app.navigator.ui.components.ArtworkImage
+import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.MenuDivider
 import app.navigator.ui.components.PosterCrop
 import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.TitleWordmark
-import app.navigator.ui.components.cardButton
-import app.navigator.ui.theme.ControlMetrics
+import app.navigator.ui.components.cardMenuButton
 import app.navigator.ui.theme.LocalPalette
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
@@ -186,9 +185,9 @@ fun DownloadTitle.transferAction(canResume: (String) -> Boolean): DownloadRingAc
  * small ring and the percent take the genre's place. Without a saved
  * backdrop, the saved poster shows as it is, with the ring in its corner.
  *
- * It presses to 97% with no ripple. Long press opens its menu (Play,
- * Pause or Resume, Show, Remove); TalkBack offers the same as custom
- * actions. Removal asks first, from a dialog the screen shows.
+ * It presses with no ripple. Press and hold lifts it with its menu (Play,
+ * Pause or Resume, Show, Remove) like home's posters; TalkBack offers the
+ * same as custom actions. Removal asks first, from a dialog the screen shows.
  */
 @Composable
 fun DownloadShelfCard(
@@ -206,7 +205,6 @@ fun DownloadShelfCard(
   val resources = LocalContext.current.resources
   val reduceMotion = NavigatorTheme.reduceMotion
   val phase = title.phase
-  var menuOpen by remember { mutableStateOf(false) }
 
   // keeps "Downloaded" on the card for a moment after the last file finishes, before the genre returns.
   var holdsRing by remember { mutableStateOf(false) }
@@ -245,11 +243,29 @@ fun DownloadShelfCard(
       Modifier
         .width(width)
         .testTag("download-title-${title.id}")
-        .cardButton(
+        // a poster: a hold shrinks it to 93% and lifts it with its menu, as home's cards.
+        .cardMenuButton(
           onClick = onOpen,
-          onClickLabel = stringResource(if (title.isSeries) R.string.downloads_card_hint_series else R.string.downloads_card_hint_movie),
-          onLongClick = { menuOpen = true },
+          label = title.name,
           onLongClickLabel = stringResource(R.string.downloads_card_options),
+          onClickLabel = stringResource(if (title.isSeries) R.string.downloads_card_hint_series else R.string.downloads_card_hint_movie),
+          holdScale = CardMenuDefaults.posterHoldScale,
+          bottomPadding = CardMenuDefaults.posterBottomPadding,
+          menu = {
+            if (next != null && playLabel != null) MenuItem(playLabel, Lucide.play, filled = true) { onPlay(next) }
+            if (transferLabel != null) {
+              val icon = when {
+                transfer == DownloadRingAction.pause -> Lucide.pause
+                failed -> Lucide.rotateCcw
+                else -> Lucide.download
+              }
+              MenuItem(transferLabel, icon, filled = transfer == DownloadRingAction.pause) {
+                if (transfer == DownloadRingAction.pause) onPause() else onResume()
+              }
+            }
+            MenuItem(showLabel, Lucide.info) { onOpen() }
+            DestructiveMenuItem(removeLabel, cancels = DownloadRemoval.cancels(title)) { onRemove() }
+          },
         )
         .semantics {
           contentDescription = spoken
@@ -278,33 +294,6 @@ fun DownloadShelfCard(
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
-      }
-    }
-    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-      if (next != null && playLabel != null) {
-        MenuItem(playLabel, Lucide.play, filled = true) {
-          menuOpen = false
-          onPlay(next)
-        }
-      }
-      if (transferLabel != null) {
-        val icon = when {
-          transfer == DownloadRingAction.pause -> Lucide.pause
-          failed -> Lucide.rotateCcw
-          else -> Lucide.download
-        }
-        MenuItem(transferLabel, icon, filled = transfer == DownloadRingAction.pause) {
-          menuOpen = false
-          if (transfer == DownloadRingAction.pause) onPause() else onResume()
-        }
-      }
-      MenuItem(showLabel, Lucide.info) {
-        menuOpen = false
-        onOpen()
-      }
-      DestructiveMenuItem(removeLabel, cancels = DownloadRemoval.cancels(title)) {
-        menuOpen = false
-        onRemove()
       }
     }
   }
@@ -442,27 +431,25 @@ private fun statusText(phase: DownloadPhase): String = when (phase) {
 
 // MARK: menus
 
-/** One item in a download menu, with its Lucide icon. */
+/** One item in a download menu, with its Lucide icon: the shared menu row. */
 @Composable
 internal fun MenuItem(text: String, icon: Lucide, filled: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-  DropdownMenuItem(
-    text = { Text(text, style = TypeRole.body.style) },
-    leadingIcon = { LucideIcon(icon, size = ControlMetrics.iconSize, filled = filled) },
-    enabled = enabled,
-    onClick = onClick,
-  )
+  app.navigator.ui.components.MenuItem(text, onClick = onClick, icon = icon, filled = filled, enabled = enabled)
 }
 
-/** Remove (a bin) or Cancel (an X) in red, last in the menu, as the Swift destructive menu label. */
+/**
+ * Remove (a bin) or Cancel (an X) in red, last in the menu after a thin
+ * rule, as the Swift destructive menu label and the expo card menu.
+ */
 @Composable
 internal fun DestructiveMenuItem(text: String, cancels: Boolean, onClick: () -> Unit) {
-  val destructive = NavigatorTheme.palette.destructive
-  DropdownMenuItem(
-    text = { Text(text, style = TypeRole.body.style, color = destructive) },
-    leadingIcon = {
-      if (cancels) LucideIcon(Lucide.x, size = ControlMetrics.iconSize, tint = destructive) else TrashIcon(tint = destructive)
-    },
+  MenuDivider()
+  app.navigator.ui.components.MenuItem(
+    text,
     onClick = onClick,
+    destructive = true,
+    icon = if (cancels) Lucide.x else null,
+    iconContent = if (cancels) null else ({ tint -> TrashIcon(tint = tint) }),
   )
 }
 

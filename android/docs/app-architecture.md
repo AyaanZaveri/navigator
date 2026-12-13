@@ -47,6 +47,9 @@ All live in `app.navigator.ui.components` and keep the Swift names.
 | `NavigatorButton` | Primary, secondary, outline, ghost, destructive and link buttons. |
 | `GlassIconButton` | A round icon button. `contentDescription` is required. |
 | `Modifier.cardButton` | Media card press: 0.97 scale, no ripple. |
+| `Modifier.cardMenuButton` | A card with press-and-hold actions: it shrinks over the 350ms hold, then lifts onto a frosted plate over the blurred page with its menu (mobile `card-menu.tsx`). |
+| `AnchoredMenu`, `MenuChoice`, `MenuItem`, `MenuNote`, `MenuDivider` | The menu that opens at its trigger (mobile `anchored-menu.tsx`) and the shared menu rows. Use them instead of a Material `DropdownMenu`. |
+| `MenuOverlayHost` | The layer above every page where both menus draw. `RootView` installs it once; the player stays outside. |
 | `BackControl` | The left chevron on pushed pages: a 40dp circle in a 48dp target. |
 | `LucideIcon` | Any Lucide icon from `core`'s `Lucide` enum. |
 | `ArtworkImage` | Coil image with fade-in, retries, a placeholder and the inset outline. |
@@ -56,7 +59,7 @@ All live in `app.navigator.ui.components` and keep the Swift names.
 | `GroupedList`, `groupedSection` | Settings-style grouped lists. |
 | `NavigatorMark` | The Navigator logo mark. |
 | `Modifier.focusRing` | Focus ring for clickables that pass `indication = null`. |
-| `MediaCard`, `PosterCardSkeleton`, `ContinueCard` | Poster and Continue Watching cards: press scale, long-press menu, TalkBack custom actions. |
+| `MediaCard`, `PosterCardSkeleton`, `ContinueCard` | Poster and Continue Watching cards: press scale, held card menu, TalkBack custom actions. |
 | `HorizontalRail`, `MediaSection` | Keyed `LazyRow` rails that start at the gutter and snap to cards. |
 
 Press feedback follows Material: buttons, menu items and the player's drawer

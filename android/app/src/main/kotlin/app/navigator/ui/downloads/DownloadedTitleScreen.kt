@@ -32,8 +32,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -104,13 +102,16 @@ import app.navigator.core.WordmarkAnalysis
 import app.navigator.core.downloadAccount
 import app.navigator.core.runCatchingCancellable
 import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.AnchoredMenu
 import app.navigator.ui.components.ArtworkImage
 import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BackControl
+import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.ImagePipeline
 import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.MenuNote
 import app.navigator.ui.components.MetadataFact
 import app.navigator.ui.components.MetadataLine
 import app.navigator.ui.components.PillButton
@@ -120,7 +121,7 @@ import app.navigator.ui.components.PlayProgress
 import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.TitleWordmark
 import app.navigator.ui.components.artworkURL
-import app.navigator.ui.components.cardButton
+import app.navigator.ui.components.cardMenuButton
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.Motion
@@ -696,7 +697,6 @@ private fun OfflinePlayButton(record: DownloadRecord, showsEpisode: Boolean, onC
 @Composable
 private fun ManageButton(title: DownloadTitle, onRemove: (List<DownloadRecord>) -> Unit) {
   val palette = NavigatorTheme.palette
-  val haptics = LocalHaptics.current
   var menuOpen by remember { mutableStateOf(false) }
   var confirming by remember { mutableStateOf(false) }
   val label = stringResource(R.string.downloads_manage)
@@ -713,7 +713,7 @@ private fun ManageButton(title: DownloadTitle, onRemove: (List<DownloadRecord>) 
           indication = ripple(bounded = true, color = palette.foreground),
           role = Role.Button,
         ) {
-          haptics.play(HapticFeedback.selection)
+          // the anchored menu plays its own selection haptic as it opens.
           menuOpen = true
         }
         .semantics {
@@ -725,15 +725,10 @@ private fun ManageButton(title: DownloadTitle, onRemove: (List<DownloadRecord>) 
     ) {
       DownloadRing(title.phase, diameter = ControlMetrics.iconSize + 2.dp)
     }
-    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+    AnchoredMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, title = label) {
       // the whole title's files, where you remove them; the first row names what they hold.
-      DropdownMenuItem(
-        text = { Text(saved, style = TypeRole.footnote.style.copy(fontFeatureSettings = "tnum"), color = palette.mutedForeground) },
-        onClick = {},
-        enabled = false,
-      )
+      MenuNote(saved)
       DestructiveMenuItem(DownloadRemoval.action(title).resolve(), cancels = DownloadRemoval.cancels(title)) {
-        menuOpen = false
         confirming = true
       }
     }
@@ -842,7 +837,8 @@ private val cardSurface = Color(0xFF171717)
  * A saved episode as a dark episode card: the still, "EPISODE n", the
  * title, the synopsis and the download facts. A ready episode plays on a
  * tap. One on its way shows its ring in the corner, and a tap pauses,
- * resumes or retries it. Long press opens the same action and removal.
+ * resumes or retries it. Press and hold lifts it with the same action and
+ * removal.
  */
 @Composable
 private fun DownloadEpisodeCard(
@@ -860,7 +856,6 @@ private fun DownloadEpisodeCard(
   val width = layout.width.dp
   val height = layout.height.dp
   val ready = record.state == DownloadState.ready
-  var menuOpen by remember { mutableStateOf(false) }
   var confirming by remember { mutableStateOf(false) }
   val episode = remember(record) { SeriesEpisode(download = record) }
   val number = record.item.episodeNumber ?: 0
@@ -878,13 +873,24 @@ private fun DownloadEpisodeCard(
     Box(
       Modifier
         .size(width, height)
-        .cardButton(
+        // the title page's episode card lift: 96% while held, then the shared card menu.
+        .cardMenuButton(
           onClick = { onAction(action) },
-          onClickLabel = actionLabel,
-          scale = Motion.episodePressScale,
-          haptic = HapticFeedback.selection,
-          onLongClick = { menuOpen = true },
+          label = name,
           onLongClickLabel = optionsLabel,
+          onClickLabel = actionLabel,
+          holdScale = CardMenuDefaults.wideHoldScale,
+          pressScale = Motion.episodePressScale,
+          haptic = HapticFeedback.selection,
+          menu = {
+            val icon = when (action) {
+              DownloadRingAction.play -> Lucide.play
+              DownloadRingAction.pause -> Lucide.pause
+              DownloadRingAction.resume -> if (record.state == DownloadState.failed) Lucide.rotateCcw else Lucide.download
+            }
+            MenuItem(stringResource(action.title(record)), icon, filled = action != DownloadRingAction.resume) { onAction(action) }
+            DestructiveMenuItem(removeLabel, cancels = !ready) { confirming = true }
+          },
         )
         .clip(shape)
         .background(cardSurface)
@@ -949,21 +955,6 @@ private fun DownloadEpisodeCard(
           if (!ready) EpisodeDownloadBadge(phase)
           EpisodeFactsLine(facts = facts, progress = if (ready && episode?.timeLeft != null) episode.userData.progress else null)
         }
-      }
-    }
-    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-      val icon = when (action) {
-        DownloadRingAction.play -> Lucide.play
-        DownloadRingAction.pause -> Lucide.pause
-        DownloadRingAction.resume -> if (record.state == DownloadState.failed) Lucide.rotateCcw else Lucide.download
-      }
-      MenuItem(stringResource(action.title(record)), icon, filled = action != DownloadRingAction.resume) {
-        menuOpen = false
-        onAction(action)
-      }
-      DestructiveMenuItem(removeLabel, cancels = !ready) {
-        menuOpen = false
-        confirming = true
       }
     }
   }

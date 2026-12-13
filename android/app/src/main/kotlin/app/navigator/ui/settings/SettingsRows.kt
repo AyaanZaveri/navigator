@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -21,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -29,12 +26,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.navigator.core.Lucide
+import app.navigator.ui.components.AnchoredMenu
 import app.navigator.ui.components.DisclosureChevron
 import app.navigator.ui.components.GroupedSectionScope
 import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.MenuChoice
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
-import app.navigator.ui.theme.TypeRole
 
 // row builders for the settings lists, on top of `groupedSection`. each mirrors a swiftui
 // control in a grouped form: Toggle, Picker(.menu), NavigationLink, LabeledContent, Button.
@@ -121,26 +119,11 @@ internal fun <T> GroupedSectionScope.pickerRow(
             )
             LucideIcon(Lucide.chevronsUpDown, size = 16.dp, tint = NavigatorTheme.palette.mutedForeground)
           }
-          DropdownMenu(
-            expanded = menu.openKey == key,
-            onDismissRequest = menu::close,
-            containerColor = NavigatorTheme.palette.popover,
-          ) {
+          // the shared anchored menu at the value, with a check and fill on the current choice.
+          AnchoredMenu(expanded = menu.openKey == key, onDismissRequest = menu::close, title = label) {
             options.forEach { option ->
               val isSelected = option == selected
-              DropdownMenuItem(
-                text = { Text(optionLabel(option), style = TypeRole.row.style, color = NavigatorTheme.palette.popoverForeground) },
-                onClick = {
-                  menu.close()
-                  if (!isSelected) onSelect(option)
-                },
-                modifier = Modifier.semantics { this.selected = isSelected },
-                trailingIcon = if (isSelected) {
-                  { LucideIcon(Lucide.check, size = 18.dp, strokeWidth = 2.5f, tint = NavigatorTheme.palette.primary) }
-                } else {
-                  null
-                },
-              )
+              MenuChoice(optionLabel(option), selected = isSelected, onClick = { if (!isSelected) onSelect(option) })
             }
           }
         }
