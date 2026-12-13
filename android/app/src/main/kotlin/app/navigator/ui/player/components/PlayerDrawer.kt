@@ -2,7 +2,6 @@ package app.navigator.ui.player.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,7 +9,6 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -46,8 +44,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.ripple
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -76,10 +77,25 @@ import app.navigator.ui.theme.NavigatorTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-/** Drawer rules from `PlayerDrawer.swift`. */
+/** Drawer rules from the expo android `player-drawer.tsx`. */
 object PlayerDrawerMetrics {
-  /** Concentric with the drawer: its 24dp corner minus the 8dp inset. */
-  val rowRadius: Dp = (PlayerLayoutMetrics.drawerRadius - 8).dp
+  /** The android surface's corner. */
+  val radius: Dp = 22.dp
+
+  /** Choice rows. */
+  val rowRadius: Dp = 12.dp
+
+  /** Chapter frames. */
+  val frameRadius: Dp = 6.dp
+
+  /** Opens on a 240ms ease with a 200ms dim; closes on 180ms with a 150ms dim. */
+  const val openMillis: Int = 240
+  const val openDimMillis: Int = 200
+  const val closeMillis: Int = 180
+  const val closeDimMillis: Int = 150
+
+  /** A release faster than this, in dp per second, closes on a spring that keeps the fling. */
+  const val flingVelocity: Float = 200f
 
   /** A swipe past this share of the width closes the drawer. */
   const val dismissShare: Float = 0.28f
@@ -97,8 +113,9 @@ object PlayerDrawerMetrics {
 
 /**
  * The compact floating panel on the trailing side for Audio & subtitles
- * and Chapters. It slides in on a 0.45 s spring with no bounce over a dim
- * that fades in, and closes on a faster 0.3 s spring. It is fully opaque
+ * and Chapters. As on the expo android player, it slides in over 240ms
+ * while a dim fades in over 200ms, and closes over 180ms (a fling keeps
+ * its speed on a critically damped spring); the dim follows a swipe. It is fully opaque
  * and never blurs the video (mobile DESIGN.md).
  *
  * Tap outside, swipe right, system Back or the TalkBack dismiss element
@@ -119,28 +136,35 @@ fun PlayerDrawer(
   val width = layout.drawerWidth.dp
   val slide = with(density) { (width + layout.drawerTrailingInset.dp + 24.dp).toPx() }
   val offset = remember { Animatable(if (reduceMotion) 0f else slide) }
-  var shown by remember { mutableStateOf(false) }
+  // the dim is its own value so it can follow a swipe, as on expo.
+  val dimValue = remember { Animatable(if (reduceMotion) 1f else 0f) }
+  val dim = dimValue.value
   var closing by remember { mutableStateOf(false) }
-  val dim by animateFloatAsState(
-    targetValue = if (shown) 1f else 0f,
-    // a fade, not a spring: an opacity change shows no spring.
-    animationSpec = PlayerMotion.ease(if (shown) 300 else 200),
-    label = "drawer dim",
-  )
+  val widthPx = with(density) { width.toPx() }
   LaunchedEffect(Unit) {
-    shown = true
-    if (!reduceMotion) offset.animateTo(0f, Motion.spring(PlayerMotion.drawerOpenSeconds))
+    if (reduceMotion) return@LaunchedEffect
+    launch { dimValue.animateTo(1f, PlayerMotion.ease(PlayerDrawerMetrics.openDimMillis)) }
+    offset.animateTo(0f, PlayerMotion.ease(PlayerDrawerMetrics.openMillis))
   }
-  val dismiss: () -> Unit = {
+  val close: (velocity: Float) -> Unit = { velocity ->
     if (!closing) {
       closing = true
-      shown = false
       scope.launch {
-        if (!reduceMotion) offset.animateTo(slide, Motion.spring(PlayerMotion.drawerCloseSeconds))
+        if (!reduceMotion) {
+          launch { dimValue.animateTo(0f, PlayerMotion.ease(PlayerDrawerMetrics.closeDimMillis)) }
+          val velocityDp = with(density) { velocity.toDp().value }
+          if (velocityDp > PlayerDrawerMetrics.flingVelocity) {
+            // a critically damped spring carries the fling out.
+            offset.animateTo(slide, Motion.spring(0.26f), initialVelocity = velocity)
+          } else {
+            offset.animateTo(slide, PlayerMotion.ease(PlayerDrawerMetrics.closeMillis))
+          }
+        }
         onDismiss()
       }
     }
   }
+  val dismiss: () -> Unit = { close(0f) }
   BackHandler(enabled = !closing, onBack = dismiss)
 
   val dismissLabel = stringResource(R.string.player_drawer_dismiss, title)
@@ -156,12 +180,8 @@ fun PlayerDrawer(
           role = Role.Button
         },
     )
-    val shape = RoundedCornerShape(
-      topStart = PlayerLayoutMetrics.drawerRadius.dp,
-      bottomStart = PlayerLayoutMetrics.drawerRadius.dp,
-      topEnd = layout.drawerTrailingRadius.dp,
-      bottomEnd = layout.drawerTrailingRadius.dp,
-    )
+    // the expo android surface: 22dp on every corner (android has no display-corner rule).
+    val shape = RoundedCornerShape(PlayerDrawerMetrics.radius)
     Column(
       Modifier
         .align(Alignment.CenterEnd)
@@ -172,20 +192,26 @@ fun PlayerDrawer(
         .graphicsLayer { if (reduceMotion) alpha = dim }
         .draggable(
           state = rememberDraggableState { delta ->
-            if (!closing) scope.launch { offset.snapTo((offset.value + delta).coerceAtLeast(0f)) }
+            if (!closing) {
+              scope.launch {
+                val next = (offset.value + delta).coerceAtLeast(0f)
+                offset.snapTo(next)
+                dimValue.snapTo((1f - next / widthPx.coerceAtLeast(1f)).coerceIn(0f, 1f))
+              }
+            }
           },
           orientation = Orientation.Horizontal,
           onDragStopped = { velocity ->
-            val widthPx = with(density) { width.toPx() }
             val velocityDp = with(density) { velocity.toDp().value }
             if (PlayerDrawerMetrics.shouldDismiss(offset.value, widthPx, velocityDp)) {
-              dismiss()
+              close(velocity)
             } else {
-              offset.animateTo(0f, Motion.spring(PlayerMotion.drawerCloseSeconds))
+              launch { dimValue.animateTo(1f, PlayerMotion.ease(160)) }
+              offset.animateTo(0f, Motion.spring(0.28f), initialVelocity = velocity)
             }
           },
         )
-        .shadow(20.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+        .dropShadow(shape, Shadow(radius = 40.dp, color = Color.Black.copy(alpha = 0.45f), offset = DpOffset(0.dp, 16.dp)))
         .clip(shape)
         .background(PlayerColors.drawerFill)
         .semantics { paneTitle = title },
@@ -233,8 +259,8 @@ sealed interface PlayerDrawerLeading {
 /**
  * One selectable row: a leading flag or icon (or [thumbnail]), the label and
  * detail, and a checkmark when selected. A selected row keeps its weight;
- * the fill and the check mark it. List choices take no ripple on Android
- * (mobile DESIGN.md, Touch actions): a press brightens the row instead.
+ * the fill and the check mark it. A press draws the bounded white ripple,
+ * as the expo android player drawer rows do.
  */
 @Composable
 fun PlayerDrawerRow(
@@ -249,7 +275,6 @@ fun PlayerDrawerRow(
 ) {
   val haptics = LocalHaptics.current
   val interaction = remember { MutableInteractionSource() }
-  val pressed by interaction.collectIsPressedAsState()
   val shape = RoundedCornerShape(PlayerDrawerMetrics.rowRadius)
   val spoken = if (detail != null) stringResource(R.string.player_row_with_detail, label, detail) else label
   Row(
@@ -258,8 +283,8 @@ fun PlayerDrawerRow(
       .heightIn(min = 48.dp)
       .clip(shape)
       .background(if (selected) PlayerColors.drawerSelectedFill else Color.Transparent)
-      .background(Color.White.copy(alpha = if (pressed) 0.1f else 0f))
-      .selectable(selected = selected, interactionSource = interaction, indication = null, role = Role.RadioButton) {
+      // the expo android rows take the bounded white ripple.
+      .selectable(selected = selected, interactionSource = interaction, indication = ripple(bounded = true, color = Color.White), role = Role.RadioButton) {
         haptics.play(HapticFeedback.selection)
         onClick()
       }
@@ -394,7 +419,7 @@ fun ColumnScope.PlayerChaptersPanel(
 ) {
   val list = rememberLazyListState()
   val frameWidth = PlayerDrawerMetrics.chapterThumbnailWidth(drawerWidth).dp
-  val frameShape = RoundedCornerShape(PlayerDrawerMetrics.rowRadius - 6.dp)
+  val frameShape = RoundedCornerShape(PlayerDrawerMetrics.frameRadius)
   LaunchedEffect(Unit) {
     // center the current chapter: scroll to it, then back by half the viewport.
     val index = activeIndex ?: return@LaunchedEffect

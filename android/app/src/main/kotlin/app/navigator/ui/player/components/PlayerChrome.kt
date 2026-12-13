@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -29,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -208,12 +208,12 @@ fun PlayerTopBar(
   trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
   val chrome = layout.chromeButtonSize.dp
-  val slack = (48.dp - chrome) / 2
   Box(
     modifier
       .fillMaxWidth()
       .padding(top = layout.topPadding.dp)
-      .padding(horizontal = layout.horizontalInset.dp - slack),
+      // the 48dp target starts at the inset, so the circle sits 6dp in, as on expo android.
+      .padding(horizontal = layout.horizontalInset.dp),
   ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
       PlayerChromeButton(
@@ -269,7 +269,8 @@ fun PlayerStatusPills(speedBoost: Boolean, buffering: Boolean, modifier: Modifie
       }
     } else if (buffering) {
       PlayerStatusPill {
-        CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp, trackColor = Color.White.copy(alpha = 0.2f))
+        // the small android activity indicator: 20dp, no track.
+        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp, trackColor = Color.Transparent)
         PlayerStatusText(bufferingLabel)
       }
     }
@@ -362,7 +363,6 @@ fun PlayerBottomBar(
   onScrubbingChange: (Boolean) -> Unit = {},
 ) {
   val reduceMotion = NavigatorTheme.reduceMotion
-  val slack = (maxOf(48.0, layout.chromeButtonSize) - layout.chromeButtonSize).dp / 2
   val timelineAlpha by animateFloatAsState(
     targetValue = if (controlsVisible) 1f else 0f,
     animationSpec = PlayerMotion.ease(if (controlsVisible) PlayerMotion.chromeIn else PlayerMotion.chromeOut),
@@ -381,17 +381,16 @@ fun PlayerBottomBar(
         layout = layout,
         visible = secondaryVisible,
         speedMenuOpen = speedMenuOpen,
-        // the circles' visible edge lines up with the inset, not their 48dp targets.
-        modifier = Modifier.offset(x = slack),
       )
     }
+    // the row overlaps the timeline's touch row by 4dp, as expo's -4 bottom margin.
     if (layout.stackTitleAndTools) {
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Column(Modifier.overlapBelow(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         PlayerIdentity(state.metadata, layout, secondaryVisible)
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { utilities() }
       }
     } else {
-      Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      Row(Modifier.overlapBelow(4.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         PlayerIdentity(state.metadata, layout, secondaryVisible, Modifier.weight(1f).padding(bottom = 6.dp))
         utilities()
       }
@@ -415,7 +414,6 @@ fun PlayerBottomBar(
       previewAspect = previewAspect,
       scrubPreview = scrubPreview,
       modifier = Modifier
-        .offset(y = (-4).dp)
         .graphicsLayer { alpha = if (reduceMotion) (if (controlsVisible) 1f else 0f) else timelineAlpha },
     )
   }
@@ -487,6 +485,7 @@ fun PlayerUtilities(
         contentDescription = stringResource(R.string.player_chapters),
         stateDescription = if (state.openDrawer == PlayerDrawerPanel.chapters) expanded else collapsed,
         onClick = { actions.onToggleDrawer(PlayerDrawerPanel.chapters) },
+        on = state.openDrawer == PlayerDrawerPanel.chapters,
         size = size,
         visible = visible,
         onWake = actions.onShowChrome,
@@ -498,6 +497,8 @@ fun PlayerUtilities(
       PlayerChromeButton(
         contentDescription = stringResource(R.string.player_framing, framingLabel(framing), framingLabel(framing.next)),
         onClick = actions.onCycleFraming,
+        // fit is the default; fill and stretch read as on.
+        on = framing != PlayerFraming.fit,
         size = size,
         visible = visible,
         onWake = actions.onShowChrome,
@@ -525,10 +526,11 @@ fun PlayerUtilities(
         onClick = { actions.onToggleDrawer(PlayerDrawerPanel.tracks) },
         size = size,
         visible = visible,
-        on = state.subtitlesOn,
+        // on while its drawer is open or subtitles show, as expo.
+        on = state.subtitlesOn || state.openDrawer == PlayerDrawerPanel.tracks,
         onWake = actions.onShowChrome,
       ) {
-        PlayerIconView(PlayerIcon.captions, size = icon + 1.dp, color = glyphColor(state.subtitlesOn))
+        PlayerIconView(PlayerIcon.captions, size = icon + 1.dp)
       }
     }
   }
@@ -641,4 +643,11 @@ private fun PlayerChromePortraitPreview() {
       )
     }
   }
+}
+
+/** Lays the content out [amount] shorter at the bottom, so what follows rises under it, as a negative margin. */
+internal fun Modifier.overlapBelow(amount: Dp): Modifier = layout { measurable, constraints ->
+  val placeable = measurable.measure(constraints)
+  val overlap = amount.roundToPx().coerceAtMost(placeable.height)
+  layout(placeable.width, placeable.height - overlap) { placeable.place(0, 0) }
 }

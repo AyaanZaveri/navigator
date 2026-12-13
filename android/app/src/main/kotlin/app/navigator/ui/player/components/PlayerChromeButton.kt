@@ -1,6 +1,5 @@
 package app.navigator.ui.player.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,8 +50,10 @@ import app.navigator.ui.theme.ControlMetrics
  * semantics tree, so TalkBack can still reach and activate it; activation
  * then calls [onWake] (to bring the chrome back) and [onClick].
  *
- * [on] marks a setting this control toggles as on, such as subtitles:
- * white fill with a black glyph. Draw the glyph in [glyphColor].
+ * [on] marks a control whose panel is open or whose setting is moved off
+ * its default (subtitles on, a speed other than 1x, a framing other than
+ * fit): a 24% white fill under the white glyph, as the Expo Android
+ * player. A disabled control dims as a whole, fill included.
  */
 @Composable
 fun PlayerChromeButton(
@@ -74,11 +75,8 @@ fun PlayerChromeButton(
     animationSpec = PlayerMotion.ease(if (visible) PlayerMotion.chromeIn else PlayerMotion.chromeOut),
     label = "chrome button",
   )
-  val fill by animateColorAsState(
-    targetValue = if (on) Color.White else PlayerColors.controlFill,
-    animationSpec = PlayerMotion.ease(200),
-    label = "chrome button fill",
-  )
+  // the fill switches at once, as on expo: the glyph and panel carry the change.
+  val fill = if (on) PlayerColors.controlActiveFill else PlayerColors.controlFill
   val activate = {
     haptics.play(HapticFeedback.selection)
     onClick()
@@ -117,19 +115,15 @@ fun PlayerChromeButton(
     Box(
       modifier = Modifier
         .size(size)
-        .graphicsLayer { this.alpha = alpha }
+        .graphicsLayer { this.alpha = alpha * (if (enabled) 1f else 0.45f) }
         .clip(CircleShape)
         .background(fill)
-        .indication(interaction, ripple(bounded = true, color = if (on) Color.Black else Color.White)),
+        .indication(interaction, ripple(bounded = true, color = Color.White)),
       contentAlignment = Alignment.Center,
-    ) {
-      Box(Modifier.graphicsLayer { this.alpha = if (enabled) 1f else 0.45f }, contentAlignment = Alignment.Center, content = content)
-    }
+      content = content,
+    )
   }
 }
-
-/** Black on the white fill of a control that is on, white otherwise. */
-fun glyphColor(on: Boolean): Color = if (on) Color.Black else Color.White
 
 /**
  * A capsule control over video: the skip pill and the error Retry. The
@@ -182,12 +176,10 @@ fun PlayerChromePill(
         .height(height)
         .graphicsLayer { this.alpha = alpha }
         .clip(CircleShape)
-        // a faint white lift over the control fill, the swift prominent tint.
         .background(PlayerColors.controlFill)
-        .background(Color.White.copy(alpha = 0.08f))
         .indication(interaction, ripple(bounded = true, color = Color.White))
-        .padding(horizontal = 16.dp),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+        .padding(horizontal = 14.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
       verticalAlignment = Alignment.CenterVertically,
       content = content,
     )

@@ -7,10 +7,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -28,15 +28,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -50,7 +52,6 @@ import app.navigator.core.HapticFeedback
 import app.navigator.core.player.PlayerTimelineMath
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.theme.NavigatorTheme
-import app.navigator.ui.theme.Radius
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -85,6 +86,8 @@ fun PlayerSpeedMenu(
       contentDescription = stringResource(R.string.player_speed),
       stateDescription = label,
       onClick = { onOpenChange(!open) },
+      // on while the menu shows or the rate is not 1x, as expo.
+      on = open || !normal,
       size = size,
       visible = visible,
       onWake = onWake,
@@ -112,6 +115,11 @@ fun PlayerSpeedMenu(
 object PlayerSpeedMenuMetrics {
   val width: Dp = 144.dp
   val rowHeight: Dp = 48.dp
+
+  /** The expo android anchored menu: 20dp corners, 4dp padding and inset 14dp rows. */
+  val radius: Dp = 20.dp
+  val rowRadius: Dp = 14.dp
+  val padding: Dp = 4.dp
 
   /** Room between the 48dp target and the menu: 10dp from the 36dp circle. */
   val gap: Dp = 4.dp
@@ -159,22 +167,24 @@ private fun PlayerSpeedMenuPopup(
     onDismissRequest = onDismiss,
     properties = PopupProperties(focusable = true),
   ) {
-    // grows from the button below it; a fade alone with reduce motion.
+    // grows from the button below it over 190ms from 0.94 and closes in 130ms, the
+    // expo android anchored menu; a fade alone with reduce motion.
     val origin = TransformOrigin(0.5f, 1f)
     AnimatedVisibility(
       visibleState = visibility,
-      enter = if (reduceMotion) fadeIn(PlayerMotion.ease(200)) else fadeIn(PlayerMotion.ease(200)) + scaleIn(PlayerMotion.ease(200), initialScale = 0.96f, transformOrigin = origin),
-      exit = if (reduceMotion) fadeOut(PlayerMotion.ease(150)) else fadeOut(PlayerMotion.ease(150)) + scaleOut(PlayerMotion.ease(150), targetScale = 0.96f, transformOrigin = origin),
+      enter = if (reduceMotion) fadeIn(PlayerMotion.ease(190)) else fadeIn(PlayerMotion.ease(190)) + scaleIn(PlayerMotion.ease(190), initialScale = 0.94f, transformOrigin = origin),
+      exit = if (reduceMotion) fadeOut(PlayerMotion.ease(130)) else fadeOut(PlayerMotion.ease(130)) + scaleOut(PlayerMotion.ease(130), targetScale = 0.94f, transformOrigin = origin),
     ) {
-      val shape = RoundedCornerShape(Radius.surface)
+      val shape = RoundedCornerShape(PlayerSpeedMenuMetrics.radius)
+      val rowShape = RoundedCornerShape(PlayerSpeedMenuMetrics.rowRadius)
       Column(
         Modifier
           .width(PlayerSpeedMenuMetrics.width)
-          .shadow(16.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+          .dropShadow(shape, Shadow(radius = 20.dp, color = Color.Black.copy(alpha = 0.24f), offset = DpOffset(0.dp, 6.dp)))
           .clip(shape)
-          .background(PlayerColors.drawerFill)
+          .background(PlayerColors.menuFill)
           .verticalScroll(rememberScrollState())
-          .padding(vertical = 6.dp)
+          .padding(PlayerSpeedMenuMetrics.padding)
           .semantics { paneTitle = title }
           .selectableGroup(),
       ) {
@@ -184,6 +194,8 @@ private fun PlayerSpeedMenuPopup(
             Modifier
               .fillMaxWidth()
               .heightIn(min = PlayerSpeedMenuMetrics.rowHeight)
+              .clip(rowShape)
+              .background(if (selected) PlayerColors.menuSelectedFill else Color.Transparent)
               .selectable(
                 selected = selected,
                 role = Role.RadioButton,
@@ -193,7 +205,8 @@ private fun PlayerSpeedMenuPopup(
                 haptics.play(HapticFeedback.selection)
                 onSelect(speed)
               }
-              .padding(horizontal = 16.dp),
+              .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
@@ -204,7 +217,10 @@ private fun PlayerSpeedMenuPopup(
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
-            if (selected) PlayerIconView(PlayerIcon.check, size = 17.dp) else Spacer(Modifier.size(17.dp))
+            // the check is a second cue beside the fill, so the choice does not rest on colour.
+            Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) {
+              if (selected) PlayerIconView(PlayerIcon.check, size = 16.dp)
+            }
           }
         }
       }

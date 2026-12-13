@@ -21,17 +21,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -55,7 +52,6 @@ import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.TypeRole
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlinx.coroutines.delay
 
 /** Loop timing for the loading screen (mobile DESIGN.md, Video player). */
 object PlayerLoadingMotion {
@@ -65,11 +61,17 @@ object PlayerLoadingMotion {
   /** With reduce motion, an opacity-only pulse every 4.8 seconds. */
   const val reducedBreathMillis: Int = 4800
 
-  /** The bar's segment crosses the track every 1.3 seconds. */
-  const val barMillis: Int = 1300
+  /** The bar's segment crosses the track every 1.4 seconds, ease-in-out (expo). */
+  const val barMillis: Int = 1400
 
-  /** A load that ends quickly never flashes the bar. */
-  const val barDelayMillis: Long = 400
+  /** The segment is 40% of the track and travels from -100% to 250% of its own width. */
+  const val segmentShare: Float = 0.4f
+
+  /** The segment's leading x as a share of the track at [phase] (already eased). */
+  fun segmentStart(phase: Float): Float = segmentShare * (-1f + 3.5f * phase)
+
+  /** The layer fades in over 180ms (expo). */
+  const val fadeInMillis: Int = 180
 
   /** The whole layer fades out over 240ms after the first frame. */
   const val fadeOutMillis: Int = 240
@@ -84,9 +86,8 @@ object PlayerLoadingMotion {
   /** The breathing scale: 0.985 to 1.015, still with reduce motion. */
   fun breathScale(phase: Float, reduceMotion: Boolean): Float = if (reduceMotion) 1f else 0.985f + 0.03f * wave(phase)
 
-  /** The segment's front leads on an ease-out and its back follows on an ease-in. */
-  val head = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
-  val tail = CubicBezierEasing(0.75f, 0f, 0.75f, 0.9f)
+  /** CSS ease-in-out. */
+  val barEasing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 }
 
 /**
@@ -107,15 +108,9 @@ fun PlayerLoadingView(
   val reduceMotion = NavigatorTheme.reduceMotion
   val alpha by animateFloatAsState(
     targetValue = if (active) 1f else 0f,
-    animationSpec = PlayerMotion.ease(if (active) 300 else PlayerLoadingMotion.fadeOutMillis),
+    animationSpec = PlayerMotion.ease(if (active) PlayerLoadingMotion.fadeInMillis else PlayerLoadingMotion.fadeOutMillis),
     label = "loading layer",
   )
-  var showsBar by remember { mutableStateOf(false) }
-  LaunchedEffect(Unit) {
-    delay(PlayerLoadingMotion.barDelayMillis)
-    showsBar = true
-  }
-  val barAlpha by animateFloatAsState(if (showsBar) 1f else 0f, PlayerMotion.ease(300), label = "loading bar in")
   val loading = stringResource(R.string.player_loading)
   if (alpha == 0f && !active) return
 
@@ -160,7 +155,11 @@ fun PlayerLoadingView(
     val sweep by loops.animateFloat(
       initialValue = 0f,
       targetValue = 1f,
-      animationSpec = infiniteRepeatable(tween(if (reduceMotion) 2400 else PlayerLoadingMotion.barMillis, easing = LinearEasing), RepeatMode.Restart),
+      animationSpec = if (reduceMotion) {
+        infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart)
+      } else {
+        infiniteRepeatable(tween(PlayerLoadingMotion.barMillis, easing = PlayerLoadingMotion.barEasing), RepeatMode.Restart)
+      },
       label = "sweep",
     )
 
@@ -180,38 +179,38 @@ fun PlayerLoadingView(
         fallbackColor = Color.White,
       )
       PlayerLoadingBar(
-        width = (shortSide * 0.3f).coerceIn(112.dp, 160.dp),
+        width = minOf(shortSide * 0.36f, 180.dp),
         phase = sweep,
         reduceMotion = reduceMotion,
-        modifier = Modifier.graphicsLayer { this.alpha = barAlpha },
       )
     }
   }
 }
 
 /**
- * A 3dp track with one segment that travels left to right and never stops:
- * its front leads and its back follows, so it stretches across the middle
- * and shrinks into each end, with no dwell that would read as a stall.
- * With reduce motion the track's fill pulses instead.
+ * A 3dp track at 18% white with a 40% segment at 85% white that slides in
+ * from the left and out at the right every 1.4 seconds, as the expo
+ * loader. With reduce motion the track's fill pulses instead.
  */
 @Composable
 fun PlayerLoadingBar(width: Dp, phase: Float, reduceMotion: Boolean, modifier: Modifier = Modifier) {
   Canvas(modifier.width(width).height(3.dp)) {
     val radius = CornerRadius(size.height / 2, size.height / 2)
-    drawRoundRect(Color.White.copy(alpha = 0.2f), cornerRadius = radius)
+    drawRoundRect(Color.White.copy(alpha = 0.18f), cornerRadius = radius)
     if (reduceMotion) {
       val wave = 1f - PlayerLoadingMotion.wave(phase)
       drawRoundRect(Color.White.copy(alpha = 0.6f * (0.35f + 0.5f * wave)), cornerRadius = radius)
     } else {
-      val front = PlayerLoadingMotion.head.transform(phase) * size.width
-      val back = PlayerLoadingMotion.tail.transform(phase) * size.width
-      drawRoundRect(
-        Color.White.copy(alpha = 0.9f),
-        topLeft = Offset(back, 0f),
-        size = Size(maxOf(0f, front - back), size.height),
-        cornerRadius = radius,
-      )
+      val start = PlayerLoadingMotion.segmentStart(phase) * size.width
+      // the track clips the segment as it enters and leaves.
+      clipRect {
+        drawRoundRect(
+          Color.White.copy(alpha = 0.85f),
+          topLeft = Offset(start, 0f),
+          size = Size(size.width * PlayerLoadingMotion.segmentShare, size.height),
+          cornerRadius = radius,
+        )
+      }
     }
   }
 }

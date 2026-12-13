@@ -49,14 +49,21 @@ object PlayerColors {
   val time: Color = Color.White.copy(alpha = 0.72f)
   val metadata: Color = Color.White.copy(alpha = 0.78f)
 
-  /** The static translucent fill of round chrome controls (mobile DESIGN.md: never blur the video). */
-  val controlFill: Color = Color(26, 26, 30).copy(alpha = 0.8f)
+  /** The static translucent fill of round chrome controls, the expo android value (mobile DESIGN.md: never blur the video). */
+  val controlFill: Color = Color(28, 28, 32).copy(alpha = 0.72f)
+
+  /** A control that is on: its panel is open or its setting moved off the default. */
+  val controlActiveFill: Color = Color.White.copy(alpha = 0.24f)
 
   /** Status pills: "2× speed", "Buffering…", "+10s". */
   val statusFill: Color = Color(18, 18, 22).copy(alpha = 0.84f)
 
   /** The drawer, the speed menu and the Up Next card: fully opaque. */
   val drawerFill: Color = Color(20, 20, 24)
+
+  /** The speed menu: the dark app popover, about #171717, opaque over the video. */
+  val menuFill: Color = Color(0xFF171717)
+  val menuSelectedFill: Color = Color.White.copy(alpha = 0.1f)
 
   val drawerSection: Color = Color.White.copy(alpha = 0.58f)
   val drawerDetail: Color = Color.White.copy(alpha = 0.58f)
@@ -119,10 +126,6 @@ object PlayerMotion {
   /** Status pills. */
   const val pillIn: Int = 140
   const val pillOut: Int = 120
-
-  /** The drawer opens on a 0.45 s spring with no bounce and closes on 0.3 s. */
-  const val drawerOpenSeconds: Float = 0.45f
-  const val drawerCloseSeconds: Float = 0.3f
 }
 
 /**

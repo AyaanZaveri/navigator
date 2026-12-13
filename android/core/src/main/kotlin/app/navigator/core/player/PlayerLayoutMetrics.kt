@@ -35,10 +35,9 @@ public data class PlayerLayoutMetrics(
   /** From the bottom edge to the lowest visible chrome. */
   val bottomPadding: Double,
   /**
-   * The bottom padding of the chrome stack. With inline times, the
-   * timeline row's 44-point touch area reaches past the drawn track and
-   * times, so the row starts lower and its visible bottom lands on
-   * `bottomPadding`. The touch area never enters the bottom safe area.
+   * The bottom padding of the chrome stack: `bottomPadding`, as the Expo
+   * Android player pads its bottom container, so the timeline's 44-point
+   * touch row sits on it.
    */
   val chromeBottomPadding: Double,
   /** One horizontal margin for both edges. */
@@ -72,12 +71,6 @@ public data class PlayerLayoutMetrics(
     public const val drawerRadius: Double = 24.0
 
     /**
-     * Half of the timeline's 44-point touch row, less the half height of
-     * what it draws (the 13-point times, about 16 points tall).
-     */
-    public const val inlineTimelineSlack: Double = 14.0
-
-    /**
      * The Swift initializer.
      *
      * @param iPhone true on an iOS phone, where landscape reports the sensor
@@ -95,9 +88,8 @@ public data class PlayerLayoutMetrics(
     ): PlayerLayoutMetrics {
       val landscape = width > height
       val tablet = min(width, height) >= 600
-      // a tablet uses one 32-point margin on every edge, the same as its
-      // bottom margin above the home indicator, so the corners balance.
-      val gutter = if (tablet) 32.0 else if (landscape) 32.0 else 16.0
+      // the expo android gutters: 40 on tablets, 32 in phone landscape, 16 in portrait.
+      val gutter = if (tablet) 40.0 else if (landscape) 32.0 else 16.0
       // one horizontal margin on both edges, so a cutout on one side does not
       // push the title and timeline off center under the transport.
       val horizontalInset = maxOf(insets.leading, insets.trailing, gutter)
@@ -105,20 +97,13 @@ public data class PlayerLayoutMetrics(
       val contentWidth = max(1.0, width - horizontalInset * 2)
       val inlineSideTimes = contentWidth >= 520 && fontScale <= 1.3
       val stackTitleAndTools = !landscape && (contentWidth < 340 || fontScale > 1.3)
-      val titleFontSize = if (tablet) 28.0 else 22.0
-      val titleLineHeight = if (tablet) 34.0 else 28.0
+      val titleFontSize = if (tablet) 26.0 else 22.0
+      val titleLineHeight = if (tablet) 32.0 else 28.0
       val titleMaxLines = if (landscape && !tablet) 1 else 2
       val chromeButtonSize = if (tablet) 40.0 else 36.0
-      // the top bar's circles sit inside 48-point touch targets. on a
-      // tablet the circle's top edge lands on the gutter, as its side does.
-      val circleSlack = (48 - chromeButtonSize) / 2
-      val topPadding = if (tablet) {
-        max(insets.top + 8, gutter) - circleSlack
-      } else if (landscape) {
-        max(insets.top + 2, 20.0)
-      } else {
-        max(insets.top + 6, 14.0)
-      }
+      // the system bars stay hidden, so landscape often reports no top inset:
+      // keep a 20-point floor there and 14 in portrait, tablets included (expo).
+      val topPadding = if (landscape) max(insets.top + 2, 20.0) else max(insets.top + 6, 14.0)
       val bottomPadding = if (tablet) {
         max(insets.bottom + 12, 32.0)
       } else if (landscape) {
@@ -126,7 +111,7 @@ public data class PlayerLayoutMetrics(
       } else {
         max(insets.bottom + 12, 24.0)
       }
-      val chromeBottomPadding = if (inlineSideTimes) max(insets.bottom, bottomPadding - inlineTimelineSlack) else bottomPadding
+      val chromeBottomPadding = bottomPadding
 
       val margin = drawerMargin
       val drawerTopInset = max(insets.top, margin)
@@ -144,15 +129,13 @@ public data class PlayerLayoutMetrics(
       val inCorner = drawerTopInset == margin && drawerTrailingInset == margin
       val displayRadius = if (iPhone && inCorner) displayCornerRadius(width, height, insets) else 0.0
       val drawerTrailingRadius = max(drawerRadius, swiftRound(displayRadius - margin))
-      // a tablet drawer holds long track names and larger chapter frames
-      // without wrapping, so it is wider than the phone's. a landscape
-      // phone gives the drawer 42% of its safe width, so a track name such
-      // as "English - Dolby Digital+ 5.1" fits on one line and the picture
-      // keeps more than half the screen.
+      // the expo android drawer: up to 320 points on phones and 340 on
+      // tablets, 36% of the safe width in landscape, so the picture keeps
+      // most of the screen.
       val drawerWidth = minOf(
         drawerAvailable,
-        if (tablet) 420.0 else 360.0,
-        max(260.0, swiftRound(safeWidth * (if (landscape) 0.42 else 0.86))),
+        if (tablet) 340.0 else 320.0,
+        max(260.0, swiftRound(safeWidth * (if (landscape) 0.36 else 0.86))),
       )
 
       val subtitleBaseBottom = PlayerSubtitleStyle.baseBottom(height, insets.bottom)

@@ -38,6 +38,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -340,6 +341,7 @@ fun PlayerTrailingTime(
   modifier: Modifier = Modifier,
   width: Dp? = null,
   visible: Boolean = true,
+  minHeight: Dp = 28.dp,
 ) {
   val text = when {
     duration <= 0 -> "--:--"
@@ -351,8 +353,8 @@ fun PlayerTrailingTime(
   Box(
     modifier = modifier
       .then(if (width != null) Modifier.width(width) else Modifier)
-      // a 48dp tall target around the small label, without moving it.
-      .heightIn(min = 48.dp)
+      // expo's 28dp tap row (44 beside an inline bar, which is that tall anyway).
+      .heightIn(min = minHeight)
       .then(
         if (visible) {
           Modifier.clickable(
@@ -420,7 +422,10 @@ fun PlayerTimelineRow(
           previewAspect = previewAspect,
           scrubPreview = scrubPreview,
         )
-        PlayerTrailingTime(state.currentTime, state.duration, state.showTotalDuration, onToggleTimeDisplay, width = columns.trailing.dp, visible = visible)
+        PlayerTrailingTime(
+          state.currentTime, state.duration, state.showTotalDuration, onToggleTimeDisplay,
+          width = columns.trailing.dp, visible = visible, minHeight = 44.dp,
+        )
       }
     } else {
       Column(modifier.fillMaxWidth()) {
@@ -438,7 +443,12 @@ fun PlayerTimelineRow(
         Row(
           Modifier
             .fillMaxWidth()
-            .offset(y = (-6).dp),
+            // tucked 6dp under the bar's touch row, as expo's -6 top margin, in layout and not only drawing.
+            .layout { measurable, constraints ->
+              val placeable = measurable.measure(constraints)
+              val tuck = 6.dp.roundToPx().coerceAtMost(placeable.height)
+              layout(placeable.width, placeable.height - tuck) { placeable.place(0, -tuck) }
+            },
           verticalAlignment = Alignment.CenterVertically,
         ) {
           PlayerElapsedTime(state.currentTime, state.duration)

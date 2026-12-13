@@ -69,7 +69,8 @@ class PlayerLayoutMetricsTests {
     assertEquals(24.0, cutout.drawerBottomInset)
     assertEquals(8.0, cutout.drawerTrailingInset)
     assertEquals(24.0, cutout.drawerTrailingRadius)
-    assertEquals(360.0, cutout.drawerWidth)
+    // the 320-point phone cap: 36% of the safe width would be 336.
+    assertEquals(320.0, cutout.drawerWidth)
     assertEquals(32.0, cutout.bottomPadding)
     val reversed = metrics(1000.0, 449.0, bottom = 24.0, right = 67.0)
     assertEquals(cutout.horizontalInset, reversed.horizontalInset)
@@ -91,9 +92,9 @@ class PlayerLayoutMetricsTests {
     assertEquals(59.0, islandRight.drawerTrailingInset)
     assertEquals(24.0, islandRight.drawerTrailingRadius)
     assertEquals(54.0, metrics(956.0, 440.0, bottom = 21.0, left = 62.0, right = 62.0, iPhone = true).drawerTrailingRadius)
-    // 42% of the safe width between the sensor housing insets.
-    assertEquals(308.0, islandLeft.drawerWidth)
-    assertEquals(349.0, metrics(956.0, 440.0, bottom = 21.0, left = 62.0, right = 62.0, iPhone = true).drawerWidth)
+    // 36% of the safe width between the sensor housing insets.
+    assertEquals(264.0, islandLeft.drawerWidth)
+    assertEquals(300.0, metrics(956.0, 440.0, bottom = 21.0, left = 62.0, right = 62.0, iPhone = true).drawerWidth)
     val portrait = metrics(393.0, 852.0, top = 59.0, bottom = 34.0, iPhone = true)
     assertEquals(8.0, portrait.drawerTrailingInset)
     assertEquals(24.0, portrait.drawerTrailingRadius)
@@ -103,36 +104,33 @@ class PlayerLayoutMetricsTests {
   fun tablet() {
     val tablet = metrics(1194.0, 834.0, top = 24.0, bottom = 20.0)
     assertTrue(tablet.tablet)
-    assertEquals(32.0, tablet.gutter)
-    assertEquals(28.0, tablet.titleFontSize)
+    assertEquals(40.0, tablet.gutter)
+    assertEquals(26.0, tablet.titleFontSize)
+    assertEquals(32.0, tablet.titleLineHeight)
     assertTrue(tablet.inlineSideTimes)
     assertEquals(32.0, tablet.bottomPadding)
-    // the timeline row's touch area stops at the home indicator inset.
-    assertEquals(20.0, tablet.chromeBottomPadding)
+    assertEquals(32.0, tablet.chromeBottomPadding)
     assertEquals(20.0, tablet.drawerBottomInset)
-    assertEquals(420.0, tablet.drawerWidth)
-    assertEquals(420.0, metrics(834.0, 1194.0, top = 24.0, bottom = 20.0).drawerWidth)
+    assertEquals(340.0, tablet.drawerWidth)
+    assertEquals(340.0, metrics(834.0, 1194.0, top = 24.0, bottom = 20.0).drawerWidth)
   }
 
   @Test
-  fun `tablet corners balance`() {
+  fun `tablet chrome uses the phone top floors and a 40 point gutter`() {
     val tablet = metrics(1376.0, 1032.0, bottom = 20.0)
-    val circleSlack = (48 - tablet.chromeButtonSize) / 2
-    // the close circle sits 32 points from the top and from the side.
-    assertEquals(32.0, tablet.topPadding + circleSlack)
-    assertEquals(32.0, tablet.horizontalInset)
-    assertEquals(34.0, tablet.chromeBottomPadding + PlayerLayoutMetrics.inlineTimelineSlack)
-    // a top inset larger than the margin still clears it by 8 points.
-    assertEquals(40.0, metrics(834.0, 1194.0, top = 32.0, bottom = 20.0).topPadding + circleSlack)
+    assertEquals(20.0, tablet.topPadding)
+    assertEquals(40.0, tablet.horizontalInset)
+    assertEquals(32.0, tablet.chromeBottomPadding)
+    // a portrait top inset is cleared by 6 points.
+    assertEquals(38.0, metrics(834.0, 1194.0, top = 32.0, bottom = 20.0).topPadding)
   }
 
   @Test
   fun `landscape phone timeline sits on its margin`() {
     val landscape = metrics(852.0, 393.0, bottom = 21.0, left = 59.0, right = 59.0)
     assertTrue(landscape.inlineSideTimes)
-    // 29 less the 14-point slack is under the 21-point inset, so the
-    // touch row stops at the inset.
-    assertEquals(21.0, landscape.chromeBottomPadding)
+    // the 44-point touch row sits on the bottom padding, as on expo android.
+    assertEquals(29.0, landscape.chromeBottomPadding)
     // stacked times have no slack below them.
     val portrait = metrics(393.0, 852.0, top = 59.0, bottom = 34.0)
     assertEquals(portrait.bottomPadding, portrait.chromeBottomPadding)
