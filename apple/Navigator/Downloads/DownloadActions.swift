@@ -27,8 +27,9 @@ extension DownloadManager {
 
     /// Resolves the authorized file and adds it to the queue. A nil source
     /// takes the server's default version.
-    func start(_ item: MediaItem, sourceID: String?, service: JellyfinService) async throws {
-        let plan = try await service.downloadPlan(for: item, mediaSourceID: sourceID)
+    func start(_ item: MediaItem, sourceID: String?, service: JellyfinService,
+               metadata: MetadataClient? = nil) async throws {
+        let plan = try await service.downloadPlan(for: item, mediaSourceID: sourceID, metadata: metadata)
         try enqueue(plan)
     }
 

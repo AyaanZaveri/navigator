@@ -7,6 +7,8 @@ struct JellyfinDownloadPlanTests {
     private static let userID = "99999999999999999999999999999999"
     private static let primaryID = "11111111111111111111111111111111"
     private static let alternateID = "22222222222222222222222222222222"
+    private static let episodeID = "44444444444444444444444444444444"
+    private static let seriesID = "55555555555555555555555555555555"
     private static let token = "fixture-token"
     private static let providerURL = "https://provider.example.test/file?signature=fixture-provider-secret"
     private static let finalURL = "https://cdn.example.test/media.mkv?signature=fixture-cdn-secret"
@@ -204,6 +206,115 @@ struct JellyfinDownloadPlanTests {
         }
     }
 
+    @Test func movieDownloadPlanMergesProviderMetadataAndPublicArtwork() async throws {
+        let service = mockService()
+        let metadata = mockMetadataClient(provider: .tmdb, tmdbToken: "tmdb-token", protocolClass: ProviderMetadataProtocol.self)
+        let movieItem = MediaItem(
+            id: Self.primaryID, kind: .movie, name: "Jellyfin Movie",
+            overview: "Jellyfin overview", year: 1998,
+            officialRating: "G", communityRating: 5.0, genres: ["Jellyfin Genre"],
+            backdrop: ImageRef(itemID: Self.primaryID, kind: .backdrop, tag: "jf-backdrop"),
+            poster: ImageRef(itemID: Self.primaryID, kind: .primary, tag: "jf-poster"),
+            logo: ImageRef(itemID: Self.primaryID, kind: .logo, tag: "jf-logo")
+        )
+        let plan = try await service.downloadPlan(for: movieItem, mediaSourceID: Self.primaryID, metadata: metadata)
+        #expect(plan.item.name == "Provider Matrix")
+        #expect(plan.item.overview == "Provider movie synopsis")
+        #expect(plan.item.year == 1999)
+        #expect(plan.item.genres == ["Action", "Sci-Fi"])
+        #expect(plan.item.officialRating == "R")
+        #expect(plan.item.communityRating == 8.7)
+
+        let poster = try #require(plan.artworkRequests[.poster])
+        #expect(poster.url?.absoluteString == "https://image.tmdb.org/t/p/w500/textless-poster.jpg")
+        #expect(poster.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(!poster.httpShouldHandleCookies)
+
+        let backdrop = try #require(plan.artworkRequests[.backdrop])
+        #expect(backdrop.url?.absoluteString == "https://image.tmdb.org/t/p/original/movie-backdrop.jpg")
+        #expect(backdrop.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(!backdrop.httpShouldHandleCookies)
+
+        let logo = try #require(plan.artworkRequests[.logo])
+        #expect(logo.url?.absoluteString == "https://image.tmdb.org/t/p/original/movie-logo.png")
+        #expect(logo.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(!logo.httpShouldHandleCookies)
+    }
+
+    @Test func episodeDownloadPlanMergesProviderSeriesAndEpisodeMetadataAndSeasonFacts() async throws {
+        let service = mockService()
+        let metadata = mockMetadataClient(provider: .tmdb, tmdbToken: "tmdb-token", protocolClass: ProviderMetadataProtocol.self)
+        let episodeItem = MediaItem(
+            id: Self.episodeID, kind: .episode, name: "Jellyfin Episode",
+            overview: "Jellyfin ep overview",
+            genres: ["Jellyfin Drama"],
+            seriesID: Self.seriesID, seriesName: "Jellyfin Show",
+            seasonNumber: 1, episodeNumber: 2,
+            backdrop: ImageRef(itemID: Self.seriesID, kind: .backdrop, tag: "jf-series-backdrop"),
+            poster: ImageRef(itemID: Self.seriesID, kind: .primary, tag: "jf-series-poster"),
+            logo: ImageRef(itemID: Self.seriesID, kind: .logo, tag: "jf-series-logo")
+        )
+        let plan = try await service.downloadPlan(for: episodeItem, mediaSourceID: Self.episodeID, metadata: metadata)
+        #expect(plan.item.seriesName == "Provider Show")
+        #expect(plan.item.genres == ["Crime", "Drama"])
+        #expect(plan.item.name == "Cat's in the Bag...")
+        #expect(plan.item.overview == "Provider episode overview")
+        // TMDB season fact rating (8.4) overrides Cinemeta episode rating (7.9).
+        #expect(plan.item.communityRating == 8.4)
+        // Missing Jellyfin runtime is filled from TMDB season facts (48 min -> 2880 s).
+        #expect(plan.item.runtimeMinutes == 48)
+        #expect(plan.durationSeconds == 2880)
+
+        let still = try #require(plan.artworkRequests[.still])
+        #expect(still.url?.absoluteString == "https://episodes.metahub.space/tt0903747/1/2/w1280.jpg")
+        #expect(still.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(!still.httpShouldHandleCookies)
+
+        let poster = try #require(plan.artworkRequests[.poster])
+        #expect(poster.url?.absoluteString == "https://image.tmdb.org/t/p/w500/show-poster.jpg")
+        #expect(poster.value(forHTTPHeaderField: "Authorization") == nil)
+
+        let backdrop = try #require(plan.artworkRequests[.backdrop])
+        #expect(backdrop.url?.absoluteString == "https://image.tmdb.org/t/p/original/show-backdrop.jpg")
+        #expect(backdrop.value(forHTTPHeaderField: "Authorization") == nil)
+
+        // Show fixture has no provider logo, so Jellyfin logo remains as fallback.
+        let logo = try #require(plan.artworkRequests[.logo])
+        #expect(logo.url?.host() == "jellyfin.example.test")
+        #expect(logo.value(forHTTPHeaderField: "Authorization") == service.authorizationHeader)
+    }
+
+    @Test func libraryMetadataPreferenceSkipsProviderAndKeepsJellyfinMetadata() async throws {
+        let service = mockService()
+        let jellyfinMetadata = mockMetadataClient(provider: .jellyfin, tmdbToken: "tmdb-token",
+                                                  protocolClass: RejectAllMetadataProtocol.self)
+        let plan = try await service.downloadPlan(for: item, mediaSourceID: Self.primaryID, metadata: jellyfinMetadata)
+        #expect(plan.item.name == "Fixture")
+        let poster = try #require(plan.artworkRequests[.poster])
+        #expect(poster.url?.host() == "jellyfin.example.test")
+        #expect(poster.value(forHTTPHeaderField: "Authorization") == service.authorizationHeader)
+    }
+
+    @Test func unreachableProviderFallsBackToJellyfinWithoutFailingDownload() async throws {
+        let service = mockService()
+        let failingMetadata = mockMetadataClient(provider: .cinemeta, tmdbToken: nil,
+                                                 protocolClass: FailingMetadataProtocol.self)
+        let plan = try await service.downloadPlan(for: item, mediaSourceID: Self.primaryID, metadata: failingMetadata)
+        #expect(plan.item.name == "Fixture")
+        let poster = try #require(plan.artworkRequests[.poster])
+        #expect(poster.url?.host() == "jellyfin.example.test")
+        #expect(poster.value(forHTTPHeaderField: "Authorization") == service.authorizationHeader)
+    }
+
+    private func mockMetadataClient(provider: MetadataProvider, tmdbToken: String?,
+                                    protocolClass: AnyClass) -> MetadataClient {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [protocolClass]
+        let session = URLSession(configuration: config)
+        return MetadataClient(preferences: MetadataPreferences(provider: provider, tmdbToken: tmdbToken),
+                              session: session, cache: nil)
+    }
+
     private func remoteHead(authorizationStatus: Int = 302, authorizedLocation: String = Self.providerURL,
                             providerLocation: String = Self.finalURL, length: String? = "12345678",
                             mime: String = "application/octet-stream") -> JellyfinService.DownloadHead {
@@ -332,11 +443,155 @@ struct JellyfinDownloadPlanTests {
                         ChapterInfo(imageTag: "chapter-tag", name: "Second", startPositionTicks: 600_000_000),
                         ChapterInfo(name: "First", startPositionTicks: 0),
                     ],
-                    id: id, locationType: .fileSystem, name: "Fixture", type: .movie,
+                    id: id, locationType: .fileSystem, name: "Fixture",
+                    providerIDs: ["Imdb": "tt0133093"],
+                    type: .movie,
                     userData: UserItemDataDto(key: "fixture", playbackPositionTicks: 100_000_000), videoType: .videoFile
                 )))
             }
+            if route == ["Items", episodeID, "PlaybackInfo"] {
+                let sources = [
+                    MediaSourceInfo(protocol: .file, container: "mkv", id: episodeID, name: "1080p",
+                                    path: "/server-media-secret/s01e02.mkv", size: 5_000_000, videoType: .videoFile),
+                ]
+                return (200, try encoder.encode(PlaybackInfoResponse(mediaSources: sources)))
+            }
+            if route == ["Items", episodeID] {
+                return (200, try encoder.encode(BaseItemDto(
+                    canDownload: true,
+                    id: episodeID,
+                    imageTags: ["Primary": "ep-still-tag"],
+                    indexNumber: 2,
+                    locationType: .fileSystem,
+                    name: "Jellyfin Episode",
+                    parentIndexNumber: 1,
+                    seriesID: seriesID,
+                    seriesName: "Jellyfin Show",
+                    type: .episode,
+                    videoType: .videoFile
+                )))
+            }
+            if route == ["Items", seriesID] {
+                return (200, try encoder.encode(BaseItemDto(
+                    genres: ["Jellyfin Drama"],
+                    id: seriesID,
+                    name: "Jellyfin Show",
+                    providerIDs: ["Imdb": "tt0903747", "Tmdb": "1396"],
+                    type: .series
+                )))
+            }
             return (500, Data())
+        }
+    }
+
+    private final class ProviderMetadataProtocol: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+
+        override func startLoading() {
+            guard let url = request.url else {
+                client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+                return
+            }
+            let payload: String?
+            let path = url.path()
+            switch (url.host(), path) {
+            case ("v3-cinemeta.strem.io", "/meta/movie/tt0133093.json"):
+                payload = """
+                {"meta":{"id":"tt0133093","type":"movie","name":"Cinemeta Matrix","description":"Cinemeta overview","imdbRating":"8.7","genres":["Action"]}}
+                """
+            case ("api.themoviedb.org", "/3/find/tt0133093"):
+                payload = """
+                {"movie_results":[{"id":603}]}
+                """
+            case ("api.themoviedb.org", "/3/movie/603"):
+                payload = """
+                {
+                  "id":603,
+                  "imdb_id":"tt0133093",
+                  "title":"Provider Matrix",
+                  "overview":"Provider movie synopsis",
+                  "release_date":"1999-03-31",
+                  "genres":[{"id":28,"name":"Action"},{"id":878,"name":"Sci-Fi"}],
+                  "poster_path":"/movie-poster.jpg",
+                  "backdrop_path":"/movie-backdrop.jpg",
+                  "images":{
+                    "posters":[{"iso_639_1":null,"file_path":"/textless-poster.jpg","vote_average":8.0,"vote_count":10}],
+                    "logos":[{"iso_639_1":"en","file_path":"/movie-logo.png","vote_average":9.0,"vote_count":5}]
+                  },
+                  "release_dates":{"results":[{"iso_3166_1":"US","release_dates":[{"type":3,"certification":"R"}]}]}
+                }
+                """
+            case ("v3-cinemeta.strem.io", "/meta/series/tt0903747.json"):
+                payload = """
+                {
+                  "meta":{
+                    "id":"tt0903747",
+                    "type":"series",
+                    "name":"Cinemeta Show",
+                    "genres":["Drama"],
+                    "videos":[
+                      {"season":1,"episode":2,"title":"Cat's in the Bag...","overview":"Provider episode overview","imdbRating":"7.9","thumbnail":"https://episodes.metahub.space/tt0903747/1/2/w500.jpg"}
+                    ]
+                  }
+                }
+                """
+            case ("api.themoviedb.org", "/3/find/tt0903747"):
+                payload = """
+                {"tv_results":[{"id":1396}]}
+                """
+            case ("api.themoviedb.org", "/3/tv/1396"):
+                payload = """
+                {
+                  "id":1396,
+                  "external_ids":{"imdb_id":"tt0903747"},
+                  "name":"Provider Show",
+                  "genres":[{"id":80,"name":"Crime"},{"id":18,"name":"Drama"}],
+                  "poster_path":"/show-poster.jpg",
+                  "backdrop_path":"/show-backdrop.jpg"
+                }
+                """
+            case ("api.themoviedb.org", "/3/tv/1396/season/1"):
+                payload = """
+                {
+                  "season_number":1,
+                  "episodes":[
+                    {"season_number":1,"episode_number":2,"runtime":48,"vote_count":50,"vote_average":8.4}
+                  ]
+                }
+                """
+            default:
+                payload = nil
+            }
+            let status = payload == nil ? 404 : 200
+            let data = Data((payload ?? "{}").utf8)
+            let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Content-Type": "application/json"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    private final class FailingMetadataProtocol: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+
+        override func startLoading() {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+        }
+    }
+
+    private final class RejectAllMetadataProtocol: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+
+        override func startLoading() {
+            Issue.record("Provider metadata should not be requested when usesLibraryMetadata is true: \(request.url?.absoluteString ?? "")")
+            client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
         }
     }
 }

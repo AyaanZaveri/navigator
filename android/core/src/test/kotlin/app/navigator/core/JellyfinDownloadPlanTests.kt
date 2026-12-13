@@ -284,6 +284,83 @@ class JellyfinDownloadPlanTests {
     }
   }
 
+  @Test
+  fun `download plan merges selected provider metadata and credential free artwork`() = runTest {
+    val service = mockService(mode = "enabled")
+    val metadataHttp = StubHttp { request ->
+      if (request.url.encodedPath.contains("tt1234567")) {
+        StubResponse(
+          200,
+          """
+          {
+            "meta": {
+              "id": "tt1234567",
+              "type": "movie",
+              "name": "Provider Title",
+              "description": "Provider synopsis",
+              "releaseInfo": "2024",
+              "genres": ["Sci-Fi", "Drama"],
+              "poster": "https://images.metahub.space/poster/medium/tt1234567/img",
+              "background": "https://images.metahub.space/background/medium/tt1234567/img",
+              "logo": "https://images.metahub.space/logo/medium/tt1234567/img",
+              "imdbRating": "8.4"
+            }
+          }
+          """.trimIndent(),
+        )
+      } else {
+        StubResponse(404)
+      }
+    }
+    val providerClient = MetadataClient(
+      preferences = MetadataPreferences(provider = MetadataProvider.cinemeta),
+      session = metadataHttp.client,
+    )
+    val plan = service.downloadPlan(item, mediaSourceID = primaryID, metadata = providerClient)
+    expect(plan.item.name == "Provider Title", "provider name, got ${plan.item.name}")
+    expect(plan.item.overview == "Provider synopsis", "provider overview")
+    expect(plan.item.year == 2024, "provider year")
+    expect(plan.item.genres == listOf("Sci-Fi", "Drama"), "provider genres")
+    expect(plan.item.communityRating == 8.4, "provider rating")
+    val backdrop = plan.artworkRequests[DownloadArtwork.backdrop]
+    expect(backdrop != null && backdrop.url.host == "images.metahub.space", "provider backdrop url")
+    expect(backdrop?.header("Authorization") == null, "provider artwork has no auth header")
+    val logo = plan.artworkRequests[DownloadArtwork.logo]
+    expect(logo != null && logo.url.host == "images.metahub.space", "provider logo url")
+    expect(logo?.header("Authorization") == null, "provider logo has no auth header")
+
+    val libraryClient = MetadataClient(
+      preferences = MetadataPreferences(provider = MetadataProvider.jellyfin),
+      session = metadataHttp.client,
+    )
+    val libraryPlan = service.downloadPlan(item, mediaSourceID = primaryID, metadata = libraryClient)
+    expect(libraryPlan.item.name == item.name, "jellyfin provider keeps library name")
+    expect(libraryPlan.artworkRequests[DownloadArtwork.poster]?.url?.host == "jellyfin.example.test", "jellyfin provider keeps server artwork")
+  }
+
+  @Test
+  fun `sidecar artwork policy allows credential free https and blocks off origin auth`() {
+    val server = "https://jellyfin.example.test/enabled"
+    val sameOriginAuth = okhttp3.Request.Builder()
+      .url("https://jellyfin.example.test/Items/$primaryID/Images/Primary")
+      .header("Authorization", "MediaBrowser Token=\"secret\"")
+      .build()
+    val providerHttps = okhttp3.Request.Builder()
+      .url("https://image.tmdb.org/t/p/w1280/abc.jpg")
+      .build()
+    val offOriginAuth = okhttp3.Request.Builder()
+      .url("https://image.tmdb.org/t/p/w1280/abc.jpg")
+      .header("Authorization", "MediaBrowser Token=\"secret\"")
+      .build()
+    val offOriginHttp = okhttp3.Request.Builder()
+      .url("http://image.tmdb.org/t/p/w1280/abc.jpg")
+      .build()
+    expect(DownloadManager.isAllowedArtworkRequest(server, sameOriginAuth), "same origin with auth")
+    expect(DownloadManager.isAllowedArtworkRequest(server, providerHttps), "credential free https provider")
+    expect(!DownloadManager.isAllowedArtworkRequest(server, offOriginAuth), "off origin with auth rejected")
+    expect(!DownloadManager.isAllowedArtworkRequest(server, offOriginHttp), "off origin plain http rejected")
+  }
+
   private fun remoteHead(
     authorizationStatus: Int = 302,
     authorizedLocation: String = providerURL,
@@ -468,7 +545,9 @@ class JellyfinDownloadPlanTests {
           ChapterInfo(imageTag = "chapter-tag", name = "Second", startPositionTicks = 600_000_000, imagePath = null, imageDateModified = unsetDate),
           ChapterInfo(name = "First", startPositionTicks = 0, imagePath = null, imageDateModified = unsetDate, imageTag = null),
         ),
-        id = id.toUUID(), locationType = LocationType.FILE_SYSTEM, name = "Fixture", type = BaseItemKind.MOVIE,
+        id = id.toUUID(), locationType = LocationType.FILE_SYSTEM, name = "Fixture",
+        providerIds = mapOf("Imdb" to "tt1234567"),
+        type = BaseItemKind.MOVIE,
         userData = UserItemDataDto(
           key = "fixture", playbackPositionTicks = 100_000_000,
           // the kotlin sdk requires these user data fields; the swift fixture leaves them out.

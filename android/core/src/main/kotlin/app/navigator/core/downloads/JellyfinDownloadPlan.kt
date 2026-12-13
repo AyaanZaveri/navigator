@@ -99,8 +99,12 @@ internal typealias DownloadHead = suspend (Request) -> Response
  * An explicit version must still be present and downloadable. Never substitute
  * another version or use a playback endpoint to bypass download permission.
  */
-public suspend fun JellyfinService.downloadPlan(item: MediaItem, mediaSourceID: String? = null): JellyfinDownloadPlan =
-  downloadPlan(item, mediaSourceID, head = DownloadHeadTransport::downloadHead)
+public suspend fun JellyfinService.downloadPlan(
+  item: MediaItem,
+  mediaSourceID: String? = null,
+  metadata: MetadataClient? = null,
+): JellyfinDownloadPlan =
+  downloadPlan(item, mediaSourceID, head = DownloadHeadTransport::downloadHead, metadata = metadata)
 
 // Inject only the HEAD transport so metadata requests still use the same SDK.
 /**
@@ -125,6 +129,7 @@ internal suspend fun JellyfinService.downloadPlan(
   item: MediaItem,
   mediaSourceID: String?,
   head: DownloadHead,
+  metadata: MetadataClient? = null,
 ): JellyfinDownloadPlan {
   if (!(item.kind == MediaKind.movie || item.kind == MediaKind.episode) ||
     JellyfinService.downloadUUID(item.id) == null
@@ -225,12 +230,65 @@ internal suspend fun JellyfinService.downloadPlan(
     snapshot = snapshot.copy(playbackPositionTicks = resumeTicks)
   }
   // Jellyfin keeps genres on the series, not its episodes. Downloads
-  // shows the show's first genre, so save the series genres. The
-  // download does not depend on this request.
+  // shows the show's first genre, so save the series genres. When a
+  // public metadata provider is selected, also resolve the series' IMDb
+  // ID so the offline copy matches Search and the title page. The
+  // download does not depend on these metadata requests.
   val seriesID = snapshot.seriesID
-  if (snapshot.kind == MediaKind.episode && snapshot.genres.isEmpty() && seriesID != null) {
-    val series = runCatchingCancellable { client.libraryApi.getItem(seriesID.jellyfinUUID(), userID).content }.getOrNull()
-    if (series != null) snapshot = snapshot.copy(genres = series.genres ?: emptyList())
+  val useProviderMetadata = metadata != null && !metadata.usesLibraryMetadata
+  val needsSeries = snapshot.kind == MediaKind.episode && seriesID != null && (snapshot.genres.isEmpty() || useProviderMetadata)
+  val series = if (needsSeries) {
+    runCatchingCancellable { client.libraryApi.getItem(seriesID!!.jellyfinUUID(), userID).content }.getOrNull()
+  } else {
+    null
+  }
+  if (series != null && snapshot.genres.isEmpty()) {
+    snapshot = snapshot.copy(genres = series.genres ?: emptyList())
+  }
+  val providerKind = if (snapshot.kind == MediaKind.episode) CatalogKind.series else CatalogKind.movie
+  val providerIMDb = if (snapshot.kind == MediaKind.episode) series?.imdbID else detail.imdbID
+  val providerTitle = if (useProviderMetadata && providerIMDb != null) {
+    runCatchingCancellable { metadata.title(kind = providerKind, imdbID = providerIMDb) }.getOrNull()
+  } else {
+    null
+  }
+  var providerEpisode: CatalogEpisode? = null
+  if (providerTitle != null) {
+    if (snapshot.kind == MediaKind.movie) {
+      snapshot = snapshot.copy(
+        name = providerTitle.name.nonBlank ?: snapshot.name,
+        overview = providerTitle.overview?.nonBlank ?: snapshot.overview,
+        year = providerTitle.year ?: snapshot.year,
+        genres = providerTitle.genres?.takeIf { it.isNotEmpty() } ?: snapshot.genres,
+        officialRating = providerTitle.certification?.nonBlank ?: snapshot.officialRating,
+        communityRating = providerTitle.imdbRating ?: snapshot.communityRating,
+      )
+    } else {
+      val seasonNumber = snapshot.seasonNumber
+      val episodeNumber = snapshot.episodeNumber
+      val baseEpisode = if (seasonNumber != null && episodeNumber != null) {
+        providerTitle.episodes?.firstOrNull {
+          it.coordinates.season == seasonNumber && it.coordinates.episode == episodeNumber
+        }
+      } else {
+        null
+      }
+      val tmdbID = providerTitle.tmdbID
+      val facts = if (metadata != null && tmdbID != null && seasonNumber != null && episodeNumber != null) {
+        runCatchingCancellable { metadata.seasonFacts(tmdbID = tmdbID, season = seasonNumber) }.getOrNull()?.get(episodeNumber)
+      } else {
+        null
+      }
+      providerEpisode = baseEpisode?.applying(facts)
+      val episodeRating = providerEpisode?.rating ?: providerEpisode?.imdbRating ?: facts?.rating
+      snapshot = snapshot.copy(
+        name = providerEpisode?.name?.nonBlank ?: snapshot.name,
+        overview = providerEpisode?.overview?.nonBlank ?: snapshot.overview,
+        seriesName = providerTitle.name.nonBlank ?: snapshot.seriesName,
+        genres = providerTitle.genres?.takeIf { it.isNotEmpty() } ?: snapshot.genres,
+        communityRating = episodeRating ?: snapshot.communityRating,
+      )
+    }
   }
   // Artwork is saved as a local sidecar. Do not retain online image refs
   // in records that must work without a server.
@@ -239,6 +297,26 @@ internal suspend fun JellyfinService.downloadPlan(
     if (JellyfinService.downloadUUID(image.itemID) == null) continue
     val url = imageURL(image, maxWidth = kind.maxWidth)?.toHttpUrlOrNull() ?: continue
     artworkRequests[kind] = downloadMediaRequest(url)
+  }
+  if (providerTitle != null) {
+    val providerArtwork = mapOf(
+      DownloadArtwork.poster to ArtworkURL.candidates(
+        listOf(providerTitle.textlessPoster, providerTitle.poster),
+        ArtworkURL.Usage.poster,
+        pixelWidth = DownloadArtwork.poster.maxWidth.toDouble(),
+      ).firstOrNull(),
+      DownloadArtwork.backdrop to ArtworkURL.hero(providerTitle).firstOrNull(),
+      DownloadArtwork.logo to providerTitle.logo,
+      DownloadArtwork.still to if (snapshot.kind == MediaKind.episode) {
+        ArtworkURL.candidates(listOf(providerEpisode?.thumbnail), ArtworkURL.Usage.episode).firstOrNull()
+      } else {
+        null
+      },
+    )
+    for ((kind, candidate) in providerArtwork) {
+      val url = candidate?.let { JellyfinService.publicArtworkURL(it) } ?: continue
+      artworkRequests[kind] = JellyfinService.publicArtworkRequest(url)
+    }
   }
   snapshot = snapshot.copy(poster = null, backdrop = null, logo = null)
   if (delivery == DownloadDelivery.authorizedRemote) {
@@ -395,6 +473,23 @@ private suspend fun JellyfinService.Companion.performDownloadHead(request: Reque
     throw DownloadResolutionError.SourceUnavailable
   }
 }
+
+private fun JellyfinService.Companion.publicArtworkURL(value: String): HttpUrl? {
+  val url = value.toHttpUrlOrNull() ?: return null
+  if (url.scheme.lowercase() != "https" || url.host.isEmpty() || url.username.isNotEmpty() ||
+    url.password.isNotEmpty() || url.fragment != null
+  ) {
+    return null
+  }
+  return url
+}
+
+private fun JellyfinService.Companion.publicArtworkRequest(url: HttpUrl): Request =
+  Request.Builder()
+    .url(url)
+    .get()
+    .header("Accept-Encoding", "identity")
+    .build()
 
 private fun JellyfinService.Companion.remoteFileRequest(url: HttpUrl): Request =
   Request.Builder()

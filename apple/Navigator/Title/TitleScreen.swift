@@ -185,7 +185,8 @@ struct TitleScreen: View {
             downloadState.batch = nil
             guard let account = app.downloadAccount, let service = app.service else { return }
             downloadState.episodes.start(scope, series: model.item, account: account, anchor: model.playTarget?.id,
-                                         service: service, downloads: downloads, haptics: haptics, state: downloadState)
+                                         service: service, metadata: metadata, downloads: downloads, haptics: haptics,
+                                         state: downloadState)
         }
         .onChange(of: downloadState.episodes.choice?.id) {
             guard let choice = downloadState.episodes.choice else { return }
@@ -196,6 +197,7 @@ struct TitleScreen: View {
             request.note = choice.note
             // a batch covers several episodes, so it keeps the show's artwork
             request.artwork = model.item.backdrop ?? model.item.poster
+            request.providerArtwork = model.usesLibraryMetadata ? nil : model.details?.metadata.flatMap { ArtworkURL.hero($0).first }
             streamSource = StreamZoom.download
             streams = request
         }
@@ -622,7 +624,8 @@ struct TitleScreen: View {
         guard access == nil, app.service != nil else { return nil }
         return { request, source in
             guard let service = app.service else { return }
-            downloadState.download(request.item, source: source, service: service, downloads: downloads, haptics: haptics)
+            downloadState.download(request.item, source: source, service: service, metadata: metadata,
+                                   downloads: downloads, haptics: haptics)
         }
         #else
         return nil
@@ -643,7 +646,8 @@ struct TitleScreen: View {
                 $0.item.id == request.item.id && $0.mediaSourceID == source.id
             }
             if !saved, let service = app.service {
-                downloadState.download(request.item, source: source, service: service, downloads: downloads, haptics: haptics)
+                downloadState.download(request.item, source: source, service: service, metadata: metadata,
+                                       downloads: downloads, haptics: haptics)
             }
             streams = nil
             return
@@ -722,16 +726,27 @@ final class TitleHeaderState {
 /// the page, under the fixed fade.
 struct TitleBackdrop: View {
     let header: TitleHeaderState
-    let url: URL?
+    let sources: [URL]
     let identity: String
     let height: CGFloat
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    init(header: TitleHeaderState, url: URL?, identity: String, height: CGFloat) {
+        self.init(header: header, sources: url.map { [$0] } ?? [], identity: identity, height: height)
+    }
+
+    init(header: TitleHeaderState, sources: [URL], identity: String, height: CGFloat) {
+        self.header = header
+        self.sources = sources
+        self.identity = identity
+        self.height = height
+    }
+
     var body: some View {
         let pull = max(0, -header.offset)
-        ProgressiveArtwork(url: url, quality: .full, identity: identity,
+        ProgressiveArtwork(sources: sources, quality: .full, identity: identity,
                            parallax: reduceMotion ? nil : .fixed(Motion.backdropParallaxOffset(scrolled: header.offset)))
             .frame(height: height)
             .frame(maxWidth: .infinity)

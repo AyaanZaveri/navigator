@@ -76,6 +76,7 @@ import app.navigator.core.JellyfinService
 import app.navigator.core.Lucide
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
+import app.navigator.core.MetadataClient
 import app.navigator.core.SeriesEpisode
 import app.navigator.core.StreamSelection
 import app.navigator.core.downloadAccount
@@ -150,7 +151,13 @@ class TitleDownloadState(private val context: Context) : ViewModel() {
     DownloadPhase.of(DownloadRecords.forItem(records, itemID), preparing = itemID in preparing)
 
   /** Starts a download. One version starts at once; several open the version sheet. */
-  fun download(item: MediaItem, service: JellyfinService, manager: DownloadManager, haptics: HapticsService) {
+  fun download(
+    item: MediaItem,
+    service: JellyfinService,
+    manager: DownloadManager,
+    haptics: HapticsService,
+    metadata: MetadataClient? = null,
+  ) {
     if (item.id in _preparing.value) return
     // set with preparing, so the pill never shows "Starting" first.
     _preparing.update { it + item.id }
@@ -164,7 +171,7 @@ class TitleDownloadState(private val context: Context) : ViewModel() {
           _versionChoice.value = DownloadVersionChoice(item = item, selection = selection)
           return@launch
         }
-        manager.start(context, item, selection.sources.firstOrNull()?.id, service)
+        manager.start(context, item, selection.sources.firstOrNull()?.id, service, metadata = metadata)
       } catch (cancel: CancellationException) {
         throw cancel
       } catch (error: Exception) {
@@ -177,13 +184,20 @@ class TitleDownloadState(private val context: Context) : ViewModel() {
   }
 
   /** Starts the version chosen in the sheet. */
-  fun download(item: MediaItem, source: JellyfinMediaSource, service: JellyfinService, manager: DownloadManager, haptics: HapticsService) {
+  fun download(
+    item: MediaItem,
+    source: JellyfinMediaSource,
+    service: JellyfinService,
+    manager: DownloadManager,
+    haptics: HapticsService,
+    metadata: MetadataClient? = null,
+  ) {
     if (item.id in _preparing.value) return
     _preparing.update { it + item.id }
     haptics.play(HapticFeedback.impact)
     viewModelScope.launch {
       try {
-        manager.start(context, item, source.id, service)
+        manager.start(context, item, source.id, service, metadata = metadata)
       } catch (cancel: CancellationException) {
         throw cancel
       } catch (error: Exception) {
@@ -355,6 +369,7 @@ internal fun TitleDownloadButton(
   batch: TitleBatchOptions?,
   modifier: Modifier = Modifier,
 ) {
+  val container = if (LocalInspectionMode.current) null else LocalAppContainer.current
   val context = LocalContext.current
   val haptics = LocalHaptics.current
   val router = LocalAppRouter.current
@@ -372,14 +387,23 @@ internal fun TitleDownloadButton(
   fun start() {
     val service = service ?: return
     askNotifications()
-    state.download(item, service, manager, haptics)
+    state.download(item, service, manager, haptics, metadata = container?.metadataSettings?.client)
   }
 
   fun startBatch(scope: EpisodeDownloadScope) {
     val service = service ?: return
     menuOpen = false
     askNotifications()
-    state.episodes.start(scope, seriesID, service.downloadAccount, anchor = item.id, service = service, manager = manager, haptics = haptics)
+    state.episodes.start(
+      scope,
+      seriesID,
+      service.downloadAccount,
+      anchor = item.id,
+      service = service,
+      manager = manager,
+      haptics = haptics,
+      metadata = container?.metadataSettings?.client,
+    )
   }
 
   val downloadTitle = stringResource(if (item.kind == MediaKind.episode) R.string.downloads_download_episode else R.string.downloads_phase_none)
@@ -569,10 +593,15 @@ private fun PillLabel(phase: DownloadPhase, downloadTitle: String, findingVersio
         phase is DownloadPhase.Paused -> listOf(phase.percent?.let { stringResource(R.string.downloads_pill_paused, it) } ?: stringResource(R.string.downloads_phase_paused))
         else -> listOf(stringResource(phase.label))
       }
+      val shimmers = !none && phase.shimmers
       FittingText(
         options = options,
         style = TypeRole.action.style.copy(fontFeatureSettings = "tnum"),
-        color = if (phase.shimmers && !none) palette.mutedForeground else palette.foreground,
+        color = if (shimmers) palette.mutedForeground else palette.foreground,
+        shimmer = shimmers,
+        highlightColor = palette.foreground,
+        // DownloadPill owns the combined button contentDescription and stateDescription.
+        announcePolite = false,
       )
     }
   }
@@ -670,7 +699,8 @@ internal fun EpisodeDownloadMenuItems(episode: SeriesEpisode) {
   if (LocalInspectionMode.current || !episode.isPlayable) return
   val state = rememberTitleDownloadState(context.seriesID) ?: return
   val enabled by state.enabled.collectAsStateWithLifecycle()
-  val service = LocalAppContainer.current.appModel.service.collectAsStateWithLifecycle().value
+  val container = LocalAppContainer.current
+  val service = container.appModel.service.collectAsStateWithLifecycle().value
   val manager = rememberDownloadManager()
   if (!enabled || service == null || manager == null) return
   val haptics = LocalHaptics.current
@@ -680,7 +710,7 @@ internal fun EpisodeDownloadMenuItems(episode: SeriesEpisode) {
   if (state.phase(episode.item.id, records, preparing) == DownloadPhase.None) {
     MenuItem(stringResource(R.string.downloads_download_episode), Lucide.circleArrowDown) {
       askNotifications()
-      state.download(episode.item, service, manager, haptics)
+      state.download(episode.item, service, manager, haptics, metadata = container.metadataSettings.client)
     }
   }
   // the whole season is offered while another episode of it is missing from the device.
@@ -689,7 +719,16 @@ internal fun EpisodeDownloadMenuItems(episode: SeriesEpisode) {
     val name = context.seasonName ?: if (context.season == 0) stringResource(R.string.downloads_specials) else stringResource(R.string.downloads_season_number, context.season)
     MenuItem(stringResource(R.string.downloads_batch_season, name), Lucide.layers) {
       askNotifications()
-      state.episodes.start(EpisodeDownloadScope.Season(context.season), context.seriesID, service.downloadAccount, anchor = null, service = service, manager = manager, haptics = haptics)
+      state.episodes.start(
+        EpisodeDownloadScope.Season(context.season),
+        context.seriesID,
+        service.downloadAccount,
+        anchor = null,
+        service = service,
+        manager = manager,
+        haptics = haptics,
+        metadata = container.metadataSettings.client,
+      )
     }
   }
 }

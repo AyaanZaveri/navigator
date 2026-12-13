@@ -10,6 +10,7 @@ import app.navigator.core.HapticFeedback
 import app.navigator.core.JellyfinMediaSource
 import app.navigator.core.JellyfinService
 import app.navigator.core.MediaItem
+import app.navigator.core.MetadataClient
 import app.navigator.core.ReleaseFingerprint
 import app.navigator.core.ReleaseMatcher
 import app.navigator.core.SeriesEpisode
@@ -62,6 +63,7 @@ class EpisodeBatchDownload internal constructor(
   private var task: Job? = null
   private var service: JellyfinService? = null
   private var manager: DownloadManager? = null
+  private var metadata: MetadataClient? = null
   private var haptics: HapticsService? = null
 
   val isRunning: Boolean get() = task?.isActive == true || awaiting != null
@@ -75,11 +77,13 @@ class EpisodeBatchDownload internal constructor(
     service: JellyfinService,
     manager: DownloadManager,
     haptics: HapticsService,
+    metadata: MetadataClient? = null,
   ) {
     if (isRunning) return
     reset()
     this.service = service
     this.manager = manager
+    this.metadata = metadata
     this.haptics = haptics
     anchor?.let(state::beginPreparing)
     haptics.play(HapticFeedback.impact)
@@ -210,7 +214,7 @@ class EpisodeBatchDownload internal constructor(
     val manager = manager ?: return
     if (stopMessage != null) return
     try {
-      manager.start(context, item, sourceID, service)
+      manager.start(context, item, sourceID, service, metadata = metadata)
     } catch (cancel: CancellationException) {
       throw cancel
     } catch (_: DownloadError.AlreadyDownloaded) {

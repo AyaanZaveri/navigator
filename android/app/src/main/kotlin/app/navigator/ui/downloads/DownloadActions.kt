@@ -21,6 +21,7 @@ import app.navigator.core.DownloadState
 import app.navigator.core.HapticFeedback
 import app.navigator.core.JellyfinService
 import app.navigator.core.MediaItem
+import app.navigator.core.MetadataClient
 import app.navigator.core.PlayerArtwork
 import app.navigator.core.Route
 import app.navigator.core.downloadPlan
@@ -81,8 +82,14 @@ class DownloadResumeError : Exception("Sign in to Jellyfin to resume this downlo
  * takes the server's default version. Starts the foreground service too,
  * from the screen that asked, where Android allows it.
  */
-suspend fun DownloadManager.start(context: Context, item: MediaItem, sourceID: String?, service: JellyfinService) {
-  val plan = service.downloadPlan(item, sourceID)
+suspend fun DownloadManager.start(
+  context: Context,
+  item: MediaItem,
+  sourceID: String?,
+  service: JellyfinService,
+  metadata: MetadataClient? = null,
+) {
+  val plan = service.downloadPlan(item, sourceID, metadata = metadata)
   // enqueue writes the manifest and prepares a folder before it returns.
   withContext(Dispatchers.IO) { enqueue(plan) }
   DownloadDriver.ensureRunning(context)

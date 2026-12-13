@@ -22,6 +22,10 @@ struct DownloadedTitleScreen: View {
     @State private var header = TitleHeaderState()
     @State private var scrollEdgeShown = false
     @State private var logoAnalysis: WordmarkAnalysis?
+    /// Provider logo confirmed loadable, so offline sessions fall back cleanly
+    /// to the saved local logo sidecar instead of showing text.
+    @State private var resolvedProviderLogo: URL?
+    @State private var loadingProviderLogo = false
     @State private var downloadState = TitleDownloadState()
     @State private var removal: DownloadTitle?
     @State private var episodeRemoval: DownloadRecord?
@@ -63,8 +67,28 @@ struct DownloadedTitleScreen: View {
             guard let service = app.service else { return }
             await model.load(service: service, metadata: metadataSettings?.client ?? MetadataClient())
         }
-        .task(id: title?.artwork(.logo, in: downloads)) {
-            guard let logo = title?.artwork(.logo, in: downloads) else { return }
+        .task(id: providerMetadata?.logo) {
+            guard let remote = providerMetadata?.logo else {
+                resolvedProviderLogo = nil
+                loadingProviderLogo = false
+                return
+            }
+            if ImagePipeline.shared.cached(remote) != nil {
+                resolvedProviderLogo = remote
+                loadingProviderLogo = false
+                return
+            }
+            loadingProviderLogo = true
+            defer { loadingProviderLogo = false }
+            if await ImagePipeline.shared.image(for: remote) != nil, !Task.isCancelled {
+                resolvedProviderLogo = remote
+            }
+        }
+        .task(id: title.flatMap(logoURL)) {
+            guard let logo = title.flatMap(logoURL) else {
+                logoAnalysis = nil
+                return
+            }
             logoAnalysis = ImagePipeline.shared.cachedWordmark(logo)
             if logoAnalysis == nil { logoAnalysis = await ImagePipeline.shared.wordmark(for: logo) }
         }
@@ -81,14 +105,59 @@ struct DownloadedTitleScreen: View {
 
     // MARK: Page
 
+    private var providerMetadata: CatalogTitle? {
+        guard metadataSettings?.preferences.usesLibraryMetadata != true else { return nil }
+        return model?.details?.metadata
+    }
+
+    private func displayName(_ title: DownloadTitle) -> String {
+        if let name = providerMetadata?.name.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return name
+        }
+        return title.name
+    }
+
+    private func logoURL(_ title: DownloadTitle) -> URL? {
+        if let remote = providerMetadata?.logo,
+           resolvedProviderLogo == remote || ImagePipeline.shared.cached(remote) != nil {
+            return remote
+        }
+        return title.artwork(.logo, in: downloads)
+    }
+
+    private func plainLogoTitle(_ title: DownloadTitle) -> PlainLogoTitle? {
+        guard let provider = providerMetadata else { return nil }
+        return PlainLogoTitle(kind: title.isSeries ? .series : .movie,
+                              imdbID: model?.details?.imdbID ?? provider.id,
+                              tmdbID: provider.tmdbID ?? model?.details?.tmdbID)
+    }
+
+    private func backdropSources(_ title: DownloadTitle) -> [URL] {
+        var sources: [URL] = []
+        if let provider = providerMetadata {
+            sources.append(contentsOf: ArtworkURL.hero(provider))
+        }
+        let local = [
+            title.artwork(.backdrop, in: downloads),
+            title.artwork(.still, in: downloads),
+            title.artwork(.poster, in: downloads),
+        ].compactMap { $0 }
+        for url in local where !sources.contains(url) {
+            sources.append(url)
+        }
+        return sources
+    }
+
     private func page(_ title: DownloadTitle) -> some View {
         GeometryReader { proxy in
             let metrics = LayoutMetrics(container: proxy)
             let page = TitlePageGeometry(metrics: metrics, topInset: proxy.safeAreaInsets.top, logo: logoAnalysis)
-            let logo = title.artwork(.logo, in: downloads)
+            let name = displayName(title)
+            let logo = logoURL(title)
+            let plain = plainLogoTitle(title)
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
-                    hero(title, logo: logo, page: page)
+                    hero(title, name: name, logo: logo, plainTitle: plain, page: page)
                     details(title, page: page)
                         .padding(.bottom, Spacing.xxl)
                 }
@@ -102,24 +171,24 @@ struct DownloadedTitleScreen: View {
                 if shown != scrollEdgeShown { withAnimation(.easeOut(duration: 0.2)) { scrollEdgeShown = shown } }
             }
             .headerScrollEdge(height: page.toolbar.height, shown: scrollEdgeShown) {
-                TitleToolbar(header: header, page: page, title: title.name, logoURL: logo,
-                             plainTitle: nil, waitsForPlainTitle: false, back: { dismiss() })
+                TitleToolbar(header: header, page: page, title: name, logoURL: logo,
+                             plainTitle: plain, waitsForPlainTitle: false, back: { dismiss() })
             }
             .ignoresSafeArea(edges: .top)
         }
     }
 
-    private func hero(_ title: DownloadTitle, logo: URL?, page: TitlePageGeometry) -> some View {
-        let backdrop = title.artwork(.backdrop, in: downloads)
-            ?? title.artwork(.still, in: downloads)
-            ?? title.artwork(.poster, in: downloads)
-        return TitleIdentity(header: header, url: logo, title: title.name, plainTitle: nil,
-                             waitsForPlainTitle: false, waitsForLogo: false, page: page)
+    private func hero(_ title: DownloadTitle, name: String, logo: URL?, plainTitle: PlainLogoTitle?,
+                      page: TitlePageGeometry) -> some View {
+        return TitleIdentity(header: header, url: logo, title: name, plainTitle: plainTitle,
+                             waitsForPlainTitle: false,
+                             waitsForLogo: logo == nil && loadingProviderLogo,
+                             page: page)
             .padding(.top, page.topInset + 48)
             .padding(.bottom, page.identityGap)
             .frame(maxWidth: .infinity, minHeight: page.artworkHeight, alignment: .bottom)
             .background(alignment: .top) {
-                TitleBackdrop(header: header, url: backdrop, identity: title.id,
+                TitleBackdrop(header: header, sources: backdropSources(title), identity: title.id,
                               height: page.artworkHeight + page.overlap - 4)
             }
             .overlay(alignment: .bottom) {
@@ -354,7 +423,7 @@ struct DownloadedTitleScreen: View {
         let action = DownloadRingAction(record, canResume: downloads.canResume(record.id))
         var card = EpisodeCard(
             episode: episode,
-            catalog: nil,
+            catalog: model?.catalogEpisode(episode),
             layout: layout,
             fallback: downloads.artworkURL(for: record.id, kind: .still) ?? title.artwork(.backdrop, in: downloads),
             play: { perform(action, on: record) },

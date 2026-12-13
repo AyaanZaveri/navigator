@@ -297,7 +297,7 @@ internal fun TitlePage(
       purpose = StreamRequest.Purpose.download,
       heading = choice.heading,
       note = choice.note,
-      artwork = if (choice.forBatch) now.item.backdrop ?: now.item.poster else base.artwork,
+      artwork = if (choice.forBatch && base.fallbackArtworkURL == null) now.item.backdrop ?: now.item.poster else base.artwork,
     )
   }
 
@@ -311,7 +311,7 @@ internal fun TitlePage(
     val current = service ?: return
     val manager = downloadManager ?: return
     val saved = manager.records(current.downloadAccount).any { it.item.id == chosen.item.id && it.mediaSourceID == source.id }
-    if (!saved) downloads.download(chosen.item, source, current, manager, haptics)
+    if (!saved) downloads.download(chosen.item, source, current, manager, haptics, metadata = container.metadataSettings.client)
   }
 
   // the stream page shows over the title page, so the two share one box. it is also what

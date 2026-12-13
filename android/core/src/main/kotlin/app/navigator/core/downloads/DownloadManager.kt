@@ -138,6 +138,21 @@ public class DownloadManager(
         }
       }
 
+    /**
+     * Jellyfin artwork carries the account's Authorization header and must stay
+     * on the signed-in server. Provider artwork (TMDB, Cinemeta) is fetched over
+     * HTTPS without credentials so no account token can ever leave the server.
+     */
+    internal fun isAllowedArtworkRequest(server: String, request: Request): Boolean {
+      if (DownloadValidation.sameOrigin(server, request.url.toString())) return true
+      val url = request.url
+      return request.header("Authorization") == null &&
+        url.scheme.equals("https", ignoreCase = true) &&
+        url.host.isNotEmpty() &&
+        url.username.isEmpty() &&
+        url.password.isEmpty()
+    }
+
     private fun isWebVTT(data: ByteArray): Boolean {
       val signature = "WEBVTT".toByteArray()
       return data.startsWith(signature) ||
@@ -970,7 +985,7 @@ public class DownloadManager(
         for (kind in DownloadArtwork.entries) {
           if (!isActive || synchronized(lock) { ownRecord(id) } == null) return@launch
           val request = plan.artworkRequests[kind] ?: continue
-          if (!DownloadValidation.sameOrigin(plan.account.server, request.url.toString())) continue
+          if (!isAllowedArtworkRequest(plan.account.server, request)) continue
           val data = sidecarData(sidecarSession, request, limit = 4 * 1024 * 1024) ?: continue
           if (!isActive || !isImage(data)) continue
           synchronized(lock) {

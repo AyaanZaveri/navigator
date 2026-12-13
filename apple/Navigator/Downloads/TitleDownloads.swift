@@ -35,7 +35,8 @@ final class TitleDownloadState {
 
     /// Starts a download. One version starts at once; several open the
     /// Streams page to choose one.
-    func download(_ item: MediaItem, zoomSource: String? = nil, service: JellyfinService, downloads: DownloadManager,
+    func download(_ item: MediaItem, zoomSource: String? = nil, service: JellyfinService,
+                  metadata: MetadataClient? = nil, downloads: DownloadManager,
                   haptics: HapticsService) {
         guard preparing.insert(item.id).inserted else { return }
         // Set with `preparing`, so the pill never shows "Starting" first.
@@ -52,7 +53,7 @@ final class TitleDownloadState {
                     versionChoice = DownloadVersionChoice(item: item, selection: selection, zoomSource: zoomSource)
                     return
                 }
-                try await downloads.start(item, sourceID: selection.sources.first?.id, service: service)
+                try await downloads.start(item, sourceID: selection.sources.first?.id, service: service, metadata: metadata)
             } catch is CancellationError {
             } catch {
                 errorMessage = error.localizedDescription
@@ -61,14 +62,15 @@ final class TitleDownloadState {
     }
 
     /// Starts the version chosen on the Streams page.
-    func download(_ item: MediaItem, source: JellyfinMediaSource, service: JellyfinService, downloads: DownloadManager,
+    func download(_ item: MediaItem, source: JellyfinMediaSource, service: JellyfinService,
+                  metadata: MetadataClient? = nil, downloads: DownloadManager,
                   haptics: HapticsService) {
         guard preparing.insert(item.id).inserted else { return }
         haptics.play(.impact)
         Task {
             defer { preparing.remove(item.id) }
             do {
-                try await downloads.start(item, sourceID: source.id, service: service)
+                try await downloads.start(item, sourceID: source.id, service: service, metadata: metadata)
             } catch is CancellationError {
             } catch {
                 errorMessage = error.localizedDescription
@@ -120,6 +122,7 @@ struct TitleDownloadButton: View {
     @Environment(PlaybackController.self) private var playback
     @Environment(AppRouter.self) private var router
     @Environment(HapticsService.self) private var haptics
+    @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var removal: DownloadRecord?
@@ -196,7 +199,8 @@ struct TitleDownloadButton: View {
 
     private func start() {
         guard let service = app.service else { return }
-        state.download(item, zoomSource: zoomSource, service: service, downloads: downloads, haptics: haptics)
+        state.download(item, zoomSource: zoomSource, service: service,
+                       metadata: metadataSettings?.client, downloads: downloads, haptics: haptics)
     }
 
     @ViewBuilder

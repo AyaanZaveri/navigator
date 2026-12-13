@@ -25,6 +25,7 @@ struct EpisodeRail: View {
     @Environment(AppModel.self) private var app
     @Environment(DownloadManager.self) private var downloads
     @Environment(HapticsService.self) private var haptics
+    @Environment(MetadataSettings.self) private var metadataSettings: MetadataSettings?
     #endif
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -101,10 +102,10 @@ struct EpisodeRail: View {
                     card.factsAlternatives = DownloadEpisodeFacts.shorter(record)
                 }
             }
-            card.download = { [app, downloads, haptics] in
+            card.download = { [app, downloads, haptics, metadataSettings] in
                 guard let service = app.service else { return }
                 downloadState.download(episode.item, zoomSource: StreamZoom.episode(episode.coordinates), service: service,
-                                       downloads: downloads, haptics: haptics)
+                                       metadata: metadataSettings?.client, downloads: downloads, haptics: haptics)
             }
             // The whole season is offered on every card while another
             // episode of it is missing from the device.
@@ -356,8 +357,13 @@ struct EpisodeCard: View {
     private var size: CGSize { CGSize(width: layout.width, height: layout.height) }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.card, style: .continuous) }
 
-    private var stillURL: URL? {
-        episode.image.flatMap { model.artworkURL($0, points: layout.width, scale: displayScale) } ?? catalog?.thumbnail ?? fallback
+    private var stillSources: [URL] {
+        let primary = episode.image.flatMap { model.artworkURL($0, points: layout.width, scale: displayScale) }
+        var sources: [URL] = []
+        for url in [primary, catalog?.thumbnail, fallback].compactMap({ $0 }) where !sources.contains(url) {
+            sources.append(url)
+        }
+        return sources
     }
 
     var body: some View {
@@ -393,7 +399,7 @@ struct EpisodeCard: View {
         .accessibilityLabel(accessibilityText)
         .accessibilityHint(hint)
         .accessibilityIdentifier("episode-card-\(episode.coordinates.season)-\(episode.coordinates.episode)")
-        .task(id: stillURL) { await loadMaterial() }
+        .task(id: stillSources) { await loadMaterial() }
     }
 
     private var face: some View {
@@ -425,8 +431,8 @@ struct EpisodeCard: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
-        } else if let stillURL {
-            ArtworkImage(url: stillURL, placeholder: Color(hex: 0x171717), identity: episode.id, symbol: false)
+        } else if !stillSources.isEmpty {
+            ArtworkImage(sources: stillSources, placeholder: Color(hex: 0x171717), identity: episode.id, symbol: false)
                 .frame(width: size.width, height: layout.imageHeight)
                 .frame(maxHeight: .infinity, alignment: .top)
             // Feathers the still into the card while the glass renders.
@@ -518,16 +524,21 @@ struct EpisodeCard: View {
     }
 
     private func loadMaterial() async {
-        guard let stillURL else { return }
+        guard !stillSources.isEmpty else { return }
         let contentStart = layout.artworkHeight / layout.height
-        if let cached = EpisodeGlassCache.shared.cached(stillURL, size: size, imageHeight: layout.imageHeight) {
-            material = cached
-            return
+        for stillURL in stillSources {
+            if let cached = EpisodeGlassCache.shared.cached(stillURL, size: size, imageHeight: layout.imageHeight) {
+                material = cached
+                return
+            }
+            if let rendered = await EpisodeGlassCache.shared.material(stillURL, size: size, imageHeight: layout.imageHeight,
+                                                                      contentStart: contentStart, scale: displayScale) {
+                guard !Task.isCancelled else { return }
+                withAnimation(reduceMotion ? nil : Motion.revealGentle) { material = rendered }
+                return
+            }
+            guard !Task.isCancelled else { return }
         }
-        guard let rendered = await EpisodeGlassCache.shared.material(stillURL, size: size, imageHeight: layout.imageHeight,
-                                                                      contentStart: contentStart, scale: displayScale),
-              !Task.isCancelled else { return }
-        withAnimation(reduceMotion ? nil : Motion.revealGentle) { material = rendered }
     }
 }
 

@@ -83,6 +83,8 @@ import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.appContainer
 import app.navigator.core.ArtworkToolbar
+import app.navigator.core.ArtworkURL
+import app.navigator.core.CatalogEpisode
 import app.navigator.core.DownloadArtwork
 import app.navigator.core.DownloadManager
 import app.navigator.core.DownloadRecord
@@ -116,6 +118,7 @@ import app.navigator.ui.components.MetadataFact
 import app.navigator.ui.components.MetadataLine
 import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
+import app.navigator.ui.components.PlainLogoTitle
 import app.navigator.ui.components.PlayActionLabel
 import app.navigator.ui.components.PlayProgress
 import app.navigator.ui.components.ProgressiveArtwork
@@ -230,6 +233,7 @@ fun DownloadedTitleScreen(id: String) {
   DownloadedTitleContent(
     title = title,
     state = state,
+    usesLibraryMetadata = preferences.usesLibraryMetadata,
     artwork = { recordID, kind -> manager.artworkURL(recordID, kind) },
     canResume = manager::canResume,
     resuming = resuming,
@@ -354,6 +358,7 @@ object DownloadEpisodeFacts {
 internal fun DownloadedTitleContent(
   title: DownloadTitle,
   state: TitleState?,
+  usesLibraryMetadata: Boolean = false,
   artwork: (String, DownloadArtwork) -> String?,
   canResume: (String) -> Boolean,
   resuming: Set<String>,
@@ -368,7 +373,22 @@ internal fun DownloadedTitleContent(
   val density = LocalDensity.current
   val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
   val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-  val logoURL = title.artwork(DownloadArtwork.logo, artwork)
+  val provider = if (usesLibraryMetadata) null else state?.details?.metadata
+  val displayName = provider?.name?.takeIf { it.isNotBlank() } ?: title.name
+  val logoURL = provider?.logo ?: title.artwork(DownloadArtwork.logo, artwork)
+  val plainTitle = remember(provider) {
+    provider?.let { PlainLogoTitle(kind = it.kind, imdbID = it.id, tmdbID = it.tmdbID) }
+  }
+  val backdropSources = remember(provider, title, artwork) {
+    (
+      provider?.let { ArtworkURL.hero(it) }.orEmpty() +
+        listOfNotNull(
+          title.artwork(DownloadArtwork.backdrop, artwork),
+          title.artwork(DownloadArtwork.still, artwork),
+          title.artwork(DownloadArtwork.poster, artwork),
+        )
+      ).distinct()
+  }
   // the logo's measured ink sizes the wordmark slot and the compact title, as on the title page.
   val pipeline = ImagePipeline.shared
   var logo by remember(logoURL) { mutableStateOf<WordmarkAnalysis?>(logoURL?.let { pipeline?.cachedWordmark(it) }) }
@@ -391,10 +411,11 @@ internal fun DownloadedTitleContent(
         .verticalScroll(scroll)
         .onPlaced { header.placeContent(it, density.density) },
     ) {
-      DownloadedHero(title, page, header, logoURL, artwork)
+      DownloadedHero(title, displayName, page, header, logoURL, plainTitle, backdropSources)
       DownloadedDetails(
         title = title,
         state = state,
+        usesLibraryMetadata = usesLibraryMetadata,
         page = page,
         artwork = artwork,
         canResume = canResume,
@@ -408,24 +429,23 @@ internal fun DownloadedTitleContent(
         modifier = Modifier.padding(bottom = metrics.endClearance(bottomInset) + Spacing.l),
       )
     }
-    DownloadedToolbar(header, page, title.name, logoURL, onBack)
+    DownloadedToolbar(header, page, displayName, logoURL, plainTitle, onBack)
   }
 }
 
 @Composable
 private fun DownloadedHero(
   title: DownloadTitle,
+  displayName: String,
   page: TitlePageGeometry,
   header: TitleHeaderState,
   logoURL: String?,
-  artwork: (String, DownloadArtwork) -> String?,
+  plainTitle: PlainLogoTitle?,
+  backdropSources: List<String>,
 ) {
   val density = LocalDensity.current.density
   val palette = NavigatorTheme.palette
   val reduceMotion = NavigatorTheme.reduceMotion
-  val backdrop = title.artwork(DownloadArtwork.backdrop, artwork)
-    ?: title.artwork(DownloadArtwork.still, artwork)
-    ?: title.artwork(DownloadArtwork.poster, artwork)
   Box(
     Modifier
       .fillMaxWidth()
@@ -438,7 +458,7 @@ private fun DownloadedHero(
     val dark = palette.isDark
     val background = palette.background
     ProgressiveArtwork(
-      url = backdrop,
+      sources = backdropSources,
       quality = ArtworkQuality.full,
       identity = title.id,
       parallax = parallax,
@@ -477,8 +497,9 @@ private fun DownloadedHero(
     ) {
       TitleWordmark(
         url = logoURL,
-        title = title.name,
+        title = displayName,
         slot = page.wordmarkSlot,
+        plainTitle = plainTitle,
         alignment = if (page.roomy) Alignment.BottomStart else Alignment.BottomCenter,
         canvasWidth = min(page.metrics.width * 0.96f, if (page.roomy) 520.dp else page.metrics.width),
         fallbackRole = TypeRole.detailWordmarkFallback,
@@ -510,7 +531,14 @@ private fun Modifier.overhang(height: Dp): Modifier = layout { measurable, const
 
 /** Back, the header surface and the compact title, as on the title page. */
 @Composable
-private fun DownloadedToolbar(header: TitleHeaderState, page: TitlePageGeometry, title: String, logoURL: String?, onBack: () -> Unit) {
+private fun DownloadedToolbar(
+  header: TitleHeaderState,
+  page: TitlePageGeometry,
+  title: String,
+  logoURL: String?,
+  plainTitle: PlainLogoTitle?,
+  onBack: () -> Unit,
+) {
   val density = LocalDensity.current.density
   val reduceMotion = NavigatorTheme.reduceMotion
   val toolbar: ArtworkToolbar = page.toolbar
@@ -550,6 +578,7 @@ private fun DownloadedToolbar(header: TitleHeaderState, page: TitlePageGeometry,
           url = logoURL,
           title = title,
           slot = DpSize(page.compact.width.dp, page.compact.height.dp),
+          plainTitle = plainTitle,
           alignment = if (page.tablet) Alignment.CenterStart else Alignment.Center,
           fallbackRole = role,
           fallbackColor = NavigatorTheme.palette.foreground,
@@ -584,6 +613,7 @@ private fun DownloadedToolbar(header: TitleHeaderState, page: TitlePageGeometry,
 private fun DownloadedDetails(
   title: DownloadTitle,
   state: TitleState?,
+  usesLibraryMetadata: Boolean,
   page: TitlePageGeometry,
   artwork: (String, DownloadArtwork) -> String?,
   canResume: (String) -> Boolean,
@@ -644,7 +674,7 @@ private fun DownloadedDetails(
       }
     }
     if (title.isSeries) {
-      SavedEpisodes(title, state, page, artwork, canResume, resuming, onAction, onRemove)
+      SavedEpisodes(title, state, usesLibraryMetadata, page, artwork, canResume, resuming, onAction, onRemove)
     }
     // facts about what you saved, as on the title page; More like this is left out because it leads away from the downloads.
     val cast = state?.details?.cast.orEmpty()
@@ -774,6 +804,7 @@ private fun ManageButton(title: DownloadTitle, onRemove: (List<DownloadRecord>) 
 private fun SavedEpisodes(
   title: DownloadTitle,
   state: TitleState?,
+  usesLibraryMetadata: Boolean,
   page: TitlePageGeometry,
   artwork: (String, DownloadArtwork) -> String?,
   canResume: (String) -> Boolean,
@@ -833,10 +864,19 @@ private fun SavedEpisodes(
         flingBehavior = rememberSnapFlingBehavior(listState, SnapPosition.Start),
       ) {
         items(inSeason, key = { it.id }, contentType = { "episode" }) { record ->
+          val catalog = if (usesLibraryMetadata) {
+            null
+          } else {
+            SeriesEpisode(download = record)?.let { state?.catalogEpisode(it) }
+          }
+          val providerStill = catalog?.thumbnail?.let {
+            ArtworkURL.candidates(listOf(it), ArtworkURL.Usage.episode).firstOrNull()
+          }
           DownloadEpisodeCard(
             record = record,
+            catalog = catalog,
             layout = layout,
-            still = artwork(record.id, DownloadArtwork.still) ?: fallback,
+            still = providerStill ?: artwork(record.id, DownloadArtwork.still) ?: fallback,
             phase = if (record.id in resuming) DownloadPhase.Preparing else DownloadPhase.of(record),
             action = DownloadRingAction.of(record, canResume(record.id)),
             onAction = { onAction(it, record) },
@@ -861,6 +901,7 @@ private val cardSurface = Color(0xFF171717)
 @Composable
 private fun DownloadEpisodeCard(
   record: DownloadRecord,
+  catalog: CatalogEpisode?,
   layout: EpisodeCardLayout,
   still: String?,
   phase: DownloadPhase,
@@ -877,8 +918,10 @@ private fun DownloadEpisodeCard(
   var confirming by remember { mutableStateOf(false) }
   val episode = remember(record) { SeriesEpisode(download = record) }
   val number = record.item.episodeNumber ?: 0
-  val name = record.item.name.ifEmpty { stringResource(R.string.title_episode_fallback, number) }
-  val overview = record.item.overview?.trim()?.takeIf { it.isNotEmpty() }
+  val name = catalog?.name?.takeIf { it.isNotBlank() }
+    ?: record.item.name.ifEmpty { stringResource(R.string.title_episode_fallback, number) }
+  val overview = catalog?.overview?.trim()?.takeIf { it.isNotEmpty() }
+    ?: record.item.overview?.trim()?.takeIf { it.isNotEmpty() }
   val facts = remember(record, phase) { DownloadEpisodeFacts.facts(context, record, phase) }
   val code = TitleFormat.episodeCode(record.item.seasonNumber ?: 0, number)
   val spoken = (listOf(code, name) + facts.map { it.spoken ?: it.text } + listOfNotNull(overview)).joinToString(", ")

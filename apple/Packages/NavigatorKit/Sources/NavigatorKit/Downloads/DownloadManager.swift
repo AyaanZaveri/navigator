@@ -739,7 +739,14 @@ public final class DownloadManager {
             config.allowsCellularAccess = configuration.allowsCellularAccess
             config.allowsExpensiveNetworkAccess = configuration.allowsExpensiveNetworkAccess
             config.allowsConstrainedNetworkAccess = configuration.allowsConstrainedNetworkAccess
+            config.httpShouldSetCookies = false
+            config.httpCookieStorage = nil
+            config.httpCookieAcceptPolicy = .never
+            config.urlCredentialStorage = nil
             config.timeoutIntervalForResource = 60
+            if let protocolClasses = configuration.protocolClasses {
+                config.protocolClasses = protocolClasses
+            }
             sidecarSession = URLSession(configuration: config, delegate: delegate, delegateQueue: .main)
         }
         guard let sidecarSession else { return }
@@ -750,9 +757,10 @@ public final class DownloadManager {
             // The poster first: Downloads shows it while the rest arrive.
             for kind in DownloadArtwork.allCases {
                 guard !Task.isCancelled, self?.ownRecord(id) != nil else { return }
-                guard let request = plan.artworkRequests[kind], let origin = request.url,
-                      DownloadValidation.sameOrigin(plan.account.server, origin),
-                      let data = await Self.sidecarData(session: sidecarSession, request: request, limit: 4 * 1024 * 1024),
+                guard var request = plan.artworkRequests[kind],
+                      Self.isAllowedArtworkRequest(request, server: plan.account.server) else { continue }
+                request.httpShouldHandleCookies = false
+                guard let data = await Self.sidecarData(session: sidecarSession, request: request, limit: 4 * 1024 * 1024),
                       !Task.isCancelled, Self.isImage(data), let self, var record = self.ownRecord(id) else { continue }
                 do {
                     try self.storage.storeSidecar(data, at: self.storage.artworkURL(record, kind: kind))
@@ -780,6 +788,26 @@ public final class DownloadManager {
                     self.saveBestEffort()
                 } catch {}
             }
+        }
+    }
+
+    /// Artwork may come from the signed-in Jellyfin server or from a
+    /// credential-free public HTTPS metadata host (TMDB, Metahub). Never allow
+    /// Authorization or other credentials on off-origin requests.
+    nonisolated static func isAllowedArtworkRequest(_ request: URLRequest, server: URL) -> Bool {
+        guard let origin = request.url else { return false }
+        if DownloadValidation.sameOrigin(server, origin) { return true }
+        guard let components = URLComponents(url: origin, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == "https",
+              components.host?.isEmpty == false,
+              components.user == nil, components.password == nil, components.fragment == nil,
+              request.httpMethod == nil || request.httpMethod == "GET" else {
+            return false
+        }
+        let forbiddenHeaders = Set(["authorization", "cookie", "proxy-authorization",
+                                    "x-emby-token", "x-mediabrowser-token"])
+        return (request.allHTTPHeaderFields ?? [:]).keys.allSatisfy {
+            !forbiddenHeaders.contains($0.lowercased())
         }
     }
 
