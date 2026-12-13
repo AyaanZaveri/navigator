@@ -1,10 +1,20 @@
 package app.navigator.ui.streams
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -83,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -325,11 +336,54 @@ internal fun StreamPage(
   ) {
     if (page.fullBackdrop) FullBackdrop(url = artwork, identity = request.item.id, columns = page.columns != null)
     val columns = page.columns
-    when {
-      columns != null -> TabletPage(request, model, page, columns, actions, active)
-      model.filterPane -> PhoneFilterPane(request, model, page, onBack)
-      else -> PhonePage(request, model, page, artwork, actions, active)
+    if (columns != null) {
+      TabletPage(request, model, page, columns, actions, active)
+    } else {
+      // the filter pane is a level below the list, so it moves along material's shared x axis instead of blinking in.
+      val transition = FilterPaneMotion.rememberTransition()
+      AnimatedContent(
+        targetState = model.filterPane,
+        modifier = Modifier.fillMaxSize(),
+        transitionSpec = { transition(targetState) },
+        label = "filter pane",
+      ) { filters ->
+        if (filters) PhoneFilterPane(request, model, page, onBack) else PhonePage(request, model, page, artwork, actions, active)
+      }
     }
+  }
+}
+
+/**
+ * The move between the stream list and its filter pane: material's
+ * shared x axis. Opening slides both 30dp toward the start while the list
+ * fades out and the pane fades in after it; closing reverses it. The fade
+ * goes through, so the two headers never draw over each other. Reduce
+ * motion keeps the fade without the slide.
+ */
+internal object FilterPaneMotion {
+  private const val millis = 300
+  private const val fadeOutMillis = 90
+  private val slideDistance = 30.dp
+
+  /** The transform for a move to the pane ([opening]) or back to the list. */
+  @Composable
+  fun rememberTransition(): (opening: Boolean) -> ContentTransform {
+    val reduceMotion = NavigatorTheme.reduceMotion
+    val distance = with(LocalDensity.current) { slideDistance.roundToPx() }
+    // the axis follows reading direction: forward is toward the end edge.
+    val forward = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    return remember(reduceMotion, distance, forward) {
+      { opening -> transform(opening, reduceMotion, distance * forward) }
+    }
+  }
+
+  private fun transform(opening: Boolean, reduceMotion: Boolean, distance: Int): ContentTransform {
+    val fadeIn = fadeIn(tween(millis - fadeOutMillis, delayMillis = fadeOutMillis, easing = LinearOutSlowInEasing))
+    val fadeOut = fadeOut(tween(fadeOutMillis, easing = FastOutLinearInEasing))
+    if (reduceMotion) return fadeIn togetherWith fadeOut
+    val slide = tween<IntOffset>(millis, easing = FastOutSlowInEasing)
+    val toward = if (opening) distance else -distance
+    return (fadeIn + slideInHorizontally(slide) { toward }) togetherWith (fadeOut + slideOutHorizontally(slide) { -toward })
   }
 }
 
@@ -719,57 +773,65 @@ private fun TabletPage(
     ) {
       TabletIdentity(request, page, Modifier.width(columns.leftWidth.dp))
       Spacer(Modifier.width(columns.gap.dp))
-      if (model.filterPane) {
-        val top = page.insets.top + Spacing.s + Spacing.s
-        val bottom = page.insets.bottom + Spacing.xl
-        StreamFilterPane(
-          groups = model.selection.filterGroups,
-          selected = model.filters,
-          onSelectedChange = { model.filters = it },
-          resultCount = results.size,
-          contentWidth = page.contentWidth,
-          showsHeading = true,
-          onApply = { model.filterPane = false },
-          minHeight = page.window.height - top - bottom,
-          modifier = Modifier
-            .width(columns.rightWidth.dp + trailing)
-            .verticalScroll(rememberScrollState())
-            .padding(top = top, bottom = bottom, end = trailing),
-        )
-      } else {
-        LazyColumn(
-          modifier = Modifier
-            .width(columns.rightWidth.dp + trailing)
-            .fillMaxHeight()
-            .testTag("stream-tablet-results"),
-          contentPadding = PaddingValues(top = page.insets.top + Spacing.s, bottom = page.insets.bottom + 20.dp, end = trailing),
-        ) {
-          item(key = "heading", contentType = "heading") {
-            Row(
-              Modifier
-                .fillMaxWidth()
-                // the 40dp control sits 4dp inside its 48dp row, so this leaves 12dp over the first card.
-                .padding(bottom = Spacing.s),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(Spacing.s),
-            ) {
-              ListHeading(
-                request = request,
-                selection = model.selection,
-                findingStreams = findingStreams,
-                active = active,
-                modifier = Modifier.weight(1f),
-              )
-              StreamControlGroup(
-                refreshing = model.refreshing,
-                filterCount = model.filters.size,
-                collapsed = true,
-                onRefresh = actions.onRefresh,
-                onOpenFilters = { model.filterPane = true },
-              )
+      val transition = FilterPaneMotion.rememberTransition()
+      AnimatedContent(
+        targetState = model.filterPane,
+        modifier = Modifier.fillMaxHeight(),
+        transitionSpec = { transition(targetState) },
+        label = "filter pane",
+      ) { filterPane ->
+        if (filterPane) {
+          val top = page.insets.top + Spacing.s + Spacing.s
+          val bottom = page.insets.bottom + Spacing.xl
+          StreamFilterPane(
+            groups = model.selection.filterGroups,
+            selected = model.filters,
+            onSelectedChange = { model.filters = it },
+            resultCount = results.size,
+            contentWidth = page.contentWidth,
+            showsHeading = true,
+            onApply = { model.filterPane = false },
+            minHeight = page.window.height - top - bottom,
+            modifier = Modifier
+              .width(columns.rightWidth.dp + trailing)
+              .verticalScroll(rememberScrollState())
+              .padding(top = top, bottom = bottom, end = trailing),
+          )
+        } else {
+          LazyColumn(
+            modifier = Modifier
+              .width(columns.rightWidth.dp + trailing)
+              .fillMaxHeight()
+              .testTag("stream-tablet-results"),
+            contentPadding = PaddingValues(top = page.insets.top + Spacing.s, bottom = page.insets.bottom + 20.dp, end = trailing),
+          ) {
+            item(key = "heading", contentType = "heading") {
+              Row(
+                Modifier
+                  .fillMaxWidth()
+                  // the 40dp control sits 4dp inside its 48dp row, so this leaves 12dp over the first card.
+                  .padding(bottom = Spacing.s),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+              ) {
+                ListHeading(
+                  request = request,
+                  selection = model.selection,
+                  findingStreams = findingStreams,
+                  active = active,
+                  modifier = Modifier.weight(1f),
+                )
+                StreamControlGroup(
+                  refreshing = model.refreshing,
+                  filterCount = model.filters.size,
+                  collapsed = true,
+                  onRefresh = actions.onRefresh,
+                  onOpenFilters = { model.filterPane = true },
+                )
+              }
             }
+            streamResults(results, model, 0.dp, actions, findingStreams = findingStreams)
           }
-          streamResults(results, model, 0.dp, actions, findingStreams = findingStreams)
         }
       }
     }
