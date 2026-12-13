@@ -114,6 +114,7 @@ internal fun EpisodeRail(
   onPlay: (SeriesEpisode) -> Unit,
   onSelectSeason: (Int) -> Unit,
   modifier: Modifier = Modifier,
+  onChooseVersion: ((SeriesEpisode) -> Unit)? = null,
 ) {
   val density = LocalDensity.current
   val layout = remember(metrics.width, density.fontScale) {
@@ -174,6 +175,7 @@ internal fun EpisodeRail(
               fallback = fallback,
               density = density.density,
               onPlay = { onPlay(episode) },
+              onChooseVersion = onChooseVersion?.let { choose -> { choose(episode) } },
             )
           }
         }
@@ -263,10 +265,10 @@ private val cardSurface = Color(0xFF171717)
  * A dark episode card (`episode-card.tsx`), ported from `EpisodeCard` in
  * Swift: the still at the top, frosted glass under it, then "EPISODE n",
  * the title, three lines of synopsis and the facts. It presses to 98.5%
- * like the Swift card. Long press opens a menu with Play.
+ * like the Swift card. Long press opens a menu with Play and, with
+ * [onChooseVersion], "Choose a version", which opens the stream page for
+ * the episode.
  *
- * TODO(stream picker): Swift adds "Choose a version" to the menu, which
- * opens the stream picker for the episode. Add it here with the picker.
  * TODO(downloads): Swift adds "Download episode" and "Download season" when
  * downloads are wired. Android's DownloadManager is not in the container yet.
  */
@@ -280,6 +282,7 @@ internal fun EpisodeCard(
   density: Float,
   onPlay: () -> Unit,
   modifier: Modifier = Modifier,
+  onChooseVersion: (() -> Unit)? = null,
 ) {
   val reduceMotion = NavigatorTheme.reduceMotion
   val shape = RoundedCornerShape(Radius.card)
@@ -387,6 +390,17 @@ internal fun EpisodeCard(
         },
         modifier = Modifier.testTag("episode-menu-play"),
       )
+      onChooseVersion?.let { choose ->
+        DropdownMenuItem(
+          text = { Text(stringResource(R.string.streams_choose_version)) },
+          leadingIcon = { LucideIcon(Lucide.listVideo, size = ControlMetrics.iconSize) },
+          onClick = {
+            menuOpen = false
+            choose()
+          },
+          modifier = Modifier.testTag("episode-menu-versions"),
+        )
+      }
     }
   }
 }

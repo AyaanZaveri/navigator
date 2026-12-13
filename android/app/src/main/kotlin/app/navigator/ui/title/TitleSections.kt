@@ -70,6 +70,7 @@ import app.navigator.ui.components.PillButton
 import app.navigator.ui.components.PillKind
 import app.navigator.ui.components.PlayActionLabel
 import app.navigator.ui.components.PlayProgress
+import app.navigator.ui.streams.StreamChooserButton
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.LayoutMetrics
 import app.navigator.ui.theme.Motion
@@ -83,12 +84,11 @@ import app.navigator.ui.theme.TypeRole
  * Play (or Resume), then Shuffle for shows, Watched and the local Like
  * (`detail-actions.tsx`), ported from `TitleActions` in
  * `TitleSections.swift`. Play starts the server's default version at once.
+ * The chevron beside Play ([onChooseStream], null hides it) opens the
+ * stream page to choose a version and spins while [isChoosing].
  *
- * TODO(stream picker): the Swift row has a chevron beside Play that opens
- * the Streams page to choose a version, and a Download pill that leads a
- * second row. The stream picker (`Streams/`) and downloads are not ported,
- * so both stay hidden. Add the chevron as a `GlassIconButton(Lucide.chevronDown)`
- * after Play, calling `onChooseStream`, once the picker exists.
+ * TODO(downloads): the Swift row has a Download pill that leads a second
+ * row. Downloads are not ported, so it stays hidden.
  */
 @Composable
 internal fun TitleActions(
@@ -99,6 +99,8 @@ internal fun TitleActions(
   onLike: () -> Unit,
   onToggleWatched: () -> Unit,
   modifier: Modifier = Modifier,
+  onChooseStream: (() -> Unit)? = null,
+  isChoosing: Boolean = false,
 ) {
   Row(
     modifier.testTag("title-actions"),
@@ -109,6 +111,9 @@ internal fun TitleActions(
       NotInLibrary(Modifier.weight(1f))
     } else {
       PlayButton(action, onPlay, Modifier.weight(1f))
+      onChooseStream?.let { choose ->
+        StreamChooserButton(onClick = { if (!isChoosing) choose() }, enabled = action.canPlay, isChoosing = isChoosing)
+      }
       if (action.showsShuffle) {
         GlassIconButton(
           icon = Lucide.shuffle,

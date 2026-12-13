@@ -33,6 +33,15 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import app.navigator.core.loadMediaSources
+import app.navigator.ui.streams.StreamPageHost
+import app.navigator.ui.streams.StreamRequest
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -191,7 +200,16 @@ internal fun TitlePage(
   val logoURL = TitleArtworkRules.logoURL(handed, state.details, state.item, service)
   if (onLogo != null) SideEffect { onLogo(logoURL) }
 
-  fun request(target: MediaItem?, intent: StreamIntent) {
+  // the stream page this title shows over itself, and whether a version lookup is under way.
+  var streams by remember { mutableStateOf<StreamRequest?>(null) }
+  val density = LocalDensity.current.density
+  var resolving by remember { mutableStateOf(false) }
+  // the chevron spins only for its own lookup, not an episode card's.
+  var resolvingPlay by remember { mutableStateOf(false) }
+  val scope = rememberCoroutineScope()
+  val metrics = rememberLayoutMetrics()
+
+  fun request(target: MediaItem?, intent: StreamIntent, fromPlay: Boolean = false) {
     when (access) {
       CatalogAccess.signedOut -> {
         showsSignIn = true
@@ -205,39 +223,99 @@ internal fun TitlePage(
       null -> Unit
     }
     target ?: return
-    service ?: return
+    val current = service ?: return
+    if (resolving) return
     model.clearNotice()
-    // TODO(stream picker): Swift looks up the versions here (PlaybackPrefetch.versions) for
-    // StreamIntent.choose and .automatic, and opens the Streams page when there are several,
-    // or always for .choose. The add-on stream picker (apple/Navigator/Streams) is not ported,
-    // so every request plays the server's default version, as StreamIntent.playDefault does.
-    router.open(Route.Player(target, mediaSourceID = null))
+    if (intent == StreamIntent.playDefault) {
+      // the player resolves the server's default version itself.
+      router.open(Route.Player(target, mediaSourceID = null))
+      return
+    }
+    resolving = true
+    resolvingPlay = fromPlay
+    scope.launch {
+      val selection = try {
+        // the playback info body is read off the main thread.
+        withContext(Dispatchers.IO) { current.loadMediaSources(target) }
+      } catch (cancel: CancellationException) {
+        throw cancel
+      } catch (_: Exception) {
+        null
+      } finally {
+        resolving = false
+        resolvingPlay = false
+      }
+      val now = model.state.value
+      when {
+        // a failed lookup plays the default version; the player reports its own errors.
+        selection == null -> router.open(Route.Player(target, mediaSourceID = null))
+        selection.sources.size > 1 || (intent == StreamIntent.choose && selection.sources.isNotEmpty()) ->
+          streams = StreamRequest.of(
+            target = target,
+            state = now,
+            selection = selection,
+            logoURL = logoURL,
+            plainTitle = TitleArtworkRules.plainLogoTitle(artwork, now),
+            fallbackArtworkURL = TitleArtworkRules.backdropURL(
+              handed,
+              now.details,
+              now.item,
+              current,
+              metrics.width.value.toDouble() * density,
+            ),
+          )
+        else -> router.open(Route.Player(target, mediaSourceID = selection.sources.firstOrNull()?.id))
+      }
+    }
   }
   val intent = if (access == null) StreamIntent.playDefault else StreamIntent.automatic
-  val density = LocalDensity.current.density
 
-  TitlePageContent(
-    state = state,
-    access = access,
-    notice = notice,
-    logoURL = logoURL,
-    backdropURL = { pixels -> TitleArtworkRules.backdropURL(handed, state.details, state.item, service, pixels) },
-    plainTitle = TitleArtworkRules.plainLogoTitle(artwork, state),
-    fallbackStill = appModel.artworkURL(state.item.backdrop, points = 272f, scale = density),
-    stillURL = { episode, points -> appModel.artworkURL(episode.image, points = points, scale = density) },
-    castImageURL = { person, points -> appModel.artworkURL(person.image, points = points, scale = density) ?: person.publicImage },
-    onBack = { router.pop() },
-    onPlay = { request(state.playTarget, intent) },
-    onShuffle = { model.shuffle()?.let { request(it, intent) } },
-    onLike = model::toggleLike,
-    onToggleWatched = { model.toggleWatched(service, metadata) },
-    onEpisode = { episode ->
-      // a tap plays the episode and leaves Play alone: Play continues where you are.
-      model.clearRailFocus()
-      request(episode.item, intent)
-    },
-    onSelectSeason = { model.selectSeason(it, service, metadata) },
-  )
+  // the stream page shows over the title page, so the two share one box.
+  Box(Modifier.fillMaxSize()) {
+    TitlePageContent(
+      state = state,
+      access = access,
+      notice = notice,
+      logoURL = logoURL,
+      backdropURL = { pixels -> TitleArtworkRules.backdropURL(handed, state.details, state.item, service, pixels) },
+      plainTitle = TitleArtworkRules.plainLogoTitle(artwork, state),
+      fallbackStill = appModel.artworkURL(state.item.backdrop, points = 272f, scale = density),
+      stillURL = { episode, points -> appModel.artworkURL(episode.image, points = points, scale = density) },
+      castImageURL = { person, points -> appModel.artworkURL(person.image, points = points, scale = density) ?: person.publicImage },
+      onBack = { router.pop() },
+      onPlay = { request(state.playTarget, intent) },
+      onShuffle = { model.shuffle()?.let { request(it, intent) } },
+      onLike = model::toggleLike,
+      onToggleWatched = { model.toggleWatched(service, metadata) },
+      onEpisode = { episode ->
+        // a tap plays the episode and leaves Play alone: Play continues where you are.
+        model.clearRailFocus()
+        request(episode.item, intent)
+      },
+      onSelectSeason = { model.selectSeason(it, service, metadata) },
+      // only a library title chooses versions; a catalog page offers sign in or checks again.
+      onChooseStream = if (access == null) ({ request(state.playTarget, StreamIntent.choose, fromPlay = true) }) else null,
+      onChooseVersion = if (access == null) ({ episode ->
+        model.clearRailFocus()
+        request(episode.item, StreamIntent.choose)
+      }) else null,
+      isChoosing = resolvingPlay,
+    )
+
+    StreamPageHost(
+      request = streams,
+      onClose = { streams = null },
+      onChoose = { chosen, source ->
+        router.open(Route.Player(chosen.item, mediaSourceID = source.id))
+        // the player covers the page; the streams close under it.
+        scope.launch {
+          delay(600)
+          streams = null
+        }
+      },
+      modifier = Modifier.fillMaxSize(),
+    )
+  }
 
   if (showsSignIn) {
     ModalBottomSheet(onDismissRequest = { showsSignIn = false }, containerColor = NavigatorTheme.palette.background) {
@@ -265,6 +343,9 @@ internal fun TitlePageContent(
   onToggleWatched: () -> Unit,
   onEpisode: (SeriesEpisode) -> Unit,
   onSelectSeason: (Int) -> Unit,
+  onChooseStream: (() -> Unit)? = null,
+  onChooseVersion: ((SeriesEpisode) -> Unit)? = null,
+  isChoosing: Boolean = false,
 ) {
   val metrics = rememberLayoutMetrics()
   val density = LocalDensity.current
@@ -319,6 +400,9 @@ internal fun TitlePageContent(
         onToggleWatched = onToggleWatched,
         onEpisode = onEpisode,
         onSelectSeason = onSelectSeason,
+        onChooseStream = onChooseStream,
+        onChooseVersion = onChooseVersion,
+        isChoosing = isChoosing,
         // pushed pages cover the tab bar, so only the navigation bar is cleared.
         modifier = Modifier.padding(bottom = metrics.endClearance(bottomInset)),
       )
@@ -629,6 +713,9 @@ private fun TitleDetailsSection(
   onEpisode: (SeriesEpisode) -> Unit,
   onSelectSeason: (Int) -> Unit,
   modifier: Modifier = Modifier,
+  onChooseStream: (() -> Unit)? = null,
+  onChooseVersion: ((SeriesEpisode) -> Unit)? = null,
+  isChoosing: Boolean = false,
 ) {
   val metrics = page.metrics
   val roomy = page.roomy
@@ -664,6 +751,8 @@ private fun TitleDetailsSection(
         onShuffle = onShuffle,
         onLike = onLike,
         onToggleWatched = onToggleWatched,
+        onChooseStream = onChooseStream,
+        isChoosing = isChoosing,
         modifier = Modifier
           .then(TitleLayout.actionsMaxWidth(roomy)?.let { Modifier.widthIn(max = it.dp) } ?: Modifier)
           .fillMaxWidth(),
@@ -707,6 +796,7 @@ private fun TitleDetailsSection(
         stillURL = stillURL,
         onPlay = onEpisode,
         onSelectSeason = onSelectSeason,
+        onChooseVersion = onChooseVersion,
       )
     }
     val cast = state.details?.cast.orEmpty()
