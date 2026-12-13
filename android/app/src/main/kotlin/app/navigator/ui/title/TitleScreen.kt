@@ -20,10 +20,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -75,7 +74,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.appContainer
-import app.navigator.core.AppModel
 import app.navigator.core.ArtworkToolbar
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogTitle
@@ -96,6 +94,7 @@ import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BackControl
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.HorizontalRail
+import app.navigator.ui.components.LocalBlurTarget
 import app.navigator.ui.components.ImagePipeline
 import app.navigator.ui.components.MediaCard
 import app.navigator.ui.components.MetadataFact
@@ -103,12 +102,14 @@ import app.navigator.ui.components.MetadataLine
 import app.navigator.ui.components.PlainLogoTitle
 import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.TitleWordmark
+import app.navigator.ui.components.blurTarget
+import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.components.artworkURL
 import app.navigator.ui.components.mediaSummary
 import app.navigator.ui.downloads.TitleDownloadSlot
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.TitleArtwork
-import app.navigator.ui.signin.SignInScreen
+import app.navigator.ui.signin.SignInSheet
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.LayoutMetrics
 import app.navigator.ui.theme.Motion
@@ -162,7 +163,6 @@ internal fun LibraryTitleView(item: MediaItem, episode: EpisodeCoordinates?, art
  * checks the library again after a failed check. [onLogo] reports the logo
  * the page shows, so a page that replaces it can keep it.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TitlePage(
   model: TitleModel,
@@ -180,7 +180,6 @@ internal fun TitlePage(
   val revision by container.metadataSettings.titleRevision.collectAsStateWithLifecycle()
   val preferences by container.metadataSettings.preferences.collectAsStateWithLifecycle()
   val watchRevision by appModel.watchProgressRevision.collectAsStateWithLifecycle()
-  val phase by appModel.phase.collectAsStateWithLifecycle()
   val metadata = remember(revision, preferences) { container.metadataSettings.client }
   var showsSignIn by remember { mutableStateOf(false) }
 
@@ -193,7 +192,6 @@ internal fun TitlePage(
     seenWatchRevision.intValue = watchRevision
     model.reloadAfterPlayback(service, metadata)
   }
-  LaunchedEffect(phase) { if (phase == AppModel.Phase.signedIn) showsSignIn = false }
 
   // the hero's or card's art came from the source the page opened with; a later settings change drops it.
   val openedRevision = remember { revision }
@@ -271,8 +269,10 @@ internal fun TitlePage(
   }
   val intent = if (access == null) StreamIntent.playDefault else StreamIntent.automatic
 
-  // the stream page shows over the title page, so the two share one box.
-  Box(Modifier.fillMaxSize()) {
+  // the stream page shows over the title page, so the two share one box. it is also what
+  // the sign-in sheet blurs; the sheet sits outside it, in its own window.
+  val sheetBlur = rememberBlurTarget()
+  Box(Modifier.fillMaxSize().blurTarget(sheetBlur)) {
     TitlePageContent(
       state = state,
       access = access,
@@ -318,10 +318,9 @@ internal fun TitlePage(
     )
   }
 
-  if (showsSignIn) {
-    ModalBottomSheet(onDismissRequest = { showsSignIn = false }, containerColor = NavigatorTheme.palette.background) {
-      SignInScreen(onDismiss = { showsSignIn = false })
-    }
+  // the shared floating sheet blurs this page; it slides away by itself once a session appears.
+  CompositionLocalProvider(LocalBlurTarget provides sheetBlur) {
+    SignInSheet(visible = showsSignIn, onDismiss = { showsSignIn = false })
   }
 }
 

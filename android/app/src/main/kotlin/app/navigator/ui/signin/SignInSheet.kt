@@ -3,22 +3,14 @@ package app.navigator.ui.signin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,7 +22,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.paneTitle
@@ -42,14 +33,16 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.navigator.LocalAppContainer
 import app.navigator.R
+import app.navigator.ui.components.FloatingSheet
 import app.navigator.ui.components.HairlineWidth
+import app.navigator.ui.components.rememberFloatingSheetState
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.rememberLayoutMetrics
 import kotlinx.coroutines.launch
 
 /**
- * Presents [SignInScreen] while [visible]: a content-sized bottom sheet on
+ * Presents [SignInScreen] while [visible]: a content-sized [FloatingSheet] on
  * phones (440dp at most, draggable) and a centered dialog up to 520dp wide
  * on roomy windows, as mobile shows a drawer or a form dialog. The backdrop,
  * Back and a downward drag dismiss it; there is no close button.
@@ -77,13 +70,9 @@ fun SignInSheet(visible: Boolean, onDismiss: () -> Unit) {
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SignInBottomSheet(signedIn: Boolean, onDismiss: () -> Unit) {
-  val palette = NavigatorTheme.palette
-  // the form is content-sized, so it opens fully expanded with no half step.
-  @Suppress("DEPRECATION")
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val sheet = rememberFloatingSheetState()
   val scope = rememberCoroutineScope()
   var closing by remember { mutableStateOf(false) }
   // slide the sheet away first, then drop it from composition. success and the session
@@ -91,27 +80,20 @@ private fun SignInBottomSheet(signedIn: Boolean, onDismiss: () -> Unit) {
   val close = {
     if (!closing) {
       closing = true
-      scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
+      scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() }
     }
   }
   LaunchedEffect(signedIn) { if (signedIn) close() }
-  val label = stringResource(R.string.signin_dialog_label)
-  ModalBottomSheet(
+  FloatingSheet(
     onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    sheetMaxWidth = 440.dp,
-    containerColor = palette.card,
-    contentColor = palette.foreground,
-    // mobile's drawer backdrop: 26% black, so the page stays readable behind the form.
-    scrimColor = Color.Black.copy(alpha = 0.26f),
-    dragHandle = { BottomSheetDefaults.DragHandle(color = palette.mutedForeground.copy(alpha = 0.4f)) },
-    // one bottom inset, which includes the keyboard, so the last control stays above it.
-    contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) },
+    state = sheet,
+    paneTitle = stringResource(R.string.signin_dialog_label),
   ) {
     Box(
       Modifier
+        // shrinks before the sheet reaches the status bar, so the handle stays put.
+        .weight(1f, fill = false)
         .fillMaxWidth()
-        .semantics { paneTitle = label }
         // the form scrolls only when large text or the keyboard leaves too little room.
         .verticalScroll(rememberScrollState()),
     ) {

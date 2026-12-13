@@ -143,7 +143,8 @@ internal fun SignInContent(
   Column(
     modifier
       .fillMaxWidth()
-      .padding(start = side, end = side, top = if (presentation == SignInPresentation.dialog) 28.dp else Spacing.s, bottom = bottom),
+      // the sheet's 24dp handle plus 12dp here matches mobile's gorhom handle and 12-point inset.
+      .padding(start = side, end = side, top = if (presentation == SignInPresentation.dialog) 28.dp else Spacing.m, bottom = bottom),
     horizontalAlignment = Alignment.CenterHorizontally,
     // the gap from the heading to the code's top or the address field's top.
     verticalArrangement = Arrangement.spacedBy(Spacing.xxxl),
