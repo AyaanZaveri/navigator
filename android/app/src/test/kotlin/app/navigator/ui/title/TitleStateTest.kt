@@ -1,0 +1,367 @@
+package app.navigator.ui.title
+
+import app.navigator.core.CatalogEntry
+import app.navigator.core.CatalogEpisode
+import app.navigator.core.CatalogKind
+import app.navigator.core.CatalogTitle
+import app.navigator.core.EpisodeCoordinates
+import app.navigator.core.LibraryAvailability
+import app.navigator.core.LibraryTitleSnapshot
+import app.navigator.core.LibraryUserData
+import app.navigator.core.MediaItem
+import app.navigator.core.MediaKind
+import app.navigator.core.Route
+import app.navigator.core.SeriesEpisode
+import app.navigator.core.SeriesSeason
+import app.navigator.core.TitleDetails
+import app.navigator.core.TitlePerson
+import app.navigator.ui.navigation.TitleArtwork
+import java.time.Instant
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import org.junit.jupiter.api.Test
+
+class TitleStateTest {
+  // MARK: fixtures
+
+  private fun userData(position: Double = 0.0, played: Boolean = false) = LibraryUserData(
+    isPlayed = played,
+    isFavorite = false,
+    likes = null,
+    playCount = null,
+    unplayedCount = null,
+    positionSeconds = position,
+    progress = null,
+    lastPlayed = null,
+  )
+
+  private fun episode(season: Int, number: Int, position: Double = 0.0, released: String = "2024-03-01T00:00:00Z") = SeriesEpisode(
+    item = MediaItem(id = "e$season-$number", kind = MediaKind.episode, name = "Episode $number", seasonNumber = season, episodeNumber = number),
+    coordinates = EpisodeCoordinates(season = season, episode = number)!!,
+    lastEpisodeNumber = number,
+    image = null,
+    releaseDate = Instant.parse(released),
+    userData = userData(position),
+    durationSeconds = 2400.0,
+    isPlayable = true,
+  )
+
+  private fun season(number: Int, name: String? = null) = SeriesSeason(id = "s$number", number = number, name = name, episodeCount = null)
+
+  private val show = MediaItem(id = "show", kind = MediaKind.series, name = "Show")
+  private val movie = MediaItem(id = "movie", kind = MediaKind.movie, name = "Movie", runtimeMinutes = 152, year = 2019, officialRating = "R")
+
+  private fun details(
+    item: MediaItem,
+    position: Double = 0.0,
+    played: Boolean = false,
+    duration: Double = 6000.0,
+    people: List<TitlePerson> = emptyList(),
+    rottenTomatoes: Int? = null,
+    metadata: CatalogTitle? = null,
+  ) = TitleDetails(
+    item = item,
+    imdbID = "tt1",
+    tmdbID = 7,
+    releaseDate = Instant.parse("2019-05-01T00:00:00Z"),
+    endDate = null,
+    status = null,
+    durationSeconds = duration,
+    criticRating = null,
+    taglines = emptyList(),
+    studios = emptyList(),
+    people = people,
+    chapters = emptyList(),
+    userData = userData(position, played),
+    isPlayable = true,
+    metadata = metadata,
+    rottenTomatoesRating = rottenTomatoes,
+  )
+
+  private fun series(
+    seasons: List<Int> = listOf(1, 2),
+    episodes: Map<Int, List<SeriesEpisode>> = mapOf(1 to listOf(episode(1, 1), episode(1, 2)), 2 to listOf(episode(2, 1), episode(2, 2))),
+    resume: SeriesEpisode? = null,
+  ) = TitleState(summary = show, details = details(show), seasons = seasons.map { season(it) }, episodesBySeason = episodes, resume = resume)
+
+  // MARK: seasons and episodes
+
+  @Test
+  fun `the shown season prefers the choice, then the resume season, then the first numbered season`() {
+    assertEquals(1, series(seasons = listOf(0, 1, 2)).season)
+    assertEquals(2, series(resume = episode(2, 1)).season)
+    assertEquals(2, series(resume = episode(1, 2)).copy(chosenSeason = 2).season)
+    // resuming a special leaves the default season alone.
+    assertEquals(1, series(seasons = listOf(0, 1), resume = episode(0, 1)).season)
+  }
+
+  @Test
+  fun `browsing seasons never moves play`() {
+    val state = series(resume = episode(1, 2, position = 600.0)).copy(chosenSeason = 2)
+    assertEquals(2, state.season)
+    assertEquals(1, state.playSeason)
+    assertEquals(EpisodeCoordinates(1, 2), state.playEpisode?.coordinates)
+  }
+
+  @Test
+  fun `an opened episode is what play starts, else the resume episode, else the first`() {
+    assertEquals(EpisodeCoordinates(1, 1), series().playEpisode?.coordinates)
+    assertEquals(EpisodeCoordinates(2, 1), series(resume = episode(2, 1)).playEpisode?.coordinates)
+    val opened = TitleState.initial(show, EpisodeCoordinates(2, 2), catalog = null, liked = false)
+      .copy(seasons = listOf(season(1), season(2)), episodesBySeason = series().episodesBySeason, resume = episode(1, 1))
+    assertEquals(2, opened.season)
+    assertEquals(EpisodeCoordinates(2, 2), opened.playEpisode?.coordinates)
+    assertEquals(EpisodeCoordinates(2, 2), opened.railFocus)
+  }
+
+  @Test
+  fun `choosing a season marks its load pending until episodes arrive`() {
+    val state = series(episodes = mapOf(1 to listOf(episode(1, 1))))
+    assertSame(state, state.choosing(1, loads = true))
+    val chosen = state.choosing(2, loads = true)
+    assertEquals(2, chosen.season)
+    assertEquals(setOf(2), chosen.pendingSeasons)
+    assertTrue(chosen.isLoadingEpisodes)
+    assertNull(chosen.railFocus)
+    val loaded = chosen.copy(episodesBySeason = chosen.episodesBySeason + (2 to listOf(episode(2, 1))))
+    assertFalse(loaded.isLoadingEpisodes)
+    // a season whose episodes are already here needs no load.
+    assertEquals(emptySet(), series().choosing(2, loads = true).pendingSeasons)
+  }
+
+  @Test
+  fun `season names fall back to the default`() {
+    val state = TitleState(summary = show, seasons = listOf(season(0), season(1), season(2, "Book two")))
+    assertEquals("Specials", state.seasonName(0))
+    assertEquals("Season 1", state.seasonName(1))
+    assertEquals("Book two", state.seasonName(2))
+    assertNull(state.seasonName(9))
+  }
+
+  // MARK: play
+
+  @Test
+  fun `a started movie resumes with progress and time left`() {
+    val state = TitleState(summary = movie, details = details(movie, position = 1500.0, duration = 6000.0))
+    assertEquals(1500.0, state.resumeSeconds)
+    val progress = assertNotNull(state.resumeProgress)
+    assertEquals(0.25, progress.fraction)
+    assertEquals(movie.id, state.playTarget?.id)
+    val action = PlayAction.of(state, access = null)
+    assertEquals(PlayVerb.resume, action.verb)
+    assertNull(action.fromTime)
+    assertNull(action.episodeCode)
+    assertFalse(action.showsShuffle)
+    assertEquals(false, action.watched)
+  }
+
+  @Test
+  fun `a fresh show plays its first episode with the episode code`() {
+    val action = PlayAction.of(series(), access = null)
+    assertEquals(PlayVerb.play, action.verb)
+    assertEquals("S01E01", action.episodeCode)
+    assertNull(action.spokenEpisode)
+    assertTrue(action.showsShuffle)
+    assertTrue(action.canShuffle)
+  }
+
+  @Test
+  fun `a started episode swaps the code for a progress bar and a spoken episode`() {
+    val resume = episode(1, 2, position = 600.0)
+    val state = series(episodes = mapOf(1 to listOf(episode(1, 1), resume)), resume = resume)
+    val action = PlayAction.of(state, access = null)
+    assertEquals(PlayVerb.resume, action.verb)
+    assertNull(action.episodeCode)
+    assertEquals("S1 E2", action.spokenEpisode)
+    assertEquals(0.25, action.progress?.fraction)
+  }
+
+  @Test
+  fun `catalog access sets the play row`() {
+    val catalog = CatalogEntry(CatalogTitle(id = "tt9", kind = CatalogKind.movie, name = "Catalog"))
+    val state = TitleState.initial(catalog.title.let { MediaItem(id = it.id, kind = MediaKind.movie, name = it.name) }, null, catalog, liked = false)
+    assertEquals(PlayVerb.tryAgain, PlayAction.of(state, CatalogAccess.unknown).verb)
+    assertTrue(PlayAction.of(state, CatalogAccess.checking).isLoading)
+    assertTrue(PlayAction.of(state, CatalogAccess.missing).missing)
+    assertTrue(PlayAction.of(state, CatalogAccess.signedOut).canPlay)
+    // a catalog title can never be marked watched.
+    assertNull(PlayAction.of(state, CatalogAccess.missing).watched)
+  }
+
+  @Test
+  fun `catalog access follows sign in and the library check`() {
+    assertEquals(CatalogAccess.signedOut, CatalogAccess.of(signedIn = false, failed = true, availability = null))
+    assertEquals(CatalogAccess.unknown, CatalogAccess.of(signedIn = true, failed = true, availability = null))
+    assertEquals(CatalogAccess.missing, CatalogAccess.of(signedIn = true, failed = false, availability = LibraryAvailability.Missing))
+    assertEquals(CatalogAccess.unknown, CatalogAccess.of(signedIn = true, failed = false, availability = LibraryAvailability.Unknown))
+    assertEquals(CatalogAccess.checking, CatalogAccess.of(signedIn = true, failed = false, availability = null))
+  }
+
+  @Test
+  fun `a watched change shows before the server copy reloads`() {
+    val state = TitleState(summary = movie, details = details(movie, played = false))
+    assertFalse(state.isWatched)
+    assertTrue(state.copy(watchedOverride = true).isWatched)
+    assertFalse(TitleState(summary = movie).canMarkWatched)
+  }
+
+  @Test
+  fun `shuffle never picks the current episode or an unreleased one`() {
+    val episodes = listOf(episode(1, 1), episode(1, 2), episode(1, 3, released = "2999-01-01T00:00:00Z"))
+    val state = series(seasons = listOf(1), episodes = mapOf(1 to episodes))
+    repeat(4) { index ->
+      val pick = assertNotNull(state.shufflePick(now = Instant.parse("2025-01-01T00:00:00Z"), random = { index % it }))
+      assertEquals(EpisodeCoordinates(1, 2), pick.coordinates)
+    }
+  }
+
+  // MARK: badges and facts
+
+  @Test
+  fun `a movie lists release, runtime, scores and age rating in order`() {
+    val state = TitleState(summary = movie.copy(communityRating = 7.84), details = details(movie.copy(communityRating = 7.84), rottenTomatoes = 93))
+    val badges = TitleBadges.of(state, now = Instant.parse("2025-01-01T00:00:00Z"))
+    assertEquals(
+      listOf(
+        TitleBadge.Release("2019"),
+        TitleBadge.Runtime("2h 32m", "2 hours 32 minutes"),
+        TitleBadge.IMDb("7.8"),
+        TitleBadge.RottenTomatoes(93),
+        TitleBadge.Certification("R"),
+      ),
+      badges,
+    )
+  }
+
+  @Test
+  fun `a show counts numbered seasons instead of a runtime, and bad scores are dropped`() {
+    val state = series(seasons = listOf(0, 1, 2)).copy(details = details(show, rottenTomatoes = 140))
+    val badges = TitleBadges.of(state, now = Instant.parse("2025-01-01T00:00:00Z"))
+    assertTrue(TitleBadge.Seasons("2 Seasons") in badges)
+    assertTrue(badges.none { it is TitleBadge.Runtime || it is TitleBadge.RottenTomatoes })
+  }
+
+  @Test
+  fun `an unreleased title shows its full date`() {
+    val state = TitleState(summary = movie, details = details(movie))
+    val release = TitleBadges.of(state, now = Instant.parse("2019-01-01T00:00:00Z")).first()
+    assertIs<TitleBadge.Release>(release)
+    assertTrue(release.text.contains("2019") && release.text != "2019")
+  }
+
+  @Test
+  fun `episode facts show time left, else the runtime, then the rating and date`() {
+    val catalog = CatalogEpisode(
+      id = "c",
+      coordinates = EpisodeCoordinates(1, 1)!!,
+      name = "Pilot",
+      releaseDate = "2024-03-01",
+      runtimeLabel = "45 min",
+      rating = 8.04,
+      ratingSource = CatalogEpisode.RatingSource.cinemeta,
+    )
+    val fresh = EpisodeFact.facts(episode(1, 1), catalog)
+    assertEquals("45m", fresh[0].text)
+    assertEquals(EpisodeFact.Mark.star, fresh[1].mark)
+    assertEquals("8.0", fresh[1].text)
+    assertEquals("Cinemeta", fresh[1].ratingSource)
+    assertEquals(3, fresh.size)
+
+    val started = EpisodeFact.facts(episode(1, 1, position = 600.0), catalog.copy(imdbRating = 9.0))
+    assertEquals("30m left", started[0].text)
+    assertEquals(EpisodeFact.Mark.imdb, started[1].mark)
+  }
+
+  @Test
+  fun `credits keep creator, director and writer order with unique names`() {
+    val crew = listOf(
+      TitlePerson(id = "1", name = "Ana", credit = "Writer"),
+      TitlePerson(id = "2", name = "Bo", credit = "Director"),
+      TitlePerson(id = "3", name = "ana", credit = "Writer"),
+      TitlePerson(id = "4", name = "Cy", credit = "Producer"),
+      TitlePerson(id = "5", name = "Di", credit = "Writer"),
+    )
+    assertEquals(
+      listOf(CreditRow(CreditKind.director, listOf("Bo")), CreditRow(CreditKind.writer, listOf("Ana", "Di"))),
+      TitleCredits.rows(crew),
+    )
+  }
+
+  // MARK: artwork, catalog and snapshots
+
+  @Test
+  fun `handed artwork wins over the metadata source`() {
+    val metadata = CatalogTitle(id = "tt1", kind = CatalogKind.movie, name = "Movie", logo = "meta-logo", backdrop = "meta-backdrop")
+    val withMetadata = details(movie, metadata = metadata)
+    val handed = TitleArtwork(backdrop = "hero-backdrop", logo = "hero-logo", imdbID = null, tmdbID = null)
+    assertEquals("hero-logo", TitleArtworkRules.logoURL(handed, withMetadata, movie, service = null))
+    assertEquals("meta-logo", TitleArtworkRules.logoURL(null, withMetadata, movie, service = null))
+    assertEquals("hero-backdrop", TitleArtworkRules.backdropURL(handed, withMetadata, movie, null, 1200.0))
+    assertEquals("meta-backdrop", TitleArtworkRules.backdropURL(null, withMetadata, movie, null, 1200.0))
+    assertNull(TitleArtworkRules.logoURL(null, null, movie, service = null))
+  }
+
+  @Test
+  fun `a catalog show fills seasons that have episodes`() {
+    val title = CatalogTitle(
+      id = "tt5",
+      kind = CatalogKind.series,
+      name = "Catalog show",
+      seasons = listOf(season(1), season(2), season(3)),
+      episodes = listOf(
+        CatalogEpisode(id = "a", coordinates = EpisodeCoordinates(1, 2)!!, name = "Two"),
+        CatalogEpisode(id = "b", coordinates = EpisodeCoordinates(1, 1)!!, name = "One"),
+        CatalogEpisode(id = "c", coordinates = EpisodeCoordinates(3, 1)!!, name = "Three"),
+      ),
+    )
+    val summary = MediaItem(id = title.id, kind = MediaKind.series, name = title.name)
+    val state = TitleState.initial(summary, null, CatalogEntry(title), liked = true)
+    assertEquals(listOf(1, 3), state.seasons.map { it.number })
+    assertEquals(listOf(1, 2), state.seasonEpisodes.map { it.coordinates.episode })
+    assertNotNull(state.details)
+    assertFalse(state.canMarkWatched)
+    assertNull(state.snapshot())
+  }
+
+  @Test
+  fun `a library page saves and restores its snapshot`() {
+    val state = series(resume = episode(2, 1))
+    val snapshot = assertNotNull(state.snapshot())
+    val restored = TitleState(summary = show).restoring(snapshot)
+    assertEquals(state.seasons, restored.seasons)
+    assertEquals(state.episodesBySeason, restored.episodesBySeason)
+    assertEquals(2, restored.season)
+
+    LibraryTitleMemory.store(snapshot, id = "memory-test", revision = 3)
+    assertTrue(LibraryTitleMemory.isSaved("memory-test", revision = 3))
+    assertFalse(LibraryTitleMemory.isSaved("memory-test", revision = 4))
+    assertEquals(3, LibraryTitleMemory.saved("memory-test")?.first)
+  }
+
+  @Test
+  fun `an empty synopsis reads as none`() {
+    assertNull(TitleState(summary = movie.copy(overview = "")).overview)
+    assertEquals("Text", TitleState(summary = movie.copy(overview = "Text")).overview)
+  }
+
+  // MARK: launch route
+
+  @Test
+  fun `launch values open movies, shows and episodes`() {
+    assertIs<Route.Movie>(TitleLaunchRoute.route("movie:abc"))
+    assertEquals("abc", (TitleLaunchRoute.route("series:abc") as Route.Series).item.id)
+    val episode = assertIs<Route.Episode>(TitleLaunchRoute.route("episode:abc:2:5"))
+    assertEquals(2, episode.season)
+    assertEquals(5, episode.episode)
+    assertNull(TitleLaunchRoute.route("episode:abc:2"))
+    assertNull(TitleLaunchRoute.route("episode:abc:x:5"))
+    assertNull(TitleLaunchRoute.route("person:abc"))
+    assertNull(TitleLaunchRoute.route("movie"))
+    assertNull(TitleLaunchRoute.route(null))
+  }
+}
