@@ -147,14 +147,14 @@ fun StreamCard(
               // one light tick when a stream is chosen, never while scrolling the list.
               haptic = HapticFeedback.selection,
               menu = {
-                MenuItem(playLabel, icon = Lucide.play, filled = true, onClick = onSelect, modifier = Modifier.testTag("stream-menu-play"))
+                MenuItem(playLabel, icon = Lucide.play, onClick = onSelect, modifier = Modifier.testTag("stream-menu-play"))
                 // swift labels this with the file's download phase; that state comes with the downloads port.
                 onDownload?.let { download ->
                   // once a file exists, the item names its phase and cannot start it again.
                   val saved = downloadPhase != null && downloadPhase != DownloadPhase.None
                   MenuItem(
                     if (saved) stringResource(downloadPhase!!.label) else stringResource(R.string.streams_download),
-                    icon = Lucide.download,
+                    icon = Lucide.circleArrowDown,
                     onClick = download,
                     enabled = !saved,
                     modifier = Modifier.testTag("stream-menu-download"),

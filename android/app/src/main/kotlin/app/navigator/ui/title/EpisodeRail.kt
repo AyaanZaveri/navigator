@@ -325,7 +325,6 @@ internal fun EpisodeCard(
             MenuItem(
               playLabel,
               icon = Lucide.play,
-              filled = true,
               subtitle = TitleFormat.episodeCode(episode.coordinates.season, episode.coordinates.episode),
               onClick = onPlay,
               modifier = Modifier.testTag("episode-menu-play"),
@@ -333,7 +332,7 @@ internal fun EpisodeCard(
             onChooseVersion?.let { choose ->
               MenuItem(
                 stringResource(R.string.streams_choose_version),
-                icon = Lucide.listVideo,
+                icon = Lucide.list,
                 onClick = choose,
                 modifier = Modifier.testTag("episode-menu-versions"),
               )

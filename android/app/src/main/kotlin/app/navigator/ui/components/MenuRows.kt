@@ -68,7 +68,12 @@ private fun rowMinHeight(subtitle: Boolean, anchored: Boolean): Dp {
  * ripple on the 14dp row. [destructive] colors it red. [iconContent]
  * replaces the Lucide icon (the downloads trash glyph).
  *
- *     MenuItem(stringResource(R.string.media_card_play), icon = Lucide.play, filled = true, onClick = ::play)
+ * Menu icons are always outline glyphs at 20dp with Lucide's 2dp stroke,
+ * as in the expo android menus and material menus: a filled play beside
+ * outline circles read heavier and larger than its neighbors. Each icon
+ * takes the meaning of the swift menu's SF Symbol.
+ *
+ *     MenuItem(stringResource(R.string.media_card_play), icon = Lucide.play, onClick = ::play)
  */
 @Composable
 fun MenuItem(
@@ -76,7 +81,6 @@ fun MenuItem(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   icon: Lucide? = null,
-  filled: Boolean = false,
   subtitle: String? = null,
   destructive: Boolean = false,
   enabled: Boolean = true,
@@ -105,7 +109,7 @@ fun MenuItem(
     ) {
       when {
         iconContent != null -> iconContent(color)
-        icon != null -> LucideIcon(icon, size = ControlMetrics.iconSize, filled = filled, tint = color)
+        icon != null -> LucideIcon(icon, size = ControlMetrics.iconSize, tint = color)
       }
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(text, style = TypeRole.notice.style, color = color)

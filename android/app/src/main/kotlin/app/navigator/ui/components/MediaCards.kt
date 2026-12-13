@@ -252,7 +252,6 @@ fun MediaCard(
             MenuItem(
               playLabel,
               icon = Lucide.play,
-              filled = true,
               enabled = !resolving,
               onClick = ::play,
               modifier = Modifier.testTag("poster-menu-play"),
@@ -577,7 +576,6 @@ fun ContinueCard(
             MenuItem(
               resumeLabel,
               icon = Lucide.play,
-              filled = true,
               subtitle = entry.resumeMenuSubtitle,
               onClick = ::resume,
               modifier = Modifier.testTag("continue-resume"),

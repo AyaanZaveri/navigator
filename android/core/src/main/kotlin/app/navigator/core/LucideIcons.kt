@@ -17,6 +17,9 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `arrow-down` (`ArrowDown` in the Apple app only). */
   @SerialName("arrow-down")
   arrowDown("arrow-down"),
+  /** Lucide `arrow-down-to-line` (`ArrowDownToLine` in the Android hold menus, after the iOS symbol). */
+  @SerialName("arrow-down-to-line")
+  arrowDownToLine("arrow-down-to-line"),
   /** Lucide `arrow-right` (`ArrowRight` in mobile). */
   @SerialName("arrow-right")
   arrowRight("arrow-right"),
@@ -59,6 +62,9 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `chevrons-up-down` (`ChevronsUpDown` in mobile). */
   @SerialName("chevrons-up-down")
   chevronsUpDown("chevrons-up-down"),
+  /** Lucide `circle-arrow-down` (`CircleArrowDown` in the Android hold menus, after the iOS symbol). */
+  @SerialName("circle-arrow-down")
+  circleArrowDown("circle-arrow-down"),
   /** Lucide `circle-question-mark` (`CircleHelp` in mobile). */
   @SerialName("circle-help")
   circleHelp("circle-help"),
@@ -128,9 +134,18 @@ enum class Lucide(val rawValue: String) {
   /** Lucide `landmark` (`Landmark` in the Apple app only). */
   @SerialName("landmark")
   landmark("landmark"),
+  /** Lucide `layers` (`Layers` in the Android hold menus, after the iOS symbol). */
+  @SerialName("layers")
+  layers("layers"),
   /** Lucide `face-grinning` (`Laugh` in the Apple app only). */
   @SerialName("laugh")
   laugh("laugh"),
+  /** Lucide `list` (`List` in the Android hold menus, after the iOS symbol). */
+  @SerialName("list")
+  list("list"),
+  /** Lucide `list-end` (`ListEnd` in the Android hold menus, after the iOS symbol). */
+  @SerialName("list-end")
+  listEnd("list-end"),
   /** Lucide `list-video` (`ListVideo` in mobile). */
   @SerialName("list-video")
   listVideo("list-video"),
@@ -258,6 +273,12 @@ enum class Lucide(val rawValue: String) {
             IconElement.Path("M12 5v14"),
             IconElement.Path("m19 12-7 7-7-7"),
           )
+        arrowDownToLine ->
+          listOf(
+            IconElement.Path("M12 17V3"),
+            IconElement.Path("m6 11 6 6 6-6"),
+            IconElement.Path("M19 21H5"),
+          )
         arrowRight ->
           listOf(
             IconElement.Path("M5 12h14"),
@@ -331,6 +352,12 @@ enum class Lucide(val rawValue: String) {
           listOf(
             IconElement.Path("m7 15 5 5 5-5"),
             IconElement.Path("m7 9 5-5 5 5"),
+          )
+        circleArrowDown ->
+          listOf(
+            IconElement.Circle(cx = 12.0, cy = 12.0, r = 10.0),
+            IconElement.Path("M12 8v8"),
+            IconElement.Path("m8 12 4 4 4-4"),
           )
         circleHelp ->
           listOf(
@@ -483,12 +510,35 @@ enum class Lucide(val rawValue: String) {
             IconElement.Path("M3 22h18"),
             IconElement.Path("M6 18v-7"),
           )
+        layers ->
+          listOf(
+            IconElement.Path("M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"),
+            IconElement.Path("M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"),
+            IconElement.Path("M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"),
+          )
         laugh ->
           listOf(
             IconElement.Path("M15 10V9"),
             IconElement.Path("M7.084 14.302a5.12 5.12 0 009.833 0 .24.24 0 00-.235-.302H7.32a.24.24 0 00-.235.302"),
             IconElement.Path("M9 10V9"),
             IconElement.Circle(cx = 12.0, cy = 12.0, r = 10.0),
+          )
+        list ->
+          listOf(
+            IconElement.Path("M3 5h.01"),
+            IconElement.Path("M3 12h.01"),
+            IconElement.Path("M3 19h.01"),
+            IconElement.Path("M8 5h13"),
+            IconElement.Path("M8 12h13"),
+            IconElement.Path("M8 19h13"),
+          )
+        listEnd ->
+          listOf(
+            IconElement.Path("M16 5H3"),
+            IconElement.Path("M16 12H3"),
+            IconElement.Path("M9 19H3"),
+            IconElement.Path("m16 16-3 3 3 3"),
+            IconElement.Path("M21 5v12a2 2 0 0 1-2 2h-6"),
           )
         listVideo ->
           listOf(

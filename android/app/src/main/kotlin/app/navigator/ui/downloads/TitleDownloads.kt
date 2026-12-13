@@ -426,16 +426,16 @@ internal fun TitleDownloadButton(
         val action = DownloadRingAction.of(record, manager.canResume(record.id))
         val label = stringResource(action.title(record))
         when (action) {
-          DownloadRingAction.play -> MenuItem(label, Lucide.play, filled = true) {
+          DownloadRingAction.play -> MenuItem(label, Lucide.play) {
             menuOpen = false
             val reason = DownloadPlayback.unavailableMessage(record, manager)
             if (reason != null) state.report(context.getString(reason)) else router.open(DownloadPlayback.route(record, manager))
           }
-          DownloadRingAction.pause -> MenuItem(label, Lucide.pause, filled = true) {
+          DownloadRingAction.pause -> MenuItem(label, Lucide.pause) {
             menuOpen = false
             manager.pause(record.id)
           }
-          DownloadRingAction.resume -> MenuItem(label, if (record.state == DownloadState.failed) Lucide.rotateCcw else Lucide.download) {
+          DownloadRingAction.resume -> MenuItem(label, if (record.state == DownloadState.failed) Lucide.rotateCcw else Lucide.circleArrowDown) {
             menuOpen = false
             state.resume(record, service, manager)
           }
@@ -450,7 +450,7 @@ internal fun TitleDownloadButton(
         }
         if (batch != null) MenuDivider()
       } else if (batch != null) {
-        MenuItem(stringResource(R.string.downloads_download_episode), Lucide.download) {
+        MenuItem(stringResource(R.string.downloads_download_episode), Lucide.circleArrowDown) {
           menuOpen = false
           start()
         }
@@ -478,13 +478,13 @@ internal fun TitleDownloadButton(
 @Composable
 private fun BatchMenuItems(batch: TitleBatchOptions, start: (EpisodeDownloadScope) -> Unit) {
   batch.next?.let { next ->
-    MenuItem(stringResource(R.string.downloads_batch_next), Lucide.listVideo) { start(EpisodeDownloadScope.Upcoming(next, 3)) }
+    MenuItem(stringResource(R.string.downloads_batch_next), Lucide.listEnd) { start(EpisodeDownloadScope.Upcoming(next, 3)) }
   }
   // the season keeps its name from the season menu, so "Season 1" reads the same in both places.
   val season = batch.seasonName ?: if (batch.season == 0) stringResource(R.string.downloads_specials) else stringResource(R.string.downloads_season_number, batch.season)
-  MenuItem(stringResource(R.string.downloads_batch_season, season), Lucide.tv) { start(EpisodeDownloadScope.Season(batch.season)) }
+  MenuItem(stringResource(R.string.downloads_batch_season, season), Lucide.layers) { start(EpisodeDownloadScope.Season(batch.season)) }
   MenuItem(stringResource(R.string.downloads_batch_unwatched), Lucide.eyeOff) { start(EpisodeDownloadScope.Unwatched) }
-  MenuItem(stringResource(R.string.downloads_batch_all), Lucide.download) { start(EpisodeDownloadScope.All) }
+  MenuItem(stringResource(R.string.downloads_batch_all), Lucide.arrowDownToLine) { start(EpisodeDownloadScope.All) }
 }
 
 /**
@@ -678,7 +678,7 @@ internal fun EpisodeDownloadMenuItems(episode: SeriesEpisode) {
   val records = manager.collectVisibleRecords(service.downloadAccount)
   val preparing by state.preparing.collectAsStateWithLifecycle()
   if (state.phase(episode.item.id, records, preparing) == DownloadPhase.None) {
-    MenuItem(stringResource(R.string.downloads_download_episode), Lucide.download) {
+    MenuItem(stringResource(R.string.downloads_download_episode), Lucide.circleArrowDown) {
       askNotifications()
       state.download(episode.item, service, manager, haptics)
     }
@@ -687,7 +687,7 @@ internal fun EpisodeDownloadMenuItems(episode: SeriesEpisode) {
   val missing = context.seasonEpisodes.filter { it.isPlayable && state.phase(it.item.id, records, preparing) == DownloadPhase.None }
   if (missing.any { it.id != episode.id }) {
     val name = context.seasonName ?: if (context.season == 0) stringResource(R.string.downloads_specials) else stringResource(R.string.downloads_season_number, context.season)
-    MenuItem(stringResource(R.string.downloads_batch_season, name), Lucide.tv) {
+    MenuItem(stringResource(R.string.downloads_batch_season, name), Lucide.layers) {
       askNotifications()
       state.episodes.start(EpisodeDownloadScope.Season(context.season), context.seriesID, service.downloadAccount, anchor = null, service = service, manager = manager, haptics = haptics)
     }

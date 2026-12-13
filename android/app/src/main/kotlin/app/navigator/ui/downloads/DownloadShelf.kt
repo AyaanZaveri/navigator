@@ -252,14 +252,14 @@ fun DownloadShelfCard(
           holdScale = CardMenuDefaults.posterHoldScale,
           bottomPadding = CardMenuDefaults.posterBottomPadding,
           menu = {
-            if (next != null && playLabel != null) MenuItem(playLabel, Lucide.play, filled = true) { onPlay(next) }
+            if (next != null && playLabel != null) MenuItem(playLabel, Lucide.play) { onPlay(next) }
             if (transferLabel != null) {
               val icon = when {
                 transfer == DownloadRingAction.pause -> Lucide.pause
                 failed -> Lucide.rotateCcw
-                else -> Lucide.download
+                else -> Lucide.circleArrowDown
               }
-              MenuItem(transferLabel, icon, filled = transfer == DownloadRingAction.pause) {
+              MenuItem(transferLabel, icon) {
                 if (transfer == DownloadRingAction.pause) onPause() else onResume()
               }
             }
@@ -433,8 +433,8 @@ private fun statusText(phase: DownloadPhase): String = when (phase) {
 
 /** One item in a download menu, with its Lucide icon: the shared menu row. */
 @Composable
-internal fun MenuItem(text: String, icon: Lucide, filled: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-  app.navigator.ui.components.MenuItem(text, onClick = onClick, icon = icon, filled = filled, enabled = enabled)
+internal fun MenuItem(text: String, icon: Lucide, enabled: Boolean = true, onClick: () -> Unit) {
+  app.navigator.ui.components.MenuItem(text, onClick = onClick, icon = icon, enabled = enabled)
 }
 
 /**

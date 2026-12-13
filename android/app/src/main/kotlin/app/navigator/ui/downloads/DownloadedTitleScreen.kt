@@ -886,9 +886,9 @@ private fun DownloadEpisodeCard(
             val icon = when (action) {
               DownloadRingAction.play -> Lucide.play
               DownloadRingAction.pause -> Lucide.pause
-              DownloadRingAction.resume -> if (record.state == DownloadState.failed) Lucide.rotateCcw else Lucide.download
+              DownloadRingAction.resume -> if (record.state == DownloadState.failed) Lucide.rotateCcw else Lucide.circleArrowDown
             }
-            MenuItem(stringResource(action.title(record)), icon, filled = action != DownloadRingAction.resume) { onAction(action) }
+            MenuItem(stringResource(action.title(record)), icon) { onAction(action) }
             DestructiveMenuItem(removeLabel, cancels = !ready) { confirming = true }
           },
         )
