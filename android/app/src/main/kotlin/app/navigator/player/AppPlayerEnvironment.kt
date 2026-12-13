@@ -30,6 +30,7 @@ import app.navigator.core.playbackSession
 import app.navigator.core.reportPlayback
 import app.navigator.core.setPlayed
 import app.navigator.core.trackPreferences
+import app.navigator.core.trickplayTileURL
 import coil3.request.ImageRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +62,30 @@ class AppPlayerEnvironment(
   override val backgroundScope: CoroutineScope get() = Companion.backgroundScope
 
   override fun makeEngine(client: PlaybackClient): PlayerEngine = ExoPlayerEngine(context, client, container.http)
+
+  override suspend fun openTrickplayPreview(
+    session: PlaybackSession,
+    headers: Map<String, String>,
+    playhead: Double,
+  ): OriginPreviewSource? {
+    val info = session.trickplay ?: return null
+    val activeService = service ?: return null
+    return TrickplayPreviewSession.open(
+      info = info,
+      tileUrl = { sheet -> activeService.trickplayTileURL(session.itemID, session.mediaSourceID, info.width, sheet) },
+      headers = headers,
+      http = container.http,
+      playhead = playhead,
+    )
+  }
+
+  override suspend fun openOriginPreview(
+    url: String,
+    headers: Map<String, String>,
+    playhead: Double,
+    duration: Double,
+    maxWidthPx: Int,
+  ): OriginPreviewSource? = MediaMetadataOriginSession.open(url, headers, playhead, duration, maxWidthPx, container.http)
 
   override val playbackPreferences: PlaybackPreferenceValues get() = container.playbackPreferences.values
 

@@ -117,6 +117,8 @@ data class PlayerUiState(
   val drawer: PlayerDrawer? = null,
   val scrubbing: Boolean = false,
   val scrubTime: Double? = null,
+  /** True while an origin preview reader or engine thumbnail extractor is available. */
+  val previewsEnabled: Boolean = false,
   val seekFeedback: SeekFeedback? = null,
   /** Show the total duration instead of the time left. */
   val showTotalDuration: Boolean = false,
