@@ -1,0 +1,149 @@
+package app.navigator.player
+
+import app.navigator.core.ExternalSubtitle
+import app.navigator.core.PlaybackClient
+import app.navigator.core.PlaybackSession
+import app.navigator.core.TrackOption
+import app.navigator.core.player.PlayerTrackDisplay
+import app.navigator.core.player.PlayerTrackLanguage
+import app.navigator.core.player.PlayerVideoFit
+
+/** Where playback is. `Failed` carries a short kind for logs, never a URL. */
+sealed interface PlayerStatus {
+  data object Idle : PlayerStatus
+
+  data object Loading : PlayerStatus
+
+  data object Playing : PlayerStatus
+
+  data object Paused : PlayerStatus
+
+  data object Ended : PlayerStatus
+
+  data class Failed(val kind: String) : PlayerStatus
+
+  val isFailed: Boolean get() = this is Failed
+}
+
+/** An audio or subtitle track as the engine reports it. */
+data class PlayerTrack(
+  val id: Int,
+  val name: String?,
+  val language: String?,
+  val codec: String?,
+  val isDefault: Boolean = false,
+  val isForced: Boolean = false,
+  val isExternal: Boolean = false,
+  val serverStreamIndex: Int? = null,
+) {
+  val selectionOption: TrackOption
+    get() = TrackOption(
+      id = id, language = language, codec = codec, title = name,
+      isDefault = isDefault, isForced = isForced, isExternal = isExternal, serverIndex = serverStreamIndex,
+    )
+
+  /** The label, detail and flag the drawer shows. */
+  fun display(index: Int): PlayerTrackDisplay =
+    PlayerTrackLanguage.display(name = name, language = language, codec = codec, index = index)
+}
+
+/** What the system shows in its media controls and on the lock screen. */
+data class PlayerNowPlaying(
+  val title: String,
+  val subtitle: String? = null,
+  val artwork: String? = null,
+)
+
+/** Everything an engine needs to open one stream. */
+data class PlayerLoadRequest(
+  val url: String,
+  val headers: Map<String, String> = emptyMap(),
+  val startSeconds: Double = 0.0,
+  val externalSubtitles: List<ExternalSubtitle> = emptyList(),
+  val nowPlaying: PlayerNowPlaying,
+  val autoplay: Boolean = true,
+) {
+  constructor(session: PlaybackSession, nowPlaying: PlayerNowPlaying, autoplay: Boolean = true, headers: Map<String, String> = session.httpHeaders) : this(
+    url = session.url,
+    headers = headers,
+    startSeconds = session.startSeconds,
+    externalSubtitles = session.externalSubtitles,
+    nowPlaying = nowPlaying,
+    autoplay = autoplay,
+  )
+}
+
+/**
+ * One reading of the engine. The Swift engines are `@Observable`; here the
+ * model reads a snapshot on its clock tick, so the engine never pushes
+ * state at 60 Hz into compose.
+ */
+data class PlayerEngineSnapshot(
+  val status: PlayerStatus = PlayerStatus.Idle,
+  /** The playback clock in seconds. */
+  val position: Double = 0.0,
+  val duration: Double = 0.0,
+  /** The end of the buffered range, in seconds. */
+  val buffered: Double = 0.0,
+  val hasFirstFrame: Boolean = false,
+  val isBuffering: Boolean = false,
+  val canSeek: Boolean = false,
+  val rate: Double = 1.0,
+  /** The highest speed this session supports. */
+  val maxRate: Double = 1.0,
+  val audioTracks: List<PlayerTrack> = emptyList(),
+  val subtitleTracks: List<PlayerTrack> = emptyList(),
+  val selectedAudioTrackID: Int? = null,
+  val selectedSubtitleTrackID: Int? = null,
+  val videoFit: PlayerVideoFit = PlayerVideoFit.fit,
+  /** The viewer's subtitle timing in seconds, positive for later. */
+  val subtitleDelay: Double = 0.0,
+  val supportsSubtitleDelay: Boolean = false,
+  val audioDelay: Double = 0.0,
+  val supportsAudioDelay: Boolean = false,
+) {
+  val isPlaying: Boolean get() = status == PlayerStatus.Playing
+  val ended: Boolean get() = status == PlayerStatus.Ended
+  val failed: Boolean get() = status.isFailed
+}
+
+/** The engine could not open the stream. */
+class PlayerLoadException(val kind: String, cause: Throwable? = null) : Exception("Playback failed: $kind", cause)
+
+/**
+ * The small surface the player model drives, ported from the Swift
+ * `PlayerEngine` protocol. `ExoPlayerEngine` is the Android implementation;
+ * the JVM tests use a fake. Every call happens on the main thread.
+ */
+interface PlayerEngine {
+  /** The device profile to ask the server for. */
+  val client: PlaybackClient
+
+  /** The engine as it is now. */
+  fun snapshot(): PlayerEngineSnapshot
+
+  /** Opens the stream. Returns once it is ready to play; throws [PlayerLoadException] when it cannot open. */
+  suspend fun load(request: PlayerLoadRequest)
+
+  fun play()
+
+  fun pause()
+
+  fun seek(seconds: Double)
+
+  fun setRate(rate: Double)
+
+  fun selectAudioTrack(id: Int)
+
+  /** Null turns subtitles off. */
+  fun selectSubtitleTrack(id: Int?)
+
+  fun setVideoFit(fit: PlayerVideoFit)
+
+  fun setSubtitleDelay(seconds: Double)
+
+  fun setAudioDelay(seconds: Double)
+
+  /** Stops playback and releases the decoder. The engine cannot load again. */
+  fun stop()
+}

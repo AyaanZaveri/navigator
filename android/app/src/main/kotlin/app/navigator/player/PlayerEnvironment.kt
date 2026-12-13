@@ -1,0 +1,119 @@
+package app.navigator.player
+
+import app.navigator.core.MediaItem
+import app.navigator.core.MediaVersion
+import app.navigator.core.PlaybackClient
+import app.navigator.core.PlaybackPreferenceValues
+import app.navigator.core.PlaybackReportSchedule
+import app.navigator.core.PlaybackSession
+import app.navigator.core.SkipSegment
+import app.navigator.core.StillWatchingPreset
+import app.navigator.core.StreamingQuality
+import app.navigator.core.TrackPreferenceStore
+import app.navigator.core.TrackPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Everything `PlayerModel` needs from the app, the server and the device.
+ * The Swift model reads `AppModel`, `DownloadManager.shared` and UIKit
+ * directly; here they sit behind this seam so the model's rules run in
+ * JVM tests. `AppPlayerEnvironment` is the real one.
+ */
+interface PlayerEnvironment {
+  // MARK: Device
+
+  /** A monotonic clock in seconds, like `ProcessInfo.systemUptime`. */
+  fun now(): Double
+
+  /** TalkBack is on. The player then never moves on or hides anything by itself (WCAG 2.2.1). */
+  val screenReaderRunning: Boolean
+
+  /**
+   * Outlives the model: reports, the played mark and the Home reload must
+   * finish after the player closes, like the Swift unstructured tasks.
+   */
+  val backgroundScope: CoroutineScope
+
+  /** A new engine that asks the server with `client`'s device profile. */
+  fun makeEngine(client: PlaybackClient): PlayerEngine
+
+  // MARK: Settings
+
+  val playbackPreferences: PlaybackPreferenceValues
+
+  /** The still watching preset for a new stay. */
+  val stillWatchingPreset: StillWatchingPreset
+
+  /** Saves a quality picked in the player, so later episodes use it too. */
+  fun saveStreamingQuality(quality: StreamingQuality)
+
+  // MARK: Server
+
+  /** A server is signed in. */
+  val hasService: Boolean
+
+  /** The Jellyfin `Authorization` header for media requests, or null signed out. */
+  val authorizationHeader: String?
+
+  /** The server's address, to send the header only to its own urls. */
+  val serverAddress: String?
+
+  /** Sized artwork for the loading screen and the next episode. */
+  fun imageURL(image: app.navigator.core.ImageRef, maxWidth: Int): String?
+
+  /** Track preferences for the signed-in account; null signed out. */
+  fun trackStore(): TrackPreferenceStore?
+
+  suspend fun trackPreferences(): TrackPreferences?
+
+  suspend fun playbackSession(item: MediaItem, client: PlaybackClient, mediaSourceID: String?, streamingQuality: StreamingQuality): PlaybackSession
+
+  suspend fun mediaVersions(item: MediaItem): List<MediaVersion>
+
+  suspend fun reportPlayback(
+    event: PlaybackReportSchedule.Event,
+    session: PlaybackSession,
+    positionSeconds: Double,
+    isPaused: Boolean,
+    audioStreamIndex: Int? = null,
+    subtitleStreamIndex: Int? = null,
+  )
+
+  /** Merged skip plans as the providers answer, from `SkipSegmentLoader`. */
+  fun segments(item: MediaItem, session: PlaybackSession, preferences: PlaybackPreferenceValues): Flow<List<SkipSegment>>
+
+  suspend fun nextEpisode(item: MediaItem): MediaItem?
+
+  suspend fun nextEpisodeAutoplay(): Boolean
+
+  suspend fun setPlayed(itemID: String)
+
+  /** Tells Home and the title page under the player that progress moved. */
+  fun watchProgressChanged()
+
+  suspend fun reloadHome()
+
+  /** Loads images ahead of the next episode, best effort. */
+  suspend fun warmImages(urls: List<String>)
+
+  // MARK: Downloads
+
+  /** A ready download of this item and version, to play offline. */
+  fun downloadID(item: MediaItem, mediaSourceID: String?): String?
+
+  fun localPlaybackSession(downloadID: String): PlaybackSession?
+
+  fun saveDownloadedProgress(downloadID: String, position: Double, played: Boolean)
+
+  /** Sends saved offline progress to the server when it can. */
+  fun flushDownloadProgress()
+
+  // MARK: Debug hooks
+
+  /** Debug builds only: fake Jellyfin segments for every item, like `-NavigatorFakeSegments`. */
+  fun debugFakeSegments(duration: Double): List<SkipSegment>? = null
+
+  /** Debug builds only: a start position for one item, like `-NavigatorPlayStart`. */
+  fun debugStartOverride(itemID: String, duration: Double?): Double? = null
+}

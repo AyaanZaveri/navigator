@@ -1,0 +1,322 @@
+package app.navigator.player
+
+import android.content.Context
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioCapabilities
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import app.navigator.core.ExternalSubtitle
+import app.navigator.core.PlaybackClient
+import app.navigator.core.player.PlayerVideoFit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.OkHttpClient
+
+/**
+ * The Android engine: Media3 ExoPlayer with Jellyfin's FFmpeg audio
+ * decoder, set up as the Expo app's `patch-expo-video-android.cjs` did.
+ * Media goes through the app's OkHttp client; local downloads open as
+ * files. Create and call it on the main thread.
+ */
+@OptIn(UnstableApi::class)
+class ExoPlayerEngine(
+  context: Context,
+  override val client: PlaybackClient,
+  private val http: OkHttpClient,
+) : PlayerEngine {
+  private val context: Context = context.applicationContext
+
+  /** The player, for the video surface and the media session. */
+  val player: ExoPlayer = ExoPlayer.Builder(this.context, renderersFactory(this.context))
+    // audio focus: other apps pause for the movie, and calls pause it.
+    .setAudioAttributes(
+      AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+      true,
+    )
+    // unplugged headphones pause instead of playing aloud.
+    .setHandleAudioBecomingNoisy(true)
+    .build()
+
+  private var loaded = false
+  private var firstFrame = false
+  private var error: PlaybackException? = null
+  private var released = false
+  private var videoFit = PlayerVideoFit.fit
+  private var externals: List<ExternalSubtitle> = emptyList()
+  private var pendingLoad: ((Throwable?) -> Unit)? = null
+
+  private val listener = object : Player.Listener {
+    override fun onRenderedFirstFrame() {
+      firstFrame = true
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+      if (playbackState == Player.STATE_READY) finishLoad(null)
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+      this@ExoPlayerEngine.error = error
+      finishLoad(PlayerLoadException(error.errorCodeName, error))
+    }
+  }
+
+  init {
+    player.addListener(listener)
+  }
+
+  private fun finishLoad(failure: Throwable?) {
+    val pending = pendingLoad ?: return
+    pendingLoad = null
+    pending(failure)
+  }
+
+  override fun snapshot(): PlayerEngineSnapshot {
+    if (released) return PlayerEngineSnapshot(status = PlayerStatus.Idle, videoFit = videoFit)
+    val state = player.playbackState
+    val failure = error
+    val status = when {
+      failure != null -> PlayerStatus.Failed(failure.errorCodeName)
+      !loaded -> if (pendingLoad != null) PlayerStatus.Loading else PlayerStatus.Idle
+      state == Player.STATE_ENDED -> PlayerStatus.Ended
+      state == Player.STATE_IDLE -> PlayerStatus.Loading
+      player.playWhenReady -> PlayerStatus.Playing
+      else -> PlayerStatus.Paused
+    }
+    val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { it / 1000.0 } ?: 0.0
+    val (audio, selectedAudio) = tracks(C.TRACK_TYPE_AUDIO)
+    val (subtitles, selectedSubtitle) = tracks(C.TRACK_TYPE_TEXT)
+    return PlayerEngineSnapshot(
+      status = status,
+      position = player.currentPosition.coerceAtLeast(0) / 1000.0,
+      duration = duration,
+      buffered = player.bufferedPosition.coerceAtLeast(0) / 1000.0,
+      hasFirstFrame = firstFrame,
+      isBuffering = state == Player.STATE_BUFFERING,
+      canSeek = player.isCurrentMediaItemSeekable,
+      rate = player.playbackParameters.speed.toDouble(),
+      maxRate = 2.0,
+      audioTracks = audio,
+      subtitleTracks = subtitles,
+      selectedAudioTrackID = selectedAudio,
+      selectedSubtitleTrackID = selectedSubtitle,
+      videoFit = videoFit,
+    )
+  }
+
+  /**
+   * The supported tracks of one type. A track's ID is its group's position
+   * times 1000 plus its place in the group, stable while the tracks are.
+   */
+  private fun tracks(type: Int): Pair<List<PlayerTrack>, Int?> {
+    val result = mutableListOf<PlayerTrack>()
+    var selected: Int? = null
+    player.currentTracks.groups.forEachIndexed { groupIndex, group ->
+      if (group.type != type) return@forEachIndexed
+      for (index in 0 until group.length) {
+        if (!group.isTrackSupported(index)) continue
+        val format = group.getTrackFormat(index)
+        val id = groupIndex * 1000 + index
+        val external = external(format)
+        result += PlayerTrack(
+          id = id,
+          name = format.label ?: external?.title,
+          language = format.language ?: external?.language,
+          codec = codec(format),
+          isDefault = format.selectionFlags and C.SELECTION_FLAG_DEFAULT != 0,
+          isForced = format.selectionFlags and C.SELECTION_FLAG_FORCED != 0,
+          isExternal = external != null,
+          serverStreamIndex = external?.streamIndex,
+        )
+        if (group.isTrackSelected(index)) selected = id
+      }
+    }
+    return result to selected
+  }
+
+  /** The sidecar file a text track came from, by the ID the load gave it. */
+  private fun external(format: Format): ExternalSubtitle? {
+    val id = format.id ?: return null
+    return externals.firstOrNull { id.contains(externalID(it)) }
+  }
+
+  /** A codec name in the server's words (`eac3`, `subrip`), so the track labels read the same. */
+  private fun codec(format: Format): String? = when (format.sampleMimeType) {
+    MimeTypes.AUDIO_AAC -> "aac"
+    MimeTypes.AUDIO_AC3 -> "ac3"
+    MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> "eac3"
+    MimeTypes.AUDIO_TRUEHD -> "truehd"
+    MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS, MimeTypes.AUDIO_DTS_X -> "dts"
+    MimeTypes.AUDIO_FLAC -> "flac"
+    MimeTypes.AUDIO_OPUS -> "opus"
+    MimeTypes.AUDIO_VORBIS -> "vorbis"
+    MimeTypes.AUDIO_MPEG -> "mp3"
+    MimeTypes.AUDIO_ALAC -> "alac"
+    MimeTypes.APPLICATION_SUBRIP -> "subrip"
+    MimeTypes.TEXT_SSA -> "ass"
+    MimeTypes.TEXT_VTT -> "webvtt"
+    MimeTypes.APPLICATION_PGS -> "pgs"
+    MimeTypes.APPLICATION_VOBSUB -> "dvdsub"
+    MimeTypes.APPLICATION_TX3G -> "mov_text"
+    // sideloaded subtitles are parsed while loading, so they report media3's cue format.
+    MimeTypes.APPLICATION_MEDIA3_CUES -> format.codecs?.let { codecFromMime(it) }
+    else -> format.codecs ?: format.sampleMimeType?.substringAfter('/')
+  }
+
+  private fun codecFromMime(mime: String): String? = when (mime) {
+    MimeTypes.TEXT_VTT -> "webvtt"
+    MimeTypes.APPLICATION_SUBRIP -> "subrip"
+    MimeTypes.TEXT_SSA -> "ass"
+    else -> null
+  }
+
+  override suspend fun load(request: PlayerLoadRequest) {
+    check(!released) { "The engine was stopped." }
+    externals = request.externalSubtitles
+    val subtitles = request.externalSubtitles.map { subtitle ->
+      var flags = 0
+      if (subtitle.isDefault) flags = flags or C.SELECTION_FLAG_DEFAULT
+      if (subtitle.isForced) flags = flags or C.SELECTION_FLAG_FORCED
+      MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.url))
+        .setId(externalID(subtitle))
+        // jellyfin serves every sidecar text file as webvtt.
+        .setMimeType(MimeTypes.TEXT_VTT)
+        .setLanguage(subtitle.language)
+        .setLabel(subtitle.title)
+        .setSelectionFlags(flags)
+        .build()
+    }
+    val item = MediaItem.Builder()
+      .setUri(request.url)
+      .setSubtitleConfigurations(subtitles)
+      .setMediaMetadata(
+        MediaMetadata.Builder()
+          .setTitle(request.nowPlaying.title)
+          .setSubtitle(request.nowPlaying.subtitle)
+          .setArtworkUri(request.nowPlaying.artwork?.let(Uri::parse))
+          .build(),
+      )
+      .build()
+    val network = OkHttpDataSource.Factory(http)
+      .setUserAgent(Util.getUserAgent(context, "Navigator"))
+      .setDefaultRequestProperties(request.headers)
+    // file:// downloads open from disk; http goes through the shared okhttp client.
+    val source = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, network)).createMediaSource(item)
+    error = null
+    suspendCancellableCoroutine { continuation ->
+      pendingLoad = { failure ->
+        if (failure == null) {
+          loaded = true
+          continuation.resume(Unit)
+        } else {
+          continuation.resumeWithException(failure)
+        }
+      }
+      continuation.invokeOnCancellation { pendingLoad = null }
+      player.setMediaSource(source, (request.startSeconds.coerceAtLeast(0.0) * 1000).toLong())
+      player.playWhenReady = request.autoplay
+      player.prepare()
+    }
+  }
+
+  override fun play() {
+    if (released) return
+    // play at the end starts over, as the replay button does.
+    if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+    player.play()
+  }
+
+  override fun pause() {
+    if (!released) player.pause()
+  }
+
+  override fun seek(seconds: Double) {
+    if (!released) player.seekTo((seconds * 1000).toLong())
+  }
+
+  override fun setRate(rate: Double) {
+    if (!released) player.playbackParameters = PlaybackParameters(rate.toFloat())
+  }
+
+  override fun selectAudioTrack(id: Int) = select(C.TRACK_TYPE_AUDIO, id)
+
+  override fun selectSubtitleTrack(id: Int?) {
+    if (released) return
+    if (id == null) {
+      player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        .build()
+      return
+    }
+    select(C.TRACK_TYPE_TEXT, id)
+  }
+
+  private fun select(type: Int, id: Int) {
+    if (released) return
+    val group: Tracks.Group = player.currentTracks.groups.getOrNull(id / 1000) ?: return
+    val index = id % 1000
+    if (group.type != type || index >= group.length) return
+    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+      .setTrackTypeDisabled(type, false)
+      .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index))
+      .build()
+  }
+
+  override fun setVideoFit(fit: PlayerVideoFit) {
+    videoFit = fit
+  }
+
+  // media3 has no subtitle or audio offset; the snapshot reports both as unsupported.
+  override fun setSubtitleDelay(seconds: Double) = Unit
+
+  override fun setAudioDelay(seconds: Double) = Unit
+
+  override fun stop() {
+    if (released) return
+    released = true
+    finishLoad(PlayerLoadException("stopped"))
+    player.removeListener(listener)
+    player.release()
+  }
+
+  private companion object {
+    fun externalID(subtitle: ExternalSubtitle): String = "navigator-external-${subtitle.streamIndex}"
+
+    /**
+     * The Expo patch's renderer setup. FFmpeg must precede the platform
+     * decoders on PCM-only outputs: some vendor decoders claim DTS support
+     * but silently produce no audio. The platform renderer goes first when
+     * the output takes surround bitstreams, so passthrough still works.
+     */
+    fun renderersFactory(context: Context): DefaultRenderersFactory {
+      val capabilities = AudioCapabilities.getCapabilities(context, AudioAttributes.DEFAULT, null)
+      val bitstream = listOf(
+        C.ENCODING_AC3, C.ENCODING_E_AC3, C.ENCODING_E_AC3_JOC, C.ENCODING_DTS, C.ENCODING_DTS_HD, C.ENCODING_DOLBY_TRUEHD,
+      ).any { capabilities.supportsEncoding(it) }
+      return DefaultRenderersFactory(context)
+        .forceEnableMediaCodecAsynchronousQueueing()
+        .setEnableDecoderFallback(true)
+        .setExtensionRendererMode(
+          if (bitstream) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER,
+        )
+    }
+  }
+}
