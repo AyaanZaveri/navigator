@@ -1,6 +1,8 @@
 package app.navigator.core
 
+import java.io.FileNotFoundException
 import java.io.IOException
+import java.nio.file.FileSystemException
 import kotlin.math.max
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -121,7 +123,9 @@ public sealed class QuickConnectError(message: String) : Exception(message) {
     /** The error for a transport failure, such as no network or a timeout. */
     // swift checks for URLError. the kotlin sdk wraps okhttp's IOExceptions in its own
     // exceptions, so those count as transport failures too. bad statuses and bodies do not.
+    // file errors are IOExceptions on the jvm but are not URLErrors in swift, so they stay nil.
     public fun forTransport(error: Throwable): QuickConnectError? = when (error) {
+      is FileNotFoundException, is FileSystemException -> null
       is IOException -> Unreachable
       is TimeoutException, is SecureConnectionException -> Unreachable
       is InvalidStatusException, is InvalidContentException -> null
