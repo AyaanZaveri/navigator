@@ -15,6 +15,7 @@ import app.navigator.core.StillWatchingPreset
 import app.navigator.core.StreamingQuality
 import app.navigator.core.TrackPreferenceStore
 import app.navigator.core.TrackPreferences
+import app.navigator.core.TrickplayInfo
 import app.navigator.core.player.PlayerVideoFit
 import app.navigator.ui.navigation.PlaybackRequest
 import kotlinx.coroutines.CoroutineScope
@@ -109,6 +110,11 @@ private class FakeEnvironment(private val scope: TestScope) : PlayerEnvironment 
   var reader = false
   var failDirect = false
   var method = PlaybackMethod.directPlay
+  var trickplay: TrickplayInfo? = null
+  var trickplayOpener: suspend (PlaybackSession, Map<String, String>, Double) -> OriginPreviewSource? = { _, _, _ -> null }
+  var originOpener: suspend (String, Map<String, String>, Double, Double, Int) -> OriginPreviewSource? = { _, _, _, _, _ -> null }
+  val trickplayOpens = mutableListOf<PlaybackSession>()
+  val originOpens = mutableListOf<Triple<String, Map<String, String>, Int>>()
   var segmentList: List<SkipSegment> = emptyList()
   var preferences = PlaybackPreferenceValues()
   var download: String? = null
@@ -126,6 +132,26 @@ private class FakeEnvironment(private val scope: TestScope) : PlayerEnvironment 
 
   override fun makeEngine(client: PlaybackClient): PlayerEngine =
     FakeEngine(client, fail = failDirect && client == PlaybackClient.aether).also { engines += it }
+
+  override suspend fun openTrickplayPreview(
+    session: PlaybackSession,
+    headers: Map<String, String>,
+    playhead: Double,
+  ): OriginPreviewSource? {
+    trickplayOpens += session
+    return trickplayOpener(session, headers, playhead)
+  }
+
+  override suspend fun openOriginPreview(
+    url: String,
+    headers: Map<String, String>,
+    playhead: Double,
+    duration: Double,
+    maxWidthPx: Int,
+  ): OriginPreviewSource? {
+    originOpens += Triple(url, headers, maxWidthPx)
+    return originOpener(url, headers, playhead, duration, maxWidthPx)
+  }
 
   override val playbackPreferences: PlaybackPreferenceValues get() = preferences
   override val stillWatchingPreset: StillWatchingPreset = StillWatchingPreset.off
@@ -147,6 +173,8 @@ private class FakeEnvironment(private val scope: TestScope) : PlayerEnvironment 
       url = if (direct) "https://jelly.example/Videos/${item.id}/stream" else "https://jelly.example/Videos/${item.id}/master.m3u8",
       method = if (client == PlaybackClient.aether) method else PlaybackMethod.transcode,
       durationSeconds = 1_200.0,
+      streamingQuality = streamingQuality,
+      trickplay = trickplay,
     )
   }
 
@@ -361,5 +389,150 @@ class PlayerModelTests {
     assertEquals(0.0, PlayerModel.clampSeekTime(-4.0, 100.0))
     assertEquals(99.9, PlayerModel.clampSeekTime(400.0, 100.0)!!, 1e-9)
     assertNull(PlayerModel.clampSeekTime(10.0, 0.0))
+  }
+
+  private fun stubPreviewSource(still: OriginStill? = OriginStill(PlayerThumbnail(320, 180), 60.0, 70.0), failOnRead: Boolean = false): Pair<OriginPreviewSource, () -> Boolean> {
+    var closed = false
+    var failed = false
+    val source = object : OriginPreviewSource {
+      override val count: Int = 0
+      override val failed: Boolean get() = failed
+      override suspend fun frame(at: Double): OriginStill? {
+        if (failOnRead) {
+          failed = true
+          return null
+        }
+        return still
+      }
+      override fun nearest(to: Double, within: Double): OriginStill? = null
+      override fun release() = Unit
+      override fun playback(position: Double, ahead: Double, stalled: Boolean) = Unit
+      override suspend fun close() {
+        closed = true
+      }
+    }
+    return source to { closed }
+  }
+
+  @Test
+  fun scrubPreviewsPreferTrickplayWhenEnabledAndFallBackToNativeOnFailure() = runTest(dispatcher) {
+    val trickplayInfo = TrickplayInfo(320, 180, 10, 10, 120, 10_000)
+    val (trickplaySource, trickplayClosed) = stubPreviewSource(failOnRead = true)
+    val nativeStill = OriginStill(PlayerThumbnail(640, 360), 60.0, 61.0)
+    val (nativeSource, nativeClosed) = stubPreviewSource(still = nativeStill)
+
+    val environment = FakeEnvironment(this).apply {
+      trickplay = trickplayInfo
+      preferences = PlaybackPreferenceValues(preferTrickplay = true)
+      trickplayOpener = { _, _, _ -> trickplaySource }
+      originOpener = { _, _, _, _, _ -> nativeSource }
+    }
+    val model = model(environment)
+    try {
+      model.setPreviewDecodeWidth(540)
+      model.start()
+      play(1.0) { environment.engines.lastOrNull() }
+
+      assertEquals(1, environment.trickplayOpens.size)
+      assertTrue(environment.originOpens.isEmpty())
+      assertTrue(model.state.value.previewsEnabled)
+
+      // trickplay fails on scrub: falls back to native for the rest of the session.
+      model.beginScrub(60.0)
+      runCurrent()
+      assertTrue(trickplayClosed())
+      assertEquals(1, environment.originOpens.size)
+      assertEquals(540, environment.originOpens.single().third)
+      assertEquals(nativeStill.image, model.scrubPreview.value.image)
+
+      model.endScrub(60.0)
+      assertNull(model.scrubPreview.value.image)
+    } finally {
+      model.close()
+    }
+    runCurrent()
+    assertTrue(nativeClosed())
+  }
+
+  @Test
+  fun scrubPreviewsSkipTrickplayWhenSettingIsOffOrWhenOffline() = runTest(dispatcher) {
+    val trickplayInfo = TrickplayInfo(320, 180, 10, 10, 120, 10_000)
+    val (nativeSource, _) = stubPreviewSource()
+
+    // setting off: goes straight to native even when server has trickplay.
+    val settingOff = FakeEnvironment(this).apply {
+      trickplay = trickplayInfo
+      preferences = PlaybackPreferenceValues(preferTrickplay = false)
+      originOpener = { _, _, _, _, _ -> nativeSource }
+    }
+    val m1 = model(settingOff)
+    try {
+      m1.start()
+      play(1.0) { settingOff.engines.lastOrNull() }
+      assertTrue(settingOff.trickplayOpens.isEmpty())
+      assertEquals(1, settingOff.originOpens.size)
+      assertEquals("MediaBrowser Token=\"t\"", settingOff.originOpens.single().second["Authorization"])
+    } finally {
+      m1.close()
+    }
+
+    // downloaded playback: native local file only, no headers, never trickplay.
+    val offline = FakeEnvironment(this).apply {
+      download = "download-1"
+      trickplay = trickplayInfo
+      preferences = PlaybackPreferenceValues(preferTrickplay = true)
+      originOpener = { _, _, _, _, _ -> nativeSource }
+    }
+    val m2 = model(offline)
+    try {
+      m2.start()
+      play(1.0) { offline.engines.lastOrNull() }
+      assertTrue(offline.trickplayOpens.isEmpty())
+      assertEquals(1, offline.originOpens.size)
+      assertEquals("file:///data/downloads/movie.mkv", offline.originOpens.single().first)
+      assertTrue(offline.originOpens.single().second.isEmpty())
+    } finally {
+      m2.close()
+    }
+  }
+
+  @Test
+  fun transcodedPlaybackSkipsNativeOriginUnlessTrickplayIsAvailable() = runTest(dispatcher) {
+    val noTrickplay = FakeEnvironment(this).apply {
+      method = PlaybackMethod.transcode
+      preferences = PlaybackPreferenceValues(streamingQuality = StreamingQuality.mbps4)
+    }
+    val m1 = model(noTrickplay)
+    try {
+      m1.start()
+      play(1.0) { noTrickplay.engines.lastOrNull() }
+      assertTrue(noTrickplay.trickplayOpens.isEmpty())
+      assertTrue(noTrickplay.originOpens.isEmpty())
+      assertFalse(m1.state.value.previewsEnabled)
+    } finally {
+      m1.close()
+    }
+
+    // with trickplay on a transcode, trickplay opens and failing does not open native.
+    val (failingTrickplay, _) = stubPreviewSource(failOnRead = true)
+    val withTrickplay = FakeEnvironment(this).apply {
+      method = PlaybackMethod.transcode
+      trickplay = TrickplayInfo(320, 180, 10, 10, 120, 10_000)
+      preferences = PlaybackPreferenceValues(streamingQuality = StreamingQuality.mbps4, preferTrickplay = true)
+      trickplayOpener = { _, _, _ -> failingTrickplay }
+    }
+    val m2 = model(withTrickplay)
+    try {
+      m2.start()
+      play(1.0) { withTrickplay.engines.lastOrNull() }
+      assertEquals(1, withTrickplay.trickplayOpens.size)
+      assertTrue(m2.state.value.previewsEnabled)
+      m2.beginScrub(60.0)
+      runCurrent()
+      assertTrue(withTrickplay.originOpens.isEmpty())
+      assertFalse(m2.state.value.previewsEnabled)
+    } finally {
+      m2.close()
+    }
   }
 }

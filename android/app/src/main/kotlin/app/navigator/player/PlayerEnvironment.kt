@@ -38,6 +38,22 @@ interface PlayerEnvironment {
   /** A new engine that asks the server with `client`'s device profile. */
   fun makeEngine(client: PlaybackClient): PlayerEngine
 
+  /** Opens a Jellyfin trickplay tile-sheet preview source for [session], or null when unavailable. */
+  suspend fun openTrickplayPreview(
+    session: PlaybackSession,
+    headers: Map<String, String>,
+    playhead: Double,
+  ): OriginPreviewSource? = null
+
+  /** Opens an origin scrub-preview reader for [url], or null when unsupported. */
+  suspend fun openOriginPreview(
+    url: String,
+    headers: Map<String, String>,
+    playhead: Double,
+    duration: Double,
+    maxWidthPx: Int = MediaMetadataOriginSession.MAX_DECODE_WIDTH_PX,
+  ): OriginPreviewSource? = null
+
   // MARK: Settings
 
   val playbackPreferences: PlaybackPreferenceValues

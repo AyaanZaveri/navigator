@@ -144,6 +144,15 @@ interface PlayerEngine {
 
   fun setAudioDelay(seconds: Double)
 
+  /** True when [thumbnail] can extract frames for this stream. */
+  val supportsThumbnails: Boolean get() = false
+
+  /** One frame near [at] seconds, scaled to fit [maxWidth] px. Null when unavailable. */
+  suspend fun thumbnail(at: Double, maxWidth: Int): PlayerThumbnail? = null
+
+  /** Opens what the engine's first thumbnail reads from. */
+  fun prewarmThumbnails() = Unit
+
   /** Stops playback and releases the decoder. The engine cannot load again. */
   fun stop()
 }

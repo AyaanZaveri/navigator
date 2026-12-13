@@ -161,6 +161,23 @@ class PlayerModel(
   private var closed = false
   private var progressStart: Double? = null
   private var lastLogicTick = Double.NEGATIVE_INFINITY
+  private var previewDecodeWidthPx: Int = MediaMetadataOriginSession.MAX_DECODE_WIDTH_PX
+
+  private val scrubPreviews: ScrubPreviewLoader = ScrubPreviewLoader(
+    scope = viewModelScope,
+    closeScope = environment.backgroundScope,
+    now = environment::now,
+    openOriginSession = { url, headers, playhead, duration ->
+      environment.openOriginPreview(url, headers, playhead, duration, previewDecodeWidthPx)
+    },
+    onAvailabilityChanged = { if (!closed) publish() },
+  )
+
+  /**
+   * The scrub preview thumbnail for the active drag. Kept off [state] so a
+   * newly decoded frame recomposes only the preview box, not the whole chrome.
+   */
+  val scrubPreview: StateFlow<ScrubPreviewState> = scrubPreviews.state
 
   // MARK: Derived state
 
@@ -238,6 +255,7 @@ class PlayerModel(
       drawer = drawer,
       scrubbing = scrubbing,
       scrubTime = scrubTime,
+      previewsEnabled = scrubPreviews.available,
       seekFeedback = seekFeedback,
       showTotalDuration = showTotalDuration,
       speedBoost = speedBoost,
@@ -304,6 +322,7 @@ class PlayerModel(
     startTask?.cancel()
     startTask = null
     if (downloadID == null) enqueueStop(position = qualityResume?.position)
+    scrubPreviews.reset()
     _engine.value?.stop()
     _engine.value = null
     session = null
@@ -342,6 +361,7 @@ class PlayerModel(
       if (tracks != trackSelection.lastReport) enqueueTrackReport(tracks)
     }
     enqueueStop(position = resume.position)
+    scrubPreviews.reset()
     engine.stop()
     _engine.value = null
     this.session = null
@@ -425,6 +445,7 @@ class PlayerModel(
       schedule = PlaybackReportSchedule(resumePosition = ready.startSeconds)
       loadSegments(ready)
       _engine.value = engine
+      scrubPreviews.attach(engine)
       attached = true
       val resume = qualityResume
       if (resume != null) {
@@ -475,6 +496,7 @@ class PlayerModel(
       session = local
       schedule = PlaybackReportSchedule(resumePosition = local.startSeconds)
       _engine.value = engine
+      scrubPreviews.attach(engine)
       publish()
       engine.load(PlayerLoadRequest(local, nowPlaying(), headers = emptyMap()))
       if (closed || _engine.value !== engine) return
@@ -514,6 +536,7 @@ class PlayerModel(
     continuationTask?.cancel()
     preloadTask?.cancel()
     feedbackTask?.cancel()
+    scrubPreviews.reset()
     if (downloadID == null) {
       // a change just before close should not wait for the 15 s progress cadence.
       val session = session
@@ -639,6 +662,11 @@ class PlayerModel(
       updateSkipPrompt(engine, s, now)
       updateUpNext(s)
       if (closed) return
+    }
+
+    if (s.hasFirstFrame && session != null) {
+      ensureOriginPreview(s)
+      scrubPreviews.playback(position = s.position, ahead = s.buffered - s.position, stalled = s.isBuffering)
     }
 
     report(engine, s, now)
@@ -899,21 +927,65 @@ class PlayerModel(
 
   // MARK: Scrubbing
 
+  /** Sets the target pixel width for native keyframe decodes, clamped to [320, 640]. */
+  fun setPreviewDecodeWidth(pixels: Int) {
+    previewDecodeWidthPx = pixels.coerceIn(
+      app.navigator.core.player.PreviewPlanning.maxFrameWidth,
+      MediaMetadataOriginSession.MAX_DECODE_WIDTH_PX,
+    )
+  }
+
+  private fun ensureOriginPreview(s: PlayerEngineSnapshot) {
+    val session = session ?: return
+    val useTrickplay = downloadID == null && preferences.preferTrickplay && session.trickplay != null
+    // only direct-play files (remote or downloaded) use a parallel keyframe reader;
+    // opening a second connection to a server transcode can restart it.
+    val useNative = session.method == PlaybackMethod.directPlay
+    val authHeaders = if (downloadID == null) headers(session) else emptyMap()
+    val trickplayHeaders = environment.authorizationHeader?.let { mapOf("Authorization" to it) } ?: emptyMap()
+    val playhead = s.position
+    val total = s.totalDuration
+    val widthPx = previewDecodeWidthPx
+
+    val nativeOpener: (suspend () -> OriginPreviewSource?)? = if (useNative) {
+      { environment.openOriginPreview(session.url, authHeaders, playhead, total, widthPx) }
+    } else {
+      null
+    }
+    val key = "${session.itemID}:${session.mediaSourceID}:${session.url}:$useTrickplay"
+    if (useTrickplay) {
+      scrubPreviews.openSources(
+        key = key,
+        primary = { environment.openTrickplayPreview(session, trickplayHeaders, playhead) },
+        fallback = nativeOpener,
+      )
+    } else if (nativeOpener != null) {
+      scrubPreviews.openSources(key = key, primary = nativeOpener, fallback = null)
+    }
+  }
+
   fun beginScrub(time: Double) {
     recordInput()
     scrubbing = true
     scrubTime = time
     chromeVisible = true
-    publish()
+    val s = snapshot
+    _engine.value?.let { scrubPreviews.attach(it) }
+    if (s.hasFirstFrame) ensureOriginPreview(s)
+    scrubPreviews.request(time, duration = s.totalDuration)
+    publish(s)
   }
 
   fun scrub(time: Double) {
     scrubTime = time
-    publish()
+    val s = snapshot
+    scrubPreviews.request(time, duration = s.totalDuration)
+    publish(s)
   }
 
   /** Ends a scrub. A null time cancels it; otherwise the player seeks there. */
   fun endScrub(commit: Double?) {
+    scrubPreviews.end()
     scrubbing = false
     scrubTime = null
     if (commit != null) seek(commit)
