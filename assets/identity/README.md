@@ -21,7 +21,7 @@ All three SVGs use `currentColor`. The lettering consists of outlines, so it nee
 
 The README uses the [2048 × 512 animated banner](../../docs/media/navigator-banner.avif) when the reader allows motion. Use the [4096 × 1024 still](../../docs/media/navigator-banner.png) for reduced motion and as the fallback. It shows the opening pose of the seven-second loop. Use the [1280 × 640 social preview](../../docs/media/navigator-social-preview.png) for shared links.
 
-Center the visible logo and subtitle as one group. Keep the title fixed and the smoke steady. Stagger the gusts so the sand rises and settles across the width, with lower arcs below the subtitle and higher arcs at the sides.
+Center the visible logo and subtitle as one group. Keep the title fixed and the smoke steady. Use a faint tint of Navigator teal in the haze on the right. Stagger the gusts so the sand rises and settles across the width, with lower arcs below the subtitle and higher arcs at the sides.
 
 In the [animated film cover](../../docs/media/navigator-iphone-ipad.avif), only the background light and haze move. Keep the devices, screens and lettering fixed. Use the still cover for reduced motion and as the fallback. Both versions link to the same film.
 
