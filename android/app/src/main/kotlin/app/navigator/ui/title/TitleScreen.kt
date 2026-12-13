@@ -199,7 +199,7 @@ internal fun TitlePage(
   // reloads when settings change the metadata source, so the artwork follows it.
   LaunchedEffect(service, metadata) { model.start(service, metadata) }
   // "more like this" looks up its composed posters while the page above it loads.
-  PrefetchCardArtwork(remember(state.relatedCatalog) { state.relatedCatalog.map { it.title } })
+  PrefetchCardArtwork(remember(state.relatedCatalog) { state.relatedCatalog.map { it.title } }, cardWidth = rememberLayoutMetrics().posterWidth)
   // after playback, play moves to where you stopped (the server's next up).
   val seenWatchRevision = remember { mutableIntStateOf(watchRevision) }
   LaunchedEffect(watchRevision) {

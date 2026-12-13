@@ -76,8 +76,22 @@ class AppContainer(
     get() = appModel.playbackPreferences
 
   companion object {
-    /** The memory cache for decoded artwork, as the Swift `URLCache` memory capacity. */
+    /** The smallest memory cache for decoded artwork, as the Swift `URLCache` memory capacity. */
     const val IMAGE_MEMORY_BYTES: Long = 64L shl 20
+
+    /** The largest memory cache for decoded artwork. */
+    const val IMAGE_MEMORY_MAX_BYTES: Long = 160L shl 20
+
+    /**
+     * Half the app's heap class, from [IMAGE_MEMORY_BYTES] to
+     * [IMAGE_MEMORY_MAX_BYTES]. Home decodes each rail's first cards ahead
+     * of the scroll (`CardArtWarmer`), and most of them are hardware
+     * bitmaps that live outside the heap.
+     */
+    fun imageMemoryBytes(context: Context): Long {
+      val heapClass = (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.memoryClass ?: 0
+      return (heapClass.toLong() shl 20 shr 1).coerceIn(IMAGE_MEMORY_BYTES, IMAGE_MEMORY_MAX_BYTES)
+    }
 
     /** The disk cache for artwork, as the Swift `URLCache` disk capacity. */
     const val IMAGE_DISK_BYTES: Long = 512L shl 20
@@ -132,7 +146,7 @@ class AppContainer(
           // poster crops have their own urls, so they cache and draw like any image.
           add(PosterCrop.FetcherFactory())
         }
-        .memoryCache { MemoryCache.Builder().maxSizeBytes(IMAGE_MEMORY_BYTES).build() }
+        .memoryCache { MemoryCache.Builder().maxSizeBytes(imageMemoryBytes(context)).build() }
         .diskCache {
           DiskCache.Builder()
             .directory(File(context.cacheDir, "Navigator/Images").toOkioPath())

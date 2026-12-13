@@ -72,6 +72,7 @@ import app.navigator.core.HomeStore
 import app.navigator.core.LibraryHomeContent
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
+import app.navigator.ui.components.CardArtWarmer
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.ContinueCard
 import app.navigator.ui.components.ImagePipeline
@@ -276,6 +277,23 @@ private fun HomeStoreFeed(
         delay(1_500)
         store.saveDetails()
       }
+  }
+
+  // decodes each rail's first posters and logos and downloads the rest, so
+  // a card that scrolls in draws its logo with its poster. a second pass
+  // picks up card art that landed after the rows published.
+  val density = LocalDensity.current.density
+  val tmdbRevision by container.metadataSettings.tmdbRevision.collectAsStateWithLifecycle()
+  val warmRows = remember(content, preferences.usesLibraryMetadata) {
+    content?.sections.orEmpty()
+      .filterNot { HomeSections.showsServerArtwork(it, preferences.usesLibraryMetadata) }
+      .map { section -> section.items.map { it.title } }
+  }
+  LaunchedEffect(warmRows, tmdbRevision, metrics.posterWidth) {
+    if (warmRows.isEmpty()) return@LaunchedEffect
+    CardArtWarmer.warm(warmRows, tmdbRevision, metrics.posterWidth, density)
+    delay(4_000)
+    CardArtWarmer.warm(warmRows, tmdbRevision, metrics.posterWidth, density)
   }
 
   HomeFeed(

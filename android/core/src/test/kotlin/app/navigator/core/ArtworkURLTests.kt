@@ -26,6 +26,14 @@ class ArtworkURLTests {
   }
 
   @Test
+  fun `card logos load tmdb originals at 500 pixels and keep other hosts`() {
+    assertEquals("https://image.tmdb.org/t/p/w500/logo.png", ArtworkURL.cardLogo("https://image.tmdb.org/t/p/original/logo.png"))
+    assertEquals("https://image.tmdb.org/t/p/w300/logo.png", ArtworkURL.cardLogo("https://image.tmdb.org/t/p/w300/logo.png"))
+    val metahub = "https://images.metahub.space/logo/medium/tt1/img"
+    assertEquals(metahub, ArtworkURL.cardLogo(metahub))
+  }
+
+  @Test
   fun `tmdb and episode sizes only grow`() {
     assertEquals("https://image.tmdb.org/t/p/w1280/a.jpg", ArtworkURL.display("https://image.tmdb.org/t/p/w300/a.jpg", usage = ArtworkURL.Usage.episode))
     assertEquals("https://image.tmdb.org/t/p/original/a.jpg", ArtworkURL.display("https://image.tmdb.org/t/p/original/a.jpg", usage = ArtworkURL.Usage.poster))

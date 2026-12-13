@@ -350,21 +350,28 @@ private const val lateLookupNanos = 32_000_000L
  * Starts the card artwork lookups for these titles as soon as they arrive,
  * so cards further along a grid or rail draw the composed poster on their
  * first frame. The lookups run in the cache's own scope and outlive the
- * screen; titles already cached or in flight are skipped.
+ * screen; titles already cached or in flight are skipped. With a
+ * [cardWidth], the cards' posters and logos are warmed once the lookups
+ * land ([CardArtWarmer]).
  */
 @Composable
-fun PrefetchCardArtwork(titles: List<CatalogTitle>) {
+fun PrefetchCardArtwork(titles: List<CatalogTitle>, cardWidth: Dp? = null, memory: Int = CardArtWarmer.ROW_MEMORY) {
   if (LocalInspectionMode.current) return
   val container = LocalAppContainer.current
   val tmdbRevision by container.metadataSettings.tmdbRevision.collectAsStateWithLifecycle()
-  LaunchedEffect(titles, tmdbRevision) {
+  val density = LocalDensity.current.density
+  LaunchedEffect(titles, tmdbRevision, cardWidth) {
     if (titles.isEmpty()) return@LaunchedEffect
-    CardArtworkCache.shared.prefetch(titles, container.metadataSettings.client, tmdbRevision)
+    val lookups = CardArtworkCache.shared.prefetch(titles, container.metadataSettings.client, tmdbRevision)
+    if (cardWidth == null) return@LaunchedEffect
+    // the cards' own images come next, so a card that scrolls in draws its logo with its poster.
+    lookups.join()
+    CardArtWarmer.warm(listOf(titles), tmdbRevision, cardWidth, density, memory)
   }
 }
 
 /** A textless poster and the logo drawn over it. */
-private data class ComposedPoster(val poster: String, val logo: String?)
+internal data class ComposedPoster(val poster: String, val logo: String?)
 
 /**
  * The textless poster and logo, when the title has them or a lookup found
@@ -372,7 +379,7 @@ private data class ComposedPoster(val poster: String, val logo: String?)
  * in, but only under a logo: a scene with the title in plain text reads
  * worse than the studio poster.
  */
-private fun composedArtwork(title: CatalogTitle?, found: CardArtwork?): ComposedPoster? {
+internal fun composedArtwork(title: CatalogTitle?, found: CardArtwork?): ComposedPoster? {
   title ?: return null
   title.textlessPoster?.let { return ComposedPoster(it, title.logo ?: found?.logo) }
   val logo = found?.logo ?: title.logo
@@ -424,7 +431,8 @@ private fun PosterFace(
             verticalArrangement = Arrangement.spacedBy((width.value * 0.055f).roundToInt().dp),
           ) {
             TitleWordmark(
-              url = composed.logo,
+              // the same small copy CardArtWarmer decodes, so a warmed logo draws on the first frame.
+              url = composed.logo?.let(ArtworkURL::cardLogo),
               title = item.name,
               slot = DpSize((width.value * 0.8f).roundToInt().dp, (width.value * 0.34f).roundToInt().dp),
               alignment = Alignment.BottomCenter,

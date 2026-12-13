@@ -148,6 +148,17 @@ public object ArtworkURL {
   }
 
   /**
+   * A TMDB logo at 500 pixels wide for a poster card, in place of the
+   * original, which is often thousands of pixels wide. Cards keep many
+   * logos decoded in memory, so each must stay small.
+   */
+  public fun cardLogo(url: String): String {
+    val prefix = "https://image.tmdb.org/t/p/original/"
+    if (!url.startsWith(prefix)) return url
+    return "https://image.tmdb.org/t/p/w500/" + url.removePrefix(prefix)
+  }
+
+  /**
    * The Home hero's backdrop order on iOS: the title's backdrop, the public
    * Metahub backdrop, then a large poster rather than an empty hero.
    */

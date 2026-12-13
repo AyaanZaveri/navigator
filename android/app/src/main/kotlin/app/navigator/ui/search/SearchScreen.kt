@@ -153,10 +153,6 @@ fun SearchScreen() {
   val request = SearchRequest(term = term, discoveryRevision = titleRevision, service = service, attempt = searchAttempt)
   LaunchedEffect(discoveryRequest) { model.loadDiscovery(discoveryRequest) }
   LaunchedEffect(request) { model.search(request) }
-  // results and discovery look up their composed posters as they arrive, so
-  // cards further down the grid draw them on their first frame.
-  PrefetchCardArtwork(remember(results) { results.all.map { it.title } })
-  PrefetchCardArtwork(remember(discovery) { discovery?.items.orEmpty().map { it.title } })
 
   val shownPhase = SearchQuery.phase(request, results.term, lastSearch, storePhase)
   val gridState = rememberLazyGridState()
@@ -242,6 +238,12 @@ internal fun SearchContent(
   val density = LocalDensity.current
   val focusManager = LocalFocusManager.current
   val layout = SearchLayout(metrics.width, metrics.height, density.fontScale)
+  // the shown grid looks up its composed posters as they arrive and warms
+  // their images, so cards further down draw poster and logo on their first frame.
+  val cardTitles = remember(term.isEmpty(), results, discovery) {
+    (if (term.isEmpty()) discovery?.items.orEmpty() else results.all).map { it.title }
+  }
+  PrefetchCardArtwork(cardTitles, cardWidth = layout.cardWidth, memory = SEARCH_WARM_MEMORY)
   val clearance = LocalTabBarClearance.current
   val keyboardInset = with(density) { WindowInsets.ime.getBottom(this).toDp() }
   var fieldFocused by remember { mutableStateOf(false) }
@@ -681,3 +683,6 @@ private fun SearchWidePreview() = SearchPreview(
 )
 
 private val SearchCacheWindow = LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f)
+
+/** Search cards decoded ahead: about a phone screen of the grid and the next row. */
+private const val SEARCH_WARM_MEMORY = 15
