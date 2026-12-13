@@ -452,6 +452,8 @@ class ScrubPreviewLoaderTests {
           override fun recycle() {
             recycledSheets += sheetIndex
           }
+
+          override val isRecycled: Boolean get() = sheetIndex in recycledSheets
         }
       },
       ioDispatcher = dispatcher,
@@ -479,6 +481,31 @@ class ScrubPreviewLoaderTests {
     session.close()
     runCurrent()
     assertEquals(setOf(0, 1, 2), recycledSheets.toSet())
+  }
+
+  @Test
+  fun `trickplay session reloads a sheet evicted before its tile was cropped`() = runTest(dispatcher) {
+    val info = TrickplayInfo(320, 180, 10, 10, 100, 10_000)
+    var loads = 0
+    val session = TrickplayPreviewSession(
+      info = info,
+      loader = {
+        loads += 1
+        // the first copy is evicted (recycled) before the crop, as during a fast scrub.
+        val evicted = loads == 1
+        object : TrickplaySheet {
+          override fun decodeTile(tile: TrickplayTile): PlayerThumbnail? = if (evicted) null else PlayerThumbnail(320, 180)
+          override fun recycle() = Unit
+          override val isRecycled: Boolean get() = evicted
+        }
+      },
+      ioDispatcher = dispatcher,
+      playhead = -1.0,
+    )
+    assertNotNull(session.frame(at = 10.0))
+    assertEquals(2, loads)
+    assertTrue(!session.failed)
+    session.close()
   }
 
   @Test

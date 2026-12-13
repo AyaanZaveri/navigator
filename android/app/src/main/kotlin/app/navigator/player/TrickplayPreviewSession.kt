@@ -27,6 +27,9 @@ import okhttp3.Request
 internal interface TrickplaySheet {
   fun decodeTile(tile: TrickplayTile): PlayerThumbnail?
   fun recycle()
+
+  /** True once [recycle] ran, so a null tile means the sheet was evicted, not broken. */
+  val isRecycled: Boolean
 }
 
 /** Fetches and prepares a trickplay tile sheet by index. */
@@ -38,6 +41,8 @@ internal fun interface TrickplaySheetLoader {
 private class RegionDecoderSheet(private val decoder: BitmapRegionDecoder) : TrickplaySheet {
   private val lock = Any()
   private var recycled = false
+
+  override val isRecycled: Boolean get() = synchronized(lock) { recycled }
 
   override fun decodeTile(tile: TrickplayTile): PlayerThumbnail? = synchronized(lock) {
     if (recycled) return null
@@ -155,13 +160,21 @@ class TrickplayPreviewSession internal constructor(
       prefetchSheet(tile.sheetIndex + 1)
       return hit
     }
-    val sheet = getOrLoadSheet(tile.sheetIndex)
-    if (sheet == null) {
-      if (!closed.get()) _failed.set(true)
-      return null
-    }
-    val thumbnail = withContext(ioDispatcher) {
-      if (closed.get()) null else sheet.decodeTile(tile)
+    var thumbnail: PlayerThumbnail? = null
+    // a fast scrub can load past the sheet cache and evict this sheet between the load and
+    // the crop; that is not a server failure, so load it again once instead of giving up
+    // on trickplay for the session.
+    for (attempt in 0..1) {
+      val sheet = getOrLoadSheet(tile.sheetIndex)
+      if (sheet == null) {
+        if (!closed.get()) _failed.set(true)
+        return null
+      }
+      thumbnail = withContext(ioDispatcher) {
+        if (closed.get()) null else sheet.decodeTile(tile)
+      }
+      if (thumbnail != null || !sheet.isRecycled || closed.get()) break
+      synchronized(sheetLock) { if (sheets[tile.sheetIndex] === sheet) sheets.remove(tile.sheetIndex) }
     }
     if (thumbnail == null) {
       if (!closed.get()) _failed.set(true)
