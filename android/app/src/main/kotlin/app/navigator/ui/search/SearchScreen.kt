@@ -60,7 +60,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -318,12 +320,7 @@ internal fun SearchContent(
           if (isSearching) {
             fullRow("loading-more") {
               val label = stringResource(R.string.search_loading_more)
-              Spacer(
-                Modifier
-                  .height(0.dp)
-                  .semantics { contentDescription = label }
-                  .testTag("search-loading-more"),
-              )
+              StatusLabel(label, "search-loading-more")
             }
           }
         }
@@ -490,15 +487,27 @@ private fun LazyGridScope.cards(entries: List<CatalogEntry>, layout: SearchLayou
  */
 private fun LazyGridScope.skeletons(layout: SearchLayout, label: Int, tag: String) {
   fullRow("skeleton-label") {
-    val text = stringResource(label)
-    Spacer(
-      Modifier
-        .height(0.dp)
-        .semantics { contentDescription = text }
-        .testTag(tag),
-    )
+    StatusLabel(stringResource(label), tag)
   }
   cards(emptyList(), layout, onOpen = {}, placeholders = layout.columns * layout.skeletonRows)
+}
+
+/**
+ * A loading status TalkBack can reach and hears once when it appears.
+ * 1dp, not zero: TalkBack skips nodes without bounds.
+ */
+@Composable
+private fun StatusLabel(text: String, tag: String) {
+  Spacer(
+    Modifier
+      .height(1.dp)
+      .fillMaxWidth()
+      .semantics {
+        contentDescription = text
+        liveRegion = LiveRegionMode.Polite
+      }
+      .testTag(tag),
+  )
 }
 
 private fun LazyGridScope.discoveryRetry(message: Int, onRetry: () -> Unit) {
