@@ -49,6 +49,7 @@ object DownloadDriver {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private var gatedTransport: ConnectivityGatedTransport? = null
   private var networkGate: NetworkGate? = null
+  private val configuration = DownloadTransportConfiguration.background(DownloadManager.sessionIdentifier)
 
   // one automatic try per file until the network or account changes.
   private val attempted = mutableSetOf<String>()
@@ -57,7 +58,6 @@ object DownloadDriver {
   fun install(context: Context, http: OkHttpClient): DownloadManager {
     val app = context.applicationContext
     val directory = File(app.noBackupFilesDir, "Downloads")
-    val configuration = DownloadTransportConfiguration.background(DownloadManager.sessionIdentifier)
     val gate = AndroidNetworkGate(app)
     val transport = ConnectivityGatedTransport(
       inner = OkHttpDownloadTransport(
@@ -95,7 +95,7 @@ object DownloadDriver {
     if (gate != null) {
       scope.launch {
         gate.network
-          .map { DownloadNetworkPolicy.allows(it, manager.configurationForGate()) }
+          .map { DownloadNetworkPolicy.allows(it, configuration) }
           .distinctUntilChanged()
           .collect { allowed ->
             if (!allowed) return@collect
@@ -158,7 +158,4 @@ object DownloadDriver {
       forgetSystemPaused(context, candidates.map { it.id }.toSet())
     }
   }
-
-  private fun DownloadManager.configurationForGate(): DownloadTransportConfiguration =
-    gatedTransport?.configuration ?: DownloadTransportConfiguration.background(DownloadManager.sessionIdentifier)
 }
