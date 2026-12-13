@@ -97,6 +97,9 @@ object PlayerColors {
   val drawerSelectedFill: Color = Color.White.copy(alpha = 0.14f)
   val drawerIcon: Color = Color.White.copy(alpha = 0.62f)
 
+  /** Audio format logos in drawer rows: a little brighter than the detail text, as the thin atmos and truehd marks wash out at 58%. */
+  val drawerFormat: Color = Color.White.copy(alpha = 0.72f)
+
   /** The dim behind an open drawer, over the video. */
   val drawerDim: Color = Color.Black.copy(alpha = 0.3f)
 }

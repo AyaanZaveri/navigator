@@ -113,6 +113,8 @@ private fun PlayerTrackRow.toOption(selected: Boolean): PlayerTrackOption = Play
   language = display.language,
   flag = display.flag,
   selected = selected,
+  format = display.format,
+  formatDetail = display.formatDetail,
 )
 
 /** The Audio & subtitles drawer. */

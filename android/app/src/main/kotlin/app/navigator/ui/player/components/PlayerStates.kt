@@ -93,6 +93,10 @@ data class PlayerTrackOption(
   /** The flag region code, such as "GB". Null draws a globe for a known language. */
   val flag: String? = null,
   val selected: Boolean = false,
+  /** The audio format logo key (`dd+`, `atmos`, `dts-x`), drawn in place of the codec words. */
+  val format: String? = null,
+  /** The detail left beside the logo, such as "Commentary · 5.1". [detail] stays the spoken text. */
+  val formatDetail: String? = null,
 )
 
 /** The Audio & subtitles drawer. Lists come sorted, as `PlayerTrackLanguage.sorted`. */

@@ -1,6 +1,10 @@
 package app.navigator.ui.player.components
 
+import android.os.Build
+import android.view.RoundedCorner
+import android.view.View
 import androidx.activity.compose.BackHandler
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,7 +55,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -63,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.navigator.R
 import app.navigator.core.HapticFeedback
@@ -72,6 +80,8 @@ import app.navigator.core.player.PlayerInsets
 import app.navigator.core.player.PlayerLayoutMetrics
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.ArtworkImage
+import app.navigator.ui.streams.StreamFormatLogo
+import app.navigator.ui.streams.hasStreamFormatLogo
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
 import kotlin.math.roundToInt
@@ -79,8 +89,13 @@ import kotlinx.coroutines.launch
 
 /** Drawer rules from the expo android `player-drawer.tsx`. */
 object PlayerDrawerMetrics {
-  /** The android surface's corner. */
+  /** The android surface's corner, and the floor for the trailing corners. */
   val radius: Dp = 22.dp
+
+  /** The title row: a 44dp line with 8dp above and below, as the swift drawer pads its title. */
+  val titleMinHeight: Dp = 44.dp
+  val titleHorizontalPadding: Dp = 18.dp
+  val titleVerticalPadding: Dp = 8.dp
 
   /** Choice rows. */
   val rowRadius: Dp = 12.dp
@@ -105,6 +120,16 @@ object PlayerDrawerMetrics {
 
   /** The chapter frame: a quarter of the drawer, 56dp to 96dp wide. */
   fun chapterThumbnailWidth(drawerWidth: Double): Double = Math.round(minOf(96.0, maxOf(56.0, drawerWidth * 0.25))).toDouble()
+
+  /**
+   * A trailing corner concentric with the display corner, in dp: the
+   * display radius less the drawer's inset from that corner (the larger of
+   * its two edge insets, so the curve never runs outside the screen's),
+   * rounded as swift rounds it, and never under [radius]. A display with
+   * no rounded corner (0) keeps [radius].
+   */
+  fun trailingRadius(displayRadius: Float, inset: Float): Float =
+    maxOf(radius.value, Math.round(displayRadius - inset).toFloat())
 
   /** Whether a released swipe closes the drawer. */
   fun shouldDismiss(drag: Float, width: Float, velocity: Float): Boolean =
@@ -181,8 +206,18 @@ fun PlayerDrawer(
           role = Role.Button
         },
     )
-    // the expo android surface: 22dp on every corner (android has no display-corner rule).
-    val shape = RoundedCornerShape(PlayerDrawerMetrics.radius)
+    // as on ios, the corners on the screen edge follow the display's own
+    // curve; the inner corners keep the expo android 22dp.
+    val display = rememberDisplayCornerRadii()
+    val topEnd = PlayerDrawerMetrics.trailingRadius(display.top, maxOf(layout.drawerTrailingInset, layout.drawerTopInset).toFloat())
+    val bottomEnd = PlayerDrawerMetrics.trailingRadius(display.bottom, maxOf(layout.drawerTrailingInset, layout.drawerBottomInset).toFloat())
+    // start and end corners mirror on their own in rtl, where the drawer sits on the left.
+    val shape = RoundedCornerShape(
+      topStart = PlayerDrawerMetrics.radius,
+      topEnd = topEnd.dp,
+      bottomEnd = bottomEnd.dp,
+      bottomStart = PlayerDrawerMetrics.radius,
+    )
     Column(
       Modifier
         .align(Alignment.CenterEnd)
@@ -217,17 +252,61 @@ fun PlayerDrawer(
         .videoGlass(tint = PlayerColors.drawerGlass, fallback = PlayerColors.drawerFill)
         .semantics { paneTitle = title },
     ) {
-      Text(
-        title,
-        modifier = Modifier
-          .heightIn(min = 44.dp)
-          .padding(horizontal = 18.dp, vertical = 8.dp)
-          .semantics { heading() },
-        style = PlayerType.drawerTitle,
-        color = Color.White,
-      )
+      // the padding sits outside the 44dp line and the title centers in it,
+      // as swift's frame(minHeight:) then padding; inside, the title hugged the top edge.
+      Box(
+        Modifier
+          .padding(horizontal = PlayerDrawerMetrics.titleHorizontalPadding, vertical = PlayerDrawerMetrics.titleVerticalPadding)
+          .heightIn(min = PlayerDrawerMetrics.titleMinHeight),
+        contentAlignment = Alignment.CenterStart,
+      ) {
+        Text(
+          title,
+          modifier = Modifier.semantics { heading() },
+          style = PlayerType.drawerTitle,
+          color = Color.White,
+        )
+      }
       content()
     }
+  }
+}
+
+/** The display's corner radii on the drawer's side, in dp. */
+private data class DisplayCornerRadii(val top: Float, val bottom: Float)
+
+/**
+ * Reads the display's rounded corners on the trailing side (the right, or
+ * the left in rtl) from the window insets. Android 12 reports them; older
+ * versions, and a window that does not reach a corner, give 0, which keeps
+ * the plain radius.
+ */
+@Composable
+private fun rememberDisplayCornerRadii(): DisplayCornerRadii {
+  val view = LocalView.current
+  val density = LocalDensity.current
+  val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  // a rotation moves the corners, and the configuration changes with it.
+  val configuration = LocalConfiguration.current
+  return remember(view, density, rtl, configuration.orientation, configuration.screenWidthDp, configuration.screenHeightDp) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+      DisplayCornerRadii(0f, 0f)
+    } else {
+      val (top, bottom) = DisplayCorners.radii(view, rtl)
+      DisplayCornerRadii(top / density.density, bottom / density.density)
+    }
+  }
+}
+
+/** Kept apart so older versions never load [RoundedCorner]. */
+@RequiresApi(Build.VERSION_CODES.S)
+private object DisplayCorners {
+  /** The top and bottom trailing radii in px; 0 where the device reports none. */
+  fun radii(view: View, rtl: Boolean): Pair<Int, Int> {
+    val insets = view.rootWindowInsets ?: return 0 to 0
+    val top = insets.getRoundedCorner(if (rtl) RoundedCorner.POSITION_TOP_LEFT else RoundedCorner.POSITION_TOP_RIGHT)
+    val bottom = insets.getRoundedCorner(if (rtl) RoundedCorner.POSITION_BOTTOM_LEFT else RoundedCorner.POSITION_BOTTOM_RIGHT)
+    return (top?.radius ?: 0) to (bottom?.radius ?: 0)
   }
 }
 
@@ -259,7 +338,9 @@ sealed interface PlayerDrawerLeading {
 
 /**
  * One selectable row: a leading flag or icon (or [thumbnail]), the label and
- * detail, and a checkmark when selected. A selected row keeps its weight;
+ * detail, and a checkmark when selected. An audio [format] with artwork
+ * (Dolby Digital Plus, Atmos, TrueHD, DTS:X) draws its logo in place of the
+ * codec words, with [formatDetail] beside it, as the swift drawer does. A selected row keeps its weight;
  * the fill and the check mark it. A press draws the bounded white ripple,
  * as the expo android player drawer rows do.
  */
@@ -270,6 +351,8 @@ fun PlayerDrawerRow(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   detail: String? = null,
+  format: String? = null,
+  formatDetail: String? = null,
   leading: PlayerDrawerLeading = PlayerDrawerLeading.None,
   flagImage: (@Composable (region: String) -> Unit)? = null,
   thumbnail: (@Composable () -> Unit)? = null,
@@ -319,7 +402,14 @@ fun PlayerDrawerRow(
     }
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(label, style = PlayerType.drawerRow, color = if (selected) Color.White else PlayerColors.drawerRow, maxLines = 2, overflow = TextOverflow.Ellipsis)
-      if (detail != null) {
+      if (format != null && hasStreamFormatLogo(format)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+          // the same artwork as the stream filters, so a format reads the same everywhere.
+          StreamFormatLogo(format, color = PlayerColors.drawerFormat, lightInk = true, compact = true)
+          // a blank line keeps the row as tall as a text detail when the logo stands alone.
+          Text(formatDetail ?: " ", style = PlayerType.drawerDetail, color = PlayerColors.drawerDetail, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+      } else if (detail != null) {
         Text(detail, style = PlayerType.drawerDetail, color = PlayerColors.drawerDetail, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
     }
@@ -357,6 +447,8 @@ fun ColumnScope.PlayerTracksPanel(
           PlayerDrawerRow(
             label = track.label,
             detail = track.detail,
+            format = track.format,
+            formatDetail = track.formatDetail,
             leading = PlayerDrawerLeading.Language(track.language, track.flag),
             selected = track.selected,
             flagImage = flagImage,
@@ -480,7 +572,7 @@ private fun PlayerTracksDrawerPreview() {
       PlayerTracksPanel(
         state = PlayerTracksState(
           audio = listOf(
-            PlayerTrackOption(1, "English", "Dolby Digital Plus 5.1", "en", "GB", selected = true),
+            PlayerTrackOption(1, "English", "Dolby Digital Plus 5.1", "en", "GB", selected = true, format = "dd+", formatDetail = "5.1"),
             PlayerTrackOption(2, "English", "Commentary · AAC", "en", "GB"),
             PlayerTrackOption(3, "Japanese", "AAC", "ja", "JP"),
           ),

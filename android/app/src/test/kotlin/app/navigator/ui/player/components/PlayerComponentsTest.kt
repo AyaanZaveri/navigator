@@ -98,6 +98,16 @@ class PlayerMenuAndDrawerTest {
   }
 
   @Test
+  fun `the drawer's trailing corners follow the display corner`() {
+    // a 47dp display corner with the drawer 8dp in: concentric at 39dp.
+    assertEquals(39f, PlayerDrawerMetrics.trailingRadius(displayRadius = 47.3f, inset = 8f))
+    // a cutout pushes the drawer far in: back to the plain 22dp.
+    assertEquals(22f, PlayerDrawerMetrics.trailingRadius(displayRadius = 47f, inset = 40f))
+    // no rounded corner reported (before android 12, or a window off the corner).
+    assertEquals(22f, PlayerDrawerMetrics.trailingRadius(displayRadius = 0f, inset = 8f))
+  }
+
+  @Test
   fun `chapter frames take a quarter of the drawer within bounds`() {
     assertEquals(56.0, PlayerDrawerMetrics.chapterThumbnailWidth(180.0))
     assertEquals(77.0, PlayerDrawerMetrics.chapterThumbnailWidth(308.0))

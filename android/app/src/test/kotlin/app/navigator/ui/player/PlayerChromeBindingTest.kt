@@ -136,6 +136,19 @@ class PlayerChromeBindingTest {
   }
 
   @Test
+  fun `audio rows carry the format logo and the detail beside it`() {
+    val atmos = PlayerTrackRow(
+      track = PlayerTrack(id = 1, name = null, language = null, codec = null),
+      display = PlayerTrackDisplay(label = "English", detail = "Dolby Atmos · 7.1", language = "en", flag = "GB", format = "atmos", formatDetail = "7.1"),
+    )
+    val option = base.copy(audioTracks = listOf(atmos)).tracksState().audio.single()
+    assertEquals("atmos", option.format)
+    assertEquals("7.1", option.formatDetail)
+    // the spoken detail keeps the full words.
+    assertEquals("Dolby Atmos · 7.1", option.detail)
+  }
+
+  @Test
   fun `timing is hidden when the engine cannot move either clock`() {
     assertNull(base.timingState())
     assertNull(base.tracksState().timing)
