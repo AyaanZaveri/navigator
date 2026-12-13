@@ -1,0 +1,187 @@
+package app.navigator.ui.components
+
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.Radius
+import app.navigator.ui.theme.Spacing
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
+import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+
+/**
+ * The content a layered surface blurs, the Android `BlurTargetView` of the
+ * mobile app. The tab shell provides one around the tab screens; a title
+ * page that opens a drawer provides its own with [rememberBlurTarget] and
+ * [blurTarget]. Null where nothing can be blurred.
+ */
+val LocalBlurTarget = staticCompositionLocalOf<BlurTarget?> { null }
+
+/** A handle to content that layered surfaces can blur. Make one with [rememberBlurTarget]. */
+@Immutable
+class BlurTarget internal constructor(internal val state: HazeState)
+
+/** A new blur target for a screen's content. */
+@Composable
+fun rememberBlurTarget(): BlurTarget {
+  val state = rememberHazeState()
+  return remember(state) { BlurTarget(state) }
+}
+
+/**
+ * Marks this content as the [target] that layered surfaces blur. Keep the
+ * surface itself outside the content it blurs.
+ */
+fun Modifier.blurTarget(target: BlurTarget): Modifier = hazeSource(target.state)
+
+/** True where Android can blur live content with the public API (Android 12, API 31). */
+val blurAvailable: Boolean
+  get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+/** What a glass surface draws where it cannot blur. */
+sealed interface GlassFallback {
+  /** The card color with a hairline border, the mobile `GlassSurface` default. */
+  data object Surface : GlassFallback
+
+  /** A solid fill and no border, for buttons, chips and the dot rail. */
+  data class Fill(val color: Color) : GlassFallback
+}
+
+/** [glassSurface] with explicit colors, for code outside composition. */
+internal fun Modifier.layeredMaterial(
+  shape: Shape,
+  target: BlurTarget?,
+  materialTint: Color,
+  tint: Color?,
+  fallback: GlassFallback,
+  fallbackSurface: Color,
+  fallbackBorder: Color,
+  blurRadius: Dp = MaterialBlurRadius,
+): Modifier {
+  val clipped = this.clip(shape)
+  if (tint != null) return clipped.background(tint, shape)
+  if (target != null && blurAvailable) {
+    return clipped.hazeBlur(
+      input = HazeInput.Sources(target.state),
+      style = materialStyle(materialTint, blurRadius),
+    )
+  }
+  return when (fallback) {
+    GlassFallback.Surface -> clipped.background(fallbackSurface, shape).border(HairlineWidth, fallbackBorder, shape)
+    is GlassFallback.Fill -> clipped.background(fallback.color, shape)
+  }
+}
+
+/**
+ * Draws this content on Navigator's layered material, the Android
+ * `AndroidBlurMaterial` from mobile DESIGN.md ("Native navigation"):
+ *
+ * - On Android 12 and later, with a [target] to sample, it blurs the content
+ *   behind the surface under an 80% theme tint (`#171717cc` dark,
+ *   `#ffffffcc` light), clipped to [shape].
+ * - Below Android 12, or with no target, it draws [fallback].
+ * - With a [tint] (the View and Play pills) it draws the tint solid, as the
+ *   Swift fallback does; Android never shows actions on translucent glass.
+ *
+ * Do not change the tint or blur for one surface; change this shared
+ * material. Never use it over moving video (the player keeps opaque menus).
+ *
+ *     Box(Modifier.glassSurface(RoundedCornerShape(Radius.surface))) { ... }
+ */
+@Composable
+fun Modifier.glassSurface(
+  shape: Shape,
+  tint: Color? = null,
+  fallback: GlassFallback = GlassFallback.Surface,
+  target: BlurTarget? = LocalBlurTarget.current,
+): Modifier {
+  val palette = NavigatorTheme.palette
+  return layeredMaterial(
+    shape = shape,
+    target = target,
+    materialTint = palette.materialTint,
+    tint = tint,
+    fallback = fallback,
+    fallbackSurface = palette.card,
+    fallbackBorder = palette.border,
+  )
+}
+
+/**
+ * The blur behind the floating tab bar: a lighter veil than the drawer
+ * material, so the page reads through (mobile `FloatingTabBlur`).
+ */
+internal fun Modifier.tabBarMaterial(shape: Shape, target: BlurTarget?, tint: Color, solid: Color): Modifier {
+  val clipped = this.clip(shape)
+  return if (target != null && blurAvailable) {
+    clipped.hazeBlur(input = HazeInput.Sources(target.state), style = materialStyle(tint, TabBarBlurRadius))
+  } else {
+    // no blur below android 12: a near-opaque plate keeps labels legible.
+    clipped.background(solid, shape)
+  }
+}
+
+private fun materialStyle(tint: Color, radius: Dp): HazeBlurStyle =
+  HazeBlurStyle {
+    blurRadius(radius)
+    colorEffects(listOf(HazeColorEffect.tint(tint)))
+    // where the renderer cannot blur, the tint alone stands in, at full strength.
+    fallbackColorEffect(HazeColorEffect.tint(tint.copy(alpha = 0.94f)))
+    noiseFactor(0f)
+  }
+
+/** Dimezis intensity 45 is roughly a 24dp gaussian radius. */
+internal val MaterialBlurRadius: Dp = 24.dp
+
+/** expo-blur intensity 70 on the tab bar. */
+internal val TabBarBlurRadius: Dp = 28.dp
+
+/** A one-pixel-class hairline. */
+internal val HairlineWidth: Dp = 0.5.dp
+
+@Preview
+@Composable
+private fun GlassSurfacePreview() {
+  NavigatorTheme(darkTheme = true) {
+    Column(Modifier.background(NavigatorTheme.palette.background).padding(Spacing.l)) {
+      Box(
+        Modifier
+          .fillMaxWidth()
+          .glassSurface(RoundedCornerShape(Radius.surface))
+          .padding(Spacing.l),
+      ) {
+        Text("Surface")
+      }
+      Box(
+        Modifier
+          .padding(top = Spacing.l)
+          .size(48.dp)
+          .glassSurface(CircleShape, fallback = GlassFallback.Fill(NavigatorTheme.palette.secondary)),
+      )
+    }
+  }
+}

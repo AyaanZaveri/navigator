@@ -1,3 +1,25 @@
 <resources>
     <string name="app_name">Navigator</string>
+
+    <!-- tabs, as AppTab.title in Navigation.swift -->
+    <string name="tab_home">Home</string>
+    <string name="tab_search">Search</string>
+    <string name="tab_downloads">Downloads</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- shared controls -->
+    <string name="back_control">Go back</string>
+    <string name="metadata_rated">Rated %1$s</string>
+
+    <!-- screen titles -->
+    <string name="home_title">Home</string>
+    <string name="search_title">Search</string>
+    <string name="downloads_title">Downloads</string>
+    <string name="settings_title">Settings</string>
+    <string name="signin_title">Sign in to Jellyfin</string>
+    <string name="licenses_title">Licenses</string>
+    <string name="license_title">License</string>
+    <string name="metadata_credential_title">Metadata key</string>
+    <string name="authorize_device_title">Quick Connect</string>
+    <string name="downloaded_title_title">Downloaded title</string>
 </resources>
