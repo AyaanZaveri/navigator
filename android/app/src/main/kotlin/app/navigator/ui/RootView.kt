@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.navigator.LocalAppContainer
 import app.navigator.core.AppModel
+import app.navigator.ui.components.MenuOverlayHost
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.MainTabView
@@ -41,7 +42,8 @@ fun RootView() {
   ) {
     when (phase) {
       AppModel.Phase.launching -> Unit
-      AppModel.Phase.signedOut, AppModel.Phase.signedIn -> MainTabView(router)
+      // menus draw above every page and blur them; the player stays outside, so they never blur video.
+      AppModel.Phase.signedOut, AppModel.Phase.signedIn -> MenuOverlayHost { MainTabView(router) }
     }
     // the player covers the tabs, so the page under it keeps its state for when it closes.
     val playback by router.playback.request.collectAsStateWithLifecycle()

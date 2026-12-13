@@ -11,6 +11,12 @@
     <string name="back_control">Go back</string>
     <string name="metadata_rated">Rated %1$s</string>
 
+    <!-- anchored and held card menus, as mobile anchored-menu.tsx and card-menu.tsx -->
+    <string name="menu_options">Options</string>
+    <string name="menu_dismiss_options">Dismiss options</string>
+    <string name="menu_actions_for">Actions for %1$s</string>
+    <string name="menu_dismiss_actions">Dismiss actions</string>
+
     <!-- screen titles -->
     <string name="home_title">Home</string>
     <string name="search_title">Search</string>

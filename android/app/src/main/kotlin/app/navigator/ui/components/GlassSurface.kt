@@ -145,6 +145,14 @@ internal fun Modifier.tabBarMaterial(shape: Shape, target: BlurTarget?, tint: Co
   }
 }
 
+/**
+ * The full-page blur behind a held card menu (mobile `card-menu.tsx`): one
+ * heavy blur with an ultra-thin material tint, faded with one opacity
+ * rather than an animated radius. Draw it only where [blurAvailable].
+ */
+internal fun Modifier.backdropMaterial(target: BlurTarget, tint: Color): Modifier =
+  this.hazeBlur(input = HazeInput.Sources(target.state), style = materialStyle(tint, BackdropBlurRadius))
+
 private fun materialStyle(tint: Color, radius: Dp): HazeBlurStyle =
   HazeBlurStyle {
     blurRadius(radius)
@@ -159,6 +167,9 @@ internal val MaterialBlurRadius: Dp = 24.dp
 
 /** expo-blur intensity 70 on the tab bar. */
 internal val TabBarBlurRadius: Dp = 28.dp
+
+/** expo-blur intensity 100 behind a held card menu, the heaviest blur in the app. */
+internal val BackdropBlurRadius: Dp = 32.dp
 
 /** A one-pixel-class hairline. */
 internal val HairlineWidth: Dp = 0.5.dp
