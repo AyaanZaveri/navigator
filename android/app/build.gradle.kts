@@ -84,6 +84,14 @@ dependencies {
   // the jellyfin sdk logs through slf4j but its android build does not ship it; without these every request failed with NoClassDefFoundError.
   implementation(libs.slf4j.api)
   runtimeOnly(libs.slf4j.nop)
+  // the player: exoplayer with hls for server transcodes, okhttp for the shared client and jellyfin headers,
+  // the ui module for the surface and subtitle view, a media session for media keys, and jellyfin's ffmpeg audio decoder.
+  implementation(libs.media3.exoplayer)
+  implementation(libs.media3.exoplayer.hls)
+  implementation(libs.media3.datasource.okhttp)
+  implementation(libs.media3.ui)
+  implementation(libs.media3.session)
+  implementation(libs.jellyfin.media3.ffmpeg)
   debugImplementation(libs.androidx.compose.ui.tooling)
 
   testImplementation(kotlin("test"))
