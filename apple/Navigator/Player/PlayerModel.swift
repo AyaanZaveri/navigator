@@ -125,7 +125,10 @@ final class PlayerModel {
         // Library artwork first, then the catalog artwork of the screen that
         // started playback (the Home hero has no library images).
         let artwork = (item.backdrop ?? item.poster).flatMap { service?.imageURL($0, maxWidth: 1920) } ?? request.artwork?.backdrop
-        let fallback = item.poster.flatMap { service?.imageURL($0, maxWidth: 1280) }
+        // the catalog backdrop backs up a library image the server lacks;
+        // it reads better than a poster stretched behind the wordmark.
+        let catalogBackdrop = request.artwork?.backdrop.flatMap { $0 == artwork ? nil : $0 }
+        let fallback = catalogBackdrop ?? item.poster.flatMap { service?.imageURL($0, maxWidth: 1280) }
         metadata = PlayerMetadata(
             title: item.kind == .episode ? (item.seriesName ?? item.name) : item.name,
             episodeTitle: item.kind == .episode ? item.name : nil,

@@ -50,8 +50,10 @@ struct PlayerLoadingView: View {
             let shortSide = min(size.width, size.height)
             ZStack {
                 Color.black
-                if let artwork = metadata.artwork ?? metadata.fallbackArtwork {
-                    ArtworkImage(url: artwork, placeholder: .black)
+                if !backdrops.isEmpty {
+                    // every candidate in turn, and no film icon: a missing
+                    // backdrop leaves black behind the wordmark.
+                    ArtworkImage(sources: backdrops, placeholder: .black, symbol: false)
                         .frame(width: size.width, height: size.height)
                         .clipped()
                         .opacity(0.72)
@@ -112,6 +114,11 @@ struct PlayerLoadingView: View {
             }
             measured = true
         }
+    }
+
+    private var backdrops: [URL] {
+        var seen = Set<URL>()
+        return [metadata.artwork, metadata.fallbackArtwork].compactMap { $0 }.filter { seen.insert($0).inserted }
     }
 
     /// The logo is decoded and measured, or the title text stands in for it.
