@@ -2,6 +2,7 @@ package app.navigator.player
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -69,10 +70,23 @@ class ExoPlayerEngine(
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
+      // a start that never plays is rare and hard to catch, so each state change leaves a
+      // log line (no urls or tokens) for `adb logcat -s NavigatorPlayer`.
+      Log.i(LOG_TAG, "state ${stateName(playbackState)} playWhenReady=${player.playWhenReady} at ${player.currentPosition}ms")
       if (playbackState == Player.STATE_READY) finishLoad(null)
     }
 
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+      Log.i(LOG_TAG, "playWhenReady=$playWhenReady reason=$reason")
+    }
+
+    override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+      // audio focus held by a call or another app keeps playWhenReady on but plays nothing.
+      Log.i(LOG_TAG, "suppression=$playbackSuppressionReason")
+    }
+
     override fun onPlayerError(error: PlaybackException) {
+      Log.w(LOG_TAG, "error ${error.errorCodeName}", error)
       this@ExoPlayerEngine.error = error
       finishLoad(PlayerLoadException(error.errorCodeName, error))
     }
@@ -298,6 +312,16 @@ class ExoPlayerEngine(
   }
 
   private companion object {
+    const val LOG_TAG = "NavigatorPlayer"
+
+    fun stateName(state: Int): String = when (state) {
+      Player.STATE_IDLE -> "idle"
+      Player.STATE_BUFFERING -> "buffering"
+      Player.STATE_READY -> "ready"
+      Player.STATE_ENDED -> "ended"
+      else -> state.toString()
+    }
+
     fun externalID(subtitle: ExternalSubtitle): String = "navigator-external-${subtitle.streamIndex}"
 
     /**
