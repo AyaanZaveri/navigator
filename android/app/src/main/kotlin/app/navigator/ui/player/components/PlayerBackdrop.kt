@@ -15,7 +15,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -206,15 +205,12 @@ fun PlayerBackdropCopier(backdrop: PlayerBackdrop, active: Boolean, playing: Boo
   LaunchedEffect(backdrop, active, playing, if (playing) null else pausedFrame) {
     if (playing) {
       val stopAt = if (active) Long.MAX_VALUE else SystemClock.uptimeMillis() + LINGER_MILLIS
-      var last = 0L
+      // video runs at 24 to 60 fps; copying on every 120hz frame redrew every control four
+      // times per picture, and waiting on each frame woke the main thread at 120hz. a timed
+      // wait copies about 30 times a second; a slightly late blur behind frosted glass does not show.
       while (SystemClock.uptimeMillis() < stopAt) {
-        val now = withFrameNanos { it } / 1_000_000L
-        // video runs at 24 to 60 fps; copying on every 120hz frame redrew every control four
-        // times per picture. a slightly late blur behind frosted glass does not show.
-        if (now - last >= COPY_INTERVAL_MILLIS) {
-          last = now
-          backdrop.requestCopy()
-        }
+        backdrop.requestCopy()
+        delay(COPY_INTERVAL_MILLIS)
       }
     } else if (active) {
       // a seek lands a moment after the state says so; copy again until the new frame shows.
