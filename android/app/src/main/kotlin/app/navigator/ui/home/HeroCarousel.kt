@@ -91,8 +91,12 @@ import app.navigator.core.Route
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.ArtworkQuality
+import app.navigator.ui.components.BlurTarget
+import app.navigator.ui.components.blurAvailable
+import app.navigator.ui.components.blurTarget
+import app.navigator.ui.components.controlMaterial
+import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.components.ElasticOverscrollEffect
-import app.navigator.ui.components.GlassFallback
 import app.navigator.ui.components.GlassIconButton
 import app.navigator.ui.components.MetadataFact
 import app.navigator.ui.components.MetadataLine
@@ -107,7 +111,6 @@ import app.navigator.ui.components.catalogTitleArtwork
 import app.navigator.ui.components.elasticBackdrop
 import app.navigator.ui.components.elasticContent
 import app.navigator.ui.components.focusRing
-import app.navigator.ui.components.glassSurface
 import app.navigator.ui.components.homeItem
 import app.navigator.ui.components.loadHomeDetail
 import app.navigator.ui.navigation.LocalAppRouter
@@ -314,6 +317,7 @@ internal fun HeroCarousel(
   val travel = with(density) { min(160.dp, metrics.width * 0.32f).toPx() }
   val wide = metrics.isWide
   val copyAlignment = if (wide) Alignment.BottomStart else Alignment.BottomCenter
+  val heroBlur = rememberBlurTarget()
 
   Box(
     modifier
@@ -327,6 +331,8 @@ internal fun HeroCarousel(
       Modifier
         .fillMaxWidth()
         .height(artworkHeight)
+        // the info button and the dot rail blur the artwork under them.
+        .blurTarget(heroBlur)
         .elasticBackdrop(overscroll)
         .clipToBounds()
         .clearAndSetSemantics {},
@@ -457,6 +463,7 @@ internal fun HeroCarousel(
           contentDescription = viewLabel,
           onClick = ::openCurrent,
           modifier = Modifier.testTag("hero-view"),
+          blur = heroBlur,
         )
       }
 
@@ -470,6 +477,7 @@ internal fun HeroCarousel(
           onScrubStart = carousel::scrubStart,
           onScrub = carousel::scrub,
           onScrubEnd = carousel::scrubEnd,
+          blur = heroBlur,
           modifier = Modifier
             .padding(top = 12.dp)
             .align(Alignment.CenterHorizontally),
@@ -599,6 +607,7 @@ private fun HeroPageDots(
   onScrub: (Double) -> Unit,
   onScrubEnd: (position: Double, success: Boolean) -> Unit,
   modifier: Modifier = Modifier,
+  blur: BlurTarget? = null,
 ) {
   val palette = NavigatorTheme.palette
   val haptics = LocalHaptics.current
@@ -703,7 +712,13 @@ private fun HeroPageDots(
           scaleX = scale
           scaleY = scale
         }
-        .glassSurface(CircleShape, fallback = GlassFallback.Fill(palette.secondary), target = null),
+        // glass over the artwork where android can blur it; the solid fill elsewhere.
+        .controlMaterial(
+          CircleShape,
+          blur,
+          if (blur != null && blurAvailable) palette.secondary.copy(alpha = 0.6f) else palette.secondary,
+          palette.background,
+        ),
     ) {
       val step = dotStep.toPx()
       val pad = dotPadding.toPx()

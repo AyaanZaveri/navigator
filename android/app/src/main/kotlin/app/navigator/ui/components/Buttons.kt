@@ -366,7 +366,9 @@ fun NavigatorButton(
  * Round buttons for secondary actions (Shuffle, Like: 48dp) and compact
  * floating controls (a 40dp surface inside a 48dp target). The Swift app
  * draws them on Liquid Glass; Android uses the secondary fill with a bounded
- * ripple. Always pass a [contentDescription].
+ * ripple. Over artwork, pass the artwork's [blur] target: on Android 12 and
+ * later the fill turns translucent over a blur of the art. Always pass a
+ * [contentDescription].
  */
 @Composable
 fun GlassIconButton(
@@ -380,7 +382,10 @@ fun GlassIconButton(
   haptic: HapticFeedback = HapticFeedback.none,
   fill: Color = NavigatorTheme.palette.secondary,
   tint: Color = NavigatorTheme.palette.foreground,
+  blur: BlurTarget? = null,
 ) {
+  // glass needs a see-through fill, or the blur under it cannot show.
+  val glass = blur != null && blurAvailable
   val haptics = LocalHaptics.current
   val side = if (compact) ControlMetrics.compactHeight else ControlMetrics.minHeight
   val interaction = remember { MutableInteractionSource() }
@@ -398,8 +403,7 @@ fun GlassIconButton(
       Modifier
         .size(side)
         .alpha(if (enabled) 1f else 0.5f)
-        .clip(CircleShape)
-        .background(fill, CircleShape)
+        .controlMaterial(CircleShape, blur, if (glass) fill.copy(alpha = 0.6f) else fill, NavigatorTheme.palette.background)
         .indicationFrom(interaction, tint),
       contentAlignment = Alignment.Center,
     ) {
