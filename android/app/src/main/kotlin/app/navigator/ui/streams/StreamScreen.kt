@@ -3,10 +3,13 @@ package app.navigator.ui.streams
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +36,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,15 +52,16 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
@@ -80,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigationevent.NavigationEventInfo
@@ -112,7 +116,6 @@ import app.navigator.ui.components.PillKind
 import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.TitleWordmark
 import app.navigator.ui.components.artworkURL
-import app.navigator.ui.components.indicationFrom
 import app.navigator.ui.downloads.DownloadPhase
 import app.navigator.ui.downloads.collectVisibleRecords
 import app.navigator.ui.downloads.rememberDownloadManager
@@ -998,8 +1001,8 @@ private fun StreamToolbar(
  * Refresh and Filters in one compact capsule (`StreamControlGroup` in
  * Swift). Over the artwork it uses Back's static translucent tint; once the
  * header collapses it turns to Back's solid fill. Each half has a 48dp row
- * and the bounded ripple Back uses. With filters on, the count follows the
- * Filters icon.
+ * and lights its own half of the capsule while pressed. With filters on,
+ * the count follows the Filters icon.
  */
 @Composable
 private fun StreamControlGroup(
@@ -1030,13 +1033,12 @@ private fun StreamControlGroup(
       .testTag("stream-controls"),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    val corner = ControlMetrics.compactHeight / 2 - StreamControlGroup.inset.dp
     ControlSegment(
       label = stringResource(if (refreshing) R.string.streams_finding else R.string.streams_refresh),
       enabled = !refreshing,
       tint = tint,
       selected = false,
-      shape = RoundedCornerShape(topStart = corner, bottomStart = corner),
+      leading = true,
       onClick = onRefresh,
       modifier = Modifier.testTag("stream-refresh"),
     ) {
@@ -1047,7 +1049,7 @@ private fun StreamControlGroup(
       enabled = true,
       tint = tint,
       selected = filterCount > 0,
-      shape = RoundedCornerShape(topEnd = corner, bottomEnd = corner),
+      leading = false,
       onClick = onOpenFilters,
       modifier = Modifier.testTag("stream-quality-filter"),
     ) {
@@ -1074,8 +1076,14 @@ private object StreamControlGroup {
 }
 
 /**
- * One half of the control capsule: a 48dp tall touch target whose ripple
- * stays inside the 40dp capsule.
+ * One half of the control capsule: a 48dp tall touch target. A press
+ * lights this half of the 40dp capsule: rounded with the capsule's own
+ * radius on the outer end, straight at the divider.
+ *
+ * The highlight is a filled shape, not a clipped ripple: android's ripple
+ * ignores clips that are not a plain rect or an even round rect, so a
+ * ripple under a one-sided rounded clip showed as a hard rectangle past
+ * the capsule's curve.
  */
 @Composable
 private fun ControlSegment(
@@ -1083,17 +1091,45 @@ private fun ControlSegment(
   enabled: Boolean,
   tint: Color,
   selected: Boolean,
-  shape: Shape,
+  leading: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   content: @Composable () -> Unit,
 ) {
   val haptics = LocalHaptics.current
   val interaction = remember { MutableInteractionSource() }
+  val pressed by interaction.collectIsPressedAsState()
+  // the ripple also drew keyboard focus; the ring now traces the same half instead.
+  val focused by interaction.collectIsFocusedAsState()
+  val ring = NavigatorTheme.palette.ring
+  // the press layer fades in fast and out a little slower, as the solid buttons press.
+  val highlight by animateFloatAsState(
+    if (pressed) 1f else 0f,
+    if (pressed) Motion.buttonPressIn() else Motion.buttonPressOut(),
+    label = "segment press",
+  )
   Box(
     modifier
       .height(ControlMetrics.minHeight)
       .widthIn(min = StreamControlGroup.segment.dp)
+      .drawBehind {
+        if (highlight <= 0f && !focused) return@drawBehind
+        val visible = ControlMetrics.compactHeight.toPx()
+        val inset = StreamControlGroup.inset.dp.toPx()
+        val radius = CornerRadius(visible / 2)
+        val top = (size.height - visible) / 2
+        // the leading half's outer end is on the left, except in rtl, where the row mirrors.
+        val outerLeft = leading == (layoutDirection == LayoutDirection.Ltr)
+        // the half reaches past the 2dp group inset to the capsule's own edge, so its curve matches the capsule.
+        val shape = if (outerLeft) {
+          RoundRect(-inset, top, size.width, top + visible, topLeftCornerRadius = radius, bottomLeftCornerRadius = radius)
+        } else {
+          RoundRect(0f, top, size.width + inset, top + visible, topRightCornerRadius = radius, bottomRightCornerRadius = radius)
+        }
+        val path = Path().apply { addRoundRect(shape) }
+        if (highlight > 0f) drawPath(path, tint.copy(alpha = pressedLayerAlpha * highlight))
+        if (focused) drawPath(path, ring, style = Stroke(2.dp.toPx()))
+      }
       .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button) {
         haptics.play(HapticFeedback.selection)
         onClick()
@@ -1104,16 +1140,12 @@ private fun ControlSegment(
       },
     contentAlignment = Alignment.Center,
   ) {
-    Box(
-      Modifier
-        .matchParentSize()
-        .padding(vertical = (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2)
-        .clip(shape)
-        .indicationFrom(interaction, tint),
-    )
     content()
   }
 }
+
+/** The pressed layer's strength: material's pressed state layer, which Back's ripple also uses. */
+private const val pressedLayerAlpha = 0.1f
 
 /**
  * The Refresh arrows turn while streams load, instead of giving way to a
