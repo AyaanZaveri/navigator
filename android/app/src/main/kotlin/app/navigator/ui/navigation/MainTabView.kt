@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -22,8 +24,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.GraphicsContext
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalGraphicsContext
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
@@ -156,6 +163,7 @@ private fun TabsHost(router: AppRouter) {
   val palette = NavigatorTheme.palette
   val metrics = rememberLayoutMetrics()
   val density = LocalDensity.current
+  val focusManager = LocalFocusManager.current
   val holder = rememberSaveableStateHolder()
   val blurTarget = rememberBlurTarget()
   val navInset = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
@@ -163,6 +171,11 @@ private fun TabsHost(router: AppRouter) {
   // the bar would ride up on the keyboard; search needs that room for results.
   val keyboardVisible = WindowInsets.isImeVisible
   val tabs = AppTab.entries
+  // keep visited tabs composed so switching back to Home never remounts the hero or cards.
+  var visited by remember { mutableStateOf(setOf(tab)) }
+  if (tab !in visited) visited = visited + tab
+  val mounted = remember(visited) { tabs.filter { it in visited } }
+  LaunchedEffect(tab) { focusManager.clearFocus() }
 
   Box(Modifier.fillMaxSize().background(palette.background)) {
     // the bar blurs this content, so it must stay outside it.
@@ -171,7 +184,30 @@ private fun TabsHost(router: AppRouter) {
         LocalTabBarClearance provides clearance,
         LocalBlurTarget provides blurTarget,
       ) {
-        holder.SaveableStateProvider(tab.name) { TabRoot(tab) }
+        val activeIndex = mounted.indexOf(tab)
+        Layout(
+          content = {
+            for (entry in mounted) {
+              key(entry) {
+                val active = entry == tab
+                Box(
+                  Modifier
+                    .fillMaxSize()
+                    .then(if (active) Modifier else Modifier.semantics { hideFromAccessibility() }),
+                ) {
+                  holder.SaveableStateProvider(entry.name) { TabRoot(entry) }
+                }
+              }
+            }
+          },
+          modifier = Modifier.fillMaxSize(),
+        ) { measurables, constraints ->
+          val fixed = Constraints.fixed(constraints.maxWidth, constraints.maxHeight)
+          val placeables = measurables.map { it.measure(fixed) }
+          layout(constraints.maxWidth, constraints.maxHeight) {
+            placeables.getOrNull(activeIndex)?.place(0, 0)
+          }
+        }
       }
     }
     AnimatedVisibility(

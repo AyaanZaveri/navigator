@@ -79,6 +79,7 @@ import app.navigator.ui.theme.Palette
 import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -147,7 +148,11 @@ fun MediaCard(
   val tmdbRevision = container?.metadataSettings?.tmdbRevision?.collectAsStateWithLifecycle()?.value ?: 0
 
   // a textless poster and logo found for a title that carries none.
-  var foundArtwork by remember(artworkTitle?.kind, artworkTitle?.id) { mutableStateOf<CardArtwork?>(null) }
+  // read the memory cache synchronously so remounts and rail recycling never flash the uncomposed poster.
+  val artworkCacheKey = artworkTitle?.let { "${it.kind.rawValue}:${it.id}-$tmdbRevision" }
+  var foundArtwork by remember(artworkCacheKey) {
+    mutableStateOf(artworkCacheKey?.let(CardArtworkCache::cached))
+  }
   var resolving by remember { mutableStateOf(false) }
   var playError by remember { mutableStateOf<String?>(null) }
 
@@ -164,7 +169,7 @@ fun MediaCard(
       foundArtwork = null
       return@LaunchedEffect
     }
-    val key = "${title.kind.rawValue}:${title.id}-$tmdbRevision"
+    val key = artworkCacheKey ?: return@LaunchedEffect
     val found = CardArtworkCache.artwork(key) { runCatchingCancellable { client.cardArtwork(title) }.getOrNull() }
     // swap in the textless poster or crop only once it can draw on the
     // first frame, so the card never blanks between the two posters.
@@ -177,7 +182,7 @@ fun MediaCard(
   }
 
   // the composed poster dissolves in over the ordinary one when a lookup lands late.
-  val composedAlpha = remember { Animatable(if (composed != null) 1f else 0f) }
+  val composedAlpha = remember(artworkCacheKey) { Animatable(if (composed != null) 1f else 0f) }
   LaunchedEffect(composed != null) {
     when {
       composed == null -> composedAlpha.snapTo(0f)
@@ -446,13 +451,17 @@ private fun SkeletonBar(width: Dp, height: Dp, line: Dp) {
  */
 object CardArtworkCache {
   private val mutex = Mutex()
-  private val found = HashMap<String, CardArtwork>()
+  private val found = ConcurrentHashMap<String, CardArtwork>()
   private val pending = HashMap<String, Deferred<CardArtwork?>>()
 
   // lookups outlive the card that started them, so a card scrolled away still fills the cache.
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+  /** Returns the cached lookup synchronously, so remounted cards draw composed art on their first frame. */
+  fun cached(key: String): CardArtwork? = found[key]
+
   suspend fun artwork(key: String, lookup: suspend () -> CardArtwork?): CardArtwork? {
+    found[key]?.let { return it }
     val task = mutex.withLock {
       found[key]?.let { return it }
       pending.getOrPut(key) { scope.async { lookup() } }
@@ -466,6 +475,25 @@ object CardArtworkCache {
       }
     }
     return artwork
+  }
+}
+
+/**
+ * In-memory cache of Home provider details keyed by title and revision, so
+ * returning from a pushed page or recycling a rail card draws the selected
+ * provider's backdrop and wordmark on its first frame instead of flashing
+ * the unmerged summary.
+ */
+object HomeDetailCache {
+  private val entries = ConcurrentHashMap<String, CatalogTitle>()
+
+  private fun key(kind: CatalogKind, id: String, revision: Int): String = "${kind.rawValue}:$id-$revision"
+
+  fun cached(kind: CatalogKind, id: String, revision: Int): CatalogTitle? = entries[key(kind, id, revision)]
+
+  fun put(title: CatalogTitle, revision: Int) {
+    if (entries.size >= 400) entries.clear()
+    entries[key(title.kind, title.id, revision)] = title
   }
 }
 
@@ -499,22 +527,30 @@ fun ContinueCard(
   // read so the server backdrop follows sign in.
   val service = container?.appModel?.service?.collectAsStateWithLifecycle()?.value
 
-  var detail by remember(entry.id) { mutableStateOf<CatalogTitle?>(null) }
-  var detailRevision by remember(entry.id) { mutableStateOf<Int?>(null) }
+  val height = (width.value * 9 / 16).roundToInt().dp
+  val cachedDetail = remember(entry.id, titleRevision) {
+    HomeDetailCache.cached(entry.entry.title.kind, entry.entry.title.id, titleRevision)
+  }
+  var detail by remember(entry.id, titleRevision) { mutableStateOf(cachedDetail) }
   LaunchedEffect(entry.id, titleRevision) {
     container ?: return@LaunchedEffect
-    // drop the old provider's copy before the new one loads.
-    if (detailRevision != titleRevision) {
-      detail = null
-      detailRevision = titleRevision
+    entry.entry.loadHomeDetail(container.metadataSettings.client) { loaded ->
+      // warm the replacement backdrop and its blur planes before swapping sources, so the card never blanks to black.
+      val merged = CatalogTitle.merge(entry.entry.title, loaded) ?: loaded
+      val preferred = (
+        ArtworkURL.candidates(listOf(merged.textlessBackdrop), ArtworkURL.Usage.episode) +
+          ArtworkURL.candidates(listOf(loaded.backdrop, entry.entry.title.backdrop, loaded.poster, entry.entry.title.poster), ArtworkURL.Usage.episode)
+        ).firstOrNull()
+      if (preferred != null) {
+        ProgressiveArtwork.prewarm(preferred, ArtworkQuality.resume, DpSize(width, height), density)
+      }
+      detail = loaded
     }
-    entry.entry.loadHomeDetail(container.metadataSettings.client) { detail = it }
   }
 
   val item = entry.playableItem
   val catalog = CatalogTitle.merge(entry.entry.title, detail) ?: entry.entry.title
   val title = catalog.name
-  val height = (width.value * 9 / 16).roundToInt().dp
   val shape = RoundedCornerShape(Radius.card)
   // mobile's resumeArtwork: a textless backdrop first, then the ordinary
   // backdrop and poster, at the 16:9 card size.
@@ -688,12 +724,18 @@ private fun ResumeStatus(entry: ContinueWatchingEntry, modifier: Modifier = Modi
  * library summary. [metadata] is the selected provider's client, so the
  * copy matches the title page.
  */
-suspend fun CatalogEntry.loadHomeDetail(metadata: MetadataClient, update: (CatalogTitle) -> Unit) {
+suspend fun CatalogEntry.loadHomeDetail(metadata: MetadataClient, update: suspend (CatalogTitle) -> Unit) {
   // with jellyfin as the source, a library title already carries the
   // server's copy and artwork. a provider copy would replace them.
   if (metadata.usesLibraryMetadata && libraryItemID != null) return
-  runCatchingCancellable { metadata.cachedTitle(kind = title.kind, imdbID = title.id) }.getOrNull()?.let(update)
-  runCatchingCancellable { metadata.title(kind = title.kind, imdbID = title.id) }.getOrNull()?.let(update)
+  runCatchingCancellable { metadata.cachedTitle(kind = title.kind, imdbID = title.id) }.getOrNull()?.let {
+    HomeDetailCache.put(it, metadata.titleRevision)
+    update(it)
+  }
+  runCatchingCancellable { metadata.title(kind = title.kind, imdbID = title.id) }.getOrNull()?.let {
+    HomeDetailCache.put(it, metadata.titleRevision)
+    update(it)
+  }
 }
 
 /** The library summary the router and title page accept, from Swift's `CatalogEntry.homeItem` (HomeView.swift). */
