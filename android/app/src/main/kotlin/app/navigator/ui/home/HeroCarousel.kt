@@ -84,6 +84,7 @@ import app.navigator.core.CatalogKind
 import app.navigator.core.CatalogTitle
 import app.navigator.core.HapticFeedback
 import app.navigator.core.HeroPresentation
+import app.navigator.core.HomeDetailCache
 import app.navigator.core.Lucide
 import app.navigator.core.PlayerArtwork
 import app.navigator.core.Route
@@ -93,7 +94,6 @@ import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.ElasticOverscrollEffect
 import app.navigator.ui.components.GlassFallback
 import app.navigator.ui.components.GlassIconButton
-import app.navigator.ui.components.HomeDetailCache
 import app.navigator.ui.components.MetadataFact
 import app.navigator.ui.components.MetadataLine
 import app.navigator.ui.components.PillButton
@@ -179,7 +179,7 @@ internal fun HeroCarousel(
   var details by remember(titleRevision) {
     mutableStateOf(
       items.mapNotNull { entry ->
-        HomeDetailCache.cached(entry.title.kind, entry.title.id, titleRevision)?.let { entry.id to it }
+        HomeDetailCache.shared.cached(entry.title.kind, entry.title.id, titleRevision)?.let { entry.id to it }
       }.toMap(),
     )
   }

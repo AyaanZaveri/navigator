@@ -56,9 +56,12 @@ import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.core.AppModel
 import app.navigator.core.ArtworkURL
+import app.navigator.core.CardArtworkCache
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogSection
+import app.navigator.core.CatalogTitle
 import app.navigator.core.ContinueWatchingEntry
+import app.navigator.core.HomeDetailCache
 import app.navigator.core.HomeStore
 import app.navigator.core.LibraryHomeContent
 import app.navigator.core.MediaItem
@@ -86,6 +89,9 @@ import app.navigator.ui.theme.TypeRole
 import app.navigator.ui.theme.rememberLayoutMetrics
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -137,7 +143,12 @@ fun HomeScreen() {
     // crossfade lands on artwork and not on a blank hero.
     val content = next.content.value ?: return@LaunchedEffect
     if (readyStore === next) return@LaunchedEffect
-    val url = content.featured.firstOrNull()?.let { ArtworkURL.hero(it.title).firstOrNull() }
+    // the provider's backdrop when its copy is cached, as the hero draws it.
+    val revision = container.metadataSettings.titleRevision.value
+    val url = content.featured.firstOrNull()?.let { entry ->
+      val detail = HomeDetailCache.shared.cached(entry.title.kind, entry.title.id, revision)
+      ArtworkURL.hero(CatalogTitle.merge(entry.title, detail) ?: entry.title).firstOrNull()
+    }
     if (shown !== next && url != null && metrics.width > 0.dp) {
       withTimeoutOrNull(1_500) {
         ProgressiveArtwork.prewarm(url, ArtworkQuality.carousel, DpSize(metrics.width, metrics.heroHeight), density)
@@ -208,6 +219,17 @@ private fun HomeStoreFeed(
   // continue watching cards hidden while their removal is sent.
   var leaving by remember { mutableStateOf(emptySet<String>()) }
   var removalError by remember { mutableStateOf<String?>(null) }
+
+  // saves the provider copies and card artwork the cards load with the rows,
+  // a moment after the last one lands, so the next cold launch draws the
+  // selected provider's artwork on its first frame instead of swapping to it.
+  LaunchedEffect(store) {
+    combine(HomeDetailCache.shared.changes, CardArtworkCache.shared.changes) { details, artwork -> details to artwork }
+      .collectLatest {
+        delay(1_500)
+        store.saveDetails()
+      }
+  }
 
   HomeFeed(
     content = content,

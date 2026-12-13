@@ -55,12 +55,14 @@ import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.core.ArtworkURL
 import app.navigator.core.CardArtwork
+import app.navigator.core.CardArtworkCache
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogKind
 import app.navigator.core.CatalogTitle
 import app.navigator.core.ContinueWatchingEntry
 import app.navigator.core.EpisodeCoordinates
 import app.navigator.core.HapticFeedback
+import app.navigator.core.HomeDetailCache
 import app.navigator.core.Lucide
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
@@ -79,17 +81,9 @@ import app.navigator.ui.theme.Palette
 import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 // MARK: Poster card
 
@@ -149,9 +143,9 @@ fun MediaCard(
 
   // a textless poster and logo found for a title that carries none.
   // read the memory cache synchronously so remounts and rail recycling never flash the uncomposed poster.
-  val artworkCacheKey = artworkTitle?.let { "${it.kind.rawValue}:${it.id}-$tmdbRevision" }
+  val artworkCacheKey = artworkTitle?.let { CardArtworkCache.key(it.kind, it.id, tmdbRevision) }
   var foundArtwork by remember(artworkCacheKey) {
-    mutableStateOf(artworkCacheKey?.let(CardArtworkCache::cached))
+    mutableStateOf(artworkCacheKey?.let(CardArtworkCache.shared::cached))
   }
   var resolving by remember { mutableStateOf(false) }
   var playError by remember { mutableStateOf<String?>(null) }
@@ -170,7 +164,7 @@ fun MediaCard(
       return@LaunchedEffect
     }
     val key = artworkCacheKey ?: return@LaunchedEffect
-    val found = CardArtworkCache.artwork(key) { runCatchingCancellable { client.cardArtwork(title) }.getOrNull() }
+    val found = CardArtworkCache.shared.artwork(key) { runCatchingCancellable { client.cardArtwork(title) }.getOrNull() }
     // swap in the textless poster or crop only once it can draw on the
     // first frame, so the card never blanks between the two posters.
     val poster = found?.textlessPoster ?: found?.takeIf { it.logo != null }?.textlessBackdrop?.let(PosterCrop::url)
@@ -444,59 +438,6 @@ private fun SkeletonBar(width: Dp, height: Dp, line: Dp) {
   }
 }
 
-/**
- * Card artwork lookups for titles without a textless poster, shared by
- * every card, so a title in several rows looks up once. A failed lookup is
- * not kept, so the next card tries again.
- */
-object CardArtworkCache {
-  private val mutex = Mutex()
-  private val found = ConcurrentHashMap<String, CardArtwork>()
-  private val pending = HashMap<String, Deferred<CardArtwork?>>()
-
-  // lookups outlive the card that started them, so a card scrolled away still fills the cache.
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-  /** Returns the cached lookup synchronously, so remounted cards draw composed art on their first frame. */
-  fun cached(key: String): CardArtwork? = found[key]
-
-  suspend fun artwork(key: String, lookup: suspend () -> CardArtwork?): CardArtwork? {
-    found[key]?.let { return it }
-    val task = mutex.withLock {
-      found[key]?.let { return it }
-      pending.getOrPut(key) { scope.async { lookup() } }
-    }
-    val artwork = task.await()
-    mutex.withLock {
-      if (pending[key] === task) pending.remove(key)
-      if (artwork != null) {
-        if (found.size >= 600) found.clear()
-        found[key] = artwork
-      }
-    }
-    return artwork
-  }
-}
-
-/**
- * In-memory cache of Home provider details keyed by title and revision, so
- * returning from a pushed page or recycling a rail card draws the selected
- * provider's backdrop and wordmark on its first frame instead of flashing
- * the unmerged summary.
- */
-object HomeDetailCache {
-  private val entries = ConcurrentHashMap<String, CatalogTitle>()
-
-  private fun key(kind: CatalogKind, id: String, revision: Int): String = "${kind.rawValue}:$id-$revision"
-
-  fun cached(kind: CatalogKind, id: String, revision: Int): CatalogTitle? = entries[key(kind, id, revision)]
-
-  fun put(title: CatalogTitle, revision: Int) {
-    if (entries.size >= 400) entries.clear()
-    entries[key(title.kind, title.id, revision)] = title
-  }
-}
-
 // MARK: Continue Watching card
 
 /**
@@ -529,7 +470,7 @@ fun ContinueCard(
 
   val height = (width.value * 9 / 16).roundToInt().dp
   val cachedDetail = remember(entry.id, titleRevision) {
-    HomeDetailCache.cached(entry.entry.title.kind, entry.entry.title.id, titleRevision)
+    HomeDetailCache.shared.cached(entry.entry.title.kind, entry.entry.title.id, titleRevision)
   }
   var detail by remember(entry.id, titleRevision) { mutableStateOf(cachedDetail) }
   LaunchedEffect(entry.id, titleRevision) {
@@ -729,11 +670,11 @@ suspend fun CatalogEntry.loadHomeDetail(metadata: MetadataClient, update: suspen
   // server's copy and artwork. a provider copy would replace them.
   if (metadata.usesLibraryMetadata && libraryItemID != null) return
   runCatchingCancellable { metadata.cachedTitle(kind = title.kind, imdbID = title.id) }.getOrNull()?.let {
-    HomeDetailCache.put(it, metadata.titleRevision)
+    HomeDetailCache.shared.put(it, metadata.titleRevision)
     update(it)
   }
   runCatchingCancellable { metadata.title(kind = title.kind, imdbID = title.id) }.getOrNull()?.let {
-    HomeDetailCache.put(it, metadata.titleRevision)
+    HomeDetailCache.shared.put(it, metadata.titleRevision)
     update(it)
   }
 }
