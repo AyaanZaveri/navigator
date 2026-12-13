@@ -83,7 +83,7 @@ import app.navigator.core.TitlePerson
 import app.navigator.core.Wordmark
 import app.navigator.core.WordmarkAnalysis
 import app.navigator.core.downloadAccount
-import app.navigator.core.loadMediaSources
+import app.navigator.core.PlaybackPrefetchPolicy
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.ArtworkQuality
@@ -113,6 +113,7 @@ import app.navigator.ui.downloads.records
 import app.navigator.ui.downloads.rememberDownloadManager
 import app.navigator.ui.downloads.rememberTitleDownloadState
 import app.navigator.ui.downloads.titleDownloadAction
+import app.navigator.player.PlaybackPrefetch
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.TitleArtwork
 import app.navigator.ui.signin.SignInSheet
@@ -127,10 +128,8 @@ import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
 import app.navigator.ui.theme.rememberLayoutMetrics
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * A movie or show page (`mobile/components/details/media-detail-screen.tsx`),
@@ -249,8 +248,8 @@ internal fun TitlePage(
     resolvingPlay = fromPlay
     scope.launch {
       val selection = try {
-        // the playback info body is read off the main thread.
-        withContext(Dispatchers.IO) { current.loadMediaSources(target) }
+        // ready already when the page prefetched it; a fresh request reads its body off the main thread.
+        PlaybackPrefetch.versions(target, current)
       } catch (cancel: CancellationException) {
         throw cancel
       } catch (_: Exception) {
@@ -283,6 +282,22 @@ internal fun TitlePage(
     }
   }
   val intent = if (access == null) StreamIntent.playDefault else StreamIntent.automatic
+
+  // play's lookup and first bytes start once the page has been open a
+  // moment. it waits while the player is up: an advance moves play onto
+  // the episode already playing, and warming it again would compete with
+  // its stream. closing the player runs it again for the new resume point.
+  val playing by router.playback.request.collectAsStateWithLifecycle()
+  val playTarget = state.playTarget
+  LaunchedEffect(playTarget?.id, playing == null, service) {
+    val target = playTarget ?: return@LaunchedEffect
+    val current = service ?: return@LaunchedEffect
+    val prefetch = PlaybackPrefetch.shared ?: return@LaunchedEffect
+    if (access != null || playing != null || !prefetch.allowed(container.playbackPreferences.prefetchPlayback.value)) return@LaunchedEffect
+    // a quick pass through the page costs nothing; leaving sooner cancels the wait.
+    delay(PlaybackPrefetchPolicy.titleDwell)
+    PlaybackPrefetch.prepare(target, sourceID = null, service = current)
+  }
 
   // several versions to download open the Streams page in download mode, so you choose a file on the
   // same cards, with the file names, as for Play (swift TitleScreen). a batch keeps the show's artwork.

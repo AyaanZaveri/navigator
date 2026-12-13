@@ -80,10 +80,10 @@ import app.navigator.core.MetadataClient
 import app.navigator.core.SeriesEpisode
 import app.navigator.core.StreamSelection
 import app.navigator.core.downloadAccount
-import app.navigator.core.loadMediaSources
 import app.navigator.platform.HapticsService
 import app.navigator.platform.LocalHaptics
 import app.navigator.platform.downloads.rememberNotificationPermissionRequest
+import app.navigator.player.PlaybackPrefetch
 import app.navigator.ui.components.AnchoredMenu
 import app.navigator.ui.components.MenuDivider
 import app.navigator.ui.navigation.AppTab
@@ -165,7 +165,8 @@ class TitleDownloadState(private val context: Context) : ViewModel() {
     haptics.play(HapticFeedback.impact)
     viewModelScope.launch {
       try {
-        val selection = service.loadMediaSources(item)
+        // ready already when the title page prefetched it.
+        val selection = PlaybackPrefetch.versions(item, service)
         _findingVersions.update { it - item.id }
         if (selection.sources.size > 1) {
           _versionChoice.value = DownloadVersionChoice(item = item, selection = selection)

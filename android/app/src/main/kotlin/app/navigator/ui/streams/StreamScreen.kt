@@ -115,6 +115,7 @@ import app.navigator.core.JellyfinService
 import app.navigator.core.Lucide
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
+import app.navigator.core.PlaybackPrefetchPolicy
 import app.navigator.core.StreamLayout
 import app.navigator.core.StreamSelection
 import app.navigator.core.TitleLayout
@@ -122,6 +123,7 @@ import app.navigator.core.WordmarkAnalysis
 import app.navigator.core.downloadAccount
 import app.navigator.core.loadMediaSources
 import app.navigator.platform.LocalHaptics
+import app.navigator.player.PlaybackPrefetch
 import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BackControl
@@ -169,6 +171,9 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -265,6 +270,23 @@ internal fun StreamScreen(
         model.pane.seekTo(gesture.latestEvent.progress.coerceIn(0f, 1f), targetState = false)
       }
     }
+  }
+
+  // the top of the list is what most people pick: look those streams up
+  // and warm their first bytes while the list is read. filters change the
+  // top, so they restart it. download pages skip it.
+  LaunchedEffect(model, service) {
+    val current = service ?: return@LaunchedEffect
+    val prefetch = PlaybackPrefetch.shared ?: return@LaunchedEffect
+    val preferences = container?.playbackPreferences ?: return@LaunchedEffect
+    if (request.purpose != StreamRequest.Purpose.play) return@LaunchedEffect
+    snapshotFlow { model.results.take(PlaybackPrefetchPolicy.streamCount).map { it.id } }
+      .distinctUntilChanged()
+      .collectLatest { top ->
+        if (top.isEmpty() || !prefetch.allowed(preferences.prefetchPlayback.value)) return@collectLatest
+        delay(PlaybackPrefetchPolicy.streamDwell)
+        for (id in top) PlaybackPrefetch.prepare(request.item, sourceID = id, service = current)
+      }
   }
 
   val density = LocalDensity.current.density

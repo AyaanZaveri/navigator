@@ -419,11 +419,21 @@ class PlayerModel(
           readyPrepared.streamingQuality == streamingQuality &&
           (readyPrepared.mediaSourceID == mediaSourceID || mediaSourceID == null)
         ) {
-          // loaded while the last episode played.
+          // loaded while the last episode played. its opening bytes may
+          // still be downloading; finishing them beats a second connection.
           prepared = prepared?.copy(session = null)
+          environment.joinNextWarm(readyPrepared, item.name)
           readyPrepared
         } else {
-          environment.playbackSession(item, engine.client, mediaSourceID, streamingQuality)
+          // looked up (and its bytes warmed) while the title page or stream
+          // list was open. a quality change reopens at a new position, so it
+          // asks the server.
+          val early = if (qualityResume == null) {
+            environment.prefetchedSession(item, engine.client, mediaSourceID, streamingQuality)
+          } else {
+            null
+          }
+          early ?: environment.playbackSession(item, engine.client, mediaSourceID, streamingQuality)
         }
         val resume = qualityResume
         val override = environment.debugStartOverride(item.id, session.durationSeconds)
@@ -1287,6 +1297,8 @@ class PlayerModel(
         environment.playbackSession(next, PlaybackClient.aether, episode.mediaSourceID, values.streamingQuality)
       }.getOrNull()
       if (session != null) {
+        // the debrid link's first byte takes 2 to 3 s; spend it now.
+        environment.warmNext(session, next.name)
         var plan: List<SkipSegment>? = null
         runCatchingCancellable { environment.segments(next, session, values).collect { plan = it } }
         episode = episode.copy(session = session, segments = plan)
