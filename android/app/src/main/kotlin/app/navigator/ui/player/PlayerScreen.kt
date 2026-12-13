@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.navigator.core.player.PlayerChapter
 import app.navigator.core.player.PlayerLayoutMetrics
+import app.navigator.core.player.PlayerTimelineMath
+import app.navigator.player.MediaMetadataOriginSession
 import app.navigator.player.PlayerDrawer
 import app.navigator.player.PlayerUiState
 import app.navigator.ui.player.components.LocalPlayerBackdrop
@@ -48,6 +50,7 @@ import app.navigator.ui.player.components.PlayerIconView
 import app.navigator.ui.player.components.PlayerLoadingView
 import app.navigator.ui.player.components.PlayerMotion
 import app.navigator.ui.player.components.PlayerQualityPicker
+import app.navigator.ui.player.components.PlayerScrubPreviewFrame
 import app.navigator.ui.player.components.PlayerSeekFeedback
 import app.navigator.ui.player.components.PlayerSkipPill
 import app.navigator.ui.player.components.PlayerSyncKind
@@ -122,6 +125,7 @@ import app.navigator.player.PlayerEvent
 import app.navigator.player.PlayerModel
 import app.navigator.player.PlayerRun
 import app.navigator.player.PlayerSessionBridge
+import app.navigator.player.PlayerThumbnail
 import app.navigator.player.PreparedEpisode
 import app.navigator.player.upNextLine
 import app.navigator.ui.navigation.PlaybackRequest
@@ -291,12 +295,18 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
         bottomFraction = subtitleBottomFraction(layout, maxHeight.value.toDouble(), raised = state.controlsVisible && live && !pictureInPicture.active),
       )
       if (!pictureInPicture.active) {
+        val videoAspect = if (videoSize.width > 0 && videoSize.height > 0) {
+          (videoSize.width * videoSize.pixelWidthHeightRatio) / videoSize.height
+        } else {
+          16f / 9f
+        }
         PlayerOverlay(
           state = state,
           model = model,
           layout = layout,
           width = maxWidth,
           height = maxHeight,
+          videoAspect = videoAspect,
           pictureInPicture = pictureInPicture,
           onClose = ::close,
         )
@@ -325,6 +335,7 @@ private fun BoxScope.PlayerOverlay(
   layout: PlayerLayoutMetrics,
   width: Dp,
   height: Dp,
+  videoAspect: Float,
   pictureInPicture: PlayerPictureInPictureState,
   onClose: () -> Unit,
 ) {
@@ -333,6 +344,20 @@ private fun BoxScope.PlayerOverlay(
   val metadata = remember(model) { model.title.toMetadata() }
   val chapters = remember(state.chapters) { state.timelineChapters() }
   val density = LocalDensity.current
+  // match native keyframe decode width to the preview's actual pixel width, capped at 640px.
+  val previewWidthPx = remember(width, height, layout.horizontalInset, videoAspect, density.density) {
+    val trackWidthDp = (width.value.toDouble() - layout.horizontalInset * 2.0).coerceAtLeast(0.0)
+    val previewDp = PlayerTimelineMath.scrubPreviewSize(
+      trackWidth = trackWidthDp,
+      windowHeight = height.value.toDouble(),
+      frameWidth = videoAspect.toDouble(),
+      frameHeight = 1.0,
+    ).width
+    MediaMetadataOriginSession.decodeWidthPx(previewDp, density.density)
+  }
+  LaunchedEffect(model, previewWidthPx) {
+    model.setPreviewDecodeWidth(previewWidthPx)
+  }
   var cardSize by remember(model) { mutableStateOf(IntSize.Zero) }
   val cardWidth = with(density) { cardSize.width.toDp().value.toDouble() }
   val cardHeight = with(density) { cardSize.height.toDp().value.toDouble() }
@@ -383,6 +408,18 @@ private fun BoxScope.PlayerOverlay(
     layout = layout,
     speedMenuOpen = state.speedMenuOpen,
     windowHeight = height,
+    previewAspect = videoAspect,
+    scrubPreview = {
+      val preview by model.scrubPreview.collectAsStateWithLifecycle()
+      // keep the last frame visible while the preview box fades out on release.
+      val lastFrame = remember { arrayOfNulls<PlayerThumbnail>(1) }
+      if (state.scrubbing) lastFrame[0] = preview.image
+      val frame = if (state.scrubbing) preview.image else lastFrame[0]
+      PlayerScrubPreviewFrame(
+        image = frame?.image,
+        loading = state.scrubbing && preview.loading,
+      )
+    },
     topTrailing = if (live && pictureInPicture.available) {
       {
         PlayerChromeButton(

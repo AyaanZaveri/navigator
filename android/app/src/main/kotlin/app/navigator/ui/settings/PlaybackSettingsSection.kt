@@ -35,6 +35,7 @@ internal data class PlaybackValues(
   val onlineSkipTimingsEnabled: Boolean,
   val enabledOnlineSources: Set<SkipSegment.Source>,
   val prefetchPlayback: Boolean,
+  val preferTrickplay: Boolean,
 ) {
   fun action(kind: SkipSegment.Kind): SkipSegmentAction =
     actions[kind] ?: PlaybackPreferenceValues.defaultActions[kind] ?: SkipSegmentAction.off
@@ -49,7 +50,8 @@ internal fun collectPlaybackValues(preferences: PlaybackPreferences): PlaybackVa
   val online by preferences.onlineSkipTimingsEnabled.collectAsStateWithLifecycle()
   val sources by preferences.enabledOnlineSources.collectAsStateWithLifecycle()
   val prefetch by preferences.prefetchPlayback.collectAsStateWithLifecycle()
-  return PlaybackValues(stillWatching, quality, actions, online, sources, prefetch)
+  val preferTrickplay by preferences.preferTrickplay.collectAsStateWithLifecycle()
+  return PlaybackValues(stillWatching, quality, actions, online, sources, prefetch, preferTrickplay)
 }
 
 /**
@@ -80,6 +82,7 @@ internal fun LazyListScope.playbackSettingsSections(
   skipActionsSection(resources, menu, haptics, preferences, values)
   onlineSkipTimingsSection(resources, preferences, values)
   prefetchSection(resources, preferences, values)
+  trickplaySection(resources, preferences, values)
 }
 
 /**
@@ -259,6 +262,25 @@ private fun LazyListScope.prefetchSection(
       label = resources.getString(R.string.settings_prefetch),
       checked = values.prefetchPlayback,
       onChange = preferences::setPrefetchPlayback,
+    )
+  }
+}
+
+/**
+ * "Prefer trickplay": use Jellyfin's server-generated tile sheets when present,
+ * falling back to video keyframes otherwise. On by default.
+ */
+private fun LazyListScope.trickplaySection(
+  resources: Resources,
+  preferences: PlaybackPreferences,
+  values: PlaybackValues,
+) {
+  groupedSection(key = "trickplay", footer = resources.getString(R.string.settings_prefer_trickplay_footer)) {
+    toggleRow(
+      key = "trickplay",
+      label = resources.getString(R.string.settings_prefer_trickplay),
+      checked = values.preferTrickplay,
+      onChange = preferences::setPreferTrickplay,
     )
   }
 }

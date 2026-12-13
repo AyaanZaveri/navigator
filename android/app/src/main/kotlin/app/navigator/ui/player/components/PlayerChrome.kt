@@ -410,6 +410,7 @@ fun PlayerBottomBar(
       onSeekBy = actions.onSeekBy,
       onToggleTimeDisplay = actions.onToggleTimeDisplay,
       visible = controlsVisible,
+      tablet = layout.tablet,
       windowHeight = windowHeight,
       previewAspect = previewAspect,
       scrubPreview = scrubPreview,

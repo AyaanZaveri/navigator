@@ -99,7 +99,7 @@ class PlayerChromeBindingTest {
   }
 
   @Test
-  fun `timeline carries the clock, marks and the time toggle with previews off`() {
+  fun `timeline carries the clock, marks, previews flag and the time toggle`() {
     val state = base.copy(
       position = 120.0, buffered = 300.0, showTotalDuration = true,
       chapters = listOf(PlayerChapterItem(0, null, 0.0), PlayerChapterItem(1, " Lumon ", 610.0, "https://x/1.jpg")),
@@ -115,6 +115,7 @@ class PlayerChromeBindingTest {
     assertEquals(1, timeline.segments.size)
     assertTrue(timeline.showTotalDuration)
     assertFalse(timeline.previewsEnabled)
+    assertTrue(state.copy(previewsEnabled = true).timelineState(chapters).previewsEnabled)
     assertEquals(0, state.activeChapterIndex(chapters))
     assertEquals(1, state.copy(position = 700.0).activeChapterIndex(chapters))
   }

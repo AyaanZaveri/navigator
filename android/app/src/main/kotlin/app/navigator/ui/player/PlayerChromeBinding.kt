@@ -98,8 +98,7 @@ internal fun PlayerUiState.timelineState(chapters: List<PlayerChapter>): PlayerT
   segments = timelineSegments,
   canSeek = canSeek,
   showTotalDuration = showTotalDuration,
-  // no keyframe reader yet: the scrub shows the small time bubble.
-  previewsEnabled = false,
+  previewsEnabled = previewsEnabled,
 )
 
 /** The chapter under the playhead, for the drawer's selected row. */
