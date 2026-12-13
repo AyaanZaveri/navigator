@@ -12,10 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -23,12 +21,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -57,8 +51,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.navigator.LocalAppContainer
 import app.navigator.R
@@ -82,7 +74,7 @@ import app.navigator.ui.components.homeItem
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.LocalTabBarClearance
-import app.navigator.ui.signin.SignInScreen
+import app.navigator.ui.signin.SignInSheet
 import app.navigator.ui.theme.LayoutMetrics
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
@@ -189,12 +181,10 @@ fun HomeScreen() {
     }
   }
 
-  if (showsSignIn) {
-    SignInPresentation(roomy = metrics.isRoomy) {
-      showsSignIn = false
-      offeredSignIn = true
-      settings.setBoolean(signInOfferedKey, true)
-    }
+  SignInSheet(visible = showsSignIn) {
+    showsSignIn = false
+    offeredSignIn = true
+    settings.setBoolean(signInOfferedKey, true)
   }
 }
 
@@ -465,40 +455,6 @@ private fun HomeLoadingRail(metrics: LayoutMetrics, modifier: Modifier = Modifie
       horizontalArrangement = Arrangement.spacedBy(metrics.railSpacing),
     ) {
       repeat(cards) { PosterCardSkeleton(width = metrics.posterWidth, subtitle = false) }
-    }
-  }
-}
-
-/**
- * Presents [SignInScreen] as mobile does: a bottom sheet on phones and a
- * dialog on roomy windows. [onDismiss] runs once the sheet has slid away.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SignInPresentation(roomy: Boolean, onDismiss: () -> Unit) {
-  val palette = NavigatorTheme.palette
-  if (roomy) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-      Box(
-        Modifier
-          .padding(Spacing.xxl)
-          .widthIn(max = 480.dp)
-          .clip(RoundedCornerShape(Radius.plate))
-          .background(palette.background)
-          .imePadding(),
-      ) {
-        SignInScreen(onDismiss = onDismiss)
-      }
-    }
-  } else {
-    // hidden first, so the sheet slides up; no half-open stop, so the form shows whole.
-    val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    val scope = rememberCoroutineScope()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = palette.background) {
-      SignInScreen(
-        onDismiss = { scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() } },
-        modifier = Modifier.imePadding(),
-      )
     }
   }
 }
