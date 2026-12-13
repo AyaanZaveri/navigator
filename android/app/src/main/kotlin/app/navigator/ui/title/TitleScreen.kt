@@ -88,6 +88,7 @@ import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BackControl
+import app.navigator.ui.components.ElasticOverscrollEffect
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.HorizontalRail
 import app.navigator.ui.components.ImagePipeline
@@ -100,8 +101,11 @@ import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.TitleWordmark
 import app.navigator.ui.components.artworkURL
 import app.navigator.ui.components.blurTarget
+import app.navigator.ui.components.elasticBackdrop
+import app.navigator.ui.components.elasticContent
 import app.navigator.ui.components.mediaSummary
 import app.navigator.ui.components.rememberBlurTarget
+import app.navigator.ui.components.rememberElasticOverscroll
 import app.navigator.ui.downloads.records
 import app.navigator.ui.downloads.rememberDownloadManager
 import app.navigator.ui.downloads.rememberTitleDownloadState
@@ -346,6 +350,7 @@ internal fun TitlePage(
         request(episode.item, StreamIntent.choose)
       }) else null,
       isChoosing = resolvingPlay,
+      elasticEnabled = streams == null && !showsSignIn,
     )
 
     StreamPageHost(
@@ -406,6 +411,7 @@ internal fun TitlePageContent(
   onChooseStream: (() -> Unit)? = null,
   onChooseVersion: ((SeriesEpisode) -> Unit)? = null,
   isChoosing: Boolean = false,
+  elasticEnabled: Boolean = true,
 ) {
   val metrics = rememberLayoutMetrics()
   val density = LocalDensity.current
@@ -421,6 +427,7 @@ internal fun TitlePageContent(
   val page = remember(metrics, topInset, logo) { TitlePageGeometry(metrics, topInset, logo) }
   val scroll = rememberScrollState()
   val header = remember(scroll) { TitleHeaderState(scroll) }
+  val overscroll = rememberElasticOverscroll(artworkHeight = page.artworkHeight, enabled = elasticEnabled)
   val waitsForPlainTitle = plainTitle == null && state.isLoadingDetails
 
   Box(
@@ -432,7 +439,7 @@ internal fun TitlePageContent(
     Column(
       Modifier
         .fillMaxSize()
-        .verticalScroll(scroll)
+        .verticalScroll(scroll, overscrollEffect = overscroll)
         // the scrolled content's own coordinates, so the wordmark's frame never depends on the scroll offset.
         .onPlaced { header.placeContent(it, density.density) }
         .testTag("title-scroll"),
@@ -445,6 +452,7 @@ internal fun TitlePageContent(
         backdropURL = backdropURL(maxOf(page.metrics.width.value, page.artworkHeight.value * 16 / 9).toDouble() * density.density),
         plainTitle = plainTitle,
         waitsForPlainTitle = waitsForPlainTitle,
+        overscroll = overscroll,
       )
       TitleDetailsSection(
         state = state,
@@ -464,7 +472,9 @@ internal fun TitlePageContent(
         onChooseVersion = onChooseVersion,
         isChoosing = isChoosing,
         // pushed pages cover the tab bar, so only the navigation bar is cleared.
-        modifier = Modifier.padding(bottom = metrics.endClearance(bottomInset)),
+        modifier = Modifier
+          .elasticContent(overscroll)
+          .padding(bottom = metrics.endClearance(bottomInset)),
       )
     }
     TitleToolbar(
@@ -562,6 +572,7 @@ private fun TitleHero(
   backdropURL: String?,
   plainTitle: PlainLogoTitle?,
   waitsForPlainTitle: Boolean,
+  overscroll: ElasticOverscrollEffect? = null,
 ) {
   val density = LocalDensity.current.density
   val palette = NavigatorTheme.palette
@@ -575,7 +586,9 @@ private fun TitleHero(
       url = backdropURL,
       identity = state.item.id,
       // on tall roomy windows the fade runs past the wordmark without moving it.
-      modifier = Modifier.overhang(page.artworkHeight + page.overlap - 4.dp),
+      modifier = Modifier
+        .overhang(page.artworkHeight + page.overlap - 4.dp)
+        .elasticBackdrop(overscroll),
     )
     val progress = remember(header, page) { derivedStateOf { header.progress(page.toolbar.height, density).title } }
     val hidden by remember(progress) { derivedStateOf { progress.value >= 0.5 } }
@@ -600,8 +613,11 @@ private fun TitleHero(
         fallbackRole = TypeRole.detailWordmarkFallback,
         modifier = Modifier
           .onPlaced { header.placeWordmark(it, density) }
-          // the wordmark fades out as the compact title fades in.
-          .graphicsLayer { alpha = 1f - progress.value.toFloat() }
+          // the wordmark fades out as the compact title fades in, and travels with the elastic pull.
+          .graphicsLayer {
+            alpha = 1f - progress.value.toFloat()
+            translationY = overscroll?.offsetYPx ?: 0f
+          }
           .then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier)
           .testTag("title-name"),
       )
@@ -611,6 +627,7 @@ private fun TitleHero(
       Modifier
         .align(Alignment.BottomStart)
         .offset(y = page.overlap)
+        .elasticContent(overscroll)
         .fillMaxWidth()
         .height(5.dp)
         .background(palette.background),
@@ -629,8 +646,8 @@ private fun Modifier.overhang(height: Dp): Modifier = layout { measurable, const
 
 /**
  * The title backdrop. Scrolling up moves the image slower than the page,
- * under the fixed fade (none under reduce motion). A pull past the top uses
- * Android's own overscroll stretch.
+ * under the fixed fade (none under reduce motion). A pull past the top
+ * scales the artwork from its top edge through [ElasticOverscrollEffect].
  */
 @Composable
 private fun TitleBackdrop(header: TitleHeaderState, url: String?, identity: String, modifier: Modifier = Modifier) {
@@ -776,6 +793,7 @@ private fun TitleDetailsSection(
   onChooseStream: (() -> Unit)? = null,
   onChooseVersion: ((SeriesEpisode) -> Unit)? = null,
   isChoosing: Boolean = false,
+  elasticEnabled: Boolean = true,
 ) {
   val metrics = page.metrics
   val roomy = page.roomy

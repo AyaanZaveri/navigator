@@ -110,6 +110,7 @@ import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BackControl
 import app.navigator.ui.components.CardMenuDefaults
+import app.navigator.ui.components.ElasticOverscrollEffect
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.ImagePipeline
 import app.navigator.ui.components.LucideIcon
@@ -125,6 +126,9 @@ import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.TitleWordmark
 import app.navigator.ui.components.artworkURL
 import app.navigator.ui.components.cardMenuButton
+import app.navigator.ui.components.elasticBackdrop
+import app.navigator.ui.components.elasticContent
+import app.navigator.ui.components.rememberElasticOverscroll
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.Motion
@@ -398,6 +402,7 @@ internal fun DownloadedTitleContent(
   val page = remember(metrics, topInset, logo) { TitlePageGeometry(metrics, topInset, logo) }
   val scroll = rememberScrollState()
   val header = remember(scroll) { TitleHeaderState(scroll) }
+  val overscroll = rememberElasticOverscroll(artworkHeight = page.artworkHeight)
 
   Box(
     Modifier
@@ -408,10 +413,10 @@ internal fun DownloadedTitleContent(
     Column(
       Modifier
         .fillMaxSize()
-        .verticalScroll(scroll)
+        .verticalScroll(scroll, overscrollEffect = overscroll)
         .onPlaced { header.placeContent(it, density.density) },
     ) {
-      DownloadedHero(title, displayName, page, header, logoURL, plainTitle, backdropSources)
+      DownloadedHero(title, displayName, page, header, logoURL, plainTitle, backdropSources, overscroll)
       DownloadedDetails(
         title = title,
         state = state,
@@ -426,7 +431,9 @@ internal fun DownloadedTitleContent(
         onRemove = onRemove,
         downloadPill = downloadPill,
         // pushed pages cover the tab bar, so only the navigation bar is cleared.
-        modifier = Modifier.padding(bottom = metrics.endClearance(bottomInset) + Spacing.l),
+        modifier = Modifier
+          .elasticContent(overscroll)
+          .padding(bottom = metrics.endClearance(bottomInset) + Spacing.l),
       )
     }
     DownloadedToolbar(header, page, displayName, logoURL, plainTitle, onBack)
@@ -442,6 +449,7 @@ private fun DownloadedHero(
   logoURL: String?,
   plainTitle: PlainLogoTitle?,
   backdropSources: List<String>,
+  overscroll: ElasticOverscrollEffect? = null,
 ) {
   val density = LocalDensity.current.density
   val palette = NavigatorTheme.palette
@@ -464,6 +472,7 @@ private fun DownloadedHero(
       parallax = parallax,
       modifier = Modifier
         .overhang(page.artworkHeight + page.overlap - 4.dp)
+        .elasticBackdrop(overscroll)
         .then(
           if (!dark) {
             Modifier
@@ -505,8 +514,11 @@ private fun DownloadedHero(
         fallbackRole = TypeRole.detailWordmarkFallback,
         modifier = Modifier
           .onPlaced { header.placeWordmark(it, density) }
-          // the wordmark fades out as the compact title fades in.
-          .graphicsLayer { alpha = 1f - progress.value.toFloat() }
+          // the wordmark fades out as the compact title fades in, and travels with the elastic pull.
+          .graphicsLayer {
+            alpha = 1f - progress.value.toFloat()
+            translationY = overscroll?.offsetYPx ?: 0f
+          }
           .then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier)
           .testTag("downloaded-title-name"),
       )
@@ -516,6 +528,7 @@ private fun DownloadedHero(
       Modifier
         .align(Alignment.BottomStart)
         .offset(y = page.overlap)
+        .elasticContent(overscroll)
         .fillMaxWidth()
         .height(5.dp)
         .background(palette.background),

@@ -90,6 +90,7 @@ import app.navigator.core.Route
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.ArtworkQuality
+import app.navigator.ui.components.ElasticOverscrollEffect
 import app.navigator.ui.components.GlassFallback
 import app.navigator.ui.components.GlassIconButton
 import app.navigator.ui.components.HomeDetailCache
@@ -103,6 +104,8 @@ import app.navigator.ui.components.PlayActionLabel
 import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.TitleWordmark
 import app.navigator.ui.components.catalogTitleArtwork
+import app.navigator.ui.components.elasticBackdrop
+import app.navigator.ui.components.elasticContent
 import app.navigator.ui.components.focusRing
 import app.navigator.ui.components.glassSurface
 import app.navigator.ui.components.homeItem
@@ -152,6 +155,7 @@ internal fun HeroCarousel(
   signIn: () -> Unit,
   modifier: Modifier = Modifier,
   scrolled: () -> Float = { 0f },
+  overscroll: ElasticOverscrollEffect? = null,
   onLongPress: ((CatalogEntry) -> Unit)? = null,
 ) {
   val inspection = LocalInspectionMode.current
@@ -323,6 +327,7 @@ internal fun HeroCarousel(
       Modifier
         .fillMaxWidth()
         .height(artworkHeight)
+        .elasticBackdrop(overscroll)
         .clipToBounds()
         .clearAndSetSemantics {},
     ) {
@@ -390,6 +395,7 @@ internal fun HeroCarousel(
       Modifier
         .align(Alignment.BottomCenter)
         .fillMaxWidth()
+        .elasticContent(overscroll)
         .padding(horizontal = metrics.heroPadding)
         .padding(bottom = metrics.heroBottomGap),
       horizontalAlignment = if (wide) Alignment.Start else Alignment.CenterHorizontally,

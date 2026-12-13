@@ -70,7 +70,9 @@ import app.navigator.ui.components.MediaSection
 import app.navigator.ui.components.NavigatorButton
 import app.navigator.ui.components.PosterCardSkeleton
 import app.navigator.ui.components.ProgressiveArtwork
+import app.navigator.ui.components.elasticContent
 import app.navigator.ui.components.homeItem
+import app.navigator.ui.components.rememberElasticOverscroll
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.LocalTabBarClearance
@@ -176,6 +178,7 @@ fun HomeScreen() {
         store = store,
         signedIn = service != null && store === next,
         metrics = metrics,
+        elasticEnabled = !showsSignIn,
         signIn = { showsSignIn = true },
       )
     }
@@ -190,7 +193,13 @@ fun HomeScreen() {
 
 /** One store's feed: its rows, retry and Continue Watching removal. */
 @Composable
-private fun HomeStoreFeed(store: HomeStore, signedIn: Boolean, metrics: LayoutMetrics, signIn: () -> Unit) {
+private fun HomeStoreFeed(
+  store: HomeStore,
+  signedIn: Boolean,
+  metrics: LayoutMetrics,
+  elasticEnabled: Boolean,
+  signIn: () -> Unit,
+) {
   val container = LocalAppContainer.current
   val content by store.content.collectAsStateWithLifecycle()
   val error by store.error.collectAsStateWithLifecycle()
@@ -229,6 +238,7 @@ private fun HomeStoreFeed(store: HomeStore, signedIn: Boolean, metrics: LayoutMe
       }
     },
     signIn = signIn,
+    elasticEnabled = elasticEnabled,
   )
 
   removalError?.let { message ->
@@ -258,6 +268,7 @@ internal fun HomeFeed(
   signIn: () -> Unit,
   modifier: Modifier = Modifier,
   listState: LazyListState = rememberLazyListState(),
+  elasticEnabled: Boolean = true,
 ) {
   val router = if (LocalInspectionMode.current) null else LocalAppRouter.current
   val reduceMotion = NavigatorTheme.reduceMotion
@@ -273,6 +284,8 @@ internal fun HomeFeed(
   val scrolled = remember(listState) {
     { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else 0f }
   }
+  val heroArtworkHeight = if (heroState == HomeHeroState.carousel) (metrics.heroHeight - 4.dp).coerceAtLeast(1.dp) else 0.dp
+  val overscroll = rememberElasticOverscroll(artworkHeight = heroArtworkHeight, enabled = elasticEnabled)
 
   LaunchedEffect(router, listState) {
     router?.reselections?.collect { tab -> if (tab == AppTab.home) listState.animateScrollToItem(0) }
@@ -280,6 +293,7 @@ internal fun HomeFeed(
 
   LazyColumn(
     state = listState,
+    overscrollEffect = overscroll,
     modifier = modifier
       .fillMaxSize()
       .testTag("home"),
@@ -293,19 +307,22 @@ internal fun HomeFeed(
           metrics = metrics,
           signIn = signIn,
           scrolled = scrolled,
+          overscroll = overscroll,
         )
         HomeHeroState.error -> HomeMessage(
           title = stringResource(if (signedIn) R.string.home_error_library else R.string.home_error_featured),
           message = stringResource(R.string.home_error_message),
+          modifier = Modifier.elasticContent(overscroll),
         ) {
           NavigatorButton(onClick = onRetry, modifier = Modifier.testTag("home-retry")) {
             Text(stringResource(R.string.home_retry))
           }
         }
-        HomeHeroState.loading -> HomeLoadingHero(metrics)
+        HomeHeroState.loading -> HomeLoadingHero(metrics, Modifier.elasticContent(overscroll))
         HomeHeroState.empty -> HomeMessage(
           title = stringResource(if (signedIn) R.string.home_empty_library else R.string.home_empty_public),
           message = if (signedIn) stringResource(R.string.home_empty_library_message) else null,
+          modifier = Modifier.elasticContent(overscroll),
         )
       }
     }
@@ -321,7 +338,9 @@ internal fun HomeFeed(
             key = { it.id },
             contentType = { "continue" },
             gutter = metrics.homeRailGutter,
-            modifier = Modifier.padding(top = firstRailGap, bottom = 16.dp),
+            modifier = Modifier
+              .elasticContent(overscroll)
+              .padding(top = firstRailGap, bottom = 16.dp),
           ) { entry ->
             ContinueCard(
               entry = entry,
@@ -349,7 +368,9 @@ internal fun HomeFeed(
           contentType = { "poster" },
           gutter = metrics.homeRailGutter,
           // rails keep 4dp under the cards for the press.
-          modifier = Modifier.padding(top = if (index == 0) firstRailGap else railGap, bottom = 4.dp),
+          modifier = Modifier
+            .elasticContent(overscroll)
+            .padding(top = if (index == 0) firstRailGap else railGap, bottom = 4.dp),
         ) { entry ->
           // a title the library lacks opens the provider's title page.
           MediaCard(
@@ -365,7 +386,12 @@ internal fun HomeFeed(
       }
     } else if (error == null) {
       item(key = "loading-rail", contentType = "loading-rail") {
-        HomeLoadingRail(metrics, Modifier.padding(top = firstRailGap))
+        HomeLoadingRail(
+          metrics = metrics,
+          modifier = Modifier
+            .elasticContent(overscroll)
+            .padding(top = firstRailGap),
+        )
       }
     }
   }
@@ -373,9 +399,14 @@ internal fun HomeFeed(
 
 /** A centered heading, note and action in place of the hero. */
 @Composable
-private fun HomeMessage(title: String, message: String?, action: (@Composable () -> Unit)? = null) {
+private fun HomeMessage(
+  title: String,
+  message: String?,
+  modifier: Modifier = Modifier,
+  action: (@Composable () -> Unit)? = null,
+) {
   Column(
-    Modifier
+    modifier
       .fillMaxWidth()
       .heightIn(min = 380.dp)
       .padding(top = 64.dp)
@@ -405,10 +436,10 @@ private fun HomeMessage(title: String, message: String?, action: (@Composable ()
 
 /** The hero's loading stand-in: wordmark, facts, Play and dot rail silhouettes where the copy will sit. */
 @Composable
-private fun HomeLoadingHero(metrics: LayoutMetrics) {
+private fun HomeLoadingHero(metrics: LayoutMetrics, modifier: Modifier = Modifier) {
   val label = stringResource(R.string.home_loading_featured)
   Column(
-    Modifier
+    modifier
       .fillMaxWidth()
       .height(metrics.heroHeight)
       .padding(horizontal = metrics.heroPadding)

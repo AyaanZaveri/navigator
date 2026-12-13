@@ -108,6 +108,7 @@ import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BackControl
+import app.navigator.ui.components.ElasticOverscrollEffect
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.ImagePipeline
 import app.navigator.ui.components.LucideIcon
@@ -117,6 +118,9 @@ import app.navigator.ui.components.ProgressiveArtwork
 import app.navigator.ui.components.ShimmerText
 import app.navigator.ui.components.TitleWordmark
 import app.navigator.ui.components.artworkURL
+import app.navigator.ui.components.elasticBackdrop
+import app.navigator.ui.components.elasticContent
+import app.navigator.ui.components.rememberElasticOverscroll
 import app.navigator.ui.downloads.DownloadPhase
 import app.navigator.ui.downloads.collectVisibleRecords
 import app.navigator.ui.downloads.rememberDownloadManager
@@ -455,21 +459,35 @@ private fun PhonePage(
   val collapsed by remember(progress) { derivedStateOf { progress.value.surface > 0.5 } }
   val results = model.results
   val findingStreams = model.refreshing && results.isEmpty() && model.filters.isEmpty()
+  val showsArtwork = request.hasArtwork && !page.fullBackdrop
+  val overscroll = rememberElasticOverscroll(
+    artworkHeight = if (showsArtwork) page.artworkHeight else 0.dp,
+    enabled = active && !model.filterPane,
+    translateContainer = !showsArtwork,
+  )
+  val itemOverscroll = if (showsArtwork) overscroll else null
 
   Box(Modifier.fillMaxSize()) {
     LazyColumn(
       state = list,
+      overscrollEffect = overscroll,
       modifier = Modifier
         .fillMaxSize()
         .testTag("stream-results"),
       contentPadding = PaddingValues(bottom = page.insets.bottom + 20.dp),
     ) {
       item(key = "header", contentType = "header") {
-        PhoneHeader(request, page, header, artwork, showsArtwork = request.hasArtwork && !page.fullBackdrop) { progress.value.title }
+        PhoneHeader(request, page, header, artwork, showsArtwork = showsArtwork, overscroll = itemOverscroll) { progress.value.title }
       }
       if (!request.isMovie) {
         item(key = "identity", contentType = "identity") {
-          EpisodeIdentity(request, Modifier.padding(horizontal = page.sidePadding).padding(bottom = Spacing.xl))
+          EpisodeIdentity(
+            request = request,
+            modifier = Modifier
+              .elasticContent(itemOverscroll)
+              .padding(horizontal = page.sidePadding)
+              .padding(bottom = Spacing.xl),
+          )
         }
       }
       item(key = "heading", contentType = "heading") {
@@ -478,10 +496,13 @@ private fun PhonePage(
           selection = model.selection,
           findingStreams = findingStreams,
           active = active,
-          modifier = Modifier.padding(horizontal = page.sidePadding).padding(vertical = Spacing.s),
+          modifier = Modifier
+            .elasticContent(itemOverscroll)
+            .padding(horizontal = page.sidePadding)
+            .padding(vertical = Spacing.s),
         )
       }
-      streamResults(results, model, page.sidePadding, actions, findingStreams = findingStreams)
+      streamResults(results, model, page.sidePadding, actions, findingStreams = findingStreams, overscroll = itemOverscroll)
     }
     StreamToolbar(
       request = request,
@@ -510,11 +531,18 @@ private fun androidx.compose.foundation.lazy.LazyListScope.streamResults(
   horizontal: Dp,
   actions: StreamActions,
   findingStreams: Boolean = false,
+  overscroll: ElasticOverscrollEffect? = null,
 ) {
   if (results.isEmpty()) {
     if (!findingStreams) {
       item(key = "empty", contentType = "empty") {
-        EmptyResults(filtered = model.filters.isNotEmpty(), onClear = { model.filters = emptySet() }, modifier = Modifier.padding(horizontal = horizontal))
+        EmptyResults(
+          filtered = model.filters.isNotEmpty(),
+          onClear = { model.filters = emptySet() },
+          modifier = Modifier
+            .elasticContent(overscroll)
+            .padding(horizontal = horizontal),
+        )
       }
     }
     return
@@ -527,6 +555,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.streamResults(
       downloadsFile = actions.downloadsFile,
       downloadPhase = actions.downloadPhase(source),
       modifier = Modifier
+        .elasticContent(overscroll)
         .padding(horizontal = horizontal)
         .padding(bottom = Spacing.m),
     )
@@ -545,6 +574,7 @@ private fun PhoneHeader(
   header: StreamHeaderState,
   artwork: String?,
   showsArtwork: Boolean,
+  overscroll: ElasticOverscrollEffect? = null,
   titleProgress: () -> Double,
 ) {
   val density = LocalDensity.current.density
@@ -556,14 +586,26 @@ private fun PhoneHeader(
       .onPlaced { header.placeRow(it, density) },
     contentAlignment = Alignment.BottomStart,
   ) {
-    if (showsArtwork) StreamArtworkStage(header, artwork, request.item.id, Modifier.matchParentSize())
+    if (showsArtwork) {
+      StreamArtworkStage(
+        header = header,
+        url = artwork,
+        identity = request.item.id,
+        modifier = Modifier
+          .matchParentSize()
+          .elasticBackdrop(overscroll),
+      )
+    }
     Box(
       Modifier
         .fillMaxWidth()
         .padding(horizontal = page.sidePadding)
         .padding(top = page.toolbar.height.dp + Spacing.m, bottom = if (request.isMovie) Spacing.xxl else Spacing.l)
         .onPlaced { header.placeTitle(it, density) }
-        .graphicsLayer { alpha = 1f - titleProgress().toFloat() }
+        .graphicsLayer {
+          alpha = 1f - titleProgress().toFloat()
+          translationY = overscroll?.offsetYPx ?: 0f
+        }
         .then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier)
         .testTag("stream-selector-title"),
     ) {
@@ -873,10 +915,10 @@ private fun EmptyResults(filtered: Boolean, onClear: () -> Unit, modifier: Modif
 /**
  * The phone header artwork. Scrolling up moves it slower than the page,
  * under the fixed fade (none under reduce motion); a pull past the top
- * uses Android's own overscroll stretch. Both themes fade it into the page
- * under the large title. Dark mode darkens the top behind the status bar
- * and Back; light mode lays a lighter wash over it instead, so the dark
- * status bar icons never sit on a dark band.
+ * scales it from its top edge through [ElasticOverscrollEffect]. Both themes
+ * fade it into the page under the large title. Dark mode darkens the top
+ * behind the status bar and Back; light mode lays a lighter wash over it
+ * instead, so the dark status bar icons never sit on a dark band.
  */
 @Composable
 private fun StreamArtworkStage(header: StreamHeaderState, url: String?, identity: String, modifier: Modifier = Modifier) {

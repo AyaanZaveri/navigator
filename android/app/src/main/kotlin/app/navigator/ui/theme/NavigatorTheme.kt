@@ -1,5 +1,6 @@
 package app.navigator.ui.theme
 
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
@@ -13,6 +14,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import app.navigator.core.AppearancePreference
+import app.navigator.ui.components.rememberElasticOverscrollFactory
 
 /**
  * The design system entry point. Wrap content in [NavigatorTheme] (the app
@@ -87,7 +89,10 @@ fun NavigatorTheme(
       colorScheme = palette.toColorScheme(),
       typography = NavigatorMaterialTypography,
     ) {
-      CompositionLocalProvider(LocalContentColor provides palette.foreground) {
+      CompositionLocalProvider(
+        LocalContentColor provides palette.foreground,
+        LocalOverscrollFactory provides rememberElasticOverscrollFactory(),
+      ) {
         ProvideTextStyle(TypeRole.body.style, content)
       }
     }
