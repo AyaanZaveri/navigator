@@ -471,7 +471,12 @@ internal fun HeroCarousel(
             .semantics { contentDescription = playLabel },
         ) {
           // the button already says "play <title>"; the visible verb would be read a second time.
-          Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+          Row(
+            Modifier.clearAndSetSemantics {},
+            // the same gap the pill button puts between its icon and label.
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
             PlayActionLabel(verb = stringResource(R.string.home_hero_play), isLoading = resolving)
           }
         }
