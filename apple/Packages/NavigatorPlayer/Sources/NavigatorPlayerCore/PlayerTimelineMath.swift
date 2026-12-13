@@ -120,12 +120,13 @@ public enum PlayerTimelineMath {
     }
 
     /// Leading offset of the preview, clamped to the timeline edges.
-    public static func scrubTooltipOffset(fraction: Double, trackWidth: Double, tooltipWidth: Double) -> Double {
+    public static func scrubTooltipOffset(fraction: Double, trackWidth: Double, tooltipWidth: Double, inset: Double = 0) -> Double {
         guard trackWidth.isFinite, trackWidth > 0 else { return 0 }
         let clamped = max(0, min(1, fraction.isFinite ? fraction : 0))
-        let half = max(0, tooltipWidth) / 2
-        let center = clamped * trackWidth
-        return max(half, min(max(half, trackWidth - half), center)) - half
+        let width = max(0, tooltipWidth)
+        let travel = max(0, trackWidth - width)
+        let margin = min(max(0, inset), travel / 2)
+        return min(travel - margin, max(margin, clamped * trackWidth - width / 2))
     }
 
     /// The `Ends at 9:41 PM` line, at the current speed.

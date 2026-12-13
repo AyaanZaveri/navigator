@@ -575,13 +575,15 @@ private struct PlayerContent: View {
                     if layout.inlineSideTimes {
                         HStack(spacing: PlayerTimelineMath.timeGap) {
                             PlayerElapsedTime(model: model, duration: model.duration, width: columns.elapsed)
-                            PlayerTimelineView(model: model, engine: engine, visible: controls, windowHeight: size.height)
+                            PlayerTimelineView(model: model, engine: engine, visible: controls, windowHeight: size.height,
+                                               tablet: layout.tablet)
                             PlayerTrailingTime(model: model, duration: model.duration, width: columns.trailing)
                         }
                         .environment(\.layoutDirection, .leftToRight)
                     } else {
                         VStack(spacing: 0) {
-                            PlayerTimelineView(model: model, engine: engine, visible: controls, windowHeight: size.height)
+                            PlayerTimelineView(model: model, engine: engine, visible: controls, windowHeight: size.height,
+                                               tablet: layout.tablet)
                             HStack {
                                 PlayerElapsedTime(model: model, duration: model.duration)
                                 Spacer(minLength: 8)
