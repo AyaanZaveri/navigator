@@ -48,7 +48,7 @@ Not run: `LiveOwnerDataTests` (needs the `NAVIGATOR_OWNER_*` variables) and `Dow
 - Network mark ink coverage uses a small Kotlin rasterizer in place of Core Graphics. Values pass every Swift range check.
 - Cache and settings files are not readable across platforms. They are local only.
 
-## Step 2: App shell, design system, Home and Title (done, not yet seen on a device)
+## Step 2: App shell, design system, Home and Title (done, checked on an emulator)
 
 The architecture is described in `docs/app-architecture.md`.
 
@@ -67,7 +67,16 @@ The architecture is described in `docs/app-architecture.md`.
 
 ### Verification
 - `./gradlew :app:assembleDebug :app:testDebugUnitTest :core:test` passes: 121 app tests and 468 core tests (9 skipped), 0 failures.
-- Not checked on an emulator or device yet: visuals, TalkBack, RTL and font scaling.
+- Checked on an Android 16 emulator (medium phone) against the demo server and the owner's server:
+  - Sign in, Home (signed in and signed out), Title and Settings, in dark and light themes.
+  - Predictive back: a page shrinks toward the far edge with Home behind it and pops on release. Back on another tab's root goes to Home, and on Home's root it leaves the app.
+- Not checked yet: TalkBack walk-through, RTL, font scaling and tablets.
+
+### Android-only bugs the JVM tests could not catch
+- The Android build of the Jellyfin SDK needs an Android context (`JellyfinService.platformOptions`).
+- The SDK logs through slf4j, which its Android build does not ship. The app now adds it.
+- Catalog bodies were read on the main thread. They now read on `Dispatchers.IO`.
+- Android's ICU regex engine rejects `UNICODE_CHARACTER_CLASS` (`icuPattern` falls back).
 
 ### Left as TODOs
 - The stream picker (the Swift `Streams/` folder).
