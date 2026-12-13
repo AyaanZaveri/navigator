@@ -139,7 +139,9 @@ fun HomeScreen() {
   // false until the first store's artwork is warm: a cold launch keeps the
   // skeleton that moment, then shows the rows with their images and logos
   // in one step, not in stages as each one decodes.
-  var launched by remember { mutableStateOf(false) }
+  // saved with the page: navigation 3 rebuilds home when a pushed page
+  // pops, and a fresh false would flash the skeleton over loaded rows.
+  var launched by rememberSaveable { mutableStateOf(false) }
   val displayed = HomeSections.displayedStore(
     shown = shown,
     next = next,
