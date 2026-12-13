@@ -1,5 +1,5 @@
 <p align="center" role="heading" aria-level="1">
-  <!-- the smoke loop plays only when the reader has not asked for reduced motion -->
+  <!-- Show the smoke and sand loop only when the reader allows motion. -->
   <picture>
     <source media="(prefers-reduced-motion: no-preference)" srcset="docs/media/navigator-banner.avif" type="image/avif">
     <img src="docs/media/navigator-banner.png" width="100%" alt="Navigator, an open-source media player">
