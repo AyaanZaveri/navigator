@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the stream page, as StreamScreen.swift -->
+    <string name="streams_back_to_title">Back to title</string>
+    <string name="streams_back_to_streams">Back to streams</string>
+    <string name="streams_download_from">Download from %1$s</string>
+    <string name="streams_about_show">About the show</string>
+    <string name="streams_refresh">Refresh streams</string>
+    <string name="streams_finding">Finding streams</string>
+    <string name="streams_filters">Filters</string>
+    <string name="streams_filters_selected">Filters, %1$d selected</string>
+    <string name="streams_none_found">No streams found</string>
+    <string name="streams_none_matching">No matching streams</string>
+    <string name="streams_none_found_detail">Your Jellyfin server returned no versions for this title.</string>
+    <string name="streams_none_matching_detail">Try a different filter.</string>
+    <string name="streams_clear_filters">Clear filters</string>
+    <string name="streams_choose_version">Choose a version</string>
+    <string name="streams_loading">Loading</string>
+
+    <!-- stream cards, as StreamCard.swift -->
+    <string name="streams_card_hint">Play this stream</string>
+    <string name="streams_card_options">Stream options</string>
+    <string name="streams_play">Play</string>
+    <string name="streams_download">Download</string>
+    <string name="streams_lightning">Provider lightning badge</string>
+    <string name="streams_stars">%1$d of %2$d stars</string>
+
+    <!-- the quality filter pane, as StreamFilters.swift -->
+    <string name="streams_no_filters">No quality filters available for these streams.</string>
+    <string name="streams_clear">Clear</string>
+    <plurals name="streams_show_results">
+        <item quantity="one">Show %1$d stream</item>
+        <item quantity="other">Show %1$d streams</item>
+    </plurals>
+</resources>

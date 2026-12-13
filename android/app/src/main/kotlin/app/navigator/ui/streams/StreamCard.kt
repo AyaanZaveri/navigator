@@ -1,0 +1,313 @@
+package app.navigator.ui.streams
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.navigator.R
+import app.navigator.core.HapticFeedback
+import app.navigator.core.JellyfinMediaSource
+import app.navigator.core.Lucide
+import app.navigator.ui.components.FlowLayout
+import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.cardButton
+import app.navigator.ui.theme.ControlMetrics
+import app.navigator.ui.theme.Motion
+import app.navigator.ui.theme.NavigatorFace
+import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.Radius
+import app.navigator.ui.theme.Spacing
+import app.navigator.ui.theme.TypeRole
+
+/**
+ * The text rules of a stream card, kept free of compose so jvm tests cover
+ * them (`StreamCard.heading`, `detailText` and `spokenLabel` in Swift).
+ */
+object StreamCardText {
+  /** The resolution, else the source, version title, name or server. */
+  fun heading(source: JellyfinMediaSource): String =
+    source.resolution ?: source.source ?: source.versionTitle ?: source.name ?: source.serverName
+
+  /** The quieter source after the resolution ("2160p Remux"), only when a resolution leads. */
+  fun sourceLabel(source: JellyfinMediaSource): String? = if (source.resolution != null) source.source else null
+
+  /** The summary lines, without one that only repeats the heading. */
+  fun detailText(source: JellyfinMediaSource): String {
+    val heading = heading(source)
+    return source.summary.filter { it != heading }.joinToString("\n")
+  }
+
+  /** How many of the provider's stars are filled. */
+  fun filledStars(source: JellyfinMediaSource): Int = source.stars.count { it }
+
+  /**
+   * The parts TalkBack reads, in the card's visual order. [lightning] and
+   * [stars] are the localized phrases for the provider marks.
+   */
+  fun spokenParts(source: JellyfinMediaSource, lightning: String, stars: String?): List<String> {
+    val detail = detailText(source)
+    return listOfNotNull(
+      heading(source),
+      sourceLabel(source),
+      if (source.hasLightning) lightning else null,
+      source.sizeLabel,
+      stars,
+      detail.ifEmpty { null },
+      source.filename,
+    ) + source.badges
+  }
+}
+
+/** The provider's lightning mark color (Tailwind yellow 500, as on mobile). */
+private val lightningColor = Color(0xFFEAB308)
+
+/**
+ * One file version on the stream page (`mobile/components/details/stream-card.tsx`),
+ * ported from `StreamCard.swift`: the resolution with its source, the size,
+ * the provider's stars and lightning, the technical summary and filename,
+ * then the format badges. The whole card is one button.
+ *
+ * Android draws the card on the solid surface (card in dark mode, muted in
+ * light mode), as mobile DESIGN.md asks, and presses it to 98.5% like the
+ * taller episode cards. Touch and hold opens the card's menu with Play and,
+ * once downloads exist, Download ([onDownload]).
+ */
+@Composable
+fun StreamCard(
+  source: JellyfinMediaSource,
+  onSelect: () -> Unit,
+  modifier: Modifier = Modifier,
+  onDownload: (() -> Unit)? = null,
+) {
+  val palette = NavigatorTheme.palette
+  val shape = RoundedCornerShape(Radius.surface)
+  var menuOpen by remember { mutableStateOf(false) }
+  val lightning = stringResource(R.string.streams_lightning)
+  val stars = if (source.stars.isEmpty()) null else stringResource(R.string.streams_stars, StreamCardText.filledStars(source), source.stars.size)
+  val spoken = StreamCardText.spokenParts(source, lightning, stars).joinToString(", ")
+  val playLabel = stringResource(R.string.streams_play)
+
+  Box(modifier) {
+    Column(
+      Modifier
+        .fillMaxWidth()
+        .defaultMinSize(minHeight = ControlMetrics.minHeight)
+        .cardButton(
+          onClick = onSelect,
+          onClickLabel = stringResource(R.string.streams_card_hint),
+          scale = Motion.episodePressScale,
+          // one light tick when a stream is chosen, never while scrolling the list.
+          haptic = HapticFeedback.selection,
+          onLongClick = { menuOpen = true },
+          onLongClickLabel = stringResource(R.string.streams_card_options),
+        )
+        .background(if (palette.isDark) palette.card else palette.muted, shape)
+        .padding(Spacing.l)
+        .semantics { contentDescription = spoken }
+        .testTag("stream-card-${source.id}"),
+      verticalArrangement = Arrangement.spacedBy(Spacing.m),
+    ) {
+      StreamCardFace(source)
+    }
+    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+      DropdownMenuItem(
+        text = { Text(playLabel) },
+        leadingIcon = { LucideIcon(Lucide.play, size = ControlMetrics.iconSize, filled = true) },
+        onClick = {
+          menuOpen = false
+          onSelect()
+        },
+        modifier = Modifier.testTag("stream-menu-play"),
+      )
+      // swift labels this with the file's download phase; that state comes with the downloads port.
+      onDownload?.let { download ->
+        DropdownMenuItem(
+          text = { Text(stringResource(R.string.streams_download)) },
+          leadingIcon = { LucideIcon(Lucide.download, size = ControlMetrics.iconSize) },
+          onClick = {
+            menuOpen = false
+            download()
+          },
+          modifier = Modifier.testTag("stream-menu-download"),
+        )
+      }
+    }
+  }
+}
+
+/** The card's content. TalkBack reads the card's one label instead. */
+@Composable
+private fun StreamCardFace(source: JellyfinMediaSource) {
+  val palette = NavigatorTheme.palette
+  val detail = StreamCardText.detailText(source)
+  Column(Modifier.clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+      // the name wraps before the size gives way, so a long version title never squeezes the size.
+      FlowLayout(modifier = Modifier.weight(1f), spacing = Spacing.s, lineSpacing = Spacing.xs) {
+        StreamName(source)
+        if (source.hasLightning) LucideIcon(Lucide.zap, size = 14.dp, filled = true, tint = lightningColor)
+      }
+      source.sizeLabel?.let {
+        Text(
+          it,
+          style = TypeRole.metadata.face(NavigatorFace.semibold).style.copy(fontFeatureSettings = "tnum"),
+          color = palette.foreground,
+          maxLines = 1,
+        )
+      }
+    }
+    if (source.stars.isNotEmpty()) {
+      Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+        source.stars.forEach { filled -> LucideIcon(Lucide.star, size = 14.dp, filled = filled, tint = palette.foreground) }
+      }
+    }
+  }
+  if (detail.isNotEmpty() || source.filename != null) {
+    Column(Modifier.clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      if (detail.isNotEmpty()) Text(detail, style = TypeRole.caption.style, color = palette.mutedForeground)
+      source.filename?.let { Text(it, style = TypeRole.caption.style, color = palette.mutedForeground) }
+    }
+  }
+  if (source.badges.isNotEmpty()) {
+    FlowLayout(modifier = Modifier.clearAndSetSemantics { }, spacing = 6.dp) {
+      source.badges.forEach { StreamBadge(it) }
+    }
+  }
+}
+
+/**
+ * The version's name as one run of text, so the source sits just over a
+ * word space after the resolution ("2160p Remux"): the same size, a lighter
+ * weight and the muted color.
+ */
+@Composable
+private fun StreamName(source: JellyfinMediaSource) {
+  val palette = NavigatorTheme.palette
+  val label = StreamCardText.sourceLabel(source)
+  val text = buildAnnotatedString {
+    append(StreamCardText.heading(source))
+    if (label != null) {
+      // a word space plus 2sp of tracking: about 6sp at 15, between a space and the 8dp item gap.
+      withStyle(SpanStyle(letterSpacing = 2.sp)) { append(" ") }
+      withStyle(SpanStyle(color = palette.mutedForeground, fontWeight = NavigatorFace.medium.weight)) { append(label) }
+    }
+  }
+  Text(text, style = TypeRole.streamHeading.style, color = palette.foreground)
+}
+
+/**
+ * A small format badge. Swift draws a bundled logo for some formats
+ * (Dolby Vision, Atmos, IMAX); android has no format artwork yet, so every
+ * badge shows its name, Swift's own fallback.
+ */
+@Composable
+private fun StreamBadge(text: String) {
+  val palette = NavigatorTheme.palette
+  Text(
+    text,
+    modifier = Modifier
+      .defaultMinSize(minHeight = ControlMetrics.chipHeight)
+      .background(if (palette.isDark) palette.secondary else palette.background, RoundedCornerShape(Radius.small))
+      .padding(horizontal = 7.dp, vertical = Spacing.xs),
+    style = TypeRole.chip.face(NavigatorFace.semibold).style,
+    color = palette.foreground,
+    maxLines = 1,
+  )
+}
+
+// MARK: previews
+
+internal fun previewSource(
+  id: String,
+  resolution: String? = "2160p",
+  source: String? = "Remux",
+  size: String? = "58.2 GB",
+  badges: List<String> = listOf("Dolby Vision", "HDR10", "Atmos", "TrueHD"),
+  stars: List<Boolean> = emptyList(),
+  lightning: Boolean = false,
+  tags: Set<String> = setOf("2160p", "remux", "dolby-vision", "hdr10", "atmos", "truehd", "hevc"),
+): JellyfinMediaSource =
+  JellyfinMediaSource(
+    id = id,
+    itemID = "movie",
+    serverName = "Living room",
+    name = null,
+    versionTitle = null,
+    technicalLine = "HEVC · 10-bit · TrueHD 7.1",
+    container = "mkv",
+    sizeBytes = null,
+    filename = "Dune.Part.Two.2024.$resolution.$source.mkv",
+    resolution = resolution,
+    source = source,
+    sizeLabel = size,
+    videoCodec = "hevc",
+    audioFormat = "truehd",
+    dynamicRange = "dolby-vision",
+    bitDepth = 10,
+    badges = badges,
+    details = emptyList(),
+    summary = listOf("HEVC · 10-bit · TrueHD 7.1"),
+    stars = stars,
+    hasLightning = lightning,
+    filterTags = tags,
+  )
+
+@Preview
+@Composable
+private fun StreamCardPreview() {
+  NavigatorTheme(darkTheme = true) {
+    Column(
+      Modifier
+        .background(NavigatorTheme.palette.background)
+        .width(380.dp)
+        .padding(Spacing.l),
+      verticalArrangement = Arrangement.spacedBy(Spacing.m),
+    ) {
+      StreamCard(previewSource("a", stars = listOf(true, true, true, false), lightning = true), onSelect = {})
+      StreamCard(previewSource("b", resolution = "1080p", source = "WEB-DL", size = "6.1 GB", badges = listOf("SDR", "DD+")), onSelect = {})
+    }
+  }
+}
+
+@Preview
+@Composable
+private fun StreamCardLightPreview() {
+  NavigatorTheme(darkTheme = false) {
+    Box(
+      Modifier
+        .background(NavigatorTheme.palette.background)
+        .width(340.dp)
+        .padding(Spacing.l),
+    ) {
+      StreamCard(previewSource("a", resolution = null, source = null, size = null, badges = emptyList()), onSelect = {})
+    }
+  }
+}
