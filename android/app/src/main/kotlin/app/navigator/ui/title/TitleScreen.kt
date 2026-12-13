@@ -90,6 +90,7 @@ import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BackControl
 import app.navigator.ui.components.BlurTarget
 import app.navigator.ui.components.ElasticOverscrollEffect
+import app.navigator.ui.components.HeaderEdge
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.HorizontalRail
 import app.navigator.ui.components.ImagePipeline
@@ -724,6 +725,7 @@ private fun TitleToolbar(
       progress = { progress.value.surface.toFloat() },
       fade = toolbar.paddingBottom.dp,
       target = blur,
+      edge = HeaderEdge.hard,
     )
     Box(
       Modifier

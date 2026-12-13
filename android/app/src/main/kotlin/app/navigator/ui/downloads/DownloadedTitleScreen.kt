@@ -112,6 +112,7 @@ import app.navigator.ui.components.BackControl
 import app.navigator.ui.components.BlurTarget
 import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.ElasticOverscrollEffect
+import app.navigator.ui.components.HeaderEdge
 import app.navigator.ui.components.HeaderSurface
 import app.navigator.ui.components.ImagePipeline
 import app.navigator.ui.components.LucideIcon
@@ -577,6 +578,7 @@ private fun DownloadedToolbar(
       progress = { progress.value.surface.toFloat() },
       fade = toolbar.paddingBottom.dp,
       target = blur,
+      edge = HeaderEdge.hard,
     )
     Box(
       Modifier

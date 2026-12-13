@@ -1,5 +1,7 @@
 package app.navigator.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseInOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,43 +12,60 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
+
+/** How a frosted header ends at its foot, after the iOS scroll edge effect styles. */
+enum class HeaderEdge {
+  /**
+   * iOS `.hard`, the title and stream pages: an even blur and dim over the
+   * whole header (status bar, controls and the padding under them), then a
+   * clean edge with a hairline. It fades in over 200ms once content reaches
+   * the header, not with the scroll offset.
+   */
+  hard,
+
+  /** The tab pages' status bar: the blur eases out over the fade, following [HeaderSurface]'s progress. */
+  soft,
+}
 
 /**
  * The surface behind a floating page header (title, stream and download
  * pages, and the status bar on tab pages), ported from `HeaderSurface.swift`.
  *
  * - With a [target] on Android 12 and later, it is the Android form of the
- *   iOS scroll edge effect: the content under the header blurs at full
- *   strength behind the status bar and the controls, and the blur eases out
- *   over [fade]. A [color] veil keeps the controls legible over bright art.
+ *   iOS scroll edge effect: the content under the header blurs under a
+ *   [color] veil, ending as [edge] says.
  * - Without a target, or below Android 12, it is the solid path: a [color]
- *   fill that fades out over [fade].
+ *   fill that fades out over [fade], following [progress].
  *
  * Mark the scroll content (not the header) with [blurTarget] for the same
- * target. Put the target before `verticalScroll`, so it records the
- * viewport, not the whole scrolled column.
+ * target, so the header samples the page under it and never itself.
  *
- * [progress] (0 to 1, usually from the scroll offset) fades the surface in.
- * It is read while drawing, so scrolling never recomposes the page. At 0 the
- * blur is not drawn at all, so a header over the top of the artwork costs no
- * GPU time. Once the surface is mostly shown, its upper part takes taps, so
- * taps meant for the header do not reach the content scrolled under it.
+ * [progress] (0 to 1, from the scroll offset) is read while drawing, so
+ * scrolling never recomposes the page. While it is 0 the blur is not drawn
+ * at all, so a header over the top of the artwork costs no GPU time. Once
+ * the surface is mostly shown, the part above [fade] takes taps, so taps
+ * meant for the header do not reach the content scrolled under it.
  */
 @Composable
 fun HeaderSurface(
@@ -55,31 +74,56 @@ fun HeaderSurface(
   color: Color = NavigatorTheme.palette.background,
   fade: Dp = 24.dp,
   target: BlurTarget? = null,
+  edge: HeaderEdge = HeaderEdge.soft,
 ) {
   val current by rememberUpdatedState(progress)
   val shown by remember { derivedStateOf { current() > 0.001f } }
   val blocking by remember { derivedStateOf { current() > 0.5f } }
-  if (!shown) return
   val frosted = target != null && blurAvailable
+  val hard = frosted && edge == HeaderEdge.hard
+  // ios animates its edge effect in and out over 0.2s once content reaches the header.
+  val reveal = remember { Animatable(if (shown) 1f else 0f) }
+  LaunchedEffect(shown, hard) {
+    if (hard) reveal.animateTo(if (shown) 1f else 0f, Motion.easeOut(200)) else reveal.snapTo(if (shown) 1f else 0f)
+  }
+  if (!shown && !(hard && reveal.value > 0f)) return
+  val separator = NavigatorTheme.palette.border
   BoxWithConstraints(
     modifier
-      .graphicsLayer { alpha = current().coerceIn(0f, 1f) }
+      .graphicsLayer { alpha = if (hard) reveal.value else current().coerceIn(0f, 1f) }
       .clearAndSetSemantics { },
   ) {
     val height = maxHeight
     val fadeStart = if (height > fade) ((height - fade) / height) else 0f
-    if (frosted) {
-      val heightPx = with(LocalDensity.current) { height.toPx() }
+    if (hard) {
+      val veil = remember(color) { hardVeil(color) }
       Box(
         Modifier
           .fillMaxSize()
-          .progressiveHeaderMaterial(
-            target!!,
-            solidHeightPx = heightPx * fadeStart,
-            heightPx = heightPx,
-            background = color.copy(alpha = 1f),
-          )
-          .drawBehind { drawRect(headerVeil(color, fadeStart)) },
+          .drawWithContent {
+            drawContent()
+            drawRect(veil)
+            // ios draws a dividing line where the hard edge ends.
+            val line = HairlineWidth.toPx()
+            drawRect(separator, topLeft = Offset(0f, size.height - line), size = Size(size.width, line))
+          }
+          .headerMaterial(target!!, background = color.copy(alpha = 1f)),
+      )
+    } else if (frosted) {
+      val veil = remember(color, fadeStart) { headerVeil(color, fadeStart) }
+      val foot = remember(fadeStart) { headerFoot(fadeStart) }
+      Box(
+        Modifier
+          .fillMaxSize()
+          // the mask needs its own layer, so it fades the blur and the veil, not the page.
+          .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+          .drawWithContent {
+            drawContent()
+            drawRect(veil)
+            // an even blur that ends outright leaves a line; its foot fades into the page instead.
+            drawRect(foot, blendMode = BlendMode.DstIn)
+          }
+          .headerMaterial(target!!, background = color.copy(alpha = 1f)),
       )
     } else {
       Column(Modifier.fillMaxSize()) {
@@ -119,18 +163,48 @@ fun HeaderSurface(
 }
 
 /**
+ * The hard edge's dim: near-opaque like the ios hard style, a little
+ * stronger behind the status bar icons than behind the controls.
+ */
+private fun hardVeil(color: Color): Brush {
+  val base = color.alpha
+  return Brush.verticalGradient(
+    0f to color.copy(alpha = base * 0.74f),
+    1f to color.copy(alpha = base * 0.62f),
+  )
+}
+
+/**
  * The veil over the header blur: strong at the top where the status bar
- * icons sit, lighter where the controls sit, gone at the foot. The blur
- * alone left white icons unreadable over bright artwork.
+ * icons sit, lighter where the controls sit; the foot mask fades it out
+ * with the blur. The blur alone left white icons unreadable over bright
+ * artwork.
  */
 private fun headerVeil(color: Color, fadeStart: Float): Brush {
   val base = color.alpha
   fun at(alpha: Float) = color.copy(alpha = base * alpha)
   return Brush.verticalGradient(
-    0f to at(0.78f),
-    fadeStart to at(0.56f),
-    (fadeStart + (1f - fadeStart) * 0.5f) to at(0.2f),
-    1f to at(0f),
+    0f to at(0.72f),
+    fadeStart to at(0.5f),
+    1f to at(0.3f),
+  )
+}
+
+/**
+ * The header's opacity: whole over the status bar and the controls, then
+ * eased out to none over the fade. Enough stops that the ease never bands.
+ */
+private fun headerFoot(fadeStart: Float): Brush {
+  val steps = 8
+  return Brush.verticalGradient(
+    colorStops = Array(steps + 2) { i ->
+      if (i == 0) {
+        0f to Color.Black
+      } else {
+        val t = (i - 1) / steps.toFloat()
+        (fadeStart + (1f - fadeStart) * t) to Color.Black.copy(alpha = 1f - EaseInOut.transform(t))
+      }
+    },
   )
 }
 
