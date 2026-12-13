@@ -132,6 +132,7 @@ import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
 import app.navigator.ui.theme.rememberLayoutMetrics
 import app.navigator.ui.title.CastRail
+import app.navigator.ui.title.EpisodeCardArtwork
 import app.navigator.ui.title.EpisodeFact
 import app.navigator.ui.title.EpisodeFactsLine
 import app.navigator.ui.title.SeasonMenu
@@ -918,37 +919,8 @@ private fun DownloadEpisodeCard(
         }
         .testTag("downloaded-episode-${record.item.seasonNumber}-$number"),
     ) {
-      if (still != null) {
-        ArtworkImage(
-          sources = listOf(still),
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(layout.imageHeight.dp),
-          placeholder = cardSurface,
-          identity = record.id,
-          symbol = false,
-          outline = false,
-        )
-      } else {
-        Box(Modifier.fillMaxWidth().height(layout.artworkHeight.dp), contentAlignment = Alignment.Center) {
-          LucideIcon(Lucide.film, size = 28.dp, tint = Color(0xFFA3A3A3))
-        }
-      }
-      // feathers the still into the card; the glass material of the title page's cards needs the server image.
-      val imageEnd = (layout.imageHeight / layout.height).toFloat()
-      Box(
-        Modifier
-          .fillMaxSize()
-          .background(
-            Brush.verticalGradient(
-              0f to Color.Transparent,
-              imageEnd * 0.55f to Color.Transparent,
-              imageEnd * 0.85f to cardSurface.copy(alpha = 0.7f),
-              imageEnd to cardSurface,
-              1f to cardSurface,
-            ),
-          ),
-      )
+      // the title page's still and frosted glass, from the saved still.
+      EpisodeCardArtwork(still, identity = record.id, layout = layout, density = LocalDensity.current.density)
       Column(
         Modifier
           .clearAndSetSemantics { }

@@ -291,22 +291,10 @@ internal fun EpisodeCard(
   modifier: Modifier = Modifier,
   onChooseVersion: (() -> Unit)? = null,
 ) {
-  val reduceMotion = NavigatorTheme.reduceMotion
   val shape = RoundedCornerShape(Radius.card)
   val width = layout.width.dp
   val height = layout.height.dp
-  val imageHeight = layout.imageHeight.dp
   val still = stillURL ?: catalog?.thumbnail ?: fallback
-
-  // a material already rendered draws on the first frame; a new one fades in.
-  var material by remember(still, layout) { mutableStateOf(still?.let { EpisodeGlassCache.cached(it, width, height, imageHeight) }) }
-  val materialAlpha = remember(still, layout) { Animatable(if (material != null) 1f else 0f) }
-  LaunchedEffect(still, layout) {
-    if (material != null || still == null) return@LaunchedEffect
-    val rendered = EpisodeGlassCache.material(still, width, height, imageHeight, layout.artworkHeight / layout.height, density) ?: return@LaunchedEffect
-    material = rendered
-    if (reduceMotion) materialAlpha.snapTo(1f) else materialAlpha.animateTo(1f, Motion.revealGentle())
-  }
 
   val title = episode.item.name.ifEmpty { catalog?.name ?: stringResource(R.string.title_episode_fallback, episode.coordinates.episode) }
   val overview = episode.item.overview?.trim()?.takeIf { it.isNotEmpty() } ?: catalog?.overview
@@ -364,57 +352,81 @@ internal fun EpisodeCard(
         .semantics { contentDescription = spoken }
         .testTag("episode-card-${episode.coordinates.season}-${episode.coordinates.episode}"),
     ) {
-      val imageEnd = EpisodeGlass.imageEnd(imageHeight = layout.imageHeight, cardHeight = layout.height).toFloat()
-      if (still != null) {
-        ArtworkImage(
-          sources = listOf(still),
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(imageHeight),
-          placeholder = cardSurface,
-          identity = episode.id,
-          symbol = false,
-          outline = false,
-        )
-        // feathers the still into the card while the glass renders.
-        Box(
-          Modifier
-            .fillMaxSize()
-            .background(
-              Brush.verticalGradient(
-                0f to Color.Transparent,
-                imageEnd * 0.60f to Color.Transparent,
-                imageEnd * 0.80f to cardSurface.copy(alpha = 0.35f),
-                imageEnd * 0.93f to cardSurface.copy(alpha = 0.82f),
-                imageEnd to cardSurface,
-                1f to cardSurface,
-              ),
-            ),
-        )
-      } else {
-        Box(
-          Modifier
-            .fillMaxWidth()
-            .height(layout.artworkHeight.dp),
-          contentAlignment = Alignment.Center,
-        ) { LucideIcon(Lucide.film, size = 28.dp, tint = Color(0xFFA3A3A3)) }
-      }
-      material?.let { glass ->
-        Box(
-          Modifier
-            .fillMaxSize()
-            .graphicsLayer { alpha = materialAlpha.value },
-        ) {
-          Image(glass.image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-          val veil = glass.veil
-          val tint = Color(red = (veil.red / 255).toFloat(), green = (veil.green / 255).toFloat(), blue = (veil.blue / 255).toFloat())
-          val stops = EpisodeGlass.veilStops(imageEnd.toDouble())
-            .map { it.location.toFloat() to tint.copy(alpha = (it.alpha * veil.alpha).toFloat()) }
-            .toTypedArray()
-          Box(Modifier.fillMaxSize().background(Brush.verticalGradient(*stops)))
-        }
-      }
+      EpisodeCardArtwork(still, identity = episode.id, layout = layout, density = density)
       EpisodeCopy(episode, title, overview, facts, layout, download)
+    }
+  }
+}
+
+/**
+ * An episode card's artwork: the still at the top, feathered into the
+ * card, then the frosted glass the copy sits on (Swift `EpisodeCard`). The
+ * title page and the downloads page share it, so a saved still gets the
+ * same glass as one from the server. A material already rendered draws on
+ * the first frame; a new one fades in.
+ */
+@Composable
+internal fun EpisodeCardArtwork(still: String?, identity: String, layout: EpisodeCardLayout, density: Float) {
+  val reduceMotion = NavigatorTheme.reduceMotion
+  val width = layout.width.dp
+  val height = layout.height.dp
+  val imageHeight = layout.imageHeight.dp
+  var material by remember(still, layout) { mutableStateOf(still?.let { EpisodeGlassCache.cached(it, width, height, imageHeight) }) }
+  val materialAlpha = remember(still, layout) { Animatable(if (material != null) 1f else 0f) }
+  LaunchedEffect(still, layout) {
+    if (material != null || still == null) return@LaunchedEffect
+    val rendered = EpisodeGlassCache.material(still, width, height, imageHeight, layout.artworkHeight / layout.height, density) ?: return@LaunchedEffect
+    material = rendered
+    if (reduceMotion) materialAlpha.snapTo(1f) else materialAlpha.animateTo(1f, Motion.revealGentle())
+  }
+  val imageEnd = EpisodeGlass.imageEnd(imageHeight = layout.imageHeight, cardHeight = layout.height).toFloat()
+  if (still != null) {
+    ArtworkImage(
+      sources = listOf(still),
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(imageHeight),
+      placeholder = cardSurface,
+      identity = identity,
+      symbol = false,
+      outline = false,
+    )
+    // feathers the still into the card while the glass renders.
+    Box(
+      Modifier
+        .fillMaxSize()
+        .background(
+          Brush.verticalGradient(
+            0f to Color.Transparent,
+            imageEnd * 0.60f to Color.Transparent,
+            imageEnd * 0.80f to cardSurface.copy(alpha = 0.35f),
+            imageEnd * 0.93f to cardSurface.copy(alpha = 0.82f),
+            imageEnd to cardSurface,
+            1f to cardSurface,
+          ),
+        ),
+    )
+  } else {
+    Box(
+      Modifier
+        .fillMaxWidth()
+        .height(layout.artworkHeight.dp),
+      contentAlignment = Alignment.Center,
+    ) { LucideIcon(Lucide.film, size = 28.dp, tint = Color(0xFFA3A3A3)) }
+  }
+  material?.let { glass ->
+    Box(
+      Modifier
+        .fillMaxSize()
+        .graphicsLayer { alpha = materialAlpha.value },
+    ) {
+      Image(glass.image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+      val veil = glass.veil
+      val tint = Color(red = (veil.red / 255).toFloat(), green = (veil.green / 255).toFloat(), blue = (veil.blue / 255).toFloat())
+      val stops = EpisodeGlass.veilStops(imageEnd.toDouble())
+        .map { it.location.toFloat() to tint.copy(alpha = (it.alpha * veil.alpha).toFloat()) }
+        .toTypedArray()
+      Box(Modifier.fillMaxSize().background(Brush.verticalGradient(*stops)))
     }
   }
 }
