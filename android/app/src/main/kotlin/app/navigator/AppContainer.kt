@@ -23,6 +23,8 @@ import app.navigator.platform.SharedPreferencesSettingsStore
 import app.navigator.ui.components.ImagePipeline
 import app.navigator.ui.components.PlainLogos
 import app.navigator.ui.components.PosterCrop
+import app.navigator.ui.components.TitlePrefetch
+import app.navigator.ui.title.TitlePageRules
 import coil3.ImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
@@ -99,6 +101,8 @@ class AppContainer(
       // cards and wordmarks reach these like the swift `.shared` singletons; previews leave them null.
       ImagePipeline.install(ImagePipeline(app, imageLoader))
       PlainLogos.install(PlainLogos(store = settingsStore, session = http))
+      // title prefetch warms pages with the title page's own loading and artwork rules.
+      TitlePrefetch.shared.page = TitlePageRules(settingsStore)
       return AppContainer(
         settingsStore = settingsStore,
         secureStore = secureStore,
