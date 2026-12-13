@@ -18,7 +18,6 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -73,34 +73,60 @@ internal class MenuRowContext(
  */
 @Stable
 internal class MenuDrag {
-  class Target(val bounds: Rect, val enabled: Boolean, val select: () -> Unit)
+  class Target(
+    val bounds: Rect,
+    val localBounds: Rect = bounds,
+    val enabled: Boolean,
+    val select: () -> Unit,
+  )
 
   private val targets = mutableMapOf<Any, Target>()
+
+  /** The inner menu container's coordinates, which [Target.localBounds] are measured in. */
+  var containerCoordinates: LayoutCoordinates? = null
 
   /** The row under the finger, or null. */
   var highlighted by mutableStateOf<Any?>(null)
     private set
 
+  /** The highlighted row's bounds inside the menu container, or null when nothing is highlighted. */
+  var highlightedLocalBounds by mutableStateOf<Rect?>(null)
+    private set
+
   fun register(key: Any, target: Target) {
     targets[key] = target
+    if (highlighted === key) {
+      if (target.enabled) {
+        highlightedLocalBounds = target.localBounds
+      } else {
+        highlighted = null
+        highlightedLocalBounds = null
+      }
+    }
   }
 
   fun unregister(key: Any) {
     targets.remove(key)
-    if (highlighted === key) highlighted = null
+    if (highlighted === key) {
+      highlighted = null
+      highlightedLocalBounds = null
+    }
   }
 
   private fun hit(position: Offset): Map.Entry<Any, Target>? =
     targets.entries.firstOrNull { it.value.enabled && it.value.bounds.contains(position) }
 
   fun move(position: Offset) {
-    highlighted = hit(position)?.key
+    val entry = hit(position)
+    highlighted = entry?.key
+    highlightedLocalBounds = entry?.value?.localBounds
   }
 
   /** The finger lifted: runs the row under it, if any. */
   fun release(position: Offset) {
     val target = hit(position)?.value
     highlighted = null
+    highlightedLocalBounds = null
     target?.select?.invoke()
   }
 }
@@ -147,15 +173,11 @@ fun MenuItem(
 ) {
   val palette = NavigatorTheme.palette
   val context = LocalMenuRowContext.current
-  val haptics = LocalHaptics.current
   val color = if (destructive) palette.destructive else palette.foreground
   val drag = context?.drag
   val key = remember { Any() }
   val action by rememberUpdatedState(onClick)
-  val highlighted = drag != null && drag.highlighted === key
   if (drag != null) DisposableEffect(drag, key) { onDispose { drag.unregister(key) } }
-  // one tick as the dragging finger reaches a row, as a native context menu does.
-  LaunchedEffect(highlighted) { if (highlighted) haptics.play(HapticFeedback.selection) }
   Box(Modifier.padding(horizontal = context?.inset ?: 0.dp)) {
     Row(
       modifier
@@ -164,15 +186,27 @@ fun MenuItem(
         .then(
           if (drag != null) {
             Modifier.onGloballyPositioned { coordinates ->
-              drag.register(key, MenuDrag.Target(coordinates.boundsInRoot(), enabled) { context.select { action() } })
+              if (!coordinates.isAttached) return@onGloballyPositioned
+              val container = drag.containerCoordinates
+              val localBounds = if (container != null && container.isAttached) {
+                container.localBoundingBoxOf(coordinates, clipBounds = false)
+              } else {
+                Rect.Zero
+              }
+              drag.register(
+                key,
+                MenuDrag.Target(
+                  bounds = coordinates.boundsInRoot(),
+                  localBounds = localBounds,
+                  enabled = enabled,
+                ) { context.select { action() } },
+              )
             }
           } else {
             Modifier
           },
         )
         .clip(RoundedCornerShape(MenuRowRadius))
-        // the row under a dragging finger takes the selected row's fill.
-        .background(if (highlighted) menuSelectedFill(palette.isDark) else Color.Transparent)
         .clickable(
           enabled = enabled,
           role = Role.Button,

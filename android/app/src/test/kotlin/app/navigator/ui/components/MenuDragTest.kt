@@ -12,54 +12,139 @@ class MenuDragTest {
   private val remove = Any()
   private val disabled = Any()
 
+  private val playLocal = Rect(6f, 0f, 206f, 48f)
+  private val removeLocal = Rect(6f, 65f, 206f, 113f)
+  private val disabledLocal = Rect(6f, 120f, 206f, 168f)
+
   private fun drag(log: MutableList<String>) = MenuDrag().apply {
-    register(play, MenuDrag.Target(Rect(0f, 0f, 200f, 48f), enabled = true) { log += "play" })
-    register(remove, MenuDrag.Target(Rect(0f, 65f, 200f, 113f), enabled = true) { log += "remove" })
-    register(disabled, MenuDrag.Target(Rect(0f, 120f, 200f, 168f), enabled = false) { log += "disabled" })
+    register(
+      play,
+      MenuDrag.Target(
+        bounds = Rect(100f, 300f, 300f, 348f),
+        localBounds = playLocal,
+        enabled = true,
+      ) { log += "play" },
+    )
+    register(
+      remove,
+      MenuDrag.Target(
+        bounds = Rect(100f, 365f, 300f, 413f),
+        localBounds = removeLocal,
+        enabled = true,
+      ) { log += "remove" },
+    )
+    register(
+      disabled,
+      MenuDrag.Target(
+        bounds = Rect(100f, 420f, 300f, 468f),
+        localBounds = disabledLocal,
+        enabled = false,
+      ) { log += "disabled" },
+    )
   }
 
-  @Test fun `the row under the finger lights up and follows it`() {
+  @Test fun `the row under the finger lights up and tracks its local bounds`() {
     val drag = drag(mutableListOf())
-    drag.move(Offset(50f, 20f))
-    assertSame(play, drag.highlighted)
-    drag.move(Offset(50f, 80f))
-    assertSame(remove, drag.highlighted)
-    // the rule between groups is not a row.
-    drag.move(Offset(50f, 56f))
     assertNull(drag.highlighted)
+    assertNull(drag.highlightedLocalBounds)
+
+    drag.move(Offset(150f, 320f))
+    assertSame(play, drag.highlighted)
+    assertEquals(playLocal, drag.highlightedLocalBounds)
+
+    drag.move(Offset(150f, 380f))
+    assertSame(remove, drag.highlighted)
+    assertEquals(removeLocal, drag.highlightedLocalBounds)
+
+    // the rule between groups is not a row.
+    drag.move(Offset(150f, 356f))
+    assertNull(drag.highlighted)
+    assertNull(drag.highlightedLocalBounds)
   }
 
-  @Test fun `lifting on a row runs it once`() {
+  @Test fun `lifting on a row runs it once and clears local bounds`() {
     val log = mutableListOf<String>()
     val drag = drag(log)
-    drag.move(Offset(50f, 80f))
-    drag.release(Offset(50f, 80f))
+    drag.move(Offset(150f, 380f))
+    drag.release(Offset(150f, 380f))
     assertEquals(listOf("remove"), log)
     assertNull(drag.highlighted)
+    assertNull(drag.highlightedLocalBounds)
   }
 
-  @Test fun `lifting off the rows leaves the menu open`() {
+  @Test fun `lifting off the rows leaves the menu open and clears local bounds`() {
     val log = mutableListOf<String>()
     val drag = drag(log)
-    drag.move(Offset(50f, 20f))
-    drag.release(Offset(400f, 400f))
+    drag.move(Offset(150f, 320f))
+    drag.release(Offset(500f, 700f))
     assertEquals(emptyList(), log)
     assertNull(drag.highlighted)
+    assertNull(drag.highlightedLocalBounds)
   }
 
   @Test fun `a disabled row never lights up or runs`() {
     val log = mutableListOf<String>()
     val drag = drag(log)
-    drag.move(Offset(50f, 140f))
+    drag.move(Offset(150f, 440f))
     assertNull(drag.highlighted)
-    drag.release(Offset(50f, 140f))
+    assertNull(drag.highlightedLocalBounds)
+    drag.release(Offset(150f, 440f))
     assertEquals(emptyList(), log)
   }
 
-  @Test fun `a row that leaves drops its highlight`() {
+  @Test fun `a row that leaves drops its highlight and local bounds`() {
     val drag = drag(mutableListOf())
-    drag.move(Offset(50f, 20f))
+    drag.move(Offset(150f, 320f))
+    // unregistering a different row keeps the current highlight intact.
+    drag.unregister(remove)
+    assertSame(play, drag.highlighted)
+    assertEquals(playLocal, drag.highlightedLocalBounds)
+
     drag.unregister(play)
     assertNull(drag.highlighted)
+    assertNull(drag.highlightedLocalBounds)
+  }
+
+  @Test fun `relayout updates local bounds while a row stays highlighted`() {
+    val drag = drag(mutableListOf())
+    drag.move(Offset(150f, 320f))
+    val resizedLocal = Rect(6f, 0f, 246f, 64f)
+    drag.register(
+      play,
+      MenuDrag.Target(
+        bounds = Rect(100f, 300f, 340f, 364f),
+        localBounds = resizedLocal,
+        enabled = true,
+      ) {},
+    )
+    assertSame(play, drag.highlighted)
+    assertEquals(resizedLocal, drag.highlightedLocalBounds)
+
+    // updating another row does not overwrite the highlighted row's local bounds.
+    drag.register(
+      remove,
+      MenuDrag.Target(
+        bounds = Rect(100f, 381f, 340f, 429f),
+        localBounds = Rect(6f, 81f, 246f, 129f),
+        enabled = true,
+      ) {},
+    )
+    assertSame(play, drag.highlighted)
+    assertEquals(resizedLocal, drag.highlightedLocalBounds)
+  }
+
+  @Test fun `disabling a highlighted row clears its highlight and local bounds`() {
+    val drag = drag(mutableListOf())
+    drag.move(Offset(150f, 320f))
+    drag.register(
+      play,
+      MenuDrag.Target(
+        bounds = Rect(100f, 300f, 300f, 348f),
+        localBounds = playLocal,
+        enabled = false,
+      ) {},
+    )
+    assertNull(drag.highlighted)
+    assertNull(drag.highlightedLocalBounds)
   }
 }
