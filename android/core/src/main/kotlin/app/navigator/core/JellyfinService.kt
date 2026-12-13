@@ -24,7 +24,6 @@ import org.jellyfin.sdk.api.client.extensions.authenticationApi
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
 import org.jellyfin.sdk.api.client.extensions.sessionApi
-import org.jellyfin.sdk.api.client.extensions.showApi
 import org.jellyfin.sdk.api.okhttp.OkHttpFactory
 import org.jellyfin.sdk.JellyfinOptions
 import org.jellyfin.sdk.createJellyfin
@@ -146,26 +145,18 @@ public class JellyfinService internal constructor(
     return mediaItem(dto) ?: throw ServiceError.NoPlayableSource
   }
 
-  /**
-   * The episode Play starts for a show: the first one the user has not
-   * finished, or the first episode.
-   * What Play starts for a title, the same as the title page's Play: a
-   * movie or episode itself, and for a show the Next Up episode (one in
-   * progress, else the next unwatched one). A special in Next Up does
-   * not count, as on the title page; the show's order decides then.
-   */
+  /** Resolves the title page's default Play target without opening the page. */
   public suspend fun playTarget(item: MediaItem): MediaItem {
     if (item.kind != MediaKind.series) return item
-    val next = runCatchingCancellable { loadNextUpEpisode(seriesID = item.id) }.getOrNull()
-    if (next != null && next.coordinates.season > 0) return next.item
-    val result = client.showApi.getEpisodes(
-      seriesId = item.id.jellyfinUUID(),
-      userId = session.userID.jellyfinUUID(),
-      enableUserData = true,
-      fields = listFields,
-    ).content
-    val episode = JellyfinService.nextEpisode(result.items)?.let { mediaItem(it) }
-    return episode ?: throw ServiceError.NoPlayableSource
+    val (seasons, resume) = coroutineScope {
+      val seasons = async { runCatchingCancellable { loadSeasons(seriesID = item.id) }.getOrNull().orEmpty() }
+      val nextUp = async { runCatchingCancellable { loadNextUpEpisode(seriesID = item.id) }.getOrNull() }
+      seasons.await() to nextUp.await()?.coordinates
+    }
+    // use the title page's season and episode rules, including multi-episode files.
+    val season = selectedSeason(seasons, resume = resume)
+    val episodes = loadEpisodes(seriesID = item.id, season = season)
+    return playEpisode(episodes, season = season, requested = resume)?.item ?: throw ServiceError.NoPlayableSource
   }
 
   // MARK: Playback
@@ -315,19 +306,6 @@ public class JellyfinService internal constructor(
 
     internal val listFields: List<ItemFields> =
       listOf(ItemFields.OVERVIEW, ItemFields.GENRES, ItemFields.PRIMARY_IMAGE_ASPECT_RATIO)
-
-    // MARK: Title page
-
-    /**
-     * The first unplayed episode in the server's order. Specials (season 0)
-     * count only when a show has nothing else: servers list them first, and
-     * extras such as sneak peeks often have no file.
-     */
-    internal fun nextEpisode(episodes: List<BaseItemDto>): BaseItemDto? {
-      val regular = episodes.filter { (it.parentIndexNumber ?: 1) != 0 }
-      val pool = regular.ifEmpty { episodes }
-      return pool.firstOrNull { it.userData?.played != true } ?: pool.firstOrNull()
-    }
 
     // MARK: Playback
 

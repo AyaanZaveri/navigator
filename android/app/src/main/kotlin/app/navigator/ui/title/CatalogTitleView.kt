@@ -104,7 +104,7 @@ internal class CatalogResolver(private val entry: CatalogEntry) : ViewModel() {
     _state.value = CatalogResolution()
     job = viewModelScope.launch {
       val result = runCatchingCancellable {
-        val found = entry.libraryItemID?.let { LibraryAvailability.Available(itemID = it) } ?: service.libraryAvailability(entry.title)
+        val found = service.libraryAvailability(entry)
         _state.value = CatalogResolution(availability = found)
         (found as? LibraryAvailability.Available)?.let { service.loadItem(it.itemID) }
       }

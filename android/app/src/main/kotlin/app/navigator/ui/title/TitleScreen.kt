@@ -885,6 +885,7 @@ private fun TitleDetailsSection(
         onPlay = onEpisode,
         onSelectSeason = onSelectSeason,
         onChooseVersion = onChooseVersion,
+        access = access,
       )
     }
     val cast = state.details?.cast.orEmpty()

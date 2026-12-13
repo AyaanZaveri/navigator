@@ -466,6 +466,8 @@ internal fun TitleDownloadButton(
         }
         MenuItem(stringResource(R.string.downloads_show_in_downloads), Lucide.download) {
           menuOpen = false
+          // show the shelf even if the downloads tab still has a title open.
+          router.popToRoot(AppTab.downloads)
           router.select(AppTab.downloads)
         }
         DestructiveMenuItem(DownloadRemoval.single(record).action.resolve(), cancels = record.state != DownloadState.ready) {

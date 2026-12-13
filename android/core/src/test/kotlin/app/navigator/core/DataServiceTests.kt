@@ -5,6 +5,7 @@ import java.nio.file.Files
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -45,6 +46,18 @@ class DataServiceTests {
     assertEquals(LibraryAvailability.Available(itemID = jf("show")), service.libraryAvailability(title, index = JellyfinLibraryIndex()))
     val selection = service.loadMediaSources(CatalogEntry(title = title, libraryItemID = jf("show")), episode = code)
     assertEquals(listOf("source-a", "source-b"), selection.sources.map { it.id })
+  }
+
+  @Test
+  fun `catalog play resolves the library show and its next up episode`() = runBlocking {
+    val service = mockService()
+    val entry = CatalogEntry(title = CatalogTitle(id = "tt500", kind = CatalogKind.series, name = "Show"))
+    val availability = assertIs<LibraryAvailability.Available>(service.libraryAvailability(entry))
+    assertEquals(jf("show"), availability.itemID)
+    val show = MediaItem(id = availability.itemID, kind = MediaKind.series, name = entry.title.name)
+    val target = service.playTarget(show)
+    assertEquals(jf("episode"), target.id)
+    assertEquals(2, target.seasonNumber)
   }
 
   @Test

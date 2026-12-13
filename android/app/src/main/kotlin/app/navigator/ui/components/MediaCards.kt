@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -63,6 +64,8 @@ import app.navigator.core.ContinueWatchingEntry
 import app.navigator.core.EpisodeCoordinates
 import app.navigator.core.HapticFeedback
 import app.navigator.core.HomeDetailCache
+import app.navigator.core.JellyfinService
+import app.navigator.core.LibraryAvailability
 import app.navigator.core.Lucide
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
@@ -70,9 +73,11 @@ import app.navigator.core.MetadataClient
 import app.navigator.core.PlayerArtwork
 import app.navigator.core.Route
 import app.navigator.core.Wordmark
+import app.navigator.core.libraryAvailability
 import app.navigator.core.runCatchingCancellable
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.navigation.LocalAppRouter
+import app.navigator.ui.signin.SignInSheet
 import app.navigator.ui.theme.FixedPalette
 import app.navigator.ui.theme.LocalPalette
 import app.navigator.ui.theme.Motion
@@ -91,8 +96,8 @@ import kotlinx.coroutines.launch
  * A 2:3 poster with its title and year (`mobile/components/media/media-card.tsx`),
  * ported from `MediaCard` in `MediaCards.swift`. Tapping opens the title page;
  * the card presses to 97% with no ripple (mobile DESIGN.md, media cards).
- * Press and hold lifts the card with its menu ([cardMenuButton]): the title
- * page, then Play.
+ * Press and hold lifts the card with its menu ([cardMenuButton]) for title
+ * details or direct playback.
  *
  * A TMDB or Cinemeta title ([artworkTitle]) draws a textless TMDB poster
  * with its logo near the bottom over a soft blur, so every card reads the
@@ -132,6 +137,7 @@ fun MediaCard(
   val inspection = LocalInspectionMode.current
   val container = if (inspection) null else LocalAppContainer.current
   val router = if (inspection) null else LocalAppRouter.current
+  val context = LocalContext.current
   val haptics = LocalHaptics.current
   val density = LocalDensity.current.density
   val reduceMotion = NavigatorTheme.reduceMotion
@@ -149,6 +155,7 @@ fun MediaCard(
   }
   var resolving by remember { mutableStateOf(false) }
   var playError by remember { mutableStateOf<String?>(null) }
+  var showsSignIn by remember { mutableStateOf(false) }
 
   val composed = composedArtwork(artworkTitle, foundArtwork)
   val genre = artworkTitle?.genres?.firstOrNull { it.isNotEmpty() }
@@ -199,25 +206,39 @@ fun MediaCard(
     router?.open(catalog?.let { Route.CatalogTitle(it) } ?: Route.title(item), zoomSourceID = zoomID, artwork = pageArtwork)
   }
 
-  // plays the library item as the hero's play does. without a server
-  // session, or for a title outside the library, it opens the title page.
   fun play() {
-    // library items carry jellyfin ids; catalog-only titles keep their imdb id.
-    val current = service
-    if (current == null || item.id.startsWith("tt")) return open()
+    if (resolving || container == null) return
+    val current = container.appModel.service.value
+    if (current == null) {
+      onOpen?.invoke()
+      showsSignIn = true
+      return
+    }
     haptics.play(HapticFeedback.impact)
     resolving = true
     scope.launch {
       try {
-        val target = current.playTarget(item)
-        if (container?.appModel?.service?.value?.session != current.session) return@launch
-        // a home rail card's summary has no library images.
-        val artwork = catalog?.let { PlayerArtwork(backdrop = ArtworkURL.hero(it.title).firstOrNull(), logo = it.title.logo) }
+        // search cards carry catalog ids even when the server has the title.
+        val libraryItem = if (catalog == null) item else when (val found = current.libraryAvailability(catalog)) {
+          is LibraryAvailability.Available -> catalog.copy(libraryItemID = found.itemID).homeItem
+          LibraryAvailability.Missing -> {
+            if (container.appModel.service.value?.session == current.session) {
+              playError = context.getString(R.string.title_not_in_library)
+            }
+            return@launch
+          }
+          LibraryAvailability.Unknown -> throw JellyfinService.ServiceError.NoPlayableSource
+        }
+        val target = current.playTarget(libraryItem)
+        if (container.appModel.service.value?.session != current.session) return@launch
+        // the player reads the current resume position as it opens the default version.
+        val artwork = (catalog?.title ?: artworkTitle)?.let { PlayerArtwork(backdrop = ArtworkURL.hero(it).firstOrNull(), logo = it.logo) }
+        onOpen?.invoke()
         router?.open(Route.Player(target, artwork = artwork))
       } catch (cancel: CancellationException) {
         throw cancel
       } catch (error: Exception) {
-        playError = error.message.orEmpty()
+        if (container.appModel.service.value?.session == current.session) playError = error.message.orEmpty()
       } finally {
         resolving = false
       }
@@ -229,7 +250,11 @@ fun MediaCard(
   val subtitle = listOfNotNull(year, type).joinToString(" · ")
   val spoken = (listOf(item.name) + listOfNotNull(subtitle, if (composed == null) null else genre).filter { it.isNotEmpty() })
     .joinToString(", ")
-  val goTo = stringResource(if (item.kind == MediaKind.series) R.string.media_card_go_to_series else R.string.media_card_go_to_movie)
+  val goTo = stringResource(when (item.kind) {
+    MediaKind.movie -> R.string.media_card_go_to_movie
+    MediaKind.series -> R.string.media_card_go_to_series
+    MediaKind.episode -> R.string.media_card_go_to_episode
+  })
   val playLabel = stringResource(R.string.media_card_play)
 
   Box(modifier.width(width)) {
@@ -303,6 +328,7 @@ fun MediaCard(
         text = { Text(message) },
       )
     }
+    SignInSheet(visible = showsSignIn, onDismiss = { showsSignIn = false })
   }
 }
 
@@ -513,10 +539,10 @@ fun ContinueCard(
   val pressBegan = rememberTitlePrefetch(entry.entry.title, artwork = pageArtwork)
   val zoomID = "continue-${item.id}"
 
-  fun open() {
+  fun open(selectEpisode: Boolean) {
     haptics.play(HapticFeedback.selection)
     // the card's logo is already decoded; the backdrop is the full-size one the title page draws.
-    router?.open(Route.title(item), zoomSourceID = zoomID, artwork = pageArtwork)
+    router?.open(Route.title(item, selectEpisode = selectEpisode), zoomSourceID = zoomID, artwork = pageArtwork)
   }
 
   fun resume() {
@@ -544,7 +570,7 @@ fun ContinueCard(
         .testTag("continue-${item.id}")
         // a hold shrinks the card to 96% and lifts it; a tap on the lifted card resumes, its first action.
         .cardMenuButton(
-          onClick = ::open,
+          onClick = { open(selectEpisode = true) },
           label = title,
           onLongClickLabel = stringResource(R.string.media_card_options),
           holdScale = CardMenuDefaults.wideHoldScale,
@@ -560,7 +586,8 @@ fun ContinueCard(
               onClick = ::resume,
               modifier = Modifier.testTag("continue-resume"),
             )
-            MenuItem(goTo, icon = Lucide.info, onClick = ::open, modifier = Modifier.testTag("continue-view-details"))
+            // the menu names the series, so leave the title page on its default episode.
+            MenuItem(goTo, icon = Lucide.info, onClick = { open(selectEpisode = false) }, modifier = Modifier.testTag("continue-view-details"))
             MenuDivider()
             MenuItem(
               removeLabel,
@@ -575,7 +602,7 @@ fun ContinueCard(
           contentDescription = spoken
           customActions = listOf(
             CustomAccessibilityAction(resumeLabel) { resume(); true },
-            CustomAccessibilityAction(goTo) { open(); true },
+            CustomAccessibilityAction(goTo) { open(selectEpisode = false); true },
             CustomAccessibilityAction(removeLabel) { remove(); true },
           )
         },

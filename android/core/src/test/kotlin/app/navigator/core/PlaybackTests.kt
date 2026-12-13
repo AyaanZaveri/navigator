@@ -4,8 +4,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import org.jellyfin.sdk.model.api.BaseItemDto
-import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ChapterInfo
 import org.jellyfin.sdk.model.api.MediaProtocol
 import org.jellyfin.sdk.model.api.MediaSourceInfo
@@ -13,7 +11,6 @@ import org.jellyfin.sdk.model.api.MediaSourceType
 import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
-import org.jellyfin.sdk.model.api.UserItemDataDto
 import org.jellyfin.sdk.model.api.VideoRange
 import org.jellyfin.sdk.model.api.VideoRangeType
 import org.jellyfin.sdk.model.api.AudioSpatialFormat
@@ -225,31 +222,6 @@ class PlaybackMappingTests {
     assertEquals("a", JellyfinService.source(sources, id = null)?.id)
     assertEquals("a", JellyfinService.source(sources, id = "gone")?.id)
     assertNull(JellyfinService.source(emptyList(), id = "a"))
-  }
-
-  @Test
-  fun `next episode skips specials and played episodes`() {
-    fun episode(id: String, season: Int?, played: Boolean = false): BaseItemDto =
-      BaseItemDto(
-        id = jf(id).jellyfinUUID(),
-        type = BaseItemKind.EPISODE,
-        parentIndexNumber = season,
-        userData = UserItemDataDto(
-          playbackPositionTicks = 0,
-          playCount = 0,
-          isFavorite = false,
-          played = played,
-          key = id,
-          itemId = jf(id).jellyfinUUID(),
-        ),
-      )
-    val show = listOf(episode("sneak", season = 0), episode("e1", season = 1, played = true), episode("e2", season = 1))
-    assertEquals(jf("e2"), JellyfinService.nextEpisode(show)?.id?.jellyfinId())
-    val watched = listOf(episode("sneak", season = 0), episode("e1", season = 1, played = true))
-    assertEquals(jf("e1"), JellyfinService.nextEpisode(watched)?.id?.jellyfinId())
-    assertEquals(jf("s2"), JellyfinService.nextEpisode(listOf(episode("s1", season = 0, played = true), episode("s2", season = 0)))?.id?.jellyfinId())
-    assertEquals(jf("x"), JellyfinService.nextEpisode(listOf(episode("x", season = null)))?.id?.jellyfinId())
-    assertNull(JellyfinService.nextEpisode(emptyList()))
   }
 
   @Test
