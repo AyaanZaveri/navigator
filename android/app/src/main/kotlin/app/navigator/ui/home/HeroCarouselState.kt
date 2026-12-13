@@ -27,8 +27,8 @@ import kotlinx.coroutines.launch
  * tap or scrub release starts a new blend from the composition on screen
  * and animates the progress from 0 to 1 on elapsed time, so a dropped frame
  * never stretches the settle. The rail scrub overrides both while a finger
- * is on the dots. Only [selected] is read during composition; everything
- * else is read while drawing.
+ * is on the dots. Only discrete state ([selected], [pending], [isScrubbing])
+ * is read during composition; per-frame motion is read while drawing.
  *
  * A slide whose artwork has not loaded is never blended in: a drag toward
  * it stays put, and a release, tap or scrub onto it waits (up to 8s) until
@@ -74,6 +74,9 @@ internal class HeroCarouselState(
     val scrub = rail
     if (scrub != null) HeroFrame.rail(count, scrub.position).weights else frame.weights
   }
+
+  /** True while the dot rail is scrubbing or waiting on a cold scrub release. */
+  val isScrubbing: Boolean by derivedStateOf { rail != null }
 
   /** True while a drag, settle or scrub is changing the composition, so a tap only stops it. */
   val isMoving: Boolean
@@ -203,7 +206,7 @@ internal class HeroCarouselState(
     // the magnetic rail rounds the same way the dots draw.
     val lower = kotlin.math.floor(position)
     val target = if (success) (lower + HeroMotion.magnetic(position - lower)).roundToInt().coerceIn(0, count - 1) else selected
-    if (isReady(target)) {
+    if (target == selected || isReady(target)) {
       transitionTo(target, Mode.release)
     } else {
       // the dots stay on the chosen slide while only its artwork loads; no snap back.

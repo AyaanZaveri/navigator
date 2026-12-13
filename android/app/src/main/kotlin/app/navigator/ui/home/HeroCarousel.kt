@@ -92,6 +92,7 @@ import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.GlassFallback
 import app.navigator.ui.components.GlassIconButton
+import app.navigator.ui.components.HomeDetailCache
 import app.navigator.ui.components.MetadataFact
 import app.navigator.ui.components.MetadataLine
 import app.navigator.ui.components.PillButton
@@ -116,6 +117,7 @@ import app.navigator.ui.theme.TypeRole
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -131,8 +133,9 @@ import kotlinx.coroutines.launch
  * per-frame value is read in draw lambdas, so a swipe never recomposes the
  * slides.
  *
- * - The current slide and its two neighbors stay composed; once the first
- *   backdrop is ready, the others warm in the background.
+ * - The current slide and its two neighbors compose first; once the first
+ *   backdrop is ready (or the dot rail begins scrubbing), the remaining
+ *   slides compose too so scrubbing across the rail reaches every slide.
  * - A tap on the artwork, logo or text opens the title. A touch on a moving
  *   carousel holds it still and only stops it; lifting without a drag lets
  *   the settle finish. A still 350ms hold calls [onLongPress] and never
@@ -169,9 +172,15 @@ internal fun HeroCarousel(
   val ids = remember(items) { items.map { it.id } }
   val currentItems by rememberUpdatedState(items)
 
-  var details by remember { mutableStateOf(emptyMap<String, CatalogTitle>()) }
+  var details by remember(titleRevision) {
+    mutableStateOf(
+      items.mapNotNull { entry ->
+        HomeDetailCache.cached(entry.title.kind, entry.title.id, titleRevision)?.let { entry.id to it }
+      }.toMap(),
+    )
+  }
   // titles whose fresh metadata already arrived during this visit.
-  var refreshed by remember { mutableStateOf(emptySet<String>()) }
+  var refreshed by remember(titleRevision) { mutableStateOf(emptySet<String>()) }
   var ready by remember { mutableStateOf(emptySet<String>()) }
   var warmRail by remember { mutableStateOf(false) }
   var resolving by remember { mutableStateOf(false) }
@@ -194,10 +203,20 @@ internal fun HeroCarousel(
   val selected = carousel.selected
   SideEffect { shown[0] = ids.getOrNull(selected) }
 
-  val visibleSlides by remember(carousel) { derivedStateOf { carousel.frame.visibleSlides } }
-  // a waiting dot tap or flick composes its slide so the artwork can load.
-  val waiting = carousel.pending?.index
-  val composed = (HeroLoop.neighbors(selected, count) + visibleSlides + listOfNotNull(waiting)).filter { it in items.indices }.sorted()
+  // once the first backdrop is ready (or the rail begins scrubbing), compose
+  // every slide so their artwork loads and reports ready for rail scrubbing.
+  val composed by remember(carousel, count) {
+    derivedStateOf {
+      if (warmRail || carousel.isScrubbing) {
+        (0 until count).toList()
+      } else {
+        // a waiting dot tap or flick composes its slide so the artwork can load.
+        (HeroLoop.neighbors(carousel.selected, count) + carousel.frame.visibleSlides + listOfNotNull(carousel.pending?.index))
+          .filter { it in 0 until count }
+          .sorted()
+      }
+    }
+  }
 
   fun merged(entry: CatalogEntry): CatalogEntry =
     CatalogEntry(title = CatalogTitle.merge(entry.title, details[entry.id]) ?: entry.title, libraryItemID = entry.libraryItemID)
@@ -251,17 +270,24 @@ internal fun HeroCarousel(
   }
 
   // the current slide first, then its neighbors, so a swipe lands on the
-  // provider's backdrop instead of swapping to it on arrival.
+  // provider's backdrop instead of swapping to it on arrival. once the rail
+  // warms or is scrubbed, load the rest so scrubbing shows their wordmarks.
   val currentID = items.getOrNull(selected)?.id
-  LaunchedEffect(currentID, titleRevision) {
+  LaunchedEffect(ids, currentID, titleRevision) {
     val metadata = (container ?: return@LaunchedEffect).metadataSettings.client
     val list = currentItems
-    for (index in listOf(selected, selected + 1, selected - 1).map { HeroLoop.index(it, list.size) }.distinct()) {
-      val entry = list.getOrNull(index) ?: continue
-      if (entry.id in refreshed) continue
+    suspend fun load(index: Int) {
+      val entry = list.getOrNull(index) ?: return
+      if (entry.id in refreshed) return
       entry.loadHomeDetail(metadata) { details = details + (entry.id to it) }
       refreshed = refreshed + entry.id
     }
+    val neighbors = listOf(selected, selected + 1, selected - 1).map { HeroLoop.index(it, list.size) }.distinct()
+    for (index in neighbors) load(index)
+    if (!warmRail && !carousel.isScrubbing) {
+      snapshotFlow { warmRail || carousel.isScrubbing }.first { it }
+    }
+    for (index in HeroLoop.order(selected, list.size)) load(index)
   }
 
   // in light mode, every slide's plain logo, current slide first.
@@ -275,17 +301,7 @@ internal fun HeroCarousel(
     logos.prefetch(titles, token = tmdbToken)
   }
 
-  // after the first backdrop, warm the other slides' backdrops and blur
-  // planes in order, so a swipe or dot tap never lands on a blank slide.
   val artworkHeight = (metrics.heroHeight - 4.dp).coerceAtLeast(1.dp)
-  LaunchedEffect(warmRail, ids, metrics.width, artworkHeight) {
-    if (!warmRail) return@LaunchedEffect
-    val size = DpSize(metrics.width, artworkHeight)
-    for (index in HeroLoop.order(selected, count)) {
-      val url = ArtworkURL.hero(merged(currentItems[index]).title).firstOrNull() ?: continue
-      ProgressiveArtwork.prewarm(url, ArtworkQuality.carousel, size, density.density)
-    }
-  }
 
   // scrolling up moves the images slower than the page; their fade and blend stay fixed to the hero.
   val parallax = remember(reduceMotion, scrolled) {
@@ -602,10 +618,6 @@ private fun HeroPageDots(
   Box(
     modifier
       .size(railWidth, ControlMetrics.railHeight)
-      .graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-      }
       .testTag("hero-dots")
       .semantics {
         contentDescription = dotsLabel
@@ -680,6 +692,11 @@ private fun HeroPageDots(
       Modifier
         .align(Alignment.Center)
         .size(railWidth, ControlMetrics.railHeight - dotPadding * 2)
+        // scale only the visual rail, leaving touch and scrub coordinates unscaled.
+        .graphicsLayer {
+          scaleX = scale
+          scaleY = scale
+        }
         .glassSurface(CircleShape, fallback = GlassFallback.Fill(palette.secondary), target = null),
     ) {
       val step = dotStep.toPx()

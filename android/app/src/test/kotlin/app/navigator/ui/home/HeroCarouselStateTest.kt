@@ -1,8 +1,12 @@
 package app.navigator.ui.home
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import app.navigator.core.HapticFeedback
 import kotlin.math.abs
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -19,7 +23,7 @@ import org.junit.jupiter.api.Test
 class HeroCarouselStateTest {
   private val scope = CoroutineScope(Job())
   private val ids = listOf("a", "b", "c", "d")
-  private var ready = ids.toSet()
+  private var ready by mutableStateOf(ids.toSet())
   private val haptics = mutableListOf<HapticFeedback>()
 
   @AfterEach
@@ -148,5 +152,62 @@ class HeroCarouselStateTest {
     assertEquals(false, carousel.press())
     carousel.lift()
     assertEquals(false, carousel.isMoving)
+  }
+
+  @Test
+  fun `isScrubbing tracks an active scrub and any cold scrub release`() {
+    ready = setOf("a", "b")
+    val carousel = carousel()
+    assertFalse(carousel.isScrubbing)
+    carousel.scrubStart(0.0)
+    assertTrue(carousel.isScrubbing)
+    carousel.scrub(1.0)
+    assertTrue(carousel.isScrubbing)
+    carousel.scrubEnd(1.0, success = true)
+    assertFalse(carousel.isScrubbing)
+    assertEquals(1, carousel.selected)
+
+    // releasing on an unloaded slide keeps isScrubbing true until its artwork arrives.
+    carousel.scrubStart(1.0)
+    carousel.scrub(2.0)
+    carousel.scrubEnd(2.0, success = true)
+    assertTrue(carousel.isScrubbing)
+    assertEquals(2, assertNotNull(carousel.pending).index)
+    ready = setOf("a", "b", "c")
+    carousel.resolvePending()
+    assertFalse(carousel.isScrubbing)
+    assertNull(carousel.pending)
+    assertEquals(2, carousel.selected)
+  }
+
+  @Test
+  fun `a slide that becomes ready mid-scrub appears immediately without another move`() {
+    val five = listOf("a", "b", "c", "d", "e")
+    var readyFive by mutableStateOf(setOf("a", "b", "e"))
+    val carousel = HeroCarouselState(
+      ids = five,
+      initial = 0,
+      scope = scope,
+      readyIDs = { readyFive },
+      reduceMotion = { true },
+      haptic = { haptics += it },
+    )
+    carousel.scrubStart(0.0)
+    carousel.scrub(2.0)
+    // slide 2 is not ready yet, so the blend skips it while dots stay at 2.0.
+    assertEquals(0.0, carousel.frame.weights[2])
+    assertEquals(1.0, carousel.dotWeights[2])
+
+    // as soon as slide 2 loads, frame reacts and shows it immediately.
+    readyFive = readyFive + "c"
+    assertEquals(listOf(0.0, 0.0, 1.0, 0.0, 0.0), carousel.frame.weights)
+
+    // dragging further once slide 3 is ready reaches slide 3 and commits it on release.
+    readyFive = readyFive + "d"
+    carousel.scrub(3.0)
+    assertEquals(listOf(0.0, 0.0, 0.0, 1.0, 0.0), carousel.frame.weights)
+    carousel.scrubEnd(3.0, success = true)
+    assertEquals(3, carousel.selected)
+    assertFalse(carousel.isScrubbing)
   }
 }
