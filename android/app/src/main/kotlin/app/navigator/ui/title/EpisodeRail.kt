@@ -32,6 +32,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -83,6 +84,10 @@ import app.navigator.ui.components.ArtworkImage
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.cardButton
 import app.navigator.ui.components.focusRing
+import app.navigator.ui.downloads.EpisodeDownloadBadgeSlot
+import app.navigator.ui.downloads.EpisodeDownloadContext
+import app.navigator.ui.downloads.EpisodeDownloadMenuItems
+import app.navigator.ui.downloads.LocalEpisodeDownloadContext
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.LayoutMetrics
 import app.navigator.ui.theme.Motion
@@ -123,6 +128,8 @@ internal fun EpisodeRail(
   val season = state.season
   val episodes = state.seasonEpisodes
   val defaultName = stringResource(R.string.title_season_default, season)
+  // downloads: the season the episode menus offer to download.
+  val downloadContext = EpisodeDownloadContext(state.summary.id, season, state.seasonName(), episodes)
   Column(
     modifier
       .testTag("episode-carousel")
@@ -167,6 +174,8 @@ internal fun EpisodeRail(
           flingBehavior = rememberSnapFlingBehavior(listState, SnapPosition.Start),
         ) {
           items(episodes, key = { it.id }, contentType = { "episode" }) { episode ->
+            // downloads: tells the card's menu and badge which show and season it belongs to (ui/downloads).
+            CompositionLocalProvider(LocalEpisodeDownloadContext provides downloadContext) {
             EpisodeCard(
               episode = episode,
               catalog = state.catalogEpisode(episode),
@@ -177,6 +186,7 @@ internal fun EpisodeRail(
               onPlay = { onPlay(episode) },
               onChooseVersion = onChooseVersion?.let { choose -> { choose(episode) } },
             )
+            }
           }
         }
       }
@@ -269,8 +279,8 @@ private val cardSurface = Color(0xFF171717)
  * [onChooseVersion], "Choose a version", which opens the stream page for
  * the episode.
  *
- * TODO(downloads): Swift adds "Download episode" and "Download season" when
- * downloads are wired. Android's DownloadManager is not in the container yet.
+ * Downloads add "Download episode" and "Download season" to the menu and
+ * a ring in the corner (ui/downloads/TitleDownloads.kt).
  */
 @Composable
 internal fun EpisodeCard(
@@ -379,6 +389,8 @@ internal fun EpisodeCard(
         }
       }
       EpisodeCopy(episode, title, overview, facts, layout)
+      // downloads: the ring while the episode downloads or once it is saved.
+      EpisodeDownloadBadgeSlot(episode)
     }
     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
       DropdownMenuItem(
@@ -401,6 +413,8 @@ internal fun EpisodeCard(
           modifier = Modifier.testTag("episode-menu-versions"),
         )
       }
+      // downloads: "Download episode" and "Download Season n".
+      EpisodeDownloadMenuItems(episode) { menuOpen = false }
     }
   }
 }

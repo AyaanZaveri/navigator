@@ -87,8 +87,8 @@ import app.navigator.ui.theme.TypeRole
  * The chevron beside Play ([onChooseStream], null hides it) opens the
  * stream page to choose a version and spins while [isChoosing].
  *
- * TODO(downloads): the Swift row has a Download pill that leads a second
- * row. Downloads are not ported, so it stays hidden.
+ * The Download pill is `TitleDownloadSlot` (ui/downloads), which the page
+ * places under this row.
  */
 @Composable
 internal fun TitleActions(
