@@ -1,0 +1,66 @@
+# Migration walkthrough
+
+This file follows the `ios-to-android` skill from [android/skills](https://github.com/android/skills/tree/main/migration/ios-to-android). It records what is ported, how it was checked, and what is still open.
+
+## Step 1: NavigatorKit to `:core` (done)
+
+All 62 Swift source files in `apple/Packages/NavigatorKit/Sources/NavigatorKit` have a Kotlin counterpart in `core/src/main/kotlin/app/navigator/core` (about 17,000 lines). All 34 Swift test files have a Kotlin counterpart in `core/src/test/kotlin/app/navigator/core`, with the same test names and fixture data.
+
+### Verification
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Core unit tests | `./gradlew :core:test` | 468 tests, 0 failures, 9 skipped (live and fixture-gated) |
+| Live demo server tests | `NAVIGATOR_LIVE_DEMO=1 ./gradlew :core:test` | All 6 demo tests pass against demo.jellyfin.org |
+| Download fixture test | `NAVIGATOR_DOWNLOAD_FIXTURE=... ./gradlew :core:test` | Passes against `apple/scripts/download-fixture.py` |
+| App build | `./gradlew :app:assembleDebug` | Builds |
+
+Not run: `LiveOwnerDataTests` (needs the `NAVIGATOR_OWNER_*` variables) and `DownloadServerProbeTests` (needs probe server credentials). Both are skipped the same way in Swift.
+
+### Source fixes found by the tests
+
+- `SVGPath.kt`: the path bounding box included Bézier control points. Core Graphics' `boundingBoxOfPath` does not. It now uses curve extremes.
+- `QuickConnect.kt`: every `IOException` mapped to "unreachable". Swift only maps `URLError`, so file errors now return null as in Swift.
+
+### Decisions
+
+- `core` is plain Kotlin/JVM with no Android types, like a Swift package, so its tests run in seconds without a device.
+- Networking is OkHttp for everything. The Jellyfin Kotlin SDK 1.9.4 gets the same `OkHttpClient` through `OkHttpFactory(base = ...)`, so `StubHttp` in the tests intercepts SDK requests as the Swift `URLProtocol` fixtures do.
+- The Kotlin SDK types Jellyfin ids as `UUID`. Navigator types keep `String` ids. Tests use `jf("name")` for fixture ids, because ids such as `"movie"` are not UUIDs.
+- The Kotlin SDK requires model fields that the Swift SDK treats as optional. Test helpers (`JellyfinSdkFixtures.kt`, `JellyfinFixtures.kt`) fill missing required fields with neutral values and never change a value the Swift fixture sets.
+- `apple/scripts/download-fixture.py` now sends the fields real servers send, so the strict Kotlin SDK accepts it. The Swift fixture test still passes against it.
+
+### Platform seams the app module must fill
+
+| Seam | Where | What the app supplies |
+| --- | --- | --- |
+| `SecureStore.default` | `KeychainStore.kt` | An Android Keystore backed store. Until set, sessions live in memory only. |
+| `SettingsStore` | `AppSettings.kt` | DataStore or SharedPreferences for `AppSettings`, `PlaybackPreferences`, `TrackPreferenceStore`, `LocalLikes`. |
+| `StartupCache.configureShared(dir)`, `SkipTimingCache.configureShared(dir)` | `StartupCache.kt`, `SkipTimingCache.kt` | App cache folders at launch. |
+| `DownloadManager.shared` | `downloads/DownloadManager.kt` | A manager under `noBackupFilesDir`, plus a WorkManager or foreground service driver around `DownloadTransport`. |
+| `HapticPerformer` | `HapticFeedback.kt` | `View.performHapticFeedback` or `Vibrator` calls. |
+| `AskTool` model backend | `AskNavigatorTools.kt` | On-device Gemini Nano (ML Kit GenAI) or a server model. |
+| `SkipTimingProviders.appVersion` | `SkipTimingProviders.kt` | `BuildConfig.VERSION_NAME`. |
+
+### Known differences from Swift
+
+- Language names, number formatting and Unicode folding use JVM tables in place of ICU. Every Swift test case passes, but rare inputs outside the tests may differ.
+- Network mark ink coverage uses a small Kotlin rasterizer in place of Core Graphics. Values pass every Swift range check.
+- Cache and settings files are not readable across platforms. They are local only.
+
+## Reference guides consulted
+
+- `SKILL.md` (full)
+- `references/project-setup-and-gradle.md`
+- `references/dependencies-and-concurrency.md` (networking, Flow and testing sections)
+- `references/state-and-reactive-flows.md` (observable objects and Flow mapping)
+- `references/testing-unit-and-compose.md`
+
+Guides for the UI steps (`ui-layout-swiftui-to-compose.md`, `navigation-compose.md`, `ui-animations.md`, `preferences-datastore.md`, `background-tasks-workmanager.md`, `permissions-runtime.md`) are read when those steps start.
+
+## Next steps
+
+1. App shell, design system, Home and Title screens in Compose (Navigation 3).
+2. Player on Media3, using the Expo app's playback settings in `mobile/scripts/patch-expo-video-android.cjs`, and a port of `NavigatorPlayerCore`.
+3. Downloads driver, hold previews, predictive back, Picture in Picture.
+4. Shared Maestro flows with the Swift app (same test tags and accessibility labels).
