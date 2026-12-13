@@ -83,6 +83,9 @@ object ElasticOverscrollMath {
   /** Minimum arrival speed (dp/ms) at the top edge to trigger a momentum bounce. */
   const val MOMENTUM_SPEED_THRESHOLD_DP_PER_MS: Float = 0.35f
 
+  /** Largest bounce at the bottom edge, or at the top of a list without artwork, in dp. */
+  const val EDGE_MOMENTUM_MAX_DP: Float = 28f
+
   /** Fraction of finger release velocity passed into the return spring. */
   const val RELEASE_VELOCITY_SCALE: Float = 0.28f
 
@@ -209,6 +212,17 @@ object ElasticOverscrollMath {
   fun momentumPeak(speedDpPerMs: Float, artworkHeightDp: Float): Float {
     if (artworkHeightDp <= 0f || speedDpPerMs < MOMENTUM_SPEED_THRESHOLD_DP_PER_MS) return 0f
     return min(52f, min(artworkHeightDp * 0.105f, speedDpPerMs * 18f))
+  }
+
+  /**
+   * Peak bounce distance in dp when a fling reaches an edge with no hero zoom:
+   * the bottom of any list, or the top of a list without artwork. Smaller
+   * than the hero bounce, as UIScrollView's. Returns `0f` below `0.35 dp/ms`.
+   * [limitDp] is that edge's drag limit, so a bounce never passes a pull.
+   */
+  fun edgeMomentumPeak(speedDpPerMs: Float, limitDp: Float): Float {
+    if (speedDpPerMs < MOMENTUM_SPEED_THRESHOLD_DP_PER_MS) return 0f
+    return min(min(EDGE_MOMENTUM_MAX_DP, limitDp * 0.7f), speedDpPerMs * 8f)
   }
 
   /**
@@ -393,16 +407,21 @@ class ElasticOverscrollEffect(
       return
     }
 
-    // Otherwise let the list fling first; a fast arrival at the top hero edge
-    // triggers a short ease-out peak followed by a softer critically damped return.
+    // Otherwise let the list fling first; a fast arrival at either edge
+    // triggers a short ease-out peak followed by a softer critically damped
+    // return. ios bounces at both ends, so a fling to the bottom does not
+    // stop dead; the top of a hero screen bounces furthest, with the zoom.
     val consumed = performFling(velocity)
     val artDp = artworkHeightDp
-    if (artDp <= 0f) return
     val leftoverY = velocity.y - consumed.y
-    if (leftoverY <= 0f) return
-    val speedDpPerMs = (leftoverY / density) / 1000f
-    val peakDp = ElasticOverscrollMath.momentumPeak(speedDpPerMs, artDp)
-    if (peakDp > 0f) {
+    if (leftoverY == 0f) return
+    val speedDpPerMs = (abs(leftoverY) / density) / 1000f
+    val peakDp = when {
+      leftoverY > 0f && artDp > 0f -> ElasticOverscrollMath.momentumPeak(speedDpPerMs, artDp)
+      leftoverY > 0f -> ElasticOverscrollMath.edgeMomentumPeak(speedDpPerMs, ElasticOverscrollMath.topLimitDp(artDp))
+      else -> -ElasticOverscrollMath.edgeMomentumPeak(speedDpPerMs, ElasticOverscrollMath.bottomLimitDp(artDp))
+    }
+    if (peakDp != 0f) {
       animateMomentumBounce(peakPx = peakDp * density)
     }
   }
