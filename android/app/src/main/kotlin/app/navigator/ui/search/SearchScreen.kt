@@ -1,54 +1,663 @@
 package app.navigator.ui.search
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.navigator.LocalAppContainer
 import app.navigator.R
+import app.navigator.appContainer
+import app.navigator.core.CatalogEntry
+import app.navigator.core.CatalogKind
+import app.navigator.core.CatalogSection
+import app.navigator.core.CatalogTitle
+import app.navigator.core.HapticFeedback
+import app.navigator.core.Lucide
+import app.navigator.core.MetadataProvider
+import app.navigator.core.SearchFilter
+import app.navigator.core.SearchResults
+import app.navigator.core.SearchStore
+import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.FlowLayout
+import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.MediaCard
+import app.navigator.ui.components.NavigatorButton
+import app.navigator.ui.components.NavigatorButtonStyle
+import app.navigator.ui.components.NavigatorFieldStyle
+import app.navigator.ui.components.NavigatorTextField
+import app.navigator.ui.components.PosterCardSkeleton
+import app.navigator.ui.components.cardButton
+import app.navigator.ui.components.mediaSummary
+import app.navigator.ui.navigation.AppTab
+import app.navigator.ui.navigation.LocalAppRouter
+import app.navigator.ui.navigation.LocalTabBarClearance
+import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.NavigatorTheme
+import app.navigator.ui.theme.Radius
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
 import app.navigator.ui.theme.rememberLayoutMetrics
+import kotlinx.coroutines.launch
 
 /**
- * The Search tab root. Screen slot for a later agent.
+ * The Search tab root, ported from `SearchView.swift`.
  *
- * Build: the port of `apple/Navigator/Screens/SearchView.swift` on
- * `SearchStore` from `:core`: the search field (`NavigatorTextField`), the
- * type filter with the gliding segment (`Motion.segment()`), and results in
- * a `LazyVerticalGrid` with keys. Reserve `LocalTabBarClearance.current` at
- * the end and apply `imePadding()`; the tab bar hides while the keyboard is
- * open.
+ * - Results follow the field as the person types: [SearchModel] sends one
+ *   debounced search for the last term. Movies and shows land as each
+ *   request finishes, with skeleton cards holding the rest of the row.
+ * - Before a search, the provider's trending or popular movies fill the
+ *   grid.
+ * - The type filter glides its indicator on `Motion.segment()` (mobile
+ *   DESIGN.md: a sliding three-segment filter on Android).
+ * - Selecting the tab again scrolls to the top. Scrolling the results or
+ *   pressing the keyboard's search key closes the keyboard; the tab bar
+ *   hides while it is open.
  */
 @Composable
 fun SearchScreen() {
+  val container = LocalAppContainer.current
+  val router = LocalAppRouter.current
+  val viewModel: SearchViewModel = viewModel { SearchViewModel(appContainer) }
+  val model = viewModel.model
+  val store = model.store
+
+  val query = rememberTextFieldState()
+  val term = SearchQuery.term(query.text)
+  val titleRevision by container.metadataSettings.titleRevision.collectAsStateWithLifecycle()
+  val preferences by container.metadataSettings.preferences.collectAsStateWithLifecycle()
+  val service by container.appModel.service.collectAsStateWithLifecycle()
+  val searchAttempt by model.searchAttempt.collectAsStateWithLifecycle()
+  val discoveryAttempt by model.discoveryAttempt.collectAsStateWithLifecycle()
+  val lastSearch by model.lastSearch.collectAsStateWithLifecycle()
+  val finishedDiscovery by model.finishedDiscovery.collectAsStateWithLifecycle()
+  val discoveryFailed by model.discoveryFailed.collectAsStateWithLifecycle()
+  val results by store.results.collectAsStateWithLifecycle()
+  val storePhase by store.phase.collectAsStateWithLifecycle()
+  val filter by store.filter.collectAsStateWithLifecycle()
+  val isSearching by store.isSearching.collectAsStateWithLifecycle()
+  val discovery by store.discovery.collectAsStateWithLifecycle()
+
+  val discoveryRequest = DiscoveryRequest(revision = titleRevision, attempt = discoveryAttempt)
+  val request = SearchRequest(term = term, discoveryRevision = titleRevision, service = service, attempt = searchAttempt)
+  LaunchedEffect(discoveryRequest) { model.loadDiscovery(discoveryRequest) }
+  LaunchedEffect(request) { model.search(request) }
+
+  val shownPhase = SearchQuery.phase(request, results.term, lastSearch, storePhase)
+  val gridState = rememberLazyGridState()
+  val scope = rememberCoroutineScope()
+  val focusManager = LocalFocusManager.current
+  val keyboard = LocalSoftwareKeyboardController.current
+
+  // a new term starts at the top; the first composition keeps the restored position.
+  var scrolledTerm by rememberSaveable { mutableStateOf(term) }
+  LaunchedEffect(term) {
+    if (term != scrolledTerm) {
+      scrolledTerm = term
+      gridState.scrollToItem(0)
+    }
+  }
+  LaunchedEffect(router, gridState) {
+    router.reselections.collect { tab -> if (tab == AppTab.search) gridState.animateScrollToItem(0) }
+  }
+  // the tab leaves composition when another is selected; take the keyboard with it.
+  DisposableEffect(Unit) { onDispose { keyboard?.hide() } }
+
+  SearchContent(
+    query = query,
+    term = term,
+    shownPhase = shownPhase,
+    storePhase = storePhase,
+    results = results,
+    filter = filter,
+    isSearching = isSearching,
+    discovery = discovery,
+    discoveryTitle = discovery?.name ?: stringResource(
+      if (preferences.provider == MetadataProvider.tmdb) R.string.search_discovery_trending else R.string.search_discovery_popular,
+    ),
+    discoveryReady = finishedDiscovery?.revision == discoveryRequest.revision,
+    discoveryFailed = discoveryFailed,
+    gridState = gridState,
+    onFilter = { selected ->
+      store.selectFilter(selected)
+      scope.launch { gridState.scrollToItem(0) }
+    },
+    onSubmit = {
+      focusManager.clearFocus()
+      // search runs as the person types; the search key retries a failed one.
+      if (shownPhase == SearchStore.Phase.failed) model.retrySearch()
+    },
+    onRetry = model::retrySearch,
+    onRetryDiscovery = model::retryDiscovery,
+    onBrowse = {
+      focusManager.clearFocus()
+      router.select(AppTab.home)
+    },
+    onOpen = { focusManager.clearFocus() },
+  )
+}
+
+/**
+ * Search's layout, apart from where its state comes from, so previews can
+ * draw each phase with fake titles.
+ */
+@Composable
+internal fun SearchContent(
+  query: TextFieldState,
+  term: String,
+  shownPhase: SearchStore.Phase,
+  storePhase: SearchStore.Phase,
+  results: SearchResults,
+  filter: SearchFilter,
+  isSearching: Boolean,
+  discovery: CatalogSection?,
+  discoveryTitle: String,
+  discoveryReady: Boolean,
+  discoveryFailed: Boolean,
+  gridState: LazyGridState,
+  onFilter: (SearchFilter) -> Unit,
+  onSubmit: () -> Unit,
+  onRetry: () -> Unit,
+  onRetryDiscovery: () -> Unit,
+  onBrowse: () -> Unit,
+  onOpen: () -> Unit,
+) {
+  val palette = NavigatorTheme.palette
   val metrics = rememberLayoutMetrics()
+  val density = LocalDensity.current
+  val focusManager = LocalFocusManager.current
+  val layout = SearchLayout(metrics.width, metrics.height, density.fontScale)
+  val clearance = LocalTabBarClearance.current
+  val keyboardInset = with(density) { WindowInsets.ime.getBottom(this).toDp() }
+  var fieldFocused by remember { mutableStateOf(false) }
+  // the results scroll under the keyboard; a drag closes it, as scrollDismissesKeyboard(.immediately).
+  val dismissKeyboard = remember(focusManager) {
+    object : NestedScrollConnection {
+      override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (fieldFocused && source == NestedScrollSource.UserInput && available.y != 0f) focusManager.clearFocus()
+        return Offset.Zero
+      }
+    }
+  }
+  val slot = SearchQuery.filterSlot(term, results.term, storePhase, shownPhase)
+
   Column(
     Modifier
       .fillMaxSize()
-      .background(NavigatorTheme.palette.background)
-      .statusBarsPadding()
-      .padding(horizontal = metrics.gutter, vertical = Spacing.l),
+      .background(palette.background)
+      .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+      .testTag("search"),
   ) {
+    SearchToolbar(
+      layout = layout,
+      query = query,
+      slot = slot,
+      results = results,
+      filter = filter,
+      onFilter = onFilter,
+      onSubmit = onSubmit,
+      onFocusChanged = { fieldFocused = it },
+      modifier = Modifier
+        .windowInsetsPadding(WindowInsets.statusBars)
+        .padding(top = Spacing.m, bottom = Spacing.xxl)
+        .padding(horizontal = layout.gutter),
+    )
+    LazyVerticalGrid(
+      columns = GridCells.Fixed(layout.columns),
+      state = gridState,
+      modifier = Modifier
+        .fillMaxSize()
+        .nestedScroll(dismissKeyboard)
+        .testTag("search-results"),
+      // the last row clears the floating tab bar, or the keyboard while it is open.
+      contentPadding = PaddingValues(start = layout.gutter, end = layout.gutter, bottom = max(clearance, keyboardInset)),
+      horizontalArrangement = Arrangement.spacedBy(layout.gap),
+    ) {
+      if (term.isEmpty()) {
+        fullRow("discovery-heading") {
+          Text(
+            discoveryTitle,
+            modifier = Modifier
+              .padding(bottom = Spacing.m)
+              .semantics { heading() }
+              .testTag("search-discovery-heading"),
+            style = TypeRole.sectionTitle.style,
+            color = palette.foreground,
+          )
+        }
+      }
+      when (shownPhase) {
+        SearchStore.Phase.idle -> {
+          val items = discovery?.items.orEmpty()
+          when {
+            !discoveryReady -> skeletons(layout, R.string.search_loading_discovery, "search-loading-discovery")
+            items.isNotEmpty() -> {
+              cards(items, layout, onOpen)
+              if (discoveryFailed) discoveryRetry(R.string.search_discovery_refresh_failed, onRetryDiscovery)
+            }
+            discoveryFailed -> discoveryRetry(R.string.search_discovery_unavailable, onRetryDiscovery)
+            else -> fullRow("discovery-empty") {
+              Text(
+                stringResource(R.string.search_discovery_empty),
+                style = TypeRole.caption.style,
+                color = palette.mutedForeground,
+              )
+            }
+          }
+        }
+        SearchStore.Phase.results -> {
+          val entries = results.items(filter)
+          cards(entries, layout, onOpen, placeholders = SearchQuery.trailingPlaceholders(entries.size, layout.columns, isSearching))
+          if (isSearching) {
+            fullRow("loading-more") {
+              val label = stringResource(R.string.search_loading_more)
+              Spacer(
+                Modifier
+                  .height(0.dp)
+                  .semantics { contentDescription = label }
+                  .testTag("search-loading-more"),
+              )
+            }
+          }
+        }
+        SearchStore.Phase.loading -> skeletons(layout, R.string.search_loading, "search-loading")
+        SearchStore.Phase.failed, SearchStore.Phase.filteredEmpty, SearchStore.Phase.empty -> fullRow("empty-state") {
+          SearchEmptyStateView(
+            state = SearchEmptyState.of(shownPhase),
+            onRetry = onRetry,
+            onShowAll = { onFilter(SearchFilter.all) },
+            onBrowse = onBrowse,
+          )
+        }
+      }
+    }
+  }
+}
+
+// MARK: Toolbar
+
+@Composable
+private fun SearchToolbar(
+  layout: SearchLayout,
+  query: TextFieldState,
+  slot: FilterSlot,
+  results: SearchResults,
+  filter: SearchFilter,
+  onFilter: (SearchFilter) -> Unit,
+  onSubmit: () -> Unit,
+  onFocusChanged: (Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val palette = NavigatorTheme.palette
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
     Text(
       stringResource(R.string.search_title),
       modifier = Modifier.semantics { heading() },
       style = TypeRole.largeTitle.style,
-      color = NavigatorTheme.palette.foreground,
+      color = palette.foreground,
+      maxLines = 1,
+    )
+    val field = @Composable {
+      SearchField(query, onSubmit, onFocusChanged, Modifier.width(layout.fieldWidth))
+    }
+    val filters = @Composable {
+      when (slot) {
+        FilterSlot.filter -> SearchFilterControl(
+          labels = FilterLabel.all(results),
+          selected = filter,
+          onSelect = onFilter,
+          modifier = Modifier.width(layout.filterWidth),
+        )
+        // a skeleton the filter's own size, so the grid does not drop when the filter arrives.
+        FilterSlot.skeleton -> Box(
+          Modifier
+            .width(layout.filterWidth)
+            .height(SearchFilterMetrics.height)
+            .background(palette.skeleton, CircleShape)
+            .clearAndSetSemantics { },
+        )
+        FilterSlot.none -> Unit
+      }
+    }
+    if (layout.horizontalToolbar) {
+      Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xl), verticalAlignment = Alignment.CenterVertically) {
+        field()
+        filters()
+      }
+    } else {
+      Column(verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
+        field()
+        filters()
+      }
+    }
+  }
+}
+
+/** Keeps the first 300 characters, as the Swift binding's `prefix(300)`; a long paste is cut, not refused. */
+private val searchLimit = InputTransformation {
+  if (length > SearchQuery.limit) replace(SearchQuery.limit, length, "")
+}
+
+/** The filled capsule field with a search icon and a plain clear button (mobile DESIGN.md, Search). */
+@Composable
+private fun SearchField(
+  query: TextFieldState,
+  onSubmit: () -> Unit,
+  onFocusChanged: (Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val palette = NavigatorTheme.palette
+  val empty = query.text.isEmpty()
+  val clearLabel = stringResource(R.string.search_clear)
+  NavigatorTextField(
+    state = query,
+    modifier = modifier
+      .onFocusChanged { onFocusChanged(it.isFocused) }
+      .testTag("search-input"),
+    placeholder = stringResource(R.string.search_field_placeholder),
+    style = NavigatorFieldStyle.capsule,
+    fill = palette.muted,
+    // 2dp above and below a 48dp clear button keeps the 52dp capsule.
+    contentPadding = PaddingValues(start = Spacing.l, end = if (empty) Spacing.l else Spacing.xs, top = 2.dp, bottom = 2.dp),
+    keyboardOptions = KeyboardOptions(
+      capitalization = KeyboardCapitalization.None,
+      autoCorrectEnabled = false,
+      keyboardType = KeyboardType.Text,
+      imeAction = ImeAction.Search,
+    ),
+    onKeyboardAction = { onSubmit() },
+    inputTransformation = searchLimit,
+    leading = { LucideIcon(Lucide.search, size = ControlMetrics.iconSize, tint = palette.mutedForeground) },
+    trailing = if (empty) {
+      null
+    } else {
+      {
+        Box(
+          Modifier
+            .size(ControlMetrics.minHeight)
+            .cardButton(onClick = { query.clearText() }, haptic = HapticFeedback.selection)
+            .semantics { contentDescription = clearLabel }
+            .testTag("search-clear"),
+          contentAlignment = Alignment.Center,
+        ) {
+          LucideIcon(Lucide.x, size = 22.dp, tint = palette.mutedForeground)
+        }
+      }
+    },
+  )
+}
+
+// MARK: Grid
+
+private fun LazyGridScope.fullRow(key: String, content: @Composable () -> Unit) {
+  item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = key) { content() }
+}
+
+private fun LazyGridScope.cards(entries: List<CatalogEntry>, layout: SearchLayout, onOpen: () -> Unit, placeholders: Int = 0) {
+  items(SearchQuery.gridEntries(entries), key = { it.id }, contentType = { "poster" }) { entry ->
+    MediaCard(
+      item = entry.title.mediaSummary,
+      width = layout.cardWidth,
+      // the year and type fit on one line from 132dp.
+      showType = layout.cardWidth >= 132.dp,
+      titleLines = 2,
+      catalog = entry,
+      onOpen = onOpen,
+      artworkTitle = entry.title,
+      modifier = Modifier.padding(bottom = Spacing.xxl),
+    )
+  }
+  items(placeholders, key = { "placeholder-$it" }, contentType = { "skeleton" }) {
+    PosterCardSkeleton(
+      width = layout.cardWidth,
+      modifier = Modifier
+        .padding(bottom = Spacing.xxl)
+        .clearAndSetSemantics { },
     )
   }
 }
 
-@Preview
-@Composable
-private fun SearchScreenPreview() {
-  NavigatorTheme(darkTheme = false) { SearchScreen() }
+/**
+ * A screen of skeleton cards in the results grid's own columns, so the
+ * cards land in place. TalkBack reads one label in their stead.
+ */
+private fun LazyGridScope.skeletons(layout: SearchLayout, label: Int, tag: String) {
+  fullRow("skeleton-label") {
+    val text = stringResource(label)
+    Spacer(
+      Modifier
+        .height(0.dp)
+        .semantics { contentDescription = text }
+        .testTag(tag),
+    )
+  }
+  cards(emptyList(), layout, onOpen = {}, placeholders = layout.columns * layout.skeletonRows)
 }
+
+private fun LazyGridScope.discoveryRetry(message: Int, onRetry: () -> Unit) {
+  fullRow("discovery-retry") {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+      Text(stringResource(message), style = TypeRole.caption.style, color = NavigatorTheme.palette.mutedForeground)
+      NavigatorButton(
+        onClick = onRetry,
+        variant = NavigatorButtonStyle.Variant.secondary,
+        modifier = Modifier.testTag("search-discovery-retry"),
+      ) {
+        Text(stringResource(R.string.search_try_again))
+      }
+    }
+  }
+}
+
+/** The failed, empty and filtered-empty message with its next steps. */
+@Composable
+private fun SearchEmptyStateView(state: SearchEmptyState, onRetry: () -> Unit, onShowAll: () -> Unit, onBrowse: () -> Unit) {
+  val palette = NavigatorTheme.palette
+  Column(
+    Modifier
+      .fillMaxWidth()
+      .heightIn(min = 260.dp)
+      .padding(horizontal = Spacing.s, vertical = Spacing.xxxl)
+      .testTag("search-empty-state"),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(Spacing.m, Alignment.CenterVertically),
+  ) {
+    Box(
+      Modifier
+        .size(48.dp)
+        .background(palette.muted, RoundedCornerShape(Radius.largeButton)),
+      contentAlignment = Alignment.Center,
+    ) {
+      LucideIcon(Lucide.search, size = 24.dp, tint = palette.mutedForeground)
+    }
+    Text(
+      stringResource(state.title),
+      modifier = Modifier.semantics { heading() },
+      // balanced lines, so a two-line heading does not leave one word alone.
+      style = TypeRole.sectionTitle.style.copy(lineBreak = LineBreak.Heading),
+      color = palette.foreground,
+      textAlign = TextAlign.Center,
+    )
+    Text(
+      stringResource(state.hint),
+      modifier = Modifier.widthIn(max = 320.dp),
+      style = TypeRole.caption.style.copy(lineBreak = LineBreak.Paragraph),
+      color = palette.mutedForeground,
+      textAlign = TextAlign.Center,
+    )
+    FlowLayout(Modifier.padding(top = Spacing.xs), spacing = Spacing.s, alignment = Alignment.CenterHorizontally) {
+      if (state.retry) {
+        NavigatorButton(onClick = onRetry, variant = NavigatorButtonStyle.Variant.outline, modifier = Modifier.testTag("search-retry")) {
+          Text(stringResource(R.string.search_try_again))
+        }
+      }
+      if (state.showAll) {
+        NavigatorButton(onClick = onShowAll, variant = NavigatorButtonStyle.Variant.outline, modifier = Modifier.testTag("search-show-all")) {
+          Text(stringResource(R.string.search_show_all))
+        }
+      }
+      NavigatorButton(onClick = onBrowse, variant = NavigatorButtonStyle.Variant.secondary, modifier = Modifier.testTag("search-browse")) {
+        Text(stringResource(R.string.search_browse))
+      }
+    }
+  }
+}
+
+// MARK: Previews
+
+private fun previewTitle(id: Int, kind: CatalogKind, name: String, year: Int) =
+  CatalogEntry(CatalogTitle(id = "tt${1_000_000 + id}", kind = kind, name = name, year = year, genres = listOf("Drama")))
+
+private val previewEntries = listOf(
+  previewTitle(1, CatalogKind.movie, "Dune: Part Two", 2024),
+  previewTitle(2, CatalogKind.series, "Dune: Prophecy", 2024),
+  previewTitle(3, CatalogKind.movie, "Dune", 2021),
+  previewTitle(4, CatalogKind.movie, "Dune", 1984),
+  previewTitle(5, CatalogKind.series, "Frank Herbert's Dune", 2000),
+)
+
+@Composable
+private fun SearchPreview(
+  query: String,
+  shownPhase: SearchStore.Phase,
+  results: SearchResults = SearchResults(term = query),
+  filter: SearchFilter = SearchFilter.all,
+  isSearching: Boolean = false,
+  dark: Boolean = true,
+) {
+  NavigatorTheme(darkTheme = dark) {
+    SearchContent(
+      query = rememberTextFieldState(query),
+      term = query,
+      shownPhase = shownPhase,
+      storePhase = shownPhase,
+      results = results,
+      filter = filter,
+      isSearching = isSearching,
+      discovery = CatalogSection(id = "cinemeta-movie", name = "Popular movies", items = previewEntries.filter { it.title.kind == CatalogKind.movie }),
+      discoveryTitle = "Popular movies",
+      discoveryReady = true,
+      discoveryFailed = false,
+      gridState = rememberLazyGridState(),
+      onFilter = {},
+      onSubmit = {},
+      onRetry = {},
+      onRetryDiscovery = {},
+      onBrowse = {},
+      onOpen = {},
+    )
+  }
+}
+
+@Preview(widthDp = 390, heightDp = 844)
+@Composable
+private fun SearchDiscoveryPreview() = SearchPreview(query = "", shownPhase = SearchStore.Phase.idle, dark = false)
+
+@Preview(widthDp = 390, heightDp = 844)
+@Composable
+private fun SearchResultsPreview() = SearchPreview(
+  query = "dune",
+  shownPhase = SearchStore.Phase.results,
+  results = SearchResults(
+    term = "dune",
+    movies = previewEntries.filter { it.title.kind == CatalogKind.movie },
+    series = previewEntries.filter { it.title.kind == CatalogKind.series },
+  ),
+  isSearching = true,
+)
+
+@Preview(widthDp = 390, heightDp = 844)
+@Composable
+private fun SearchLoadingPreview() = SearchPreview(query = "dune", shownPhase = SearchStore.Phase.loading)
+
+@Preview(widthDp = 390, heightDp = 844)
+@Composable
+private fun SearchFailedPreview() = SearchPreview(query = "dune", shownPhase = SearchStore.Phase.failed, dark = false)
+
+@Preview(widthDp = 390, heightDp = 844)
+@Composable
+private fun SearchFilteredEmptyPreview() = SearchPreview(
+  query = "severance",
+  shownPhase = SearchStore.Phase.filteredEmpty,
+  results = SearchResults(term = "severance", series = previewEntries.filter { it.title.kind == CatalogKind.series }),
+  filter = SearchFilter.movie,
+)
+
+@Preview(widthDp = 900, heightDp = 700)
+@Composable
+private fun SearchWidePreview() = SearchPreview(
+  query = "dune",
+  shownPhase = SearchStore.Phase.results,
+  results = SearchResults(
+    term = "dune",
+    movies = previewEntries.filter { it.title.kind == CatalogKind.movie },
+    series = previewEntries.filter { it.title.kind == CatalogKind.series },
+  ),
+)

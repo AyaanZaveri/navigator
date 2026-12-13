@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -90,6 +91,10 @@ fun NavigatorTextField(
   inputTransformation: InputTransformation? = null,
   leading: (@Composable () -> Unit)? = null,
   trailing: (@Composable () -> Unit)? = null,
+  /** Replaces the style's fill, such as Search's muted capsule. */
+  fill: Color? = null,
+  /** Replaces the style's inner padding, so a 48dp trailing button fits a 52dp capsule. */
+  contentPadding: PaddingValues? = null,
 ) {
   val palette = NavigatorTheme.palette
   val interaction = remember { MutableInteractionSource() }
@@ -110,14 +115,14 @@ fun NavigatorTextField(
     focused -> 1.5.dp
     else -> 1.dp
   }
-  val fill = if (capsule && isError) red.copy(alpha = if (palette.isDark) 0.16f else 0.1f) else palette.card
+  val surface = fill ?: if (capsule && isError) red.copy(alpha = if (palette.isDark) 0.16f else 0.1f) else palette.card
   val decorator = TextFieldDecorator { field ->
     Row(
       Modifier
         .defaultMinSize(minHeight = minHeight)
-        .background(fill, shape)
+        .background(surface, shape)
         .border(borderWidth, borderColor, shape)
-        .padding(start = if (capsule) 18.dp else Spacing.m, end = Spacing.m, top = Spacing.s, bottom = Spacing.s),
+        .padding(contentPadding ?: PaddingValues(start = if (capsule) 18.dp else Spacing.m, end = Spacing.m, top = Spacing.s, bottom = Spacing.s)),
       horizontalArrangement = Arrangement.spacedBy(Spacing.s),
       verticalAlignment = Alignment.CenterVertically,
     ) {
