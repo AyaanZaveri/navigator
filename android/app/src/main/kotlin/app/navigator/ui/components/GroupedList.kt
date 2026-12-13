@@ -180,7 +180,9 @@ private fun GroupedRow(spec: GroupedRowSpec, first: Boolean, last: Boolean) {
         .defaultMinSize(minHeight = ControlMetrics.minHeight)
         .then(
           if (spec.onClick != null) {
-            Modifier.clickable(interaction, indication = null, onClickLabel = spec.onClickLabel, role = spec.role, onClick = spec.onClick)
+            Modifier
+              .focusRing(interaction)
+              .clickable(interaction, indication = null, onClickLabel = spec.onClickLabel, role = spec.role, onClick = spec.onClick)
           } else {
             Modifier
           },

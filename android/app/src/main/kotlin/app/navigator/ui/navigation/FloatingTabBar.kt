@@ -47,6 +47,7 @@ import app.navigator.core.HapticFeedback
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.BlurTarget
 import app.navigator.ui.components.LucideIcon
+import app.navigator.ui.components.focusRing
 import app.navigator.ui.components.tabBarMaterial
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
@@ -204,6 +205,7 @@ private fun FloatingTabItem(tab: AppTab, selected: Boolean, width: Dp, onClick: 
       .width(width)
       .fillMaxHeightCompat()
       .alpha(if (pressed && !selected) Motion.pressedOpacity else 1f)
+      .focusRing(interaction, CircleShape)
       .selectable(selected = selected, interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
       .testTag(tab.testTag),
     horizontalAlignment = Alignment.CenterHorizontally,

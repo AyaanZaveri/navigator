@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -176,7 +177,8 @@ fun RowScope.PlayActionLabel(
   when {
     progress != null -> {
       ProgressTrack(progress.fraction, label, Modifier.sizeIn(minWidth = 32.dp, maxWidth = 96.dp).weight(1f, fill = false))
-      Text(progress.left, maxLines = 1)
+      // tabular figures keep "12m left" from shifting width as it counts down.
+      Text(progress.left, maxLines = 1, style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"))
     }
     detail != null -> {
       val detailColor = LocalPillDetail.current.takeOrElse(label)
@@ -314,6 +316,8 @@ fun NavigatorButton(
   Box(
     modifier = modifier
       .defaultMinSize(minWidth = if (isIcon || compact) ControlMetrics.minHeight else Dp.Unspecified, minHeight = ControlMetrics.minHeight)
+      // the link variant has no ripple, so it needs its own focus stop.
+      .then(if (link) Modifier.focusRing(interaction, RoundedCornerShape(Radius.medium)) else Modifier)
       .clickable(
         interactionSource = interaction,
         indication = null,
@@ -444,6 +448,7 @@ fun Modifier.cardButton(
       scaleX = current
       scaleY = current
     }
+    .focusRing(interaction, RoundedCornerShape(Radius.card))
     .clickable(interactionSource = interaction, indication = null, onClickLabel = onClickLabel, role = Role.Button) {
       haptics.play(haptic)
       onClick()

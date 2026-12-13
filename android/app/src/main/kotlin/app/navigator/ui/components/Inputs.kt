@@ -30,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
@@ -71,15 +70,16 @@ enum class NavigatorFieldStyle {
  *       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
  *     )
  *
- * Give the field an accessible name with a visible label beside it, or pass
- * [label]; it defaults to the placeholder.
+ * TalkBack reads the placeholder as the field's hint, as with Material text
+ * fields. Pass [label] only when the field has no placeholder and no
+ * visible label.
  */
 @Composable
 fun NavigatorTextField(
   state: TextFieldState,
   modifier: Modifier = Modifier,
   placeholder: String? = null,
-  label: String? = placeholder,
+  label: String? = null,
   style: NavigatorFieldStyle = NavigatorFieldStyle.standard,
   isError: Boolean = false,
   enabled: Boolean = true,
@@ -124,8 +124,7 @@ fun NavigatorTextField(
       leading?.invoke()
       Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
         if (state.text.isEmpty() && placeholder != null) {
-          // the field itself carries the name; the placeholder is visual only.
-          Text(placeholder, style = textStyle, color = palette.mutedForeground, maxLines = 1, modifier = Modifier.clearAndSetSemantics { })
+          Text(placeholder, style = textStyle, color = palette.mutedForeground, maxLines = 1)
         }
         field()
       }
