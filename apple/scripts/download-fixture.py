@@ -24,6 +24,32 @@ TOKEN = "navigator-fixture-token"
 DURATION = 20
 TICKS = DURATION * 10_000_000
 
+# Fields that a strict client, such as the Jellyfin Kotlin SDK, requires.
+# Real servers always send them. Swift ignores the extra keys.
+POLICY_DEFAULTS = {
+    "IsAdministrator": False, "IsHidden": False, "IsDisabled": False,
+    "EnableUserPreferenceAccess": True, "EnableRemoteControlOfOtherUsers": False,
+    "EnableSharedDeviceControl": False, "EnableRemoteAccess": True,
+    "EnableLiveTvManagement": False, "EnableLiveTvAccess": False, "EnableMediaPlayback": True,
+    "EnableAudioPlaybackTranscoding": True, "EnableVideoPlaybackTranscoding": True,
+    "EnablePlaybackRemuxing": True, "ForceRemoteSourceTranscoding": False,
+    "EnableContentDeletion": False, "EnableSyncTranscoding": True, "EnableMediaConversion": False,
+    "EnableAllDevices": True, "EnableAllChannels": True, "EnableAllFolders": True,
+    "InvalidLoginAttemptCount": 0, "LoginAttemptsBeforeLockout": -1, "MaxActiveSessions": 0,
+    "EnablePublicSharing": False, "RemoteClientBitrateLimit": 0, "SyncPlayAccess": "None",
+}
+SOURCE_DEFAULTS = {
+    "ReadAtNativeFramerate": False, "IgnoreDts": False, "IgnoreIndex": False, "GenPtsInput": False,
+    "SupportsTranscoding": False, "RequiresClosing": False, "RequiresLooping": False,
+    "SupportsProbing": False, "TranscodingSubProtocol": "http", "HasSegments": False,
+}
+STREAM_DEFAULTS = {
+    "IsInterlaced": False, "IsDefault": False, "IsForced": False, "IsHearingImpaired": False,
+    "IsExternal": False, "IsTextSubtitleStream": False, "SupportsExternalStream": False,
+    "IsOriginal": True,
+}
+UNSET_DATE = "0001-01-01T00:00:00.0000000Z"
+
 
 def generate(directory, name, size, frequency):
     output = directory / f"{name}.mp4"
@@ -56,12 +82,13 @@ class FixtureServer(ThreadingHTTPServer):
         self.rate = rate * 1024
         # share of each file sent at full speed before the rate limit applies
         self.fast_until = fast_until / 100
-        self.user_data = {"Key": "fixture-user-data", "Played": False, "PlaybackPositionTicks": 0}
+        self.user_data = {"Key": "fixture-user-data", "Played": False, "PlaybackPositionTicks": 0,
+                          "PlayCount": 0, "IsFavorite": False, "ItemId": PRIMARY}
         self.lock = threading.Lock()
 
     def user(self):
         return {"Id": USER, "Name": "fixture", "ServerId": SERVER,
-                "Policy": {"AuthenticationProviderId": "Default", "PasswordResetProviderId": "Default", "EnableContentDownloading": True, "IsDisabled": False}}
+                "Policy": {**POLICY_DEFAULTS, "AuthenticationProviderId": "Default", "PasswordResetProviderId": "Default", "EnableContentDownloading": True, "IsDisabled": False}}
 
     def item(self, identifier=PRIMARY):
         return {
@@ -72,8 +99,8 @@ class FixtureServer(ThreadingHTTPServer):
             "ProductionYear": 2026, "ProviderIds": {"Imdb": "tt99999999"},
             "ImageTags": {"Primary": "fixture-poster"}, "BackdropImageTags": ["fixture-backdrop"],
             "UserData": dict(self.user_data), "Chapters": [
-                {"Name": "Start", "StartPositionTicks": 0},
-                {"Name": "Second half", "StartPositionTicks": TICKS // 2},
+                {"Name": "Start", "StartPositionTicks": 0, "ImageDateModified": UNSET_DATE},
+                {"Name": "Second half", "StartPositionTicks": TICKS // 2, "ImageDateModified": UNSET_DATE},
             ],
         }
 
@@ -83,16 +110,16 @@ class FixtureServer(ThreadingHTTPServer):
             (PRIMARY, "360p fixture", 640, 360), (ALTERNATE, "240p fixture", 426, 240)
         ):
             sources.append({
-                "Id": identifier, "Name": title, "Type": "Default", "Protocol": "File",
+                **SOURCE_DEFAULTS, "Id": identifier, "Name": title, "Type": "Default", "Protocol": "File",
                 "Path": f"/fixture/{identifier}.mp4", "VideoType": "VideoFile", "Container": "mp4",
                 "Size": len(self.payloads[identifier]), "RunTimeTicks": TICKS,
                 "SupportsDirectPlay": True, "SupportsDirectStream": True,
                 "IsRemote": False, "IsInfiniteStream": False, "RequiresOpening": False,
                 "MediaStreams": [
-                    {"Index": 0, "Type": "Video", "Codec": "h264", "Width": width, "Height": height},
-                    {"Index": 1, "Type": "Audio", "Codec": "aac", "Channels": 1, "Language": "eng",
+                    {**STREAM_DEFAULTS, "Index": 0, "Type": "Video", "Codec": "h264", "Width": width, "Height": height},
+                    {**STREAM_DEFAULTS, "Index": 1, "Type": "Audio", "Codec": "aac", "Channels": 1, "Language": "eng",
                      "IsDefault": True},
-                    {"Index": 2, "Type": "Subtitle", "Codec": "srt", "Language": "eng",
+                    {**STREAM_DEFAULTS, "Index": 2, "Type": "Subtitle", "Codec": "srt", "Language": "eng",
                      "IsExternal": True, "IsTextSubtitleStream": True, "DisplayTitle": "Fixture subtitles"},
                 ],
             })
@@ -190,7 +217,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
             return self.reply(200, {"Id": SERVER, "ServerName": "Navigator fixture", "Version": "10.11.0"})
         if path == "/QuickConnect/Enabled":
             return self.reply(200, False)
-        if path == f"/Users/{USER}" or path == "/Users/Me":
+        # Jellyfin accepts ids with or without dashes. The Kotlin SDK sends dashes.
+        if path.replace("-", "").lower() == f"/users/{USER}" or path == "/Users/Me":
             return self.reply(200, self.server.user())
         if path == "/Items":
             query = {key.lower(): value[0] for key, value in parse_qs(parts.query).items()}
