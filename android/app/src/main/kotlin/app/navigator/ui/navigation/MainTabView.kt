@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -41,7 +42,8 @@ import app.navigator.ui.theme.rememberLayoutMetrics
  * selected tab. Pushed pages open above the tabs and cover the tab bar, as
  * title pages open on the root stack in the Android mobile app; the tab
  * screens keep their state underneath. Pushes and pops use Material Shared
- * Axis Z, and Android 14 predictive back previews the pop.
+ * Axis Z, and Android 14 predictive back previews the pop as the Expo
+ * Android app does ([PredictiveBackPreview]).
  */
 @Composable
 fun MainTabView(router: AppRouter = LocalAppRouter.current) {
@@ -58,10 +60,15 @@ fun MainTabView(router: AppRouter = LocalAppRouter.current) {
     onBackCompleted = { router.goBack() },
   )
 
+  val previews = remember { PagePreviews() }
   NavDisplay(
     backStack = backStack,
     modifier = Modifier.fillMaxSize(),
-    onBack = { router.pop() },
+    onBack = {
+      // a completed gesture carries the previewed page on out instead of restarting a pop.
+      previews.commit(router.stacks.value[router.tab.value]?.lastOrNull()?.id)
+      router.pop()
+    },
     entryDecorators = listOf(
       rememberSaveableStateHolderNavEntryDecorator(),
       // each pushed page owns its viewmodels, cleared when it pops.
@@ -69,16 +76,38 @@ fun MainTabView(router: AppRouter = LocalAppRouter.current) {
     ),
     transitionSpec = { PageTransitions.push(reduceMotion) },
     popTransitionSpec = { PageTransitions.pop(reduceMotion) },
-    predictivePopTransitionSpec = { edge -> PageTransitions.predictivePop(edge, reduceMotion) },
+    predictivePopTransitionSpec = { PageTransitions.predictivePop() },
     entryProvider = { key ->
       when (key) {
         is RoutePush -> NavEntry(key, contentKey = key.id) {
-          PageTransitions.PredictiveBackCorners(reduceMotion) { RouteDestination(key) }
+          PageTransitions.PredictiveBackPage(previews.rememberFor(key.id), reduceMotion) { RouteDestination(key) }
         }
         else -> NavEntry(key, contentKey = ShellRoot.toString()) { TabsHost(router) }
       }
     },
   )
+}
+
+/**
+ * The predictive back preview of each pushed page on screen, so the pop
+ * that a completed gesture starts can tell the page it was previewing.
+ */
+private class PagePreviews {
+  private val byID = mutableMapOf<String, PredictiveBackPreview>()
+
+  @Composable
+  fun rememberFor(id: String): PredictiveBackPreview {
+    val preview = remember(id) { PredictiveBackPreview(holdMillis = PredictiveBackMotion.pageHoldMillis) }
+    DisposableEffect(id, preview) {
+      byID[id] = preview
+      onDispose { if (byID[id] === preview) byID.remove(id) }
+    }
+    return preview
+  }
+
+  fun commit(id: String?) {
+    byID[id ?: return]?.commit()
+  }
 }
 
 /** The back stack entry under every pushed page: the tab screens and the tab bar. */

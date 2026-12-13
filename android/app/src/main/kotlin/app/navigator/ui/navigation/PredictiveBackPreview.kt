@@ -1,0 +1,239 @@
+package app.navigator.ui.navigation
+
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventTransitionState
+import kotlin.math.roundToInt
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+
+/**
+ * The numbers of the Expo Android back preview (`BackPreview` in
+ * `mobile/native/predictive-back/NavigatorPredictiveBackModule.kt`).
+ *
+ * The outgoing page shrinks from its center to 90% in step with the system
+ * back progress and moves with the finger, away from the swipe edge, by 5%
+ * of its width less 8dp. Its corners round to 24dp as soon as the gesture
+ * starts. The page behind stays still, at full size and with no scrim.
+ * Cancelling settles the page back in 180ms. Committing continues from the
+ * held pose to 90% and full travel while it fades out, in 120ms. Both use
+ * cubic-bezier(0.1, 0.1, 0, 1).
+ */
+internal object PredictiveBackMotion {
+  const val previewScale: Float = 0.9f
+  val cornerRadius = 24.dp
+  const val commitMillis: Int = 120
+  const val cancelMillis: Int = 180
+
+  // the expo preview's PathInterpolator(0.1f, 0.1f, 0f, 1f): it answers at once, then settles.
+  val settle: Easing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
+
+  /**
+   * How long Navigation 3 keeps a predictively popped page. Navigation 3
+   * seeks the pop transition to the gesture progress and then plays the
+   * rest of it, so a commit at progress p keeps the page for (1 - p) of
+   * this and a cancel keeps the page behind for p of it. Long enough that
+   * the 120ms commit and 180ms cancel fit for ordinary releases.
+   */
+  const val pageHoldMillis: Int = 500
+
+  // one frame of slack: navigation 3 seeks to the progress a frame after the event.
+  private const val frameMillis = 16
+
+  /** The page's scale at [progress]. */
+  fun scale(progress: Float): Float = 1f - (1f - previewScale) * progress.coerceIn(0f, 1f)
+
+  /**
+   * The page's full travel for a gesture from [edge]: toward the finger,
+   * 5% of [width] less [inset] (8dp), never negative.
+   */
+  fun travel(width: Float, inset: Float, edge: Int): Float {
+    val direction = when (edge) {
+      NavigationEvent.EDGE_LEFT -> 1f
+      NavigationEvent.EDGE_RIGHT -> -1f
+      else -> 0f
+    }
+    return (width * 0.05f - inset).coerceAtLeast(0f) * direction
+  }
+
+  /**
+   * The commit's length from [progress]. With a [holdMillis] it ends before
+   * Navigation 3 removes the page, so the fade always finishes on screen.
+   */
+  fun commitMillis(progress: Float, holdMillis: Int?): Int {
+    if (holdMillis == null) return commitMillis
+    val left = ((1f - progress.coerceIn(0f, 1f)) * holdMillis).roundToInt() - frameMillis
+    return left.coerceIn(0, commitMillis)
+  }
+
+  /**
+   * The cancel's length from [progress]. With a [holdMillis] it ends before
+   * Navigation 3 drops the page behind, so no empty edge ever shows.
+   */
+  fun cancelMillis(progress: Float, holdMillis: Int?): Int {
+    if (holdMillis == null) return cancelMillis
+    val left = (progress.coerceIn(0f, 1f) * holdMillis).roundToInt() - frameMillis
+    return left.coerceIn(0, cancelMillis)
+  }
+
+  /**
+   * An exit that changes nothing on screen for [millis]. The preview draws
+   * the page itself; this only keeps it composed while the commit plays.
+   */
+  fun hold(millis: Int): ExitTransition = fadeOut(tween(millis, easing = LinearEasing), targetAlpha = 1f)
+}
+
+/**
+ * One page's predictive back preview. [follow] reads the gesture, the
+ * owner calls [commit] when back completes, and [PredictiveBackPose] draws
+ * the result.
+ *
+ * Everything here follows the gesture's own progress, never the page's
+ * transition, because a new transition target during a seek restarts it.
+ * [holdMillis] is how long the page stays composed after a release (see
+ * [PredictiveBackMotion.pageHoldMillis]); null when the owner holds it for
+ * the full commit.
+ */
+@Stable
+internal class PredictiveBackPreview(private val holdMillis: Int? = null) {
+  enum class Phase { idle, preview, commit, cancel, gone }
+
+  var phase by mutableStateOf(Phase.idle)
+    private set
+
+  /** The edge the current gesture started from. */
+  var edge by mutableIntStateOf(NavigationEvent.EDGE_NONE)
+    private set
+
+  private var gestureProgress by mutableFloatStateOf(0f)
+  internal val progress = Animatable(0f)
+  internal val alpha = Animatable(1f)
+
+  /** True once a committed gesture is taking the page away. */
+  val isDismissing: Boolean get() = phase == Phase.commit || phase == Phase.gone
+
+  /** Moves the preview with a gesture event. */
+  fun track(event: NavigationEvent) {
+    if (isDismissing) return
+    edge = event.swipeEdge
+    gestureProgress = event.progress.coerceIn(0f, 1f)
+    phase = Phase.preview
+  }
+
+  /** Back completed: continue the held pose out. A plain back press leaves it alone. */
+  fun commit() {
+    if (phase == Phase.preview) phase = Phase.commit
+  }
+
+  /** The gesture ended without going back: settle the page in place. */
+  fun cancel() {
+    if (phase == Phase.preview) phase = Phase.cancel
+  }
+
+  /** Shows the page at rest again. */
+  fun reset() {
+    phase = Phase.idle
+  }
+
+  /**
+   * Follows [gestures] while [eligible] says back would take this page
+   * away. A gesture that ends with no [commit] is a cancel.
+   */
+  suspend fun follow(gestures: Flow<NavigationEventTransitionState>, eligible: () -> Boolean) {
+    combine(gestures, snapshotFlow(eligible)) { gesture, ok -> gesture to ok }.collectLatest { (gesture, ok) ->
+      when {
+        gesture is NavigationEventTransitionState.InProgress -> if (ok) track(gesture.latestEvent)
+        phase == Phase.preview -> {
+          // the owner's back callback can land a frame after the gesture ends; give it that frame.
+          withFrameNanos {}
+          cancel()
+        }
+        // a page that comes back after a dismissal shows at rest.
+        !ok && isDismissing -> reset()
+      }
+    }
+  }
+
+  /** Runs the preview's motion for as long as the page is composed. */
+  suspend fun animate() {
+    snapshotFlow { phase }.collectLatest { now ->
+      when (now) {
+        Phase.preview -> snapshotFlow { gestureProgress }.collect { progress.snapTo(it) }
+        Phase.commit -> {
+          val millis = PredictiveBackMotion.commitMillis(progress.value, holdMillis)
+          coroutineScope {
+            launch { progress.animateTo(1f, tween(millis, easing = PredictiveBackMotion.settle)) }
+            launch { alpha.animateTo(0f, tween(millis, easing = PredictiveBackMotion.settle)) }
+          }
+          phase = Phase.gone
+        }
+        Phase.cancel -> {
+          val millis = PredictiveBackMotion.cancelMillis(progress.value, holdMillis)
+          progress.animateTo(0f, tween(millis, easing = PredictiveBackMotion.settle))
+          phase = Phase.idle
+        }
+        Phase.idle -> {
+          progress.snapTo(0f)
+          alpha.snapTo(1f)
+        }
+        Phase.gone -> Unit
+      }
+    }
+  }
+}
+
+/**
+ * Draws [content] in the pose of [preview]. Reduce motion keeps the page
+ * full size, still and square, and only fades it out on a commit.
+ */
+@Composable
+internal fun PredictiveBackPose(
+  preview: PredictiveBackPreview,
+  reduceMotion: Boolean,
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  LaunchedEffect(preview) { preview.animate() }
+  Box(
+    modifier.graphicsLayer {
+      val travel = if (reduceMotion) 0f else preview.progress.value
+      val scale = PredictiveBackMotion.scale(travel)
+      scaleX = scale
+      scaleY = scale
+      translationX = PredictiveBackMotion.travel(size.width, 8.dp.toPx(), preview.edge) * travel
+      alpha = preview.alpha.value
+      // the corners round as the gesture starts, as on expo, and stay round while the page leaves.
+      val rounded = !reduceMotion && preview.phase != PredictiveBackPreview.Phase.idle
+      shape = RoundedCornerShape(PredictiveBackMotion.cornerRadius)
+      clip = rounded
+    },
+    propagateMinConstraints = true,
+  ) {
+    // a page that finished leaving draws nothing, so taps reach the page under it.
+    if (preview.phase != PredictiveBackPreview.Phase.gone) content()
+  }
+}
