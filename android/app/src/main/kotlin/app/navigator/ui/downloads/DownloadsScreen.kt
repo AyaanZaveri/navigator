@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.navigator.LocalAppContainer
 import app.navigator.R
+import app.navigator.core.downloadAccount
 import app.navigator.core.DownloadArtwork
 import app.navigator.core.DownloadError
 import app.navigator.core.DownloadProgressSync
@@ -84,9 +85,9 @@ import kotlinx.coroutines.launch
 fun DownloadsScreen() {
   val inspection = LocalInspectionMode.current
   val manager = rememberDownloadManager()
-  val records = manager.collectRecords()
   val container = if (inspection) null else LocalAppContainer.current
   val service = container?.appModel?.service?.collectAsStateWithLifecycle()?.value
+  val records = manager.collectVisibleRecords(service?.downloadAccount)
   val router = LocalAppRouter.current
   val haptics = LocalHaptics.current
   val context = LocalContext.current

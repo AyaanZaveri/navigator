@@ -298,19 +298,19 @@ internal fun TitleDownloadSlot(state: TitleState, access: CatalogAccess?, modifi
     }
     TitleDownloadButton(item = target, state = downloads, manager = manager, service = current, seriesID = state.summary.id, batch = batch, modifier = modifier)
   }
-  if (manager != null && current != null) DownloadStateHost(downloads, manager, current)
+  if (manager != null) DownloadStateHost(downloads, manager, current)
 }
 
 /** The version sheet and the error alert for one page's [TitleDownloadState]. */
 @Composable
-internal fun DownloadStateHost(state: TitleDownloadState, manager: DownloadManager, service: JellyfinService) {
+internal fun DownloadStateHost(state: TitleDownloadState, manager: DownloadManager, service: JellyfinService?) {
   val haptics = LocalHaptics.current
   val choice by state.versionChoice.collectAsStateWithLifecycle()
   val error by state.errorMessage.collectAsStateWithLifecycle()
   choice?.let { shown ->
     DownloadVersionSheet(
       choice = shown,
-      onChoose = { source -> state.choose(source, service, manager, haptics) },
+      onChoose = { source -> service?.let { state.choose(source, it, manager, haptics) } },
       onDismiss = state::dismissVersions,
     )
   }
@@ -332,7 +332,7 @@ internal fun TitleDownloadButton(
   item: MediaItem,
   state: TitleDownloadState,
   manager: DownloadManager,
-  service: JellyfinService,
+  service: JellyfinService?,
   seriesID: String,
   batch: TitleBatchOptions?,
   modifier: Modifier = Modifier,
@@ -341,7 +341,7 @@ internal fun TitleDownloadButton(
   val haptics = LocalHaptics.current
   val router = LocalAppRouter.current
   val askNotifications = rememberNotificationPermissionRequest()
-  val records = manager.collectRecords()
+  val records = manager.collectVisibleRecords(service?.downloadAccount)
   val preparing by state.preparing.collectAsStateWithLifecycle()
   val finding by state.findingVersions.collectAsStateWithLifecycle()
   val record = DownloadRecords.forItem(records, item.id)
@@ -350,12 +350,15 @@ internal fun TitleDownloadButton(
   var menuOpen by remember { mutableStateOf(false) }
   var removal by remember { mutableStateOf<DownloadRecord?>(null) }
 
+  // the downloaded title page shows the pill signed out too; it can only manage the saved file then.
   fun start() {
+    val service = service ?: return
     askNotifications()
     state.download(item, service, manager, haptics)
   }
 
   fun startBatch(scope: EpisodeDownloadScope) {
+    val service = service ?: return
     menuOpen = false
     askNotifications()
     state.episodes.start(scope, seriesID, service.downloadAccount, anchor = item.id, service = service, manager = manager, haptics = haptics)
@@ -656,7 +659,7 @@ internal fun EpisodeDownloadMenuItems(episode: SeriesEpisode, onDone: () -> Unit
   if (!enabled || service == null || manager == null) return
   val haptics = LocalHaptics.current
   val askNotifications = rememberNotificationPermissionRequest()
-  val records = manager.collectRecords()
+  val records = manager.collectVisibleRecords(service.downloadAccount)
   val preparing by state.preparing.collectAsStateWithLifecycle()
   if (state.phase(episode.item.id, records, preparing) == DownloadPhase.None) {
     MenuItem(stringResource(R.string.downloads_download_episode), Lucide.download) {
@@ -685,7 +688,8 @@ internal fun BoxScope.EpisodeDownloadBadgeSlot(episode: SeriesEpisode) {
   val state = rememberTitleDownloadState(context.seriesID) ?: return
   val enabled by state.enabled.collectAsStateWithLifecycle()
   val manager = rememberDownloadManager() ?: return
-  val records = manager.collectRecords()
+  val service by LocalAppContainer.current.appModel.service.collectAsStateWithLifecycle()
+  val records = manager.collectVisibleRecords(service?.downloadAccount)
   val preparing by state.preparing.collectAsStateWithLifecycle()
   val phase = state.phase(episode.item.id, records, preparing)
   if (!enabled || phase == DownloadPhase.None) return

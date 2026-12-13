@@ -41,10 +41,18 @@ fun rememberDownloadManager(): DownloadManager? {
   return remember(inspection) { if (inspection) null else downloadManagerOrNull() }
 }
 
-/** The library, or nothing in previews. */
+/**
+ * The records [account] can see, as Swift's `records(for:)`: another
+ * account's files stay on the device but out of sight, and nothing shows
+ * while signed out unless the preview library is on.
+ */
 @Composable
-fun DownloadManager?.collectRecords(): List<DownloadRecord> =
-  this?.records?.collectAsStateWithLifecycle()?.value ?: emptyList()
+fun DownloadManager?.collectVisibleRecords(account: DownloadAccount?): List<DownloadRecord> {
+  this ?: return emptyList()
+  val all by records.collectAsStateWithLifecycle()
+  val previewing by isPreviewing.collectAsStateWithLifecycle()
+  return remember(all, previewing, account) { DownloadRecords.visible(all, account, previewing) }
+}
 
 /** The records the signed-in account can see, or every sample while the preview library is on. */
 fun DownloadManager.records(account: DownloadAccount?): List<DownloadRecord> = DownloadRecords.visible(records.value, account, isPreviewing.value)

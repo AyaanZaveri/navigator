@@ -122,4 +122,10 @@
         <item quantity="one">%d episode could not be downloaded. Touch and hold its card to try again.</item>
         <item quantity="other">%d episodes could not be downloaded. Touch and hold a card to try again.</item>
     </plurals>
+    <!-- downloaded title page -->
+    <string name="downloads_manage">Manage download</string>
+    <string name="downloads_plays_file">play the downloaded file</string>
+    <string name="downloads_watched">Watched</string>
+    <string name="downloads_runtime_hours">%1$dh %2$dm</string>
+    <string name="downloads_runtime_minutes">%dm</string>
 </resources>
