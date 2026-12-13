@@ -192,6 +192,7 @@ internal fun StreamScreen(
   }
 
   val density = LocalDensity.current.density
+  val reduceMotion = NavigatorTheme.reduceMotion
   StreamPage(
     request = request,
     model = model,
@@ -203,8 +204,8 @@ internal fun StreamScreen(
     onChoose = { source -> onChoose(request, source) },
     onDownload = onDownload?.let { download -> { source -> download(request, source) } },
     modifier = modifier.graphicsLayer {
-      // the predictive back preview: down to 90%, as the page's own exit.
-      val scale = 1f - 0.1f * backProgress()
+      // the predictive back preview: down to 90%, as the page's own exit. reduce motion keeps it still.
+      val scale = if (reduceMotion) 1f else 1f - (1f - StreamPageMotion.restingScale) * backProgress()
       scaleX = scale
       scaleY = scale
     },
