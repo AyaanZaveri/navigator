@@ -19,6 +19,8 @@ import app.navigator.platform.HapticsService
 import app.navigator.platform.LocalHaptics
 import app.navigator.platform.ViewHapticPerformer
 import app.navigator.ui.RootView
+import app.navigator.ui.downloads.DownloadDemo
+import app.navigator.ui.downloads.downloadManagerOrNull
 import app.navigator.ui.navigation.AppRouter
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.theme.NavigatorTheme
@@ -42,6 +44,10 @@ class MainActivity : ComponentActivity() {
     window.isNavigationBarContrastEnforced = false
 
     val container = appContainer
+    // debug builds can show sample downloads for design review, as swift's -NavigatorDemoDownloads.
+    if (BuildConfig.DEBUG && intent.getBooleanExtra(DownloadDemo.EXTRA, false)) {
+      downloadManagerOrNull()?.showPreview(DownloadDemo.samples)
+    }
     setContent {
       val appearance by container.appSettings.appearance.collectAsStateWithLifecycle()
       val dark = appearance.isDark(isSystemInDarkTheme())
