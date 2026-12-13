@@ -50,7 +50,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -669,6 +671,8 @@ private fun TitleDetailsSection(
       notice?.let {
         Text(
           stringResource(if (it == TitleNotice.markWatchedFailed) R.string.title_mark_watched_failed else R.string.title_mark_unwatched_failed),
+          // talkback announces the failure without moving focus off the button that caused it.
+          modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
           style = TypeRole.notice.style,
           color = palette.destructive,
         )

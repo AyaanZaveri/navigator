@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -226,7 +227,8 @@ internal fun SeasonMenu(
       horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text(selectedName, style = TypeRole.railTitle.style, color = palette.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      // the name gives way first, so a long season name never pushes the chevron off the row.
+      Text(selectedName, modifier = Modifier.weight(1f, fill = false), style = TypeRole.railTitle.style, color = palette.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
       if (several) LucideIcon(Lucide.chevronsUpDown, size = 20.dp, strokeWidth = 2.25f, tint = palette.mutedForeground)
     }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -311,6 +313,7 @@ internal fun EpisodeCard(
         .size(width, height)
         .cardButton(
           onClick = onPlay,
+          onClickLabel = playLabel,
           scale = Motion.episodePressScale,
           haptic = HapticFeedback.selection,
           onLongClick = { menuOpen = true },
@@ -404,7 +407,8 @@ private fun EpisodeCopy(episode: SeriesEpisode, title: String, overview: String?
   ) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(
-        stringResource(R.string.title_episode_eyebrow, episode.coordinates.episode),
+        // the copy stays in natural case; the eyebrow style sets the case.
+        stringResource(R.string.title_episode_eyebrow, episode.coordinates.episode).uppercase(LocalConfiguration.current.locales[0]),
         style = TypeRole.episodeEyebrow.style.copy(shadow = lift),
         color = Color(0xFFE5E5E5),
         maxLines = 1,

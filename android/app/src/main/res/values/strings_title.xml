@@ -44,9 +44,9 @@
 
     <!-- seasons and episodes -->
     <string name="title_season_default">Season %1$d</string>
-    <string name="title_choose_season">Choose season, %1$s</string>
+    <string name="title_choose_season">%1$s, choose season</string>
     <string name="title_episodes_unavailable">Episode details are not available for this season.</string>
-    <string name="title_episode_eyebrow">EPISODE %1$d</string>
+    <string name="title_episode_eyebrow">Episode %1$d</string>
     <string name="title_episode_fallback">Episode %1$d</string>
     <string name="title_episode_options">Episode options</string>
     <string name="title_episode_rating_source">Episode</string>
