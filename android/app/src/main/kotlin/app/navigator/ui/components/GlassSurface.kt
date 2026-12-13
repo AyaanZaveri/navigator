@@ -145,6 +145,27 @@ internal fun Modifier.tabBarMaterial(shape: Shape, target: BlurTarget?, tint: Co
   }
 }
 
+/**
+ * The backdrop behind a floating sheet: on Android 12 and later, with a
+ * [target], the page blurs under a [dim] veil; elsewhere the veil alone,
+ * the mobile drawer backdrop.
+ */
+internal fun Modifier.scrimMaterial(target: BlurTarget?, dim: Color): Modifier =
+  if (target != null && blurAvailable) {
+    hazeBlur(
+      input = HazeInput.Sources(target.state),
+      style = HazeBlurStyle {
+        blurRadius(SheetScrimBlurRadius)
+        colorEffects(listOf(HazeColorEffect.tint(dim)))
+        // where the renderer cannot blur, the plain dim stands in; the page stays visible.
+        fallbackColorEffect(HazeColorEffect.tint(dim))
+        noiseFactor(0f)
+      },
+    )
+  } else {
+    background(dim)
+  }
+
 private fun materialStyle(tint: Color, radius: Dp): HazeBlurStyle =
   HazeBlurStyle {
     blurRadius(radius)
@@ -159,6 +180,9 @@ internal val MaterialBlurRadius: Dp = 24.dp
 
 /** expo-blur intensity 70 on the tab bar. */
 internal val TabBarBlurRadius: Dp = 28.dp
+
+/** The page behind a floating sheet softens, lighter than the material so its shape still reads. */
+internal val SheetScrimBlurRadius: Dp = 16.dp
 
 /** A one-pixel-class hairline. */
 internal val HairlineWidth: Dp = 0.5.dp

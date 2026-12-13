@@ -4,4 +4,22 @@
     <style name="Theme.Navigator" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@android:color/black</item>
     </style>
+
+    <!-- the floating sheet's window: it points the dialog at a theme with no window animation. -->
+    <style name="Theme.Navigator.SheetWindow" parent="">
+        <item name="android:dialogTheme">@style/Theme.Navigator.SheetDialog</item>
+    </style>
+
+    <!-- the sheet slides and fades itself, so the platform dialog scale and dim stay off. -->
+    <style name="Theme.Navigator.SheetDialog" parent="android:Theme.DeviceDefault.Dialog">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowClipToOutline">false</item>
+        <item name="android:windowElevation">0dp</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>

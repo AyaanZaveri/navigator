@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the floating sheet: talkback names for its handle, its backdrop and its close action. -->
+    <string name="sheet_drag_handle">Drag handle</string>
+    <string name="sheet_close">Close</string>
+</resources>
