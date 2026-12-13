@@ -33,7 +33,7 @@ Skip a generic Jellyfin launch post in [r/Stremio](https://www.reddit.com/r/Stre
 
 The dark 16:9 film places the Spindle logo and platform line to the left of the iPad and iPhone. The square edit places the logo and text above both devices. The mark and name scale together. See the [films and thumbnails](README.md) for both themes.
 
-A beam of light passes through smoke and hits black sand. The camera rises from the surface as the grains gather into the [Spindle S11 mark](../../../assets/identity/navigator-mark.svg). The iPad enters from the lower right and casts a soft shadow across the sand. Focus shifts from the mark to the metal edge. The mark stays on the ground behind the iPad until the iPad turns to face the viewer and covers it. The iPhone rises into place in front of it.
+A beam of light passes through smoke and hits black sand. The camera rises from the surface as the grains gather into the [Spindle S11 mark](../../../assets/identity/navigator-mark.svg). The iPad stands on the sand. The camera arcs down past its top corner. The mark recedes behind the rim, and the glass reflects the light on the sand as the Home screen wakes. The iPhone rises into place in front of it.
 
 Blender Cycles renders the sand, smoke and shadows. The simulation tracks 65,536 grains as they bounce, collide and settle into the mark. A local Metal renderer draws the dark sand bed, the haze behind the iPad, reflections, device models, screen recordings and motion blur. The device models are custom approximations made in Blender. The light film keeps its earlier opening.
 
