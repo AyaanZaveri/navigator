@@ -437,10 +437,12 @@ fun List<PathCommand>.applying(transform: AffineTransform): List<PathCommand> =
   }
 
 /**
- * The smallest rectangle that holds every point of the path, control points
- * included, like `CGPath.boundingBoxOfPath`. Null for an empty path, where
- * Core Graphics returns `CGRect.null`.
+ * The smallest rectangle that holds every point on the path, like
+ * `CGPath.boundingBoxOfPath`: curve extremes count, control points do not.
+ * Null for an empty path, where Core Graphics returns `CGRect.null`.
  */
+// core graphics' boundingBox (not ...OfPath) is the one that includes control points;
+// network mark bounds and the lucide grid checks need the tight box.
 val List<PathCommand>.boundingBoxOfPath: Rect?
   get() {
     var minX = Double.POSITIVE_INFINITY
@@ -456,24 +458,82 @@ val List<PathCommand>.boundingBoxOfPath: Rect?
       maxX = max(maxX, point.x)
       maxY = max(maxY, point.y)
     }
+    var current: Point? = null
+    var start: Point? = null
     for (command in this) {
       when (command) {
-        is PathCommand.MoveTo -> include(command.point)
-        is PathCommand.LineTo -> include(command.point)
+        is PathCommand.MoveTo -> {
+          include(command.point)
+          current = command.point
+          start = command.point
+        }
+        is PathCommand.LineTo -> {
+          include(command.point)
+          current = command.point
+        }
         is PathCommand.QuadTo -> {
-          include(command.control)
+          val from = current ?: command.control
           include(command.end)
+          for (t in quadExtremes(from.x, command.control.x, command.end.x) + quadExtremes(from.y, command.control.y, command.end.y)) {
+            val u = 1 - t
+            include(
+              Point(
+                u * u * from.x + 2 * u * t * command.control.x + t * t * command.end.x,
+                u * u * from.y + 2 * u * t * command.control.y + t * t * command.end.y,
+              ),
+            )
+          }
+          current = command.end
         }
         is PathCommand.CubicTo -> {
-          include(command.control1)
-          include(command.control2)
-          include(command.end)
+          val from = current ?: command.control1
+          val (c1, c2, end) = command
+          include(end)
+          for (t in cubicExtremes(from.x, c1.x, c2.x, end.x) + cubicExtremes(from.y, c1.y, c2.y, end.y)) {
+            val u = 1 - t
+            val a = u * u * u
+            val b = 3 * u * u * t
+            val c = 3 * u * t * t
+            val d = t * t * t
+            include(Point(a * from.x + b * c1.x + c * c2.x + d * end.x, a * from.y + b * c1.y + c * c2.y + d * end.y))
+          }
+          current = end
         }
-        PathCommand.Close -> Unit
+        PathCommand.Close -> current = start
       }
     }
     return if (any) Rect(minX, minY, maxX - minX, maxY - minY) else null
   }
+
+/** Where a quadratic Bézier coordinate turns, for t strictly between 0 and 1. */
+private fun quadExtremes(p0: Double, p1: Double, p2: Double): List<Double> {
+  val denominator = p0 - 2 * p1 + p2
+  if (denominator == 0.0) return emptyList()
+  val t = (p0 - p1) / denominator
+  return if (t > 0 && t < 1) listOf(t) else emptyList()
+}
+
+/** Where a cubic Bézier coordinate turns, for t strictly between 0 and 1. */
+private fun cubicExtremes(p0: Double, p1: Double, p2: Double, p3: Double): List<Double> {
+  // the derivative over 3 is a t^2 + b t + c
+  val a = -p0 + 3 * p1 - 3 * p2 + p3
+  val b = 2 * (p0 - 2 * p1 + p2)
+  val c = p1 - p0
+  val roots =
+    if (abs(a) < 1e-12) {
+      if (b == 0.0) emptyList() else listOf(-c / b)
+    } else {
+      val discriminant = b * b - 4 * a * c
+      when {
+        discriminant < 0 -> emptyList()
+        else -> {
+          val root = sqrt(discriminant)
+          listOf((-b + root) / (2 * a), (-b - root) / (2 * a))
+        }
+      }
+    }
+  return roots.filter { it > 0 && it < 1 }
+}
 
 /**
  * Builds a [PathCommand] list the way `CGMutablePath` builds a path: lines
