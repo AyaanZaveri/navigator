@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- title page actions, as TitleActions in TitleSections.swift -->
+    <string name="title_play">Play</string>
+    <string name="title_resume">Resume</string>
+    <string name="title_try_again">Try again</string>
+    <string name="title_play_from">from %1$s</string>
+    <string name="title_play_spoken">%1$s %2$s</string>
+    <string name="title_loading">Loading</string>
+    <string name="title_shuffle">Choose a random episode</string>
+    <string name="title_mark_watched">Mark as watched</string>
+    <string name="title_mark_unwatched">Mark as unwatched</string>
+    <string name="title_like">Like this title</string>
+    <string name="title_unlike">Remove local like</string>
+    <string name="title_selected">Selected</string>
+    <string name="title_not_in_library">Not in your Jellyfin library</string>
+    <string name="title_not_in_library_hint">Add this title to your Jellyfin server to play it</string>
+    <string name="title_mark_watched_failed">Could not mark as watched.</string>
+    <string name="title_mark_unwatched_failed">Could not mark as unwatched.</string>
+
+    <!-- synopsis and credits -->
+    <string name="title_loading_details">Loading title details</string>
+    <string name="title_no_description">No description is available.</string>
+    <string name="title_more">More</string>
+    <string name="title_show_more">Show the full description</string>
+    <string name="title_show_less">Show less of the description</string>
+    <plurals name="title_credit_creator">
+        <item quantity="one">Creator</item>
+        <item quantity="other">Creators</item>
+    </plurals>
+    <plurals name="title_credit_director">
+        <item quantity="one">Director</item>
+        <item quantity="other">Directors</item>
+    </plurals>
+    <plurals name="title_credit_writer">
+        <item quantity="one">Writer</item>
+        <item quantity="other">Writers</item>
+    </plurals>
+
+    <!-- rails -->
+    <string name="title_cast">Cast</string>
+    <string name="title_more_like_this">More like this</string>
+    <string name="title_cast_spoken">%1$s, %2$s</string>
+
+    <!-- seasons and episodes -->
+    <string name="title_season_default">Season %1$d</string>
+    <string name="title_choose_season">Choose season, %1$s</string>
+    <string name="title_episodes_unavailable">Episode details are not available for this season.</string>
+    <string name="title_episode_eyebrow">EPISODE %1$d</string>
+    <string name="title_episode_fallback">Episode %1$d</string>
+    <string name="title_episode_options">Episode options</string>
+    <string name="title_episode_rating_source">Episode</string>
+
+    <!-- fact chips, as TitleBadges.swift -->
+    <string name="title_imdb_spoken">IMDb %1$s out of 10</string>
+    <string name="title_rating_spoken">%1$s rating %2$s out of 10</string>
+    <string name="title_rotten_tomatoes_spoken">Rotten Tomatoes critic score %1$d percent</string>
+    <string name="title_age_rating_spoken">Age rating: %1$s</string>
+    <string name="title_percent">%1$d%%</string>
+</resources>

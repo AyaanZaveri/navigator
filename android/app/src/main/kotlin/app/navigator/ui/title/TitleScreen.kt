@@ -1,82 +1,860 @@
 package app.navigator.ui.title
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.navigator.LocalAppContainer
+import app.navigator.R
+import app.navigator.appContainer
+import app.navigator.core.AppModel
+import app.navigator.core.ArtworkToolbar
+import app.navigator.core.CatalogEntry
+import app.navigator.core.CatalogTitle
+import app.navigator.core.EpisodeCoordinates
+import app.navigator.core.LibraryUserData
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
 import app.navigator.core.Route
+import app.navigator.core.SeriesEpisode
+import app.navigator.core.SeriesSeason
+import app.navigator.core.TitleDetails
+import app.navigator.core.TitleLayout
+import app.navigator.core.TitlePerson
+import app.navigator.core.Wordmark
+import app.navigator.core.WordmarkAnalysis
+import app.navigator.ui.components.ArtworkParallax
+import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BackControl
+import app.navigator.ui.components.HeaderSurface
+import app.navigator.ui.components.HorizontalRail
+import app.navigator.ui.components.ImagePipeline
+import app.navigator.ui.components.MediaCard
+import app.navigator.ui.components.MetadataFact
+import app.navigator.ui.components.MetadataLine
+import app.navigator.ui.components.PlainLogoTitle
+import app.navigator.ui.components.ProgressiveArtwork
+import app.navigator.ui.components.TitleWordmark
+import app.navigator.ui.components.artworkURL
+import app.navigator.ui.components.mediaSummary
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.TitleArtwork
+import app.navigator.ui.signin.SignInScreen
+import app.navigator.ui.theme.ControlMetrics
+import app.navigator.ui.theme.LayoutMetrics
+import app.navigator.ui.theme.Motion
+import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
 import app.navigator.ui.theme.rememberLayoutMetrics
 
 /**
- * A title page for `Route.Movie`, `Route.Series`, `Route.Episode` (the show
- * with that episode selected) and `Route.CatalogTitle`. Screen slot for the
- * Title agent.
+ * A movie or show page (`mobile/components/details/media-detail-screen.tsx`),
+ * ported from `TitleScreen.swift`, for `Route.Movie`, `Route.Series`,
+ * `Route.Episode` (the show with that episode's season shown and the
+ * episode set for Play) and `Route.CatalogTitle`.
  *
- * Build: the port of `apple/Navigator/Title/` (`TitleScreen.swift`,
- * `TitleModel.swift`, `TitleSections.swift`, `EpisodeRail.swift`,
- * `CatalogTitleView.swift`): the full-bleed backdrop drawn from [artwork] on
- * the first frame, the wordmark, facts (`MetadataLine`, `DetailChip`), Play
- * (`PillButton` with `PlayActionLabel`), synopsis, seasons and episode rail,
- * and cast. Put `BackControl` and a `HeaderSurface` in a floating header; the
- * header uses a static tint, never a live blur of the scroll surface.
+ * The backdrop runs under the status bar with progressive blur and the
+ * theme scrim; the wordmark sits at its foot. Below come the facts, Play
+ * with Shuffle, Watched and Like, the synopsis and credits, then for shows
+ * the season menu and episode rail, the cast and related titles. A floating
+ * header keeps Back in reach and fades in a compact title once the wordmark
+ * scrolls under it. The header uses a static fill, never a live blur of the
+ * scroll surface (mobile DESIGN.md).
  *
- * Contract: the page opens above the tabs, so it reserves only the
- * navigation bar inset at the end. Back pops with `LocalAppRouter.current.pop()`;
- * system Back and the predictive gesture already pop. Play opens
- * `Route.Player` through the router.
+ * System Back and the predictive gesture come from the nav shell; the Back
+ * control pops with the router. Play opens `Route.Player` through the
+ * router's playback request.
  */
 @Composable
 fun TitleScreen(route: Route, artwork: TitleArtwork? = null) {
-  val router = LocalAppRouter.current
-  val metrics = rememberLayoutMetrics()
-  val name = when (route) {
-    is Route.CatalogTitle -> route.entry.title.name
-    else -> route.item?.name.orEmpty()
+  when (route) {
+    is Route.Movie -> LibraryTitleView(route.item, episode = null, artwork = artwork)
+    is Route.Series -> LibraryTitleView(route.item, episode = null, artwork = artwork)
+    is Route.Episode -> LibraryTitleView(route.series, EpisodeCoordinates(season = route.season, episode = route.episode), artwork)
+    is Route.CatalogTitle -> CatalogTitleView(route.entry, artwork)
+    else -> Unit
   }
-  TitleScreenContent(name = name, onBack = { router.pop() }, gutter = metrics.gutter)
 }
 
+/** A library title's page. */
 @Composable
-private fun TitleScreenContent(name: String, onBack: () -> Unit, gutter: androidx.compose.ui.unit.Dp) {
-  Column(
+internal fun LibraryTitleView(item: MediaItem, episode: EpisodeCoordinates?, artwork: TitleArtwork?) {
+  val model: TitleModel = viewModel(key = "title-${item.id}") {
+    TitleModel(summary = item, episode = episode, settings = appContainer.settingsStore)
+  }
+  TitlePage(model = model, access = null, artwork = artwork)
+}
+
+/**
+ * Connects a [TitleModel] to the page: the server, the metadata source,
+ * playback and sign in. [access] is null for a library title. [retry]
+ * checks the library again after a failed check. [onLogo] reports the logo
+ * the page shows, so a page that replaces it can keep it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TitlePage(
+  model: TitleModel,
+  access: CatalogAccess?,
+  artwork: TitleArtwork?,
+  onLogo: ((String?) -> Unit)? = null,
+  retry: () -> Unit = {},
+) {
+  val container = LocalAppContainer.current
+  val router = LocalAppRouter.current
+  val appModel = container.appModel
+  val state by model.state.collectAsStateWithLifecycle()
+  val notice by model.notice.collectAsStateWithLifecycle()
+  val service by appModel.service.collectAsStateWithLifecycle()
+  val revision by container.metadataSettings.titleRevision.collectAsStateWithLifecycle()
+  val preferences by container.metadataSettings.preferences.collectAsStateWithLifecycle()
+  val watchRevision by appModel.watchProgressRevision.collectAsStateWithLifecycle()
+  val phase by appModel.phase.collectAsStateWithLifecycle()
+  val metadata = remember(revision, preferences) { container.metadataSettings.client }
+  var showsSignIn by remember { mutableStateOf(false) }
+
+  // reloads when settings change the metadata source, so the artwork follows it.
+  LaunchedEffect(service, metadata) { model.start(service, metadata) }
+  // after playback, play moves to where you stopped (the server's next up).
+  val seenWatchRevision = remember { mutableIntStateOf(watchRevision) }
+  LaunchedEffect(watchRevision) {
+    if (watchRevision == seenWatchRevision.intValue) return@LaunchedEffect
+    seenWatchRevision.intValue = watchRevision
+    model.reloadAfterPlayback(service, metadata)
+  }
+  LaunchedEffect(phase) { if (phase == AppModel.Phase.signedIn) showsSignIn = false }
+
+  // the hero's or card's art came from the source the page opened with; a later settings change drops it.
+  val openedRevision = remember { revision }
+  val handed = if (openedRevision == revision) artwork else null
+  val logoURL = TitleArtworkRules.logoURL(handed, state.details, state.item, service)
+  if (onLogo != null) SideEffect { onLogo(logoURL) }
+
+  fun request(target: MediaItem?, intent: StreamIntent) {
+    when (access) {
+      CatalogAccess.signedOut -> {
+        showsSignIn = true
+        return
+      }
+      CatalogAccess.unknown -> {
+        retry()
+        return
+      }
+      CatalogAccess.checking, CatalogAccess.missing -> return
+      null -> Unit
+    }
+    target ?: return
+    service ?: return
+    model.clearNotice()
+    // TODO(stream picker): Swift looks up the versions here (PlaybackPrefetch.versions) for
+    // StreamIntent.choose and .automatic, and opens the Streams page when there are several,
+    // or always for .choose. The add-on stream picker (apple/Navigator/Streams) is not ported,
+    // so every request plays the server's default version, as StreamIntent.playDefault does.
+    router.open(Route.Player(target, mediaSourceID = null))
+  }
+  val intent = if (access == null) StreamIntent.playDefault else StreamIntent.automatic
+  val density = LocalDensity.current.density
+
+  TitlePageContent(
+    state = state,
+    access = access,
+    notice = notice,
+    logoURL = logoURL,
+    backdropURL = { pixels -> TitleArtworkRules.backdropURL(handed, state.details, state.item, service, pixels) },
+    plainTitle = TitleArtworkRules.plainLogoTitle(artwork, state),
+    fallbackStill = appModel.artworkURL(state.item.backdrop, points = 272f, scale = density),
+    stillURL = { episode, points -> appModel.artworkURL(episode.image, points = points, scale = density) },
+    castImageURL = { person, points -> appModel.artworkURL(person.image, points = points, scale = density) ?: person.publicImage },
+    onBack = { router.pop() },
+    onPlay = { request(state.playTarget, intent) },
+    onShuffle = { model.shuffle()?.let { request(it, intent) } },
+    onLike = model::toggleLike,
+    onToggleWatched = { model.toggleWatched(service, metadata) },
+    onEpisode = { episode ->
+      // a tap plays the episode and leaves Play alone: Play continues where you are.
+      model.clearRailFocus()
+      request(episode.item, intent)
+    },
+    onSelectSeason = { model.selectSeason(it, service, metadata) },
+  )
+
+  if (showsSignIn) {
+    ModalBottomSheet(onDismissRequest = { showsSignIn = false }, containerColor = NavigatorTheme.palette.background) {
+      SignInScreen(onDismiss = { showsSignIn = false })
+    }
+  }
+}
+
+/** The page itself, from plain values, so previews draw it without a server. */
+@Composable
+internal fun TitlePageContent(
+  state: TitleState,
+  access: CatalogAccess?,
+  notice: TitleNotice?,
+  logoURL: String?,
+  backdropURL: (Double) -> String?,
+  plainTitle: PlainLogoTitle?,
+  fallbackStill: String?,
+  stillURL: (SeriesEpisode, Float) -> String?,
+  castImageURL: (TitlePerson, Float) -> String?,
+  onBack: () -> Unit,
+  onPlay: () -> Unit,
+  onShuffle: () -> Unit,
+  onLike: () -> Unit,
+  onToggleWatched: () -> Unit,
+  onEpisode: (SeriesEpisode) -> Unit,
+  onSelectSeason: (Int) -> Unit,
+) {
+  val metrics = rememberLayoutMetrics()
+  val density = LocalDensity.current
+  val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+  val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+  // the logo's measured ink sizes the wordmark slot and the compact title.
+  val pipeline = ImagePipeline.shared
+  var logo by remember(logoURL) { mutableStateOf(logoURL?.let { pipeline?.cachedWordmark(it) }) }
+  LaunchedEffect(logoURL) {
+    if (logo == null && logoURL != null) logo = pipeline?.wordmark(logoURL)
+  }
+  val page = remember(metrics, topInset, logo) { TitlePageGeometry(metrics, topInset, logo) }
+  val scroll = rememberScrollState()
+  val header = remember(scroll) { TitleHeaderState(scroll) }
+  val waitsForPlainTitle = plainTitle == null && state.isLoadingDetails
+
+  Box(
     Modifier
       .fillMaxSize()
       .background(NavigatorTheme.palette.background)
-      .statusBarsPadding()
-      .padding(horizontal = gutter - Spacing.xs, vertical = Spacing.s),
+      .testTag("title-${state.summary.id}"),
   ) {
-    BackControl(onBack = onBack, collapsed = true)
-    Text(
-      name,
-      modifier = Modifier
-        .padding(horizontal = Spacing.xs, vertical = Spacing.l)
-        .semantics { heading() },
-      style = TypeRole.detailWordmarkFallback.style,
-      color = NavigatorTheme.palette.foreground,
+    Column(
+      Modifier
+        .fillMaxSize()
+        .verticalScroll(scroll)
+        // the scrolled content's own coordinates, so the wordmark's frame never depends on the scroll offset.
+        .onPlaced { header.placeContent(it, density.density) }
+        .testTag("title-scroll"),
+    ) {
+      TitleHero(
+        state = state,
+        page = page,
+        header = header,
+        logoURL = logoURL,
+        backdropURL = backdropURL(maxOf(page.metrics.width.value, page.artworkHeight.value * 16 / 9).toDouble() * density.density),
+        plainTitle = plainTitle,
+        waitsForPlainTitle = waitsForPlainTitle,
+      )
+      TitleDetailsSection(
+        state = state,
+        access = access,
+        notice = notice,
+        page = page,
+        fallbackStill = fallbackStill,
+        stillURL = stillURL,
+        castImageURL = castImageURL,
+        onPlay = onPlay,
+        onShuffle = onShuffle,
+        onLike = onLike,
+        onToggleWatched = onToggleWatched,
+        onEpisode = onEpisode,
+        onSelectSeason = onSelectSeason,
+        // pushed pages cover the tab bar, so only the navigation bar is cleared.
+        modifier = Modifier.padding(bottom = metrics.endClearance(bottomInset)),
+      )
+    }
+    TitleToolbar(
+      header = header,
+      page = page,
+      title = state.item.name,
+      logoURL = logoURL,
+      plainTitle = plainTitle,
+      waitsForPlainTitle = waitsForPlainTitle,
+      onBack = onBack,
     )
   }
 }
 
-@Preview
+// MARK: geometry
+
+/** Sizes for one layout of the title page (`TitlePageGeometry` in Swift). */
+internal class TitlePageGeometry(val metrics: LayoutMetrics, val topInset: Dp, logo: WordmarkAnalysis?) {
+  private val width = metrics.width.value.toDouble()
+  private val height = metrics.height.value.toDouble()
+  val roomy: Boolean = TitleLayout.isRoomy(width)
+  val tablet: Boolean = TitleLayout.isTablet(width = width, height = height)
+  val artworkHeight: Dp = TitleLayout.artworkHeight(width = width, height = height, roomy = roomy).dp
+  val overlap: Dp = TitleLayout.artworkOverlap(roomy = roomy, height = height).dp
+  val identityGap: Dp = TitleLayout.identityGap(roomy = roomy).dp
+  private val layoutGutter = TitleLayout.gutter(roomy = roomy)
+  val bodyWidth: Dp = maxOf(1.0, width - 2 * layoutGutter).dp
+
+  // android has no ipad floating tab bar at the top, so back never shares its row.
+  val toolbar: ArtworkToolbar = ArtworkToolbar(topInset = topInset.value.toDouble(), fontScale = 1.0, gutter = layoutGutter, tablet = tablet)
+  val wordmarkSlot: DpSize = Wordmark.detailSize(availableWidth = bodyWidth.value.toDouble(), roomy = roomy, aspect = logo?.aspect, bounds = logo?.bounds)
+    .let { DpSize(it.width.dp, it.height.dp) }
+  val compact: TitleLayout.CompactWordmark = TitleLayout.compactWordmark(
+    safeWidth = width,
+    gutter = layoutGutter,
+    roomy = roomy,
+    aspect = logo?.aspect,
+    bounds = logo?.bounds,
+    leadingTablet = tablet,
+  )
+}
+
+/**
+ * The scroll position and the large title's frame, kept apart from the page
+ * so only the backdrop, the wordmark and the header follow the scroll. Every
+ * scroll read happens in a draw or layout lambda or behind `derivedStateOf`,
+ * so scrolling never recomposes the page.
+ */
+@Stable
+internal class TitleHeaderState(val scroll: ScrollState) {
+  private var content: LayoutCoordinates? = null
+  private var wordmark: LayoutCoordinates? = null
+
+  /** The large wordmark's top and height in the scroll content, in dp. */
+  var titleTop by mutableFloatStateOf(0f)
+    private set
+  var titleHeight by mutableFloatStateOf(0f)
+    private set
+
+  // the two placements can arrive in either order, so each one measures once both are known.
+  fun placeContent(coordinates: LayoutCoordinates, density: Float) {
+    content = coordinates
+    measure(density)
+  }
+
+  fun placeWordmark(coordinates: LayoutCoordinates, density: Float) {
+    wordmark = coordinates
+    measure(density)
+  }
+
+  private fun measure(density: Float) {
+    val content = content?.takeIf { it.isAttached } ?: return
+    val wordmark = wordmark?.takeIf { it.isAttached } ?: return
+    titleTop = content.localPositionOf(wordmark, Offset.Zero).y / density
+    titleHeight = wordmark.size.height / density
+  }
+
+  fun progress(toolbarHeight: Double, density: Float): ArtworkToolbar.Progress =
+    ArtworkToolbar.progress(
+      scrollY = scroll.value / density.toDouble(),
+      titleTop = titleTop.toDouble(),
+      titleHeight = titleHeight.toDouble(),
+      toolbarHeight = toolbarHeight,
+    )
+}
+
+// MARK: hero
+
 @Composable
-private fun TitleScreenPreview() {
-  val item = MediaItem(id = "preview", kind = MediaKind.movie, name = "The Long Night")
+private fun TitleHero(
+  state: TitleState,
+  page: TitlePageGeometry,
+  header: TitleHeaderState,
+  logoURL: String?,
+  backdropURL: String?,
+  plainTitle: PlainLogoTitle?,
+  waitsForPlainTitle: Boolean,
+) {
+  val density = LocalDensity.current.density
+  val palette = NavigatorTheme.palette
+  Box(
+    Modifier
+      .fillMaxWidth()
+      .heightIn(min = page.artworkHeight),
+  ) {
+    TitleBackdrop(
+      header = header,
+      url = backdropURL,
+      identity = state.item.id,
+      // on tall roomy windows the fade runs past the wordmark without moving it.
+      modifier = Modifier.overhang(page.artworkHeight + page.overlap - 4.dp),
+    )
+    val progress = remember(header, page) { derivedStateOf { header.progress(page.toolbar.height, density).title } }
+    val hidden by remember(progress) { derivedStateOf { progress.value >= 0.5 } }
+    Box(
+      Modifier
+        .align(Alignment.BottomCenter)
+        .fillMaxWidth()
+        .padding(top = page.topInset + 48.dp, bottom = page.identityGap)
+        .padding(horizontal = page.metrics.gutter),
+      contentAlignment = if (page.roomy) Alignment.BottomStart else Alignment.BottomCenter,
+    ) {
+      TitleWordmark(
+        url = logoURL,
+        title = state.item.name,
+        slot = page.wordmarkSlot,
+        plainTitle = plainTitle,
+        waitsForPlainTitle = waitsForPlainTitle,
+        // no text title while the details may still bring a logo.
+        waitsForLogo = logoURL == null && state.isLoadingDetails,
+        alignment = if (page.roomy) Alignment.BottomStart else Alignment.BottomCenter,
+        canvasWidth = min(page.metrics.width * 0.96f, if (page.roomy) 520.dp else page.metrics.width),
+        fallbackRole = TypeRole.detailWordmarkFallback,
+        modifier = Modifier
+          .onPlaced { header.placeWordmark(it, density) }
+          // the wordmark fades out as the compact title fades in.
+          .graphicsLayer { alpha = 1f - progress.value.toFloat() }
+          .then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier)
+          .testTag("title-name"),
+      )
+    }
+    // hides the seam where the artwork's fade meets the page.
+    Box(
+      Modifier
+        .align(Alignment.BottomStart)
+        .offset(y = page.overlap)
+        .fillMaxWidth()
+        .height(5.dp)
+        .background(palette.background),
+    )
+  }
+}
+
+/**
+ * Lays the child out [height] tall at the top and reports no height, so the
+ * backdrop can run behind the content below without pushing it.
+ */
+private fun Modifier.overhang(height: Dp): Modifier = layout { measurable, constraints ->
+  val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height.roundToPx()))
+  layout(constraints.maxWidth, 0) { placeable.place(0, 0) }
+}
+
+/**
+ * The title backdrop. Scrolling up moves the image slower than the page,
+ * under the fixed fade (none under reduce motion). A pull past the top uses
+ * Android's own overscroll stretch.
+ */
+@Composable
+private fun TitleBackdrop(header: TitleHeaderState, url: String?, identity: String, modifier: Modifier = Modifier) {
+  val reduceMotion = NavigatorTheme.reduceMotion
+  val palette = NavigatorTheme.palette
+  // the offset is read while drawing, so scrolling never recomposes the artwork.
+  val parallax = remember(header, reduceMotion) {
+    if (reduceMotion) null else ArtworkParallax { Motion.backdropParallaxOffset(header.scroll.value.toFloat()) }
+  }
+  val dark = palette.isDark
+  val background = palette.background
+  ProgressiveArtwork(
+    url = url,
+    quality = ArtworkQuality.full,
+    identity = identity,
+    parallax = parallax,
+    modifier = modifier.then(
+      if (!dark) {
+        Modifier
+      } else {
+        // dark mode darkens the top for the status bar and fades the foot into the page.
+        Modifier.drawWithCache {
+          val brush = Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = 0.44f),
+            0.32f to Color.Transparent,
+            0.62f to Color.Transparent,
+            0.96f to background,
+            1f to background,
+          )
+          onDrawWithContent {
+            drawContent()
+            drawRect(brush)
+          }
+        }
+      },
+    ),
+  )
+}
+
+// MARK: toolbar
+
+/** Back, the header surface and the compact title. */
+@Composable
+private fun TitleToolbar(
+  header: TitleHeaderState,
+  page: TitlePageGeometry,
+  title: String,
+  logoURL: String?,
+  plainTitle: PlainLogoTitle?,
+  waitsForPlainTitle: Boolean,
+  onBack: () -> Unit,
+) {
+  val density = LocalDensity.current.density
+  val reduceMotion = NavigatorTheme.reduceMotion
+  val toolbar = page.toolbar
+  val progress = remember(header, page) { derivedStateOf { header.progress(toolbar.height, density) } }
+  val collapsed by remember(progress) { derivedStateOf { progress.value.surface > 0.5 } }
+  val titleShown by remember(progress) { derivedStateOf { progress.value.title >= 0.5 } }
+  val lift = with(LocalDensity.current) { 4.dp.toPx() }
+  Box(
+    Modifier
+      .fillMaxWidth()
+      .height(toolbar.height.dp),
+  ) {
+    // a static fill that fades in with the scroll, never a blur of the content under it.
+    HeaderSurface(
+      progress = 1f,
+      modifier = Modifier
+        .fillMaxSize()
+        .graphicsLayer { alpha = progress.value.surface.toFloat() },
+      fade = toolbar.paddingBottom.dp,
+    )
+    Box(
+      Modifier
+        .fillMaxSize()
+        .padding(top = toolbar.paddingTop.dp, bottom = toolbar.paddingBottom.dp)
+        .padding(horizontal = page.compact.inset.dp)
+        .graphicsLayer {
+          val shown = progress.value.title.toFloat()
+          alpha = shown
+          translationY = if (reduceMotion) 0f else lift * (1f - shown)
+        }
+        .then(if (titleShown) Modifier else Modifier.clearAndSetSemantics { }),
+      contentAlignment = if (page.tablet) Alignment.CenterStart else Alignment.Center,
+    ) {
+      val role = TypeRole.bodyMedium.face(NavigatorFace.semibold)
+      if (logoURL != null) {
+        TitleWordmark(
+          url = logoURL,
+          title = title,
+          slot = DpSize(page.compact.width.dp, page.compact.height.dp),
+          plainTitle = plainTitle,
+          waitsForPlainTitle = waitsForPlainTitle,
+          alignment = if (page.tablet) Alignment.CenterStart else Alignment.Center,
+          fallbackRole = role,
+          fallbackColor = NavigatorTheme.palette.foreground,
+          modifier = Modifier.testTag("title-compact-name"),
+        )
+      } else {
+        Text(
+          title,
+          modifier = Modifier
+            .semantics { heading() }
+            .testTag("title-compact-name"),
+          style = role.style,
+          color = NavigatorTheme.palette.foreground,
+          maxLines = 2,
+          textAlign = if (page.tablet) TextAlign.Start else TextAlign.Center,
+        )
+      }
+    }
+    BackControl(
+      onBack = onBack,
+      collapsed = collapsed,
+      testTag = "title-back",
+      // the 48dp target overhangs the 40dp circle, so the circle lines up with the gutter.
+      modifier = Modifier.padding(
+        start = (toolbar.backGutter.dp - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2).coerceAtLeast(0.dp),
+        top = toolbar.paddingTop.dp,
+      ),
+    )
+  }
+}
+
+// MARK: details
+
+@Composable
+private fun TitleDetailsSection(
+  state: TitleState,
+  access: CatalogAccess?,
+  notice: TitleNotice?,
+  page: TitlePageGeometry,
+  fallbackStill: String?,
+  stillURL: (SeriesEpisode, Float) -> String?,
+  castImageURL: (TitlePerson, Float) -> String?,
+  onPlay: () -> Unit,
+  onShuffle: () -> Unit,
+  onLike: () -> Unit,
+  onToggleWatched: () -> Unit,
+  onEpisode: (SeriesEpisode) -> Unit,
+  onSelectSeason: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val metrics = page.metrics
+  val roomy = page.roomy
+  val palette = NavigatorTheme.palette
+  val horizontal = if (roomy) Alignment.Start else Alignment.CenterHorizontally
+  Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (roomy) 32.dp else 20.dp)) {
+    Column(
+      Modifier
+        .align(horizontal)
+        .padding(horizontal = metrics.gutter)
+        .then(TitleLayout.contentMaxWidth(roomy)?.let { Modifier.widthIn(max = it.dp) } ?: Modifier)
+        .fillMaxWidth()
+        .semantics { isTraversalGroup = true }
+        .testTag("title-content"),
+      horizontalAlignment = horizontal,
+      verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+      // the home hero's line under the logo, so the title keeps one identity from the hero to its page.
+      // it sits the hero's gap under the logo, closer than the facts, so it reads with the logo.
+      Column(Modifier.fillMaxWidth(), horizontalAlignment = horizontal, verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
+        MetadataLine(
+          facts = state.identityLine.map { MetadataFact(it) },
+          role = if (roomy) TypeRole.metadataWide else TypeRole.metadata,
+          textAlign = if (roomy) TextAlign.Start else TextAlign.Center,
+          modifier = Modifier.raise(page.identityGap - metrics.heroIdentityGap),
+        )
+        TitleFacts(badges = TitleBadges.of(state), centered = !roomy)
+      }
+      TitleActions(
+        action = PlayAction.of(state, access),
+        liked = state.liked,
+        onPlay = onPlay,
+        onShuffle = onShuffle,
+        onLike = onLike,
+        onToggleWatched = onToggleWatched,
+        modifier = Modifier
+          .then(TitleLayout.actionsMaxWidth(roomy)?.let { Modifier.widthIn(max = it.dp) } ?: Modifier)
+          .fillMaxWidth(),
+      )
+      notice?.let {
+        Text(
+          stringResource(if (it == TitleNotice.markWatchedFailed) R.string.title_mark_watched_failed else R.string.title_mark_unwatched_failed),
+          style = TypeRole.notice.style,
+          color = palette.destructive,
+        )
+      }
+      val overview = state.overview
+      when {
+        overview != null -> Synopsis(overview)
+        state.isLoadingDetails -> {
+          val label = stringResource(R.string.title_loading_details)
+          CircularProgressIndicator(
+            Modifier
+              .size(24.dp)
+              .semantics { contentDescription = label },
+            color = palette.mutedForeground,
+            strokeWidth = 2.dp,
+          )
+        }
+        else -> Synopsis(stringResource(R.string.title_no_description))
+      }
+      val credits = TitleCredits.rows(state.details?.crew.orEmpty())
+      if (credits.isNotEmpty()) {
+        // a short credits block reads with the synopsis above it, so it sits 12dp under it, not 20.
+        TitleCreditsBlock(credits, width = page.bodyWidth, modifier = Modifier.raise(Spacing.s))
+      }
+    }
+
+    if (state.isSeries && state.seasons.isNotEmpty()) {
+      EpisodeRail(
+        state = state,
+        metrics = metrics,
+        fallback = fallbackStill,
+        stillURL = stillURL,
+        onPlay = onEpisode,
+        onSelectSeason = onSelectSeason,
+      )
+    }
+    val cast = state.details?.cast.orEmpty()
+    if (cast.isNotEmpty()) CastRail(people = cast, metrics = metrics, imageURL = castImageURL)
+    RelatedRail(state, metrics)
+    // TODO(networks): Swift ends a show's page with its credited networks (NetworkCredits),
+    // drawn from bundled SVG marks. Port it with the MeasuredNetworkMark drawing.
+  }
+}
+
+/**
+ * Moves the content up by [amount] and gives the space back, as a negative
+ * top padding (Swift pads by a negative value).
+ */
+private fun Modifier.raise(amount: Dp): Modifier = layout { measurable, constraints ->
+  val shift = amount.roundToPx()
+  val placeable = measurable.measure(constraints)
+  layout(placeable.width, maxOf(0, placeable.height - shift)) { placeable.place(0, -shift) }
+}
+
+/**
+ * "More like this": titles similar to this one, as poster cards. A catalog
+ * page lists catalog titles, which open their own catalog page.
+ */
+@Composable
+private fun RelatedRail(state: TitleState, metrics: LayoutMetrics) {
+  if (state.related.isEmpty() && state.relatedCatalog.isEmpty()) return
+  Column(
+    Modifier
+      .testTag("title-recommendations")
+      .semantics { isTraversalGroup = true },
+    verticalArrangement = Arrangement.spacedBy(Spacing.m),
+  ) {
+    RailTitle(stringResource(R.string.title_more_like_this), metrics)
+    if (state.related.isNotEmpty()) {
+      HorizontalRail(items = state.related, key = { it.id }, metrics = metrics, contentType = { "poster" }) { item ->
+        MediaCard(item = item, width = metrics.posterWidth)
+      }
+    } else {
+      HorizontalRail(items = state.relatedCatalog, key = { it.id }, metrics = metrics, contentType = { "catalog-poster" }) { entry ->
+        MediaCard(item = entry.title.mediaSummary, width = metrics.posterWidth, catalog = entry, artworkTitle = entry.title)
+      }
+    }
+  }
+}
+
+// MARK: previews
+
+private fun previewDetails(item: MediaItem, crew: List<TitlePerson> = emptyList()): TitleDetails =
+  TitleDetails(
+    item = item,
+    imdbID = "tt0000001",
+    tmdbID = 1,
+    releaseDate = java.time.Instant.parse("2024-03-01T00:00:00Z"),
+    endDate = null,
+    status = null,
+    durationSeconds = 7920.0,
+    criticRating = null,
+    taglines = emptyList(),
+    studios = emptyList(),
+    people = crew + listOf(
+      TitlePerson(id = "a1", name = "Ava Lindqvist", role = "Captain Mara Vale", credit = "Actor"),
+      TitlePerson(id = "a2", name = "Samuel Okoro", role = "Dr. Ilan Reyes", credit = "Actor"),
+      TitlePerson(id = "a3", name = "Jun Park", role = "Tamsin", credit = "Actor"),
+    ),
+    chapters = emptyList(),
+    userData = LibraryUserData(
+      isPlayed = false,
+      isFavorite = false,
+      likes = null,
+      playCount = null,
+      unplayedCount = null,
+      positionSeconds = 1800.0,
+      progress = 0.23,
+      lastPlayed = null,
+    ),
+    isPlayable = true,
+    rottenTomatoesRating = 91,
+  )
+
+private val previewMovie = MediaItem(
+  id = "movie",
+  kind = MediaKind.movie,
+  name = "The Long Night",
+  overview = "A salvage crew on the edge of charted space finds a derelict ship that should not exist, and a message " +
+    "addressed to one of them. As the signal grows louder, the crew must decide what they will leave behind.",
+  year = 2024,
+  runtimeMinutes = 132,
+  officialRating = "PG-13",
+  communityRating = 8.1,
+  genres = listOf("Science Fiction", "Drama", "Mystery"),
+)
+
+@Composable
+private fun PreviewPage(state: TitleState, access: CatalogAccess? = null) {
+  TitlePageContent(
+    state = state,
+    access = access,
+    notice = null,
+    logoURL = null,
+    backdropURL = { null },
+    plainTitle = null,
+    fallbackStill = null,
+    stillURL = { _, _ -> null },
+    castImageURL = { _, _ -> null },
+    onBack = {},
+    onPlay = {},
+    onShuffle = {},
+    onLike = {},
+    onToggleWatched = {},
+    onEpisode = {},
+    onSelectSeason = {},
+  )
+}
+
+@Preview(widthDp = 390, heightDp = 1400)
+@Composable
+private fun TitleScreenMoviePreview() {
   NavigatorTheme(darkTheme = true) {
-    TitleScreenContent(name = item.name, onBack = {}, gutter = Spacing.l)
+    PreviewPage(
+      TitleState(
+        summary = previewMovie,
+        details = previewDetails(previewMovie, crew = listOf(TitlePerson(id = "d", name = "Ava Lin", credit = "Director"))),
+        liked = true,
+      ),
+    )
+  }
+}
+
+@Preview(widthDp = 390, heightDp = 1600)
+@Composable
+private fun TitleScreenSeriesPreview() {
+  val show = previewMovie.copy(id = "show", kind = MediaKind.series, name = "Northern Reach", runtimeMinutes = null)
+  val episodes = listOf(previewEpisode(1, "Pilot", watched = 0.4), previewEpisode(2, "The long dark"), previewEpisode(3, "Signal"))
+  NavigatorTheme(darkTheme = false) {
+    PreviewPage(
+      TitleState(
+        summary = show,
+        details = previewDetails(show, crew = listOf(TitlePerson(id = "c", name = "Sam Roe", credit = "Creator"))),
+        seasons = listOf(SeriesSeason(id = "s1", number = 1, name = null, episodeCount = 3), SeriesSeason(id = "s2", number = 2, name = null, episodeCount = 8)),
+        episodesBySeason = mapOf(1 to episodes),
+        resume = episodes.first(),
+      ),
+    )
+  }
+}
+
+@Preview(widthDp = 390, heightDp = 1000)
+@Composable
+private fun TitleScreenCatalogPreview() {
+  val title = CatalogTitle(id = "tt0000002", kind = app.navigator.core.CatalogKind.movie, name = "Harbor Lights", year = 2021, overview = "A lighthouse keeper finds a letter.")
+  NavigatorTheme(darkTheme = true) {
+    PreviewPage(TitleState.initial(title.mediaSummary, episode = null, catalog = CatalogEntry(title), liked = false), access = CatalogAccess.missing)
   }
 }
