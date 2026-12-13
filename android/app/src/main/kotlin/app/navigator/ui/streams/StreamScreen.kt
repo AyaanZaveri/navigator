@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -52,6 +53,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -146,8 +148,11 @@ import app.navigator.ui.components.rememberElasticOverscroll
 import app.navigator.ui.downloads.DownloadPhase
 import app.navigator.ui.downloads.collectVisibleRecords
 import app.navigator.ui.downloads.rememberDownloadManager
+import app.navigator.ui.navigation.PredictiveBackContent
+import app.navigator.ui.navigation.PredictiveBackMotion
 import app.navigator.ui.navigation.PredictiveBackPose
 import app.navigator.ui.navigation.PredictiveBackPreview
+import app.navigator.ui.navigation.rememberLeavingPages
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.FixedPalette
 import app.navigator.ui.theme.LayoutMetrics
@@ -235,21 +240,28 @@ internal fun StreamScreen(
     isBackEnabled = active,
     onBackCancelled = {
       // a cancelled swipe settles the filters back in place.
-      if (model.filterPane) scope.launch { model.pane.animateTo(true) }
+      if (model.filterPane) {
+        scope.launch {
+          model.pane.animateTo(true)
+          model.paneGesture = false
+        }
+      }
     },
     onBackCompleted = {
-      backPreview.commit()
+      // the previewed surface (the phone filter pane, or the page) is thrown off the edge, as a title page leaves.
+      if (model.filterPane) model.paneBack?.commit() else backPreview.commit()
       back()
     },
   )
   LaunchedEffect(backState, backPreview) {
     backPreview.follow(snapshotFlow { backState.transitionState }) { !model.filterPane }
   }
-  // with the filters open, the swipe scrubs their shared axis move back toward the list, as the
-  // android 14 predictive back previews a pop; the commit then plays the rest of it.
+  // with the filters open, the swipe seeks the move back toward the list. on a phone the list then
+  // holds still while the pane takes a title page's back pose; the tablet column scrubs its shared axis.
   LaunchedEffect(backState, model) {
     snapshotFlow { backState.transitionState }.collect { gesture ->
       if (gesture is NavigationEventTransitionState.InProgress && model.filterPane) {
+        model.paneGesture = true
         model.pane.seekTo(gesture.latestEvent.progress.coerceIn(0f, 1f), targetState = false)
       }
     }
@@ -295,6 +307,12 @@ internal class StreamPageModel(
 
   /** The move between the list and the filters, seekable so the back gesture can scrub it. */
   val pane = SeekableTransitionState(filterPane)
+
+  /** True while a back gesture seeks [pane] closed, so the phone pane leaves in its back pose. */
+  var paneGesture by mutableStateOf(false)
+
+  /** The phone filter pane's back preview while it shows; the tablet column has none. */
+  var paneBack: PredictiveBackPreview? = null
 
   val results: List<JellyfinMediaSource> get() = StreamFilterRules.results(selection, filters)
 
@@ -360,17 +378,37 @@ internal fun StreamPage(
     if (page.fullBackdrop) FullBackdrop(url = artwork, identity = request.item.id, columns = page.columns != null)
     val columns = page.columns
     // the filter pane is a level below the list, so it moves along material's shared x axis instead of blinking in.
-    LaunchedEffect(model.filterPane) { model.pane.animateTo(model.filterPane) }
+    LaunchedEffect(model.filterPane) {
+      model.pane.animateTo(model.filterPane)
+      model.paneGesture = false
+    }
     if (columns != null) {
       TabletPage(request, model, page, columns, actions, active)
     } else {
-      val transition = FilterPaneMotion.rememberTransition()
+      val paneMotion = FilterPaneMotion.rememberTransition()
+      val reduceMotion = NavigatorTheme.reduceMotion
+      val leaving = rememberLeavingPages()
       rememberTransition(model.pane, label = "filter pane").AnimatedContent(
         modifier = Modifier.fillMaxSize(),
-        transitionSpec = { transition(targetState) },
+        transitionSpec = {
+          // a back gesture keeps the list still under the pane, which draws its own pose, as a title page pop does.
+          if (!targetState && model.paneGesture) FilterPaneMotion.predictiveClose() else paneMotion(targetState)
+        },
       ) { filters ->
-        if (filters) PhoneFilterPane(request, model, page, onBack) else PhonePage(request, model, page, artwork, actions, active)
+        if (filters) {
+          val paneBack = remember { PredictiveBackPreview(holdMillis = PredictiveBackMotion.pageHoldMillis) }
+          leaving.attach(paneBack)
+          DisposableEffect(paneBack) {
+            model.paneBack = paneBack
+            onDispose { if (model.paneBack === paneBack) model.paneBack = null }
+          }
+          PredictiveBackContent(paneBack, this.transition, reduceMotion) { PhoneFilterPane(request, model, page, onBack) }
+        } else {
+          PhonePage(request, model, page, artwork, actions, active)
+        }
       }
+      // a pane a gesture closed is thrown off the edge here, after it has gone.
+      leaving.Overlay(reduceMotion)
     }
   }
 }
@@ -407,6 +445,15 @@ internal object FilterPaneMotion {
     val toward = if (opening) distance else -distance
     return (fadeIn + slideInHorizontally(slide) { toward }) togetherWith (fadeOut + slideOutHorizontally(slide) { -toward })
   }
+
+  /**
+   * The phone pane's close under a back gesture. Nothing moves: the list
+   * stays still and the pane draws its own back pose. The exit only keeps
+   * the pane composed while its cancel or commit plays (see
+   * [PredictiveBackMotion.pageHoldMillis]).
+   */
+  fun predictiveClose(): ContentTransform =
+    EnterTransition.None togetherWith PredictiveBackMotion.hold(PredictiveBackMotion.pageHoldMillis)
 }
 
 /** The page's callbacks, passed down together. */
@@ -749,7 +796,8 @@ private fun PhoneFilterPane(request: StreamRequest, model: StreamPageModel, page
   val scroll = rememberScrollState()
   // the title always shows; the scroll edge (and its divider) only once the filters scroll under it.
   val progress by remember(scroll) { derivedStateOf { ArtworkToolbar.Progress(if (scroll.value > 0) 1.0 else 0.0, 1.0) } }
-  Box(Modifier.fillMaxSize()) {
+  // opaque, so the list under it never shows through while the back gesture shrinks the pane.
+  Box(Modifier.fillMaxSize().background(NavigatorTheme.palette.background)) {
     StreamFilterPane(
       groups = model.selection.filterGroups,
       selected = model.filters,

@@ -1,7 +1,6 @@
 package app.navigator.ui.navigation
 
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -13,14 +12,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.IntOffset
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
-import androidx.navigationevent.NavigationEventTransitionState
-import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import app.navigator.ui.theme.Motion
-import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Page transitions: a horizontal push and pop, as iOS's navigation stack,
@@ -95,13 +89,7 @@ internal object PageTransitions {
    */
   @Composable
   fun PredictiveBackPage(preview: PredictiveBackPreview, reduceMotion: Boolean, content: @Composable () -> Unit) {
-    val transition = LocalNavAnimatedContentScope.current.transition
-    val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
-    val gestures = remember(dispatcher) { dispatcher?.transitionState ?: MutableStateFlow(NavigationEventTransitionState.Idle) }
-    LaunchedEffect(preview, gestures, transition) {
-      // the dispatcher reports every gesture, also the stream page's; only the page navigation 3 is popping follows it.
-      preview.follow(gestures) { transition.targetState == EnterExitState.PostExit }
-    }
-    PredictiveBackPose(preview, reduceMotion) { content() }
+    // only the page navigation 3 is popping follows the gesture, not the page under the stream page.
+    PredictiveBackContent(preview, LocalNavAnimatedContentScope.current.transition, reduceMotion) { content() }
   }
 }

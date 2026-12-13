@@ -1,6 +1,8 @@
 package app.navigator.ui.navigation
 
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -26,15 +29,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -178,6 +185,12 @@ internal class PredictiveBackPreview(private val holdMillis: Int? = null) {
   /** True once the host draws the leaving page from [snapshot]; the page then draws nothing. */
   var handedOff by mutableStateOf(false)
 
+  /**
+   * The host that throws the page off the edge when a gesture commits
+   * ([LeavingPages.attach]). With none, a commit fades the page in place.
+   */
+  internal var leavingHost: LeavingPages? = null
+
   /** True once a committed gesture is taking the page away. */
   val isDismissing: Boolean get() = phase == Phase.commit || phase == Phase.gone
 
@@ -191,7 +204,10 @@ internal class PredictiveBackPreview(private val holdMillis: Int? = null) {
 
   /** Back completed: continue the held pose out. A plain back press leaves it alone. */
   fun commit() {
-    if (phase == Phase.preview) phase = Phase.commit
+    if (phase != Phase.preview) return
+    // every previewed surface leaves the way a title page does: thrown off the edge from its last frame.
+    leavingHost?.take(this)
+    phase = Phase.commit
   }
 
   /** The gesture ended without going back: settle the page in place. */
@@ -312,6 +328,84 @@ internal fun PredictiveBackPose(
     // a page that finished leaving draws nothing, so taps reach the page under it.
     if (preview.phase != PredictiveBackPreview.Phase.gone) content()
   }
+}
+
+/**
+ * A surface under the predictive back preview that hides when back takes
+ * it away: it follows the gesture while [transition] is leaving (a pop or
+ * close that the gesture seeks), and draws in the pose of [preview].
+ */
+@Composable
+internal fun PredictiveBackContent(
+  preview: PredictiveBackPreview,
+  transition: Transition<EnterExitState>,
+  reduceMotion: Boolean,
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
+  val gestures = remember(dispatcher) { dispatcher?.transitionState ?: MutableStateFlow(NavigationEventTransitionState.Idle) }
+  LaunchedEffect(preview, gestures, transition) {
+    // the dispatcher reports every gesture; only the surface that is leaving follows it.
+    preview.follow(gestures) { transition.targetState == EnterExitState.PostExit }
+  }
+  PredictiveBackPose(preview, reduceMotion, modifier, content)
+}
+
+/**
+ * Where committed back gestures finish. A previewed surface that is
+ * [attach]ed hands its last frame here on a commit, and [Overlay] throws
+ * it off the edge (see [LeavingPageOverlay]) after the surface itself has
+ * gone. Title pages, the stream page and the phone filter pane all leave
+ * this way, so every predictive back in the app ends the same.
+ */
+@Stable
+internal class LeavingPages(private val graphics: GraphicsContext) {
+  /** The surface leaving after a completed gesture, drawn above the rest. */
+  var leaving by mutableStateOf<LeavingPage?>(null)
+    private set
+
+  /** Records [preview]'s frames into a layer this host owns, so the last one outlives the surface. */
+  @Composable
+  fun attach(preview: PredictiveBackPreview) {
+    DisposableEffect(preview) {
+      preview.snapshot = graphics.createGraphicsLayer()
+      preview.leavingHost = this@LeavingPages
+      onDispose {
+        if (preview.leavingHost === this@LeavingPages) preview.leavingHost = null
+        // a handed off layer belongs to the exit now, which releases it.
+        preview.snapshot?.let(graphics::releaseGraphicsLayer)
+        preview.snapshot = null
+      }
+    }
+  }
+
+  internal fun take(preview: PredictiveBackPreview) {
+    val page = preview.handOff() ?: return
+    leaving?.let(::finished)
+    leaving = page
+  }
+
+  fun finished(page: LeavingPage) {
+    if (leaving === page) leaving = null
+    graphics.releaseGraphicsLayer(page.layer)
+  }
+
+  /** Draws the leaving surface. Place it above the surfaces, filling their bounds. */
+  @Composable
+  fun Overlay(reduceMotion: Boolean) {
+    leaving?.let { LeavingPageOverlay(it, reduceMotion, ::finished) }
+  }
+}
+
+/** A [LeavingPages] for this composition. */
+@Composable
+internal fun rememberLeavingPages(): LeavingPages {
+  val graphics = LocalGraphicsContext.current
+  val pages = remember(graphics) { LeavingPages(graphics) }
+  // a surface still leaving when the host goes away releases its frame.
+  DisposableEffect(pages) { onDispose { pages.leaving?.let(pages::finished) } }
+  return pages
 }
 
 /** A page that a gesture took away: its last frame, the edge and the progress at release. */

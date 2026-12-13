@@ -93,6 +93,8 @@ For a frosted surface over scrolling content, mark the content with `Modifier.bl
 
 Pushed pages open above the tabs and cover the tab bar. They use Material Shared Axis Z (280ms) and shrink with predictive back on Android 14 and later.
 
+Every predictive back uses the same motion as a title page. The surface shrinks and moves with the finger over the still surface behind it. When back completes, it is thrown off the edge from its last frame. To give a new surface this motion, wrap it in `PredictiveBackContent` (or `PredictiveBackPose`), call `LeavingPages.attach` on its preview, and draw `LeavingPages.Overlay` above it. The stream page and the phone filter pane do this. Sheets keep Material's sheet shrink.
+
 Tab screens must keep their last row clear of the floating tab bar:
 
 ```kotlin
