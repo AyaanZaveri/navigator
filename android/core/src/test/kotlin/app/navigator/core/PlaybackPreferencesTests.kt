@@ -23,6 +23,8 @@ class PlaybackPreferencesTests {
     assertEquals(SkipSegmentAction.off, preferences.action(SkipSegment.Kind.commercial))
     assertEquals(StillWatchingPreset.threeEpisodes, preferences.stillWatching.value)
     assertTrue(preferences.onlineSkipTimingsEnabled.value)
+    assertTrue(preferences.preferTrickplay.value)
+    assertTrue(preferences.values.preferTrickplay)
     assertEquals(
       setOf(SkipSegment.Source.theIntroDB, SkipSegment.Source.skipDB, SkipSegment.Source.introDB),
       preferences.values.activeOnlineSources,
@@ -39,6 +41,7 @@ class PlaybackPreferencesTests {
     preferences.setAction(SkipSegmentAction.off, SkipSegment.Kind.credits)
     preferences.setStillWatching(StillWatchingPreset.fiveEpisodes)
     preferences.setOnlineSkipTimingsEnabled(false)
+    preferences.setPreferTrickplay(false)
     preferences.setEnabled(false, SkipSegment.Source.skipDB)
     preferences.setEnabled(false, SkipSegment.Source.jellyfin)
     assertEquals("skip", store.getString("navigator.playback.skip.intro"))
@@ -48,6 +51,8 @@ class PlaybackPreferencesTests {
     assertEquals(SkipSegmentAction.off, restored.action(SkipSegment.Kind.credits))
     assertEquals(StillWatchingPreset.fiveEpisodes, restored.stillWatching.value)
     assertFalse(restored.onlineSkipTimingsEnabled.value)
+    assertFalse(restored.preferTrickplay.value)
+    assertFalse(restored.values.preferTrickplay)
     assertTrue(restored.values.activeOnlineSources.isEmpty())
     assertEquals(setOf(SkipSegment.Source.theIntroDB, SkipSegment.Source.introDB), restored.enabledOnlineSources.value)
     restored.setOnlineSkipTimingsEnabled(true)

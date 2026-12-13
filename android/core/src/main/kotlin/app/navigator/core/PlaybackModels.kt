@@ -146,6 +146,8 @@ public data class PlaybackSession(
   val trackDefaults: ServerTrackDefaults? = null,
   /** The bitrate preference used to negotiate this session. */
   val streamingQuality: StreamingQuality = StreamingQuality.original,
+  /** Server trickplay tile metadata for this media source, when available. */
+  val trickplay: TrickplayInfo? = null,
 ) {
   val audioStreams: List<PlaybackStream> get() = streams.filter { it.kind == PlaybackStream.Kind.audio }
   val subtitleStreams: List<PlaybackStream> get() = streams.filter { it.kind == PlaybackStream.Kind.subtitle }
