@@ -124,6 +124,9 @@ struct StreamScreen: View {
     /// Whether the header's scroll edge effect shows. Kept apart from
     /// `header` so the page body updates only when it changes.
     @State private var scrollEdgeShown = false
+    /// The filter page's scroll edge: it shows only once the filters
+    /// scroll under the header, so the page has no divider at rest.
+    @State private var filterEdgeShown = false
     @State private var logoAnalysis: WordmarkAnalysis?
     private static let space = "stream-content"
 
@@ -153,6 +156,13 @@ struct StreamScreen: View {
                 .onExitCommand(perform: back)
                 #endif
                 .ignoresSafeArea()
+                // on a phone the filters are a page of their own, pushed
+                // over the list, so the system swipe back previews the
+                // list and closes them. the ipad keeps them in its column.
+                .navigationDestination(isPresented: Binding(
+                    get: { filterPane && page.columns == nil },
+                    set: { if !$0 { filterPane = false } }
+                )) { filterPage }
         }
         .background(Palette.background)
         // A pushed page: the system back swipe, swipe down and pinch close
@@ -203,20 +213,10 @@ struct StreamScreen: View {
                 }
                 .padding(.leading, page.insets.leading + columns.inset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else if filterPane {
-                ScrollView {
-                    filterContent(page, minHeight: page.window.height - page.toolbar.height - 12 - page.insets.bottom - 24)
-                        .padding(.top, page.toolbar.height + 12)
-                        .padding(.bottom, page.insets.bottom + 24)
-                        .padding(.horizontal, page.sidePadding)
-                        .underHeaderScrollEdge(height: page.toolbar.height)
-                }
-                .scrollIndicators(.hidden)
-                .headerScrollEdge(height: page.toolbar.height, shown: true) { toolbar(page) }
             } else {
                 singleColumn(page)
             }
-            // The single column and the filter pane carry the header as
+            // The single column and the filter page carry the header as
             // their scroll view's bar.
             if page.columns != nil {
                 toolbar(page)
@@ -258,8 +258,42 @@ struct StreamScreen: View {
             let shown = header.progress(toolbarHeight: page.toolbar.height).surface > 0
             if shown != scrollEdgeShown { withAnimation(.easeOut(duration: 0.2)) { scrollEdgeShown = shown } }
         }
-        .headerScrollEdge(height: page.toolbar.height, shown: scrollEdgeShown) { toolbar(page) }
+        .headerScrollEdge(height: page.toolbar.height, shown: scrollEdgeShown) { toolbar(page, filterPane: false) }
         .accessibilityIdentifier("stream-results")
+    }
+
+    /// The phone's filter page, pushed over the list. Its header keeps
+    /// the collapsed bar with "Filters" as its title.
+    private var filterPage: some View {
+        GeometryReader { proxy in
+            let page = StreamPageGeometry(proxy: proxy, hasArtwork: request.hasArtwork,
+                                          fontScale: TypeRole.body.fontScale(at: dynamicTypeSize), logo: logoAnalysis)
+            ScrollView {
+                filterContent(page, minHeight: page.window.height - page.toolbar.height - 12 - page.insets.bottom - 24)
+                    .padding(.top, page.toolbar.height + 12)
+                    .padding(.bottom, page.insets.bottom + 24)
+                    .padding(.horizontal, page.sidePadding)
+                    .underHeaderScrollEdge(height: page.toolbar.height)
+            }
+            .scrollIndicators(.hidden)
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 0 } action: { _, scrolled in
+                withAnimation(.easeOut(duration: 0.2)) { filterEdgeShown = scrolled }
+            }
+            .headerScrollEdge(height: page.toolbar.height, shown: filterEdgeShown) { toolbar(page, filterPane: true) }
+            .background(Palette.background)
+            .ignoresSafeArea()
+        }
+        .background(Palette.background)
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        // the bar is hidden, so the swipe back needs the same help the
+        // stream page gets. no tab bar helper here: popping this page
+        // returns to the list, which keeps the tab bar hidden.
+        .background { InteractivePopGesture(isEnabled: true) }
+        #endif
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(.escape) { back() }
+        .accessibilityIdentifier("stream-filters")
     }
 
     private func phoneHeader(_ page: StreamPageGeometry) -> some View {
@@ -456,8 +490,11 @@ struct StreamScreen: View {
         }
     }
 
-    private func toolbar(_ page: StreamPageGeometry) -> some View {
-        StreamToolbar(
+    private func toolbar(_ page: StreamPageGeometry, filterPane: Bool? = nil) -> some View {
+        // the list's header keeps its own state while the filter page
+        // pushes over it and pops back.
+        let filterPane = filterPane ?? self.filterPane
+        return StreamToolbar(
             request: request,
             header: header,
             page: page,
@@ -493,16 +530,10 @@ struct StreamScreen: View {
     }
 
     private func setFilterPane(_ open: Bool) {
-        // the list comes back at its top, so its header starts expanded.
-        // opening keeps the offset: the list fades out where it was.
-        if !open {
-            header.offset = 0
-            scrollEdgeShown = false
-        }
-        // a cross-fade, as a navigation bar swaps its title: Back holds
-        // still while the list and the filters trade places, where an
-        // instant swap read as a blink. opacity only, so it also suits
-        // reduce motion.
+        if open { filterEdgeShown = false }
+        // on a phone the navigation push animates it. the ipad's column
+        // cross-fades, where an instant swap read as a blink. opacity
+        // only, so it also suits reduce motion.
         withAnimation(.easeOut(duration: 0.25)) {
             filterPane = open
         }
