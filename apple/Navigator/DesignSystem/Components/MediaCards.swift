@@ -23,6 +23,9 @@ struct MediaCard: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.zoomNamespace) private var zoomNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
 
     let item: MediaItem
     let width: CGFloat
@@ -44,6 +47,7 @@ struct MediaCard: View {
     /// A textless poster and logo found for a title that carries none.
     @State private var foundArtwork: CardArtwork?
     @State private var playError: String?
+    @State private var showsSignIn = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -83,6 +87,12 @@ struct MediaCard: View {
                 Button("OK") { playError = nil }
             } message: {
                 Text(playError ?? "")
+            }
+            .sheet(isPresented: $showsSignIn) {
+                SignInView(presentation: horizontalSizeClass == .regular ? .dialog : .sheet)
+            }
+            .onChange(of: model.phase) {
+                if model.phase == .signedIn { showsSignIn = false }
             }
             #endif
             #if os(tvOS)
@@ -182,10 +192,9 @@ struct MediaCard: View {
         withAnimation(reduceMotion ? nil : Motion.reveal) { foundArtwork = found }
     }
 
-    /// Mobile's `posterCardMenu`: the title page, then Play.
     @ViewBuilder private var menu: some View {
         Button(action: open) {
-            Label(item.kind == .series ? "Go to Series" : "Go to Movie", systemImage: "info.circle")
+            Label(detailsLabel, systemImage: "info.circle")
         }
         .accessibilityIdentifier("poster-menu-details")
 
@@ -198,22 +207,48 @@ struct MediaCard: View {
         .accessibilityIdentifier("poster-menu-play")
     }
 
-    /// Plays the library item as the hero's Play does. Without a server
-    /// session, or for a title outside the library, it opens the title page.
+    private var detailsLabel: LocalizedStringKey {
+        switch item.kind {
+        case .movie: "Go to Movie"
+        case .series: "Go to Series"
+        case .episode: "Go to Episode"
+        }
+    }
+
     private func play() async {
-        // Library items carry Jellyfin IDs; catalog-only titles keep their IMDb ID.
-        guard let service = model.service, !item.id.hasPrefix("tt") else { return open() }
+        guard !resolving else { return }
+        guard let service = model.service else {
+            onOpen?()
+            showsSignIn = true
+            return
+        }
         haptics.play(.impact)
         resolving = true
         defer { resolving = false }
         do {
-            let target = try await service.playTarget(for: item)
+            let libraryItem: MediaItem
+            if let catalog {
+                // search cards carry catalog ids even when the server has the title.
+                switch try await service.libraryAvailability(for: catalog) {
+                case let .available(id):
+                    libraryItem = CatalogEntry(title: catalog.title, libraryItemID: id).homeItem
+                case .missing:
+                    if model.service?.session == service.session { playError = "Not in your Jellyfin library" }
+                    return
+                case .unknown:
+                    throw JellyfinService.ServiceError.noPlayableSource
+                }
+            } else {
+                libraryItem = item
+            }
+            let target = try await service.playTarget(for: libraryItem)
             guard model.service?.session == service.session else { return }
-            // A Home rail card's summary has no library images.
-            let artwork = catalog.map { PlayerArtwork(backdrop: ArtworkURL.hero($0.title).first, logo: $0.title.logo) }
+            // the player reads the current resume position as it opens the default version.
+            let artwork = (catalog?.title ?? artworkTitle).map { PlayerArtwork(backdrop: ArtworkURL.hero($0).first, logo: $0.logo) }
+            onOpen?()
             router.open(.player(target, artwork: artwork))
         } catch {
-            playError = error.localizedDescription
+            if !Task.isCancelled, model.service?.session == service.session { playError = error.localizedDescription }
         }
     }
 
@@ -342,7 +377,7 @@ struct ContinueCard: View {
     }
 
     var body: some View {
-        Button(action: open) {
+        Button(action: { open(selectEpisode: true) }) {
             face
                 .environment(\.colorScheme, .dark)
                 .zoomSource(zoomID, cornerRadius: Radius.card)
@@ -394,7 +429,8 @@ struct ContinueCard: View {
         }
         .accessibilityIdentifier("continue-resume")
 
-        Button(action: open) {
+        // the menu names the series, so leave the title page on its default episode.
+        Button(action: { open(selectEpisode: false) }) {
             Label(item.kind == .episode ? "Go to Series" : "Go to Movie", systemImage: "info.circle")
         }
         .accessibilityIdentifier("continue-view-details")
@@ -490,11 +526,11 @@ struct ContinueCard: View {
         return artwork
     }
 
-    private func open() {
+    private func open(selectEpisode: Bool) {
         haptics.play(.selection)
         // The card's logo is already decoded; the backdrop is the full-size
         // one the title page draws, not the card's 16:9 crop.
-        router.open(.title(for: item), zoomSourceID: zoomID, artwork: pageArtwork)
+        router.open(.title(for: item, selectEpisode: selectEpisode), zoomSourceID: zoomID, artwork: pageArtwork)
     }
 
     private func resume() {

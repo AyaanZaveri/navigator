@@ -112,19 +112,6 @@ struct PlaybackMappingTests {
         #expect(JellyfinService.source(in: [], id: "a") == nil)
     }
 
-    @Test func nextEpisodeSkipsSpecialsAndPlayedEpisodes() {
-        func episode(_ id: String, season: Int?, played: Bool = false) -> BaseItemDto {
-            BaseItemDto(id: id, parentIndexNumber: season, userData: UserItemDataDto(isPlayed: played, key: id))
-        }
-        let show = [episode("sneak", season: 0), episode("e1", season: 1, played: true), episode("e2", season: 1)]
-        #expect(JellyfinService.nextEpisode(show)?.id == "e2")
-        let watched = [episode("sneak", season: 0), episode("e1", season: 1, played: true)]
-        #expect(JellyfinService.nextEpisode(watched)?.id == "e1")
-        #expect(JellyfinService.nextEpisode([episode("s1", season: 0, played: true), episode("s2", season: 0)])?.id == "s2")
-        #expect(JellyfinService.nextEpisode([episode("x", season: nil)])?.id == "x")
-        #expect(JellyfinService.nextEpisode([]) == nil)
-    }
-
     @Test func authorizationHeaderQuotesEveryField() {
         let header = JellyfinService.authorization(client: "Navigator", device: "iPad \"Pro\"", deviceID: "abc", version: "0.1.0", token: "tok")
         #expect(header == #"MediaBrowser Client="Navigator", Device="iPad Pro", DeviceId="abc", Version="0.1.0", Token="tok""#)

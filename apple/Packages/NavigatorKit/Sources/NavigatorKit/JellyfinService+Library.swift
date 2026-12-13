@@ -127,6 +127,11 @@ extension JellyfinService {
         return Self.exactLibraryMatch(result.items ?? [], kind: kind, imdbID: imdbID)
     }
 
+    public func libraryAvailability(for entry: CatalogEntry) async throws -> LibraryAvailability {
+        if let id = entry.libraryItemID { return .available(itemID: id) }
+        return try await libraryAvailability(for: entry.title)
+    }
+
     public func libraryAvailability(for title: CatalogTitle, index: JellyfinLibraryIndex? = nil) async throws -> LibraryAvailability {
         do {
             if let id = try await findLibraryItem(kind: title.kind, imdbID: title.id, index: index) { return .available(itemID: id) }

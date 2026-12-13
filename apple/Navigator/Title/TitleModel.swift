@@ -108,10 +108,7 @@ final class TitleModel {
     var playEpisode: SeriesEpisode? {
         let season = playSeason
         let episodes = episodesBySeason[season] ?? []
-        let requested = selectedEpisode ?? resume.flatMap { $0.coordinates.season == season ? $0.coordinates : nil }
-        guard let target = JellyfinService.selectedEpisode(episodes, season: season, requested: requested) else { return nil }
-        return episodes.first { $0.coordinates.episode <= target.episode && target.episode <= $0.lastEpisodeNumber }
-            ?? episodes.first
+        return JellyfinService.playEpisode(episodes, season: season, requested: selectedEpisode ?? resume?.coordinates)
     }
 
     /// Provider facts for an episode: names, ratings, runtimes and dates

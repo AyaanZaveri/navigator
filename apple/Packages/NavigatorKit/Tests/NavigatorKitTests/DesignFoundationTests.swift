@@ -130,6 +130,12 @@ struct RouteTests {
         #expect(Route.title(for: episode).item?.id == "s")
     }
 
+    @Test func goToSeriesLeavesTheEpisodeUnselected() {
+        let episode = MediaItem(id: "e", kind: .episode, name: "Pilot", seriesID: "s", seriesName: "Show", seasonNumber: 2, episodeNumber: 5)
+        let show = MediaItem(id: "s", kind: .series, name: "Show")
+        #expect(Route.title(for: episode, selectEpisode: false) == .series(show))
+    }
+
     @Test func onlyThePlayerCoversTheWindow() {
         let movie = MediaItem(id: "m", kind: .movie, name: "Movie")
         #expect(Route.player(movie).presentsFullScreen)

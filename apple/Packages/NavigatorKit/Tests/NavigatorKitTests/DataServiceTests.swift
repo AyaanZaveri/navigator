@@ -30,6 +30,33 @@ struct DataServiceTests {
         #expect(selection.sources.map(\.id) == ["source-a", "source-b"])
     }
 
+    @Test func catalogPlayResolvesTheLibraryShowAndItsNextUpEpisode() async throws {
+        let service = mockService()
+        let entry = CatalogEntry(title: CatalogTitle(id: "tt500", kind: .series, name: "Show"))
+        let found = try await service.libraryAvailability(for: entry)
+        guard case let .available(id) = found else {
+            Issue.record("Expected a Jellyfin library match")
+            return
+        }
+        #expect(id == "show")
+        let target = try await service.playTarget(for: MediaItem(id: id, kind: .series, name: entry.title.name))
+        #expect(target.id == "episode")
+        #expect(target.seasonNumber == 2)
+    }
+
+    @Test func playUsesTheFileCoveringTheRequestedEpisode() async throws {
+        let service = mockService()
+        let episodes = try await service.loadEpisodes(seriesID: "show", season: 2)
+        let requested = try #require(EpisodeCoordinates(season: 2, episode: 2))
+        let special = try #require(EpisodeCoordinates(season: 0, episode: 1))
+        let seasons = try await service.loadSeasons(seriesID: "show")
+        let season = JellyfinService.selectedSeason(seasons, resume: special)
+        #expect(season == 2)
+        #expect(JellyfinService.playEpisode(episodes, season: season, requested: requested)?.id == "episode")
+        #expect(JellyfinService.playEpisode(episodes, season: season, requested: special)?.id == "episode")
+        #expect(JellyfinService.playEpisode([], season: season, requested: requested) == nil)
+    }
+
     @Test @MainActor func homeRefreshRestoresAndKeepsADismissedNextUpEpisodeHidden() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
