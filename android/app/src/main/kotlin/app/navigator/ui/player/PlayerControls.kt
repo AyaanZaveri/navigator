@@ -266,6 +266,7 @@ private fun SeekBar(state: PlayerUiState, model: PlayerModel) {
   val position = (state.scrubTime ?: state.position).coerceIn(0.0, max(duration, 0.0))
   var dragging by remember { mutableStateOf(false) }
   val spoken = stringResource(R.string.player_time_of, clock(position), clock(duration))
+  val name = stringResource(R.string.player_timeline)
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Text(clock(position), style = TypeRole.cardSubtitle.style, color = Ink, modifier = Modifier.widthIn(min = 44.dp))
     Slider(
@@ -289,7 +290,7 @@ private fun SeekBar(state: PlayerUiState, model: PlayerModel) {
         .weight(1f)
         .padding(horizontal = 8.dp)
         .semantics {
-          contentDescription = ""
+          contentDescription = name
           stateDescription = spoken
         },
     )
