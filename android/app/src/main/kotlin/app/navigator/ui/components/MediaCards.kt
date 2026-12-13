@@ -153,6 +153,9 @@ fun MediaCard(
   var foundArtwork by remember(artworkCacheKey) {
     mutableStateOf(artworkCacheKey?.let(CardArtworkCache.shared::cached))
   }
+  // true only when the card had to wait for its lookup, so it has already
+  // drawn the plain poster. home prefetches its rows, so most cards never do.
+  var landedLate by remember(artworkCacheKey) { mutableStateOf(false) }
   var resolving by remember { mutableStateOf(false) }
   var playError by remember { mutableStateOf<String?>(null) }
   var showsSignIn by remember { mutableStateOf(false) }
@@ -171,6 +174,9 @@ fun MediaCard(
       return@LaunchedEffect
     }
     val key = artworkCacheKey ?: return@LaunchedEffect
+    // already showing the composed poster from the cache: nothing to swap.
+    if (foundArtwork != null && CardArtworkCache.shared.cached(key) == foundArtwork) return@LaunchedEffect
+    val started = System.nanoTime()
     val found = CardArtworkCache.shared.artwork(key) { runCatchingCancellable { client.cardArtwork(title) }.getOrNull() }
     // swap in the textless poster or crop only once it can draw on the
     // first frame, so the card never blanks between the two posters.
@@ -179,15 +185,19 @@ fun MediaCard(
     if (poster != null && pipeline != null && !pipeline.isCached(poster)) {
       pipeline.load(poster) ?: return@LaunchedEffect
     }
+    // a lookup that lands within a couple of frames replaces a poster nobody
+    // saw, so it snaps instead of dissolving over it.
+    landedLate = System.nanoTime() - started > lateLookupNanos
     foundArtwork = found
   }
 
-  // the composed poster dissolves in over the ordinary one when a lookup lands late.
+  // the composed poster dissolves in over the ordinary one only when a lookup
+  // lands late. a card whose artwork is cached starts at full opacity and stays.
   val composedAlpha = remember(artworkCacheKey) { Animatable(if (composed != null) 1f else 0f) }
   LaunchedEffect(composed != null) {
     when {
       composed == null -> composedAlpha.snapTo(0f)
-      reduceMotion -> composedAlpha.snapTo(1f)
+      reduceMotion || !landedLate -> composedAlpha.snapTo(1f)
       else -> composedAlpha.animateTo(1f, Motion.reveal())
     }
   }
@@ -232,7 +242,8 @@ fun MediaCard(
         val target = current.playTarget(libraryItem)
         if (container.appModel.service.value?.session != current.session) return@launch
         // the player reads the current resume position as it opens the default version.
-        val artwork = (catalog?.title ?: artworkTitle)?.let { PlayerArtwork(backdrop = ArtworkURL.hero(it).firstOrNull(), logo = it.logo) }
+        // the backdrop already in memory, so the loading screen shows the art the card or hero showed.
+        val artwork = (catalog?.title ?: artworkTitle)?.let { PlayerArtwork(backdrop = catalogTitleArtwork(it).backdrop, logo = it.logo) }
         onOpen?.invoke()
         router?.open(Route.Player(target, artwork = artwork))
       } catch (cancel: CancellationException) {
@@ -329,6 +340,26 @@ fun MediaCard(
       )
     }
     SignInSheet(visible = showsSignIn, onDismiss = { showsSignIn = false })
+  }
+}
+
+/** Two frames at 60 Hz: a lookup slower than this replaced a poster already on screen. */
+private const val lateLookupNanos = 32_000_000L
+
+/**
+ * Starts the card artwork lookups for these titles as soon as they arrive,
+ * so cards further along a grid or rail draw the composed poster on their
+ * first frame. The lookups run in the cache's own scope and outlive the
+ * screen; titles already cached or in flight are skipped.
+ */
+@Composable
+fun PrefetchCardArtwork(titles: List<CatalogTitle>) {
+  if (LocalInspectionMode.current) return
+  val container = LocalAppContainer.current
+  val tmdbRevision by container.metadataSettings.tmdbRevision.collectAsStateWithLifecycle()
+  LaunchedEffect(titles, tmdbRevision) {
+    if (titles.isEmpty()) return@LaunchedEffect
+    CardArtworkCache.shared.prefetch(titles, container.metadataSettings.client, tmdbRevision)
   }
 }
 

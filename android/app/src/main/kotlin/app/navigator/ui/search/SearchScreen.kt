@@ -97,6 +97,7 @@ import app.navigator.ui.components.NavigatorButtonStyle
 import app.navigator.ui.components.NavigatorFieldStyle
 import app.navigator.ui.components.NavigatorTextField
 import app.navigator.ui.components.PosterCardSkeleton
+import app.navigator.ui.components.PrefetchCardArtwork
 import app.navigator.ui.components.cardButton
 import app.navigator.ui.components.mediaSummary
 import app.navigator.ui.navigation.AppTab
@@ -152,6 +153,10 @@ fun SearchScreen() {
   val request = SearchRequest(term = term, discoveryRevision = titleRevision, service = service, attempt = searchAttempt)
   LaunchedEffect(discoveryRequest) { model.loadDiscovery(discoveryRequest) }
   LaunchedEffect(request) { model.search(request) }
+  // results and discovery look up their composed posters as they arrive, so
+  // cards further down the grid draw them on their first frame.
+  PrefetchCardArtwork(remember(results) { results.all.map { it.title } })
+  PrefetchCardArtwork(remember(discovery) { discovery?.items.orEmpty().map { it.title } })
 
   val shownPhase = SearchQuery.phase(request, results.term, lastSearch, storePhase)
   val gridState = rememberLazyGridState()

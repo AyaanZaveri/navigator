@@ -69,10 +69,13 @@ class PlayerModel(
     // library artwork first, then the catalog artwork of the screen that
     // started playback (the home hero has no library images).
     fun image(ref: ImageRef?, width: Int): String? = if (online && ref != null) environment.imageURL(ref, width) else null
+    val library = image(item.backdrop ?: item.poster, 1920)
+    val handed = request.artwork?.backdrop
     PlayerTitle.from(
       item = item,
-      artwork = image(item.backdrop ?: item.poster, 1920) ?: request.artwork?.backdrop,
-      fallbackArtwork = image(item.poster, 1280),
+      artwork = library ?: handed,
+      // a library image can be missing on the server; the art the hero or card showed stands in before the poster.
+      fallbackArtwork = if (library != null) handed ?: image(item.poster, 1280) else null,
       logo = image(item.logo, 1200) ?: request.artwork?.logo,
     )
   }
