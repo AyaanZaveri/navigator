@@ -81,6 +81,9 @@ dependencies {
   implementation(libs.coil.network.okhttp)
   implementation(libs.haze)
   implementation(libs.haze.blur)
+  // the jellyfin sdk logs through slf4j but its android build does not ship it; without these every request failed with NoClassDefFoundError.
+  implementation(libs.slf4j.api)
+  runtimeOnly(libs.slf4j.nop)
   debugImplementation(libs.androidx.compose.ui.tooling)
 
   testImplementation(kotlin("test"))
