@@ -106,7 +106,14 @@ Save your [TinyFish API key](https://agent.tinyfish.ai/api-keys) in **Settings â
 
 Both mobile apps are in development. This short film shows the native Jellyfin app for iPhone and iPad.
 
-[![Download the film showing Navigator on iPhone and iPad](docs/media/navigator-iphone-ipad.png)](docs/media/reddit/dark/demo-16x9.mp4?raw=true)
+<p align="center">
+  <a href="docs/media/reddit/dark/demo-16x9.mp4?raw=true">
+    <picture>
+      <source media="(prefers-reduced-motion: no-preference)" srcset="docs/media/navigator-iphone-ipad.avif" type="image/avif">
+      <img src="docs/media/navigator-iphone-ipad.png" width="100%" alt="Download the film showing Navigator on iPhone and iPad">
+    </picture>
+  </a>
+</p>
 
 <p align="center">
   <a href="docs/media/reddit/dark/demo-16x9.mp4?raw=true">Download the film</a> (51&nbsp;seconds, 62&nbsp;MB) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp;
