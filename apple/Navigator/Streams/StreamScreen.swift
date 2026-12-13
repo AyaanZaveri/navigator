@@ -493,8 +493,19 @@ struct StreamScreen: View {
     }
 
     private func setFilterPane(_ open: Bool) {
-        header.offset = 0
-        filterPane = open
+        // the list comes back at its top, so its header starts expanded.
+        // opening keeps the offset: the list fades out where it was.
+        if !open {
+            header.offset = 0
+            scrollEdgeShown = false
+        }
+        // a cross-fade, as a navigation bar swaps its title: Back holds
+        // still while the list and the filters trade places, where an
+        // instant swap read as a blink. opacity only, so it also suits
+        // reduce motion.
+        withAnimation(.easeOut(duration: 0.25)) {
+            filterPane = open
+        }
     }
 
     private func back() {
