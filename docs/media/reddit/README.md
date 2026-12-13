@@ -26,7 +26,7 @@ Each gallery folder contains five files in upload order. The overview is a separ
 
 Start with the Severance cover. Slide three is an animated GIF. If the Reddit preview does not play it, replace it with the matching still.
 
-For a video post, choose one film. In the dark edit, two rings of black sand form six linked loops, then the [Spindle S11 mark](../../../assets/identity/navigator-mark.svg). The tip lines up with the edge of the iPad. The iPad opens on Home. The iPhone rises into view beside it.
+For a video post, choose one film. In the dark edit, black sand gathers into the [Spindle S11 mark](../../../assets/identity/navigator-mark.svg). The iPad moves into view over the sand. The iPad opens on Home. The iPhone rises into view beside it.
 
 “Watch offline.” follows three Pluribus downloads on the iPad. Episodes 4 and 6 are already downloading when the viewer presses and holds episode 5. The camera moves closer, tilts and pans across all three progress rings and transfer speeds.
 
