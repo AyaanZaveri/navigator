@@ -80,9 +80,11 @@ class PlaybackController {
   /**
    * Plays an item. [mediaSourceID] picks one of its versions from
    * `JellyfinService.mediaVersions(for:)`; null plays the server's default.
+   * [downloadID] plays that downloaded file offline. Without it the player
+   * still finds a finished download of the same item and version.
    */
-  fun play(item: MediaItem, mediaSourceID: String? = null, artwork: PlayerArtwork? = null) {
-    _request.value = PlaybackRequest(item, mediaSourceID, artwork)
+  fun play(item: MediaItem, mediaSourceID: String? = null, artwork: PlayerArtwork? = null, downloadID: String? = null) {
+    _request.value = PlaybackRequest(item, mediaSourceID, artwork, downloadID)
   }
 
   fun dismiss() {

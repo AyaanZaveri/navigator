@@ -13,6 +13,7 @@ import app.navigator.core.AppModel
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.navigation.MainTabView
+import app.navigator.ui.player.PlayerScreen
 import app.navigator.ui.theme.NavigatorTheme
 
 /**
@@ -41,6 +42,13 @@ fun RootView() {
     when (phase) {
       AppModel.Phase.launching -> Unit
       AppModel.Phase.signedOut, AppModel.Phase.signedIn -> MainTabView(router)
+    }
+    // the player covers the tabs, so the page under it keeps its state for when it closes.
+    val playback by router.playback.request.collectAsStateWithLifecycle()
+    playback?.let { request ->
+      androidx.compose.runtime.key(request.id) {
+        PlayerScreen(request = request, onDismiss = router.playback::dismiss)
+      }
     }
   }
 }
