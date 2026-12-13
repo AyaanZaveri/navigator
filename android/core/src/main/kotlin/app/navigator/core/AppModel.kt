@@ -124,6 +124,7 @@ public class AppModel(
       library = library,
       metadata = metadataSettings.client,
       titleRevision = metadataSettings.titleRevision.value,
+      tmdbRevision = metadataSettings.tmdbRevision.value,
       includeNextUp = false,
       libraryOnly = _homeLibraryOnly.value,
     )

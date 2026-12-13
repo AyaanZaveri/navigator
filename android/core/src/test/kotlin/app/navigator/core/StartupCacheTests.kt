@@ -76,11 +76,14 @@ class StartupCacheTests {
       assertEquals("Updated", restored?.name)
       assertEquals(summary.logo, restored?.logo)
       assertNull(cache.title(imdbID = "tt0", kind = CatalogKind.movie, titleRevision = 6, now = time.plusSeconds(2)))
-      for (number in 1..32) {
+      // a fresh instance reads what the first one wrote, not only its memory copy.
+      val reopened = StartupCache(directory = directory)
+      assertEquals("Updated", reopened.title(imdbID = "tt0", kind = CatalogKind.movie, titleRevision = 5, now = time.plusSeconds(2))?.name)
+      for (number in 1..StartupCache.maxTitles) {
         cache.saveTitle(CatalogTitle(id = "tt$number", kind = CatalogKind.movie, name = "Movie"), titleRevision = 5, now = time.plusSeconds(2))
       }
       assertNull(cache.title(imdbID = "tt0", kind = CatalogKind.movie, titleRevision = 5, now = time.plusSeconds(2)))
-      assertNotNull(cache.title(imdbID = "tt32", kind = CatalogKind.movie, titleRevision = 5, now = time.plusSeconds(2)))
+      assertNotNull(cache.title(imdbID = "tt${StartupCache.maxTitles}", kind = CatalogKind.movie, titleRevision = 5, now = time.plusSeconds(2)))
     } finally {
       directory.deleteRecursively()
     }

@@ -64,6 +64,10 @@ public class StartupCache(private val directory: File) {
 
   private val mutex = Mutex()
 
+  // the decoded titles file by revision, so repeated title(...) reads do not
+  // read and decode it again. the mutex guards it; a write replaces it.
+  private val titleRecords = HashMap<Int, List<TitleRecord>>()
+
   /** The saved Home, or null when there is none, it expired or it belongs to another revision. */
   public suspend fun home(scope: Scope, titleRevision: Int = 0, now: Instant = Instant.now()): LibraryHomeContent? =
     mutex.withLock { loadHomeRecord(scope, titleRevision, now)?.content }
@@ -133,10 +137,12 @@ public class StartupCache(private val directory: File) {
       merged = merged.copy(episodes = null, seasons = null, people = null, castNames = null)
     }
     if (encodedSize(merged, CatalogTitle.serializer()) > maxTitleBytes) return@withLock
-    records = (listOf(TitleRecord(updatedAt = now, title = merged)) + records).take(32)
+    records = (listOf(TitleRecord(updatedAt = now, title = merged)) + records).take(maxTitles)
     val serializer = ListSerializer(TitleRecord.serializer())
-    while (encodedSize(records, serializer) > maxFileBytes) records = records.dropLast(1)
-    write(records, serializer, file("titles", Scope.publicDiscovery, titleRevision))
+    while (encodedSize(records, serializer) > maxTitlesFileBytes) records = records.dropLast(1)
+    titleRecords.remove(titleRevision)
+    write(records, serializer, file("titles", Scope.publicDiscovery, titleRevision), maxBytes = maxTitlesFileBytes)
+    titleRecords[titleRevision] = records
   }
 
   /**
@@ -222,8 +228,12 @@ public class StartupCache(private val directory: File) {
   }
 
   private suspend fun titles(revision: Int, now: Instant): List<TitleRecord> {
-    val records = read(file("titles", Scope.publicDiscovery, revision), ListSerializer(TitleRecord.serializer()))
-    return (records ?: emptyList()).filter { valid(it.updatedAt, now) && it.title.id.isIMDbID }
+    val records = titleRecords[revision]
+      ?: (
+        read(file("titles", Scope.publicDiscovery, revision), ListSerializer(TitleRecord.serializer()), maxBytes = maxTitlesFileBytes)
+          ?: emptyList()
+        ).also { titleRecords[revision] = it }
+    return records.filter { valid(it.updatedAt, now) && it.title.id.isIMDbID }
   }
 
   /** The SHA-256 of the scope's JSON with sorted keys, so file names carry no account details. */
@@ -239,20 +249,20 @@ public class StartupCache(private val directory: File) {
   private fun <T> encodedSize(value: T, serializer: KSerializer<T>): Int =
     NavigatorJson.encodeToString(serializer, value).toByteArray(Charsets.UTF_8).size
 
-  private suspend fun <T> read(url: File?, serializer: KSerializer<T>): T? {
+  private suspend fun <T> read(url: File?, serializer: KSerializer<T>, maxBytes: Int = maxFileBytes): T? {
     if (url == null) return null
     return withContext(Dispatchers.IO) {
       runCatching {
-        if (!url.isFile || url.length() > maxFileBytes) return@runCatching null
+        if (!url.isFile || url.length() > maxBytes) return@runCatching null
         NavigatorJson.decodeFromString(serializer, url.readText(Charsets.UTF_8))
       }.getOrNull()
     }
   }
 
-  private suspend fun <T> write(value: T, serializer: KSerializer<T>, url: File?) {
+  private suspend fun <T> write(value: T, serializer: KSerializer<T>, url: File?, maxBytes: Int = maxFileBytes) {
     if (url == null) throw IOException("The cache file name is invalid.")
     val data = NavigatorJson.encodeToString(serializer, value).toByteArray(Charsets.UTF_8)
-    if (data.size > maxFileBytes) throw EntryTooLarge()
+    if (data.size > maxBytes) throw EntryTooLarge()
     withContext(Dispatchers.IO) {
       directory.mkdirs()
       val temporary = File.createTempFile(url.name, ".tmp", directory)
@@ -291,12 +301,17 @@ public class StartupCache(private val directory: File) {
     /** Sets the directory of `shared`, such as `File(context.cacheDir, "Navigator/Startup")`. */
     public fun configureShared(directory: File) {
       configured = StartupCache(directory)
+      // card artwork keeps its own file beside the home records and starts loading now.
+      CardArtworkCache.shared.configure(File(directory, CardArtworkCache.fileName))
     }
 
     /** How long a saved entry stays usable, in seconds. */
     public const val maxAge: Double = 7.0 * 24 * 60 * 60
 
     private const val maxFileBytes = 1_600_000
+    // the titles file holds more titles than the other files hold records.
+    private const val maxTitlesFileBytes = 4_000_000
+    internal const val maxTitles = 128
     private const val maxTitleBytes = 96 * 1024
     private const val maxLibraryTitleBytes = 192 * 1024
 

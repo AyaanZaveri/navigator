@@ -2,12 +2,14 @@ package app.navigator.core
 
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Home's rows for the signed-in library, or public discovery while signed
@@ -25,6 +27,8 @@ public class HomeStore(
   private val libraryOnly: Boolean = true,
   private val details: HomeDetailCache = HomeDetailCache.shared,
   private val cardArtwork: CardArtworkCache = CardArtworkCache.shared,
+  /** The TMDB token revision, part of every card artwork key. */
+  private val tmdbRevision: Int = 0,
 ) {
   private val _content = MutableStateFlow<LibraryHomeContent?>(null)
   public val content: StateFlow<LibraryHomeContent?> = _content.asStateFlow()
@@ -62,7 +66,10 @@ public class HomeStore(
     savedDetails = cached.details.orEmpty()
     savedArtwork = cached.cardArtwork.orEmpty()
     details.seed(seeds, revision = titleRevision)
-    cardArtwork.seed(savedArtwork)
+    // the cache's own file holds more than the snapshot; read it before the rows publish.
+    cardArtwork.ready()
+    if (!isActive || _content.value != null) return
+    cardArtwork.seed(savedArtwork, savedAt = cached.updatedAt)
     var restored = cached.content
     if (!includeNextUp) {
       restored = restored.copy(
@@ -79,7 +86,11 @@ public class HomeStore(
     if (!force && saved != null) {
       // Swift's updatedAt.timeIntervalSinceNow: negative for a past time.
       val sinceNow = java.time.Duration.between(Instant.now(), saved).toNanos() / 1_000_000_000.0
-      if (sinceNow > (if (library == null) -300.0 else -60.0)) return
+      if (sinceNow > (if (library == null) -300.0 else -60.0)) {
+        // no refresh: still fill what the disk lacked before those cards scroll into view.
+        _content.value?.let(::prefetchCardArtwork)
+        return
+      }
     }
     refresh()
   }
@@ -113,6 +124,13 @@ public class HomeStore(
           it.state == ContinueWatchingEntry.State.nextUp && it.playableItem.id in hiddenEpisodeIDs
         },
       )
+      // the first cards of every row look up their composed poster before the
+      // rows publish, so they draw it on the first frame. the rest keep
+      // filling in the background and land before they scroll into view.
+      val firstCards = prefetchCardArtwork(result)
+      withTimeoutOrNull(firstArtworkDeadlineMillis) { firstCards.join() }
+      currentCoroutineContext().ensureActive()
+      if (!isActive || generation != request) return
       _content.value = result
       updatedAt = Instant.now()
       persist()
@@ -210,6 +228,30 @@ public class HomeStore(
     return saved + loaded
   }
 
+  /**
+   * Starts the card artwork lookups for Home: the first [firstCardsPerRow]
+   * cards of every row, then the hero and Continue Watching titles, then
+   * the rest of each row. Rows that show the server's own posters are
+   * skipped, as Home draws them. Returns the job of the first batch.
+   */
+  private fun prefetchCardArtwork(content: LibraryHomeContent): Job {
+    val (first, rest) = cardArtworkBatches(content)
+    val job = cardArtwork.prefetch(first, metadata, tmdbRevision)
+    cardArtwork.prefetch(rest, metadata, tmdbRevision)
+    return job
+  }
+
+  internal fun cardArtworkBatches(content: LibraryHomeContent): Pair<List<CatalogTitle>, List<CatalogTitle>> {
+    // matches HomeSections.showsServerArtwork: those rows pass no artwork title.
+    val rows = content.sections.filterNot { it.id.startsWith("jellyfin:") && metadata.usesLibraryMetadata }
+    val first = rows.flatMap { row -> row.items.take(firstCardsPerRow) }.map { it.title }
+    val shown = (content.featured + content.continueWatching.map { it.entry })
+      .filterNot { metadata.usesLibraryMetadata && it.libraryItemID != null }
+      .map { it.title }
+    val rest = shown + rows.flatMap { row -> row.items.drop(firstCardsPerRow) }.map { it.title }
+    return first to rest
+  }
+
   /** The hero and Continue Watching titles whose cards load the provider's copy (see `loadHomeDetail`). */
   private fun providerTitles(content: LibraryHomeContent): List<CatalogTitle> {
     val shown = content.featured + content.continueWatching.map { it.entry }
@@ -251,5 +293,13 @@ public class HomeStore(
       savedDetails = titles
       savedArtwork = artwork
     }
+  }
+
+  internal companion object {
+    /** The cards of each row whose artwork Home waits for before it publishes. */
+    const val firstCardsPerRow: Int = 8
+
+    /** How long Home waits for those cards before it publishes anyway. */
+    const val firstArtworkDeadlineMillis: Long = 3_000
   }
 }
