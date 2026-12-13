@@ -73,7 +73,12 @@ fun HeaderSurface(
       Box(
         Modifier
           .fillMaxSize()
-          .progressiveHeaderMaterial(target!!, solidHeightPx = heightPx * fadeStart, heightPx = heightPx)
+          .progressiveHeaderMaterial(
+            target!!,
+            solidHeightPx = heightPx * fadeStart,
+            heightPx = heightPx,
+            background = color.copy(alpha = 1f),
+          )
           .drawBehind { drawRect(headerVeil(color, fadeStart)) },
       )
     } else {

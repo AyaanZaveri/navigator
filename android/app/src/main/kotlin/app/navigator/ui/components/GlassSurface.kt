@@ -29,6 +29,7 @@ import app.navigator.ui.theme.Spacing
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.HazeProgressive
+import dev.chrisbanes.haze.HazeSourceSelection
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
@@ -186,14 +187,25 @@ internal fun Modifier.backdropMaterial(target: BlurTarget, tint: Color): Modifie
 /**
  * The blur behind a page header, the Android form of the iOS scroll edge
  * effect: full strength over [solidHeightPx], then easing out to none at
- * [heightPx]. [HeaderSurface] draws its own veil on top, so this adds no
- * tint. Draw it only where [blurAvailable].
+ * [heightPx]. [background] is the opaque page color the content sits on.
+ * [HeaderSurface] draws its own veil on top, so this adds no tint. Draw it
+ * only where [blurAvailable].
  */
-internal fun Modifier.progressiveHeaderMaterial(target: BlurTarget, solidHeightPx: Float, heightPx: Float): Modifier =
+internal fun Modifier.progressiveHeaderMaterial(
+  target: BlurTarget,
+  solidHeightPx: Float,
+  heightPx: Float,
+  background: Color,
+): Modifier =
   hazeBlur(
-    input = HazeInput.Sources(target.state),
+    // the header usually sits inside another blur target (a sheet's, the tab shell's), and the
+    // default selection then skips same-level sources. its own target only holds the page under it.
+    input = HazeInput.Sources(target.state, selection = HazeSourceSelection.All),
     style = HazeBlurStyle {
       blurRadius(HeaderBlurRadius)
+      // scroll content often has no fill of its own (the page color sits on a parent), so text
+      // blurred over nothing came out faint and the sharp text under it showed through.
+      backgroundColor(background)
       colorEffects(emptyList())
       // where the renderer cannot blur, the veil on top still keeps the header legible.
       noiseFactor(0f)
