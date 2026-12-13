@@ -22,7 +22,7 @@ assert.deepEqual(ids(availableExternalPlayers(undefined, 'other')), []);
 assert.deepEqual(ids(availableExternalPlayers({ capabilities: { externalPlayers: ['vlc', 'unknown', 'mpc-hc'] } }, 'macos')), ['vlc', 'mpc-hc'],
     'The desktop app list wins, and unknown players are ignored');
 assert.deepEqual(ids(availableExternalPlayers({ capabilities: {} }, 'macos')), [], 'Older desktop builds cannot open other players');
-assert.deepEqual(Array.from(availableExternalPlayers({ capabilities: { externalPlayers: ['vlc', 'mpc-hc'] } }, 'windows'), player => player.logo), ['/logo/players/vlc.webp', undefined], 'MPC-HC falls back to a generic icon');
+assert.deepEqual(Array.from(availableExternalPlayers({ capabilities: { externalPlayers: ['vlc', 'mpc-hc'] } }, 'windows'), player => player.logo), ['/logo/players/vlc.webp', '/logo/players/mpc-hc.webp'], 'Windows players show their own marks');
 assert.deepEqual(ids(availableExternalPlayers({ capabilities: { externalPlayers: ['potplayer', 'vlc'] } }, 'windows')), ['vlc'], 'PotPlayer is no longer offered');
 assert.deepEqual(ids(availableExternalPlayers(undefined, 'windows')), [], 'Windows browsers have no scheme players');
 

@@ -14,8 +14,7 @@ const players: Record<ExternalPlayerId, ExternalPlayer> = {
     vlc: { id: "vlc", name: "VLC", logo: "/logo/players/vlc.webp" },
     infuse: { id: "infuse", name: "Infuse", logo: "/logo/players/infuse.webp" },
     mpv: { id: "mpv", name: "mpv", logo: "/logo/players/mpv.webp" },
-    // MPC-HC's only mark is the "321" clapperboard, which reads poorly at menu size.
-    "mpc-hc": { id: "mpc-hc", name: "MPC-HC" },
+    "mpc-hc": { id: "mpc-hc", name: "MPC-HC", logo: "/logo/players/mpc-hc.webp" },
 };
 
 export type BrowserPlatform = "macos" | "windows" | "ios" | "android" | "other";
