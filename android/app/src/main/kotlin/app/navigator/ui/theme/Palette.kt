@@ -30,10 +30,14 @@ data class Palette(
   val muted: Color,
   val mutedForeground: Color,
   /**
-   * Secondary text on a translucent sheet. Blurred artwork can darken the
-   * glass to about #BDBDBD in light mode, so this stays at 4.5:1 there.
+   * Secondary text on a translucent sheet. The layered material shows 20%
+   * of the blurred page, so the surface ranges from #CCCCCC to white in
+   * light mode and from #121212 to #454545 in dark mode; this stays at
+   * 4.5:1 across both ranges.
    */
   val glassMutedForeground: Color,
+  /** Error text on a translucent sheet, at 4.5:1 across the same ranges. */
+  val glassDestructive: Color,
   val accent: Color,
   val accentForeground: Color,
   val destructive: Color,
@@ -106,6 +110,8 @@ data class Palette(
       muted = Color(0xFFF5F5F5),
       mutedForeground = Color(0xFF636363),
       glassMutedForeground = Color(0xFF4D4D4D),
+      // oklch(0.479 0.194 27.1): destructive's hue, darkened until it clears 4.5:1 on #CCCCCC.
+      glassDestructive = Color(0xFFB10311),
       accent = Color(0xFFF5F5F5),
       accentForeground = Color(0xFF171717),
       destructive = Color(0xFFDF2225),
@@ -149,7 +155,10 @@ data class Palette(
       secondaryForeground = Color(0xFFFAFAFA),
       muted = Color(0xFF262626),
       mutedForeground = Color(0xFFA1A1A1),
-      glassMutedForeground = Color(0xFFA1A1A1),
+      // lighter than muted text: bright artwork under the blur lifts the glass to #454545.
+      glassMutedForeground = Color(0xFFB2B2B2),
+      // oklch(0.779 0.127 22.2): destructive's hue, lightened until it clears 4.5:1 on #454545.
+      glassDestructive = Color(0xFFFE9592),
       accent = Color(0xFF262626),
       accentForeground = Color(0xFFFAFAFA),
       destructive = Color(0xFFFF6467),

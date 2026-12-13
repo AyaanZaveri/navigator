@@ -289,7 +289,8 @@ private fun PasswordForm(controller: SignInController, state: SignInController.S
           // talkback reads the failure as soon as it appears, as the swift announcement does.
           .semantics { liveRegion = LiveRegionMode.Polite },
         style = TypeRole.notice.style,
-        color = palette.destructive,
+        // the form sits on the translucent sheet, where plain destructive can dip below 4.5:1.
+        color = palette.glassDestructive,
         textAlign = TextAlign.Center,
       )
     }
@@ -431,7 +432,7 @@ private fun QuickConnectPanel(controller: SignInController) {
             .fillMaxWidth()
             .semantics { liveRegion = LiveRegionMode.Polite },
           style = TypeRole.notice.style,
-          color = palette.destructive,
+          color = palette.glassDestructive,
           textAlign = TextAlign.Center,
         )
       }
