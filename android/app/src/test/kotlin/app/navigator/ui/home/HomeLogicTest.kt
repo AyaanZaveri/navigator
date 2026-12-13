@@ -57,7 +57,8 @@ class HeroMotionTest {
     val leaving = HeroFrame(weights = listOf(0.6, 0.4, 0.0), offsets = listOf(0.0, -0.6, 0.0))
     val early = leaving.toward(1, side = 1.0, fraction = 0.1)
     assertClose(0.2, early.copyWeights[1])
-    assertClose(-0.3, early.offsets[1])
+    // it keeps leaving toward the start until it is hidden.
+    assertClose(-0.8, early.offsets[1])
     // artwork keeps the plain mix.
     assertClose(0.46, early.weights[1])
     val late = leaving.toward(1, side = 1.0, fraction = 0.6)
@@ -97,6 +98,9 @@ class HeroMotionTest {
     assertEquals(0, HeroMotion.direction(distance = 0.2, velocity = 0.0))
     assertEquals(1, HeroMotion.direction(distance = 0.2, velocity = 1.0))
     assertEquals(0, HeroMotion.direction(distance = 0.2, velocity = -1.0))
+    // a committed distance wins over a brief opposite release velocity.
+    assertEquals(1, HeroMotion.direction(distance = 0.6, velocity = -12.0))
+    assertEquals(-1, HeroMotion.direction(distance = -0.6, velocity = 12.0))
   }
 
   @Test
@@ -119,37 +123,10 @@ class HeroMotionTest {
   }
 
   @Test
-  fun `the pager position maps onto the crossfade and wraps`() {
-    val settled = HeroFrame.pager(count = 3, position = HeroLoop.startPage(3, 2).toDouble())
-    assertEquals(listOf(0.0, 0.0, 1.0), settled.weights)
-    // halfway from the last slide back to the first.
-    val wrap = HeroFrame.pager(count = 3, position = HeroLoop.startPage(3, 2) + 0.5)
-    assertClose(0.5, wrap.weights[2])
-    assertClose(0.5, wrap.weights[0])
-    assertClose(-0.5, wrap.offsets[2])
-    assertClose(0.5, wrap.offsets[0])
-    assertEquals(setOf(0, 2), wrap.visibleSlides)
-    assertEquals(listOf(1.0), HeroFrame.pager(count = 1, position = 0.0).weights)
-  }
-
-  @Test
-  fun `loop pages start in the middle and map back to slides`() {
-    assertEquals(1, HeroLoop.pageCount(1))
-    assertEquals(0, HeroLoop.pageCount(0))
-    assertEquals(6 * HeroLoop.laps, HeroLoop.pageCount(6))
-    val start = HeroLoop.startPage(6, 4)
-    assertEquals(4, HeroLoop.index(start, 6))
-    assertTrue(start > 6 * 100 && start < HeroLoop.pageCount(6) - 6 * 100)
+  fun `slides wrap from the last to the first`() {
     assertEquals(5, HeroLoop.index(-1, 6))
-    assertEquals(0, HeroLoop.startPage(1))
-  }
-
-  @Test
-  fun `a dot tap moves within the current lap`() {
-    val page = HeroLoop.startPage(5, 3)
-    assertEquals(page - 2, HeroLoop.page(1, page, 5))
-    assertEquals(page + 1, HeroLoop.page(4, page, 5))
-    assertEquals(page, HeroLoop.page(3, page, 5))
+    assertEquals(0, HeroLoop.index(6, 6))
+    assertEquals(0, HeroLoop.index(3, 0))
   }
 
   @Test

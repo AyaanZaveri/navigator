@@ -3,7 +3,10 @@ package app.navigator.ui.home
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 
@@ -52,10 +55,12 @@ data class HeroFrame(
     }
     if (!reenters) return HeroFrame(nextWeights, nextOffsets, nextCopyWeights)
     val copyOffsets = nextOffsets.toMutableList()
-    copyOffsets[index] = if (fraction < 0.2) {
-      offsets[index] * (1 - fraction / 0.2)
-    } else {
-      side * (1 - (fraction - 0.2) / 0.8)
+    // as `blendCopyOffsets` in mobile/lib/hero-carousel.ts: the copy keeps
+    // leaving toward the far side until it is hidden, then enters from [side].
+    copyOffsets[index] = when {
+      fraction >= 1 -> 0.0
+      fraction < 0.2 -> offsets[index] + (-side - offsets[index]) * (fraction / 0.2)
+      else -> side * (1 - (fraction - 0.2) / 0.8)
     }
     nextCopyWeights[index] = if (fraction < 0.2) {
       copyWeights[index] * (1 - fraction / 0.2)
@@ -69,6 +74,14 @@ data class HeroFrame(
   /** Slides that draw anything in this composition. */
   val visibleSlides: Set<Int>
     get() = weights.indices.filterTo(HashSet()) { weights[it] > 0 || copyWeights[it] > 0 }
+
+  /** The slide with the most artwork weight, the first one on a tie (`dominantSlide`). */
+  val dominant: Int
+    get() {
+      var best = 0
+      for (i in weights.indices) if (weights[i] > weights[best]) best = i
+      return best
+    }
 
   companion object {
     /**
@@ -97,42 +110,22 @@ data class HeroFrame(
       val offsets = weights.mapIndexed { index, weight -> (if (index < biased) -1.0 else 1.0) * (1 - weight) }
       return HeroFrame(weights, offsets)
     }
-
-    /**
-     * The composition for a looping pager at [position] (page plus offset
-     * fraction). The Swift carousel tracks its own pan; on Android the
-     * pager owns the drag and fling, and this maps its position onto the
-     * same crossfade: the leaving slide's copy drifts out toward the start
-     * while the next one drifts in from the end, with the same magnetic
-     * pull toward the nearer slide.
-     */
-    fun pager(count: Int, position: Double): HeroFrame {
-      if (count <= 1) return HeroFrame(count, 0)
-      val lower = floor(position)
-      val fraction = HeroMotion.magnetic(position - lower)
-      val from = HeroLoop.index(lower.toInt(), count)
-      val to = HeroLoop.index(lower.toInt() + 1, count)
-      val weights = List(count) {
-        when (it) {
-          from -> 1 - fraction
-          to -> fraction
-          else -> 0.0
-        }
-      }
-      val offsets = List(count) {
-        when (it) {
-          from -> -fraction
-          to -> 1 - fraction
-          else -> 0.0
-        }
-      }
-      return HeroFrame(weights, offsets)
-    }
   }
 }
 
-/** Curves and thresholds from `HeroMotion` in `HeroMotion.swift`. */
+/**
+ * Curves and thresholds for the hero swipe, ported from
+ * `mobile/lib/hero-carousel.ts` (the Expo Android app) and `HeroMotion.swift`.
+ * Progress is in slides: positive advances, and one swipe moves at most one
+ * slide.
+ */
 object HeroMotion {
+  /**
+   * The finger travel, as a share of the hero width, that moves one whole
+   * slide on Android (`swipeDistance = width * 0.65` in use-hero-carousel.ts).
+   */
+  const val swipeDistance: Float = 0.65f
+
   /** Pulls a crossfade toward the nearer slide in its middle stretch, so a slow drag feels detented. */
   fun magnetic(progress: Double): Double {
     val magnitude = abs(progress)
@@ -143,16 +136,28 @@ object HeroMotion {
     return if (progress < 0) -(magnitude + nudge) else magnitude + nudge
   }
 
-  /** Drag progress with resistance past 72% of the width. */
-  fun drag(progress: Double): Double {
+  /** The release progress: finger travel over the swipe distance, capped at one slide (`dragProgress`). */
+  fun dragProgress(translation: Double, distance: Double): Double = (translation / max(1.0, distance)).coerceIn(-1.0, 1.0)
+
+  /**
+   * The progress under the finger: 1:1 for most of the drag, with resistance
+   * past 72% (`visualDragProgress`). Even a huge one-frame flick stops short
+   * of the next slide, so the release always has visible motion left.
+   */
+  fun resist(progress: Double): Double {
     val excess = abs(progress) - 0.72
-    if (excess <= 0) return magnetic(progress)
+    if (excess <= 0) return progress
     val resisted = 0.72 + excess / (1 + excess / 0.18)
-    return magnetic(if (progress < 0) -resisted else resisted)
+    return if (progress < 0) -resisted else resisted
   }
+
+  /** The presented drag progress: [resist] and then the [magnetic] notch. */
+  fun drag(progress: Double): Double = magnetic(resist(progress))
 
   /** The settle curve for taps and scrubs: the app's ease-out, solved for x. */
   fun easeOut(progress: Double): Double {
+    if (progress <= 0) return 0.0
+    if (progress >= 1) return 1.0
     var low = 0.0
     var high = 1.0
     repeat(14) {
@@ -165,18 +170,66 @@ object HeroMotion {
   }
 
   /**
-   * The slide a released swipe lands on: one step when the drag passed a
-   * third of the width, or would with 150ms more of its velocity.
+   * The slide a released swipe lands on, from normalized [distance] (finger
+   * travel over the swipe distance) and [velocity] (the same, per second).
+   * A third of the way commits; otherwise 150ms more of the release velocity
+   * must get there (`snapDirection`). A committed distance wins over a brief
+   * opposite velocity at the end of a fast flick.
    */
   fun direction(distance: Double, velocity: Double): Int {
-    val projected = if (abs(distance) >= 0.33) distance else distance + velocity * 0.15
+    if (distance >= 0.33) return 1
+    if (distance <= -0.33) return -1
+    val projected = distance + velocity * 0.15
     if (projected >= 0.33) return 1
     if (projected <= -0.33) return -1
     return 0
   }
 
-  /** The share of the width a swipe must pass to change slide, for the pager's snap. */
-  const val swipeThreshold: Float = 0.33f
+  /**
+   * The slide the presented midpoint points at during a drag. It ticks at
+   * half way and keeps a small return margin, so finger jitter around 50%
+   * does not tick twice (`swipeDetentIndex`).
+   */
+  fun swipeDetent(progress: Double, anchor: Int, backward: Int, forward: Int, previous: Int): Int {
+    val target = if (progress < 0) backward else forward
+    val threshold = if (previous == target) 0.46 else 0.5
+    return if (abs(progress) >= threshold) target else anchor
+  }
+
+  /** The dot the rail last ticked on: a tick waits for the next dot center, not the midpoint (`railDetentIndex`). */
+  fun railDetent(position: Double, previous: Int): Int =
+    if (position >= previous) floor(position).toInt() else ceil(position).toInt()
+
+  /** The rail position under [x]: dot centers sit on whole numbers and the ends clamp (`railProgress`). */
+  fun railPosition(x: Double, padding: Double, step: Double, count: Int, rtl: Boolean): Double {
+    val last = max(0, count - 1).toDouble()
+    val position = ((x - padding) / step - 0.5).coerceIn(0.0, last)
+    return if (rtl) last - position else position
+  }
+
+  /**
+   * A released swipe's starting speed for [swipeSettle]: the release velocity
+   * in slides per second, scaled up by how little of the destination was
+   * already showing, and capped at 2.5.
+   */
+  fun settleVelocity(velocity: Double, shown: Double): Double = (velocity / max(0.25, 1 - shown)).coerceIn(0.0, 2.5)
+
+  /**
+   * The critically damped, velocity-aware swipe settle (omega 22) at
+   * [elapsed] milliseconds, normalized so it lands exactly on 1 at
+   * [swipeSettleMillis] with no overshoot clamp (`swipeSettleProgress`).
+   */
+  fun swipeSettle(elapsed: Double, velocity: Double): Double {
+    if (elapsed <= 0) return 0.0
+    if (elapsed >= swipeSettleMillis) return 1.0
+    val start = velocity.coerceIn(0.0, 2.5)
+    val omega = 22.0
+    val t = elapsed / 1000
+    val end = swipeSettleMillis / 1000.0
+    val position = 1 - (1 + (omega - start) * t) * exp(-omega * t)
+    val final = 1 - (1 + (omega - start) * end) * exp(-omega * end)
+    return (position / final).coerceIn(0.0, 1.0)
+  }
 
   /** A swipe settles over 330ms, a dot tap over 220ms and a scrub release over 150ms. */
   const val swipeSettleMillis: Int = 330
@@ -185,27 +238,44 @@ object HeroMotion {
 }
 
 /**
- * Page math for the looping hero pager. Swift wraps the slide index
- * (`wrapped(selected + 1)`); a pager cannot wrap, so it gets many laps of
- * the slides and starts in the middle, where no one swipes to either end.
+ * Where a swipe or settle blends from, as `Blend` in use-hero-carousel.ts:
+ * the composition shown when it began, the slide it started on, the slides
+ * on either side, and the side a settle arrives from (0 while dragging).
  */
+data class HeroBlend(
+  val from: HeroFrame,
+  val anchor: Int,
+  val backward: Int,
+  val forward: Int,
+  val settleSide: Double = 0.0,
+) {
+  /** The composition at signed [progress] toward [backward] or [forward]. */
+  fun frame(progress: Double): HeroFrame {
+    val target = if (progress < 0) backward else forward
+    val side = if (settleSide != 0.0) settleSide else if (progress < 0) -1.0 else 1.0
+    return from.toward(target, side, min(1.0, abs(progress)))
+  }
+
+  companion object {
+    /** One slide at rest. */
+    fun rest(index: Int, count: Int): HeroBlend = HeroBlend(HeroFrame(count, index), index, index, index)
+
+    /**
+     * A drag that starts from the composition on screen. A drag that catches
+     * an unfinished settle pages from that settle's destination, so a second
+     * quick flick moves on from it instead of from the slide it left.
+     */
+    fun drag(visible: HeroFrame, previous: HeroBlend, count: Int, fromRail: Boolean = false): HeroBlend {
+      val anchor = if (!fromRail && previous.settleSide != 0.0) previous.anchor else visible.dominant
+      return HeroBlend(visible, anchor, HeroLoop.index(anchor - 1, count), HeroLoop.index(anchor + 1, count))
+    }
+  }
+}
+
+/** Slide math for the hero, which wraps from the last slide to the first (`carouselIndex`). */
 object HeroLoop {
-  /** Laps of the slides the pager holds. */
-  const val laps: Int = 2_000
-
-  fun pageCount(count: Int): Int = if (count > 1) count * laps else count
-
-  /** The middle page that shows slide [index]. */
-  fun startPage(count: Int, index: Int = 0): Int = if (count > 1) (laps / 2) * count + index.coerceIn(0, count - 1) else 0
-
-  /** The slide a page shows. */
-  fun index(page: Int, count: Int): Int = if (count <= 0) 0 else Math.floorMod(page, count)
-
-  /**
-   * The page for slide [index] in the lap of [fromPage]. A dot tap moves within
-   * the lap, as Swift settles toward the dot's side (`index > selected`).
-   */
-  fun page(index: Int, fromPage: Int, count: Int): Int = fromPage + (index - index(fromPage, count))
+  /** The slide [index] lands on once it wraps. */
+  fun index(index: Int, count: Int): Int = if (count <= 0) 0 else Math.floorMod(index, count)
 
   /** The current slide and its neighbors, which stay composed so a swipe lands on loaded artwork. */
   fun neighbors(index: Int, count: Int): Set<Int> =

@@ -1,6 +1,5 @@
 package app.navigator.ui.home
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -8,8 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,17 +20,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerDefaults
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +52,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -118,10 +114,8 @@ import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -130,15 +124,19 @@ import kotlinx.coroutines.launch
  *
  * Slides crossfade rather than slide: the artwork blends between the two
  * slides under the finger while each slide's copy drifts a short way and
- * fades. A [HorizontalPager] owns the drag, the fling and the snap (the
- * Swift version runs its own pan and display link); [HeroFrame.pager] maps
- * the pager position onto the Swift composition, and every per-frame value
- * is read in draw lambdas, so a swipe never recomposes the slides.
+ * fades. The swipe is the Expo Android one ([detectHeroSwipe] and
+ * [HeroCarouselState], from `mobile/components/home/use-hero-carousel.ts`):
+ * it tracks the finger 1:1 over 65% of the width, wraps from the last slide
+ * to the first, and settles with a velocity-aware 330ms response. Every
+ * per-frame value is read in draw lambdas, so a swipe never recomposes the
+ * slides.
  *
  * - The current slide and its two neighbors stay composed; once the first
  *   backdrop is ready, the others warm in the background.
- * - A tap on the artwork, logo or text opens the title; a tap that stops a
- *   moving carousel only stops it. TalkBack uses View instead.
+ * - A tap on the artwork, logo or text opens the title. A touch on a moving
+ *   carousel holds it still and only stops it; lifting without a drag lets
+ *   the settle finish. A still 350ms hold calls [onLongPress] and never
+ *   opens the title. TalkBack uses View instead.
  * - The dot rail selects a slide on tap and scrubs on a horizontal drag.
  * - [scrolled] is how far the page has scrolled up, in pixels: the
  *   backdrop moves at 70% of the scroll speed. Reduce motion drops the
@@ -151,6 +149,7 @@ internal fun HeroCarousel(
   signIn: () -> Unit,
   modifier: Modifier = Modifier,
   scrolled: () -> Float = { 0f },
+  onLongPress: ((CatalogEntry) -> Unit)? = null,
 ) {
   val inspection = LocalInspectionMode.current
   val container = if (inspection) null else LocalAppContainer.current
@@ -169,53 +168,41 @@ internal fun HeroCarousel(
   val count = items.size
   val ids = remember(items) { items.map { it.id } }
   val currentItems by rememberUpdatedState(items)
-  val pagerState = rememberPagerState(initialPage = HeroLoop.startPage(count)) { HeroLoop.pageCount(count) }
 
   var details by remember { mutableStateOf(emptyMap<String, CatalogTitle>()) }
   // titles whose fresh metadata already arrived during this visit.
   var refreshed by remember { mutableStateOf(emptySet<String>()) }
   var ready by remember { mutableStateOf(emptySet<String>()) }
   var warmRail by remember { mutableStateOf(false) }
-  var transition by remember { mutableStateOf<HeroTransition?>(null) }
-  var scrub by remember { mutableStateOf<RailScrub?>(null) }
   var resolving by remember { mutableStateOf(false) }
   var playError by remember { mutableStateOf<String?>(null) }
-  val ticks = remember { TickGate() }
 
-  val selected = HeroLoop.index(pagerState.currentPage, count)
+  val currentReduceMotion by rememberUpdatedState(reduceMotion)
+  // the slide on screen, so new featured titles keep it when it is still there.
+  val shown = remember { arrayOfNulls<String>(1) }
+  val carousel = remember(ids) {
+    HeroCarouselState(
+      ids = ids,
+      initial = ids.indexOf(shown[0]).coerceAtLeast(0),
+      scope = scope,
+      readyIDs = { ready },
+      reduceMotion = { currentReduceMotion },
+      haptic = haptics::play,
+    )
+  }
+  DisposableEffect(carousel) { onDispose { carousel.dispose() } }
+  val selected = carousel.selected
+  SideEffect { shown[0] = ids.getOrNull(selected) }
 
-  // one composition per frame, shared by every slide's draw lambda.
-  val frameState = remember(pagerState) {
-    derivedStateOf {
-      val list = currentItems
-      val n = list.size
-      val rail = scrub
-      val settle = transition
-      when {
-        rail != null -> {
-          val loaded = list.indices.filterTo(HashSet()) { list[it].id in ready }
-          HeroFrame.rail(n, rail.position, loaded, fallback = HeroLoop.index(pagerState.currentPage, n))
-        }
-        settle != null && settle.from.weights.size == n ->
-          settle.from.toward(settle.index, settle.side, settle.fraction.value.toDouble())
-        else -> HeroFrame.pager(n, pagerState.currentPage + pagerState.currentPageOffsetFraction.toDouble())
-      }
-    }
-  }
-  // the dots stay under the finger during a scrub, even over slides that have not loaded.
-  val dotWeights: () -> List<Double> = remember(frameState) {
-    {
-      val rail = scrub
-      if (rail != null) HeroFrame.rail(currentItems.size, rail.position).weights else frameState.value.weights
-    }
-  }
-  val visibleSlides by remember(frameState) { derivedStateOf { frameState.value.visibleSlides } }
-  val composed = (HeroLoop.neighbors(selected, count) + visibleSlides).filter { it in items.indices }.sorted()
+  val visibleSlides by remember(carousel) { derivedStateOf { carousel.frame.visibleSlides } }
+  // a waiting dot tap or flick composes its slide so the artwork can load.
+  val waiting = carousel.pending?.index
+  val composed = (HeroLoop.neighbors(selected, count) + visibleSlides + listOfNotNull(waiting)).filter { it in items.indices }.sorted()
 
   fun merged(entry: CatalogEntry): CatalogEntry =
     CatalogEntry(title = CatalogTitle.merge(entry.title, details[entry.id]) ?: entry.title, libraryItemID = entry.libraryItemID)
 
-  fun current(): CatalogEntry = merged(currentItems[HeroLoop.index(pagerState.currentPage, currentItems.size)])
+  fun current(): CatalogEntry = merged(currentItems[HeroLoop.index(carousel.selected, currentItems.size)])
 
   // the hero opens its title with the standard push, not the card zoom; the
   // page draws the hero's backdrop and logo from the image cache on its first frame.
@@ -252,58 +239,15 @@ internal fun HeroCarousel(
     }
   }
 
-  // a dot tap or scrub release crossfades straight to the slide, as swift
-  // settles toward it, instead of paging through every slide between.
-  fun settle(index: Int, from: HeroFrame, millis: Int, tick: Boolean) {
-    val n = currentItems.size
-    if (index !in 0 until n) return
-    val origin = HeroLoop.index(pagerState.currentPage, n)
-    if (index == origin && scrub == null && transition == null) return
-    scrub = null
-    if (tick) haptics.play(HapticFeedback.carousel)
-    val target = HeroLoop.page(index, pagerState.currentPage, n)
-    ticks.expected = target
-    val next = if (reduceMotion) null else HeroTransition(from, index, side = if (index >= origin) 1.0 else -1.0)
-    transition = next
-    scope.launch {
-      pagerState.scrollToPage(target)
-      if (next == null) return@launch
-      next.fraction.animateTo(1f, tween(millis, easing = { HeroMotion.easeOut(it.toDouble()).toFloat() }))
-      if (transition === next) transition = null
-    }
+  // a waiting selection settles as soon as its artwork is ready.
+  LaunchedEffect(carousel) {
+    snapshotFlow { ready to carousel.pending }.collect { carousel.resolvePending() }
   }
 
-  LaunchedEffect(pagerState) {
-    // one tick each time the slide under the midpoint changes during a swipe.
-    launch {
-      snapshotFlow { pagerState.currentPage }.drop(1).collect { page ->
-        if (ticks.expected == page) ticks.expected = null else haptics.play(HapticFeedback.carousel)
-      }
-    }
-    // a new drag takes over from a dot settle or scrub.
-    launch {
-      pagerState.interactionSource.interactions.collect { interaction ->
-        if (interaction is DragInteraction.Start) {
-          transition = null
-          scrub = null
-        }
-      }
-    }
-  }
-
-  // new featured titles keep the slide on screen when it is still there.
-  var shownIDs by remember { mutableStateOf(ids) }
+  // new featured titles drop the old titles' metadata.
   LaunchedEffect(ids) {
-    if (ids == shownIDs) return@LaunchedEffect
-    val keep = shownIDs.getOrNull(HeroLoop.index(pagerState.currentPage, shownIDs.size))
-    shownIDs = ids
     details = details.filterKeys { it in ids }
     refreshed = refreshed.filterTo(HashSet()) { it in ids }
-    transition = null
-    scrub = null
-    val target = HeroLoop.startPage(ids.size, ids.indexOf(keep).coerceAtLeast(0))
-    ticks.expected = target
-    pagerState.scrollToPage(target)
   }
 
   // the current slide first, then its neighbors, so a swipe lands on the
@@ -377,48 +321,54 @@ internal fun HeroCarousel(
             parallax = parallax,
             onReady = {
               ready = ready + entry.id
-              if (entry.id == currentItems.getOrNull(HeroLoop.index(pagerState.currentPage, currentItems.size))?.id) warmRail = true
+              if (entry.id == currentItems.getOrNull(carousel.selected)?.id) warmRail = true
             },
             modifier = Modifier
               .fillMaxSize()
               // slides draw in index order, each over the ones before it.
-              .graphicsLayer { alpha = frameState.value.artworkOpacity(index).toFloat() },
+              .graphicsLayer { alpha = carousel.frame.artworkOpacity(index).toFloat() },
           )
         }
       }
       HeroBlend(wide = wide, light = light, modifier = Modifier.fillMaxSize())
     }
 
-    if (count > 1) {
-      HorizontalPager(
-        state = pagerState,
-        modifier = Modifier
-          .fillMaxSize()
-          .clearAndSetSemantics {}
-          .pointerInput(pagerState) {
-            var stopped = false
-            detectTapGestures(
-              onPress = { stopped = pagerState.isScrollInProgress || transition != null || scrub != null },
-              onTap = { if (!stopped) openCurrent() },
-            )
-          },
-        beyondViewportPageCount = 0,
-        flingBehavior = PagerDefaults.flingBehavior(
-          state = pagerState,
-          snapAnimationSpec = Motion.spring(HeroMotion.swipeSettleMillis / 1000f),
-          snapPositionalThreshold = HeroMotion.swipeThreshold,
-        ),
-      ) {
-        Spacer(Modifier.fillMaxSize())
+    // the swipe surface sits under the copy and beside the actions and dots,
+    // so a touch that starts on Play, View or the rail never pages the hero.
+    val longPress by rememberUpdatedState(onLongPress)
+    val openTitle by rememberUpdatedState<() -> Unit>({ openCurrent() })
+    val currentEntry by rememberUpdatedState<() -> CatalogEntry>({ current() })
+    val forward = if (direction < 0) 1f else -1f
+    val handler = remember(carousel) {
+      object : HeroSwipeHandler {
+        override fun press(): Boolean = carousel.press()
+
+        override fun hold(): Boolean {
+          val open = longPress ?: return false
+          open(currentEntry())
+          return true
+        }
+
+        override fun dragStart() = carousel.dragStart()
+
+        override fun drag(translation: Float, distance: Float) = carousel.drag(translation, distance)
+
+        override fun dragEnd(translation: Float, velocity: Float, distance: Float, success: Boolean) =
+          carousel.dragEnd(translation, velocity, distance, success)
+
+        override fun lift(tap: Boolean) {
+          carousel.lift()
+          if (tap) openTitle()
+        }
       }
-    } else {
-      Spacer(
-        Modifier
-          .fillMaxSize()
-          .clearAndSetSemantics {}
-          .pointerInput(Unit) { detectTapGestures(onTap = { openCurrent() }) },
-      )
     }
+    Spacer(
+      Modifier
+        .fillMaxSize()
+        .clearAndSetSemantics {}
+        .testTag("hero-swipe-surface")
+        .pointerInput(handler, count > 1, forward) { detectHeroSwipe(canPage = count > 1, forward = forward, handler = handler) },
+    )
 
     Column(
       Modifier
@@ -428,7 +378,7 @@ internal fun HeroCarousel(
         .padding(bottom = metrics.heroBottomGap),
       horizontalAlignment = if (wide) Alignment.Start else Alignment.CenterHorizontally,
     ) {
-      // taps pass through the copy to the pager underneath.
+      // touches pass through the copy to the swipe surface underneath.
       Box(Modifier.fillMaxWidth(), contentAlignment = copyAlignment) {
         for (index in composed) {
           val source = items[index]
@@ -441,7 +391,7 @@ internal fun HeroCarousel(
               waitsForLogo = entry.title.logo == null && source.id !in refreshed,
               modifier = Modifier
                 .graphicsLayer {
-                  val frame = frameState.value
+                  val frame = carousel.frame
                   alpha = frame.copyWeights[index].coerceAtLeast(0.0).pow(1.35).toFloat()
                   translationX = if (reduceMotion) 0f else (frame.offsets[index] * direction * travel).toFloat()
                 }
@@ -493,20 +443,11 @@ internal fun HeroCarousel(
           count = count,
           selected = selected,
           titles = remember(items, details) { items.map { merged(it).title.name } },
-          weights = dotWeights,
-          onSelect = { index -> settle(index, frameState.value, HeroMotion.tapSettleMillis, tick = index != selected) },
-          onScrub = { position ->
-            val rail = scrub ?: RailScrub(detent = selected, position = selected.toDouble())
-            if (scrub == null) transition = null
-            val detent = if (position >= rail.detent) kotlin.math.floor(position).toInt() else kotlin.math.ceil(position).toInt()
-            if (detent != rail.detent) haptics.play(HapticFeedback.railDot)
-            scrub = RailScrub(detent = detent, position = position)
-          },
-          onRelease = { index ->
-            val tick = index != (scrub?.detent ?: selected) && index != selected
-            settle(index, frameState.value, HeroMotion.scrubSettleMillis, tick)
-          },
-          onCancel = { settle(selected, frameState.value, HeroMotion.scrubSettleMillis, tick = false) },
+          weights = { carousel.dotWeights },
+          onSelect = carousel::choose,
+          onScrubStart = carousel::scrubStart,
+          onScrub = carousel::scrub,
+          onScrubEnd = carousel::scrubEnd,
           modifier = Modifier
             .padding(top = 12.dp)
             .align(Alignment.CenterHorizontally),
@@ -523,20 +464,6 @@ internal fun HeroCarousel(
       text = { Text(message) },
     )
   }
-}
-
-/** A dot tap or scrub release: the composition it starts from and the slide it settles on. */
-@Stable
-private class HeroTransition(val from: HeroFrame, val index: Int, val side: Double) {
-  val fraction = Animatable(0f)
-}
-
-/** The rail position under the finger and the dot it last ticked on. */
-private data class RailScrub(val detent: Int, val position: Double)
-
-/** The page a dot settle scrolls to, so its page change does not tick a second time. */
-private class TickGate {
-  var expected: Int? = null
 }
 
 /** The wordmark, the facts and, on wide windows, the synopsis of one slide. */
@@ -635,8 +562,9 @@ private val dotPadding = 6.dp
  * The hero page indicator, ported from `PageDots` in `Labels.swift`: 6dp
  * dots on a 24dp step that stretch to a 16dp capsule when selected, on a
  * pill with a 44dp touch height. Tapping a dot selects it; dragging along
- * the rail scrubs. [weights] is read while drawing, so the dots follow a
- * swipe without recomposing. TalkBack reads one button per dot.
+ * the rail, or holding it for 180ms, scrubs (as the Expo rail recognizers).
+ * [weights] is read while drawing, so the dots follow a swipe without
+ * recomposing. TalkBack reads one button per dot.
  */
 @Composable
 private fun HeroPageDots(
@@ -645,9 +573,9 @@ private fun HeroPageDots(
   titles: List<String>,
   weights: () -> List<Double>,
   onSelect: (Int) -> Unit,
+  onScrubStart: (Double) -> Unit,
   onScrub: (Double) -> Unit,
-  onRelease: (Int) -> Unit,
-  onCancel: () -> Unit,
+  onScrubEnd: (position: Double, success: Boolean) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val palette = NavigatorTheme.palette
@@ -664,9 +592,9 @@ private fun HeroPageDots(
     label = "dot rail press",
   )
   val select by rememberUpdatedState(onSelect)
+  val scrubStart by rememberUpdatedState(onScrubStart)
   val scrub by rememberUpdatedState(onScrub)
-  val release by rememberUpdatedState(onRelease)
-  val cancel by rememberUpdatedState(onCancel)
+  val scrubEnd by rememberUpdatedState(onScrubEnd)
   val railWidth = dotStep * count + dotPadding * 2
   val dotsLabel = stringResource(R.string.home_hero_dots)
   val dotsValue = stringResource(R.string.home_hero_dots_value, selected + 1, count)
@@ -685,40 +613,65 @@ private fun HeroPageDots(
         isTraversalGroup = true
       }
       .pointerInput(count, rtl) {
-        val step = dotStep.toPx()
-        val pad = dotPadding.toPx()
-        val slop = 3.dp.toPx()
-        fun position(x: Float): Double {
-          val raw = ((x - pad) / step - 0.5f).toDouble().coerceIn(0.0, (count - 1).toDouble())
-          return if (rtl) (count - 1) - raw else raw
-        }
+        val step = dotStep.toPx().toDouble()
+        val pad = dotPadding.toPx().toDouble()
+        val slop = HeroGesture.railSlop.dp.toPx()
+        val failSlop = HeroGesture.railFailSlop.dp.toPx()
+        fun position(x: Float): Double = HeroMotion.railPosition(x.toDouble(), pad, step, count, rtl)
         awaitEachGesture {
           val down = awaitFirstDown(requireUnconsumed = false)
+          // the press tick and swell come on touch-down, even when the finger only holds.
           touching = true
           haptics.play(HapticFeedback.railPress)
           var scrubbing = false
+          var ended = false
+          var x = down.position.x
+          var last = down.uptimeMillis
           try {
             while (true) {
-              val event = awaitPointerEvent()
+              val event = if (scrubbing) {
+                awaitPointerEvent()
+              } else {
+                withTimeoutOrNull((HeroGesture.railHoldMillis - (last - down.uptimeMillis)).coerceAtLeast(0)) { awaitPointerEvent() }
+              }
+              if (event == null) {
+                // a still hold starts the scrub where the finger rests.
+                scrubbing = true
+                scrubStart(position(x))
+                continue
+              }
               val change = event.changes.firstOrNull { it.id == down.id } ?: break
+              last = change.uptimeMillis
+              x = change.position.x
               if (!change.pressed) {
-                val target = position(change.position.x).roundToInt()
-                if (scrubbing) release(target) else select(target)
-                scrubbing = false
+                // the final touch picks the dot, even when the last move never drew.
+                if (scrubbing) scrubEnd(position(x), true) else select(position(x).roundToInt())
+                ended = true
                 change.consume()
                 break
               }
-              // the page scroll took a vertical drag: give it up.
-              if (change.isConsumed && !scrubbing) break
-              if (!scrubbing && abs(change.position.x - down.position.x) > slop) scrubbing = true
-              if (scrubbing) {
-                change.consume()
-                scrub(position(change.position.x))
+              if (!scrubbing) {
+                if (change.isConsumed || event.changes.count { it.pressed } > 1) break
+                when (HeroGesture.claim(x - down.position.x, change.position.y - down.position.y, slop, failSlop)) {
+                  // a vertical drag belongs to the Home scroll.
+                  HeroGesture.Claim.vertical -> break
+                  HeroGesture.Claim.horizontal -> {
+                    scrubbing = true
+                    scrubStart(position(x))
+                  }
+                  HeroGesture.Claim.none -> {
+                    // the Home scroll sees this event after the rail; when it claims the drag, give it up.
+                    if (awaitPointerEvent(PointerEventPass.Final).changes.firstOrNull { it.id == down.id }?.isConsumed == true) break
+                    continue
+                  }
+                }
               }
+              change.consume()
+              scrub(position(x))
             }
           } finally {
             touching = false
-            if (scrubbing) cancel()
+            if (scrubbing && !ended) scrubEnd(position(x), false)
           }
         }
       },
