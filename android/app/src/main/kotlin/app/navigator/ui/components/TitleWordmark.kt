@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
@@ -293,8 +294,11 @@ private fun LogoImage(
       contentScale = ContentScale.FillBounds,
       filterQuality = FilterQuality.High,
       colorFilter = if (treatment == Wordmark.Treatment.ink) inkFilter else null,
+      // the fitted canvas includes transparent padding, so it can be larger than
+      // the slot; unbounded keeps size from clamping it, which would squash the logo.
       // offset mirrors in right-to-left layouts, so start-aligned logos stay on the start edge.
       modifier = Modifier
+        .wrapContentSize(Alignment.TopStart, unbounded = true)
         .offset((fitted.minX + insetX).dp, (fitted.minY + insetY).dp)
         .size(fitted.size.width.dp, fitted.size.height.dp),
     )
