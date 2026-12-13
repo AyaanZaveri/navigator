@@ -1,5 +1,9 @@
 <p align="center" role="heading" aria-level="1">
-  <img src="docs/media/navigator-banner.png" width="100%" alt="Navigator, an open-source media player">
+  <!-- the smoke loop plays only when the reader has not asked for reduced motion -->
+  <picture>
+    <source media="(prefers-reduced-motion: no-preference)" srcset="docs/media/navigator-banner.avif" type="image/avif">
+    <img src="docs/media/navigator-banner.png" width="100%" alt="Navigator, an open-source media player">
+  </picture>
 </p>
 
 <p align="center">
