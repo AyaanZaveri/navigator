@@ -22,6 +22,9 @@ dependencies {
   testImplementation(libs.junit.jupiter)
   testImplementation(libs.kotlinx.coroutines.test)
   testRuntimeOnly(libs.junit.platform.launcher)
+  // the jellyfin sdk logs through kotlin-logging-jvm, which needs slf4j-api on the jvm.
+  // android resolves kotlin-logging-android instead, so only the jvm tests need it.
+  testRuntimeOnly("org.slf4j:slf4j-api:2.0.17")
 }
 
 tasks.test {
