@@ -6,6 +6,7 @@ import android.provider.Settings
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.navigator.ask.AskEngines
 import app.navigator.core.AppModel
 import app.navigator.core.AppSettings
 import app.navigator.core.JellyfinService
@@ -61,6 +62,8 @@ class AppContainer(
   val http: OkHttpClient,
   val clientInfo: JellyfinService.ClientInfo,
   val imageLoader: ImageLoader,
+  /** Ask Navigator's models: Gemini Nano through ML Kit, or the downloaded open model. */
+  val askEngines: AskEngines,
 ) {
   /** Person-facing preferences: appearance, haptics, subtitles. */
   val appSettings: AppSettings = AppSettings(settingsStore)
@@ -146,9 +149,13 @@ class AppContainer(
           deviceName = deviceName(app),
         ),
         imageLoader = imageLoader,
+        // app lifetime: availability checks and the model download outlive any screen.
+        askEngines = AskEngines(app, http, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)),
       ).also {
         // downloads: account activation, progress sync, resume after a restart and the foreground service.
         DownloadDriver.start(app, it.appModel)
+        // the launcher and the setting need to know early whether a model can run here.
+        it.askEngines.refresh()
       }
     }
 
