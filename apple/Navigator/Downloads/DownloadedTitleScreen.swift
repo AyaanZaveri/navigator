@@ -352,7 +352,7 @@ struct DownloadedTitleScreen: View {
                                                     ), titleVisibility: .visible) {
                                     Button(record.state == .ready ? "Remove download" : "Cancel download", role: .destructive) {
                                         episodeRemoval = nil
-                                        DownloadMotion.remove([record.id], from: downloads, reduceMotion: reduceMotion)
+                                        DownloadMotion.remove([record.id], from: downloads, reduceMotion: reduceMotion, haptics: haptics)
                                     }
                                     Button(record.state == .ready ? "Keep download" : "Keep downloading", role: .cancel) {}
                                 } message: {
@@ -404,7 +404,7 @@ struct DownloadedTitleScreen: View {
         ), titleVisibility: .visible, presenting: removal) { title in
             Button(DownloadRemoval.action(title), role: .destructive) {
                 removal = nil
-                DownloadMotion.remove(title.records.map(\.id), from: downloads, reduceMotion: reduceMotion)
+                DownloadMotion.remove(title.records.map(\.id), from: downloads, reduceMotion: reduceMotion, haptics: haptics)
             }
             Button(DownloadRemoval.keep(title), role: .cancel) {}
         } message: { title in

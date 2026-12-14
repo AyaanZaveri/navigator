@@ -722,11 +722,17 @@ final class PlayerModel {
             closeDrawer()
             return
         }
-        PlayerHaptics.selection()
         switch PlayerTimelineMath.doubleTapZone(x: x, width: width) {
-        case .backward: seek(by: -PlayerTimelineMath.seekStep)
-        case .forward: seek(by: PlayerTimelineMath.seekStep)
-        case .center: togglePlay()
+        case .backward:
+            PlayerHaptics.selection()
+            seek(by: -PlayerTimelineMath.seekStep)
+        case .forward:
+            PlayerHaptics.selection()
+            seek(by: PlayerTimelineMath.seekStep)
+        case .center:
+            // the same press as the play and pause button
+            PlayerHaptics.play(.impact)
+            togglePlay()
         }
     }
 
@@ -735,13 +741,14 @@ final class PlayerModel {
         savedRate = engine.rate
         speedBoost = true
         recordInput()
-        PlayerHaptics.selection()
+        PlayerHaptics.play(.hold)
         engine.setRate(2)
     }
 
     func endSpeedBoost() {
         guard speedBoost else { return }
         speedBoost = false
+        PlayerHaptics.play(.drop)
         engine?.setRate(savedRate)
         bumpAutoHide()
     }

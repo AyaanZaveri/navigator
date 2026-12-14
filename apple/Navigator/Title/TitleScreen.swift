@@ -516,6 +516,7 @@ struct TitleScreen: View {
             do {
                 try await model.setWatched(watched, service: service, metadata: metadata)
             } catch {
+                haptics.play(.failure)
                 playError = watched ? "Could not mark as watched." : "Could not mark as unwatched."
             }
         }

@@ -102,6 +102,7 @@ private struct AskNavigatorPanel: View {
             guard conversation == nil else { return }
             let conversation = AskNavigatorConversation(actions: actions)
             conversation.prewarm()
+            conversation.haptics = haptics
             self.conversation = conversation
             ticks = AskRevealTicks(haptics: haptics)
             composerFocused = true
@@ -203,6 +204,7 @@ private struct AskNavigatorPanel: View {
                 .accessibilityIdentifier("ask-composer")
             AskSendButton(responding: conversation.isResponding, enabled: !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                 if conversation.isResponding {
+                    haptics.play(.impact)
                     conversation.stop()
                 } else {
                     // a light impact confirms the question went out; the

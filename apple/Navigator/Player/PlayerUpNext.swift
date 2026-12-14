@@ -26,6 +26,7 @@ struct PlayerSkipPill: View {
             visible: visible,
             prominent: true,
             pill: true,
+            haptic: .impact,
             fadeIn: 0.24,
             pillHeight: anchor.pillHeight,
             action: action
@@ -196,6 +197,7 @@ struct PlayerUpNextCard: View {
 
     private var playButton: some View {
         Button {
+            PlayerHaptics.play(.impact)
             model.playNext()
         } label: {
             ZStack {
@@ -301,7 +303,11 @@ private struct UpNextTextButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            // Continue commits playback; Stop and Cancel stay quiet
+            if prominent { PlayerHaptics.play(.impact) }
+            action()
+        } label: {
             Text(title)
                 .playerFont(.upNextAction)
                 .foregroundStyle(prominent ? Color.black : Color.white)

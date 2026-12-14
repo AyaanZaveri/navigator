@@ -100,7 +100,7 @@ extension MainTabView {
         case .ask:
             selection = .app(router.tab)
             #if os(iOS)
-            haptics.play(.selection)
+            haptics.play(.summon)
             askContext = askContexts.current
             // the overlay fades itself in instead of the system slide
             var transaction = Transaction()

@@ -146,6 +146,8 @@ struct PlayerTimelineView: View {
                 fraction = end
                 withAnimation(reduceMotion ? nil : PlayerStyle.ease(0.15)) { holding = false }
                 lastSecond = -1
+                // the finger let go and the seek runs, so the press ends with a drop
+                PlayerHaptics.play(.drop)
                 model.endScrub(commit: PlayerTimelineMath.seekTarget(duration: duration, fraction: end))
             }
     }

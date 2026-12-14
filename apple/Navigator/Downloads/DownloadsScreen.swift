@@ -147,7 +147,7 @@ struct DownloadsScreen: View {
     private func remove(_ title: DownloadTitle) {
         let ids = Set(title.records.map(\.id))
         // the card fades out and the shelf closes the gap in one move, not a jump cut
-        DownloadMotion.remove(ids, from: downloads, reduceMotion: reduceMotion)
+        DownloadMotion.remove(ids, from: downloads, reduceMotion: reduceMotion, haptics: haptics)
         if downloads.records.contains(where: { ids.contains($0.id) }) {
             errorMessage = "Could not remove every file. Try again."
         }

@@ -415,7 +415,8 @@ private struct PlayerContent: View {
                     identifier: "player-play-pause",
                     size: layout.playButtonSize,
                     visible: visible,
-                    prominent: true
+                    prominent: true,
+                    haptic: .impact
                 ) {
                     model.togglePlay()
                 } label: {
@@ -456,7 +457,7 @@ private struct PlayerContent: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 320)
                     .padding(.bottom, 8)
-                PlayerChromeButton(accessibilityLabel: "Retry playback", identifier: "player-retry", prominent: true, pill: true) {
+                PlayerChromeButton(accessibilityLabel: "Retry playback", identifier: "player-retry", prominent: true, pill: true, haptic: .impact) {
                     model.retry()
                 } label: {
                     HStack(spacing: 8) {
@@ -468,6 +469,8 @@ private struct PlayerContent: View {
             .padding(.horizontal, layout.horizontalInset)
         }
         .onAppear {
+            // the overlay mounts once per failure, so this fires once per error
+            PlayerHaptics.play(.failure)
             AccessibilityNotification.Announcement("Could not play this stream").post()
         }
     }

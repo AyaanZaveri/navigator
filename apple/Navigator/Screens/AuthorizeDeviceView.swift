@@ -84,6 +84,7 @@ struct AuthorizeDeviceView: View {
     private func submit() {
         guard !working, let service = model.service else { return }
         guard QuickConnect.isComplete(code) else {
+            haptics.play(.failure)
             outcome = .failed(QuickConnectError.incompleteCode.localizedDescription)
             return
         }
@@ -97,10 +98,12 @@ struct AuthorizeDeviceView: View {
                 try await service.authorizeQuickConnect(code: submitted)
                 code = ""
                 outcome = .authorized
+                haptics.play(.success)
                 AccessibilityNotification.Announcement("Device authorized").post()
             } catch is CancellationError {
                 return
             } catch {
+                haptics.play(.failure)
                 outcome = .failed(error.localizedDescription)
                 AccessibilityNotification.Announcement(error.localizedDescription).post()
             }

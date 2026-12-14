@@ -307,6 +307,7 @@ struct SignInForm: View {
         error = nil
         missing = field
         shakes += 1
+        haptics.play(.failure)
         focus = field
         AccessibilityNotification.Announcement(message).post()
     }
@@ -347,7 +348,9 @@ struct SignInForm: View {
             defer { working = false }
             do {
                 try await model.signIn(address: address, username: username, password: password)
+                haptics.play(.success)
             } catch {
+                haptics.play(.failure)
                 self.error = error.localizedDescription
             }
         }
@@ -494,10 +497,12 @@ private struct QuickConnectPanel: View {
             code = issued
             AccessibilityNotification.Announcement("Quick Connect code \(QuickConnect.spokenCode(issued.code))").post()
             try await model.signIn(with: issued, on: server)
+            haptics.play(.success)
         } catch is CancellationError {
             // Cancel or the view going away stopped polling.
         } catch {
             guard !Task.isCancelled else { return }
+            haptics.play(.failure)
             withAnimation(Motion.easeOut(0.3)) {
                 code = nil
                 self.error = error.localizedDescription

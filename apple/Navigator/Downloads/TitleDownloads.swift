@@ -56,6 +56,7 @@ final class TitleDownloadState {
                 try await downloads.start(item, sourceID: selection.sources.first?.id, service: service, metadata: metadata)
             } catch is CancellationError {
             } catch {
+                haptics.play(.failure)
                 errorMessage = error.localizedDescription
             }
         }
@@ -73,6 +74,7 @@ final class TitleDownloadState {
                 try await downloads.start(item, sourceID: source.id, service: service, metadata: metadata)
             } catch is CancellationError {
             } catch {
+                haptics.play(.failure)
                 errorMessage = error.localizedDescription
             }
         }
@@ -177,7 +179,7 @@ struct TitleDownloadButton: View {
             set: { if !$0 { removal = nil } }
         ), titleVisibility: .visible, presenting: removal) { record in
             Button(record.state == .ready ? "Remove download" : "Cancel download", role: .destructive) {
-                DownloadMotion.remove([record.id], from: downloads, reduceMotion: reduceMotion)
+                DownloadMotion.remove([record.id], from: downloads, reduceMotion: reduceMotion, haptics: haptics)
                 removal = nil
             }
             Button(record.state == .ready ? "Keep download" : "Keep downloading", role: .cancel) {}

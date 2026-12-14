@@ -168,6 +168,7 @@ private struct HomeLaunchSkeleton: View {
 
 private struct HomeFeed: View {
     @Environment(AppModel.self) private var model
+    @Environment(HapticsService.self) private var haptics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Continue Watching cards hidden while their removal is sent.
     @State private var leaving: Set<ContinueWatchingEntry.ID> = []
@@ -235,9 +236,11 @@ private struct HomeFeed: View {
                 withAnimation(reduceMotion ? Motion.easeOut(0.2) : Motion.removal) {
                     _ = leaving.remove(entry.id)
                 }
+                haptics.play(.failure)
                 removalError = error.localizedDescription
                 return
             }
+            haptics.play(.remove)
             // the store dropped it already; clear the id so the title can
             // come back the next time it is watched
             leaving.remove(entry.id)

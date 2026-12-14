@@ -228,7 +228,10 @@ private struct SignOutSection: View {
                     defer { working = false }
                     do {
                         try await model.signOutReportingFailure()
+                        // signing out removes the account's session from this device
+                        haptics.play(.remove)
                     } catch {
+                        haptics.play(.failure)
                         self.error = "Could not sign out on this device. Try again."
                         AccessibilityNotification.Announcement("Could not sign out").post()
                     }

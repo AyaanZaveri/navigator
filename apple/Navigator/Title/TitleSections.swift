@@ -116,7 +116,8 @@ struct TitleActions: View {
     private var markButtons: some View {
         if let watched, !missing {
             Button {
-                haptics.play(.selection)
+                // the state the tap is about to set
+                haptics.play(watched ? .toggleOff : .toggleOn)
                 toggleWatched()
             } label: {
                 LucideIcon(.check, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke)
@@ -129,7 +130,7 @@ struct TitleActions: View {
         }
 
         Button {
-            haptics.play(.selection)
+            haptics.play(liked ? .toggleOff : .toggleOn)
             like()
         } label: {
             LucideIcon(.heart, size: ControlMetrics.iconSize, strokeWidth: ControlMetrics.actionIconStroke, filled: liked)
