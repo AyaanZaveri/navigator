@@ -56,10 +56,12 @@ import kotlin.math.sqrt
 // generator) with the teal recolor from lib/navigator-beam.ts. Three layers sit over the content,
 // inside the rounded shape:
 //  - `::before`: a teal wash and an inset shadow, kept to the outer 28dp, through the window
-//  - `::after`: the 1dp teal ring, through the same window
+//  - `::after`: the teal ring, through the same window
 //  - `[data-beam-bloom]`: a white (black in light mode) highlight on that ring, ahead of the window
 // The window is a conic mask that turns clockwise from 12 o'clock once every `durationMillis`.
 // Sizes are css px read as dp, as the web panel and the Android card share a layout.
+// The strengths, the ring width and the wash are raised above the web's: at the web's values the
+// beam read too dim on a phone, over artwork and in daylight. The web's values are noted beside each.
 
 /** The web's `ease` timing for the beam's fade keyframes. */
 private val CssEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
@@ -76,24 +78,32 @@ private val BeamColor4 = Color(0xFF1B9388)
 /** `linear-gradient(135deg, ...)` for both the wash and the ring. */
 private const val GradientDegrees = 135f
 
-/** `borderWidth` of the `md` preset: the ring and the bloom are this wide. */
-private const val RingWidthDp = 1f
+/** The ring and the bloom are this wide; the `md` preset's `borderWidth` is 1px. */
+private const val RingWidthDp = 1.5f
 
 /** The `::before` mask keeps the wash to this far in from each edge, fading linearly. */
 private const val EdgeFadeDp = 28f
 
-/** `box-shadow: inset 0 0 9px 1px color-mix(in oklab, var(--primary) 20%, transparent)`. */
+/** `box-shadow: inset 0 0 9px 1px color-mix(in oklab, var(--primary) 20%, transparent)`, at 35% here. */
 private const val ShadowBlurDp = 9f
 private const val ShadowSpreadDp = 1f
-private const val ShadowAlpha = 0.2f
+private const val ShadowAlpha = 0.35f
 
 /** The bloom's `filter: blur(8px)`; css blur lengths are a standard deviation. */
 private const val BloomBlurDp = 8f
 
-/** Per-theme layer strengths of the `md` preset (`sizeThemePresets.md`). */
-private fun innerOpacity(dark: Boolean) = if (dark) 0.42f else 0.26f
-private fun strokeOpacity(dark: Boolean) = if (dark) 0.26f else 0.12f
-private fun bloomOpacity(dark: Boolean) = if (dark) 0.24f else 0.34f
+/** Per-theme layer strengths. The `md` preset (`sizeThemePresets.md`) has 0.42 and 0.26 here. */
+private fun innerOpacity(dark: Boolean) = if (dark) 0.8f else 0.5f
+
+/** The ring carries the beam, so it gains the most; the `md` preset has 0.26 and 0.12. */
+private fun strokeOpacity(dark: Boolean) = if (dark) 0.9f else 0.55f
+
+/** The `md` preset has 0.24 and 0.34. */
+private fun bloomOpacity(dark: Boolean) = if (dark) 0.6f else 0.5f
+
+/** The wash's primary and `--color-2` alphas; the web mixes in 18% and 10%. */
+private const val WashPrimaryAlpha = 0.28f
+private const val WashColor2Alpha = 0.16f
 
 /** The conic window shared by `::before` and `::after`, as (turn, alpha) stops. */
 internal val BeamWindowStops = listOf(
@@ -149,7 +159,7 @@ internal fun Modifier.navigatorBeam(active: Boolean, cornerRadius: Dp, durationM
     val line = cssGradientLine(size.width, size.height, GradientDegrees)
     val lineStart = Offset(line[0], line[1])
     val lineEnd = Offset(line[2], line[3])
-    val wash = Brush.linearGradient(listOf(primary.copy(alpha = 0.18f), BeamColor2.copy(alpha = 0.1f)), lineStart, lineEnd)
+    val wash = Brush.linearGradient(listOf(primary.copy(alpha = WashPrimaryAlpha), BeamColor2.copy(alpha = WashColor2Alpha)), lineStart, lineEnd)
     val ringBrush = Brush.linearGradient(listOf(BeamColor1, BeamColor4, BeamColor2), lineStart, lineEnd)
     val edgeFade = EdgeFadeDp.dp.toPx()
     // `mask-composite: add` of a top-and-bottom fade and a left-and-right fade is a source-over union
