@@ -71,6 +71,7 @@ private struct AskNavigatorPanel: View {
     let onDestination: (AskDestination) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(HapticsService.self) private var haptics
     @State private var conversation: AskNavigatorConversation?
     @State private var draft = ""
     @State private var transcriptHeight: CGFloat = 0
@@ -196,6 +197,9 @@ private struct AskNavigatorPanel: View {
                 if conversation.isResponding {
                     conversation.stop()
                 } else {
+                    // a light impact confirms the question went out; the
+                    // keyboard's send key already clicks, so only the button plays it
+                    haptics.play(.impact)
                     send(draft, in: conversation)
                 }
             }

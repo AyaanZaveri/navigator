@@ -111,7 +111,9 @@ import app.navigator.ask.AskMessage
 import app.navigator.ask.AskNavigatorActions
 import app.navigator.ask.AskNavigatorConversation
 import app.navigator.core.CatalogEntry
+import app.navigator.core.HapticFeedback
 import app.navigator.core.Lucide
+import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.BlurTarget
 import app.navigator.ui.components.GlassFallback
 import app.navigator.ui.components.HairlineWidth
@@ -447,6 +449,7 @@ private fun AskComposer(
   val shape = CircleShape
   val textStyle = TypeRole.body.style.copy(color = palette.foreground)
   val canSend = draft.text.isNotBlank()
+  val haptics = LocalHaptics.current
   fun send() {
     val text = draft.text.toString()
     if (text.isBlank() || responding) return
@@ -490,7 +493,15 @@ private fun AskComposer(
         }
       },
     )
-    AskSendButton(responding = responding, enabled = canSend) { if (responding) onStop() else send() }
+    AskSendButton(responding = responding, enabled = canSend) {
+      if (responding) {
+        onStop()
+      } else {
+        // a light impact confirms the question went out; the keyboard's send key already clicks, so only the button plays it
+        haptics.play(HapticFeedback.impact)
+        send()
+      }
+    }
   }
 }
 
@@ -506,7 +517,10 @@ private fun AskSendButton(responding: Boolean, enabled: Boolean, onClick: () -> 
   val active = responding || enabled
   val reduceMotion = NavigatorTheme.reduceMotion
   val interaction = remember { MutableInteractionSource() }
-  val fill by animateColorAsState(if (active) palette.foreground else Color.Transparent, Motion.select(), label = "send fill")
+  // fades the foreground's own alpha: from Color.Transparent (clear black) the fill would pass through a muddy gray
+  val fill by animateColorAsState(if (active) palette.foreground else palette.foreground.copy(alpha = 0f), Motion.select(), label = "send fill")
+  // the arrow's tint follows the fill on the same curve, or it would turn dark before the circle fills in and blink out
+  val tint by animateColorAsState(if (active) palette.background else palette.mutedForeground, Motion.select(), label = "send tint")
   val label = stringResource(if (responding) R.string.ask_stop else R.string.ask_send)
   Box(
     Modifier
@@ -528,6 +542,8 @@ private fun AskSendButton(responding: Boolean, enabled: Boolean, onClick: () -> 
       // an infrequent swap, so it cross-fades from a quarter size; reduce motion fades only
       AnimatedContent(
         targetState = responding,
+        // the square and arrow differ in size; centered, neither jumps from the top-left corner as the other leaves
+        contentAlignment = Alignment.Center,
         transitionSpec = {
           val enter = fadeIn(Motion.select()) + if (reduceMotion) EnterTransition.None else scaleIn(Motion.spring(0.3f), initialScale = 0.25f)
           enter togetherWith fadeOut(tween(100)) using null
@@ -537,7 +553,7 @@ private fun AskSendButton(responding: Boolean, enabled: Boolean, onClick: () -> 
         if (stop) {
           Box(Modifier.size(11.dp).background(palette.background, RoundedCornerShape(2.5.dp)))
         } else {
-          LucideIcon(Lucide.arrowUp, size = 18.dp, strokeWidth = 2.25f, tint = if (active) palette.background else palette.mutedForeground)
+          LucideIcon(Lucide.arrowUp, size = 18.dp, strokeWidth = 2.25f, tint = tint)
         }
       }
     }
