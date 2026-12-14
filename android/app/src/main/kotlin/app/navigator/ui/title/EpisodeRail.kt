@@ -84,6 +84,8 @@ import app.navigator.ui.components.ArtworkImage
 import app.navigator.ui.components.CardMenuDefaults
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.MenuChoice
+import app.navigator.ui.components.MenuDrag
+import app.navigator.ui.components.menuDragOnHold
 import app.navigator.ui.components.MenuItem
 import app.navigator.ui.components.cardMenuButton
 import app.navigator.ui.components.focusRing
@@ -222,6 +224,7 @@ internal fun SeasonMenu(
   val palette = NavigatorTheme.palette
   val several = seasons.size > 1
   var expanded by remember { mutableStateOf(false) }
+  val drag = remember { MenuDrag() }
   val interaction = remember { MutableInteractionSource() }
   val pressed by interaction.collectIsPressedAsState()
   val chooseLabel = stringResource(R.string.title_choose_season, selectedName)
@@ -232,6 +235,7 @@ internal fun SeasonMenu(
         .then(
           if (several) {
             Modifier
+              .menuDragOnHold(drag) { expanded = true }
               .focusRing(interaction, RoundedCornerShape(Radius.medium))
               .clickable(interactionSource = interaction, indication = null, role = Role.Button) { expanded = true }
               .clearAndSetSemantics {
@@ -253,7 +257,7 @@ internal fun SeasonMenu(
       if (several) LucideIcon(Lucide.chevronsUpDown, size = 20.dp, strokeWidth = 2.25f, tint = palette.mutedForeground)
     }
     // the shared anchored menu, 4dp under the heading without dimming the page (mobile season-menu.tsx).
-    AnchoredMenu(expanded = expanded, onDismissRequest = { expanded = false }, title = chooseLabel) {
+    AnchoredMenu(expanded = expanded, onDismissRequest = { expanded = false }, title = chooseLabel, drag = drag) {
       seasons.forEach { season ->
         MenuChoice(
           season.name,

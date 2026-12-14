@@ -32,6 +32,8 @@ import app.navigator.ui.components.DisclosureChevron
 import app.navigator.ui.components.GroupedSectionScope
 import app.navigator.ui.components.LucideIcon
 import app.navigator.ui.components.MenuChoice
+import app.navigator.ui.components.MenuDrag
+import app.navigator.ui.components.menuDragOnHold
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 
@@ -44,6 +46,7 @@ import app.navigator.ui.theme.Spacing
  */
 @Stable
 class SettingsMenuState {
+  internal val drag = MenuDrag()
   var openKey: String? by mutableStateOf(null)
     private set
 
@@ -109,7 +112,12 @@ internal fun <T> GroupedSectionScope.pickerRow(
   onSelect: (T) -> Unit,
   enabled: Boolean = true,
 ) {
-  row(key = key, onClick = if (enabled) ({ menu.open(key) }) else null, role = Role.DropdownList) {
+  row(
+    key = key,
+    onClick = if (enabled) ({ menu.open(key) }) else null,
+    role = Role.DropdownList,
+    modifier = { Modifier.menuDragOnHold(menu.drag, enabled) { menu.open(key) } },
+  ) {
     RowContent(merge = !enabled) {
       Text(label, Modifier.weight(1f))
       // the value fills its share and hugs the trailing edge; a non-filling weight left it mid-row.
@@ -127,7 +135,7 @@ internal fun <T> GroupedSectionScope.pickerRow(
             LucideIcon(Lucide.chevronsUpDown, size = 16.dp, tint = NavigatorTheme.palette.mutedForeground)
           }
           // the shared anchored menu at the value, with a check and fill on the current choice.
-          AnchoredMenu(expanded = menu.openKey == key, onDismissRequest = menu::close, title = label) {
+          AnchoredMenu(expanded = menu.openKey == key, onDismissRequest = menu::close, title = label, drag = menu.drag) {
             options.forEach { option ->
               val isSelected = option == selected
               MenuChoice(optionLabel(option), selected = isSelected, onClick = { if (!isSelected) onSelect(option) })

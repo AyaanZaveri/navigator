@@ -10,7 +10,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -49,6 +48,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -86,6 +86,8 @@ import app.navigator.platform.downloads.rememberNotificationPermissionRequest
 import app.navigator.player.PlaybackPrefetch
 import app.navigator.ui.components.AnchoredMenu
 import app.navigator.ui.components.MenuDivider
+import app.navigator.ui.components.MenuDrag
+import app.navigator.ui.components.menuDragOnHold
 import app.navigator.ui.navigation.AppTab
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.theme.ControlMetrics
@@ -382,6 +384,7 @@ internal fun TitleDownloadButton(
   val phase = state.phase(item.id, records, preparing)
   val findingVersions = phase == DownloadPhase.Preparing && item.id in finding
   var menuOpen by remember { mutableStateOf(false) }
+  val drag = remember { MenuDrag() }
   var removal by remember { mutableStateOf<DownloadRecord?>(null) }
 
   // the downloaded title page shows the pill signed out too; it can only manage the saved file then.
@@ -433,6 +436,7 @@ internal fun TitleDownloadButton(
       onLongClick = if (record == null && batch != null) ({ menuOpen = true }) else null,
       onLongClickLabel = moreLabel,
       modifier = Modifier
+        .menuDragOnHold(drag, enabled = record != null || (batch != null && phase != DownloadPhase.Preparing)) { menuOpen = true }
         .fillMaxWidth()
         .testTag("title-download")
         .semantics {
@@ -446,7 +450,7 @@ internal fun TitleDownloadButton(
       PillLabel(phase, downloadTitle, findingVersions)
     }
     // the shared anchored menu under the pill (mobile anchored-menu.tsx).
-    AnchoredMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, title = if (record != null) status else moreLabel) {
+    AnchoredMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, title = if (record != null) status else moreLabel, drag = drag) {
       if (record != null) {
         val action = DownloadRingAction.of(record, manager.canResume(record.id))
         val label = stringResource(action.title(record))
@@ -536,17 +540,22 @@ private fun DownloadPill(
       .defaultMinSize(minHeight = ControlMetrics.minHeight)
       .clip(CircleShape)
       .background(palette.secondary, CircleShape)
-      .combinedClickable(
+      .clickable(
         interactionSource = null,
         indication = ripple(bounded = true, color = palette.foreground),
         enabled = enabled,
         role = Role.Button,
         onClickLabel = onClickLabel,
-        onLongClickLabel = onLongClickLabel,
-        // the anchored menu it opens plays the selection haptic.
-        onLongClick = onLongClick,
         onClick = onClick,
       )
+      .semantics {
+        if (enabled && onLongClick != null) {
+          onLongClick(onLongClickLabel) {
+            onLongClick()
+            true
+          }
+        }
+      }
       .padding(horizontal = ControlMetrics.pillPadding),
     contentAlignment = Alignment.Center,
   ) {

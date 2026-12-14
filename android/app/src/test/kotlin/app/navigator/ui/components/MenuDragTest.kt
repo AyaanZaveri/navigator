@@ -59,7 +59,38 @@ class MenuDragTest {
     // the rule between groups is not a row.
     drag.move(Offset(150f, 356f))
     assertNull(drag.highlighted)
+    assertEquals(removeLocal, drag.highlightedLocalBounds)
+
+    drag.move(Offset(50f, 356f))
     assertNull(drag.highlightedLocalBounds)
+  }
+
+  @Test fun `crossing a divider preserves the highlight but lifting there does not select`() {
+    val log = mutableListOf<String>()
+    val drag = drag(log)
+    drag.move(Offset(150f, 320f))
+    drag.move(Offset(150f, 356f))
+    assertNull(drag.highlighted)
+    assertEquals(playLocal, drag.highlightedLocalBounds)
+    drag.move(Offset(150f, 380f))
+    assertSame(remove, drag.highlighted)
+    assertEquals(removeLocal, drag.highlightedLocalBounds)
+    drag.release(Offset(150f, 356f))
+    assertEquals(emptyList(), log)
+    assertNull(drag.highlightedLocalBounds)
+  }
+
+  @Test fun `hit testing follows a row that moves after it registers`() {
+    val log = mutableListOf<String>()
+    var bounds = Rect(100f, 300f, 300f, 348f)
+    val drag = MenuDrag().apply {
+      register(play, MenuDrag.Target({ bounds }, playLocal, { true }) { log += "play" })
+    }
+    bounds = bounds.translate(Offset(0f, 76f))
+    drag.move(Offset(150f, 320f))
+    assertNull(drag.highlighted)
+    drag.release(Offset(150f, 400f))
+    assertEquals(listOf("play"), log)
   }
 
   @Test fun `lifting on a row runs it once and clears local bounds`() {

@@ -105,9 +105,10 @@ class GroupedSectionScope internal constructor() {
     onClickLabel: String? = null,
     role: Role? = if (onClick != null) Role.Button else null,
     haptic: HapticFeedback = HapticFeedback.none,
+    modifier: @Composable () -> Modifier = { Modifier },
     content: @Composable RowScope.() -> Unit,
   ) {
-    rows += GroupedRowSpec(key, onClick, onClickLabel, role, haptic, content)
+    rows += GroupedRowSpec(key, onClick, onClickLabel, role, haptic, modifier, content)
   }
 }
 
@@ -117,6 +118,7 @@ internal class GroupedRowSpec(
   val onClickLabel: String?,
   val role: Role?,
   val haptic: HapticFeedback,
+  val modifier: @Composable () -> Modifier,
   val content: @Composable RowScope.() -> Unit,
 )
 
@@ -181,7 +183,7 @@ private fun GroupedRow(spec: GroupedRowSpec, first: Boolean, last: Boolean) {
       )
     }
     Row(
-      Modifier
+      spec.modifier()
         .fillMaxWidth()
         .defaultMinSize(minHeight = ControlMetrics.minHeight)
         .then(

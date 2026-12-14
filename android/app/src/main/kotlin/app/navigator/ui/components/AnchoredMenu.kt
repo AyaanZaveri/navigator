@@ -92,12 +92,13 @@ private val AnchoredMenuRadius = 20.dp
  * runs after every choice.
  */
 @Composable
-fun AnchoredMenu(
+internal fun AnchoredMenu(
   expanded: Boolean,
   onDismissRequest: () -> Unit,
   modifier: Modifier = Modifier,
   title: String? = null,
   variant: AnchoredMenuVariant = AnchoredMenuVariant.Standard,
+  drag: MenuDrag? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val host = LocalMenuOverlay.current
@@ -111,7 +112,7 @@ fun AnchoredMenu(
 
   if (host == null) {
     // previews have no overlay host: a plain popup with the solid surface.
-    if (expanded) FallbackMenu(onDismissRequest, modifier, menuTitle, variant, content)
+    if (expanded) FallbackMenu(onDismissRequest, modifier, menuTitle, variant, drag, content)
     return
   }
 
@@ -150,6 +151,7 @@ fun AnchoredMenu(
             variant = variant,
             host = host,
             modifier = modifier,
+            drag = drag,
             content = content,
           )
         }
@@ -173,14 +175,15 @@ private fun AnchoredMenuOverlay(
   variant: AnchoredMenuVariant,
   host: MenuOverlayState,
   modifier: Modifier,
+  drag: MenuDrag?,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val fontScale = LocalDensity.current.fontScale
   val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   val safe = WindowInsets.safeDrawing
   var placed by remember { mutableStateOf<AnchoredMenuLayout?>(null) }
-  val rows = remember(onDismissRequest) {
-    MenuRowContext(select = { action -> action(); onDismissRequest() }, inset = 0.dp, anchored = true)
+  val rows = remember(onDismissRequest, expanded, drag) {
+    MenuRowContext(select = { action -> action(); onDismissRequest() }, inset = 0.dp, anchored = true, drag = drag.takeIf { expanded })
   }
   NavigationBackHandler(
     state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
@@ -281,7 +284,9 @@ private fun MenuSurface(
       .selectableGroup()
       .then(menuModifier),
   ) {
-    CompositionLocalProvider(LocalMenuRowContext provides rows) { content() }
+    CompositionLocalProvider(LocalMenuRowContext provides rows) {
+      MenuDragColumn(rows.drag, menuSelectedFill(palette.isDark), content)
+    }
   }
 }
 
@@ -292,6 +297,7 @@ private fun FallbackMenu(
   modifier: Modifier,
   title: String,
   variant: AnchoredMenuVariant,
+  drag: MenuDrag?,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val density = LocalDensity.current
@@ -306,8 +312,8 @@ private fun FallbackMenu(
       }
     }
   }
-  val rows = remember(onDismissRequest) { MenuRowContext(select = { action -> action(); onDismissRequest() }, inset = 0.dp, anchored = true) }
-  Popup(popupPositionProvider = provider, onDismissRequest = onDismissRequest, properties = PopupProperties(focusable = true)) {
+  val rows = remember(onDismissRequest, drag) { MenuRowContext(select = { action -> action(); onDismissRequest() }, inset = 0.dp, anchored = true, drag = drag) }
+  Popup(popupPositionProvider = provider, onDismissRequest = onDismissRequest, properties = PopupProperties(focusable = drag?.isTracking != true)) {
     MenuSurface(
       modifier = Modifier.width(AnchoredMenuGeometry.menuWidth(Float.MAX_VALUE, MenuInsets(), density.fontScale, variant).dp),
       target = null,

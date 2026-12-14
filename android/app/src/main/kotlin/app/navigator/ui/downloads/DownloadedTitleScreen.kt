@@ -105,6 +105,8 @@ import app.navigator.core.downloadAccount
 import app.navigator.core.runCatchingCancellable
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.AnchoredMenu
+import app.navigator.ui.components.MenuDrag
+import app.navigator.ui.components.menuDragOnHold
 import app.navigator.ui.components.ArtworkImage
 import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.ArtworkQuality
@@ -768,6 +770,7 @@ private fun OfflinePlayButton(record: DownloadRecord, showsEpisode: Boolean, onC
 private fun ManageButton(title: DownloadTitle, onRemove: (List<DownloadRecord>) -> Unit) {
   val palette = NavigatorTheme.palette
   var menuOpen by remember { mutableStateOf(false) }
+  val drag = remember { MenuDrag() }
   var confirming by remember { mutableStateOf(false) }
   val label = stringResource(R.string.downloads_manage)
   val value = title.phase.spokenValue()
@@ -775,6 +778,7 @@ private fun ManageButton(title: DownloadTitle, onRemove: (List<DownloadRecord>) 
   Box {
     Box(
       Modifier
+        .menuDragOnHold(drag) { menuOpen = true }
         .size(ControlMetrics.minHeight)
         .clip(CircleShape)
         .background(palette.secondary, CircleShape)
@@ -795,7 +799,7 @@ private fun ManageButton(title: DownloadTitle, onRemove: (List<DownloadRecord>) 
     ) {
       DownloadRing(title.phase, diameter = ControlMetrics.iconSize + 2.dp)
     }
-    AnchoredMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, title = label) {
+    AnchoredMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, title = label, drag = drag) {
       // the whole title's files, where you remove them; the first row names what they hold.
       MenuNote(saved)
       DestructiveMenuItem(DownloadRemoval.action(title).resolve(), cancels = DownloadRemoval.cancels(title)) {

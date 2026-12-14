@@ -9,12 +9,10 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -51,6 +49,10 @@ import app.navigator.R
 import app.navigator.core.HapticFeedback
 import app.navigator.core.player.PlayerTimelineMath
 import app.navigator.platform.LocalHaptics
+import app.navigator.ui.components.MenuDrag
+import app.navigator.ui.components.MenuDragColumn
+import app.navigator.ui.components.menuDragOnHold
+import app.navigator.ui.components.menuDragRow
 import app.navigator.ui.theme.NavigatorTheme
 import kotlin.math.abs
 import kotlin.math.max
@@ -66,7 +68,8 @@ import kotlin.math.max
  * blurs the video under a dark veil ([videoGlass]), or is opaque where it
  * cannot. Back, a tap outside or a choice
  * closes it. [open] is hoisted so the integration can keep the chrome up
- * while it shows.
+ * while it shows. A held press lets the viewer slide onto a rate and release
+ * to select it in one gesture.
  */
 @Composable
 fun PlayerSpeedMenu(
@@ -82,11 +85,19 @@ fun PlayerSpeedMenu(
 ) {
   val normal = abs(state.rate - 1) < 0.001
   val label = PlayerTimelineMath.speedLabel(state.rate)
+  val drag = remember { MenuDrag() }
+  val haptics = LocalHaptics.current
   Box(modifier) {
     PlayerChromeButton(
       contentDescription = stringResource(R.string.player_speed),
       stateDescription = label,
       onClick = { onOpenChange(!open) },
+      modifier = Modifier.menuDragOnHold(drag, enabled = visible) {
+        if (!open) {
+          haptics.play(HapticFeedback.selection)
+          onOpenChange(true)
+        }
+      },
       // on while the menu shows or the rate is not 1x, as expo.
       on = open || !normal,
       size = size,
@@ -101,6 +112,7 @@ fun PlayerSpeedMenu(
     }
     PlayerSpeedMenuPopup(
       open = open,
+      drag = drag,
       rate = state.rate,
       speeds = state.speeds,
       onDismiss = { onOpenChange(false) },
@@ -150,6 +162,7 @@ object PlayerSpeedMenuMetrics {
 @Composable
 private fun PlayerSpeedMenuPopup(
   open: Boolean,
+  drag: MenuDrag,
   rate: Double,
   speeds: List<Double>,
   onDismiss: () -> Unit,
@@ -166,7 +179,8 @@ private fun PlayerSpeedMenuPopup(
   Popup(
     popupPositionProvider = provider,
     onDismissRequest = onDismiss,
-    properties = PopupProperties(focusable = true),
+    // The button owns the original touch until release. A regular tap opens a focusable menu.
+    properties = PopupProperties(focusable = !drag.isTracking),
   ) {
     // grows from the button below it over 190ms from 0.94 and closes in 130ms, the
     // expo android anchored menu; a fade alone with reduce motion.
@@ -178,7 +192,7 @@ private fun PlayerSpeedMenuPopup(
     ) {
       val shape = RoundedCornerShape(PlayerSpeedMenuMetrics.radius)
       val rowShape = RoundedCornerShape(PlayerSpeedMenuMetrics.rowRadius)
-      Column(
+      Box(
         Modifier
           .width(PlayerSpeedMenuMetrics.width)
           .dropShadow(shape, Shadow(radius = 20.dp, color = Color.Black.copy(alpha = 0.24f), offset = DpOffset(0.dp, 6.dp)))
@@ -190,38 +204,41 @@ private fun PlayerSpeedMenuPopup(
           .semantics { paneTitle = title }
           .selectableGroup(),
       ) {
-        for (speed in speeds) {
-          val selected = abs(speed - rate) < 0.001
-          Row(
-            Modifier
-              .fillMaxWidth()
-              .heightIn(min = PlayerSpeedMenuMetrics.rowHeight)
-              .clip(rowShape)
-              .background(if (selected) PlayerColors.menuSelectedFill else Color.Transparent)
-              .selectable(
-                selected = selected,
-                role = Role.RadioButton,
-                interactionSource = null,
-                indication = ripple(bounded = true, color = Color.White),
-              ) {
-                haptics.play(HapticFeedback.selection)
-                onSelect(speed)
+        MenuDragColumn(drag, fill = PlayerColors.menuSelectedFill) {
+          for (speed in speeds) {
+            val selected = abs(speed - rate) < 0.001
+            Row(
+              Modifier
+                .fillMaxWidth()
+                .heightIn(min = PlayerSpeedMenuMetrics.rowHeight)
+                .menuDragRow(drag, enabled = open) { onSelect(speed) }
+                .clip(rowShape)
+                .background(if (selected) PlayerColors.menuSelectedFill else Color.Transparent)
+                .selectable(
+                  selected = selected,
+                  role = Role.RadioButton,
+                  interactionSource = null,
+                  indication = ripple(bounded = true, color = Color.White),
+                ) {
+                  haptics.play(HapticFeedback.selection)
+                  onSelect(speed)
+                }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                PlayerTimelineMath.speedLabel(speed),
+                modifier = Modifier.weight(1f),
+                style = PlayerType.speedRow,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              // the check is a second cue beside the fill, so the choice does not rest on colour.
+              Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) {
+                if (selected) PlayerIconView(PlayerIcon.check, size = 16.dp)
               }
-              .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-              PlayerTimelineMath.speedLabel(speed),
-              modifier = Modifier.weight(1f),
-              style = PlayerType.speedRow,
-              color = Color.White,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            // the check is a second cue beside the fill, so the choice does not rest on colour.
-            Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) {
-              if (selected) PlayerIconView(PlayerIcon.check, size = 16.dp)
             }
           }
         }

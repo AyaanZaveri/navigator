@@ -9,15 +9,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -62,12 +58,9 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -323,8 +316,6 @@ fun Modifier.cardMenuButton(
   val scope = rememberCoroutineScope()
   val holdMillis = CardMenuGeometry.holdMillis(LocalViewConfiguration.current.longPressTimeoutMillis)
   val interaction = remember { MutableInteractionSource() }
-  // where the gesture's touches sit in the root, inside the press scale, for drag to select.
-  val touchArea = remember { arrayOfNulls<LayoutCoordinates>(1) }
   if (onPressBegan != null) {
     val pressed by interaction.collectIsPressedAsState()
     LaunchedEffect(pressed) { if (pressed) onPressBegan() }
@@ -352,53 +343,27 @@ fun Modifier.cardMenuButton(
       scaleX = source.scale.value
       scaleY = source.scale.value
     }
-    .onGloballyPositioned { touchArea[0] = it }
     .focusRing(interaction, RoundedCornerShape(Radius.card))
-    .pointerInput(controller, holdMillis, reduceMotion) {
-      awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    .menuHoldGesture(
+      key = source,
+      onPress = {
         press(true)
         val prepare = scope.launch {
           delay(CardMenuGeometry.PREPARE_MILLIS)
           controller.prepare(source, density)
         }
-        var opened = false
-        try {
-          val ended = withTimeoutOrNull(holdMillis) {
-            while (true) {
-              val event = awaitPointerEvent(PointerEventPass.Initial)
-              val change = event.changes.firstOrNull { it.id == down.id }
-              val moved = change != null && (change.position - down.position).getDistance() > viewConfiguration.touchSlop
-              if (change == null || !change.pressed || change.isConsumed || moved) break
-            }
-            true
-          }
-          prepare.cancel()
-          if (ended == null) {
-            opened = true
-            controller.open(source, density)
-            val drag = controller.request?.takeIf { it.source === source }?.drag
-            // the finger is still down: take the rest of its gesture, so the
-            // tap does not fire and the rail under it does not scroll. it can
-            // slide onto a row and lift there to choose it.
-            do {
-              val event = awaitPointerEvent(PointerEventPass.Initial)
-              event.changes.forEach { it.consume() }
-              val change = event.changes.firstOrNull { it.id == down.id }
-              val area = touchArea[0]
-              if (drag != null && change != null && area != null && area.isAttached) {
-                val position = area.localToRoot(change.position)
-                if (change.pressed) drag.move(position) else drag.release(position)
-              }
-            } while (event.changes.any { it.pressed })
-          }
-        } finally {
-          prepare.cancel()
-          if (!opened) controller.cancel(source)
-          press(false)
-        }
-      }
-    }
+        val cancel = { prepare.cancel() }
+        cancel
+      },
+      onFinish = { opened ->
+        if (!opened) controller.cancel(source)
+        press(false)
+      },
+      onOpen = {
+        controller.open(source, density)
+        controller.request?.takeIf { it.source === source }?.drag
+      },
+    )
     .clickable(interactionSource = interaction, indication = null, onClickLabel = onClickLabel, role = Role.Button) {
       haptics.play(haptic)
       onClick()
@@ -418,8 +383,6 @@ fun Modifier.cardMenuButton(
 
 // an exact zero alpha can let android skip a layer; one step warms it during the hold, unseen.
 private const val PREPARE_ALPHA = 1f / 255f
-
-/** Opacity fade duration for the drag highlight pill when entering or leaving the rows. */
 
 /** The lift spring: damping ratio 0.72 at stiffness 420, a small overshoot as the card comes off the page. */
 private fun <T> liftSpring() = spring<T>(dampingRatio = 0.72f, stiffness = 420f)
@@ -584,28 +547,12 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
           .padding(vertical = CardMenuGeometry.MENU_PADDING.dp)
           .semantics { paneTitle = menuTitle },
       ) {
-        DisposableEffect(request.drag) {
-          onDispose { request.drag.containerCoordinates = null }
-        }
-        Box(
-          Modifier
-            .fillMaxWidth()
-            .onPlaced { request.drag.containerCoordinates = it }
-            .onGloballyPositioned { request.drag.containerCoordinates = it },
-        ) {
-          MenuDragHighlight(
-            drag = request.drag,
-            fill = menuSelectedFill(dark),
-            reduceMotion = reduceMotion,
-            modifier = Modifier.matchParentSize(),
-          )
-          Column(Modifier.fillMaxWidth()) {
-            val menuContent: @Composable () -> Unit = {
-              CompositionLocalProvider(LocalMenuRowContext provides rows) { source.menu() }
-            }
-            val captured = source.locals
-            if (captured != null) CompositionLocalProvider(captured) { menuContent() } else menuContent()
+        MenuDragColumn(request.drag, menuSelectedFill(dark)) {
+          val menuContent: @Composable () -> Unit = {
+            CompositionLocalProvider(LocalMenuRowContext provides rows) { source.menu() }
           }
+          val captured = source.locals
+          if (captured != null) CompositionLocalProvider(captured) { menuContent() } else menuContent()
         }
       }
     },
