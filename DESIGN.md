@@ -245,6 +245,8 @@ Use a left chevron for Back navigation. Keep arrow icons for keyboard key labels
 
 On native iOS and Android, use the same width for the Chapters and Audio & subtitles drawers. Target 46% of the safe window width in landscape and 86% in portrait. Use a 260-point minimum and cap the width at 400 points on phones or 460 on tablets. Allow narrower drawers when the safe area and edge margins require it. Use dp on Android.
 
+Native text subtitles default to white Sunghyun Sans Medium with a thin black outline and no background box. Use the same renderer for Navigator’s playback style and the Settings preview. Apply saved size, color, and outline choices to text subtitles. Keep picture subtitles in their authored style and position. On Android, honor the system caption text scale when captions are enabled. Apply a selected Android caption style when Navigator uses its default subtitle color and outline.
+
 ## Do's and Don'ts
 
 - **Do** start with the closest live route and reuse its components, CSS variables, and interaction states. Treat local exceptions and older duplicate primitives as implementation context. Read production components before copying examples from `app/states/`.

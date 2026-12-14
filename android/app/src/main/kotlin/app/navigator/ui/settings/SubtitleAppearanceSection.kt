@@ -11,27 +11,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.navigator.R
 import app.navigator.core.HapticFeedback
 import app.navigator.core.SubtitleColor
@@ -39,11 +30,10 @@ import app.navigator.core.SubtitleOutline
 import app.navigator.core.SubtitleSize
 import app.navigator.platform.HapticsService
 import app.navigator.ui.components.groupedSection
+import app.navigator.ui.player.components.PlayerSubtitleText
 import app.navigator.ui.theme.Motion
-import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Radius
-import app.navigator.ui.theme.TypeRole
 
 /** The subtitle look Settings shows, collected from `AppSettings`. */
 internal data class SubtitleAppearanceValues(
@@ -165,45 +155,15 @@ private fun SubtitlePreview(values: SubtitleAppearanceValues, modifier: Modifier
         .padding(start = 16.dp, end = 16.dp, bottom = maxHeight * 0.1f),
       contentAlignment = Alignment.BottomCenter,
     ) {
-      SubtitleText(
+      PlayerSubtitleText(
         text = stringResource(R.string.settings_subtitle_preview_text),
-        fontSizeSp = PreviewFontSize * scale,
+        fontSize = 20.dp * scale,
         color = values.color,
         outline = values.outline,
       )
     }
   }
 }
-
-/**
- * Subtitle text with a black outline under the fill, as the player's
- * subtitle view draws it. The stroke straddles the glyph edge, so it is
- * drawn twice as wide to show the full outline width outside the letters.
- */
-@Composable
-internal fun SubtitleText(text: String, fontSizeSp: Float, color: SubtitleColor, outline: SubtitleOutline, modifier: Modifier = Modifier) {
-  val base = TypeRole.body.face(NavigatorFace.semibold).style.copy(
-    fontSize = fontSizeSp.sp,
-    lineHeight = (fontSizeSp * 1.25f).sp,
-    textAlign = TextAlign.Center,
-  )
-  val strokePx = with(LocalDensity.current) { (outline.strokeWidth * 2).dp.toPx() }
-  Box(modifier, contentAlignment = Alignment.Center) {
-    if (outline != SubtitleOutline.none) {
-      Text(text, style = base.copy(color = Color.Black, drawStyle = Stroke(width = strokePx, join = StrokeJoin.Round)))
-    }
-    Text(
-      text,
-      style = base.copy(
-        color = Color(0xFF000000 or color.rgb.toLong()),
-        // none also drops the soft shadow, as on the web.
-        shadow = if (outline == SubtitleOutline.none) null else Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), blurRadius = 4f),
-      ),
-    )
-  }
-}
-
-private const val PreviewFontSize = 20f
 
 @Preview(widthDp = 360)
 @Composable

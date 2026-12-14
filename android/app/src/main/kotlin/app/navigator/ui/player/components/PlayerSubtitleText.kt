@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.navigator.core.SubtitleColor
 import app.navigator.core.SubtitleOutline
-import app.navigator.core.SubtitleSize
 import app.navigator.core.player.PlayerSubtitleStyle
 import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.SunghyunSans
@@ -35,29 +34,24 @@ val SubtitleColor.color: Color
  * a faint halo, no box (mobile DESIGN.md, the web default). Size, colour
  * and outline follow the viewer's Subtitles settings.
  *
- * [fontSize] is the window-based size from `PlayerLayoutMetrics.subtitleFontSize`
- * (18 to 30dp), before the viewer's [size] choice. It is sized by the window
- * and not the system font size, as on iOS. Picture subtitles and Media3's
- * own renderer keep their own look.
+ * [fontSize] includes the viewer's caption size preference independently of
+ * the Android interface text scale.
  */
 @Composable
 fun PlayerSubtitleText(
   text: String,
   fontSize: Dp,
   modifier: Modifier = Modifier,
-  size: SubtitleSize = SubtitleSize.standard,
   color: SubtitleColor = SubtitleColor.white,
   outline: SubtitleOutline = SubtitleOutline.thin,
 ) {
   val density = LocalDensity.current
-  val scaled = fontSize * size.scale.toFloat()
   val base = with(density) {
     TextStyle(
       fontFamily = SunghyunSans,
       fontWeight = NavigatorFace.medium.weight,
-      // dp, not sp: the window decides the size, not the system font scale.
-      fontSize = scaled.toSp(),
-      lineHeight = (scaled * PlayerSubtitleStyle.lineHeight.toFloat()).toSp(),
+      fontSize = fontSize.toSp(),
+      lineHeight = (fontSize * PlayerSubtitleStyle.lineHeight.toFloat()).toSp(),
       textAlign = TextAlign.Center,
     )
   }

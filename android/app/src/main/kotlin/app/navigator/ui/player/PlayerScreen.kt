@@ -5,10 +5,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.graphics.Color as AndroidColor
-import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.SurfaceView
-import android.view.accessibility.CaptioningManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -18,6 +16,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.TransformOrigin
@@ -70,6 +69,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -91,7 +91,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -116,7 +115,6 @@ import app.navigator.core.HapticFeedback
 import app.navigator.core.SkipSegment
 import app.navigator.core.SubtitleColor
 import app.navigator.core.SubtitleOutline
-import app.navigator.core.SubtitleSize
 import app.navigator.core.player.PlayerVideoFit
 import app.navigator.platform.LocalHaptics
 import app.navigator.player.AppPlayerEnvironment
@@ -294,8 +292,8 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
         player = player,
         backdrop = backdrop,
         fit = state.videoFit,
-        // cues sit on the layout's baseline and lift above the bottom chrome while it shows, as the swift subtitles do.
-        bottomFraction = subtitleBottomFraction(layout, maxHeight.value.toDouble(), raised = state.controlsVisible && live && !pictureInPicture.active),
+        layout = layout,
+        raiseSubtitles = state.controlsVisible && live && !pictureInPicture.active,
       )
       if (!pictureInPicture.active) {
         val videoAspect = if (videoSize.width > 0 && videoSize.height > 0) {
@@ -637,19 +635,24 @@ private fun rememberVideoSize(player: Player?): VideoSize {
   return size
 }
 
-/**
- * The video through a `SurfaceView`, as mobile DESIGN.md asks, with the
- * engine's own subtitle renderer styled from the Subtitles settings: white
- * Sunghyun Sans Medium, 2.1% of the width (18 to 30), a black outline and
- * no box. Enabled system caption preferences win, as in the Expo patch.
- */
+/** The video surface keeps Media3's picture subtitles aligned with the video. */
 @OptIn(UnstableApi::class)
 @Composable
-private fun PlayerVideoSurface(player: Player?, backdrop: PlayerBackdrop, fit: PlayerVideoFit, bottomFraction: Float) {
+private fun BoxWithConstraintsScope.PlayerVideoSurface(
+  player: Player?,
+  backdrop: PlayerBackdrop,
+  fit: PlayerVideoFit,
+  layout: PlayerLayoutMetrics,
+  raiseSubtitles: Boolean,
+) {
   val settings = LocalAppContainer.current.appSettings
   val size by settings.subtitleSize.collectAsStateWithLifecycle()
   val color by settings.subtitleColor.collectAsStateWithLifecycle()
   val outline by settings.subtitleOutline.collectAsStateWithLifecycle()
+  val captions = rememberSystemCaptions()
+  val systemStyle = captions.style.takeIf { color == SubtitleColor.white && outline == SubtitleOutline.thin }
+  val fontSize = layout.subtitleFontSize.dp * (size.scale.toFloat() * captions.fontScale)
+  val bottomFraction = subtitleBottomFraction(layout, maxHeight.value.toDouble(), raiseSubtitles)
   DisposableEffect(player, backdrop) {
     // hdr frames copy dim; the backdrop lifts them (see PlayerBackdrop.hdr).
     val listener = object : Player.Listener {
@@ -667,6 +670,7 @@ private fun PlayerVideoSurface(player: Player?, backdrop: PlayerBackdrop, fit: P
         useController = false
         setShutterBackgroundColor(AndroidColor.BLACK)
         setKeepContentOnPlayerReset(false)
+        subtitleView?.setApplyEmbeddedStyles(false)
         // the chrome owns every touch; the view only draws.
         isClickable = false
         isFocusable = false
@@ -682,7 +686,11 @@ private fun PlayerVideoSurface(player: Player?, backdrop: PlayerBackdrop, fit: P
         PlayerVideoFit.fill -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         PlayerVideoFit.stretch -> AspectRatioFrameLayout.RESIZE_MODE_FILL
       }
-      view.subtitleView?.let { subtitles -> styleSubtitles(subtitles, view.context, size, color, outline, bottomFraction) }
+      view.subtitleView?.apply {
+        setStyle(systemStyle ?: HiddenNativeText)
+        if (systemStyle != null) setFixedTextSize(TypedValue.COMPLEX_UNIT_DIP, fontSize.value)
+        setBottomPaddingFraction(bottomFraction)
+      }
     },
     onRelease = {
       backdrop.attach(null)
@@ -690,45 +698,31 @@ private fun PlayerVideoSurface(player: Player?, backdrop: PlayerBackdrop, fit: P
     },
     modifier = Modifier.fillMaxSize(),
   )
-}
-
-@OptIn(UnstableApi::class)
-private fun styleSubtitles(
-  view: androidx.media3.ui.SubtitleView,
-  context: Context,
-  size: SubtitleSize,
-  color: SubtitleColor,
-  outline: SubtitleOutline,
-  bottomFraction: Float,
-) {
-  val captioning = context.getSystemService(CaptioningManager::class.java)
-  val system = captioning?.takeIf { it.isEnabled }?.userStyle
-  val style = if (system != null) {
-    CaptionStyleCompat.createFromCaptionStyle(system)
-  } else {
-    CaptionStyleCompat(
-      AndroidColor.rgb((color.rgb shr 16) and 0xFF, (color.rgb shr 8) and 0xFF, color.rgb and 0xFF),
-      AndroidColor.TRANSPARENT,
-      AndroidColor.TRANSPARENT,
-      if (outline == SubtitleOutline.none) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-      AndroidColor.BLACK,
-      ResourcesCompat.getFont(context, R.font.sunghyun_sans_medium) ?: Typeface.DEFAULT,
+  if (systemStyle == null) {
+    val safeTextWidth = (maxWidth - layout.horizontalInset.dp * 2).coerceAtLeast(0.dp)
+    PlayerTextSubtitles(
+      player = player,
+      fontSize = fontSize,
+      color = color,
+      outline = outline,
+      maxTextWidth = minOf(maxWidth * 0.9f, safeTextWidth),
+      modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = maxHeight * bottomFraction),
     )
   }
-  view.setStyle(style)
-  val metrics = context.resources.displayMetrics
-  val widthDp = (view.width.takeIf { it > 0 } ?: metrics.widthPixels) / metrics.density
-  val base = (widthDp * 0.021f).coerceIn(18f, 30f)
-  val scale = (captioning?.fontScale ?: 1f) * size.scale.toFloat()
-  view.setFixedTextSize(TypedValue.COMPLEX_UNIT_DIP, base * scale)
-  view.setBottomPaddingFraction(bottomFraction)
 }
 
-/**
- * Where Media3 puts the cues, as a share of the height: the layout's
- * subtitle baseline, or above the title and utility row while the chrome
- * shows. Media3 keeps drawing both text and picture (PGS) cues itself.
- */
+// Media3 still draws bitmap cues on the original video bounds. Only its text is transparent.
+@OptIn(UnstableApi::class)
+private val HiddenNativeText = CaptionStyleCompat(
+  AndroidColor.TRANSPARENT,
+  AndroidColor.TRANSPARENT,
+  AndroidColor.TRANSPARENT,
+  CaptionStyleCompat.EDGE_TYPE_NONE,
+  AndroidColor.TRANSPARENT,
+  null,
+)
+
+/** The subtitle baseline or its raised position above the controls, as a share of the height. */
 internal fun subtitleBottomFraction(layout: PlayerLayoutMetrics, height: Double, raised: Boolean): Float {
   if (height <= 0) return 0.08f
   val bottom = if (raised) layout.subtitleRaisedBottom else layout.subtitleBaseBottom
