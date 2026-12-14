@@ -61,6 +61,7 @@ object PlayerAdjustMath {
   private fun clamp(value: Double): Double = if (value.isNaN()) 0.0 else value.coerceIn(0.0, 1.0)
 }
 
+// parity: player.brightness-volume
 /**
  * Screen brightness and media volume from vertical swipes on the video,
  * ported from `PlayerAdjustments.swift`.

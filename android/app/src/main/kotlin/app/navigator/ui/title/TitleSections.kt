@@ -141,6 +141,7 @@ private fun ChooserButton(action: PlayAction, onChooseStream: (() -> Unit)?, isC
   }
 }
 
+// parity: title.shuffle
 /** Shuffle for shows and Watched (both hidden for a missing title), then Like. */
 @Composable
 private fun MarkButtons(action: PlayAction, liked: Boolean, onShuffle: () -> Unit, onLike: () -> Unit, onToggleWatched: () -> Unit) {
@@ -322,6 +323,7 @@ internal fun Synopsis(text: String, modifier: Modifier = Modifier) {
 
 // MARK: credits
 
+// parity: title.cast
 /**
  * Creator, Director and Writer beside a label column as wide as the
  * longest label (`TitleCredits` in Swift). The block reads from the

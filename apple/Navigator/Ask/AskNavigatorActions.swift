@@ -2,6 +2,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: ask.actions
 /// What the screen under Ask Navigator shows. "Play this" and "who is in
 /// it?" mean this title.
 struct AskContext: Equatable {

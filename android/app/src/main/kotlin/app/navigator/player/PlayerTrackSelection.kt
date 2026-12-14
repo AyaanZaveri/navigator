@@ -11,6 +11,7 @@ import app.navigator.core.TrackPreferenceStore
 import app.navigator.core.TrackPreferences
 import app.navigator.core.TrackSelection
 
+// parity: player.remembered-tracks
 /**
  * One engine load's initial selection and the indices to send back to
  * Jellyfin, ported from `PlayerTrackSelection.swift`. `now` is the model's

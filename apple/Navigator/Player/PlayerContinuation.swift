@@ -10,6 +10,7 @@ import SwiftUI
 /// screen keeps it while each `PlayerModel` plays one item.
 @MainActor
 final class PlayerRun {
+    // parity: player.still-watching
     /// Counts automatic advances and the time since the last input.
     var stillWatching: StillWatching
     /// The server's "Play next episode automatically" setting, read once per

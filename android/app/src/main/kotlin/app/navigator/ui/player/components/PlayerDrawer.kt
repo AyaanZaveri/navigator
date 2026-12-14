@@ -139,6 +139,7 @@ object PlayerDrawerMetrics {
     drag > width * dismissShare || velocity > dismissVelocity
 }
 
+// parity: player.tracks
 /**
  * The compact floating panel on the trailing side for Audio & subtitles
  * and Chapters. As on the expo android player, it slides in over 240ms

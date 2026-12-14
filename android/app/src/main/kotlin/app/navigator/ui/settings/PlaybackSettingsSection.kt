@@ -27,6 +27,7 @@ import app.navigator.ui.components.CreditLogoView
 import app.navigator.ui.components.groupedSection
 import app.navigator.ui.theme.NavigatorTheme
 
+// parity: settings.playback
 /** The playback preferences Settings shows, read once per composition from [PlaybackPreferences]. */
 internal data class PlaybackValues(
   val stillWatching: StillWatchingPreset,

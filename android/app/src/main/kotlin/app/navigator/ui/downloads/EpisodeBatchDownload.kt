@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
+// parity: downloads.episode-batch
 /**
  * Saves several episodes of a show as one release, ported from
  * `EpisodeBatchDownload.swift`.

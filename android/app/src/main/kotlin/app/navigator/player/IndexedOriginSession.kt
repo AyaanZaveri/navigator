@@ -33,6 +33,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+// parity: player.scrub-keyframes
 /**
  * Seek-bar and chapter stills read through the file's own keyframe index,
  * ported from `OriginPreviewSession.swift` and `KeyframePreviewer.swift`.

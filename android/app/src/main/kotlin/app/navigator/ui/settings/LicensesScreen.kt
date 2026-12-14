@@ -15,6 +15,7 @@ import app.navigator.ui.navigation.AppRouter
 import app.navigator.ui.navigation.LocalAppRouter
 import app.navigator.ui.theme.NavigatorTheme
 
+// parity: settings.licenses
 /**
  * The open source list (`Route.Licenses`), ported from `LicensesView`: one
  * section per group and a row per item with its logo, version and

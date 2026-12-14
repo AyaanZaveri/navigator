@@ -33,3 +33,4 @@ NAVIGATOR_LIVE_DEMO=1 ./gradlew :core:test      # also runs live tests against t
 - Each NavigatorKit test file has a Kotlin counterpart with the same test cases and fixtures. When both apps get the same input, they must give the same output.
 - Swift `async` becomes `suspend`, `@Observable` stores become classes that expose `StateFlow`, and `Codable` becomes `kotlinx.serialization`.
 - Platform services (Keychain, haptics, on-device models) are interfaces in `core` with Android implementations in `app`.
+- Feature parity with the Swift app is tracked in [`../parity`](../parity/README.md). Run `python3 scripts/parity.py check` from the repository root before you commit, and end a commit that changes only `android/` with a `Parity:` trailer.

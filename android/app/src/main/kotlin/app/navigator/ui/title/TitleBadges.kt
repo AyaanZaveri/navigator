@@ -40,6 +40,7 @@ import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
 import kotlin.math.min
 
+// parity: title.networks
 /**
  * The title facts under the wordmark (`title-metadata-badges.tsx`), ported
  * from `TitleFacts` in `TitleBadges.swift`: the release, the season count

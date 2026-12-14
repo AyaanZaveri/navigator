@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
+// parity: platform.predictive-back
 /**
  * The numbers of the Expo Android back preview (`BackPreview` in
  * `mobile/native/predictive-back/NavigatorPredictiveBackModule.kt`).

@@ -1,6 +1,8 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: ask.page-context
+// parity: title.page
 /// A movie or show page (`mobile/components/details/media-detail-screen.tsx`).
 ///
 /// The backdrop runs under the status bar with progressive blur and the

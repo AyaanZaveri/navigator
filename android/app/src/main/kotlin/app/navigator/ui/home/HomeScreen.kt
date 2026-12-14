@@ -111,6 +111,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Set once Home has offered sign in, as Swift's `@AppStorage`; swiping the sheet away is final. */
 private const val signInOfferedKey = "navigator.jellyfin-sign-in-offered"
 
+// parity: home.rails
 /**
  * The Home tab root, ported from `HomeView.swift`: the full-bleed hero
  * carousel under the status bar, Continue Watching and the catalog rails

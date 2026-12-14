@@ -91,6 +91,7 @@ extension StreamRequest {
     }
 }
 
+// parity: streams.picker
 /// The stream (version) page for a title with several files
 /// (`mobile/components/details/stream-results-screen.tsx`).
 ///

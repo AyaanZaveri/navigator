@@ -29,6 +29,7 @@ import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
 
+// parity: platform.splash
 /**
  * The launch splash exit. The mark draws back a little, then grows from the
  * play cutout's center so the cutout opens straight into the app. The static

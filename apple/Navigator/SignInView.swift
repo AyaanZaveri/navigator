@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: account.password-sign-in
 /// The Jellyfin mark and heading over `SignInForm`, from
 /// `mobile/components/details/jellyfin-sign-in.tsx`.
 struct SignInView: View {
@@ -15,6 +16,7 @@ struct SignInView: View {
 
     var presentation: Presentation = .page
 
+    // parity: account.quick-connect
     @Environment(\.dismiss) private var dismiss
     @Environment(\.usesLiquidGlass) private var usesLiquidGlass
     @State private var contentHeight: CGFloat = 0

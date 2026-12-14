@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: settings.appearance
 /// The Settings tab: a grouped list as in the iOS Settings app. The Jellyfin
 /// account comes first, then general preferences, playback, downloads (on
 /// iOS), metadata, About,
@@ -85,6 +86,7 @@ struct SettingsView: View {
     }
 }
 
+// parity: home.library-only
 /// The Jellyfin account: the server and user, and the Home catalog choice.
 /// Signed out, one row opens the sign-in sheet.
 private struct JellyfinSection: View {
@@ -201,6 +203,7 @@ private struct AboutSection: View {
         .groupedRows()
     }
 
+    // parity: settings.version
     /// "0.1.0 (12)", from the bundle.
     static let version: String = {
         let info = Bundle.main.infoDictionary
@@ -210,6 +213,7 @@ private struct AboutSection: View {
     }()
 }
 
+// parity: account.sign-out
 /// Sign out, alone at the end of the list in red, as on an Apple Account page.
 private struct SignOutSection: View {
     @Environment(AppModel.self) private var model

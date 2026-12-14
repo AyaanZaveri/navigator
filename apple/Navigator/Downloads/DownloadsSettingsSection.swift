@@ -3,6 +3,8 @@ import NavigatorKit
 import SwiftUI
 import UIKit
 
+// parity: downloads.network-policy
+// parity: downloads.storage
 /// Storage for downloads, as in the iOS Settings app: the space the files
 /// use and the space left on the device, with the network rule below.
 struct DownloadsSettingsSection: View {

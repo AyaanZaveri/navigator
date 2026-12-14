@@ -2,6 +2,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: downloads.screen
 /// Downloads as a shelf of poster cards, one per movie or show, with the
 /// most recently added first. A card opens the title's offline page,
 /// which plays the files and manages them. The page reads only what is on

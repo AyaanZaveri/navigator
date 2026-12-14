@@ -137,6 +137,7 @@ interface PlayerEnvironment {
   /** A ready download of this item and version, to play offline. */
   fun downloadID(item: MediaItem, mediaSourceID: String?): String?
 
+  // parity: player.offline
   fun localPlaybackSession(downloadID: String): PlaybackSession?
 
   fun saveDownloadedProgress(downloadID: String, position: Double, played: Boolean)

@@ -80,6 +80,7 @@ object StreamFilterRules {
     selection.filtered(options = selected)
 }
 
+// parity: streams.filters
 /**
  * The quality filter pane (`stream-results-screen.tsx`), ported from
  * `StreamFilterPane`: one group per kind of fact the versions carry, then

@@ -25,6 +25,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+// parity: downloads.background
 /**
  * Keeps the process in the foreground while downloads move, the part iOS
  * gives a background URLSession for free. The bytes still travel through

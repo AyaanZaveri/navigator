@@ -75,6 +75,7 @@ import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.rememberLayoutMetrics
 
+// parity: platform.tab-shell
 /**
  * The shell, ported from `MainTabView.swift`: Home, Search, Downloads and
  * Settings, each with its own back stack, under a floating tab bar.

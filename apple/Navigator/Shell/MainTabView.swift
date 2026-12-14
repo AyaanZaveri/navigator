@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: platform.tab-shell
 /// The shell: Home, Search, Downloads on iOS, and Settings, each with its own
 /// navigation stack.
 ///

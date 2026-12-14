@@ -127,6 +127,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+// parity: home.hero
 /**
  * The full-bleed featured carousel at the top of Home, ported from
  * `HeroCarousel.swift`.

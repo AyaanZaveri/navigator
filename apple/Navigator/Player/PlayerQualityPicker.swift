@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: player.quality-picker
 /// Keep the quality choice in the existing tracks drawer instead of
 /// adding another chrome button.
 struct PlayerQualityPicker: View {

@@ -2,6 +2,7 @@ import NavigatorKit
 import NavigatorPlayer
 import SwiftUI
 
+// parity: player.loading-view
 /// Shown until the first frame: the title's backdrop, its wordmark breathing
 /// under a light sheen, and one indeterminate bar under it. Ported from
 /// `PlayerLoadingArtwork` in `mobile/components/playback/player-overlay.tsx`

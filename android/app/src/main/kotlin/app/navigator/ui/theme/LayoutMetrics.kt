@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 
+// parity: platform.large-screen
 /**
  * Sizes derived from the current window, not the device, ported from
  * `LayoutMetrics.swift`. Read them with [rememberLayoutMetrics], so rotation

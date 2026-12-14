@@ -25,6 +25,7 @@ import app.navigator.core.player.PlayerSubtitleStyle
 import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.SunghyunSans
 
+// parity: player.subtitle-text
 /** The subtitle colour as a Compose colour. */
 val SubtitleColor.color: Color
   get() = Color(0xFF000000.toInt() or rgb)

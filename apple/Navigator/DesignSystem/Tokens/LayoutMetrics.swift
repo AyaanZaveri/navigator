@@ -1,5 +1,6 @@
 import SwiftUI
 
+// parity: platform.large-screen
 /// Sizes derived from the current window, not the device. Every screen reads
 /// these from the window size SwiftUI hands it, so rotation and Stage Manager
 /// resizing re-layout in the same pass as the system's own resize.

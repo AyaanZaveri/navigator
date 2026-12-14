@@ -4,6 +4,7 @@ import SwiftUI
 import UIKit
 #endif
 
+// parity: home.hero
 struct HeroCarousel: View {
     @Environment(AppModel.self) private var model
     @Environment(AppRouter.self) private var router

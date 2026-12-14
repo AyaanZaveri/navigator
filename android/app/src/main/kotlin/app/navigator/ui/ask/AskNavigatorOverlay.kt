@@ -174,6 +174,7 @@ internal fun Modifier.askGlass(shape: Shape, target: BlurTarget?): Modifier {
 internal fun Modifier.askBlockTaps(): Modifier =
   pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } }
 
+// parity: ask.overlay
 /**
  * Ask Navigator as on the web, ported from `AskNavigatorOverlay.swift`: a
  * floating glass composer above the keyboard, with the conversation in a

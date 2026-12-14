@@ -1,0 +1,164 @@
+# Feature parity: iOS and Android
+
+This file lists every user-facing feature of the two native apps: the Swift app in [`apple/`](../apple) and the Kotlin app in [`android/`](../android). The Expo app in `mobile/` is not tracked. The process that keeps this file correct is in [README.md](README.md).
+
+Status values:
+
+- `yes`: the feature works on this platform.
+- `partial`: some of the feature works. The Notes column says what is missing.
+- `no`: the feature is missing and should come. This is a gap.
+- `skip`: the feature stays off this platform on purpose. The Notes column says why.
+
+Each `yes` or `partial` cell needs a `// parity: <id>` comment in that app's code, at the main type or function of the feature. `python3 scripts/parity.py check` enforces this, and `python3 scripts/parity.py gaps` lists the gaps.
+
+## Account
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `account.password-sign-in` | Sign in with server, user and password | yes | yes | |
+| `account.quick-connect` | Sign in with a Quick Connect code | yes | yes | |
+| `account.authorize-device` | Approve another device's Quick Connect code | yes | yes | |
+| `account.sign-out` | Sign out | yes | yes | |
+| `account.multiple-servers` | Saved accounts and servers, with a switcher | no | no | Streamyfin has this, with PIN protection. |
+| `account.custom-headers` | Custom request headers for a reverse proxy | no | no | For Cloudflare Zero Trust and similar. Streamyfin has this. |
+| `account.local-address` | Switch to the server's local address on the home network | no | no | Streamyfin has this. |
+
+## Home
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `home.hero` | Hero carousel | yes | yes | |
+| `home.rails` | Home rails and pull to refresh | yes | yes | |
+| `home.continue-watching-menu` | Card menu: go to the title, remove from Continue Watching | yes | yes | |
+| `home.library-only` | Only library titles on Home | yes | yes | |
+
+## Title
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `title.page` | Title page for movies and shows | yes | yes | |
+| `title.episodes` | Season picker and episode carousel | yes | yes | |
+| `title.cast` | Credits and cast rail | yes | yes | |
+| `title.recommendations` | More like this | yes | yes | |
+| `title.mark-watched` | Mark watched and unwatched | yes | yes | |
+| `title.shuffle` | Shuffle episodes | yes | yes | |
+| `title.like` | Like (stored on the device) | yes | yes | |
+| `title.networks` | Facts, badges and network marks | yes | yes | |
+| `title.catalog` | Page for a catalog title that is not in the library | yes | yes | |
+| `title.server-favorite` | Jellyfin favorites, synced with the server | no | no | `JellyfinService.setFavorite` exists in both cores, but no screen uses it. |
+| `title.trailers` | Play a trailer | no | no | |
+
+## Search and browse
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `search.titles` | Search with All, Movies and TV shows filters | yes | yes | |
+| `browse.library-grid` | Library page with a grid, sort and filters | no | no | Libraries show only as Home rails. Streamyfin has per-library sort and filters. |
+| `browse.genres` | Browse by genre | no | no | |
+| `browse.collections` | Collections (box sets) | no | no | |
+| `browse.playlists` | Playlists: view, add to, reorder | no | no | |
+| `browse.requests` | Request missing titles through Seerr (Jellyseerr) | no | no | Streamyfin's most used extra. |
+| `browse.live-tv` | Live TV and guide | no | no | |
+
+## Streams
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `streams.picker` | Stream and version picker | yes | yes | This is also the version chooser on the title page. |
+| `streams.filters` | Stream filters | yes | yes | |
+
+## Downloads
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `downloads.screen` | Downloads list and queue | yes | yes | |
+| `downloads.offline-title` | Downloaded title page that works offline | yes | yes | |
+| `downloads.episode-batch` | Download several episodes at once | yes | yes | |
+| `downloads.storage` | Storage use in Settings | yes | yes | |
+| `downloads.network-policy` | Wait for Wi-Fi, pause in Low Data Mode | yes | yes | |
+| `downloads.background` | Downloads continue in the background | yes | yes | |
+| `downloads.notifications` | Download progress notification | no | yes | iOS could use a Live Activity. |
+| `downloads.transcoded` | Download at a lower quality (server transcode) | no | no | Streamyfin has this. |
+
+## Player
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `player.engine` | Main engine | yes | yes | iOS: AetherEngine. Android: Media3 with the Jellyfin FFmpeg audio decoder. |
+| `player.engine-fallback` | One fallback to the server's HLS transcode | yes | yes | |
+| `player.tracks` | Audio and subtitle drawer | yes | yes | |
+| `player.remembered-tracks` | Remember track choices per series | yes | yes | |
+| `player.subtitle-text` | Text subtitles in the Navigator style | yes | yes | |
+| `player.subtitle-bitmap` | Picture subtitles (PGS, DVB) | yes | partial | Android lets Media3 draw them, so they do not use the Navigator placement rules. |
+| `player.subtitle-external` | External subtitle files | yes | yes | |
+| `player.audio-delay` | Audio delay | yes | no | `ExoPlayerEngine.setAudioDelay` does nothing. |
+| `player.subtitle-delay` | Subtitle delay | yes | no | `ExoPlayerEngine.setSubtitleDelay` does nothing. |
+| `player.speed` | Speed menu | yes | yes | |
+| `player.hold-speed` | Hold for 2x speed | yes | yes | |
+| `player.double-tap-seek` | Double-tap to seek, with feedback | yes | yes | |
+| `player.brightness-volume` | Swipe for brightness and volume | yes | yes | |
+| `player.scrub-keyframes` | Scrub previews from the file's keyframes | yes | yes | |
+| `player.scrub-trickplay` | Scrub previews from Jellyfin trickplay | yes | yes | |
+| `player.scrub-fallback` | Scrub previews when the origin cannot be read | yes | partial | iOS falls back to AetherEngine thumbnails. Android has no engine thumbnail tier. |
+| `player.chapters` | Chapters drawer | yes | yes | Android reads Matroska chapters itself. |
+| `player.skip-segments` | Skip intro, recap and credits | yes | yes | |
+| `player.up-next` | Up Next card and autoplay | yes | yes | |
+| `player.still-watching` | Ask if still watching | yes | yes | |
+| `player.prefetch` | Load before you press Play | yes | yes | |
+| `player.progress-report` | Resume point and progress reports | yes | yes | |
+| `player.pip` | Picture in Picture | yes | yes | |
+| `player.background-audio` | Audio continues in the background | yes | yes | |
+| `player.system-controls` | Lock screen and system media controls | yes | yes | |
+| `player.airplay` | AirPlay | yes | skip | Apple only. Android needs `player.cast`. |
+| `player.cast` | Google Cast (Chromecast) | no | no | |
+| `player.video-fit` | Cycle fit, fill and stretch | yes | yes | |
+| `player.orientation` | Landscape in the player on phones | yes | yes | |
+| `player.offline` | Play a download offline | yes | yes | |
+| `player.quality-picker` | Streaming quality in the player | yes | yes | |
+| `player.error-retry` | Error state with Try again | yes | yes | |
+| `player.loading-view` | Loading screen with artwork | yes | yes | |
+| `player.subtitle-search` | Search and download subtitles (OpenSubtitles) | no | no | Streamyfin has this. |
+| `player.sleep-timer` | Sleep timer | no | no | |
+| `player.pinch-zoom` | Pinch to zoom the picture | no | no | |
+| `player.swipe-seek` | Swipe sideways to seek | no | no | |
+| `player.screen-lock` | Lock the controls against touches | no | no | |
+| `player.audio-boost` | Dialogue boost and volume boost | no | no | |
+| `player.syncplay` | SyncPlay (watch together) | no | no | |
+
+## Ask Navigator
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `ask.overlay` | Ask Navigator chat | yes | yes | |
+| `ask.actions` | Tools that open and play titles | yes | yes | |
+| `ask.engine` | On-device model | yes | yes | iOS: Apple Intelligence. Android: Gemini Nano through ML Kit. |
+| `ask.page-context` | Ask about the title on screen | yes | yes | |
+| `ask.availability` | Message when the model is not available | yes | yes | |
+
+## Settings
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `settings.appearance` | Appearance: system, light, dark | yes | yes | |
+| `settings.haptics` | Haptic feedback | yes | yes | |
+| `settings.liquid-glass` | Liquid Glass | yes | skip | An Apple system material. Android draws its own blur. |
+| `settings.playback` | Autoplay, still watching, skip actions, online skip timings, prefetch, trickplay | yes | yes | |
+| `settings.streaming-quality` | Streaming quality | yes | yes | |
+| `settings.languages` | Audio and subtitle language, subtitle mode, remember choices | yes | yes | |
+| `settings.subtitle-appearance` | Subtitle size, color, outline and reset | yes | yes | |
+| `settings.metadata-sources` | Metadata provider, TMDB token, MDBList key | yes | yes | |
+| `settings.licenses` | Licenses | yes | yes | |
+| `settings.version` | App version | yes | yes | |
+
+## Platform
+
+| ID | Feature | iOS | Android | Notes |
+| --- | --- | --- | --- | --- |
+| `platform.splash` | Launch screen and splash reveal | yes | yes | |
+| `platform.tab-shell` | Tab bar shell | yes | yes | |
+| `platform.large-screen` | Tablet layout, rotation and window resize | yes | partial | Android locks the activity to portrait and adapts only the title page. |
+| `platform.tv` | TV app | partial | no | tvOS guards exist in the Swift app. TV is not a focus. |
+| `platform.predictive-back` | Predictive back with the title page shrink | skip | yes | Android only. iOS uses its own back swipe. |
+| `platform.deep-links` | Open a title from a link | no | no | |
+| `platform.widgets` | Home screen widgets | no | no | |
+| `dev.launch-hooks` | Debug launch arguments: play an item, fake segments, start time | yes | no | Android has the `debugFakeSegments` hook point but no implementation. |

@@ -31,6 +31,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
+// parity: ask.actions
 /** Which part of a title to play. All null plays a movie, or continues a show where the person is. */
 private data class AskPlayRequest(
   val season: Int?,

@@ -200,6 +200,7 @@ public final class AetherPlayerEngine: PlayerEngine {
         tick()
     }
 
+    // parity: player.subtitle-delay
     public func setSubtitleDelay(_ seconds: Double) {
         let value = PlayerSyncMath.normalize(seconds)
         subtitleDelay = value
@@ -211,6 +212,7 @@ public final class AetherPlayerEngine: PlayerEngine {
         tick()
     }
 
+    // parity: player.audio-delay
     public func setAudioDelay(_ seconds: Double) {
         let value = PlayerSyncMath.normalize(seconds)
         guard value != audioDelay || engine.audioDelaySeconds != value else { return }

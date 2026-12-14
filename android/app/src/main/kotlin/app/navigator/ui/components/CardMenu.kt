@@ -94,6 +94,7 @@ import kotlinx.coroutines.launch
 
 // MARK: host
 
+// parity: home.continue-watching-menu
 /**
  * The layer above the app's pages where [AnchoredMenu]s and held card
  * menus draw, ported from mobile's `useAnchoredMenuHost` portal and

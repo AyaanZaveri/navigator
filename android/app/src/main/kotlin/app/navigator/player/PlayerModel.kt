@@ -129,9 +129,11 @@ class PlayerModel(
   private var scrubbing = false
   private var scrubTime: Double? = null
   private var seekFeedback: SeekFeedback? = null
+  // parity: player.hold-speed
   private var speedBoost = false
   private var speedMenuOpen = false
   private var showTotalDuration = false
+  // parity: player.progress-report
   private var progressed = false
 
   // skip segments
@@ -338,6 +340,7 @@ class PlayerModel(
     }
   }
 
+  // parity: player.error-retry
   /** The Retry button after a failure. */
   fun retry() {
     startTask?.cancel()
@@ -416,6 +419,7 @@ class PlayerModel(
 
   private fun nowPlaying(): PlayerNowPlaying = PlayerNowPlaying(title = title.title, subtitle = title.metadataLine, artwork = title.artwork)
 
+  // parity: player.engine-fallback
   /**
    * Direct play first, as AetherEngine does in Swift. A stream ExoPlayer
    * cannot open falls back to the server's HLS with the AVPlayer profile.

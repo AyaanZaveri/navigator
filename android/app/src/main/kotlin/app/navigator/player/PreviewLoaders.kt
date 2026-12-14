@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+// parity: player.scrub-fallback
 /**
  * One decoded scrub or chapter thumbnail. Holds its pixel dimensions
  * alongside the Compose image so JVM tests can exercise preview rules

@@ -5,6 +5,7 @@ import SwiftUI
 // The skip pill and the Up Next card, at the bottom trailing edge of the
 // player. Plan: apple/docs/skip-and-next-episode.md, section 3.
 
+// parity: player.skip-segments
 /// "Skip intro" in a glass capsule, which turns into "Undo" for 5 seconds
 /// after an auto-skip. It stays in the tree while its prompt exists and
 /// fades with `visible`, so it can leave with its label. Sized by the
@@ -90,6 +91,7 @@ private struct IconBlur: ViewModifier {
     func body(content: Content) -> some View { content.blur(radius: radius) }
 }
 
+// parity: player.up-next
 /// The next episode, offered from the credits: "S1 E3 · Title" with Watch
 /// credits, and its still with a play button in a draining ring on the
 /// trailing side, where the thumb rests. With autoplay off

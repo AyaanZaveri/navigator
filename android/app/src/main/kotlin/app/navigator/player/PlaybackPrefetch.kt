@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+// parity: player.prefetch
 /**
  * Starts playback before Play is pressed: the server's playback lookup,
  * then the file's opening bytes in the player's disk cache. Ported from

@@ -12,6 +12,7 @@ import app.navigator.platform.HapticsService
 import app.navigator.ui.components.groupedSection
 import java.text.Collator
 
+// parity: settings.languages
 /**
  * Server-synced language preferences, ported from
  * `AudioSubtitleSettingsSection.swift`. The last known values are cached

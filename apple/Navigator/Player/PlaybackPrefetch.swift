@@ -4,6 +4,7 @@ import NavigatorKit
 import OSLog
 import NavigatorPlayer
 
+// parity: player.prefetch
 /// Starts playback before Play is pressed: the server's playback lookup,
 /// then the file's opening bytes in AetherEngine.
 ///

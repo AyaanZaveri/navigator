@@ -3,6 +3,7 @@ import Foundation
 import ImageIO
 import NavigatorKit
 
+// parity: player.scrub-trickplay
 @MainActor
 final class TrickplayPreviewLoader {
     let variant: TrickplaySource.Variant

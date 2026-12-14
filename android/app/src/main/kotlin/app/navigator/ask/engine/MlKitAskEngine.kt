@@ -47,6 +47,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 private const val LOG_TAG = "AskMlKit"
 
+// parity: ask.engine
 /**
  * Gemini Nano through ML Kit's Prompt API and the AICore system service:
  * the Android match for Apple's `SystemLanguageModel`. The system ships

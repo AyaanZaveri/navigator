@@ -606,6 +606,7 @@ private fun PlayerWindowEffects(activity: Activity?) {
   val view = LocalView.current
   DisposableEffect(activity) {
     val window = activity?.window
+    // parity: player.orientation
     val previousOrientation = activity?.requestedOrientation
     if (activity != null && activity.resources.configuration.smallestScreenWidthDp < TABLET_SMALLEST_WIDTH_DP) {
       activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -638,6 +639,7 @@ private fun rememberVideoSize(player: Player?): VideoSize {
   return size
 }
 
+// parity: player.video-fit
 /** The video surface keeps Media3's picture subtitles aligned with the video. */
 @OptIn(UnstableApi::class)
 @Composable
@@ -725,6 +727,7 @@ private val HiddenNativeText = CaptionStyleCompat(
   null,
 )
 
+// parity: player.subtitle-bitmap
 /** The subtitle baseline or its raised position above the controls, as a share of the height. */
 internal fun subtitleBottomFraction(layout: PlayerLayoutMetrics, height: Double, raised: Boolean): Float {
   if (height <= 0) return 0.08f

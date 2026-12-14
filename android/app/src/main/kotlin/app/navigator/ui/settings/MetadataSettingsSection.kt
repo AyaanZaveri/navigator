@@ -22,6 +22,7 @@ import app.navigator.ui.components.SubtitleRow
 import app.navigator.ui.components.groupedSection
 import app.navigator.ui.theme.NavigatorTheme
 
+// parity: settings.metadata-sources
 /** What the metadata section shows, gathered from `MetadataSettings` and the screen. */
 internal data class MetadataSectionState(
   val status: MetadataSettings.Status,

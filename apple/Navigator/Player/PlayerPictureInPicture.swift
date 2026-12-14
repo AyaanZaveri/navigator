@@ -2,6 +2,7 @@ import AVKit
 import NavigatorPlayer
 import Observation
 
+// parity: player.pip
 /// Picture in Picture for the engine's current picture. AetherEngine swaps
 /// between its native layer and its software source as the route changes,
 /// so the controller is rebuilt whenever the engine's source changes. The

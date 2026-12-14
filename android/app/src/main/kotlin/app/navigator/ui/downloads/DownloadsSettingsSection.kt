@@ -19,6 +19,7 @@ import app.navigator.ui.settings.valueRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+// parity: downloads.storage
 /** The storage figures the Downloads settings section shows, already formatted. */
 data class DownloadsStorage(
   /** "5.74 GB", the space the signed-in account's files use. */

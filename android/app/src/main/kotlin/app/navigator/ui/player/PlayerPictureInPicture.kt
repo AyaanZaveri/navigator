@@ -25,6 +25,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.util.Consumer
 import app.navigator.R
 
+// parity: player.pip
 private const val ACTION_CONTROL = "app.navigator.player.PICTURE_IN_PICTURE_CONTROL"
 private const val EXTRA_PLAY = "play"
 

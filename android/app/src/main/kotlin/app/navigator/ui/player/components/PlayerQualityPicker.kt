@@ -43,6 +43,7 @@ import app.navigator.core.StreamingQuality
 import app.navigator.platform.LocalHaptics
 import app.navigator.ui.theme.NavigatorTheme
 
+// parity: player.quality-picker
 /**
  * The streaming quality choice in the tracks drawer's Video section, as
  * `PlayerQualityPicker.swift` keeps it in the drawer instead of adding a

@@ -16,6 +16,7 @@ import kotlin.math.max
  * screen keeps it while each `PlayerModel` plays one item.
  */
 class PlayerRun(preset: StillWatchingPreset) {
+  // parity: player.still-watching
   /** Counts automatic advances and the time since the last input. */
   val stillWatching: StillWatching = StillWatching(preset = preset)
 

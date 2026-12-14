@@ -137,6 +137,7 @@ class TitleModel(
     viewModelScope.launch { load(service, metadata, warmOnly = true) }
   }
 
+  // parity: title.like
   fun toggleLike() {
     val liked = !current.liked
     _state.update { it.copy(liked = liked) }
@@ -168,6 +169,7 @@ class TitleModel(
     return pick.item
   }
 
+  // parity: title.mark-watched
   fun toggleWatched(service: JellyfinService?, metadata: MetadataClient) {
     service ?: return
     val watched = !current.isWatched
@@ -368,6 +370,7 @@ class TitleModel(
         applied.copy(details = applied.details?.copy(rottenTomatoesRating = rating), loadingCatalog = false)
       }
       coroutineScope {
+        // parity: title.recommendations
         val similar = async { runCatchingCancellable { metadata.related(loaded) }.getOrNull().orEmpty() }
         val facts = loaded.tmdbID
         if (current.isSeries && facts != null) loadSeasonFacts(metadata, facts, current.season)

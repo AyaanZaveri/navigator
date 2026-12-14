@@ -96,6 +96,7 @@ enum class SignInPresentation {
   dialog,
 }
 
+// parity: account.password-sign-in
 /**
  * The Jellyfin mark and heading over the sign-in form, ported from
  * `SignInView.swift` (`mobile/components/details/jellyfin-sign-in.tsx`).

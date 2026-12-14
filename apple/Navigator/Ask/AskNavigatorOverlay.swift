@@ -2,6 +2,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: ask.overlay
 /// Ask Navigator as on the web: a floating glass composer above the
 /// keyboard, with the conversation in a glass panel over it. The screen it
 /// opened from stays dimmed behind, and a tap there closes it.
@@ -490,6 +491,7 @@ private struct AskResultRow: View {
     }
 }
 
+// parity: ask.availability
 private struct AskUnavailableView: View {
     let availability: AskAvailability
 

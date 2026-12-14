@@ -57,6 +57,7 @@ import app.navigator.ui.theme.NavigatorTheme
 import kotlin.math.abs
 import kotlin.math.max
 
+// parity: player.speed
 /**
  * The playback speed control: a chrome circle with a gauge, or the rate
  * when it is not 1x, that opens a compact glass menu of plain rates

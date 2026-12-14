@@ -56,6 +56,7 @@ object PlayerSeekFeedbackMetrics {
     max(horizontalInset + diameter / 2, width * sideFraction)
 }
 
+// parity: player.double-tap-seek
 /**
  * Double-tap seek feedback, the iOS effect drawn in the Android player's
  * look: a glass circle (the video blurred under a dark veil, as every

@@ -85,6 +85,7 @@ fun Modifier.playerAnchored(trailing: Dp, centerFromBottom: Dp): Modifier =
       layout(placeable.width, placeable.height + below) { placeable.place(0, 0) }
     }
 
+// parity: player.skip-segments
 /** The pill label for each skip kind, in sentence case. */
 @Composable
 fun skipLabel(kind: SkipSegment.Kind): String = stringResource(
@@ -157,6 +158,7 @@ fun PlayerSkipPill(
   }
 }
 
+// parity: player.up-next
 /** Card sizes from `PlayerUpNextCard` in `PlayerUpNext.swift`. */
 object PlayerUpNextMetrics {
   val padding: Dp = 14.dp

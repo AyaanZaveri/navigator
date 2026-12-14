@@ -2,6 +2,8 @@
 
 A SwiftUI prototype of Navigator for iPhone, iPad and Apple TV. It signs in to a Jellyfin server, shows Home, and plays video. The migration plan is in [PLAN.md](PLAN.md).
 
+The Kotlin app in [`../android`](../android) ports this app. Feature parity between the two is tracked in [`../parity`](../parity/README.md). Run `python3 scripts/parity.py check` from the repository root before you commit, and end a commit that changes only `apple/` with a `Parity:` trailer.
+
 ## Layout
 
 | Path | What it holds |

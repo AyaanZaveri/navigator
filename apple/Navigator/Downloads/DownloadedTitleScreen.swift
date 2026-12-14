@@ -2,6 +2,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: downloads.offline-title
 /// A downloaded movie or show, laid out like its title page: the backdrop,
 /// logo, type and genres, the fact chips, Play, the synopsis and credits,
 /// then the season menu over one rail. The rail holds only the saved

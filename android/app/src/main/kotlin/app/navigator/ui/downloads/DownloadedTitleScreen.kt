@@ -162,6 +162,7 @@ import app.navigator.ui.title.TitleState
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
+// parity: downloads.offline-title
 /**
  * A downloaded movie or show (`Route.DownloadedTitle`), laid out like its
  * title page, ported from `DownloadedTitleScreen.swift`: the backdrop and

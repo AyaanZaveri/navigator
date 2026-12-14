@@ -2,6 +2,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: downloads.background
 extension AppModel {
     /// The signed-in account that owns local downloads, or nil when signed out.
     var downloadAccount: DownloadAccount? { service?.downloadAccount }

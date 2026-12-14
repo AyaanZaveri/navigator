@@ -3,6 +3,7 @@ import QuartzCore
 import SwiftUI
 import UIKit
 
+// parity: platform.splash
 /// The launch handoff. The launch screen shows the still mark (`LaunchMark`);
 /// this view starts in that exact state. While the session restores, the
 /// needle settles like a compass and the play button holds still. Once the app

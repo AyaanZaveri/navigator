@@ -16,6 +16,7 @@ import app.navigator.core.HapticEffect
 import app.navigator.core.HapticFeedback
 import app.navigator.core.HapticPerformer
 
+// parity: settings.haptics
 /** One primitive in a composed haptic: what to play, how strong, and the pause before it. */
 data class HapticStep(val primitive: Int, val scale: Float, val delayMillis: Int = 0)
 

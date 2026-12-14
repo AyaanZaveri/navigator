@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: settings.languages
 /// Server-synced language preferences and the last known values for downloads.
 struct AudioSubtitleSettingsSection: View {
     @Environment(AppModel.self) private var model

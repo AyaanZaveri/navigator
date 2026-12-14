@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: title.catalog
 /// A Search or catalog title. It need not be in the library, and there
 /// need not be a signed-in server.
 ///

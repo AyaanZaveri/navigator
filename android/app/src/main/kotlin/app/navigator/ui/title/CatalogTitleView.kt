@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+// parity: title.catalog
 /**
  * A Search or catalog title, ported from `CatalogTitleView.swift`. It need
  * not be in the library, and there need not be a signed-in server.

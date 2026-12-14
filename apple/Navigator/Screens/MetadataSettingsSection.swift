@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: settings.metadata-sources
 /// The metadata source, as a list of options with a checkmark, and a row per
 /// API key that opens `MetadataCredentialView`.
 struct MetadataSettingsSection: View {

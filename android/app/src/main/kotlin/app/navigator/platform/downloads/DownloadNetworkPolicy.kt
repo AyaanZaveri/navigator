@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+// parity: downloads.network-policy
 /**
  * What the default network is, in the words the transport configuration
  * uses. `constrained` stands in for iOS Low Data Mode: on Android that is

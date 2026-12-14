@@ -38,6 +38,7 @@ final class TitleModel {
     /// The public catalog entry, for a title with no library item.
     let catalog: CatalogEntry?
     private(set) var loadingCatalog = false
+    // parity: title.like
     private(set) var liked: Bool
     /// The library title uses the server's details only (Jellyfin source).
     private(set) var usesLibraryMetadata = false
@@ -154,6 +155,7 @@ final class TitleModel {
 
     // MARK: Watched
 
+    // parity: title.mark-watched
     /// True when the server marks the whole title played. A change shows at
     /// once and stays until the server's copy reloads.
     var isWatched: Bool { watchedOverride ?? details?.userData.isPlayed ?? false }
@@ -226,6 +228,7 @@ final class TitleModel {
         // A Rotten Tomatoes score adds a badge. It never replaces the
         // server's details, so it can load after them.
         async let rating: Void = usesLibraryMetadata ? loadRating(metadata: metadata) : ()
+        // parity: title.recommendations
         async let similar: Void = loadRelated(service: service)
         _ = await (rating, similar)
         save(scope: scope, revision: revision)

@@ -5,6 +5,7 @@ import CoreHaptics
 import UIKit
 #endif
 
+// parity: settings.haptics
 /// Plays haptics for committed actions, and only while the Haptic feedback
 /// setting is on. Read it from the environment:
 ///

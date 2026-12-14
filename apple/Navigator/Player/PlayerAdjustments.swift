@@ -14,6 +14,7 @@ enum PlayerAdjustKind: Equatable {
 }
 
 #if os(iOS)
+// parity: player.brightness-volume
 /// Screen brightness and media volume from vertical swipes on the video.
 ///
 /// Brightness is the screen's own, so it goes back to the value from before

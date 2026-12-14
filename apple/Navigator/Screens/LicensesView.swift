@@ -181,6 +181,7 @@ struct BundledLicense: Identifiable, Sendable {
     }
 }
 
+// parity: settings.licenses
 /// The open source list as a grouped list: one section per group and a row
 /// per item with its logo, version and license. Pushed with `Route.licenses`.
 struct LicensesView: View {

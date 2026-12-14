@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.core.content.ContextCompat
 
+// parity: downloads.notifications
 /**
  * Asks for `POST_NOTIFICATIONS` on Android 13 and later, from the tap that
  * starts a download. That is the moment the notification starts to matter:

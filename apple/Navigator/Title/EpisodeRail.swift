@@ -6,6 +6,7 @@ import UIKit
 
 // MARK: Rail
 
+// parity: title.episodes
 /// The season menu and the selected season's episode cards
 /// (`episode-rail.tsx`). The rail starts at the gutter and scrolls through
 /// it to the window edge. It moves on its own only for the episode route

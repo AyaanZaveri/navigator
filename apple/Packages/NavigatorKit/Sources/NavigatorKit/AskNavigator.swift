@@ -5,6 +5,7 @@ import Foundation
 // title, decides when a name is ambiguous and formats facts, because the
 // small model gets those wrong (see apple/Evals/AskNavigatorOnDevice).
 
+// parity: ask.engine
 /// A title as a person named it, with the year they gave, if any.
 public struct AskTitleQuery: Hashable, Sendable {
     public var name: String

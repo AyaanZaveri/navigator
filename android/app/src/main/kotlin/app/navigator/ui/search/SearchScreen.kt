@@ -111,6 +111,7 @@ import app.navigator.ui.theme.TypeRole
 import app.navigator.ui.theme.rememberLayoutMetrics
 import kotlinx.coroutines.launch
 
+// parity: search.titles
 /**
  * The Search tab root, ported from `SearchView.swift`.
  *

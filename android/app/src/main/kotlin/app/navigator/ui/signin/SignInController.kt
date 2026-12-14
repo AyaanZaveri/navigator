@@ -30,6 +30,7 @@ interface SignInBackend {
   /** The Jellyfin server behind what the person typed. */
   suspend fun resolveServer(address: String): ResolvedServer
 
+  // parity: account.quick-connect
   /** True when the server offers Quick Connect. */
   suspend fun isQuickConnectEnabled(server: ResolvedServer): Boolean
 

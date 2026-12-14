@@ -120,6 +120,7 @@ private class OkHttpTrickplaySheetLoader(
   }
 }
 
+// parity: player.scrub-trickplay
 /**
  * Scrub preview source backed by Jellyfin 10.9+ trickplay tile sheets.
  *

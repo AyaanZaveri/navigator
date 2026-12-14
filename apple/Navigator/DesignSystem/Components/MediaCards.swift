@@ -204,6 +204,7 @@ struct MediaCard: View {
         withAnimation(reduceMotion ? nil : Motion.reveal) { foundArtwork = found }
     }
 
+    // parity: home.continue-watching-menu
     @ViewBuilder private var menu: some View {
         Button(action: open) {
             Label(detailsLabel, systemImage: "info.circle")

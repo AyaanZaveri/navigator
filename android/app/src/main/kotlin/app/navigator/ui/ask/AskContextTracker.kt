@@ -12,6 +12,7 @@ import app.navigator.core.MediaKind
 import app.navigator.ui.title.TitleState
 import java.util.UUID
 
+// parity: ask.page-context
 /**
  * The titles on screen that Ask Navigator can talk about, newest first,
  * ported from `AskContextTracker` in `AskNavigatorTab.swift`. Each title

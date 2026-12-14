@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: search.titles
 struct SearchView: View {
     @Environment(AppModel.self) private var model
     @Environment(AppRouter.self) private var router

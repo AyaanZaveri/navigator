@@ -4,6 +4,7 @@ import ImageIO
 import NavigatorKit
 import Observation
 
+// parity: player.scrub-fallback
 /// Seek-bar previews, ported from `mobile/lib/scrub-preview.ts` and
 /// `playback-preview.ts`.
 ///

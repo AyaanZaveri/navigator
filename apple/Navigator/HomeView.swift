@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: home.rails
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(PlaybackController.self) private var playback

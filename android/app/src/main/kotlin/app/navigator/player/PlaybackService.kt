@@ -12,6 +12,7 @@ import androidx.media3.session.SessionToken
 import app.navigator.MainActivity
 import com.google.common.util.concurrent.ListenableFuture
 
+// parity: player.background-audio
 /**
  * The media session for the player on screen: media keys, Bluetooth and
  * headset buttons, the system media controls and their notification. The
@@ -69,6 +70,7 @@ class PlaybackService : MediaSessionService() {
   }
 }
 
+// parity: player.system-controls
 /** Connects the screen's current player to [PlaybackService]. Main thread only. */
 object PlayerSessionBridge {
   internal var player: Player? = null

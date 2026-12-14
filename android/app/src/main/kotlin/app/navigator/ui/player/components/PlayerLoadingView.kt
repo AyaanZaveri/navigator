@@ -90,6 +90,7 @@ object PlayerLoadingMotion {
   val barEasing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 }
 
+// parity: player.loading-view
 /**
  * Shown until the first frame: the full-bleed backdrop under an even dark
  * scrim, the centered title wordmark breathing slowly, and a thin 3dp

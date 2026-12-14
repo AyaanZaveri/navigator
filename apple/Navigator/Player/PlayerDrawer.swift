@@ -1,6 +1,7 @@
 import NavigatorPlayer
 import SwiftUI
 
+// parity: player.tracks
 /// The floating right drawer for audio and subtitle tracks and chapters.
 /// Ported from `mobile/components/playback/player-drawer.tsx`.
 struct PlayerDrawer: View {
@@ -179,6 +180,7 @@ struct PlayerDrawer: View {
 
     // MARK: Chapters
 
+    // parity: player.chapters
     @ViewBuilder private var chapters: some View {
         let list = model.chapters
         let current = PlayerTimelineMath.activeChapterIndex(list, currentTime: model.effectiveTime)

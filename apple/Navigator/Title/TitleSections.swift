@@ -12,6 +12,7 @@ struct TitleActions: View {
     let detail: String?
     let isLoading: Bool
     let canPlay: Bool
+    // parity: title.shuffle
     let showsShuffle: Bool
     let canShuffle: Bool
     let liked: Bool
@@ -278,6 +279,7 @@ private struct SynopsisPressStyle: ButtonStyle {
 
 // MARK: Credits
 
+// parity: title.cast
 /// Creator, Director and Writer beside a label column as wide as
 /// the longest label. The block fills the content column and reads from the
 /// leading edge, even on phones where the facts above it are centered. At

@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: account.authorize-device
 /// Approves another device's Quick Connect code for the signed-in user
 /// (`Route.authorizeDevice`, from the Jellyfin section of Settings). A
 /// grouped form: the code field, then the Authorize button. The footer

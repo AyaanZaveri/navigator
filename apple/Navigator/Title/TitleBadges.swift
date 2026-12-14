@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: title.networks
 /// The title facts under the wordmark (`title-metadata-badges.tsx`): the
 /// release, the season count or runtime, the IMDb and Rotten Tomatoes
 /// scores and the age rating, as wrapping chips. The stream page reuses it

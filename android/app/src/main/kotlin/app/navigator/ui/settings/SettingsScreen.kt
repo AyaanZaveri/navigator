@@ -92,6 +92,7 @@ fun SettingsScreen() {
   val autoplay by viewModel.server.autoplay.collectAsStateWithLifecycle()
   val tracks by viewModel.server.tracks.collectAsStateWithLifecycle()
   val quickConnectEnabled by viewModel.server.quickConnectEnabled.collectAsStateWithLifecycle()
+  // parity: account.sign-out
   val signOut by viewModel.signOut.collectAsStateWithLifecycle()
   SettingsContent(
     appModel = container.appModel,
@@ -133,6 +134,7 @@ private fun SettingsContent(
 
   val service by appModel.service.collectAsStateWithLifecycle()
   val homeLibraryOnly by appModel.homeLibraryOnly.collectAsStateWithLifecycle()
+  // parity: settings.appearance
   val appearance by appSettings.appearance.collectAsStateWithLifecycle()
   val hapticsEnabled by appSettings.hapticsEnabled.collectAsStateWithLifecycle()
   val subtitleSize by appSettings.subtitleSize.collectAsStateWithLifecycle()
@@ -280,6 +282,7 @@ private fun SettingsContent(
   SignInSheet(visible = showsSignIn && session == null, onDismiss = { showsSignIn = false })
 }
 
+// parity: home.library-only
 /**
  * The Jellyfin account: the server and user, Authorize a device when the
  * server offers Quick Connect, and the Home catalog choice. Signed out, one
@@ -360,6 +363,7 @@ private fun JellyfinTile() {
 /** The host of a server address, for the account line ("demo.jellyfin.org"). */
 internal fun hostOf(server: String): String? = runCatching { URI(server).host }.getOrNull()?.takeIf { it.isNotEmpty() }
 
+// parity: settings.version
 /** Licenses, the app version and the TMDB attribution. */
 private fun LazyListScope.aboutSection(resources: Resources, onLicenses: () -> Unit) {
   // TODO(tmdb-logo): show the TMDB logo above the attribution once it is added as a drawable.

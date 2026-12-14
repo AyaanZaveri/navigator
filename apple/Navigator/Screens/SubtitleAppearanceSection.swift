@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: settings.subtitle-appearance
 /// Text size, color and outline for text subtitles, with a live preview.
 /// The same choices as the web player's subtitle appearance settings
 /// (`components/subtitle-settings.tsx`), saved on this device.

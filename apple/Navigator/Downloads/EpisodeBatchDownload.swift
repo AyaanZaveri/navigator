@@ -2,6 +2,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: downloads.episode-batch
 /// Saves several episodes of a show as one release ("Match selected
 /// release"), on the same Streams page as a single download.
 ///

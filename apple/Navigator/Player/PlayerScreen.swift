@@ -2,6 +2,7 @@ import NavigatorKit
 import NavigatorPlayer
 import SwiftUI
 
+// parity: platform.tv
 /// The full-screen player. Presented from `RootView` for any
 /// `PlaybackRequest`; it fades in and out over the app, as the mobile player
 /// does.

@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+// parity: player.chapters
 /**
  * Chapters stored inside the file, for servers that send none. The iOS
  * player reads these through AVFoundation or FFmpeg; media3 has no chapter

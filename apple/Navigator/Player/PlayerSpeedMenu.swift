@@ -2,6 +2,7 @@ import NavigatorPlayer
 import SwiftUI
 import UIKit
 
+// parity: player.speed
 /// The playback speed control: a glass circle with a gauge, or the speed
 /// when it is not 1×, that opens the system menu. The trigger keeps the SF
 /// Symbol `gauge.with.needle`, as the mobile app's native iOS menu does.

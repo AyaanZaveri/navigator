@@ -32,6 +32,7 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.OkHttpClient
 
+// parity: player.engine
 /**
  * The Android engine: Media3 ExoPlayer with Jellyfin's FFmpeg audio
  * decoder, set up as the Expo app's `patch-expo-video-android.cjs` did.
@@ -163,6 +164,7 @@ class ExoPlayerEngine(
         if (!group.isTrackSupported(index)) continue
         val format = group.getTrackFormat(index)
         val id = groupIndex * 1000 + index
+        // parity: player.subtitle-external
         val external = external(format)
         result += PlayerTrack(
           id = id,

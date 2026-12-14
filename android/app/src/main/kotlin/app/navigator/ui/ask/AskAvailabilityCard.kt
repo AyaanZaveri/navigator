@@ -25,6 +25,7 @@ import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
 import app.navigator.ui.theme.TypeRole
 
+// parity: ask.availability
 /**
  * What the overlay shows while Ask Navigator cannot answer yet, ported
  * from `AskUnavailableView`: Swift waits for Apple's model, Android for

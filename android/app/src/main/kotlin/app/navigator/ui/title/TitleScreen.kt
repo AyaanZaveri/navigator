@@ -137,6 +137,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+// parity: title.page
 /**
  * A movie or show page (`mobile/components/details/media-detail-screen.tsx`),
  * ported from `TitleScreen.swift`, for `Route.Movie`, `Route.Series`,

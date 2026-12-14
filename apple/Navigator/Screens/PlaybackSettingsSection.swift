@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: settings.playback
 /// Playback settings: the server's next-episode autoplay, the still
 /// watching check, what to do with each kind of skip segment, and
 /// online skip timings. Plan: apple/docs/skip-and-next-episode.md, section 4.

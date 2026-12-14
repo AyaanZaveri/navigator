@@ -35,6 +35,7 @@ import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Radius
 
+// parity: settings.subtitle-appearance
 /** The subtitle look Settings shows, collected from `AppSettings`. */
 internal data class SubtitleAppearanceValues(
   val size: SubtitleSize,

@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: settings.liquid-glass
 @main
 struct NavigatorApp: App {
     @UIApplicationDelegateAdaptor(NavigatorAppDelegate.self) private var appDelegate

@@ -4,6 +4,7 @@ import NavigatorPlayer
 import Observation
 import SwiftUI
 
+// parity: player.engine
 /// One playback: the engine, the server session and reports, and the chrome
 /// state the overlay draws. Ported from `mobile/components/playback/player-overlay.tsx`.
 @MainActor
@@ -27,6 +28,7 @@ final class PlayerModel {
     }
 
     let item: MediaItem
+    // parity: player.offline
     private let downloadID: UUID?
     /// The version to play, or nil for the server's default.
     private(set) var mediaSourceID: String?
@@ -55,8 +57,10 @@ final class PlayerModel {
     private(set) var scrubbing = false
     private(set) var scrubTime: Double?
     private(set) var seekFeedback: SeekFeedback?
+    // parity: player.hold-speed
     private(set) var speedBoost = false
     var showTotalDuration = false
+    // parity: player.progress-report
     private(set) var progressed = false
 
     let scrubPreviews = ScrubPreviewLoader()
@@ -253,6 +257,7 @@ final class PlayerModel {
         }
     }
 
+    // parity: player.error-retry
     func retry() {
         startTask?.cancel()
         startTask = nil
@@ -310,6 +315,7 @@ final class PlayerModel {
         beginOpen()
     }
 
+    // parity: player.engine-fallback
     private func open(preferAether: Bool) async {
         #if os(iOS)
         if let downloadID {
@@ -766,6 +772,7 @@ final class PlayerModel {
         bumpAutoHide()
     }
 
+    // parity: player.video-fit
     func cycleVideoFit() {
         guard let engine else { return }
         engine.videoFit = engine.videoFit.next

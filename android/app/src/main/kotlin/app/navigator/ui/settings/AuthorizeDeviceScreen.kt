@@ -109,6 +109,7 @@ private val CodeDigits = InputTransformation {
   if (digits != asCharSequence().toString()) replace(0, length, digits)
 }
 
+// parity: account.authorize-device
 /**
  * The Quick Connect form that approves another device's code
  * (`Route.AuthorizeDevice`), ported from `AuthorizeDeviceView.swift`: the

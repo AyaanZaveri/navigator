@@ -9,6 +9,7 @@ import app.navigator.core.StreamingQuality
 import app.navigator.platform.HapticsService
 import app.navigator.ui.components.groupedSection
 
+// parity: settings.streaming-quality
 /**
  * The maximum streaming bitrate, ported from `StreamingQualitySection.swift`.
  * Original keeps direct play; a cap asks the server to convert when needed.

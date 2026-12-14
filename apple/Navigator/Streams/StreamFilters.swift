@@ -1,6 +1,7 @@
 import NavigatorKit
 import SwiftUI
 
+// parity: streams.filters
 /// The quality filter pane: one group per kind of fact the versions carry,
 /// then "Show N streams" and Clear (`stream-results-screen.tsx`).
 struct StreamFilterPane: View {

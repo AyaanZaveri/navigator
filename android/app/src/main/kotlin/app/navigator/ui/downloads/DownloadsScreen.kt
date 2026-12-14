@@ -76,6 +76,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.launch
 
+// parity: downloads.screen
 /**
  * The Downloads tab, ported from `DownloadsScreen.swift`: a shelf of
  * poster cards, one per movie or show, with the most recently added first.

@@ -178,6 +178,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+// parity: streams.picker
 /**
  * The stream (version) page for a title with several files
  * (`mobile/components/details/stream-results-screen.tsx`), ported from
