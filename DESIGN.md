@@ -243,6 +243,8 @@ Use a left chevron for Back navigation. Keep arrow icons for keyboard key labels
 | Playback | Compose the shared player from `@components/ui/media-player.tsx`, `@components/player-control-bar.tsx`, and the selection and settings controls in `@components/player-selection-controls.tsx` and `@components/player-settings-menu.tsx`. Reuse scrollable menus and the responsive selection drawer. Keep subtitle text centered and outlined via `@components/subtitle-text.module.css` and keep timing editing in `@components/subtitle-timing-popover.tsx`. Preserve the shared browser and native player paths. |
 | Ask Navigator | Extend the launcher, focus panel, and composer in `@components/navigator/launcher.tsx`, `@components/navigator/focus.tsx`, and `@components/navigator/composer-input.tsx`. Use `ResultCard` from `@components/navigator/result-card.tsx` for tools that return destinations or actions. Pair compact leading artwork or an icon with a title, muted metadata, and a semantic link or button. Use the existing activity and retry UI. |
 
+On native iOS and Android, use the same width for the Chapters and Audio & subtitles drawers. Target 46% of the safe window width in landscape and 86% in portrait. Use a 260-point minimum and cap the width at 400 points on phones or 460 on tablets. Allow narrower drawers when the safe area and edge margins require it. Use dp on Android.
+
 ## Do's and Don'ts
 
 - **Do** start with the closest live route and reuse its components, CSS variables, and interaction states. Treat local exceptions and older duplicate primitives as implementation context. Read production components before copying examples from `app/states/`.

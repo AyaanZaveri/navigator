@@ -43,6 +43,7 @@ class PlayerLayoutMetricsTests {
     assertTrue(metrics(320.0, 568.0, top = 20.0).stackTitleAndTools)
     assertTrue(metrics(393.0, 852.0, top = 59.0, bottom = 34.0, scale = 1.5).stackTitleAndTools)
     assertEquals(46.0, portrait.bottomPadding)
+    assertEquals(338.0, portrait.drawerWidth)
     val transport = portrait.seekButtonSize * 2 + portrait.playButtonSize + portrait.transportGap * 2
     assertTrue(transport <= 393 - portrait.horizontalInset * 2)
   }
@@ -69,12 +70,12 @@ class PlayerLayoutMetricsTests {
     assertEquals(24.0, cutout.drawerBottomInset)
     assertEquals(8.0, cutout.drawerTrailingInset)
     assertEquals(24.0, cutout.drawerTrailingRadius)
-    // the 320-point phone cap: 36% of the safe width would be 336.
-    assertEquals(320.0, cutout.drawerWidth)
+    assertEquals(400.0, cutout.drawerWidth)
     assertEquals(32.0, cutout.bottomPadding)
     val reversed = metrics(1000.0, 449.0, bottom = 24.0, right = 67.0)
     assertEquals(cutout.horizontalInset, reversed.horizontalInset)
     assertEquals(67.0, reversed.drawerTrailingInset)
+    assertEquals(cutout.drawerWidth, reversed.drawerWidth)
   }
 
   @Test
@@ -92,9 +93,10 @@ class PlayerLayoutMetricsTests {
     assertEquals(59.0, islandRight.drawerTrailingInset)
     assertEquals(24.0, islandRight.drawerTrailingRadius)
     assertEquals(54.0, metrics(956.0, 440.0, bottom = 21.0, left = 62.0, right = 62.0, iPhone = true).drawerTrailingRadius)
-    // 36% of the safe width between the sensor housing insets.
-    assertEquals(264.0, islandLeft.drawerWidth)
-    assertEquals(300.0, metrics(956.0, 440.0, bottom = 21.0, left = 62.0, right = 62.0, iPhone = true).drawerWidth)
+    // 46% of the safe width between the sensor housing insets.
+    assertEquals(338.0, islandLeft.drawerWidth)
+    assertEquals(islandLeft.drawerWidth, islandRight.drawerWidth)
+    assertEquals(383.0, metrics(956.0, 440.0, bottom = 21.0, left = 62.0, right = 62.0, iPhone = true).drawerWidth)
     val portrait = metrics(393.0, 852.0, top = 59.0, bottom = 34.0, iPhone = true)
     assertEquals(8.0, portrait.drawerTrailingInset)
     assertEquals(24.0, portrait.drawerTrailingRadius)
@@ -111,8 +113,8 @@ class PlayerLayoutMetricsTests {
     assertEquals(32.0, tablet.bottomPadding)
     assertEquals(32.0, tablet.chromeBottomPadding)
     assertEquals(20.0, tablet.drawerBottomInset)
-    assertEquals(340.0, tablet.drawerWidth)
-    assertEquals(340.0, metrics(834.0, 1194.0, top = 24.0, bottom = 20.0).drawerWidth)
+    assertEquals(460.0, tablet.drawerWidth)
+    assertEquals(460.0, metrics(834.0, 1194.0, top = 24.0, bottom = 20.0).drawerWidth)
   }
 
   @Test
@@ -140,7 +142,8 @@ class PlayerLayoutMetricsTests {
   fun `tiny window still fits`() {
     val compact = metrics(280.0, 640.0)
     assertTrue(compact.seekButtonSize * 2 + compact.playButtonSize + compact.transportGap * 2 <= 280 - compact.horizontalInset * 2)
-    assertTrue(compact.drawerWidth <= 280 - 16)
+    assertEquals(260.0, compact.drawerWidth)
+    assertEquals(230.0, metrics(280.0, 640.0, left = 30.0, right = 20.0).drawerWidth)
     assertEquals(24.0, compact.bottomPadding)
   }
 

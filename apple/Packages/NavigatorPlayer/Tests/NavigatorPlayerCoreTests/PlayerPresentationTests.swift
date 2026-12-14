@@ -21,6 +21,7 @@ struct PlayerLayoutTests {
         #expect(metrics(320, 568, top: 20).stackTitleAndTools)
         #expect(metrics(393, 852, top: 59, bottom: 34, scale: 1.5).stackTitleAndTools)
         #expect(portrait.bottomPadding == 46)
+        #expect(portrait.drawerWidth == 338)
         let transport = portrait.seekButtonSize * 2 + portrait.playButtonSize + portrait.transportGap * 2
         #expect(transport <= 393 - portrait.horizontalInset * 2)
     }
@@ -45,11 +46,12 @@ struct PlayerLayoutTests {
         #expect(cutout.drawerBottomInset == 24)
         #expect(cutout.drawerTrailingInset == 8)
         #expect(cutout.drawerTrailingRadius == 24)
-        #expect(cutout.drawerWidth == 360)
+        #expect(cutout.drawerWidth == 400)
         #expect(cutout.bottomPadding == 32)
         let reversed = metrics(1000, 449, bottom: 24, right: 67)
         #expect(reversed.horizontalInset == cutout.horizontalInset)
         #expect(reversed.drawerTrailingInset == 67)
+        #expect(reversed.drawerWidth == cutout.drawerWidth)
     }
 
     @Test func iPhoneDrawerFollowsTheSensorHousingAndDisplayCorner() {
@@ -66,9 +68,10 @@ struct PlayerLayoutTests {
         #expect(islandRight.drawerTrailingInset == 59)
         #expect(islandRight.drawerTrailingRadius == 24)
         #expect(metrics(956, 440, bottom: 21, left: 62, right: 62, iPhone: true).drawerTrailingRadius == 54)
-        // 42% of the safe width between the sensor housing insets.
-        #expect(islandLeft.drawerWidth == 308)
-        #expect(metrics(956, 440, bottom: 21, left: 62, right: 62, iPhone: true).drawerWidth == 349)
+        // 46% of the safe width between the sensor housing insets.
+        #expect(islandLeft.drawerWidth == 338)
+        #expect(islandRight.drawerWidth == islandLeft.drawerWidth)
+        #expect(metrics(956, 440, bottom: 21, left: 62, right: 62, iPhone: true).drawerWidth == 383)
         let portrait = metrics(393, 852, top: 59, bottom: 34, iPhone: true)
         #expect(portrait.drawerTrailingInset == 8)
         #expect(portrait.drawerTrailingRadius == 24)
@@ -84,8 +87,8 @@ struct PlayerLayoutTests {
         // The timeline row's touch area stops at the home indicator inset.
         #expect(iPad.chromeBottomPadding == 20)
         #expect(iPad.drawerBottomInset == 20)
-        #expect(iPad.drawerWidth == 420)
-        #expect(metrics(834, 1194, top: 24, bottom: 20).drawerWidth == 420)
+        #expect(iPad.drawerWidth == 460)
+        #expect(metrics(834, 1194, top: 24, bottom: 20).drawerWidth == 460)
     }
 
     @Test func tabletCornersBalance() {
@@ -117,7 +120,8 @@ struct PlayerLayoutTests {
     @Test func tinyWindowStillFits() {
         let compact = metrics(280, 640)
         #expect(compact.seekButtonSize * 2 + compact.playButtonSize + compact.transportGap * 2 <= 280 - compact.horizontalInset * 2)
-        #expect(compact.drawerWidth <= 280 - 16)
+        #expect(compact.drawerWidth == 260)
+        #expect(metrics(280, 640, left: 30, right: 20).drawerWidth == 230)
         #expect(compact.bottomPadding == 24)
     }
 

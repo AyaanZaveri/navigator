@@ -129,13 +129,12 @@ public data class PlayerLayoutMetrics(
       val inCorner = drawerTopInset == margin && drawerTrailingInset == margin
       val displayRadius = if (iPhone && inCorner) displayCornerRadius(width, height, insets) else 0.0
       val drawerTrailingRadius = max(drawerRadius, swiftRound(displayRadius - margin))
-      // the expo android drawer: up to 320 points on phones and 340 on
-      // tablets, 36% of the safe width in landscape, so the picture keeps
-      // most of the screen.
+      // Match native iOS. Give chapter titles and track names more room
+      // while keeping most of the video visible.
       val drawerWidth = minOf(
         drawerAvailable,
-        if (tablet) 340.0 else 320.0,
-        max(260.0, swiftRound(safeWidth * (if (landscape) 0.36 else 0.86))),
+        if (tablet) 460.0 else 400.0,
+        max(260.0, swiftRound(safeWidth * (if (landscape) 0.46 else 0.86))),
       )
 
       val subtitleBaseBottom = PlayerSubtitleStyle.baseBottom(height, insets.bottom)

@@ -113,13 +113,15 @@ public struct PlayerLayoutMetrics: Equatable, Sendable {
         let inCorner = drawerTopInset == margin && drawerTrailingInset == margin
         let displayRadius = iPhone && inCorner ? Self.displayCornerRadius(width: width, height: height, insets: insets) : 0
         drawerTrailingRadius = max(Self.drawerRadius, (displayRadius - margin).rounded())
-        // A tablet drawer holds long track names and larger chapter frames
-        // without wrapping, so it is wider than the phone's. A landscape
-        // phone gives the drawer 42% of its safe width (308 points on a
-        // 6.1-inch iPhone, 349 on a 6.9-inch one), so a track name such as
-        // "English - Dolby Digital+ 5.1" fits on one line and the picture
-        // keeps more than half the screen.
-        drawerWidth = min(drawerAvailable, tablet ? 420 : 360, max(260, (safeWidth * (landscape ? 0.42 : 0.86)).rounded()))
+        #if os(tvOS)
+        let drawerWidthLimit: Double = tablet ? 420 : 360
+        let landscapeDrawerFraction = 0.42
+        #else
+        // Give chapter titles and track names more room while keeping most of the video visible.
+        let drawerWidthLimit: Double = tablet ? 460 : 400
+        let landscapeDrawerFraction = 0.46
+        #endif
+        drawerWidth = min(drawerAvailable, drawerWidthLimit, max(260, (safeWidth * (landscape ? landscapeDrawerFraction : 0.86)).rounded()))
 
         subtitleBaseBottom = PlayerSubtitleStyle.baseBottom(height: height, bottomInset: insets.bottom)
         subtitleRaisedBottom = chromeBottomPadding + (inlineSideTimes ? 104 : 124) + (stackTitleAndTools ? 48 : 0)
