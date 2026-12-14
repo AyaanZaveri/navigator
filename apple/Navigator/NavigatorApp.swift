@@ -29,7 +29,9 @@ struct NavigatorApp: App {
         _model = State(initialValue: AppModel(clientInfo: info))
         #endif
         _settings = State(initialValue: settings)
-        _haptics = State(initialValue: HapticsService(settings: settings))
+        let haptics = HapticsService(settings: settings)
+        _haptics = State(initialValue: haptics)
+        PlayerHaptics.service = haptics
         _playback = State(initialValue: playback)
         _router = State(initialValue: AppRouter(playback: playback))
         #if os(iOS)

@@ -1,3 +1,4 @@
+import NavigatorKit
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
@@ -147,25 +148,34 @@ enum PlayerStyle {
     static let drawerFallbackFill = Color(red: 20 / 255, green: 20 / 255, blue: 24 / 255)
 }
 
-/// Haptics on the mobile app's vocabulary. Apple TV has none.
+/// Haptics on the mobile app's vocabulary. Apple TV has none. Every call
+/// goes through the app's `HapticsService`, so the Haptic feedback setting
+/// turns the player's haptics off too.
 @MainActor
 enum PlayerHaptics {
+    /// Set once at launch. The player's code is not always a view (the model
+    /// fires haptics too), so it cannot read the environment.
+    static var service: HapticsService?
+
     #if os(iOS)
-    private static let selectionGenerator = UISelectionFeedbackGenerator()
-    private static let softGenerator = UIImpactFeedbackGenerator(style: .soft)
     private static let lightGenerator = UIImpactFeedbackGenerator(style: .light)
+    private static let softGenerator = UIImpactFeedbackGenerator(style: .soft)
     #endif
 
     /// A light tick for a button or a choice.
     static func selection() {
-        #if os(iOS)
-        selectionGenerator.selectionChanged()
-        #endif
+        play(.selection)
+    }
+
+    /// Plays any feedback of the shared vocabulary through the setting.
+    static func play(_ feedback: HapticFeedback) {
+        service?.play(feedback)
     }
 
     /// The firmer press of holding the timeline, as on the Home rail.
     static func railPress() {
         #if os(iOS)
+        guard service?.isEnabled == true else { return }
         softGenerator.impactOccurred(intensity: 0.9)
         #endif
     }
@@ -173,13 +183,15 @@ enum PlayerHaptics {
     /// A chapter crossing while scrubbing.
     static func railDot() {
         #if os(iOS)
+        guard service?.isEnabled == true else { return }
         lightGenerator.impactOccurred(intensity: 0.5)
         #endif
     }
 
     static func prepare() {
+        service?.prepare(.selection)
         #if os(iOS)
-        selectionGenerator.prepare()
+        guard service?.isEnabled == true else { return }
         softGenerator.prepare()
         #endif
     }
