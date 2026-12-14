@@ -2,6 +2,7 @@ package app.navigator.player
 
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaVersion
+import app.navigator.core.PlaybackChapter
 import app.navigator.core.PlaybackClient
 import app.navigator.core.PlaybackPreferenceValues
 import app.navigator.core.PlaybackReportSchedule
@@ -53,6 +54,9 @@ interface PlayerEnvironment {
     duration: Double,
     maxWidthPx: Int = MediaMetadataOriginSession.MAX_DECODE_WIDTH_PX,
   ): OriginPreviewSource? = null
+
+  /** Chapters stored inside the file at [url], for servers that send none. */
+  suspend fun readEmbeddedChapters(url: String, headers: Map<String, String>): List<PlaybackChapter> = emptyList()
 
   // MARK: Settings
 

@@ -6,6 +6,7 @@ import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,7 +55,9 @@ import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -499,8 +502,8 @@ fun ColumnScope.PlayerTracksPanel(
  * The Chapters drawer content: a frame, the title and the start time for
  * each chapter, the current one selected and scrolled to the middle when
  * the drawer opens. [thumbnail] draws a chapter's frame over the 16:9 slot;
- * by default it loads the server's chapter image, with a clapperboard
- * until it loads.
+ * by default it shows the frame from [frames] (keyed by chapter start) or
+ * loads the server's chapter image, with a clapperboard until either is there.
  */
 @Composable
 fun ColumnScope.PlayerChaptersPanel(
@@ -508,6 +511,7 @@ fun ColumnScope.PlayerChaptersPanel(
   activeIndex: Int?,
   drawerWidth: Double,
   onSelect: (PlayerChapter) -> Unit,
+  frames: Map<Double, ImageBitmap> = emptyMap(),
   thumbnail: (@Composable BoxScope.(index: Int, chapter: PlayerChapter) -> Unit)? = null,
 ) {
   val list = rememberLazyListState()
@@ -545,8 +549,13 @@ fun ColumnScope.PlayerChaptersPanel(
             contentAlignment = Alignment.Center,
           ) {
             PlayerIconView(PlayerIcon.clapperboard, size = 16.dp, color = Color.White.copy(alpha = 0.5f))
+            val frame = frames[chapter.time]
+            // only a frame that arrives while the row is on screen fades in.
+            val reveal = remember { frame == null }
             if (thumbnail != null) {
               thumbnail(index, chapter)
+            } else if (frame != null) {
+              ChapterFrame(frame, reveal)
             } else if (chapter.imageURL != null) {
               ArtworkImage(
                 sources = listOfNotNull(chapter.imageURL),
@@ -561,6 +570,28 @@ fun ColumnScope.PlayerChaptersPanel(
       )
     }
   }
+}
+
+/**
+ * A keyframe decoded from the file. One that arrives while the row is on
+ * screen fades in like a cold artwork load; one already there shows at once.
+ */
+@Composable
+private fun ChapterFrame(frame: ImageBitmap, reveal: Boolean) {
+  val reduceMotion = NavigatorTheme.reduceMotion
+  val alpha = remember { Animatable(if (reveal && !reduceMotion) 0f else 1f) }
+  LaunchedEffect(Unit) {
+    if (alpha.value < 1f) alpha.animateTo(1f, Motion.reveal())
+  }
+  Image(
+    bitmap = frame,
+    contentDescription = null,
+    // the slot is 16:9; crop hides letterbox slivers and codec alignment rows.
+    contentScale = ContentScale.Crop,
+    modifier = Modifier
+      .fillMaxSize()
+      .graphicsLayer { this.alpha = alpha.value },
+  )
 }
 
 @Preview(name = "Tracks drawer", widthDp = 852, heightDp = 393, showBackground = true, backgroundColor = 0xFF2B3A44)

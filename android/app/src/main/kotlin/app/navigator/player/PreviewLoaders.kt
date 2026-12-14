@@ -65,6 +65,13 @@ interface OriginPreviewSource {
   /** The cached still closest to [seconds], within [within] seconds. */
   fun nearest(to: Double, within: Double): OriginStill?
 
+  /**
+   * The first keyframe at or after [seconds], at most [maxWidthPx] wide, for a
+   * chapter image. Unlike [frame] it is not cached and does not replace a
+   * scrub read. Null when this source cannot decode single frames.
+   */
+  suspend fun keyframe(after: Double, maxWidthPx: Int): PlayerThumbnail? = null
+
   /** The finger left the bar. */
   fun release()
 
@@ -107,6 +114,13 @@ class ScrubPreviewLoader(
       Path.opening, Path.origin -> true
       Path.engine -> engine?.supportsThumbnails == true
     }
+
+  /**
+   * The open file reader when it can decode single keyframes. Chapter images
+   * share it: a second reader would scan the start of the file again.
+   */
+  val keyframeSource: OriginPreviewSource?
+    get() = origin.takeIf { path == Path.origin && it is MediaMetadataOriginSession }
 
   private enum class Path { engine, opening, origin }
 

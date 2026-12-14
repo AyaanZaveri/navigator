@@ -8,6 +8,7 @@ import app.navigator.core.ImageRef
 import app.navigator.core.JellyfinService
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaVersion
+import app.navigator.core.PlaybackChapter
 import app.navigator.core.PlaybackClient
 import app.navigator.core.PlaybackPreferenceValues
 import app.navigator.core.PlaybackReportSchedule
@@ -87,6 +88,9 @@ class AppPlayerEnvironment(
     duration: Double,
     maxWidthPx: Int,
   ): OriginPreviewSource? = MediaMetadataOriginSession.open(url, headers, playhead, duration, maxWidthPx, container.http)
+
+  override suspend fun readEmbeddedChapters(url: String, headers: Map<String, String>): List<PlaybackChapter> =
+    EmbeddedChapters.read(url, headers, container.http)
 
   override val playbackPreferences: PlaybackPreferenceValues get() = container.playbackPreferences.values
 

@@ -6,6 +6,7 @@ import app.navigator.core.ImageRef
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
 import app.navigator.core.MediaVersion
+import app.navigator.core.PlaybackChapter
 import app.navigator.core.PlaybackClient
 import app.navigator.core.PlaybackMethod
 import app.navigator.core.PlaybackPreferenceValues
@@ -184,6 +185,16 @@ class PlayerModel(
    */
   val scrubPreview: StateFlow<ScrubPreviewState> = scrubPreviews.state
 
+  private val chapterPreviews = ChapterPreviewLoader(scope = viewModelScope, closeScope = environment.backgroundScope)
+
+  /** Keyframes for chapters the server has no image for, by chapter start. Kept off [state] like [scrubPreview]. */
+  val chapterImages: StateFlow<Map<Double, PlayerThumbnail>> = chapterPreviews.images
+
+  // chapters read from the file when the server sends none, as iOS does.
+  private var embeddedChapters: List<PlaybackChapter> = emptyList()
+  private var embeddedChaptersKey: String? = null
+  private var embeddedChaptersTask: Job? = null
+
   // MARK: Derived state
 
   private val snapshot: PlayerEngineSnapshot get() = _engine.value?.snapshot() ?: PlayerEngineSnapshot()
@@ -226,9 +237,11 @@ class PlayerModel(
     !environment.screenReaderRunning && s.hasFirstFrame && s.isPlaying && !s.ended && !s.engineFailed && !s.isBuffering && !scrubbing &&
       drawer == null && !speedMenuOpen && !speedBoost
 
-  private fun chapters(s: PlayerEngineSnapshot): List<PlayerChapterItem> =
-    session?.chapters?.mapIndexed { index, chapter -> PlayerChapterItem(index, chapter.name, chapter.startSeconds, chapter.imageURL) }
-      ?: emptyList()
+  private fun chapters(): List<PlayerChapterItem> {
+    val server = session?.chapters.orEmpty()
+    val list = server.ifEmpty { embeddedChapters }
+    return list.mapIndexed { index, chapter -> PlayerChapterItem(index, chapter.name, chapter.startSeconds, chapter.imageURL) }
+  }
 
   /** Rebuilds [state] from the engine and the model's own values. */
   private fun publish(s: PlayerEngineSnapshot = snapshot) {
@@ -278,7 +291,7 @@ class PlayerModel(
       supportsSubtitleDelay = s.supportsSubtitleDelay,
       audioDelay = s.audioDelay,
       supportsAudioDelay = s.supportsAudioDelay,
-      chapters = chapters(s),
+      chapters = chapters(),
       timelineSegments = segments.filter { preferences.action(it.kind) != SkipSegmentAction.off },
       skipPrompt = prompt,
       skipPillVisible = pill,
@@ -330,6 +343,7 @@ class PlayerModel(
     startTask = null
     if (downloadID == null) enqueueStop(position = qualityResume?.position)
     scrubPreviews.reset()
+    resetChapters()
     _engine.value?.stop()
     _engine.value = null
     session = null
@@ -369,6 +383,7 @@ class PlayerModel(
     }
     enqueueStop(position = resume.position)
     scrubPreviews.reset()
+    resetChapters()
     engine.stop()
     _engine.value = null
     this.session = null
@@ -562,6 +577,7 @@ class PlayerModel(
     preloadTask?.cancel()
     feedbackTask?.cancel()
     scrubPreviews.reset()
+    resetChapters()
     if (downloadID == null) {
       // a change just before close should not wait for the 15 s progress cadence.
       val session = session
@@ -691,6 +707,8 @@ class PlayerModel(
 
     if (s.hasFirstFrame && session != null) {
       ensureOriginPreview(s)
+      ensureEmbeddedChapters()
+      ensureChapterImages(s)
       scrubPreviews.playback(position = s.position, ahead = s.buffered - s.position, stalled = s.isBuffering)
     }
 
@@ -987,6 +1005,64 @@ class PlayerModel(
     } else if (nativeOpener != null) {
       scrubPreviews.openSources(key = key, primary = nativeOpener, fallback = null)
     }
+  }
+
+  /** Reads the file's own chapters once per file, when the server sent none. */
+  private fun ensureEmbeddedChapters() {
+    val session = session ?: return
+    if (session.chapters.isNotEmpty() || session.method != PlaybackMethod.directPlay) return
+    if (!EmbeddedChapters.mayHaveChapters(session.container)) return
+    val key = "${session.itemID}:${session.mediaSourceID}:${session.url}"
+    if (embeddedChaptersKey == key) return
+    embeddedChaptersKey = key
+    embeddedChaptersTask?.cancel()
+    val headers = if (downloadID == null) headers(session) else emptyMap()
+    embeddedChaptersTask = viewModelScope.launch {
+      val chapters = environment.readEmbeddedChapters(session.url, headers)
+      if (closed || embeddedChaptersKey != key) return@launch
+      // a single mark at the start is not a chapter list worth showing.
+      embeddedChapters = if (chapters.size > 1) chapters else emptyList()
+      publish()
+    }
+  }
+
+  /**
+   * Chapter images start once the scrub loader's file reader is open (so they
+   * share it), or when the Chapters drawer opens. Not while buffering: the
+   * reader would compete with playback for the connection.
+   */
+  private fun ensureChapterImages(s: PlayerEngineSnapshot) {
+    val session = session ?: return
+    if (session.method != PlaybackMethod.directPlay) return
+    val list = state.value.chapters
+    if (list.isEmpty() || list.all { it.imageURL != null }) return
+    val shared = scrubPreviews.keyframeSource
+    if (drawer != PlayerDrawer.chapters && (shared == null || s.isBuffering)) return
+    val usesTrickplay = downloadID == null && preferences.preferTrickplay && session.trickplay != null
+    val headers = if (downloadID == null) headers(session) else emptyMap()
+    val total = s.totalDuration
+    val widthPx = previewDecodeWidthPx
+    chapterPreviews.load(
+      key = "${session.itemID}:${session.mediaSourceID}:${session.url}",
+      chapters = list,
+      duration = total,
+      playhead = s.position,
+      shared = { scrubPreviews.keyframeSource },
+      // with trickplay the scrub loader reads tiles, not the file, so chapters open their own reader.
+      open = if (usesTrickplay) {
+        { environment.openOriginPreview(session.url, headers, Double.NaN, total, widthPx) }
+      } else {
+        null
+      },
+    )
+  }
+
+  private fun resetChapters() {
+    chapterPreviews.close()
+    embeddedChaptersTask?.cancel()
+    embeddedChaptersTask = null
+    embeddedChaptersKey = null
+    embeddedChapters = emptyList()
   }
 
   fun beginScrub(time: Double) {

@@ -547,14 +547,19 @@ private fun PlayerOpenDrawer(
           null
         },
       )
-      PlayerDrawer.chapters -> PlayerChaptersPanel(
-        chapters = chapters,
-        activeIndex = state.activeChapterIndex(chapters),
-        drawerWidth = layout.drawerWidth,
-        onSelect = { chapter ->
-          state.chapters.getOrNull(chapters.indexOf(chapter))?.let(model::selectChapter)
-        },
-      )
+      PlayerDrawer.chapters -> {
+        val images by model.chapterImages.collectAsStateWithLifecycle()
+        val frames = remember(images) { images.mapNotNull { (time, frame) -> frame.image?.let { time to it } }.toMap() }
+        PlayerChaptersPanel(
+          chapters = chapters,
+          activeIndex = state.activeChapterIndex(chapters),
+          drawerWidth = layout.drawerWidth,
+          onSelect = { chapter ->
+            state.chapters.getOrNull(chapters.indexOf(chapter))?.let(model::selectChapter)
+          },
+          frames = frames,
+        )
+      }
     }
   }
 }

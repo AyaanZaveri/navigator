@@ -353,6 +353,24 @@ class MediaMetadataOriginSession private constructor(
     activeRequestId.incrementAndGet()
   }
 
+  override suspend fun keyframe(after: Double, maxWidthPx: Int): PlayerThumbnail? {
+    if (closed.get() || !after.isFinite() || after < 0.0) return null
+    return withContext(dispatcher) {
+      if (closed.get()) return@withContext null
+      // the next keyframe, not the closest: a chapter image must come from
+      // inside the chapter, and the keyframe before its start belongs to the last one.
+      val timeUs = (after * 1_000_000.0).toLong()
+      val width = maxWidthPx.coerceIn(1, this@MediaMetadataOriginSession.maxWidthPx)
+      val bitmap = try {
+        retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_NEXT_SYNC, width, width)
+      } catch (_: Throwable) {
+        null
+      }
+      dataSource?.takeStats()
+      bitmap?.let { PlayerThumbnail(width = it.width, height = it.height, image = it.asImageBitmap(), byteCount = it.allocationByteCount) }
+    }
+  }
+
   override fun playback(position: Double, ahead: Double, stalled: Boolean) = Unit
 
   override suspend fun close() {
