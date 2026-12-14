@@ -38,6 +38,7 @@ import app.navigator.ui.player.components.PlayerBackdrop
 import app.navigator.ui.player.components.PlayerBackdropCopier
 import app.navigator.ui.player.components.isHdrVideo
 import app.navigator.ui.player.components.PlayerChaptersPanel
+import app.navigator.ui.player.components.PlayerAdjustKind
 import app.navigator.ui.player.components.PlayerChrome
 import app.navigator.ui.player.components.PlayerChromeActions
 import app.navigator.ui.player.components.PlayerChromeButton
@@ -192,6 +193,8 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
   }
 
   PlayerWindowEffects(activity)
+  // brightness and volume swipes; the brightness override goes back when the player leaves.
+  val adjustments = rememberPlayerAdjustments(activity)
 
   val state by model.state.collectAsStateWithLifecycle()
   val engine by model.engine.collectAsStateWithLifecycle()
@@ -273,7 +276,7 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
   val glassVisible = !pictureInPicture.active && (
     state.controlsVisible || state.scrubbing || state.drawer != null || state.speedMenuOpen ||
       state.upNextVisible || state.skipPillVisible || state.seekFeedback != null ||
-      state.speedBoost || state.isBuffering
+      state.speedBoost || state.isBuffering || adjustments.kind != null
     )
   PlayerBackdropCopier(backdrop, active = glassVisible)
 
@@ -308,6 +311,7 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
           height = maxHeight,
           videoAspect = videoAspect,
           pictureInPicture = pictureInPicture,
+          adjustments = adjustments,
           onClose = ::close,
         )
       }
@@ -337,6 +341,7 @@ private fun BoxScope.PlayerOverlay(
   height: Dp,
   videoAspect: Float,
   pictureInPicture: PlayerPictureInPictureState,
+  adjustments: PlayerAdjustments,
   onClose: () -> Unit,
 ) {
   val live = state.firstFrame && !state.failed
@@ -363,6 +368,8 @@ private fun BoxScope.PlayerOverlay(
   val cardHeight = with(density) { cardSize.height.toDp().value.toDouble() }
   val coversTransport = state.upNextVisible &&
     PlayerContinuationPlacement.coversTransport(layout, width.value.toDouble(), height.value.toDouble(), cardWidth, cardHeight)
+  // a stable reader, so a swipe redraws only the status pill.
+  val adjustLevel = remember(adjustments) { { adjustments.current } }
   val actions = remember(model) {
     PlayerChromeActions(
       onClose = onClose,
@@ -383,12 +390,16 @@ private fun BoxScope.PlayerOverlay(
 
   if (live) {
     // the model owns taps, double taps and the 2x hold; it also owns auto-hide.
+    // vertical swipes change brightness (leading half) and volume (trailing half).
     PlayerGestureLayer(
       onTap = model::surfaceTap,
       onDoubleTap = { x, w -> model.surfaceDoubleTap(x.toDouble(), w.toDouble()) },
       holdEnabled = state.canChangeSpeed,
       onHoldBegan = model::beginSpeedBoost,
       onHoldEnded = model::endSpeedBoost,
+      onSwipeStart = { zone -> adjustments.begin(PlayerAdjustKind.of(zone)) },
+      onSwipe = { _, travel -> adjustments.update(travel) },
+      onSwipeEnd = { adjustments.end() },
     )
     PlayerSeekFeedback(feedback = state.seekFeedback?.toState(), layout = layout)
   }
@@ -420,6 +431,7 @@ private fun BoxScope.PlayerOverlay(
         loading = state.scrubbing && preview.loading,
       )
     },
+    adjustLevel = adjustLevel,
     topTrailing = if (live && pictureInPicture.available) {
       {
         PlayerChromeButton(

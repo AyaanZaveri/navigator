@@ -159,12 +159,20 @@ object PlayerMotion {
   /** Status pills. */
   const val pillIn: Int = 140
   const val pillOut: Int = 120
+
+  /** The brightness and volume level: a short fade both ways, since it comes and goes with every swipe. */
+  const val adjustFade: Int = 150
+}
+
+/** The speaker shared by Lucide `volume-2`, `volume-1` and `volume-x`. */
+private object PlayerIconSpeaker {
+  const val body = "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"
 }
 
 /**
  * The one place the player draws icons: Lucide icons from the shared set,
- * plus the four the shared set lacks (picture in picture, skip forward,
- * minus and plus), drawn from their Lucide path data. Mapping and sizes
+ * plus the ones the shared set lacks (picture in picture, skip forward,
+ * minus, plus and the three volume levels), drawn from their Lucide path data. Mapping and sizes
  * follow `PlayerIcons.swift`.
  */
 enum class PlayerIcon(internal val lucide: Lucide?, internal val paths: List<String> = emptyList()) {
@@ -193,6 +201,10 @@ enum class PlayerIcon(internal val lucide: Lucide?, internal val paths: List<Str
   skipForward(null, listOf("M21 4v16", "M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .01-3.437z")),
   minus(null, listOf("M5 12h14")),
   plus(null, listOf("M5 12h14", "M12 5v14")),
+  brightness(Lucide.sun),
+  volume(null, listOf(PlayerIconSpeaker.body, "M16 9a5 5 0 0 1 0 6", "M19.364 18.364a9 9 0 0 0 0-12.728")),
+  volumeLow(null, listOf(PlayerIconSpeaker.body, "M16 9a5 5 0 0 1 0 6")),
+  volumeMuted(null, listOf(PlayerIconSpeaker.body, "m22 9-6 6", "m16 9 6 6")),
   ;
 
   /** Mobile fills these with the icon colour. */

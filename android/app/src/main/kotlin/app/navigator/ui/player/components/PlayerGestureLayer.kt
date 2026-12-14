@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -45,6 +46,12 @@ object PlayerGestureRules {
   /** A hold may drift this far before it counts as a drag (mobile `maxDistance(28)`). */
   const val holdSlopDp: Float = 28f
 
+  /** A drag this long decides whether it is a swipe; less stays a tap or a hold (`PlayerGesturePlane.swipeSlop`). */
+  const val swipeSlopDp: Float = 12f
+
+  /** Drags that start this close to the top or bottom edge belong to the system (`PlayerGesturePlane.edgeGuard`). */
+  const val edgeGuardDp: Float = 44f
+
   /** Vertical swipes run on the half of the video the finger starts in. */
   fun swipeZone(x: Float, width: Float): PlayerSwipeZone? {
     if (!x.isFinite() || !width.isFinite() || width <= 0f) return null
@@ -53,6 +60,23 @@ object PlayerGestureRules {
 
   /** A drag past the slop is a vertical swipe when it moved more up or down than across. */
   fun isVerticalSwipe(dx: Float, dy: Float): Boolean = abs(dy) > abs(dx)
+
+  /** Whether a press at [y] is clear of the system gesture edges, so it may start a swipe. */
+  fun clearOfEdges(y: Float, height: Float, guard: Float): Boolean =
+    height.isFinite() && y > guard && y < height - guard
+
+  /**
+   * What a drag of [dx], [dy] from a press that may swipe has become: null
+   * while it is inside [slop], true for a swipe, false for anything else.
+   * It is decided once, as on iOS, so a drag that starts across stays a tap
+   * or a hold and never turns into a swipe later.
+   */
+  fun swipeDecision(dx: Float, dy: Float, slop: Float): Boolean? =
+    if (hypot(dx, dy) <= slop) null else isVerticalSwipe(dx, dy)
+
+  /** The travel of a swipe since the press, as a share of [height]; up is positive. */
+  fun swipeTravel(startY: Float, y: Float, height: Float): Float =
+    if (!height.isFinite() || height <= 0f) 0f else (startY - y) / height
 }
 
 /**
@@ -95,6 +119,11 @@ class PlayerTapSequence {
     lastTapAt = null
   }
 
+  /** A swipe takes the finger, so a tap before it does not pair with the next one. */
+  fun swipeBegan() {
+    lastTapAt = null
+  }
+
   fun holdEnded(atMillis: Long) {
     holdEndedAt = atMillis
   }
@@ -104,9 +133,12 @@ class PlayerTapSequence {
  * The video's gesture layer: a tap toggles the chrome, a double tap reports
  * its x (the model seeks 10 seconds on the outer thirds and toggles play in
  * the middle, `PlayerTimelineMath.doubleTapZone`), and a hold plays at 2x
- * until release. Vertical swipes on either half report their travel as a
- * fraction of the height (positive is up), for brightness and volume; leave
- * [onSwipe] null to turn swipes off.
+ * until release. A vertical swipe on either half reports its travel since
+ * the press as a fraction of the height (positive is up), for brightness and
+ * volume; leave [onSwipe] null to turn swipes off. A swipe starts after
+ * [PlayerGestureRules.swipeSlopDp] of mostly vertical travel, never from
+ * within [PlayerGestureRules.edgeGuardDp] of the top or bottom edge, and a
+ * swipe and the 2x hold never run at once.
  *
  * Put it under the chrome in the same Box: controls above it take their own
  * touches first, and hidden controls let taps through. It has no semantics;
@@ -126,7 +158,10 @@ fun PlayerGestureLayer(
 ) {
   val scope = rememberCoroutineScope()
   val sequence = remember { PlayerTapSequence() }
-  val slop = with(LocalDensity.current) { PlayerGestureRules.holdSlopDp.dp.toPx() }
+  val density = LocalDensity.current
+  val slop = with(density) { PlayerGestureRules.holdSlopDp.dp.toPx() }
+  val swipeSlop = with(density) { PlayerGestureRules.swipeSlopDp.dp.toPx() }
+  val edgeGuard = with(density) { PlayerGestureRules.edgeGuardDp.dp.toPx() }
   val tap by rememberUpdatedState(onTap)
   val doubleTap by rememberUpdatedState(onDoubleTap)
   val holdOn by rememberUpdatedState(holdEnabled)
@@ -141,30 +176,29 @@ fun PlayerGestureLayer(
     modifier
       .fillMaxSize()
       .clearAndSetSemantics { }
-      .pointerInput(slop) {
+      .pointerInput(slop, swipeSlop, edgeGuard) {
         awaitEachGesture {
           val down = awaitFirstDown(requireUnconsumed = true)
           val start = down.position
-          var moved = Offset.Zero
-          // wait for a release, a drag past the slop, or the hold time.
-          var releasedAt: Long? = null
-          var dragging = false
-          withTimeoutOrNull(PlayerGestureRules.holdMillis) {
-            while (releasedAt == null && !dragging) {
-              val event = awaitPointerEvent(PointerEventPass.Main)
-              val change = event.changes.firstOrNull { it.id == down.id }
-              if (change == null || !change.pressed) {
-                releasedAt = change?.uptimeMillis ?: SystemClock.uptimeMillis()
-              } else {
-                moved += change.positionChange()
-                if (moved.getDistance() > slop) dragging = true
-              }
-            }
+          val height = size.height.toFloat()
+          // a swipe needs a handler, a half to run on, and a start clear of the system gesture edges.
+          val zone = if (swipe != null && PlayerGestureRules.clearOfEdges(start.y, height, edgeGuard)) {
+            PlayerGestureRules.swipeZone(start.x, size.width.toFloat())
+          } else {
+            null
           }
-          val release = releasedAt
-          when {
-            release != null -> {
-              when (val result = sequence.tap(release, start.x)) {
+          val press = PlayerPress(down.id, start, swipeOpen = zone != null, swipeSlop = swipeSlop, holdSlop = slop)
+          // wait for a release, a swipe, a drag past the hold slop, or the hold time.
+          var outcome = withTimeoutOrNull(PlayerGestureRules.holdMillis) { followPress(press) }
+          var tapAllowed = true
+          if (outcome == null && !holdOn) {
+            // no 2x to start: a slow swipe still counts, but the long press is not a tap.
+            outcome = followPress(press)
+            tapAllowed = false
+          }
+          when (outcome) {
+            is PressOutcome.Released -> if (tapAllowed) {
+              when (val result = sequence.tap(outcome.atMillis, start.x)) {
                 is PlayerTapSequence.Result.Double -> {
                   pending[0]?.cancel()
                   doubleTap(result.x, size.width.toFloat())
@@ -180,19 +214,23 @@ fun PlayerGestureLayer(
                 PlayerTapSequence.Result.Ignored -> Unit
               }
             }
-            dragging -> {
-              val zone = PlayerGestureRules.swipeZone(start.x, size.width.toFloat())
-              val handler = swipe
-              if (handler != null && zone != null && PlayerGestureRules.isVerticalSwipe(moved.x, moved.y)) {
-                val height = size.height.toFloat().coerceAtLeast(1f)
-                swipeStart?.invoke(zone)
-                handler(zone, -moved.y / height)
-                trackSwipe(down.id, height) { delta -> handler(zone, delta) }
-                swipeEnd?.invoke(zone)
+            is PressOutcome.Swipe -> {
+              val swipeZone = zone ?: return@awaitEachGesture
+              val handler = swipe ?: return@awaitEachGesture
+              // the swipe owns the finger: no waiting single tap and no 2x on top of it.
+              pending[0]?.cancel()
+              sequence.swipeBegan()
+              swipeStart?.invoke(swipeZone)
+              try {
+                handler(swipeZone, PlayerGestureRules.swipeTravel(start.y, outcome.y, height))
+                trackSwipe(down.id) { y -> handler(swipeZone, PlayerGestureRules.swipeTravel(start.y, y, height)) }
+              } finally {
+                swipeEnd?.invoke(swipeZone)
               }
             }
-            holdOn -> {
-              // held past the hold time without moving: 2x until release.
+            PressOutcome.Drag -> Unit
+            null -> {
+              // held past the hold time without moving: 2x until release; the hold keeps the finger, so no swipe.
               pending[0]?.cancel()
               sequence.holdBegan()
               holdBegan()
@@ -206,6 +244,50 @@ fun PlayerGestureLayer(
   )
 }
 
+/** What a press became before the hold time. */
+private sealed interface PressOutcome {
+  /** It lifted at [atMillis] on the pointer clock. */
+  data class Released(val atMillis: Long) : PressOutcome
+
+  /** It became a vertical swipe; the finger is at [y]. */
+  data class Swipe(val y: Float) : PressOutcome
+
+  /** It moved past the hold slop without becoming a swipe. */
+  data object Drag : PressOutcome
+}
+
+/** One press being followed; [swipeOpen] drops once the press can no longer become a swipe. */
+private class PlayerPress(
+  val id: PointerId,
+  val start: Offset,
+  var swipeOpen: Boolean,
+  val swipeSlop: Float,
+  val holdSlop: Float,
+)
+
+/** Follows [press] until it lifts, becomes a swipe, or drifts past the hold slop. */
+private suspend fun AwaitPointerEventScope.followPress(press: PlayerPress): PressOutcome {
+  while (true) {
+    val event = awaitPointerEvent(PointerEventPass.Main)
+    val change = event.changes.firstOrNull { it.id == press.id }
+    if (change == null || !change.pressed) {
+      return PressOutcome.Released(change?.uptimeMillis ?: SystemClock.uptimeMillis())
+    }
+    val moved = change.position - press.start
+    if (press.swipeOpen) {
+      when (PlayerGestureRules.swipeDecision(moved.x, moved.y, press.swipeSlop)) {
+        true -> {
+          change.consume()
+          return PressOutcome.Swipe(change.position.y)
+        }
+        false -> press.swipeOpen = false
+        null -> Unit
+      }
+    }
+    if (moved.getDistance() > press.holdSlop) return PressOutcome.Drag
+  }
+}
+
 /** Waits for [id] to lift and returns the release time on the pointer clock. */
 private suspend fun AwaitPointerEventScope.waitForRelease(id: PointerId): Long {
   while (true) {
@@ -215,15 +297,15 @@ private suspend fun AwaitPointerEventScope.waitForRelease(id: PointerId): Long {
   }
 }
 
-private suspend fun AwaitPointerEventScope.trackSwipe(id: PointerId, height: Float, onDelta: (Float) -> Unit) {
+/** Reports the y of [id] on each move until it lifts. */
+private suspend fun AwaitPointerEventScope.trackSwipe(id: PointerId, onMove: (y: Float) -> Unit) {
   while (true) {
     val event = awaitPointerEvent(PointerEventPass.Main)
     val change = event.changes.firstOrNull { it.id == id } ?: return
     if (!change.pressed) return
-    val dy = change.positionChange().y
-    if (dy != 0f) {
+    if (change.positionChange().y != 0f) {
       change.consume()
-      onDelta(-dy / height)
+      onMove(change.position.y)
     }
   }
 }

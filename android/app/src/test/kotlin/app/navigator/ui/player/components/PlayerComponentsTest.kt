@@ -59,6 +59,59 @@ class PlayerGestureTest {
   }
 
   @Test
+  fun `swipe rules match the swift gesture plane`() {
+    assertEquals(12f, PlayerGestureRules.swipeSlopDp)
+    assertEquals(44f, PlayerGestureRules.edgeGuardDp)
+  }
+
+  @Test
+  fun `swipes never start at the top or bottom edge`() {
+    assertFalse(PlayerGestureRules.clearOfEdges(y = 44f, height = 400f, guard = 44f))
+    assertFalse(PlayerGestureRules.clearOfEdges(y = 10f, height = 400f, guard = 44f))
+    assertFalse(PlayerGestureRules.clearOfEdges(y = 356f, height = 400f, guard = 44f))
+    assertFalse(PlayerGestureRules.clearOfEdges(y = 390f, height = 400f, guard = 44f))
+    assertTrue(PlayerGestureRules.clearOfEdges(y = 45f, height = 400f, guard = 44f))
+    assertTrue(PlayerGestureRules.clearOfEdges(y = 200f, height = 400f, guard = 44f))
+    assertFalse(PlayerGestureRules.clearOfEdges(y = Float.NaN, height = 400f, guard = 44f))
+    assertFalse(PlayerGestureRules.clearOfEdges(y = 50f, height = 60f, guard = 44f))
+  }
+
+  @Test
+  fun `a drag decides once it passes the swipe slop`() {
+    assertNull(PlayerGestureRules.swipeDecision(dx = 3f, dy = -11f, slop = 12f))
+    assertEquals(true, PlayerGestureRules.swipeDecision(dx = 4f, dy = -13f, slop = 12f))
+    assertEquals(true, PlayerGestureRules.swipeDecision(dx = 0f, dy = 20f, slop = 12f))
+    assertEquals(false, PlayerGestureRules.swipeDecision(dx = 13f, dy = 5f, slop = 12f))
+    // a diagonal is not a swipe: it needs more vertical than horizontal travel.
+    assertEquals(false, PlayerGestureRules.swipeDecision(dx = 10f, dy = 10f, slop = 12f))
+  }
+
+  @Test
+  fun `swipe travel is the share of the height since the press, up positive`() {
+    assertEquals(0.25f, PlayerGestureRules.swipeTravel(startY = 300f, y = 200f, height = 400f))
+    assertEquals(-0.5f, PlayerGestureRules.swipeTravel(startY = 100f, y = 300f, height = 400f))
+    assertEquals(0f, PlayerGestureRules.swipeTravel(startY = 100f, y = 300f, height = 0f))
+  }
+
+  @Test
+  fun `a swipe clears a waiting tap`() {
+    val taps = PlayerTapSequence()
+    assertEquals(PlayerTapSequence.Result.Pending, taps.tap(1_000, 40f))
+    taps.swipeBegan()
+    assertEquals(PlayerTapSequence.Result.Pending, taps.tap(1_100, 40f))
+  }
+
+  @Test
+  fun `the level pill picks its icon from the kind and level`() {
+    assertEquals(PlayerIcon.brightness, PlayerAdjustLevel(PlayerAdjustKind.brightness, 0f).icon)
+    assertEquals(PlayerIcon.volumeMuted, PlayerAdjustLevel(PlayerAdjustKind.volume, 0f).icon)
+    assertEquals(PlayerIcon.volumeLow, PlayerAdjustLevel(PlayerAdjustKind.volume, 0.49f).icon)
+    assertEquals(PlayerIcon.volume, PlayerAdjustLevel(PlayerAdjustKind.volume, 0.5f).icon)
+    assertEquals(PlayerAdjustKind.brightness, PlayerAdjustKind.of(PlayerSwipeZone.leading))
+    assertEquals(PlayerAdjustKind.volume, PlayerAdjustKind.of(PlayerSwipeZone.trailing))
+  }
+
+  @Test
   fun `double taps on the outer thirds seek and the middle toggles`() {
     // the layer reports x and width; the model maps them with the shared zones.
     assertEquals(PlayerTimelineMath.TapZone.backward, PlayerTimelineMath.doubleTapZone(100.0, 852.0))

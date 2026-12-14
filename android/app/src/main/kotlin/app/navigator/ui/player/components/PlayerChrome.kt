@@ -1,6 +1,9 @@
 package app.navigator.ui.player.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,9 +23,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -125,6 +130,7 @@ fun PlayerChrome(
   previewAspect: Float = 16f / 9f,
   scrubPreview: (@Composable BoxScope.(time: Double) -> Unit)? = null,
   topTrailing: (@Composable RowScope.() -> Unit)? = null,
+  adjustLevel: () -> PlayerAdjustLevel? = { null },
 ) {
   val reduceMotion = NavigatorTheme.reduceMotion
   var scrubbing by remember { mutableStateOf(false) }
@@ -170,6 +176,7 @@ fun PlayerChrome(
       onClose = actions.onClose,
       onWake = actions.onShowChrome,
       trailing = topTrailing,
+      adjustLevel = adjustLevel,
     )
 
     if (state.live) {
@@ -206,6 +213,7 @@ fun PlayerTopBar(
   modifier: Modifier = Modifier,
   onWake: () -> Unit = {},
   trailing: (@Composable RowScope.() -> Unit)? = null,
+  adjustLevel: () -> PlayerAdjustLevel? = { null },
 ) {
   val chrome = layout.chromeButtonSize.dp
   Box(
@@ -235,7 +243,7 @@ fun PlayerTopBar(
         .align(Alignment.Center)
         .padding(horizontal = 104.dp),
     ) {
-      PlayerStatusPills(speedBoost = speedBoost, buffering = buffering)
+      PlayerStatusPills(speedBoost = speedBoost, buffering = buffering, adjustLevel = adjustLevel)
     }
   }
 }
@@ -243,9 +251,27 @@ fun PlayerTopBar(
 /**
  * The center status pills: the 2x hold (filled fast-forward glyph, as on
  * web) or buffering. Only one shows; both announce politely to TalkBack.
+ * A brightness or volume level from [adjustLevel] takes the slot over both
+ * while a swipe runs and a moment after; it is decorative, so TalkBack
+ * still hears the 2x and buffering labels.
  */
 @Composable
-fun PlayerStatusPills(speedBoost: Boolean, buffering: Boolean, modifier: Modifier = Modifier) {
+fun PlayerStatusPills(
+  speedBoost: Boolean,
+  buffering: Boolean,
+  modifier: Modifier = Modifier,
+  adjustLevel: () -> PlayerAdjustLevel? = { null },
+) {
+  // read the level only where it is drawn, so a swipe redraws the pill and not the chrome.
+  val currentAdjust by rememberUpdatedState(adjustLevel)
+  val adjusting by remember { derivedStateOf { currentAdjust() != null } }
+  // opacity only, also with reduce motion: nothing moves, so the fade stays.
+  val adjustFade = PlayerMotion.ease<Float>(PlayerMotion.adjustFade)
+  val statusAlpha by animateFloatAsState(
+    targetValue = if (adjusting) 0f else 1f,
+    animationSpec = adjustFade,
+    label = "status under level",
+  )
   val boostLabel = stringResource(R.string.player_speed_boost)
   val bufferingLabel = stringResource(R.string.player_buffering)
   val label = when {
@@ -262,18 +288,30 @@ fun PlayerStatusPills(speedBoost: Boolean, buffering: Boolean, modifier: Modifie
     },
     contentAlignment = Alignment.Center,
   ) {
-    if (speedBoost) {
-      PlayerStatusPill {
-        PlayerIconView(PlayerIcon.fastForward, size = 15.dp)
-        PlayerStatusText(boostLabel)
+    Box(Modifier.graphicsLayer { alpha = statusAlpha }, contentAlignment = Alignment.Center) {
+      if (speedBoost) {
+        PlayerStatusPill {
+          PlayerIconView(PlayerIcon.fastForward, size = 15.dp)
+          PlayerStatusText(boostLabel)
+        }
+      } else if (buffering) {
+        PlayerStatusPill {
+          // the native indicator, sized as the 15dp icon in the 2x pill with the player's 1.75dp
+          // icon stroke: at 20dp it outweighed the 13sp label beside it.
+          CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 1.75.dp, trackColor = Color.Transparent)
+          PlayerStatusText(bufferingLabel)
+        }
       }
-    } else if (buffering) {
-      PlayerStatusPill {
-        // the native indicator, sized as the 15dp icon in the 2x pill with the player's 1.75dp
-        // icon stroke: at 20dp it outweighed the 13sp label beside it.
-        CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 1.75.dp, trackColor = Color.Transparent)
-        PlayerStatusText(bufferingLabel)
-      }
+    }
+    AnimatedVisibility(
+      visible = adjusting,
+      enter = fadeIn(adjustFade),
+      exit = fadeOut(adjustFade),
+    ) {
+      // the last level stays drawn while the pill fades out.
+      val kept = remember { arrayOfNulls<PlayerAdjustLevel>(1) }
+      currentAdjust()?.let { kept[0] = it }
+      kept[0]?.let { PlayerAdjustLevelPill(it) }
     }
   }
 }
