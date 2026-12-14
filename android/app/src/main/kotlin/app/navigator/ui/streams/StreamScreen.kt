@@ -478,7 +478,9 @@ internal object FilterPaneMotion {
    * [PredictiveBackMotion.pageHoldMillis]).
    */
   fun predictiveClose(): ContentTransform =
-    EnterTransition.None togetherWith PredictiveBackMotion.hold(PredictiveBackMotion.pageHoldMillis)
+    (EnterTransition.None togetherWith PredictiveBackMotion.hold(PredictiveBackMotion.pageHoldMillis))
+      // animatedcontent draws the incoming list on top by default, which hid the shrinking pane behind it.
+      .apply { targetContentZIndex = -1f }
 }
 
 /** The page's callbacks, passed down together. */
