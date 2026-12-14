@@ -136,9 +136,9 @@ class AskEvalTest {
 
   /** Loads the named open model, downloading it first when it is not on the device. */
   private suspend fun openModelEngine(context: Context, name: String): AskEngine? {
-    val spec = AskOpenModels.candidates.firstOrNull { it.name.lowercase().replace(' ', '-') == name }
+    val spec = AskOpenModels.named(name)
     if (spec == null) {
-      report("models: ${AskOpenModels.candidates.joinToString { it.name.lowercase().replace(' ', '-') }}")
+      report("models: ${AskOpenModels.candidates.joinToString { it.key }}")
       return null
     }
     val store = AskModelStore(AskModelStore.directory(context.filesDir), OkHttpClient())

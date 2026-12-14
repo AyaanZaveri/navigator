@@ -272,7 +272,7 @@ class AskEngines(
 
 /** The downloadable open model, as Settings and the download prompt show it. */
 data class AskOpenModelInfo(
-  /** A short display name, such as "LFM2.5 350M". */
+  /** A short display name, such as "Gemma 4 E2B". */
   val name: String,
   /** The download size in bytes. */
   val bytes: Long,

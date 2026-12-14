@@ -7,7 +7,7 @@ import kotlin.test.assertNull
 import org.junit.jupiter.api.Test
 
 class AskAvailabilityOrderTests {
-  private val spec = AskOpenModels.lfm25_350m
+  private val spec = AskOpenModels.gemma4_e2b
   private val downloaded = AskOpenModelState.Downloaded(spec)
   private val downloading = AskOpenModelState.Downloading(spec, 10, spec.bytes)
   private val needed = AskOpenModelState.NotDownloaded(spec, error = "failed")
@@ -46,15 +46,23 @@ class AskAvailabilityOrderTests {
   fun `a device gets the largest model its memory allows`() {
     val gib = 1024L * 1024L * 1024L
     val arm = listOf("arm64-v8a", "armeabi-v7a")
-    assertEquals(AskOpenModels.lfm25_1_2b, AskOpenModels.choose(AskDeviceProfile(arm, totalRamBytes = 11 * gib)))
+    assertEquals(AskOpenModels.gemma4_e2b, AskOpenModels.choose(AskDeviceProfile(arm, totalRamBytes = 11 * gib)))
+    // a "8 GB" phone reports about 7.1 GiB
+    assertEquals(AskOpenModels.gemma4_e2b, AskOpenModels.choose(AskDeviceProfile(arm, totalRamBytes = 7_600_000_000L)))
     // a "6 GB" phone reports about 5.5 GiB
     assertEquals(AskOpenModels.lfm25_1_2b, AskOpenModels.choose(AskDeviceProfile(arm, totalRamBytes = 5 * gib + gib / 2)))
-    // a "4 GB" phone and the 2.4 GiB medium_phone emulator get the small model
-    assertEquals(AskOpenModels.lfm25_350m, AskOpenModels.choose(AskDeviceProfile(arm, totalRamBytes = 3 * gib + gib / 2)))
-    assertEquals(AskOpenModels.lfm25_350m, AskOpenModels.choose(AskDeviceProfile(arm, totalRamBytes = 2_592_632_832L)))
-    // a "2 GB" phone reports about 1.8 GiB
-    assertEquals(AskOpenModels.lfm25_350m, AskOpenModels.choose(AskDeviceProfile(arm, totalRamBytes = 1_900_000_000L)))
-    assertNull(AskOpenModels.choose(AskDeviceProfile(arm, totalRamBytes = gib)))
+    // a "4 GB" phone and the 2.4 GiB medium_phone emulator get none
+    assertNull(AskOpenModels.choose(AskDeviceProfile(arm, totalRamBytes = 3 * gib + gib / 2)))
+    assertNull(AskOpenModels.choose(AskDeviceProfile(arm, totalRamBytes = 2_592_632_832L)))
+  }
+
+  @Test
+  fun `tests can name any candidate model`() {
+    assertEquals(AskOpenModels.gemma4_e2b, AskOpenModels.named("gemma-4-e2b"))
+    assertEquals(AskOpenModels.lfm25_1_2b, AskOpenModels.named("lfm2.5-1.2b"))
+    assertEquals(AskOpenModels.lfm25_350m, AskOpenModels.named("lfm2.5-350m"))
+    assertNull(AskOpenModels.named("qwen3-0.6b"))
+    assertEquals(AskOpenModels.candidates.size, AskOpenModels.candidates.map { it.key }.toSet().size)
   }
 
   @Test
@@ -67,7 +75,7 @@ class AskAvailabilityOrderTests {
   @Test
   fun `the model list is ordered largest first with known sizes`() {
     assertEquals(AskOpenModels.all.sortedByDescending { it.minimumRamBytes }, AskOpenModels.all)
-    for (model in AskOpenModels.all) {
+    for (model in AskOpenModels.candidates) {
       assert(model.url.endsWith(model.fileName)) { model.name }
       assertEquals(64, model.sha256?.length, model.name)
     }

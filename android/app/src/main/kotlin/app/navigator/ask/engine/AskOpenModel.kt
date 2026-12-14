@@ -10,7 +10,7 @@ import android.os.Build
  * them; swapping or adding a model is an edit there.
  */
 data class AskOpenModelSpec(
-  /** A short display name for Settings and the download prompt, such as "LFM2.5 350M". */
+  /** A short display name for Settings and the download prompt, such as "Gemma 4 E2B". */
   val name: String,
   /** The direct download URL (Hugging Face `resolve/main`). */
   val url: String,
@@ -33,7 +33,10 @@ data class AskOpenModelSpec(
    * even when the chat is short.
    */
   val contextTokens: Int,
-)
+) {
+  /** The name in lowercase with dashes, such as "gemma-4-e2b", for test arguments. */
+  val key: String get() = name.lowercase().replace(' ', '-')
+}
 
 /** What decides whether this device can run an open model. */
 data class AskDeviceProfile(
@@ -55,11 +58,15 @@ data class AskDeviceProfile(
 object AskOpenModels {
   private const val GIB = 1024L * 1024L * 1024L
 
-  // both run LiteRT-LM's LFM2 tool parser (calls look like [playTitle(title="Dune")]
+  // the lfm models run LiteRT-LM's LFM2 tool parser (calls look like [playTitle(title="Dune")]
   // between <|tool_call_start|> and <|tool_call_end|>). the v0200 builds fix the
   // short-convolution state that older LFM files kept between conversations.
 
-  /** LFM2.5 1.2B Instruct, int8. About 1.9 GB peak memory on the CPU. */
+  /**
+   * LFM2.5 1.2B Instruct, int8, for "6 GB" phones. About 1.9 GB peak memory
+   * on the CPU. It passed 27 of the 49 eval cases: it refuses more often
+   * than it picks a wrong action.
+   */
   val lfm25_1_2b: AskOpenModelSpec =
     AskOpenModelSpec(
       name = "LFM2.5 1.2B",
@@ -73,8 +80,9 @@ object AskOpenModels {
     )
 
   /**
-   * LFM2.5 350M, int8. On the arm64 emulator it uses about 0.9 GB of
-   * anonymous memory once the conversation starts, plus the mapped model.
+   * LFM2.5 350M, int8. Not offered (see [all]); kept so the eval can run it
+   * again. On the arm64 emulator it uses about 0.9 GB of anonymous memory
+   * once the conversation starts, plus the mapped model.
    */
   val lfm25_350m: AskOpenModelSpec =
     AskOpenModelSpec(
@@ -93,26 +101,40 @@ object AskOpenModels {
 
   /**
    * Gemma 4 E2B (Apache 2.0), the open release of the model behind Gemini
-   * Nano 4, with Google's mixed 2, 4 and 8 bit weights. The model card puts
-   * its CPU peak at about 1.7 GB on a Galaxy S26 Ultra. LiteRT-LM reads its
-   * tool calls with the Gemma 4 parser. Not in [all] until the eval runs.
+   * Nano 4, with Google's mixed 2, 4 and 8 bit weights. LiteRT-LM reads its
+   * tool calls with the Gemma 4 parser. It passed 40 of the 49 eval cases
+   * (LFM2.5 1.2B passed 27), so phones with the memory for it get it first.
    */
   val gemma4_e2b: AskOpenModelSpec =
     AskOpenModelSpec(
       name = "Gemma 4 E2B",
-      url = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+      // pinned to a commit: a new upload to main would fail the size and hash checks
+      url = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/0cf3bf1bda4b23e529296ca85ea8ba97807e027c/gemma-4-E2B-it.litertlm",
       fileName = "gemma-4-E2B-it.litertlm",
       bytes = 2_588_147_712L,
       sha256 = "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
-      minimumRamBytes = 5L * GIB,
+      // google's ai edge gallery offers this model on "8 GB" phones and up. those report
+      // about 7 to 7.5 GiB, and "6 GB" phones about 5.5 GiB, so 6.5 GiB splits the two.
+      minimumRamBytes = 13L * GIB / 2,
       contextTokens = 4096,
     )
 
-  /** Every model the eval can run, including ones the app does not pick yet. */
-  val candidates: List<AskOpenModelSpec> get() = all + gemma4_e2b
+  /**
+   * Largest first: a device gets the largest model it has the memory for.
+   * Phones under "6 GB" get none, and Ask stays hidden, as on iPhones
+   * without Apple Intelligence. LFM2.5 350M fits them, but it passed only
+   * 17 of the 49 eval cases and did the wrong thing in 7 of them.
+   */
+  val all: List<AskOpenModelSpec> = listOf(gemma4_e2b, lfm25_1_2b)
 
-  /** Largest first: a device gets the largest model it has the memory for. */
-  val all: List<AskOpenModelSpec> = listOf(lfm25_1_2b, lfm25_350m)
+  /** Every model the eval can run, including ones the app does not pick. */
+  val candidates: List<AskOpenModelSpec> get() = all + lfm25_350m
+
+  /**
+   * The candidate with this [AskOpenModelSpec.key], such as "gemma-4-e2b",
+   * for tests that run one model by name.
+   */
+  fun named(key: String): AskOpenModelSpec? = candidates.firstOrNull { it.key == key }
 
   /**
    * The model this device should run, or null when it can run none. The

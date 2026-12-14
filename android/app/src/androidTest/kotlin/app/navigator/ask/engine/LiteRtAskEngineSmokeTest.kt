@@ -32,7 +32,9 @@ import org.junit.runner.RunWith
  *       -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
  *
  * Add `-Pandroid.testInstrumentationRunnerArguments.contextTokens=2048` to
- * load the model with a smaller context and compare its memory.
+ * load the model with a smaller context and compare its memory, and
+ * `-Pandroid.testInstrumentationRunnerArguments.askModel=lfm2.5-1.2b` to
+ * run a model this device would not pick.
  */
 @RunWith(AndroidJUnit4::class)
 class LiteRtAskEngineSmokeTest {
@@ -79,9 +81,12 @@ class LiteRtAskEngineSmokeTest {
       if (isEmulator) assertTrue("AICore does not run on the emulator", nano is MlKitAskEngine.Status.NotUsable)
 
       val device = AskDeviceProfile.current(context)
-      val spec = AskOpenModels.choose(device)
+      // askModel runs one model by name ("lfm2.5-1.2b"). the default 2.4 GiB emulator is
+      // offered none, and gemma 4 stops with SIGILL in the emulator on apple silicon.
+      val named = InstrumentationRegistry.getArguments().getString("askModel")?.let { AskOpenModels.named(it.lowercase()) }
+      val spec = named ?: AskOpenModels.choose(device)
       log("device: abis=${device.abis} totalRam=${device.totalRamBytes} -> ${spec?.name}")
-      assertNotNull("this device should be offered an open model", spec)
+      assertNotNull("this device is offered no open model; pass askModel to pick one", spec)
       spec!!
 
       val store = AskModelStore(AskModelStore.directory(context.filesDir), NavigatorHttp.default)
