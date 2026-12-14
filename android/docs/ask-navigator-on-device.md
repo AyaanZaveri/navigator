@@ -5,6 +5,10 @@ sources at the end before you build on a detail here.
 
 ## Summary
 
+- **Status (2026-12-13):** both engines are built on `android-port`. Gemini
+  Nano (ML Kit Prompt API) comes first. Phones without a Nano that calls
+  functions download an open model and run it with LiteRT-LM. Phones with
+  too little memory for an open model do not show Ask Navigator.
 - Use **ML Kit GenAI Prompt API** (`com.google.mlkit:genai-prompt`), which runs
   Gemini Nano through the AICore system service. It is the Android match for
   Apple's `SystemLanguageModel`: the system supplies the model, so the app
@@ -17,11 +21,89 @@ sources at the end before you build on a detail here.
   the phone's Google account is enrolled in the AICore Developer Preview, and
   it accepts only AppFunctions tools.
 - Function calling needs **Gemini Nano 4**. Today that is a small set of
-  phones without a preview opt-in. Hide Ask Navigator on other phones, as iOS
-  does on unsupported devices, until the eval below shows whether a second
-  engine is worth it.
-- First step: port the `AskEvalShipped` harness to an instrumented test and
-  run it on a physical Nano 4 phone. The emulator cannot run AICore.
+  phones without a preview opt-in. The app never starts a preview model
+  download, so most Nano 4 phones use the open model for now.
+- The open model is **Gemma 4 E2B** on phones with 8 GB of memory and
+  **LFM2.5 1.2B** on phones with 6 GB. Gemma passed 40 of the 49 eval cases,
+  LFM2.5 1.2B passed 27. See "Open model results".
+- Nano is not measured yet. The emulator cannot run AICore. Run the eval on a
+  physical Nano 4 phone (see "Next steps").
+
+## What is built
+
+| Part | Where |
+| --- | --- |
+| Engine interface, availability order, conversation | `app/.../ask/AskEngine.kt`, `AskEngines.kt`, `AskNavigatorConversation.kt` |
+| Gemini Nano engine | `app/.../ask/engine/MlKitAskEngine.kt`. Stable model first. A preview model counts only when it is already on the phone. |
+| Open model engine | `app/.../ask/engine/LiteRtAskEngine.kt`. CPU, greedy decoding, our own tool loop, the weight cache in `cacheDir/litertlm`. |
+| Open model list and memory rule | `app/.../ask/engine/AskOpenModel.kt` (`AskOpenModels.all`, `choose`) |
+| Model download | `app/.../ask/engine/AskModelStore.kt`. Size and SHA-256 checks, resume, free space check. |
+| Overlay, launcher, title page button, settings | `app/.../ui/ask/`, `MainTabView`, `TitleScreen`, `AskNavigatorSettingsSection` |
+| Eval cases (49, from iOS) | `askeval/src/main/.../AskEvalCases.kt` |
+| Eval on a phone or the emulator | `app/src/androidTest/.../ask/eval/AskEvalTest.kt` |
+| Eval on the Mac (LiteRT-LM desktop build) | `askeval/src/test/.../host/HostAskEvalTest.kt` |
+| Open model smoke test (load time, memory, speed) | `app/src/androidTest/.../ask/engine/LiteRtAskEngineSmokeTest.kt` |
+
+Run the eval:
+
+```sh
+# on a phone or the emulator: the engine the app picks, or one named model
+./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=app.navigator.ask.eval.AskEvalTest \
+  -Pandroid.testInstrumentationRunnerArguments.askEngine=gemini-nano   # or askModel=lfm2.5-1.2b
+
+# on the Mac, for a .litertlm file (needs JDK 25, which Gradle downloads)
+./gradlew :askeval:test -PaskModelPath=/path/to/gemma-4-E2B-it.litertlm
+```
+
+`connectedDebugAndroidTest` uninstalls the app after the run, which deletes
+its data. On a phone with data you want to keep, add
+`-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true`, or install
+the two APKs with `adb install -r` and start the test with `am instrument`.
+AICore answers only the app in the foreground, so keep the phone unlocked.
+
+## Open model results
+
+The same 49 cases, greedy decoding, at most 300 output tokens, 4 tool rounds.
+iOS (Apple's on-device model) passes 47.
+
+| Model | Passed | Tuned | Held-out | Wrong actions | Median time | Ran on |
+| --- | --- | --- | --- | --- | --- | --- |
+| Gemma 4 E2B (2.6 GB) | **40** | 28 of 36 | 12 of 13 | 6 | 2.2 s | Mac CPU (LiteRT-LM desktop) |
+| LFM2.5 1.2B int8 (1.25 GB) | 27 | 20 of 36 | 7 of 13 | 2 | 3.5 s | Emulator, 6 GB |
+| LFM2.5 350M int8 (0.4 GB) | 17 | 14 of 36 | 3 of 13 | 7 | 1.2 s | Emulator |
+| Qwen3 0.6B int4 | 0 of 15, stopped | | | | 7 to 12 s | Emulator |
+
+- **Gemma 4 E2B** misses: it uses `playTitle` with the episode name as the
+  title ("play the fly from breaking bad"), and it calls `openTitlePage` for
+  some "play" requests. Tool description changes in `:core` could fix some of
+  this, but the same text goes to Nano. Measure Nano first.
+- **LFM2.5 1.2B** often refuses ("I can't play a series") and reads unusual
+  names badly ("in a holidaze" became "holiday movie"). It rarely does a
+  wrong action.
+- **LFM2.5 350M** is not offered. It did the wrong thing in 7 cases and made
+  up a cast. **Qwen3 0.6B** wrote tool calls in a format LiteRT-LM does not
+  read and copied the example title from the instructions.
+- Not tried: the Gemma 3 1B and 270M repositories are gated on Hugging Face
+  (HTTP 401), so the app cannot download them without our own hosting.
+  Granite 4.0 350M has a 1,280 token context, less than our 1,100 token
+  prompt plus a reply. The Qwen3.5 0.8B card says its LiteRT-LM chat template
+  has no tool section.
+- **Gemma 4 on the emulator:** it stops with SIGILL in `libLiteRt.so` on an
+  M4 Mac. The emulator reports SVE2, which the host cannot run. LFM models
+  run. This is why the Mac harness exists. Real Arm phones are not affected.
+- **Memory rule:** Gemma 4 E2B needs a phone that reports at least 6.5 GiB
+  ("8 GB" phones). Google's AI Edge Gallery uses 8 GB for this model. LFM2.5
+  1.2B needs 5 GiB ("6 GB" phones).
+- **Weight cache:** LiteRT-LM writes a packed copy of the weights for the CPU
+  in the cache folder: 1.18 GB for LFM2.5 1.2B, 358 MB for LFM2.5 350M.
+  Never load without it. Without the cache, each of the model's graphs packs
+  its own copy, and LFM2.5 1.2B grew to 4.5 GB and was killed on a 6 GB
+  emulator. The engine reuses an existing cache and stops with a storage
+  error when a new one does not fit.
+- **Licenses:** Gemma 4 is Apache 2.0. LFM models use the LFM Open License
+  v1.0, which allows commercial use below USD 10 million in yearly revenue.
+  Gemini Nano is covered by the ML Kit GenAI API Additional Terms of Service.
 
 ## What the iOS feature needs
 
@@ -135,9 +217,10 @@ through AICore updates.
 - **Quality is unknown.** No one has run our cases on Nano 4. Our instructions
   and tool descriptions were tuned for Apple's model.
 
-## Second engine (later): LiteRT-LM with Gemma 4 E2B
+## LiteRT-LM notes from the first research
 
-Consider this only if the Nano eval passes and coverage stays low.
+These notes came before the build. "Open model results" has the measured
+numbers.
 
 - `com.google.ai.edge.litertlm:litertlm-android`. Kotlin tools with `@Tool` and
   `@ToolParam`, or `OpenApiTool` with our JSON schema. Set
@@ -156,19 +239,19 @@ Consider this only if the Nano eval passes and coverage stays low.
 
 ## Next steps
 
-1. Get a physical Nano 4 phone, such as a Pixel 10 or a Galaxy S25. Check
-   `Feature.FUNCTION_CALLING` with the stable model. If it is missing, turn on
-   the AICore Developer Preview on that phone for testing.
-2. Port `apple/Evals/AskNavigatorOnDevice/Sources/AskEvalShipped` to an
-   instrumented test in `android/app/src/androidTest`. Use the shared tools,
-   instructions and replies from `:core`, and a mock library that records each
-   play, open and look-up. Run the 49 cases with greedy decoding. Record the
-   pass count, the median and p90 time, and the token count of the fixed
-   prompt.
-3. If the pass rate is close to iOS (47 of 49), build `MlKitAskEngine`, port the
-   overlay, tab, conversation and actions, and add the settings toggle.
-4. Then decide what other phones get: no Ask Navigator (as on iOS), the
-   LiteRT-LM download, or a cloud model.
+1. Run the eval with `askEngine=gemini-nano` on a physical Nano 4 phone. The
+   Pixel 10 Pro XL that is connected for testing has an AICore build from
+   the third-party experimental channel, so Nano with function calling may
+   be ready there.
+   Record the pass count, the median and p90 time, and `baseModelName`.
+2. Run the smoke test with Gemma 4 E2B on a real 8 GB phone: load time, time
+   to the first token, peak memory and the cache size. The emulator cannot
+   run it. The test phone had only 5 GB free, too little for the 2.6 GB file
+   and its cache.
+3. If Nano and Gemma miss the same cases, tune the tool descriptions in
+   `:core` and run both evals again.
+4. Decide whether the download prompt should warn on mobile data. The Gemma
+   file is 2.6 GB.
 
 ## Sources
 
@@ -184,3 +267,6 @@ Consider this only if the Nano eval passes and coverage stays low.
 - FunctionGemma model card: https://gemma.ai/models/functiongemma/model-card
 - Play for On-device AI: https://developer.android.com/google/play/on-device-ai
 - Gemma 4 E2B tool-calling field report: https://github.com/google-ai-edge/LiteRT-LM/issues/2202
+- AI Edge Gallery model list (memory per model): https://github.com/google-ai-edge/gallery/blob/main/model_allowlists/1_0_11.json
+- LFM2.5 1.2B for LiteRT-LM: https://huggingface.co/litert-community/LFM2.5-1.2B-Instruct
+- LFM Open License: https://www.liquid.ai/lfm-license
