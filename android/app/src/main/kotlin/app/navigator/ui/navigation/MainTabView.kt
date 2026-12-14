@@ -1,27 +1,20 @@
 package app.navigator.ui.navigation
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.layout.Row
-import app.navigator.LocalAppContainer
-import app.navigator.ui.ask.AskLauncherButton
-import app.navigator.ui.ask.AskNavigatorHost
-import app.navigator.ui.ask.AskNavigatorState
-import app.navigator.ui.ask.LocalAskContextTracker
-import app.navigator.ui.ask.LocalAskNavigator
-import app.navigator.ui.theme.Motion
-import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.core.Transition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.isImeVisible
@@ -31,13 +24,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -52,16 +45,23 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.SinglePaneSceneStrategy
+import androidx.navigation3.scene.rememberNavigationEventState as rememberSceneEventState
 import androidx.navigation3.scene.rememberSceneState
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import androidx.navigation3.scene.rememberNavigationEventState as rememberSceneEventState
+import app.navigator.ui.ask.AskLauncherButton
+import app.navigator.ui.ask.AskNavigatorHost
+import app.navigator.ui.ask.AskNavigatorState
+import app.navigator.ui.ask.LocalAskContextTracker
+import app.navigator.ui.ask.LocalAskNavigator
+import app.navigator.ui.ask.showsAskLauncher
 import app.navigator.ui.components.LocalBlurTarget
 import app.navigator.ui.components.blurTarget
 import app.navigator.ui.components.rememberBlurTarget
+import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.rememberLayoutMetrics
 
@@ -214,11 +214,8 @@ private fun TabsHost(router: AppRouter) {
   val keyboardVisible = WindowInsets.isImeVisible
   val tabs = AppTab.entries
   // ask navigator's round button beside the bar, as ios puts it at the bar's trailing end.
-  val container = LocalAppContainer.current
   val ask = LocalAskNavigator.current
-  val askEnabled by container.appSettings.askNavigatorEnabled.collectAsStateWithLifecycle()
-  val askAvailability by container.askEngines.availability.collectAsStateWithLifecycle()
-  val showsAsk = ask != null && askEnabled && askAvailability.showsLauncher
+  val showsAsk = showsAskLauncher()
   val itemWidth by animateDpAsState(
     FloatingTabBarMetrics.itemWidth(tabs.size, metrics.width, launcher = showsAsk),
     if (reduceMotion) snap() else Motion.segment(),

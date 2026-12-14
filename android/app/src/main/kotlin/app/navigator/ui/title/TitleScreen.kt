@@ -86,6 +86,7 @@ import app.navigator.core.WordmarkAnalysis
 import app.navigator.core.downloadAccount
 import app.navigator.core.PlaybackPrefetchPolicy
 import app.navigator.platform.LocalHaptics
+import app.navigator.ui.ask.AskPageControl
 import app.navigator.ui.ask.ReportAskContext
 import app.navigator.ui.ask.page
 import app.navigator.ui.components.ArtworkParallax
@@ -799,6 +800,17 @@ private fun TitleToolbar(
         start = (toolbar.backGutter.dp - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2).coerceAtLeast(0.dp),
         top = toolbar.paddingTop.dp,
       ),
+    )
+    // pushed pages cover the tab bar and its ask button, so ask sits across from back here
+    AskPageControl(
+      collapsed = collapsed,
+      blur = blur,
+      modifier = Modifier
+        .align(Alignment.TopEnd)
+        .padding(
+          end = (toolbar.backGutter.dp - (ControlMetrics.minHeight - ControlMetrics.compactHeight) / 2).coerceAtLeast(0.dp),
+          top = toolbar.paddingTop.dp,
+        ),
     )
   }
 }
