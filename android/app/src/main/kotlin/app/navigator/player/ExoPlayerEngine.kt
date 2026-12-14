@@ -79,6 +79,18 @@ class ExoPlayerEngine(
       if (playbackState == Player.STATE_READY) finishLoad(null)
     }
 
+    override fun onTracksChanged(tracks: Tracks) {
+      // a video no decoder here can take (dolby vision profile 5 on a phone
+      // without a dolby vision decoder) still plays its audio, so the loading
+      // art would wait forever for a first frame. failing the load lets the
+      // player try the server's hls, then show the error.
+      if (pendingLoad == null || !unplayableVideo(tracks)) return
+      Log.w(LOG_TAG, "video unsupported: ${videoFormats(tracks)}")
+      // stop now so the sound does not play on behind the error.
+      player.stop()
+      finishLoad(PlayerLoadException(VIDEO_UNSUPPORTED))
+    }
+
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
       Log.i(LOG_TAG, "playWhenReady=$playWhenReady reason=$reason")
     }
@@ -319,8 +331,30 @@ class ExoPlayerEngine(
     player.release()
   }
 
-  private companion object {
+  internal companion object {
     const val LOG_TAG = "NavigatorPlayer"
+
+    /** The [PlayerLoadException.kind] for a video track this device cannot decode. */
+    const val VIDEO_UNSUPPORTED = "videoUnsupported"
+
+    /**
+     * The file has a video track and no renderer can play any of them.
+     * Tracks over the decoder's stated limits still count as playable,
+     * since exoplayer tries them anyway.
+     */
+    fun unplayableVideo(tracks: Tracks): Boolean = unplayableVideo(
+      tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }.map { it.isSupported(/* allowExceedsCapabilities = */ true) },
+    )
+
+    /** [unplayableVideo] for each video group's support, kept free of media3 types for tests. */
+    fun unplayableVideo(videoGroupsSupported: List<Boolean>): Boolean =
+      videoGroupsSupported.isNotEmpty() && videoGroupsSupported.none { it }
+
+    /** The video codecs for the log, such as `video/dolby-vision dvhe.05.06`. */
+    fun videoFormats(tracks: Tracks): String = tracks.groups
+      .filter { it.type == C.TRACK_TYPE_VIDEO }
+      .flatMap { group -> (0 until group.length).map(group::getTrackFormat) }
+      .joinToString { listOfNotNull(it.sampleMimeType, it.codecs).joinToString(" ") }
 
     fun stateName(state: Int): String = when (state) {
       Player.STATE_IDLE -> "idle"

@@ -40,7 +40,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** A scripted engine: tests move its clock and status by hand. */
-private class FakeEngine(override val client: PlaybackClient, private val fail: Boolean = false) : PlayerEngine {
+private class FakeEngine(
+  override val client: PlaybackClient,
+  private val fail: Boolean = false,
+  private val failKind: String = "unsupported",
+) : PlayerEngine {
   var state = PlayerEngineSnapshot()
   val loads = mutableListOf<PlayerLoadRequest>()
   val seeks = mutableListOf<Double>()
@@ -50,7 +54,7 @@ private class FakeEngine(override val client: PlaybackClient, private val fail: 
 
   override suspend fun load(request: PlayerLoadRequest) {
     loads += request
-    if (fail) throw PlayerLoadException("unsupported")
+    if (fail) throw PlayerLoadException(failKind)
     state = state.copy(
       status = if (request.autoplay) PlayerStatus.Playing else PlayerStatus.Paused,
       position = request.startSeconds,
@@ -123,6 +127,8 @@ private class FakeEnvironment(private val scope: TestScope) : PlayerEnvironment 
   val reports = mutableListOf<Report>()
   val savedDownloads = mutableListOf<Pair<Double, Boolean>>()
   var flushed = 0
+  var failKind = "unsupported"
+  var serverConverts = true
   var homeReloads = 0
   var progressChanges = 0
 
@@ -131,7 +137,8 @@ private class FakeEnvironment(private val scope: TestScope) : PlayerEnvironment 
   override val backgroundScope: CoroutineScope get() = scope
 
   override fun makeEngine(client: PlaybackClient): PlayerEngine =
-    FakeEngine(client, fail = failDirect && client == PlaybackClient.aether).also { engines += it }
+    FakeEngine(client, fail = failDirect && (client == PlaybackClient.aether || !serverConverts), failKind = failKind)
+      .also { engines += it }
 
   override suspend fun openTrickplayPreview(
     session: PlaybackSession,
@@ -165,13 +172,14 @@ private class FakeEnvironment(private val scope: TestScope) : PlayerEnvironment 
 
   override suspend fun playbackSession(item: MediaItem, client: PlaybackClient, mediaSourceID: String?, streamingQuality: StreamingQuality): PlaybackSession {
     sessionRequests += client
-    val direct = client == PlaybackClient.aether && method == PlaybackMethod.directPlay
+    // a server that cannot convert hands every profile the same file.
+    val direct = (client == PlaybackClient.aether || !serverConverts) && method == PlaybackMethod.directPlay
     return PlaybackSession(
       itemID = item.id,
       mediaSourceID = "source",
       playSessionID = "play",
       url = if (direct) "https://jelly.example/Videos/${item.id}/stream" else "https://jelly.example/Videos/${item.id}/master.m3u8",
-      method = if (client == PlaybackClient.aether) method else PlaybackMethod.transcode,
+      method = if (client == PlaybackClient.aether || !serverConverts) method else PlaybackMethod.transcode,
       durationSeconds = 1_200.0,
       streamingQuality = streamingQuality,
       trickplay = trickplay,
@@ -276,6 +284,40 @@ class PlayerModelTests {
     assertFalse(environment.engines.last().stopped)
     assertFalse(model.state.value.failed)
     assertTrue(model.state.value.firstFrame)
+    model.close()
+  }
+
+  @Test
+  fun unplayableVideoSkipsAFallbackToTheSameFile() = runTest(dispatcher) {
+    val environment = FakeEnvironment(this).apply {
+      failDirect = true
+      failKind = ExoPlayerEngine.VIDEO_UNSUPPORTED
+      serverConverts = false
+    }
+    val model = model(environment)
+    model.start()
+    advanceTimeBy(1_000)
+    runCurrent()
+
+    // the second session is the same file, so no second engine opens it.
+    assertEquals(listOf(PlaybackClient.aether, PlaybackClient.avPlayer), environment.sessionRequests)
+    assertEquals(1, environment.engines.sumOf { it.loads.size })
+    assertTrue(model.state.value.failed)
+    model.close()
+  }
+
+  @Test
+  fun unplayableVideoStillTriesAServerConversion() = runTest(dispatcher) {
+    val environment = FakeEnvironment(this).apply {
+      failDirect = true
+      failKind = ExoPlayerEngine.VIDEO_UNSUPPORTED
+    }
+    val model = model(environment)
+    model.start()
+    play(1.0) { environment.engines.lastOrNull() }
+
+    assertEquals(listOf(PlaybackClient.aether, PlaybackClient.avPlayer), environment.engines.map { it.client })
+    assertFalse(model.state.value.failed)
     model.close()
   }
 

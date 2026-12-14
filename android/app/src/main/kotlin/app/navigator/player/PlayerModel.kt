@@ -103,6 +103,11 @@ class PlayerModel(
 
   private var session: PlaybackSession? = null
   private var loadFailed = false
+  /**
+   * The media source whose video this device cannot decode when played
+   * as is, so a fallback that would play the same file again stops early.
+   */
+  private var unplayableVideoSource: String? = null
   private var streamingQuality: StreamingQuality = StreamingQuality.original
 
   private data class QualityResume(
@@ -295,6 +300,8 @@ class PlayerModel(
   fun start() {
     if (startTask != null || closed) return
     loadFailed = false
+    // retry tries the file again, in case it was a one-off.
+    unplayableVideoSource = null
     preferences = environment.playbackPreferences
     streamingQuality = preferences.streamingQuality
     run.stillWatching.preset = preferences.stillWatching
@@ -445,6 +452,13 @@ class PlayerModel(
         session to trackPreferences.await()
       }
       if (closed) return
+      // a server that cannot convert hands back the same file, which would
+      // spend another long open only to fail the same way.
+      // (each session has its own url, so the source id is the match.)
+      if (ready.method == PlaybackMethod.directPlay && ready.mediaSourceID == unplayableVideoSource) {
+        loadFailed = true
+        return
+      }
       // a quality cap makes the server send hls, which the avplayer profile describes.
       if (engine.client == PlaybackClient.aether && ready.method != PlaybackMethod.directPlay) {
         engine.stop()
@@ -470,8 +484,9 @@ class PlayerModel(
       trackSelection.apply(engine, ready)
     } catch (cancel: CancellationException) {
       throw cancel
-    } catch (_: Throwable) {
+    } catch (failure: Throwable) {
       if (closed) return
+      if ((failure as? PlayerLoadException)?.kind == ExoPlayerEngine.VIDEO_UNSUPPORTED) unplayableVideoSource = session?.mediaSourceID
       if (preferDirect && engine.client == PlaybackClient.aether) {
         // the server's hls is the fallback for a stream the engine cannot open.
         enqueueStop(position = qualityResume?.position)
