@@ -31,6 +31,8 @@ class ViewHapticPerformer(private val view: View) : HapticPerformer {
           if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK
         HapticEffect.lightImpact -> HapticFeedbackConstants.VIRTUAL_KEY
         HapticEffect.softImpact -> HapticFeedbackConstants.KEYBOARD_TAP
+        // android has no rigid impact; a virtual key is its crispest click, a clear end stop.
+        HapticEffect.rigidImpact -> HapticFeedbackConstants.VIRTUAL_KEY
         HapticEffect.success ->
           if (sdk >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
       }

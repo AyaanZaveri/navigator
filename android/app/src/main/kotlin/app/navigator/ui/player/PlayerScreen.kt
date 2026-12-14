@@ -370,6 +370,7 @@ private fun BoxScope.PlayerOverlay(
     PlayerContinuationPlacement.coversTransport(layout, width.value.toDouble(), height.value.toDouble(), cardWidth, cardHeight)
   // a stable reader, so a swipe redraws only the status pill.
   val adjustLevel = remember(adjustments) { { adjustments.current } }
+  val haptics = LocalHaptics.current
   val actions = remember(model) {
     PlayerChromeActions(
       onClose = onClose,
@@ -398,7 +399,9 @@ private fun BoxScope.PlayerOverlay(
       onHoldBegan = model::beginSpeedBoost,
       onHoldEnded = model::endSpeedBoost,
       onSwipeStart = { zone -> adjustments.begin(PlayerAdjustKind.of(zone)) },
-      onSwipe = { _, travel -> adjustments.update(travel) },
+      // one firm tap when the level hits 0 or 100%; none while it moves,
+      // since the pill already tracks the finger.
+      onSwipe = { _, travel -> if (adjustments.update(travel)) haptics.play(HapticFeedback.endStop) },
       onSwipeEnd = { adjustments.end() },
     )
     PlayerSeekFeedback(feedback = state.seekFeedback?.toState(), layout = layout)

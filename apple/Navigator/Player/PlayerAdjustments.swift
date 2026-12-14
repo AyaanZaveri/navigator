@@ -1,3 +1,4 @@
+import NavigatorKit
 import SwiftUI
 #if os(iOS)
 import AVFAudio
@@ -31,6 +32,7 @@ final class PlayerAdjustments {
     @ObservationIgnored private var startLevel = 0.0
     @ObservationIgnored private var originalBrightness: Double?
     @ObservationIgnored private var hideTask: Task<Void, Never>?
+    @ObservationIgnored private var endStop = HapticEndStop()
     @ObservationIgnored weak var volumeSlider: UISlider?
 
     /// A full sweep takes three quarters of the video's height, so the whole
@@ -44,16 +46,23 @@ final class PlayerAdjustments {
         self.kind = kind
         startLevel = current(kind)
         level = startLevel
+        endStop = HapticEndStop()
     }
 
     /// `fraction` is the travel since the swipe began, as a share of the
-    /// video's height; up is positive.
-    func update(fraction: Double) {
-        guard let kind else { return }
+    /// video's height; up is positive. Returns true when the level has just
+    /// hit 0 or 1, so the player can mark the stop with a haptic.
+    @discardableResult
+    func update(fraction: Double) -> Bool {
+        guard let kind else { return false }
         let next = min(1, max(0, startLevel + fraction / Self.travelFraction))
-        guard next != level else { return }
+        // checked before the no-change guard: pushing on from a level that is
+        // already at the end still says so once.
+        let stopped = endStop.reached(next)
+        guard next != level else { return stopped }
         level = next
         apply(kind, next)
+        return stopped
     }
 
     func end() {

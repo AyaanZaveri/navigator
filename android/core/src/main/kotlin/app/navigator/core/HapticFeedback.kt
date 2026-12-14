@@ -23,7 +23,10 @@ enum class HapticFeedback {
   railDot,
 
   /** A download the person is watching finished. */
-  success;
+  success,
+
+  /** A brightness or volume swipe reached the end of its range. */
+  endStop;
 
   /** The generator to fire, or null when nothing should play. */
   fun effect(enabled: Boolean): HapticEffect? {
@@ -34,6 +37,7 @@ enum class HapticFeedback {
       railPress -> HapticEffect.softImpact
       impact -> HapticEffect.lightImpact
       success -> HapticEffect.success
+      endStop -> HapticEffect.rigidImpact
     }
   }
 }
@@ -43,7 +47,34 @@ enum class HapticEffect {
   selection,
   lightImpact,
   softImpact,
+  rigidImpact,
   success,
+}
+
+/**
+ * Decides when a value dragged across 0..1 has hit one of its ends, so a
+ * haptic marks the stop once, the way system sliders do. Pushing on against
+ * the end stays quiet; the stop re-arms after the value moves [release] away
+ * from it, so jitter at the edge never buzzes twice.
+ */
+class HapticEndStop {
+  private var resting = false
+
+  /** Feeds the next value and returns true when the haptic should play. */
+  fun reached(value: Double): Boolean {
+    val atEnd = value <= 0.0 || value >= 1.0
+    if (atEnd) {
+      val play = !resting
+      resting = true
+      return play
+    }
+    if (value > release && value < 1.0 - release) resting = false
+    return false
+  }
+
+  companion object {
+    const val release: Double = 0.02
+  }
 }
 
 /**

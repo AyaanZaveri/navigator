@@ -114,6 +114,7 @@ class HapticFeedbackTests {
       HapticFeedback.railPress,
       HapticFeedback.railDot,
       HapticFeedback.success,
+      HapticFeedback.endStop,
     )) {
       assertNull(feedback.effect(enabled = false))
     }
@@ -129,8 +130,44 @@ class HapticFeedbackTests {
         Arguments.of(HapticFeedback.railPress, HapticEffect.softImpact),
         Arguments.of(HapticFeedback.impact, HapticEffect.lightImpact),
         Arguments.of(HapticFeedback.success, HapticEffect.success),
+        Arguments.of(HapticFeedback.endStop, HapticEffect.rigidImpact),
         Arguments.of(HapticFeedback.none, null),
       )
+  }
+}
+
+class HapticEndStopTests {
+  @Test fun `plays once when the value reaches an end`() {
+    val stop = HapticEndStop()
+    assertFalse(stop.reached(0.5))
+    assertFalse(stop.reached(0.9))
+    assertTrue(stop.reached(1.0))
+    // pushing on against the end stays quiet
+    assertFalse(stop.reached(1.0))
+    assertFalse(stop.reached(1.0))
+  }
+
+  @Test fun `jitter at the end does not play again`() {
+    val stop = HapticEndStop()
+    assertTrue(stop.reached(0.0))
+    assertFalse(stop.reached(0.01))
+    assertFalse(stop.reached(0.0))
+  }
+
+  @Test fun `rearms after leaving the end`() {
+    val stop = HapticEndStop()
+    assertTrue(stop.reached(1.0))
+    assertFalse(stop.reached(0.5))
+    assertTrue(stop.reached(1.0))
+    assertFalse(stop.reached(0.3))
+    assertTrue(stop.reached(0.0))
+  }
+
+  @Test fun `starting at an end and pushing plays once`() {
+    // a swipe that starts at full and pushes up says it is already at the top
+    val stop = HapticEndStop()
+    assertTrue(stop.reached(1.0))
+    assertFalse(stop.reached(1.0))
   }
 }
 

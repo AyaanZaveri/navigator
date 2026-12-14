@@ -20,6 +20,7 @@ final class HapticsService {
     @ObservationIgnored private let selection = UISelectionFeedbackGenerator()
     @ObservationIgnored private let light = UIImpactFeedbackGenerator(style: .light)
     @ObservationIgnored private let soft = UIImpactFeedbackGenerator(style: .soft)
+    @ObservationIgnored private let rigid = UIImpactFeedbackGenerator(style: .rigid)
     @ObservationIgnored private let notification = UINotificationFeedbackGenerator()
     #endif
 
@@ -33,6 +34,7 @@ final class HapticsService {
         case .selection: selection.selectionChanged()
         case .lightImpact: light.impactOccurred()
         case .softImpact: soft.impactOccurred()
+        case .rigidImpact: rigid.impactOccurred()
         case .success: notification.notificationOccurred(.success)
         case nil: break
         }
@@ -47,6 +49,7 @@ final class HapticsService {
         case .selection: selection.prepare()
         case .lightImpact: light.prepare()
         case .softImpact: soft.prepare()
+        case .rigidImpact: rigid.prepare()
         case .success: notification.prepare()
         case nil: break
         }

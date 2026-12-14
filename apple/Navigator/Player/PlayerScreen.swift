@@ -107,6 +107,7 @@ private struct PlayerContent: View {
     @Environment(AppSettings.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(HapticsService.self) private var haptics
 
     var body: some View {
         GeometryReader { proxy in
@@ -218,8 +219,13 @@ private struct PlayerContent: View {
                 onDoubleTap: { x in model.surfaceDoubleTap(x: x, width: size.width) },
                 onHoldBegan: { model.beginSpeedBoost() },
                 onHoldEnded: { model.endSpeedBoost() },
-                onSwipeBegan: { adjustments.begin($0) },
-                onSwipe: { adjustments.update(fraction: $0) },
+                onSwipeBegan: {
+                    adjustments.begin($0)
+                    haptics.prepare(.endStop)
+                },
+                // one firm tap when the level hits 0 or 100%; none while it moves,
+                // since the pill already tracks the finger.
+                onSwipe: { if adjustments.update(fraction: $0) { haptics.play(.endStop) } },
                 onSwipeEnded: { adjustments.end() }
             )
             .accessibilityHidden(true)

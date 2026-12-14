@@ -43,5 +43,6 @@ class HapticsTest {
     assertEquals(HapticFeedbackConstants.CONFIRM, ViewHapticPerformer.constant(HapticEffect.success, Build.VERSION_CODES.R))
     assertEquals(HapticFeedbackConstants.VIRTUAL_KEY, ViewHapticPerformer.constant(HapticEffect.lightImpact, Build.VERSION_CODES.R))
     assertEquals(HapticFeedbackConstants.KEYBOARD_TAP, ViewHapticPerformer.constant(HapticEffect.softImpact, Build.VERSION_CODES.R))
+    assertEquals(HapticFeedbackConstants.VIRTUAL_KEY, ViewHapticPerformer.constant(HapticEffect.rigidImpact, Build.VERSION_CODES.R))
   }
 }

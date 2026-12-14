@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import app.navigator.core.HapticEndStop
 import app.navigator.ui.player.components.PlayerAdjustKind
 import app.navigator.ui.player.components.PlayerAdjustLevel
 import kotlin.math.roundToInt
@@ -91,20 +92,28 @@ class PlayerAdjustments(
   private var startLevel = 0.0
   private var originalBrightness: Float? = null
   private var hideJob: Job? = null
+  private var endStop = HapticEndStop()
 
   fun begin(kind: PlayerAdjustKind) {
     hideJob?.cancel()
     startLevel = currentLevel(kind)
     level = startLevel.toFloat()
     this.kind = kind
+    endStop = HapticEndStop()
   }
 
-  /** [travel] is the travel since the swipe began, as a share of the video's height; up is positive. */
-  fun update(travel: Float) {
-    val kind = kind ?: return
+  /**
+   * [travel] is the travel since the swipe began, as a share of the video's
+   * height; up is positive. Returns true when the level has just hit 0 or 1,
+   * so the player can mark the stop with a haptic.
+   */
+  fun update(travel: Float): Boolean {
+    val kind = kind ?: return false
     val next = PlayerAdjustMath.level(startLevel, travel.toDouble())
     val shown = apply(kind, next)
     if (shown.toFloat() != level) level = shown.toFloat()
+    // the shown level, so a volume stream that lands on its lowest step counts as the end.
+    return endStop.reached(shown)
   }
 
   fun end() {

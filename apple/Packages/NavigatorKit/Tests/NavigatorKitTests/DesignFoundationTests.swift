@@ -89,6 +89,7 @@ struct HapticFeedbackTests {
         (.railPress, .softImpact),
         (.impact, .lightImpact),
         (.success, .success),
+        (.endStop, .rigidImpact),
         (.none, nil),
     ])
     func mapsLikeTheMobileApp(feedback: HapticFeedback, effect: HapticEffect?) {
@@ -96,9 +97,44 @@ struct HapticFeedbackTests {
     }
 
     @Test func disabledPreferenceSilencesEverything() {
-        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot, .success] {
+        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot, .success, .endStop] {
             #expect(feedback.effect(enabled: false) == nil)
         }
+    }
+}
+
+struct HapticEndStopTests {
+    @Test func playsOnceWhenTheValueReachesAnEnd() {
+        var stop = HapticEndStop()
+        #expect(stop.reached(0.5) == false)
+        #expect(stop.reached(0.9) == false)
+        #expect(stop.reached(1) == true)
+        // pushing on against the end stays quiet
+        #expect(stop.reached(1) == false)
+        #expect(stop.reached(1) == false)
+    }
+
+    @Test func jitterAtTheEndDoesNotPlayAgain() {
+        var stop = HapticEndStop()
+        #expect(stop.reached(0) == true)
+        #expect(stop.reached(0.01) == false)
+        #expect(stop.reached(0) == false)
+    }
+
+    @Test func rearmsAfterLeavingTheEnd() {
+        var stop = HapticEndStop()
+        #expect(stop.reached(1) == true)
+        #expect(stop.reached(0.5) == false)
+        #expect(stop.reached(1) == true)
+        #expect(stop.reached(0.3) == false)
+        #expect(stop.reached(0) == true)
+    }
+
+    @Test func startingAtAnEndAndPushingPlaysOnce() {
+        // a swipe that starts at full and pushes up says it is already at the top
+        var stop = HapticEndStop()
+        #expect(stop.reached(1) == true)
+        #expect(stop.reached(1) == false)
     }
 }
 
