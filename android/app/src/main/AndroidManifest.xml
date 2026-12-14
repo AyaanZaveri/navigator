@@ -21,6 +21,13 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Navigator">
+        <!-- ask navigator: lets litert-lm's optional gpu backend load the vendor opencl driver; not required, the cpu backend is the default. -->
+        <uses-native-library
+            android:name="libOpenCL.so"
+            android:required="false" />
+        <uses-native-library
+            android:name="libvndksupport.so"
+            android:required="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

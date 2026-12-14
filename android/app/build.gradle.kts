@@ -19,6 +19,7 @@ android {
     targetSdk = 37
     versionCode = 1
     versionName = "0.1.0"
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
   buildTypes {
@@ -101,11 +102,23 @@ dependencies {
   implementation(libs.media3.ui)
   implementation(libs.media3.session)
   implementation(libs.jellyfin.media3.ffmpeg)
+  // ask navigator: gemini nano through ml kit's prompt api (aicore ships the model), and a downloaded
+  // open model run with litert-lm where the system has no gemini nano that calls tools.
+  implementation(libs.mlkit.genai.prompt)
+  implementation(libs.mlkit.genai.schema)
+  implementation(libs.litertlm.android)
   debugImplementation(libs.androidx.compose.ui.tooling)
 
   testImplementation(kotlin("test"))
   testImplementation(platform(libs.junit.bom))
   testImplementation(libs.junit.jupiter)
   testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(libs.okhttp.mockwebserver)
   testRuntimeOnly(libs.junit.platform.launcher)
+
+  // the on-device model smoke test runs on an emulator or a phone with the junit 4 runner.
+  androidTestImplementation(libs.androidx.test.runner)
+  androidTestImplementation(libs.androidx.test.core)
+  androidTestImplementation(libs.androidx.test.ext.junit)
+  androidTestImplementation(libs.kotlinx.coroutines.test)
 }
