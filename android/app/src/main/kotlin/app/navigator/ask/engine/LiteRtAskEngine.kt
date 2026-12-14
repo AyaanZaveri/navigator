@@ -50,9 +50,6 @@ import kotlinx.serialization.json.put
 
 private const val LOG_TAG = "AskLiteRt"
 
-/** LiteRT-LM's cache directory value that turns its caches off. */
-private const val NO_CACHE = ":nocache"
-
 /**
  * The downloaded open model, run with LiteRT-LM on the CPU (the GPU is
  * opt-in: Mali drivers have corrupted numbers in tool calls, and the
@@ -105,11 +102,13 @@ class LiteRtAskEngine(
     if (!modelFile.isFile) throw AskEngineException(AskEngineException.Reason.unavailable, "model file missing")
     // litert-lm refuses a cache directory that does not exist yet
     cacheDir.mkdirs()
-    // the cpu weight cache speeds up every later load, but it is large (0.4 to 0.9 times the
-    // model file, measured on the emulator). with too little room for it, the load would abort
-    // in native code, so load without it: slower to start, the same answers.
-    val cachePath = if (cacheDir.usableSpace > spec.bytes) cacheDir.absolutePath else NO_CACHE
-    if (cachePath == NO_CACHE) Log.w(LOG_TAG, "too little free space for the weight cache; loading without it")
+    // the cpu weight cache holds the packed weights that all of the model's graphs share.
+    // never load without it: each graph then packs its own copy, and the 1.2B model grew to
+    // 4.5 GB and was killed on a 6 GB emulator. litert-lm aborts in native code when the disk
+    // fills while it writes a new cache, so stop first with a storage error.
+    if (!weightCacheFits(cacheDir, modelFile, spec.bytes)) {
+      throw AskEngineException(AskEngineException.Reason.noSpace, "too little free space for the weight cache")
+    }
     val started = System.nanoTime()
     val backends = if (preferGpu && openClPresent()) listOf(Backend.GPU(), Backend.CPU()) else listOf(Backend.CPU())
     var failure: Exception? = null
@@ -120,7 +119,7 @@ class LiteRtAskEngine(
             modelPath = modelFile.absolutePath,
             backend = backend,
             maxNumTokens = spec.contextTokens,
-            cacheDir = cachePath,
+            cacheDir = cacheDir.absolutePath,
           ),
         )
       try {
@@ -444,6 +443,18 @@ internal class LiteRtAskSession(
     const val TOOL_RESERVE_TOKENS = 512
     private const val CANCEL_WAIT_MILLIS = 5_000L
   }
+}
+
+/**
+ * True when [cacheDir] holds a weight cache for [modelFile], or has room
+ * for a new one. A cache is 0.9 times the model file or less (measured:
+ * 1.18 GB for the 1.25 GB LFM2.5 1.2B file), so the model size is a safe
+ * bound.
+ */
+internal fun weightCacheFits(cacheDir: File, modelFile: File, modelBytes: Long, freeBytes: Long = cacheDir.usableSpace): Boolean {
+  // litert-lm names the file <model file name>_<hash>_<size>.xnnpack_cache
+  val cached = cacheDir.listFiles()?.any { it.name.startsWith(modelFile.name) && it.name.endsWith(".xnnpack_cache") && it.length() > 0 } == true
+  return cached || freeBytes > modelBytes
 }
 
 /** Maps a LiteRT-LM failure to the reason the conversation explains. */

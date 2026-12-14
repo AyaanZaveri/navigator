@@ -67,6 +67,9 @@ class AskEngineException(
     /** The model is missing, still downloading, or failed to load. */
     unavailable,
 
+    /** Too little free storage to load the model (its weight cache does not fit). */
+    noSpace,
+
     /** AICore blocks requests while the app is in the background. */
     backgroundBlocked,
 
