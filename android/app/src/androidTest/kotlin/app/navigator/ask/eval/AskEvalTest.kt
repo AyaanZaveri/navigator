@@ -11,6 +11,9 @@ import app.navigator.ask.AskAvailability
 import app.navigator.ask.AskEngine
 import app.navigator.ask.AskEngines
 import app.navigator.ask.AskGenerationOptions
+import app.navigator.ask.engine.AskModelStore
+import app.navigator.ask.engine.AskOpenModels
+import app.navigator.ask.engine.LiteRtAskEngine
 import app.navigator.core.AskNavigatorModel
 import java.io.File
 import kotlinx.coroutines.flow.first
@@ -19,6 +22,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.OkHttpClient
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,6 +36,7 @@ import org.junit.runner.RunWith
  *     ./gradlew :app:connectedDebugAndroidTest \
  *       -Pandroid.testInstrumentationRunnerArguments.class=app.navigator.ask.eval.AskEvalTest \
  *       -Pandroid.testInstrumentationRunnerArguments.askEvalFilter=episode   # optional
+ *       -Pandroid.testInstrumentationRunnerArguments.askModel=gemma-4-e2b   # optional, any AskOpenModels.candidates
  *
  * Each case prints a line under the `AskEval` log tag, and the run writes
  * `ask-eval/results-<engine>.json` in the app's external files folder:
@@ -46,8 +51,16 @@ class AskEvalTest {
     val arguments = InstrumentationRegistry.getArguments()
     val filter = arguments.getString("askEvalFilter")?.lowercase()
     val engines = context.appContainer.askEngines
-    val engine = readyEngine(engines) ?: return@runBlocking fail("No Ask Navigator engine can run on this device: ${engines.availability.value}")
-    report("engine: ${engine.kind}, cases: ${evalCases.count { filter == null || it.name.lowercase().contains(filter) }}")
+    // askModel names an open model to compare ("gemma-4-e2b"), even one the device would not pick
+    val model = arguments.getString("askModel")?.lowercase()
+    val engine =
+      if (model != null) {
+        openModelEngine(context, model) ?: return@runBlocking fail("No open model named $model")
+      } else {
+        readyEngine(engines) ?: return@runBlocking fail("No Ask Navigator engine can run on this device: ${engines.availability.value}")
+      }
+    val label = (engine as? LiteRtAskEngine)?.spec?.name?.lowercase()?.replace(' ', '-') ?: engine.kind.name
+    report("engine: $label, cases: ${evalCases.count { filter == null || it.name.lowercase().contains(filter) }}")
     engine.prewarm()
 
     val outcomes = mutableListOf<EvalOutcome>()
@@ -58,7 +71,7 @@ class AskEvalTest {
 
     val passed = outcomes.count { it.pass }
     val seconds = outcomes.map { it.seconds }.sorted()
-    report("== ${engine.kind}: $passed/${outcomes.size} passed, ${outcomes.count { it.wrongAction }} wrong actions")
+    report("== $label: $passed/${outcomes.size} passed, ${outcomes.count { it.wrongAction }} wrong actions")
     for (group in listOf("Tuned", "Held-out")) {
       val inGroup = outcomes.filter { it.group == group }
       report("   $group: ${inGroup.count { it.pass }}/${inGroup.size}")
@@ -66,7 +79,7 @@ class AskEvalTest {
     if (seconds.isNotEmpty()) {
       report("   median ${"%.1f".format(seconds[seconds.size / 2])} s, p90 ${"%.1f".format(seconds[(seconds.size * 9 / 10).coerceAtMost(seconds.size - 1)])} s")
     }
-    write(context, engine, outcomes)
+    write(context, label, outcomes)
   }
 
   private suspend fun run(engine: AskEngine, case: EvalCase): EvalOutcome {
@@ -121,6 +134,21 @@ class AskEvalTest {
     )
   }
 
+  /** Loads the named open model, downloading it first when it is not on the device. */
+  private suspend fun openModelEngine(context: Context, name: String): AskEngine? {
+    val spec = AskOpenModels.candidates.firstOrNull { it.name.lowercase().replace(' ', '-') == name }
+    if (spec == null) {
+      report("models: ${AskOpenModels.candidates.joinToString { it.name.lowercase().replace(' ', '-') }}")
+      return null
+    }
+    val store = AskModelStore(AskModelStore.directory(context.filesDir), OkHttpClient())
+    if (!store.isDownloaded(spec)) {
+      report("downloading ${spec.name} (${spec.bytes / 1_000_000} MB)")
+      withTimeout(DOWNLOAD_TIMEOUT_MS) { store.download(spec) }
+    }
+    return LiteRtAskEngine(modelFile = store.file(spec), spec = spec, cacheDir = File(context.cacheDir, "litertlm"))
+  }
+
   /** Waits for an engine, downloading the open model when the device needs it. */
   private suspend fun readyEngine(engines: AskEngines): AskEngine? {
     engines.refresh()
@@ -142,9 +170,9 @@ class AskEvalTest {
     return engines.engine()
   }
 
-  private fun write(context: Context, engine: AskEngine, outcomes: List<EvalOutcome>) {
+  private fun write(context: Context, label: String, outcomes: List<EvalOutcome>) {
     val json = buildJsonObject {
-      put("engine", engine.kind.name)
+      put("engine", label)
       put("passed", outcomes.count { it.pass })
       put("total", outcomes.size)
       put(
@@ -171,7 +199,7 @@ class AskEvalTest {
       )
     }
     val folder = File(context.getExternalFilesDir(null), "ask-eval").apply { mkdirs() }
-    val file = File(folder, "results-${engine.kind.name}.json")
+    val file = File(folder, "results-$label.json")
     file.writeText(json.toString())
     report("wrote ${file.absolutePath}")
   }

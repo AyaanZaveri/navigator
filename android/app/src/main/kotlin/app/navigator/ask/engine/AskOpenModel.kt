@@ -91,6 +91,26 @@ object AskOpenModels {
       contextTokens = 3072,
     )
 
+  /**
+   * Gemma 4 E2B (Apache 2.0), the open release of the model behind Gemini
+   * Nano 4, with Google's mixed 2, 4 and 8 bit weights. The model card puts
+   * its CPU peak at about 1.7 GB on a Galaxy S26 Ultra. LiteRT-LM reads its
+   * tool calls with the Gemma 4 parser. Not in [all] until the eval runs.
+   */
+  val gemma4_e2b: AskOpenModelSpec =
+    AskOpenModelSpec(
+      name = "Gemma 4 E2B",
+      url = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+      fileName = "gemma-4-E2B-it.litertlm",
+      bytes = 2_588_147_712L,
+      sha256 = "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
+      minimumRamBytes = 5L * GIB,
+      contextTokens = 4096,
+    )
+
+  /** Every model the eval can run, including ones the app does not pick yet. */
+  val candidates: List<AskOpenModelSpec> get() = all + gemma4_e2b
+
   /** Largest first: a device gets the largest model it has the memory for. */
   val all: List<AskOpenModelSpec> = listOf(lfm25_1_2b, lfm25_350m)
 
