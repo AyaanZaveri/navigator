@@ -138,6 +138,13 @@ class PlayerBackdrop {
   private var retryAt = 0L
   // a digest of the last published copy, so a still picture does not redraw every control.
   private var publishedDigest = 0L
+
+  /**
+   * Copies in a row that matched the one before, so the copier can slow
+   * down over a still picture (paused, or a static shot). Main thread.
+   */
+  var unchangedCopies = 0
+    private set
   private val location = IntArray(2)
   // used only on the copy thread.
   private val blur = PlayerGlassBlur()
@@ -162,6 +169,7 @@ class PlayerBackdrop {
     front = null
     frontIndex = -1
     publishedDigest = 0L
+    unchangedCopies = 0
     source = null
     bitmaps.fill(null)
     pixelBuffers.fill(null)
@@ -209,10 +217,13 @@ class PlayerBackdrop {
           // a paused picture copies the same pixels again and again; only a change
           // (or a moved surface) swaps the bitmaps and redraws the glass.
           if (digest != publishedDigest || front?.surface != rect || frontIndex == -1) {
+            unchangedCopies = 0
             publishedDigest = digest
             frontIndex = backIndex
             front = Frame(image, pixels, rect)
             version.intValue++
+          } else {
+            unchangedCopies++
           }
         } else {
           if (sourceConfig == Bitmap.Config.RGBA_F16) halfCopyFailures++
@@ -345,7 +356,7 @@ fun PlayerBackdropCopier(backdrop: PlayerBackdrop, active: Boolean) {
     // (playing -> buffering -> playing) left the glass on the old picture for up to a second.
     while (SystemClock.uptimeMillis() < stopAt) {
       backdrop.requestCopy()
-      delay(COPY_INTERVAL_MILLIS)
+      delay(copyInterval(backdrop.unchangedCopies))
     }
   }
 }
@@ -355,6 +366,20 @@ private const val LINGER_MILLIS = 240L
 
 // about 30 copies a second.
 private const val COPY_INTERVAL_MILLIS = 32L
+
+// about 5 a second over a still picture: a seek while paused still reaches the glass within a beat.
+private const val IDLE_COPY_INTERVAL_MILLIS = 200L
+
+// a few repeats first, so a slow scene or a brief freeze does not drop to the idle rate.
+private const val IDLE_AFTER_COPIES = 4
+
+/**
+ * The wait before the next copy: the full rate while the picture moves,
+ * the idle rate once [unchanged] copies in a row matched. A paused player
+ * with its controls up copied and blurred the same frame 30 times a second.
+ */
+internal fun copyInterval(unchanged: Int): Long =
+  if (unchanged >= IDLE_AFTER_COPIES) IDLE_COPY_INTERVAL_MILLIS else COPY_INTERVAL_MILLIS
 
 /**
  * True where [videoGlass] draws the video. The blur itself runs on the CPU,

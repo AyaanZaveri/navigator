@@ -71,4 +71,11 @@ class PlayerGlassBlurTest {
     blur.readHalf(source, 2, 2, lift = false)
     assertEquals(128 / 255f, blur.value(1, 0, 0), 2e-3f)
   }
+
+  @Test fun `the copier slows down once the picture stops changing`() {
+    assertEquals(32L, copyInterval(0))
+    assertEquals(32L, copyInterval(3))
+    assertEquals(200L, copyInterval(4))
+    assertEquals(200L, copyInterval(100))
+  }
 }
