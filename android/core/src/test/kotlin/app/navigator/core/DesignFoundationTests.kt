@@ -116,6 +116,13 @@ class HapticFeedbackTests {
       HapticFeedback.success,
       HapticFeedback.endStop,
       HapticFeedback.reveal,
+      HapticFeedback.toggleOn,
+      HapticFeedback.toggleOff,
+      HapticFeedback.hold,
+      HapticFeedback.drop,
+      HapticFeedback.failure,
+      HapticFeedback.remove,
+      HapticFeedback.summon,
     )) {
       assertNull(feedback.effect(enabled = false))
     }
@@ -133,6 +140,13 @@ class HapticFeedbackTests {
         Arguments.of(HapticFeedback.impact, HapticEffect.lightImpact),
         Arguments.of(HapticFeedback.success, HapticEffect.success),
         Arguments.of(HapticFeedback.endStop, HapticEffect.rigidImpact),
+        Arguments.of(HapticFeedback.toggleOn, HapticEffect.toggleOn),
+        Arguments.of(HapticFeedback.toggleOff, HapticEffect.toggleOff),
+        Arguments.of(HapticFeedback.hold, HapticEffect.mediumImpact),
+        Arguments.of(HapticFeedback.drop, HapticEffect.softImpact),
+        Arguments.of(HapticFeedback.failure, HapticEffect.error),
+        Arguments.of(HapticFeedback.remove, HapticEffect.heavyImpact),
+        Arguments.of(HapticFeedback.summon, HapticEffect.summon),
         Arguments.of(HapticFeedback.none, null),
       )
   }

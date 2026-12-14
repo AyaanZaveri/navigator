@@ -22,14 +22,38 @@ enum class HapticFeedback {
   /** A scrub across the dot rail reached another dot. */
   railDot,
 
-  /** A download the person is watching finished. */
+  /**
+   * Something the person waited on worked: a download finished, sign-in or
+   * Quick Connect went through, Ask Navigator opened a page or started playback.
+   */
   success,
 
   /** A brightness or volume swipe reached the end of its range. */
   endStop,
 
   /** A piece of an Ask Navigator reply or a result card animated in. */
-  reveal;
+  reveal,
+
+  /** A switch or toggle button turned on: a setting, Like, Watched. */
+  toggleOn,
+
+  /** A switch or toggle button turned off. */
+  toggleOff,
+
+  /** A long press took hold: a card menu lifted, or the player's 2x hold began. */
+  hold,
+
+  /** A held or dragged control was let go and its action ran: a scrub, the 2x hold. */
+  drop,
+
+  /** Something the person started failed: sign-in, playback, a download, a request. */
+  failure,
+
+  /** Something the person chose to delete went away: a download, a Continue Watching entry. */
+  remove,
+
+  /** Ask Navigator opened. Its own rising pulse, so the moment feels summoned. */
+  summon;
 
   /** The generator to fire, or null when nothing should play. */
   fun effect(enabled: Boolean): HapticEffect? {
@@ -42,6 +66,13 @@ enum class HapticFeedback {
       success -> HapticEffect.success
       endStop -> HapticEffect.rigidImpact
       reveal -> HapticEffect.tick
+      toggleOn -> HapticEffect.toggleOn
+      toggleOff -> HapticEffect.toggleOff
+      hold -> HapticEffect.mediumImpact
+      drop -> HapticEffect.softImpact
+      failure -> HapticEffect.error
+      remove -> HapticEffect.heavyImpact
+      summon -> HapticEffect.summon
     }
   }
 }
@@ -56,6 +87,24 @@ enum class HapticEffect {
 
   /** The lightest tick, for small events that can come several times a second. */
   tick,
+
+  /** A firmer press than light, for a long press that took hold. */
+  mediumImpact,
+
+  /** The heaviest press, for a deletion. */
+  heavyImpact,
+
+  /** The platform's failure pattern (UIKit's error notification). */
+  error,
+
+  /** The platform's switch-on feedback. */
+  toggleOn,
+
+  /** The platform's switch-off feedback, softer than on. */
+  toggleOff,
+
+  /** A short swell that ends in a crisp tap, for summoning Ask Navigator. */
+  summon,
 }
 
 /**
