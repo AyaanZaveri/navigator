@@ -4,6 +4,7 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
 import android.util.Log
+import app.navigator.R
 import app.navigator.ask.engine.AskAvailabilityOrder
 import app.navigator.ask.engine.AskDeviceProfile
 import app.navigator.ask.engine.AskModelDownloadException
@@ -229,7 +230,7 @@ class AskEngines(
               AskOpenModelState.NotDownloaded(spec, downloadError(error))
             } catch (error: Exception) {
               Log.w(LOG_TAG, "model download failed: ${error.message}")
-              AskOpenModelState.NotDownloaded(spec, GENERIC_DOWNLOAD_ERROR)
+              AskOpenModelState.NotDownloaded(spec, app.getString(R.string.ask_download_error_stopped))
             }
           synchronized(lock) { open = result }
           publish()
@@ -261,16 +262,12 @@ class AskEngines(
 
   private fun downloadError(error: AskModelDownloadException): String =
     when (error.kind) {
-      AskModelDownloadException.Kind.noSpace -> "Not enough free space. Free up ${formatBytes(error.neededBytes)} and try again."
-      AskModelDownloadException.Kind.corrupt -> "The downloaded file was damaged. Try again."
-      AskModelDownloadException.Kind.network -> GENERIC_DOWNLOAD_ERROR
+      AskModelDownloadException.Kind.noSpace -> app.getString(R.string.ask_download_error_space, formatBytes(error.neededBytes))
+      AskModelDownloadException.Kind.corrupt -> app.getString(R.string.ask_download_error_damaged)
+      AskModelDownloadException.Kind.network -> app.getString(R.string.ask_download_error_stopped)
     }
 
   private fun formatBytes(bytes: Long): String = android.text.format.Formatter.formatShortFileSize(app, bytes)
-
-  private companion object {
-    const val GENERIC_DOWNLOAD_ERROR = "The download stopped. Check your connection and try again."
-  }
 }
 
 /** The downloadable open model, as Settings and the download prompt show it. */
