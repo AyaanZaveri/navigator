@@ -125,9 +125,21 @@ internal fun SignInContent(
   presentation: SignInPresentation = SignInPresentation.sheet,
 ) {
   val scope = rememberCoroutineScope()
+  val haptics = LocalHaptics.current
   val signedIn by rememberUpdatedState(onSignedIn)
-  val controller = remember(backend, scope) { SignInController(backend, scope, onSignedIn = { signedIn() }) }
+  val controller = remember(backend, scope, haptics) {
+    SignInController(
+      backend,
+      scope,
+      onSignedIn = {
+        // the password and quick connect paths both land here, once the server accepts.
+        haptics.play(HapticFeedback.success)
+        signedIn()
+      },
+    )
+  }
   val state by controller.state.collectAsStateWithLifecycleCompat(controller)
+  LaunchedEffect(state.error) { if (state.error != null) haptics.play(HapticFeedback.failure) }
 
   // android has no sheet toolbar for back, so system back leaves the code step first.
   BackHandler(enabled = state.usingQuickConnect) { controller.showPasswordForm() }
@@ -215,6 +227,8 @@ private fun PasswordForm(controller: SignInController, state: SignInController.S
   val submit: () -> Unit = {
     val missing = controller.submit(address.text.toString(), username.text.toString(), password.text.toString())
     if (missing != null) {
+      // the empty field shakes; the failure haptic lets the hand feel it too.
+      haptics.play(HapticFeedback.failure)
       requesters.getValue(missing).requestFocus()
     } else {
       haptics.play(HapticFeedback.impact)
@@ -420,6 +434,8 @@ private fun QuickConnectPanel(controller: SignInController) {
   val status by controller.quickConnect.collectAsStateWithLifecycleCompat(controller)
   val shown = status.code != null && status.error == null
   val failed = status.error != null
+  val haptics = LocalHaptics.current
+  LaunchedEffect(failed) { if (failed) haptics.play(HapticFeedback.failure) }
 
   Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.xxl)) {
     // the code block keeps its height from the first frame, so the sheet does not shrink

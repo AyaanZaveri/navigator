@@ -25,6 +25,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.navigator.core.HapticFeedback
 import app.navigator.core.Lucide
 import app.navigator.ui.components.AnchoredMenu
 import app.navigator.ui.components.DisclosureChevron
@@ -68,7 +69,13 @@ internal fun GroupedSectionScope.toggleRow(
   enabled: Boolean = true,
   leading: (@Composable () -> Unit)? = null,
 ) {
-  row(key = key, onClick = if (enabled) ({ onChange(!checked) }) else null, role = Role.Switch) {
+  row(
+    key = key,
+    onClick = if (enabled) ({ onChange(!checked) }) else null,
+    role = Role.Switch,
+    // the haptic names the state the switch moves to.
+    haptic = if (checked) HapticFeedback.toggleOff else HapticFeedback.toggleOn,
+  ) {
     RowContent(merge = !enabled) {
       leading?.invoke()
       Text(label, Modifier.weight(1f))

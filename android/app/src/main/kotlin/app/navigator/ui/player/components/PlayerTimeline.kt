@@ -260,6 +260,8 @@ fun PlayerTimeline(
                 }
               }
               holding = false
+              // the drop marks the seek landing, the pair to the press on touch-down.
+              haptics.play(HapticFeedback.drop)
               end(PlayerTimelineMath.seekTarget(latestDuration, fraction))
             }
           }

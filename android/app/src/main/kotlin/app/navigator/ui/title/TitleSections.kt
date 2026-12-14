@@ -161,7 +161,8 @@ private fun MarkButtons(action: PlayAction, liked: Boolean, onShuffle: () -> Uni
         icon = Lucide.check,
         contentDescription = stringResource(if (watched) R.string.title_mark_unwatched else R.string.title_mark_watched),
         onClick = onToggleWatched,
-        haptic = HapticFeedback.selection,
+        // on and off feel different, so the state change reads without looking.
+        haptic = if (watched) HapticFeedback.toggleOff else HapticFeedback.toggleOn,
         tint = if (watched) NavigatorTheme.palette.primary else NavigatorTheme.palette.foreground,
         modifier = Modifier
           .testTag("title-watched")
@@ -178,7 +179,7 @@ private fun MarkButtons(action: PlayAction, liked: Boolean, onShuffle: () -> Uni
     contentDescription = stringResource(if (liked) R.string.title_unlike else R.string.title_like),
     onClick = onLike,
     filled = liked,
-    haptic = HapticFeedback.selection,
+    haptic = if (liked) HapticFeedback.toggleOff else HapticFeedback.toggleOn,
     tint = if (liked) NavigatorTheme.palette.primary else NavigatorTheme.palette.foreground,
     modifier = Modifier
       .testTag("title-like")

@@ -283,7 +283,7 @@ private fun PlayerUpNextPlay(
     Modifier
       .size(stillWidth, (stillWidth.value * 9 / 16).toInt().dp)
       // a media still presses like a card: 0.97, no ripple.
-      .cardButton(onClick = onPlayNext, haptic = HapticFeedback.selection)
+      .cardButton(onClick = onPlayNext, haptic = HapticFeedback.impact)
       .clip(stillShape)
       .border(1.dp, Color.White.copy(alpha = 0.1f), stillShape)
       .semantics {
@@ -357,7 +357,8 @@ private fun PlayerUpNextTextButton(title: String, onClick: () -> Unit, prominent
     Modifier
       .heightIn(min = 48.dp)
       .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
-        haptics.play(HapticFeedback.selection)
+        // the white main choice starts playback; the others only change the card.
+        haptics.play(if (prominent) HapticFeedback.impact else HapticFeedback.selection)
         onClick()
       },
     contentAlignment = Alignment.Center,

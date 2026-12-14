@@ -67,11 +67,13 @@ import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogSection
 import app.navigator.core.CatalogTitle
 import app.navigator.core.ContinueWatchingEntry
+import app.navigator.core.HapticFeedback
 import app.navigator.core.HomeDetailCache
 import app.navigator.core.HomeStore
 import app.navigator.core.LibraryHomeContent
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
+import app.navigator.platform.LocalHaptics
 import app.navigator.ui.components.CardArtWarmer
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.ContinueCard
@@ -267,6 +269,7 @@ private fun HomeStoreFeed(
   // continue watching cards hidden while their removal is sent.
   var leaving by remember { mutableStateOf(emptySet<String>()) }
   var removalError by remember { mutableStateOf<String?>(null) }
+  val haptics = LocalHaptics.current
 
   // saves the provider copies and card artwork the cards load with the rows,
   // a moment after the last one lands, so the next cold launch draws the
@@ -309,6 +312,8 @@ private fun HomeStoreFeed(
       // replies; a failed request brings it back.
       if (entry.id !in leaving) {
         leaving = leaving + entry.id
+        // with the card leaving, not the server reply; a failure brings it back with its own haptic.
+        haptics.play(HapticFeedback.remove)
         scope.launch {
           try {
             store.removeFromContinueWatching(entry)
@@ -317,6 +322,7 @@ private fun HomeStoreFeed(
           } catch (failure: Exception) {
             leaving = leaving - entry.id
             removalError = failure.message ?: failure.toString()
+            haptics.play(HapticFeedback.failure)
             return@launch
           }
           // the store dropped it already; clear the id so the title can come back the next time it is watched.

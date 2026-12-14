@@ -135,7 +135,7 @@ object DownloadPlayback {
 
 /**
  * Plays one success haptic, and tells TalkBack, when a download finishes
- * while the app is open. Rings on screen show the visual side. It reads
+ * while the app is open, and one failure haptic when a file fails. Rings on screen show the visual side. It reads
  * only the set of unfinished files, so progress does not recompose it.
  */
 @Composable
@@ -145,6 +145,14 @@ fun DownloadFinishHaptic(records: List<DownloadRecord>) {
   val resources = LocalContext.current.resources
   val pending = records.filter { it.state != DownloadState.ready }.map { it.id }.toSet()
   var previous by remember { mutableStateOf(pending) }
+  val failed = records.filter { it.state == DownloadState.failed }.map { it.id }.toSet()
+  var previousFailed by remember { mutableStateOf(failed) }
+  LaunchedEffect(failed) {
+    // a file that just stopped with an error; ones that had already failed stay quiet.
+    val newlyFailed = failed - previousFailed
+    previousFailed = failed
+    if (newlyFailed.isNotEmpty()) haptics.play(HapticFeedback.failure)
+  }
   LaunchedEffect(pending) {
     val finished = previous - pending
     previous = pending

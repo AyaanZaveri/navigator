@@ -254,6 +254,7 @@ fun PlayerScreen(request: PlaybackRequest, onDismiss: () -> Unit) {
     model.events.collect { event ->
       when (event) {
         PlayerEvent.SelectionHaptic -> haptics.play(HapticFeedback.selection)
+        is PlayerEvent.Haptic -> haptics.play(event.feedback)
         is PlayerEvent.SegmentSkipped -> announcement = skipped.getValue(event.kind)
         is PlayerEvent.SkipAvailable -> announcement = availableFormat.format(skipNames.getValue(event.kind))
         is PlayerEvent.UpNext -> announcement = upNextFormat.format(event.item.upNextLine)
@@ -405,6 +406,8 @@ private fun BoxScope.PlayerOverlay(
     PlayerSeekFeedback(feedback = state.seekFeedback?.toState(), layout = layout)
   }
 
+  // once per failure, as the error view appears; a retry that fails again plays it again.
+  LaunchedEffect(state.failed) { if (state.failed) haptics.play(HapticFeedback.failure) }
   if (state.failed) {
     PlayerErrorView(onRetry = model::retry, horizontalInset = layout.horizontalInset.dp)
   }

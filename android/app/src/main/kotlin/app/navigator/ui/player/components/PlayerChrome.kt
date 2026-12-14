@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.navigator.R
+import app.navigator.core.HapticFeedback
 import app.navigator.core.SkipSegment
 import app.navigator.core.player.PlayerChapter
 import app.navigator.core.player.PlayerInsets
@@ -359,6 +360,8 @@ fun PlayerTransport(
       size = layout.playButtonSize.dp,
       visible = visible,
       onWake = onWake,
+      // play and pause are the player's primary action, firmer than the seek ticks beside them.
+      haptic = HapticFeedback.impact,
     ) {
       when {
         isPlaying -> PlayerIconView(PlayerIcon.pause, size = playIcon)
@@ -513,6 +516,7 @@ fun PlayerUtilities(
       PlayerChromeButton(
         contentDescription = stringResource(R.string.player_next_episode, name),
         onClick = actions.onPlayNext,
+        haptic = HapticFeedback.impact,
         size = size,
         visible = visible,
         onWake = actions.onShowChrome,

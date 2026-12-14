@@ -367,10 +367,18 @@ internal fun DownloadRemovalDialog(title: DownloadTitle, onConfirm: () -> Unit, 
 
 @Composable
 internal fun ConfirmDialog(title: String, message: String, confirm: String, dismiss: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+  val haptics = LocalHaptics.current
   AlertDialog(
     onDismissRequest = onDismiss,
     confirmButton = {
-      TextButton(onClick = onConfirm, modifier = Modifier.testTag("download-removal-confirm")) {
+      // every confirm here deletes or cancels files, so it plays the removal.
+      TextButton(
+        onClick = {
+          haptics.play(HapticFeedback.remove)
+          onConfirm()
+        },
+        modifier = Modifier.testTag("download-removal-confirm"),
+      ) {
         Text(confirm, color = NavigatorTheme.palette.destructive)
       }
     },
@@ -382,6 +390,9 @@ internal fun ConfirmDialog(title: String, message: String, confirm: String, dism
 
 @Composable
 internal fun DownloadErrorDialog(message: String, onDismiss: () -> Unit) {
+  val haptics = LocalHaptics.current
+  // once as the alert appears, for every download action that failed.
+  LaunchedEffect(message) { haptics.play(HapticFeedback.failure) }
   AlertDialog(
     onDismissRequest = onDismiss,
     confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.downloads_ok)) } },

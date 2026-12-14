@@ -123,7 +123,8 @@ fun AskPageControl(collapsed: Boolean, blur: BlurTarget?, modifier: Modifier = M
     modifier
       .size(ControlMetrics.minHeight)
       .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
-        haptics.play(HapticFeedback.selection)
+        // the swell and tick match the beam lighting up as the panel opens.
+        haptics.play(HapticFeedback.summon)
         ask.open()
       }
       .semantics { contentDescription = label }
@@ -166,7 +167,7 @@ fun AskLauncherButton(onClick: () -> Unit, blurTarget: BlurTarget?, modifier: Mo
       // the bar's tabs press without a ripple; this is a button, so it ripples on its glass
       .indicationFrom(interaction, palette.foreground)
       .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
-        haptics.play(HapticFeedback.selection)
+        haptics.play(HapticFeedback.summon)
         onClick()
       }
       .semantics { contentDescription = label }

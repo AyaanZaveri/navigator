@@ -67,6 +67,7 @@ fun PlayerChromeButton(
   enabled: Boolean = true,
   stateDescription: String? = null,
   onWake: () -> Unit = {},
+  haptic: HapticFeedback = HapticFeedback.selection,
   content: @Composable BoxScope.() -> Unit,
 ) {
   val haptics = LocalHaptics.current
@@ -80,7 +81,7 @@ fun PlayerChromeButton(
   val fill = if (on) PlayerColors.controlActiveFill else PlayerColors.controlFill
   val glass = if (on) PlayerColors.controlActiveGlass else PlayerColors.controlGlass
   val activate = {
-    haptics.play(HapticFeedback.selection)
+    haptics.play(haptic)
     onClick()
   }
   Box(
@@ -156,7 +157,8 @@ fun PlayerChromePill(
       .then(
         if (visible) {
           Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button) {
-            haptics.play(HapticFeedback.selection)
+            // both pills commit an action (skip, undo, retry), so they press like Play.
+            haptics.play(HapticFeedback.impact)
             onClick()
           }
         } else {

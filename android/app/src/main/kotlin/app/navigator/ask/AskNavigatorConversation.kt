@@ -77,6 +77,11 @@ class AskNavigatorConversation(
   /** What a tool is doing right now, such as "Finding “Dune”". */
   val activity: StateFlow<String?> = _activity.asStateFlow()
 
+  private val _failures = MutableStateFlow(0)
+
+  /** Counts replies that ended in an error, so the panel can play a failure haptic for each. */
+  val failures: StateFlow<Int> = _failures.asStateFlow()
+
   private val _destination = MutableStateFlow<AskDestination?>(null)
 
   /**
@@ -182,8 +187,10 @@ class AskNavigatorConversation(
         return
       }
       update(reply.id) { it.copy(text = message(error.reason)) }
+      _failures.update { it + 1 }
     } catch (_: Exception) {
       update(reply.id) { it.copy(text = text(R.string.ask_error_failed)) }
+      _failures.update { it + 1 }
     } finally {
       if (replyID == reply.id) replyID = null
     }

@@ -1,5 +1,6 @@
 package app.navigator.player
 
+import app.navigator.core.HapticFeedback
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
 import app.navigator.core.SkipSegment
@@ -181,6 +182,9 @@ data class PlayerUiState(
 sealed interface PlayerEvent {
   /** A selection tick, as `PlayerHaptics.selection()`. */
   data object SelectionHaptic : PlayerEvent
+
+  /** Any other haptic the model decides on, such as the 2x hold and its release. */
+  data class Haptic(val feedback: HapticFeedback) : PlayerEvent
 
   /** "Intro skipped", after an auto-skip. */
   data class SegmentSkipped(val kind: SkipSegment.Kind) : PlayerEvent

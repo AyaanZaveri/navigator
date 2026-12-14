@@ -134,6 +134,14 @@ private fun AuthorizeDeviceContent(authorize: suspend (String) -> Unit) {
   val focus = remember { FocusRequester() }
 
   LaunchedEffect(model) { snapshotFlow { code.text.toString() }.drop(1).collect(model::edited) }
+  // the outcome lands after the server replies; the submit already played its press.
+  LaunchedEffect(state.outcome) {
+    when (state.outcome) {
+      AuthorizeDeviceModel.Outcome.Authorized -> haptics.play(HapticFeedback.success)
+      is AuthorizeDeviceModel.Outcome.Failed -> haptics.play(HapticFeedback.failure)
+      else -> Unit
+    }
+  }
   // the field is the page's only input, so it takes focus at once, as in the swift page.
   LaunchedEffect(Unit) { focus.requestFocus() }
 

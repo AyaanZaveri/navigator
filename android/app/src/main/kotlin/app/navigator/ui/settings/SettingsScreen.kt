@@ -396,7 +396,8 @@ private fun LazyListScope.signOutSection(
       color = { NavigatorTheme.palette.destructive },
       working = state.working,
       onClick = {
-        haptics.play(HapticFeedback.selection)
+        // signing out removes this server's session, so it feels like the other deletions.
+        haptics.play(HapticFeedback.remove)
         onSignOut()
       },
     )

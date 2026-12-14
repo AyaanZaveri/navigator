@@ -50,7 +50,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -421,7 +420,6 @@ fun Modifier.cardMenuButton(
 private const val PREPARE_ALPHA = 1f / 255f
 
 /** Opacity fade duration for the drag highlight pill when entering or leaving the rows. */
-private const val HIGHLIGHT_FADE_MILLIS = 120
 
 /** The lift spring: damping ratio 0.72 at stiffness 420, a small overshoot as the card comes off the page. */
 private fun <T> liftSpring() = spring<T>(dampingRatio = 0.72f, stiffness = 420f)
@@ -461,7 +459,8 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
     // one frame for the modal semantics to land before the lift starts.
     withFrameNanos { }
     start = if (reduceMotion) 1f else source.scale.value.coerceIn(0.5f, 1f)
-    haptics.play(HapticFeedback.impact)
+    // the system's long press feel as the card lifts, as a launcher icon's menu does.
+    haptics.play(HapticFeedback.hold)
     progress.animateTo(1f, if (reduceMotion) tween(140, easing = LinearEasing) else liftSpring())
   }
 
@@ -643,76 +642,6 @@ private fun CardMenuOverlay(request: CardMenuRequest, host: MenuOverlayState) {
       menu.place((g.menuLeft * density).roundToInt(), (g.menuTop * density).roundToInt())
     }
   }
-}
-
-/**
- * One highlight pill drawn behind the menu rows during a press-and-hold drag.
- * Glides between rows on [Motion.segment] (matching the floating tab bar and
- * search filter control), snaps into place before fading in from hidden, and
- * fades out when the finger leaves the rows. Reads animated values in the draw
- * phase so menu rows never recompose per frame.
- */
-@Composable
-private fun MenuDragHighlight(
-  drag: MenuDrag,
-  fill: Color,
-  reduceMotion: Boolean,
-  modifier: Modifier = Modifier,
-) {
-  val haptics = LocalHaptics.current
-  val radiusPx = with(LocalDensity.current) { MenuRowRadius.toPx() }
-  val scope = rememberCoroutineScope()
-  val left = remember { Animatable(0f) }
-  val top = remember { Animatable(0f) }
-  val width = remember { Animatable(0f) }
-  val height = remember { Animatable(0f) }
-  val alpha = remember { Animatable(0f) }
-  val highlighted = drag.highlighted
-  val bounds = drag.highlightedLocalBounds?.takeIf { it.width > 0f && it.height > 0f }
-
-  // one tick as the dragging finger reaches a row, as a native context menu does.
-  LaunchedEffect(highlighted) {
-    if (highlighted != null) haptics.play(HapticFeedback.selection)
-  }
-
-  LaunchedEffect(bounds, reduceMotion) {
-    if (bounds == null) {
-      if (alpha.value > 0f || alpha.isRunning) {
-        scope.launch { alpha.animateTo(0f, Motion.easeOut(HIGHLIGHT_FADE_MILLIS)) }
-      }
-      return@LaunchedEffect
-    }
-    val snap = reduceMotion || alpha.value <= 0.01f
-    if (snap) {
-      left.snapTo(bounds.left)
-      top.snapTo(bounds.top)
-      width.snapTo(bounds.width)
-      height.snapTo(bounds.height)
-    } else {
-      val spec = Motion.segment<Float>()
-      scope.launch { left.animateTo(bounds.left, spec) }
-      scope.launch { top.animateTo(bounds.top, spec) }
-      scope.launch { width.animateTo(bounds.width, spec) }
-      scope.launch { height.animateTo(bounds.height, spec) }
-    }
-    scope.launch { alpha.animateTo(1f, Motion.easeOut(HIGHLIGHT_FADE_MILLIS)) }
-  }
-
-  Box(
-    modifier.drawBehind {
-      val currentAlpha = alpha.value
-      if (currentAlpha <= 0.001f) return@drawBehind
-      val w = width.value
-      val h = height.value
-      if (w <= 0f || h <= 0f) return@drawBehind
-      drawRoundRect(
-        color = fill.copy(alpha = fill.alpha * currentAlpha),
-        topLeft = Offset(left.value, top.value),
-        size = Size(w, h),
-        cornerRadius = CornerRadius(radiusPx, radiusPx),
-      )
-    },
-  )
 }
 
 /**

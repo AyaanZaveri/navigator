@@ -71,6 +71,7 @@ import app.navigator.core.ArtworkToolbar
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogTitle
 import app.navigator.core.EpisodeCoordinates
+import app.navigator.core.HapticFeedback
 import app.navigator.core.JellyfinMediaSource
 import app.navigator.core.LibraryUserData
 import app.navigator.core.MediaItem
@@ -192,6 +193,9 @@ internal fun TitlePage(
   val appModel = container.appModel
   val state by model.state.collectAsStateWithLifecycle()
   val notice by model.notice.collectAsStateWithLifecycle()
+  val noticeHaptics = LocalHaptics.current
+  // every notice is a failed watched update; the toggle already played, so this says it did not stick.
+  LaunchedEffect(notice) { if (notice != null) noticeHaptics.play(HapticFeedback.failure) }
   val service by appModel.service.collectAsStateWithLifecycle()
   val revision by container.metadataSettings.titleRevision.collectAsStateWithLifecycle()
   val preferences by container.metadataSettings.preferences.collectAsStateWithLifecycle()

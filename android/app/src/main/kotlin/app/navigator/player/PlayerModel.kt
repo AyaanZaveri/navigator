@@ -3,6 +3,7 @@ package app.navigator.player
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.navigator.core.ImageRef
+import app.navigator.core.HapticFeedback
 import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
 import app.navigator.core.MediaVersion
@@ -858,12 +859,21 @@ class PlayerModel(
       closeDrawer()
       return
     }
-    _events.tryEmit(PlayerEvent.SelectionHaptic)
     val ratio = if (x.isFinite() && width.isFinite() && width > 0) x / width else 0.5
     when {
-      ratio <= 0.32 -> seekBy(-SEEK_STEP)
-      ratio >= 0.68 -> seekBy(SEEK_STEP)
-      else -> togglePlay()
+      ratio <= 0.32 -> {
+        _events.tryEmit(PlayerEvent.SelectionHaptic)
+        seekBy(-SEEK_STEP)
+      }
+      ratio >= 0.68 -> {
+        _events.tryEmit(PlayerEvent.SelectionHaptic)
+        seekBy(SEEK_STEP)
+      }
+      else -> {
+        // the middle is play and pause, so it presses like the play button.
+        _events.tryEmit(PlayerEvent.Haptic(HapticFeedback.impact))
+        togglePlay()
+      }
     }
   }
 
@@ -875,7 +885,8 @@ class PlayerModel(
     savedRate = s.rate
     speedBoost = true
     recordInput()
-    _events.tryEmit(PlayerEvent.SelectionHaptic)
+    // a hold took effect, as a launcher's long press does.
+    _events.tryEmit(PlayerEvent.Haptic(HapticFeedback.hold))
     engine.setRate(2.0)
     publish()
   }
@@ -883,6 +894,7 @@ class PlayerModel(
   fun endSpeedBoost() {
     if (!speedBoost) return
     speedBoost = false
+    _events.tryEmit(PlayerEvent.Haptic(HapticFeedback.drop))
     _engine.value?.setRate(savedRate)
     bumpAutoHide()
     publish()

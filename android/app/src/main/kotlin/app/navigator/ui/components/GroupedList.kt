@@ -38,7 +38,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import app.navigator.core.HapticFeedback
 import app.navigator.core.Lucide
+import app.navigator.platform.LocalHaptics
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.NavigatorFace
 import app.navigator.ui.theme.NavigatorTheme
@@ -95,15 +97,17 @@ class GroupedSectionScope internal constructor() {
    * Adds a row. With [onClick] the row is a button that highlights while
    * pressed (list choices use no ripple, per mobile DESIGN.md). Lay out its
    * label with `Modifier.weight(1f)` so trailing values never squeeze it.
+   * [haptic] plays after [onClick] runs.
    */
   fun row(
     key: String,
     onClick: (() -> Unit)? = null,
     onClickLabel: String? = null,
     role: Role? = if (onClick != null) Role.Button else null,
+    haptic: HapticFeedback = HapticFeedback.none,
     content: @Composable RowScope.() -> Unit,
   ) {
-    rows += GroupedRowSpec(key, onClick, onClickLabel, role, content)
+    rows += GroupedRowSpec(key, onClick, onClickLabel, role, haptic, content)
   }
 }
 
@@ -112,6 +116,7 @@ internal class GroupedRowSpec(
   val onClick: (() -> Unit)?,
   val onClickLabel: String?,
   val role: Role?,
+  val haptic: HapticFeedback,
   val content: @Composable RowScope.() -> Unit,
 )
 
@@ -158,6 +163,7 @@ private fun GroupedRow(spec: GroupedRowSpec, first: Boolean, last: Boolean) {
   )
   val interaction = remember { MutableInteractionSource() }
   val pressed by interaction.collectIsPressedAsState()
+  val haptics = LocalHaptics.current
   Column(
     Modifier
       .padding(horizontal = Spacing.l)
@@ -182,7 +188,11 @@ private fun GroupedRow(spec: GroupedRowSpec, first: Boolean, last: Boolean) {
           if (spec.onClick != null) {
             Modifier
               .focusRing(interaction)
-              .clickable(interaction, indication = null, onClickLabel = spec.onClickLabel, role = spec.role, onClick = spec.onClick)
+              .clickable(interaction, indication = null, onClickLabel = spec.onClickLabel, role = spec.role) {
+                spec.onClick?.invoke()
+                // after the click, so turning the Haptic feedback switch on confirms itself.
+                haptics.play(spec.haptic)
+              }
           } else {
             Modifier
           },

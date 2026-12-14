@@ -313,9 +313,17 @@ private fun ColumnScope.AskLivePanel(context: AskContext, engine: AskEngine, blu
   val responding by conversation.isResponding.collectAsStateWithLifecycle()
   val activity by conversation.activity.collectAsStateWithLifecycle()
   val destination by conversation.destination.collectAsStateWithLifecycle()
-  LaunchedEffect(destination) { destination?.let(onDestination) }
+  val failures by conversation.failures.collectAsStateWithLifecycle()
   val metadata = container.metadataSettings
   val haptics = LocalHaptics.current
+  LaunchedEffect(destination) {
+    destination?.let {
+      // the request worked: a page opened or playback started for the person
+      haptics.play(HapticFeedback.success)
+      onDestination(it)
+    }
+  }
+  LaunchedEffect(failures) { if (failures > 0) haptics.play(HapticFeedback.failure) }
   // one ticker for the whole transcript, so a card and a piece of text that land together tick once
   val ticks = remember(haptics) { AskRevealTicks { haptics.play(HapticFeedback.reveal) } }
   CompositionLocalProvider(LocalAskRevealTicks provides ticks) {
@@ -501,6 +509,7 @@ private fun AskComposer(
     )
     AskSendButton(responding = responding, enabled = canSend) {
       if (responding) {
+        haptics.play(HapticFeedback.impact)
         onStop()
       } else {
         // a light impact confirms the question went out; the keyboard's send key already clicks, so only the button plays it

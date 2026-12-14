@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.navigator.AppContainer
 import app.navigator.R
 import app.navigator.ask.AskAvailability
+import app.navigator.core.HapticFeedback
 import app.navigator.ui.components.groupedSection
 
 /** What the Ask Navigator section shows, collected from the app container. */
@@ -54,7 +55,12 @@ internal fun LazyListScope.askNavigatorSettingsSection(
 ) {
   if (!state.availability.showsLauncher) return
   groupedSection(key = "ask-navigator", footer = resources.getString(R.string.settings_ask_footer)) {
-    row(key = "ask-toggle", onClick = { actions.setEnabled(!state.enabled) }, role = Role.Switch) {
+    row(
+      key = "ask-toggle",
+      onClick = { actions.setEnabled(!state.enabled) },
+      role = Role.Switch,
+      haptic = if (state.enabled) HapticFeedback.toggleOff else HapticFeedback.toggleOn,
+    ) {
       Text(resources.getString(R.string.settings_ask_navigator), Modifier.weight(1f))
       Switch(
         checked = state.enabled,
