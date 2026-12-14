@@ -34,8 +34,6 @@ private class ScriptedEngine(vararg scripts: Script) : AskEngine {
   var closedSessions = 0
   var prewarms = 0
 
-  override val kind: AskEngineKind = AskEngineKind.openModel
-
   override suspend fun prewarm() {
     prewarms += 1
   }

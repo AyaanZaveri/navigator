@@ -150,7 +150,7 @@ class AppContainer(
         ),
         imageLoader = imageLoader,
         // app lifetime: availability checks and the model download outlive any screen.
-        askEngines = AskEngines(app, http, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)),
+        askEngines = AskEngines(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)),
       ).also {
         // downloads: account activation, progress sync, resume after a restart and the foreground service.
         DownloadDriver.start(app, it.appModel)

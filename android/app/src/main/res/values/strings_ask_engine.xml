@@ -7,9 +7,4 @@
   <string name="ask_error_quota">Ask Navigator has reached its limit for now. Try again later.</string>
   <string name="ask_error_unavailable">The on-device model is not ready yet. Try again later.</string>
   <string name="ask_error_background">Ask Navigator works only while the app is open.</string>
-  <string name="ask_error_space">Not enough free space to start the on-device model. Free up some space and try again.</string>
-  <!-- the open model download; %1$s is a size such as "420 MB" -->
-  <string name="ask_download_error_space">Not enough free space. Free up %1$s and try again.</string>
-  <string name="ask_download_error_damaged">The downloaded file was damaged. Try again.</string>
-  <string name="ask_download_error_stopped">The download stopped. Check your connection and try again.</string>
 </resources>

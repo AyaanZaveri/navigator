@@ -65,43 +65,24 @@ data class AskMessage(
   }
 }
 
-/** Which model answers. */
-enum class AskEngineKind {
-  /** Gemini Nano through ML Kit and the AICore system service. Nothing to download in the app. */
-  geminiNano,
-
-  /** A small open model that the app downloads and runs with LiteRT-LM. */
-  openModel,
-}
-
 /**
- * Whether Ask Navigator can run here, and with which model. The Swift app
- * has four states for Apple's model; Android adds the open model the app
- * can download when the system has no usable Gemini Nano.
+ * Whether Ask Navigator can run here, ported from the Swift app's four
+ * states for Apple's model. Android runs on Gemini Nano and has no
+ * "turn it on" state: AICore manages Nano.
  */
 sealed interface AskAvailability {
-  /** Still checking AICore and the model files. Treat as not ready; keep the launcher hidden. */
+  /** Still checking AICore. Treat as not ready; keep the launcher hidden. */
   data object Checking : AskAvailability
 
-  /** Ready to answer. */
-  data class Available(val engine: AskEngineKind) : AskAvailability
+  /** Gemini Nano is ready to answer. */
+  data object Available : AskAvailability
 
   /** The system's Gemini Nano is downloading or getting ready. */
   data object Preparing : AskAvailability
 
-  /**
-   * No usable system model, but this device can run the open model, which
-   * is not on the device yet. The person chooses to download it. [error]
-   * is set after a failed download.
-   */
-  data class ModelNeeded(val modelName: String, val bytes: Long, val error: String? = null) : AskAvailability
-
-  /** The open model is downloading. */
-  data class ModelDownloading(val modelName: String, val downloadedBytes: Long, val totalBytes: Long) : AskAvailability
-
-  /** Neither model can run on this device. The launcher and the setting stay hidden. */
+  /** No Gemini Nano that calls functions. The launcher and the setting stay hidden. */
   data object Unsupported : AskAvailability
 
-  /** False only while nothing can ever run here (or the check is still going). */
+  /** False only while nothing can run here (or the check is still going). */
   val showsLauncher: Boolean get() = this !is Unsupported && this !is Checking
 }

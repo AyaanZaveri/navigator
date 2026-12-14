@@ -102,11 +102,10 @@ dependencies {
   implementation(libs.media3.ui)
   implementation(libs.media3.session)
   implementation(libs.jellyfin.media3.ffmpeg)
-  // ask navigator: gemini nano through ml kit's prompt api (aicore ships the model), and a downloaded
-  // open model run with litert-lm where the system has no gemini nano that calls tools.
+  // ask navigator: gemini nano through ml kit's prompt api. aicore ships the model, so the app
+  // ships none, and phones without a nano that calls tools do not show ask navigator (as ios).
   implementation(libs.mlkit.genai.prompt)
   implementation(libs.mlkit.genai.schema)
-  implementation(libs.litertlm.android)
   debugImplementation(libs.androidx.compose.ui.tooling)
 
   testImplementation(kotlin("test"))
@@ -121,5 +120,4 @@ dependencies {
   androidTestImplementation(libs.androidx.test.core)
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.kotlinx.coroutines.test)
-  androidTestImplementation(project(":askeval"))
 }

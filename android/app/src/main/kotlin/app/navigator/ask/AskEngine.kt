@@ -6,12 +6,10 @@ import kotlinx.coroutines.flow.Flow
 /**
  * A model that can run Ask Navigator: it reads the instructions, calls the
  * shared tools from `AskNavigatorModel.tools` and writes a short reply. The
- * Swift app has one (Apple's `LanguageModelSession`); Android has Gemini
- * Nano through ML Kit and a downloaded open model through LiteRT-LM.
+ * Swift app has Apple's `LanguageModelSession`; Android has Gemini Nano
+ * through ML Kit. Tests use scripted engines.
  */
 interface AskEngine {
-  val kind: AskEngineKind
-
   /**
    * Loads the model before the first question, so the first reply does not
    * also pay for the load. Safe to call more than once and from any thread.
@@ -66,9 +64,6 @@ class AskEngineException(
 
     /** The model is missing, still downloading, or failed to load. */
     unavailable,
-
-    /** Too little free storage to load the model (its weight cache does not fit). */
-    noSpace,
 
     /** AICore blocks requests while the app is in the background. */
     backgroundBlocked,

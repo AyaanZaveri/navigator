@@ -6,14 +6,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Test
 
@@ -113,36 +109,4 @@ class AskToolCallsTests {
       val tool = tools.first { it.name == "setAppearance" }
       assertNull(AskToolCalls.normalizedArguments(tool, buildJsonObject { put("mode", "sepia") })["mode"])
     }
-
-  @Test
-  fun `litert-lm arguments become json with whole numbers kept whole`() {
-    val gsonNumber = com.google.gson.internal.LazilyParsedNumber("2021")
-    val json =
-      AskToolCalls.jsonArguments(
-        mapOf("title" to "Dune", "year" to gsonNumber, "rating" to 8.5, "flags" to listOf(true, null), "nested" to mapOf("a" to 1)),
-      )
-    assertEquals(JsonPrimitive(2021L), json["year"])
-    assertEquals("Dune", json["title"]!!.jsonPrimitive.content)
-    assertEquals(JsonPrimitive(8.5), json["rating"])
-    assertEquals(listOf(JsonPrimitive(true), JsonNull), json["flags"]!!.jsonArray.toList())
-    assertEquals(JsonPrimitive(1L), json["nested"]!!.jsonObject["a"])
-  }
-
-  @Test
-  fun `parsed arguments become plain values for a rebuilt history`() {
-    val plain = AskToolCalls.plainArguments(buildJsonObject { put("title", "Dune"); put("year", 2021); put("live", true) })
-    assertEquals(mapOf("title" to "Dune", "year" to 2021L, "live" to true), plain)
-  }
-
-  @Test
-  fun `the openapi description carries the name, description and schema`() {
-    val tool = tools.first { it.name == "setAppearance" }
-    val json = Json.parseToJsonElement(AskToolCalls.openApiDescription(tool)).jsonObject
-    assertEquals("setAppearance", json["name"]!!.jsonPrimitive.content)
-    assertEquals(tool.description, json["description"]!!.jsonPrimitive.content)
-    val parameters = json["parameters"]!!.jsonObject
-    assertEquals("object", parameters["type"]!!.jsonPrimitive.content)
-    assertEquals(listOf("light", "dark", "system"), parameters["properties"]!!.jsonObject["mode"]!!.jsonObject["enum"]!!.jsonArray.map { it.jsonPrimitive.content })
-    assertEquals(listOf("mode"), parameters["required"]!!.jsonArray.map { it.jsonPrimitive.content })
-  }
 }

@@ -209,7 +209,6 @@ class AskNavigatorConversation(
         AskEngineException.Reason.busy -> R.string.ask_error_busy
         AskEngineException.Reason.quotaExceeded -> R.string.ask_error_quota
         AskEngineException.Reason.unavailable -> R.string.ask_error_unavailable
-        AskEngineException.Reason.noSpace -> R.string.ask_error_space
         AskEngineException.Reason.backgroundBlocked -> R.string.ask_error_background
         AskEngineException.Reason.contextOverflow, AskEngineException.Reason.failed -> R.string.ask_error_failed
       },

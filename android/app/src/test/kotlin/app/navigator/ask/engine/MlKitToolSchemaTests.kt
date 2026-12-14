@@ -90,17 +90,4 @@ class MlKitToolSchemaTests {
     assertEquals(AskEngineException.Reason.failed, reason(GenAiException.ErrorCode.UNKNOWN))
     assertIs<CancellationException>(mlKitException(GenAiException("stop", null, GenAiException.ErrorCode.CANCELLED)))
   }
-
-  @Test
-  fun `litert-lm overflow messages map to context overflow`() {
-    assertEquals(AskEngineException.Reason.contextOverflow, liteRtException(RuntimeException("Status Code: 13. Message: Maximum kv-cache size reached.")).reason)
-    assertEquals(
-      AskEngineException.Reason.contextOverflow,
-      liteRtException(RuntimeException("Input token ids are too long. Exceeding the maximum number of tokens allowed: 4100 >= 4096")).reason,
-    )
-    assertEquals(AskEngineException.Reason.failed, liteRtException(RuntimeException("Status Code: 13. Message: boom")).reason)
-    val own = AskEngineException(AskEngineException.Reason.unavailable)
-    assertEquals(own, liteRtException(own))
-    assertNull(liteRtException(IllegalStateException()).cause?.message)
-  }
 }

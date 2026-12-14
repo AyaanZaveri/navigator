@@ -2,8 +2,6 @@ package app.navigator.ui.ask
 
 import app.navigator.ask.AskAvailability
 import app.navigator.ask.AskContext
-import app.navigator.ask.AskEngineKind
-import app.navigator.ask.AskOpenModelInfo
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogKind
 import app.navigator.core.CatalogTitle
@@ -12,7 +10,6 @@ import app.navigator.core.MediaItem
 import app.navigator.core.MediaKind
 import app.navigator.core.SeriesSeason
 import app.navigator.core.TitleDetails
-import app.navigator.ui.settings.askEngineName
 import app.navigator.ui.title.TitleBadge
 import app.navigator.ui.title.TitleState
 import java.time.Instant
@@ -195,14 +192,11 @@ class AskResultRowTest {
 }
 
 class AskSettingsTest {
-  private val model = AskOpenModelInfo(name = "Qwen3 0.6B", bytes = 614_000_000, downloaded = true)
-
   @Test
-  fun `the footer names the model that runs ask navigator`() {
-    assertNull(askEngineName(AskAvailability.Available(AskEngineKind.geminiNano), model))
-    assertNull(askEngineName(AskAvailability.Preparing, model))
-    assertEquals("Qwen3 0.6B", askEngineName(AskAvailability.Available(AskEngineKind.openModel), model))
-    assertEquals("Gemma", askEngineName(AskAvailability.ModelNeeded("Gemma", 1), null))
-    assertEquals("Gemma", askEngineName(AskAvailability.ModelDownloading("Gemma", 1, 2), null))
+  fun `the launcher and the setting show only when gemini nano can run`() {
+    assertTrue(AskAvailability.Available.showsLauncher)
+    assertTrue(AskAvailability.Preparing.showsLauncher)
+    assertFalse(AskAvailability.Unsupported.showsLauncher)
+    assertFalse(AskAvailability.Checking.showsLauncher)
   }
 }

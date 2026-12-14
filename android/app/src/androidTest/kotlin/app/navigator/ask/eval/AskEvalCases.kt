@@ -9,9 +9,9 @@ import app.navigator.core.EpisodeCoordinates
 // the same small library, mock tools and 49 cases, so a pass count here
 // compares directly with the iOS numbers in that folder's README.
 
-data class EvalEpisode(val season: Int, val number: Int, val name: String, val plot: String)
+internal data class EvalEpisode(val season: Int, val number: Int, val name: String, val plot: String)
 
-data class EvalTitle(
+internal data class EvalTitle(
   val name: String,
   val year: Int,
   val isShow: Boolean,
@@ -22,7 +22,7 @@ data class EvalTitle(
 
 // a small library with the titles that tripped the model before, plus a
 // movie that shares an episode's name
-val evalCatalog: List<EvalTitle> = listOf(
+internal val evalCatalog: List<EvalTitle> = listOf(
   EvalTitle(
     "Breaking Bad", 2008, isShow = true, inLibrary = true,
     facts = "Created by Vince Gilligan. Starring Bryan Cranston, Aaron Paul. 5 seasons.",
@@ -61,13 +61,13 @@ val evalCatalog: List<EvalTitle> = listOf(
   EvalTitle("Pluribus", 2025, isShow = true, inLibrary = true, facts = "Created by Vince Gilligan. Starring Rhea Seehorn. 1 season."),
 )
 
-fun evalKey(s: String): String {
+internal fun evalKey(s: String): String {
   var k = s.lowercase().filter { it.isLetterOrDigit() }
   if (k.startsWith("the") && k.length > 5) k = k.drop(3)
   return k
 }
 
-fun evalDistance(a: String, b: String): Int {
+internal fun evalDistance(a: String, b: String): Int {
   if (a.isEmpty()) return b.length
   if (b.isEmpty()) return a.length
   var row = IntArray(b.length + 1) { it }
@@ -84,7 +84,7 @@ fun evalDistance(a: String, b: String): Int {
 
 // stands in for the catalog search, which forgives typos and finds a title
 // from the start of its name
-fun evalSearch(raw: String): EvalTitle? {
+internal fun evalSearch(raw: String): EvalTitle? {
   val q = evalKey(raw)
   if (q.isEmpty()) return null
   evalCatalog.firstOrNull { evalKey(it.name) == q }?.let { return it }
@@ -93,7 +93,7 @@ fun evalSearch(raw: String): EvalTitle? {
   return closest.takeIf { evalDistance(evalKey(it.name), q) <= maxOf(2, q.length / 5) }
 }
 
-sealed interface EvalAction {
+internal sealed interface EvalAction {
   data class Played(val title: String, val season: Int? = null, val episode: Int? = null) : EvalAction
 
   data class Facts(val title: String, val season: Int? = null, val episode: Int? = null) : EvalAction
@@ -112,7 +112,7 @@ sealed interface EvalAction {
 }
 
 /** Records what each tool would play, open or look up, and replies as the app's tools do. */
-class EvalMock(private val onScreen: EvalTitle?) : AskToolActions {
+internal class EvalMock(private val onScreen: EvalTitle?) : AskToolActions {
   val actions = mutableListOf<EvalAction>()
   val log = mutableListOf<String>()
 
@@ -181,7 +181,7 @@ class EvalMock(private val onScreen: EvalTitle?) : AskToolActions {
   }
 }
 
-data class EvalCase(
+internal data class EvalCase(
   val name: String,
   val prompt: String,
   val expect: List<EvalAction>,
@@ -196,7 +196,7 @@ private const val B99 = "Brooklyn Nine-Nine"
 private const val LOTR = "The Lord of the Rings: The Fellowship of the Ring"
 private const val HELD = "Held-out"
 
-val evalCases: List<EvalCase> = listOf(
+internal val evalCases: List<EvalCase> = listOf(
   // playing
   EvalCase("episode from show", "play the fly from breaking bad", listOf(EvalAction.Played(BB, 3, 10))),
   EvalCase("episode from show, typos", "plya the fly frm breaking bad", listOf(EvalAction.Played(BB, 3, 10))),
@@ -253,7 +253,7 @@ val evalCases: List<EvalCase> = listOf(
 )
 
 /** One case's result. */
-data class EvalOutcome(
+internal data class EvalOutcome(
   val group: String,
   val name: String,
   val pass: Boolean,
@@ -273,7 +273,7 @@ data class EvalOutcome(
  * must match exactly; an extra look-up before them only costs time. A
  * question must also be answered with the expected words.
  */
-fun evalScore(case: EvalCase, actions: List<EvalAction>, reply: String, error: String?): Pair<Boolean, Boolean> {
+internal fun evalScore(case: EvalCase, actions: List<EvalAction>, reply: String, error: String?): Pair<Boolean, Boolean> {
   fun visible(list: List<EvalAction>) = list.filter { it !is EvalAction.Facts }
   val pass = error == null &&
     visible(actions) == visible(case.expect) &&
@@ -284,4 +284,4 @@ fun evalScore(case: EvalCase, actions: List<EvalAction>, reply: String, error: S
 }
 
 /** The on-screen label the app gives the model, as `AskContext.label` writes it. */
-fun evalLabel(title: EvalTitle?): String? = title?.let { "${it.name} (${it.year} ${if (it.isShow) "show" else "movie"})" }
+internal fun evalLabel(title: EvalTitle?): String? = title?.let { "${it.name} (${it.year} ${if (it.isShow) "show" else "movie"})" }

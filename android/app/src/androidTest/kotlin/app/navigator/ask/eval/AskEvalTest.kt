@@ -3,45 +3,45 @@ package app.navigator.ask.eval
 import android.content.Context
 import android.os.Bundle
 import android.util.Log
+import java.io.File
+import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import app.navigator.appContainer
-import app.navigator.ask.AskAvailability
+import app.navigator.MainActivity
 import app.navigator.ask.AskEngine
-import app.navigator.ask.AskEngines
 import app.navigator.ask.AskGenerationOptions
-import app.navigator.ask.engine.AskModelStore
-import app.navigator.ask.engine.AskOpenModels
-import app.navigator.ask.engine.LiteRtAskEngine
 import app.navigator.ask.engine.MlKitAskEngine
 import app.navigator.core.AskNavigatorModel
-import java.io.File
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import okhttp3.OkHttpClient
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Runs the 49 Ask Navigator cases against the engine `AskEngines` picks on
- * this device: Gemini Nano on a phone that supports it, else the open
- * model (downloaded first if needed). It measures, it does not gate: the
- * test fails only when no engine can run.
+ * Runs the 49 Ask Navigator cases against Gemini Nano on a physical phone
+ * (the emulator has no AICore). It measures, it does not gate: the test
+ * fails only when Nano with function calling is not ready. It starts no
+ * download. AICore answers only the app in the foreground, so the test
+ * opens the main screen; keep the phone unlocked.
  *
- *     ./gradlew :app:connectedDebugAndroidTest \
- *       -Pandroid.testInstrumentationRunnerArguments.class=app.navigator.ask.eval.AskEvalTest \
- *       -Pandroid.testInstrumentationRunnerArguments.askEvalFilter=episode   # optional
- *       -Pandroid.testInstrumentationRunnerArguments.askModel=gemma-4-e2b   # optional, any AskOpenModels.candidates
- *       -Pandroid.testInstrumentationRunnerArguments.askEngine=gemini-nano  # optional, nano only, no download
+ * `connectedDebugAndroidTest` uninstalls the app after the run, which
+ * deletes its data. On a phone with data to keep, install the APKs with
+ * `adb install -r` and start the test with `am instrument`:
  *
- * Each case prints a line under the `AskEval` log tag, and the run writes
- * `ask-eval/results-<engine>.json` in the app's external files folder:
+ *     ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+ *     adb install -r app/build/outputs/apk/debug/app-debug.apk
+ *     adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+ *     adb shell "am instrument -w -e class app.navigator.ask.eval.AskEvalTest \
+ *       app.navigator.android.debug.test/androidx.test.runner.AndroidJUnitRunner"
+ *
+ * Add `-e askEvalFilter episode` to run only the cases whose names contain
+ * a word. Each case prints a line under the `AskEval` log tag, and the run
+ * writes `ask-eval/results-geminiNano.json` in the app's external files folder:
  *
  *     adb pull /sdcard/Android/data/app.navigator.android.debug/files/ask-eval/
  */
@@ -52,19 +52,11 @@ class AskEvalTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val arguments = InstrumentationRegistry.getArguments()
     val filter = arguments.getString("askEvalFilter")?.lowercase()
-    val engines = context.appContainer.askEngines
-    // askModel names an open model to compare ("gemma-4-e2b"), even one the device would not pick
-    val model = arguments.getString("askModel")?.lowercase()
-    // askEngine=gemini-nano runs nano only: no open model download when nano is missing
-    val nanoOnly = arguments.getString("askEngine")?.lowercase() == "gemini-nano"
-    val engine =
-      when {
-        model != null -> openModelEngine(context, model) ?: return@runBlocking fail("No open model named $model")
-        nanoOnly -> nanoEngine() ?: return@runBlocking fail("Gemini Nano with function calling is not ready on this device")
-        else -> readyEngine(engines) ?: return@runBlocking fail("No Ask Navigator engine can run on this device: ${engines.availability.value}")
-      }
-    val label = (engine as? LiteRtAskEngine)?.spec?.name?.lowercase()?.replace(' ', '-') ?: engine.kind.name
+    val engine = nanoEngine() ?: return@runBlocking fail("Gemini Nano with function calling is not ready on this device")
+    val label = "geminiNano"
     report("engine: $label, cases: ${evalCases.count { filter == null || it.name.lowercase().contains(filter) }}")
+    // aicore answers only the app in the foreground, so the run keeps the main screen open
+    val screen = ActivityScenario.launch(MainActivity::class.java)
     engine.prewarm()
 
     val outcomes = mutableListOf<EvalOutcome>()
@@ -84,6 +76,7 @@ class AskEvalTest {
       report("   median ${"%.1f".format(seconds[seconds.size / 2])} s, p90 ${"%.1f".format(seconds[(seconds.size * 9 / 10).coerceAtMost(seconds.size - 1)])} s")
     }
     write(context, label, outcomes)
+    screen.close()
   }
 
   private suspend fun run(engine: AskEngine, case: EvalCase): EvalOutcome {
@@ -138,26 +131,9 @@ class AskEvalTest {
     )
   }
 
-  /** Loads the named open model, downloading it first when it is not on the device. */
-  private suspend fun openModelEngine(context: Context, name: String): AskEngine? {
-    val spec = AskOpenModels.named(name)
-    if (spec == null) {
-      report("models: ${AskOpenModels.candidates.joinToString { it.key }}")
-      return null
-    }
-    val store = AskModelStore(AskModelStore.directory(context.filesDir), OkHttpClient())
-    if (!store.isDownloaded(spec)) {
-      report("downloading ${spec.name} (${spec.bytes / 1_000_000} MB)")
-      withTimeout(DOWNLOAD_TIMEOUT_MS) { store.download(spec) }
-    }
-    return LiteRtAskEngine(modelFile = store.file(spec), spec = spec, cacheDir = File(context.cacheDir, "litertlm"))
-  }
-
-  /** Waits for an engine, downloading the open model when the device needs it. */
   /**
    * Gemini Nano when AICore has a model that calls functions, else null. It
-   * starts no download. AICore answers only the foreground app, so keep the
-   * phone unlocked with the app open while this runs.
+   * starts no download.
    */
   private suspend fun nanoEngine(): AskEngine? =
     when (val status = MlKitAskEngine.check()) {
@@ -172,26 +148,6 @@ class AskEvalTest {
         null
       }
     }
-
-  private suspend fun readyEngine(engines: AskEngines): AskEngine? {
-    engines.refresh()
-    val settled = withTimeout(60_000) { engines.availability.first { it !is AskAvailability.Checking } }
-    if (settled is AskAvailability.ModelNeeded) {
-      report("downloading ${settled.modelName} (${settled.bytes / 1_000_000} MB)")
-      engines.downloadModel()
-    }
-    if (settled is AskAvailability.Unsupported) return null
-    val ready = withTimeout(DOWNLOAD_TIMEOUT_MS) {
-      engines.availability.first {
-        it is AskAvailability.Available || it is AskAvailability.Unsupported || (it is AskAvailability.ModelNeeded && it.error != null)
-      }
-    }
-    if (ready !is AskAvailability.Available) {
-      report("no engine: $ready")
-      return null
-    }
-    return engines.engine()
-  }
 
   private fun write(context: Context, label: String, outcomes: List<EvalOutcome>) {
     val json = buildJsonObject {
@@ -236,6 +192,5 @@ class AskEvalTest {
   private companion object {
     const val TAG = "AskEval"
     const val CASE_TIMEOUT_MS = 180_000L
-    const val DOWNLOAD_TIMEOUT_MS = 30 * 60_000L
   }
 }

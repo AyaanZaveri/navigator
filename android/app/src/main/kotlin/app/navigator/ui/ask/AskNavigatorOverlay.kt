@@ -182,19 +182,17 @@ internal fun Modifier.askBlockTaps(): Modifier =
 fun AskNavigatorOverlay(context: AskContext, blurTarget: BlurTarget?, onClosed: (AskDestination?) -> Unit) {
   val engines = LocalAppContainer.current.askEngines
   val availability by engines.availability.collectAsStateWithLifecycle()
-  // the model may have finished downloading, or been turned off, since launch.
+  // gemini nano may have finished downloading, or been removed, since launch.
   LaunchedEffect(engines) { engines.refresh() }
   AskOverlayFrame(onClosed) { dismiss ->
-    val available = availability as? AskAvailability.Available
-    val engine = remember(available) { available?.let { engines.engine() } }
+    val available = availability == AskAvailability.Available
+    val engine = remember(available) { if (available) engines.engine() else null }
     if (engine != null) {
       AskLivePanel(context, engine, blurTarget, onDestination = dismiss)
     } else {
       AskAvailabilityCard(
-        availability = if (available != null) AskAvailability.Preparing else availability,
+        availability = if (available) AskAvailability.Preparing else availability,
         blurTarget = blurTarget,
-        onDownload = engines::downloadModel,
-        onCancelDownload = engines::cancelDownload,
       )
     }
   }
@@ -591,7 +589,7 @@ private fun AskAvailabilityOverlayPreview() {
   NavigatorTheme(darkTheme = true) {
     Box(Modifier.fillMaxSize().background(NavigatorTheme.palette.background)) {
       AskOverlayFrame(onClosed = {}) {
-        AskAvailabilityCard(AskAvailability.ModelNeeded("Qwen3 0.6B", 614_000_000), blurTarget = null, onDownload = {}, onCancelDownload = {})
+        AskAvailabilityCard(AskAvailability.Preparing, blurTarget = null)
       }
     }
   }

@@ -5,7 +5,6 @@ package app.navigator.ask.engine
 import android.util.Log
 import app.navigator.ask.AskEngine
 import app.navigator.ask.AskEngineException
-import app.navigator.ask.AskEngineKind
 import app.navigator.ask.AskGenerationOptions
 import app.navigator.ask.AskSession
 import app.navigator.core.AskTool
@@ -62,8 +61,6 @@ class MlKitAskEngine internal constructor(
   /** The Nano build AICore reports, for logs; versions answer differently. */
   val baseModelName: String?,
 ) : AskEngine, AutoCloseable {
-  override val kind: AskEngineKind = AskEngineKind.geminiNano
-
   override suspend fun prewarm() {
     mlKitCall { model.warmup() }
   }

@@ -2,10 +2,8 @@ package app.navigator.ask.engine
 
 import app.navigator.core.AskTool
 import app.navigator.core.AskToolArgument
-import app.navigator.core.argumentsSchema
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -17,7 +15,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /**
- * Tool plumbing both engines share: find the tool a model named, clean
+ * Tool plumbing for Gemini Nano: find the tool the model named, clean
  * its arguments, and turn every failure into a reply the model can read
  * and correct, so a bad call never ends the turn.
  */
@@ -86,48 +84,4 @@ internal object AskToolCalls {
       }
     }
   }
-
-  /** A JSON value from a tool-call argument map, as LiteRT-LM returns it (gson numbers, lists, maps). */
-  fun jsonValue(value: Any?): JsonElement =
-    when (value) {
-      null -> JsonNull
-      is JsonElement -> value
-      is String -> JsonPrimitive(value)
-      is Boolean -> JsonPrimitive(value)
-      // gson hands back LazilyParsedNumber: read its literal so 2021 stays an integer
-      is Number -> value.toString().let { literal -> literal.toLongOrNull()?.let { JsonPrimitive(it) } ?: JsonPrimitive(value.toDouble()) }
-      is Map<*, *> -> JsonObject(value.entries.associate { (k, v) -> k.toString() to jsonValue(v) })
-      is List<*> -> JsonArray(value.map { jsonValue(it) })
-      else -> JsonPrimitive(value.toString())
-    }
-
-  /** LiteRT-LM's tool-call arguments as a JSON object. */
-  fun jsonArguments(arguments: Map<String, Any?>): JsonObject = JsonObject(arguments.mapValues { (_, v) -> jsonValue(v) })
-
-  /**
-   * Plain Kotlin values (String, Long, Double, Boolean, List, Map) for
-   * JSON arguments, as LiteRT-LM's `ToolCall` serializes them when it
-   * rebuilds a conversation's history.
-   */
-  fun plainArguments(arguments: JsonObject): Map<String, Any?> = arguments.mapValues { (_, v) -> plainValue(v) }
-
-  private fun plainValue(value: JsonElement): Any? =
-    when (value) {
-      is JsonNull -> null
-      is JsonPrimitive ->
-        when {
-          value.isString -> value.content
-          else -> value.booleanOrNull ?: value.longOrNull ?: value.doubleOrNull ?: value.content
-        }
-      is JsonObject -> value.mapValues { (_, v) -> plainValue(v) }
-      is JsonArray -> value.map { plainValue(it) }
-    }
-
-  /** The OpenAPI function description LiteRT-LM renders into the prompt. */
-  fun openApiDescription(tool: AskTool): String =
-    buildJsonObject {
-      put("name", tool.name)
-      put("description", tool.description)
-      put("parameters", tool.argumentsSchema)
-    }.toString()
 }
