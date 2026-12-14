@@ -72,6 +72,9 @@ interface OriginPreviewSource {
    */
   suspend fun keyframe(after: Double, maxWidthPx: Int): PlayerThumbnail? = null
 
+  /** True when [keyframe] can answer, so chapter images may share this source. */
+  val decodesKeyframes: Boolean get() = false
+
   /** The finger left the bar. */
   fun release()
 
@@ -120,7 +123,7 @@ class ScrubPreviewLoader(
    * share it: a second reader would scan the start of the file again.
    */
   val keyframeSource: OriginPreviewSource?
-    get() = origin.takeIf { path == Path.origin && it is MediaMetadataOriginSession }
+    get() = origin.takeIf { path == Path.origin && it?.decodesKeyframes == true }
 
   private enum class Path { engine, opening, origin }
 

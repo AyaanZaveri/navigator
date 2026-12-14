@@ -87,7 +87,10 @@ class AppPlayerEnvironment(
     playhead: Double,
     duration: Double,
     maxWidthPx: Int,
-  ): OriginPreviewSource? = MediaMetadataOriginSession.open(url, headers, playhead, duration, maxWidthPx, container.http)
+  ): OriginPreviewSource? =
+    // the keyframe index costs one keyframe per still; the retriever scans 20 s of video first.
+    IndexedOriginSession.open(url, headers, playhead, maxWidthPx, container.http)
+      ?: MediaMetadataOriginSession.open(url, headers, playhead, duration, maxWidthPx, container.http)
 
   override suspend fun readEmbeddedChapters(url: String, headers: Map<String, String>): List<PlaybackChapter> =
     EmbeddedChapters.read(url, headers, container.http)

@@ -332,6 +332,8 @@ class MediaMetadataOriginSession private constructor(
 
   override val count: Int get() = cache.count
 
+  override val decodesKeyframes: Boolean get() = true
+
   override suspend fun frame(at: Double): OriginStill? {
     if (closed.get() || !at.isFinite() || at < 0.0) return null
     cache.get(at)?.let { return it }
