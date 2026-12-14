@@ -1,11 +1,19 @@
+import NavigatorKit
 import SwiftUI
 
-// The web's Ask Navigator beam (border-beam `md`, recolored by
-// lib/navigator-beam.ts), drawn in SwiftUI. BorderBeamKit renders the same
-// effect, but only in its four fixed palettes, and the web replaces those
-// colors with the app's teal. So the layers are rebuilt here from the web
-// package's CSS: an inner glow, a 1-point ring and a blurred bloom, each shown
-// through a conic window that turns once every `duration` seconds.
+// The web's Ask Navigator beam: border-beam's `md` preset with the teal
+// recolor from lib/navigator-beam.ts, drawn in one Canvas. BorderBeamKit
+// renders the same effect, but only in its four fixed palettes, and the web
+// replaces those colors with the app's teal. So the layers are rebuilt here
+// from the web package's CSS, as the Android app does (NavigatorBeam.kt):
+//  - `::before`: a teal wash and an inset shadow, kept to the outer 28
+//    points, through the window
+//  - `::after`: the teal ring, through the same window
+//  - `[data-beam-bloom]`: a white (black in light mode) highlight on that
+//    ring, ahead of the window
+// The window is a conic mask that turns clockwise from 12 o'clock once
+// every `duration` seconds. The numbers, and why they are stronger than the
+// web's, live in NavigatorKit's `NavigatorBeamGeometry`.
 
 extension View {
     /// Runs the web's teal border beam around `shape` while `active`. It
@@ -15,6 +23,11 @@ extension View {
         modifier(NavigatorBeamModifier(active: active, shape: shape, duration: duration))
     }
 }
+
+private typealias Beam = NavigatorBeamGeometry
+
+// the inset shadow never changes with the card, so its bands are worked out once
+private let shadowBands = Beam.insetShadowBands()
 
 private struct NavigatorBeamModifier<S: InsettableShape>: ViewModifier {
     let active: Bool
@@ -26,6 +39,13 @@ private struct NavigatorBeamModifier<S: InsettableShape>: ViewModifier {
     @State private var opacity: Double = 0
     // keeps the layers on screen while they fade out
     @State private var mounted = false
+    // the turn starts from 12 o'clock each time the beam starts, as the
+    // web's css animation does
+    @State private var start = Date.now
+    // the card's size in 8-point steps. the bloom's blur depends on it,
+    // and steps keep a card that grows with the reply from redoing the
+    // blur on every frame
+    @State private var size: CGSize = .zero
 
     private var running: Bool { active && !reduceMotion }
 
@@ -33,20 +53,29 @@ private struct NavigatorBeamModifier<S: InsettableShape>: ViewModifier {
         content
             .overlay {
                 if mounted {
+                    let dark = colorScheme == .dark
+                    // the blur is worked out once per size and theme, not per frame
+                    let bloom = Beam.blurredConicStops(dark ? Beam.bloomDark : Beam.bloomLight,
+                                                       sigma: Beam.bloomSigma(width: size.width, height: size.height))
                     TimelineView(.animation) { context in
                         // the web's linear `beam-spin`: one turn per duration
-                        let turn = context.date.timeIntervalSinceReferenceDate
+                        let turn = context.date.timeIntervalSince(start)
                             .truncatingRemainder(dividingBy: duration) / duration
-                        BeamLayers(shape: shape, angle: turn * 360, dark: colorScheme == .dark)
+                        BeamCanvas(shape: shape, angle: turn * 360, dark: dark, bloom: bloom)
                     }
                     .opacity(opacity)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 }
             }
+            .onGeometryChange(for: CGSize.self) { proxy in
+                CGSize(width: (proxy.size.width / 8).rounded() * 8, height: (proxy.size.height / 8).rounded() * 8)
+            } action: { size = $0 }
             .onChange(of: running, initial: true) { _, on in
                 // css `ease` timing, as the web's fade keyframes
                 if on {
+                    // an answer that starts while the last one fades out keeps turning
+                    if !mounted { start = .now }
                     mounted = true
                     withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.6)) { opacity = 1 }
                 } else if mounted {
@@ -68,79 +97,97 @@ private enum BeamColor {
     static let color4 = Color(light: 0x1B9388, dark: 0x1B9388)
 }
 
-private struct BeamLayers<S: InsettableShape>: View {
+/// One frame of the beam. Each frame changes only the conic shadings'
+/// start angle.
+private struct BeamCanvas<S: InsettableShape>: View {
     let shape: S
-    /// The web's `--beam-angle`: degrees clockwise from the top.
+    /// The web's `--beam-angle`: degrees clockwise from 12 o'clock.
     let angle: Double
     let dark: Bool
+    /// The bloom's highlight, already blurred around the circle.
+    let bloom: [Beam.Stop]
 
     var body: some View {
-        ZStack {
-            innerGlow
-            ring
-            bloom
+        Canvas { context, size in
+            draw(in: &context, size: size)
         }
-        .clipShape(shape)
-        // one offscreen pass per frame for the three masked layers
-        .drawingGroup()
     }
 
-    // `::before`: a faint teal wash with an inner shadow, shown through a
-    // wide window
-    private var innerGlow: some View {
-        ZStack {
-            shape.fill(LinearGradient(
-                colors: [Palette.primary.opacity(0.18), BeamColor.color2.opacity(0.1)],
-                startPoint: .topLeading, endPoint: .bottomTrailing
+    private func draw(in context: inout GraphicsContext, size: CGSize) {
+        // a zero-size pass has no edge to light
+        guard size.width > 0, size.height > 0 else { return }
+        let bounds = Path(CGRect(origin: .zero, size: size))
+        let rect = CGRect(origin: .zero, size: size)
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        // css conic gradients start at 12 o'clock and SwiftUI's at 3
+        // o'clock, so turn back a quarter. turning the shading, not the
+        // canvas, keeps the shape still
+        let start = Angle.degrees(angle - 90)
+        let window = conic(Beam.window, tone: .white, center: center, start: start)
+        // css 135deg: the line keeps its angle on a card that is not
+        // square, where a corner-to-corner line would turn it
+        let line = Beam.gradientLine(width: size.width, height: size.height)
+        let ring = shape.inset(by: Beam.ringWidth / 2).path(in: rect)
+
+        // `::before`, in its own layer so its masks stay local
+        var glow = context
+        glow.opacity = Beam.innerOpacity(dark: dark)
+        glow.drawLayer { layer in
+            layer.clipToLayer { $0.fill(bounds, with: window) }
+            // the wash and shadow fade out within 28 points of the edge.
+            // css `mask-composite: add` of the top-and-bottom and the
+            // left-and-right fades is a plain union
+            layer.clipToLayer { mask in
+                mask.fill(bounds, with: edgeFade(length: size.height, vertical: true))
+                mask.fill(bounds, with: edgeFade(length: size.width, vertical: false))
+            }
+            layer.fill(shape.path(in: rect), with: .linearGradient(
+                Gradient(colors: [Palette.primary.opacity(Beam.washPrimaryAlpha), BeamColor.color2.opacity(Beam.washColor2Alpha)]),
+                startPoint: line.start, endPoint: line.end
             ))
-            // inset 0 0 9px 1px: a band from just outside the edge, blurred
-            // inward and clipped by the layer's shape
-            shape.inset(by: -4)
-                .strokeBorder(Palette.primary.opacity(0.2), lineWidth: 5)
-                .blur(radius: 4.5)
+            // the inset shadow's gaussian falloff as 1-point bands; a
+            // blurred stroke lost most of its light past the clip
+            for (index, coverage) in shadowBands.enumerated() {
+                layer.stroke(shape.inset(by: Double(index) + 0.5).path(in: rect),
+                             with: .color(Palette.primary.opacity(Beam.shadowAlpha * coverage)), lineWidth: 1)
+            }
         }
-        .mask(window([(0, 0), (0.22, 0), (0.28, 0.12), (0.36, 0.4), (0.46, 1), (0.82, 1), (0.88, 0.4), (0.94, 0.12), (0.97, 0), (1, 0)]))
-        .opacity(dark ? 0.42 : 0.26)
+
+        // `::after`
+        var ringLayer = context
+        ringLayer.opacity = Beam.ringOpacity(dark: dark)
+        ringLayer.drawLayer { layer in
+            layer.clipToLayer { $0.fill(bounds, with: window) }
+            layer.stroke(ring, with: .linearGradient(
+                Gradient(colors: [BeamColor.color1, BeamColor.color4, BeamColor.color2]),
+                startPoint: line.start, endPoint: line.end
+            ), lineWidth: Beam.ringWidth)
+        }
+
+        // `[data-beam-bloom]`: one stroke, so its opacity needs no layer.
+        // the web blurs the highlight before its ring mask; blurring the
+        // hairline itself spread its light across 16 points and left
+        // almost none on the edge
+        var highlight = context
+        highlight.opacity = Beam.bloomOpacity(dark: dark) * Beam.bloomEdge
+        highlight.stroke(ring, with: conic(bloom, tone: dark ? .white : .black, center: center, start: start),
+                         lineWidth: Beam.ringWidth)
     }
 
-    // `::after`: the 1-point teal ring, shown through a narrower window
-    private var ring: some View {
-        shape.strokeBorder(
-            LinearGradient(colors: [BeamColor.color1, BeamColor.color4, BeamColor.color2], startPoint: .topLeading, endPoint: .bottomTrailing),
-            lineWidth: 1
-        )
-        .mask(window([(0, 0), (0.3, 0), (0.36, 0.1), (0.44, 0.35), (0.52, 1), (0.8, 1), (0.86, 0.35), (0.92, 0.1), (0.95, 0), (1, 0)]))
-        .opacity(dark ? 0.26 : 0.12)
+    /// A conic shading of `tone` whose alpha follows `stops`.
+    private func conic(_ stops: [Beam.Stop], tone: Color, center: CGPoint, start: Angle) -> GraphicsContext.Shading {
+        // every stop keeps the same color, so the blend stays on the tone
+        let gradient = Gradient(stops: stops.map { .init(color: tone.opacity($0.alpha), location: $0.turn) })
+        return .conicGradient(gradient, center: center, angle: start)
     }
 
-    // `[data-beam-bloom]`: a white (black in light mode) highlight at the
-    // head of the beam, blurred 8 points
-    private var bloom: some View {
-        let tone: Color = dark ? .white : .black
-        let peaks: [Double] = dark
-            ? [0.03, 0.08, 0.2, 0.45, 0.85, 0.85, 0.45, 0.2, 0.08, 0.03]
-            : [0.02, 0.08, 0.2, 0.4, 0.6, 0.6, 0.4, 0.2, 0.08, 0.02]
-        let places: [Double] = [0.62, 0.65, 0.67, 0.69, 0.70, 0.705, 0.715, 0.73, 0.75, 0.78]
-        var stops: [Gradient.Stop] = [.init(color: tone.opacity(0), location: 0.58)]
-        stops += zip(peaks, places).map { .init(color: tone.opacity($0), location: $1) }
-        stops.append(.init(color: tone.opacity(0), location: 0.82))
-        return shape.strokeBorder(conic(stops), lineWidth: 1)
-            .blur(radius: 8)
-            .opacity(dark ? 0.24 : 0.34)
-    }
-
-    private func window(_ points: [(Double, Double)]) -> AngularGradient {
-        conic(points.map { .init(color: .white.opacity($0.1), location: $0.0) })
-    }
-
-    // css conic gradients start at the top; SwiftUI's start at the trailing
-    // edge, so turn back a quarter
-    private func conic(_ stops: [Gradient.Stop]) -> AngularGradient {
-        AngularGradient(
-            stops: stops,
-            center: .center,
-            startAngle: .degrees(angle - 90),
-            endAngle: .degrees(angle + 270)
-        )
+    /// `linear-gradient(white, transparent 28px, transparent calc(100% - 28px), white)`
+    /// along one axis.
+    private func edgeFade(length: Double, vertical: Bool) -> GraphicsContext.Shading {
+        let fade = Beam.edgeFadeStops(length: length)
+        let colors: [Color] = [.white, .white.opacity(0), .white.opacity(0), .white]
+        let gradient = Gradient(stops: zip(colors, fade.locations).map { .init(color: $0, location: $1) })
+        let end = vertical ? CGPoint(x: 0, y: fade.end) : CGPoint(x: fade.end, y: 0)
+        return .linearGradient(gradient, startPoint: .zero, endPoint: end)
     }
 }
