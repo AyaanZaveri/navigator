@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the splash matches the app background (light palette), so its first frame hands off without a color change. -->
+<resources>
+    <color name="splash_background">#FFFFFFFF</color>
+    <item name="splash_mark" type="drawable">@drawable/splash_mark_light</item>
+</resources>

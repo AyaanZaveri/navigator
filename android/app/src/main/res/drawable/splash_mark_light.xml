@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the light splash mark, deep teal so the mark holds contrast on white. a splash icon without a
+     background is a 288dp canvas whose middle 192dp circle shows; the mark spans 96dp.
+     SplashReveal.kt draws the same mark, so keep the size and colors in step. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="288dp" android:height="288dp"
+    android:viewportWidth="288" android:viewportHeight="288">
+    <group android:scaleX="1.1428571428571428" android:scaleY="1.1428571428571428"
+        android:translateX="86.85714285714286" android:translateY="86.85714285714286">
+        <path android:fillType="evenOdd"
+            android:pathData="M87.06 8.52A3.2 3.2 0 0 1 91.48 12.94C77.87 33.91 86.5 56.4 67 72C51.85 84.12 33.07 78.41 12.94 91.48A3.2 3.2 0 0 1 8.52 87.06C22.13 66.09 13.5 43.6 33 28C48.15 15.88 66.93 21.59 87.06 8.52ZM45.66 35.58A3.2 3.2 0 0 0 40.8 38.31L40.8 61.69A3.2 3.2 0 0 0 45.66 64.42L64.9 52.74A3.2 3.2 0 0 0 64.9 47.26Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear"
+                    android:startX="50" android:startY="8" android:endX="50" android:endY="92"
+                    android:tileMode="clamp">
+                    <item android:offset="0" android:color="#FF17AB9C" />
+                    <item android:offset="1" android:color="#FF006B66" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

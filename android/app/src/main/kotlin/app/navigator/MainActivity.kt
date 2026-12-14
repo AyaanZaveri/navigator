@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalView
@@ -17,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.navigator.platform.HapticsService
 import app.navigator.platform.LocalHaptics
+import app.navigator.platform.SplashReveal
 import app.navigator.platform.ViewHapticPerformer
 import app.navigator.ui.RootView
 import app.navigator.ui.downloads.DownloadDemo
@@ -40,6 +42,8 @@ class MainActivity : ComponentActivity() {
     }
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    // the splash mark opens into the app through its play cutout instead of fading out.
+    SplashReveal.install(this)
     // the floating tab bar draws over content; the system must not add its own scrim.
     window.isNavigationBarContrastEnforced = false
 
@@ -57,6 +61,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
         onDispose { }
       }
+      // the next launch's splash follows an in-app light or dark choice too.
+      LaunchedEffect(appearance) { SplashReveal.applyAppearance(this@MainActivity, appearance) }
       val view = LocalView.current
       val haptics = remember(view) { HapticsService(container.appSettings, ViewHapticPerformer(view)) }
       val router: AppRouter = viewModel { AppRouter() }
