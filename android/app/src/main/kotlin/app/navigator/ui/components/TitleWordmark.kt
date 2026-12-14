@@ -224,10 +224,13 @@ fun TitleWordmark(
       targetState = shown,
       contentKey = { it?.url },
       transitionSpec = {
+        // only the fade animates. the default size transform animated the
+        // content from the old slot to a smaller analyzed one, and the box
+        // centered the oversized content, so the logo slid in from the left.
         if (reduceMotion) {
-          EnterTransition.None togetherWith ExitTransition.None
+          (EnterTransition.None togetherWith ExitTransition.None) using null
         } else {
-          fadeIn(Motion.reveal()) togetherWith fadeOut(Motion.reveal())
+          (fadeIn(Motion.reveal()) togetherWith fadeOut(Motion.reveal())) using null
         }
       },
       label = "wordmark",
