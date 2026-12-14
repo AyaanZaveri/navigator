@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ask Navigator messages written by the conversation (not the UI). The UI's strings live in strings.xml. -->
+<resources>
+  <string name="ask_error_failed">Ask Navigator could not answer. Try again.</string>
+  <string name="ask_error_refused">I can’t help with that. Try asking to play or open a title.</string>
+  <string name="ask_error_busy">Ask Navigator is busy. Try again in a moment.</string>
+  <string name="ask_error_quota">Ask Navigator has reached its limit for now. Try again later.</string>
+  <string name="ask_error_unavailable">The on-device model is not ready yet. Try again later.</string>
+  <string name="ask_error_background">Ask Navigator works only while the app is open.</string>
+</resources>
