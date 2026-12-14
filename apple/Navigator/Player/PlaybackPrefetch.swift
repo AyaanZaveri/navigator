@@ -164,16 +164,10 @@ final class PlaybackPrefetch {
     // fetches the same bytes twice over two connections.
     private func join(_ warm: Task<Void, Never>, name: String) async {
         let started = ContinuousClock.now
-        let finished = await withTaskGroup(of: Bool.self) { group in
-            group.addTask { await warm.value; return true }
-            group.addTask { (try? await Task.sleep(for: PlaybackPrefetchPolicy.warmJoinLimit)) != nil ? false : true }
-            let first = await group.next() ?? true
-            // awaiting a task's value ignores cancellation, so the warm
-            // itself must stop before the group can end
-            if !first { warm.cancel() }
-            group.cancelAll()
-            return first
-        }
+        // a task group waits for every child, so a warm stuck in a read held
+        // play past the limit. taskdeadline returns at the limit.
+        let finished = await TaskDeadline.wait(for: warm, within: PlaybackPrefetchPolicy.warmJoinLimit)
+        if !finished { warm.cancel() }
         Self.log.info("play: \(finished ? "waited for the warm" : "warm too slow, cancelled after", privacy: .public) \(Self.seconds(since: started), privacy: .public) for \(name, privacy: .public)")
     }
 
