@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -353,8 +354,11 @@ internal fun HeroCarousel(
             },
             modifier = Modifier
               .fillMaxSize()
-              // slides draw in index order, each over the ones before it.
-              .graphicsLayer { alpha = carousel.frame.artworkOpacity(index).toFloat() },
+              // slides draw in index order, each over the ones before it; skip hidden slides to save GPU work.
+              .graphicsLayer { alpha = carousel.frame.artworkOpacity(index).toFloat() }
+              .drawWithContent {
+                if (carousel.frame.artworkOpacity(index) > 0.001) drawContent()
+              },
           )
         }
       }
@@ -423,6 +427,9 @@ internal fun HeroCarousel(
                   val frame = carousel.frame
                   alpha = frame.copyWeights[index].coerceAtLeast(0.0).pow(1.35).toFloat()
                   translationX = if (reduceMotion) 0f else (frame.offsets[index] * direction * travel).toFloat()
+                }
+                .drawWithContent {
+                  if (carousel.frame.copyWeights[index] > 0.001) drawContent()
                 }
                 .then(if (index == selected) Modifier.testTag("hero-current-$index") else Modifier.clearAndSetSemantics {}),
             )

@@ -197,6 +197,9 @@ internal class CardMenuSource(val layer: GraphicsLayer) {
   var bottomPadding by mutableFloatStateOf(CardMenuGeometry.LIFT_PADDING)
   var menu: @Composable () -> Unit by mutableStateOf({})
   var locals by mutableStateOf<CompositionLocalContext?>(null)
+
+  /** True only while this card is pressed or lifted, so idle cards never record into an offscreen layer. */
+  var recording by mutableStateOf(false)
 }
 
 /** One lift: mounted nearly transparent during the hold, [shown] once it commits. */
@@ -226,25 +229,37 @@ internal class CardMenuController(private val host: MenuOverlayState) {
 
   /** The hold is complete (or talkback asked): start the lift. */
   fun open(source: CardMenuSource, density: Float) {
+    source.recording = true
     prepare(source, density)?.shown = true
   }
 
   /** The press ended or became a scroll before the hold completed. */
   fun cancel(source: CardMenuSource) {
-    val current = request ?: return
-    if (current.source === source && !current.shown) request = null
+    val current = request ?: run {
+      source.recording = false
+      return
+    }
+    if (current.source === source && !current.shown) {
+      request = null
+      source.recording = false
+    }
   }
 
   /** The card left the page (a recycled rail cell): its recording is gone too. */
   fun release(source: CardMenuSource) {
+    source.recording = false
     if (request?.source === source) request = null
   }
 
   fun finish(finished: CardMenuRequest) {
-    if (request === finished) request = null
+    if (request === finished) {
+      finished.source.recording = false
+      request = null
+    }
   }
 
   fun drop() {
+    request?.source?.recording = false
     request = null
   }
 }
@@ -347,6 +362,7 @@ fun Modifier.cardMenuButton(
     .menuHoldGesture(
       key = source,
       onPress = {
+        source.recording = true
         press(true)
         val prepare = scope.launch {
           delay(CardMenuGeometry.PREPARE_MILLIS)
@@ -356,7 +372,10 @@ fun Modifier.cardMenuButton(
         cancel
       },
       onFinish = { opened ->
-        if (!opened) controller.cancel(source)
+        if (!opened) {
+          controller.cancel(source)
+          source.recording = false
+        }
         press(false)
       },
       onOpen = {
@@ -374,10 +393,14 @@ fun Modifier.cardMenuButton(
         true
       }
     }
-    // records how the card draws, unscaled, so the lifted copy is the card itself.
+    // records how the card draws, unscaled, only while pressed or lifted so scrolling and transitions stay cheap.
     .drawWithContent {
-      layer.record { this@drawWithContent.drawContent() }
-      drawLayer(layer)
+      if (source.recording) {
+        layer.record { this@drawWithContent.drawContent() }
+        drawLayer(layer)
+      } else {
+        drawContent()
+      }
     }
 }
 

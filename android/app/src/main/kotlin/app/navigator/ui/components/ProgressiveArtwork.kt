@@ -1,11 +1,18 @@
 package app.navigator.ui.components
 
+import android.graphics.BitmapShader
+import android.graphics.ComposeShader
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.Shader
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -19,15 +26,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -38,6 +44,7 @@ import app.navigator.ui.theme.FixedPalette
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorTheme
 import app.navigator.ui.theme.Spacing
+import kotlin.math.roundToInt
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -256,38 +263,54 @@ private fun BoxScope.BlurPlane(
   }
 
   if (shown == null) return
-  Box(
+  // Draw the blurred bitmap through a single ComposeShader (BitmapShader * vertical alpha mask)
+  // directly onto the canvas: zero offscreen RenderTargets while matching ContentScale.Crop and
+  // parallax shift (the blurred image moves with parallax; the gradient band stays fixed).
+  Spacer(
     Modifier
       .matchParentSize()
-      .clipToBounds()
-      // offscreen so the gradient mask cuts only this plane, not the image under it.
-      .graphicsLayer {
-        compositingStrategy = CompositingStrategy.Offscreen
-        this.alpha = alpha.value
-      }
-      .drawWithContent {
-        drawContent()
-        drawRect(
-          Brush.verticalGradient(
-            0f to Color.Transparent,
-            layer.start to Color.Transparent,
-            layer.end to Color.Black,
-            1f to Color.Black,
-          ),
-          blendMode = BlendMode.DstIn,
+      .drawWithCache {
+        val w = this.size.width
+        val h = this.size.height
+        val bmp = shown.asAndroidBitmap()
+        val bw = bmp.width.toFloat().coerceAtLeast(1f)
+        val bh = bmp.height.toFloat().coerceAtLeast(1f)
+        val scale = maxOf(w / bw, h / bh)
+        val baseTx = (w - bw * scale) * 0.5f
+        val baseTy = (h - bh * scale) * 0.5f
+        val bitmapShader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        val maskShader = LinearGradient(
+          0f,
+          0f,
+          0f,
+          h,
+          intArrayOf(0x00000000, 0x00000000, 0xFF000000.toInt(), 0xFF000000.toInt()),
+          floatArrayOf(0f, layer.start, layer.end, 1f),
+          Shader.TileMode.CLAMP,
         )
+        val matrix = Matrix()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        var lastDy = Float.NaN
+
+        onDrawBehind {
+          val a = alpha.value.coerceIn(0f, 1f)
+          if (a <= 0.001f || w <= 0f || h <= 0f) return@onDrawBehind
+          val dy = parallax?.offset() ?: 0f
+          if (dy != lastDy) {
+            matrix.setScale(scale, scale)
+            matrix.postTranslate(baseTx, baseTy + dy)
+            bitmapShader.setLocalMatrix(matrix)
+            paint.shader = ComposeShader(bitmapShader, maskShader, PorterDuff.Mode.DST_IN)
+            lastDy = dy
+          }
+          val top = dy.coerceAtLeast(0f)
+          val bottom = (h + dy).coerceAtMost(h)
+          if (bottom <= top) return@onDrawBehind
+          paint.alpha = (a * 255f).roundToInt()
+          drawContext.canvas.nativeCanvas.drawRect(0f, top, w, bottom, paint)
+        }
       },
-  ) {
-    // the blurred copy moves with the sharp image; its band mask does not.
-    Image(
-      bitmap = shown,
-      contentDescription = null,
-      contentScale = ContentScale.Crop,
-      modifier = Modifier
-        .fillMaxSize()
-        .parallax(parallax),
-    )
-  }
+  )
 }
 
 private fun Modifier.parallax(parallax: ArtworkParallax?): Modifier =
