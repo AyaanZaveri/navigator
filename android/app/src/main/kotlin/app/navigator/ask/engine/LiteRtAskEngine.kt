@@ -100,6 +100,8 @@ class LiteRtAskEngine(
     if (closed) throw AskEngineException(AskEngineException.Reason.unavailable, "engine closed")
     engine?.let { return it }
     if (!modelFile.isFile) throw AskEngineException(AskEngineException.Reason.unavailable, "model file missing")
+    // litert-lm refuses a cache directory that does not exist yet
+    cacheDir.mkdirs()
     val started = System.nanoTime()
     val backends = if (preferGpu && openClPresent()) listOf(Backend.GPU(), Backend.CPU()) else listOf(Backend.CPU())
     var failure: Exception? = null
@@ -208,30 +210,43 @@ internal class LiteRtAskSession(
   override fun respond(prompt: String, options: AskGenerationOptions): Flow<String> =
     flow {
       respondLock.withLock {
-        val turn = mutableListOf<Message>()
-        var message = Message.user(prompt)
-        turn += message
-        var shown = ""
-        var toolRounds = 0
-        while (true) {
-          val round = round(message, prompt.takeIf { toolRounds == 0 }, options, shown)
-          shown = round.shown
-          if (round.calls.isEmpty() || toolRounds >= MAX_TOOL_ROUNDS) {
-            turn += Message.model(round.text)
-            break
-          }
-          toolRounds++
-          val replies =
-            round.calls.map { call ->
-              // the tools run on the collector's context (the app's main thread)
-              Content.ToolResponse(call.name, AskToolCalls.run(tools, call.name, AskToolCalls.jsonArguments(call.arguments)))
-            }
-          turn += Message.model(Contents.of(listOfNotNull(round.text.takeIf { it.isNotBlank() }?.let { Content.Text(it) })), round.calls)
-          message = Message.tool(Contents.of(replies))
+        // busy for the whole turn: a memory trim while a tool runs would drop the call it answers
+        withContext(owner.dispatcher) { isGenerating = true }
+        var finishedTurn = false
+        try {
+          val turn = mutableListOf<Message>()
+          var message = Message.user(prompt)
           turn += message
+          var shown = ""
+          var toolRounds = 0
+          while (true) {
+            val round = round(message, prompt.takeIf { toolRounds == 0 }, options, shown)
+            shown = round.shown
+            if (round.calls.isEmpty() || toolRounds >= MAX_TOOL_ROUNDS) {
+              turn += Message.model(round.text)
+              break
+            }
+            toolRounds++
+            val replies =
+              round.calls.map { call ->
+                // the tools run on the collector's context (the app's main thread)
+                Content.ToolResponse(call.name, AskToolCalls.run(tools, call.name, AskToolCalls.jsonArguments(call.arguments)))
+              }
+            turn += Message.model(Contents.of(listOfNotNull(round.text.takeIf { it.isNotBlank() }?.let { Content.Text(it) })), round.calls)
+            message = Message.tool(Contents.of(replies))
+            turn += message
+          }
+          val characters = turn.sumOf { it.toString().length + it.toolCalls.sumOf { call -> call.toString().length } }
+          withContext(owner.dispatcher) { turns = turns + LiteRtTurn(turn.toList(), characters) }
+          finishedTurn = true
+        } finally {
+          withContext(NonCancellable + owner.dispatcher) {
+            isGenerating = false
+            // a turn that ended early (a cancel while a tool ran, an error) left part of itself in the
+            // native history; the next question rebuilds it from the finished turns
+            if (!finishedTurn) discardConversation()
+          }
         }
-        val characters = turn.sumOf { it.toString().length + it.toolCalls.sumOf { call -> call.toString().length } }
-        withContext(owner.dispatcher) { turns = turns + LiteRtTurn(turn.toList(), characters) }
       }
     }
 
@@ -242,7 +257,7 @@ internal class LiteRtAskSession(
    * person's message, so the budget check can count it.
    */
   private suspend fun FlowCollector<String>.round(message: Message, prompt: String?, options: AskGenerationOptions, shownBefore: String): Round {
-    val target = withContext(owner.dispatcher) { ready(prompt, options).also { isGenerating = true } }
+    val target = withContext(owner.dispatcher) { ready(prompt, options) }
     val finished = CompletableDeferred<Unit>()
     var text = ""
     var calls = emptyList<ToolCall>()
@@ -261,14 +276,10 @@ internal class LiteRtAskSession(
       stop(target, finished)
       throw cancel
     } catch (error: Throwable) {
-      withContext(NonCancellable + owner.dispatcher) {
-        isGenerating = false
-        // the native history holds part of this turn now
-        discardConversation()
-      }
+      // the native history holds part of this turn now
+      withContext(NonCancellable + owner.dispatcher) { discardConversation() }
       throw liteRtException(error)
     }
-    withContext(owner.dispatcher) { isGenerating = false }
     if (calls.isEmpty()) {
       // a call LiteRT-LM did not parse arrives as text
       val parsed = LfmToolCallText.extract(text, toolNames)
@@ -291,10 +302,7 @@ internal class LiteRtAskSession(
       if (!finished.isCompleted && target.isAlive) runCatching { target.cancelProcess() }
     }
     withContext(NonCancellable) { withTimeoutOrNull(CANCEL_WAIT_MILLIS) { finished.await() } }
-    withContext(NonCancellable + owner.dispatcher) {
-      isGenerating = false
-      discardConversation()
-    }
+    withContext(NonCancellable + owner.dispatcher) { discardConversation() }
   }
 
   /**
