@@ -136,6 +136,7 @@ import app.navigator.ui.components.elasticContent
 import app.navigator.ui.components.rememberBlurTarget
 import app.navigator.ui.components.rememberElasticOverscroll
 import app.navigator.ui.navigation.LocalAppRouter
+import app.navigator.ui.navigation.LocalPageTransitioning
 import app.navigator.ui.theme.ControlMetrics
 import app.navigator.ui.theme.Motion
 import app.navigator.ui.theme.NavigatorFace
@@ -409,8 +410,10 @@ internal fun DownloadedTitleContent(
   val scroll = rememberScrollState()
   val header = remember(scroll) { TitleHeaderState(scroll) }
   val overscroll = rememberElasticOverscroll(artworkHeight = page.artworkHeight)
-  // the header blurs only the page under it, never itself.
+  // the header blurs only the page under it, never itself. Wait until the enter slide settles so
+  // Haze does not re-record the whole scrollable column and re-blur controls on every slide frame.
   val headerBlur = rememberBlurTarget()
+  val activeHeaderBlur = if (LocalPageTransitioning.current) null else headerBlur
 
   Box(
     Modifier
@@ -421,7 +424,7 @@ internal fun DownloadedTitleContent(
     Column(
       Modifier
         .fillMaxSize()
-        .blurTarget(headerBlur)
+        .then(if (activeHeaderBlur != null) Modifier.blurTarget(activeHeaderBlur) else Modifier)
         .verticalScroll(scroll, overscrollEffect = overscroll)
         .onPlaced { header.placeContent(it, density.density) },
     ) {
@@ -445,7 +448,7 @@ internal fun DownloadedTitleContent(
           .padding(bottom = metrics.endClearance(bottomInset) + Spacing.l),
       )
     }
-    DownloadedToolbar(header, page, displayName, logoURL, plainTitle, onBack, blur = headerBlur)
+    DownloadedToolbar(header, page, displayName, logoURL, plainTitle, onBack, blur = activeHeaderBlur)
   }
 }
 

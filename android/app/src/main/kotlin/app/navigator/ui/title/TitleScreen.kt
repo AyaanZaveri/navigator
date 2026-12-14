@@ -120,6 +120,7 @@ import app.navigator.ui.downloads.rememberTitleDownloadState
 import app.navigator.ui.downloads.titleDownloadAction
 import app.navigator.player.PlaybackPrefetch
 import app.navigator.ui.navigation.LocalAppRouter
+import app.navigator.ui.navigation.LocalPageTransitioning
 import app.navigator.ui.navigation.TitleArtwork
 import app.navigator.ui.signin.SignInSheet
 import app.navigator.ui.streams.StreamPageHost
@@ -349,9 +350,9 @@ internal fun TitlePage(
   }
 
   // the stream page shows over the title page, so the two share one box. it is also what
-  // the sign-in sheet blurs; the sheet sits outside it, in its own window.
+  // the sign-in sheet blurs; record into its blur source only while the sheet is presented.
   val sheetBlur = rememberBlurTarget()
-  Box(Modifier.fillMaxSize().blurTarget(sheetBlur)) {
+  Box(Modifier.fillMaxSize().then(if (showsSignIn) Modifier.blurTarget(sheetBlur) else Modifier)) {
     TitlePageContent(
       state = state,
       access = access,
@@ -459,8 +460,11 @@ internal fun TitlePageContent(
   val header = remember(scroll) { TitleHeaderState(scroll) }
   val overscroll = rememberElasticOverscroll(artworkHeight = page.artworkHeight, enabled = elasticEnabled)
   val waitsForPlainTitle = plainTitle == null && state.isLoadingDetails
-  // the header blurs only the page under it, never itself.
+  // the header blurs only the page under it, never itself. Wait until the enter slide settles so
+  // Haze does not re-record the whole scrollable column and re-blur controls on every slide frame.
   val headerBlur = rememberBlurTarget()
+  val transitioning = LocalPageTransitioning.current
+  val activeHeaderBlur = if (transitioning) null else headerBlur
 
   Box(
     Modifier
@@ -471,7 +475,7 @@ internal fun TitlePageContent(
     Column(
       Modifier
         .fillMaxSize()
-        .blurTarget(headerBlur)
+        .then(if (activeHeaderBlur != null) Modifier.blurTarget(activeHeaderBlur) else Modifier)
         .verticalScroll(scroll, overscrollEffect = overscroll)
         // the scrolled content's own coordinates, so the wordmark's frame never depends on the scroll offset.
         .onPlaced { header.placeContent(it, density.density) }
@@ -518,7 +522,7 @@ internal fun TitlePageContent(
       plainTitle = plainTitle,
       waitsForPlainTitle = waitsForPlainTitle,
       onBack = onBack,
-      blur = headerBlur,
+      blur = activeHeaderBlur,
     )
   }
 }
@@ -929,7 +933,9 @@ private fun TitleDetailsSection(
     }
     val cast = state.details?.cast.orEmpty()
     if (cast.isNotEmpty()) CastRail(people = cast, metrics = metrics, imageURL = castImageURL)
-    RelatedRail(state, metrics)
+    // RelatedRail sits below the fold; wait for the push slide to finish so its poster cards
+    // do not compose and stall the middle of the opening animation.
+    if (!LocalPageTransitioning.current) RelatedRail(state, metrics)
     // TODO(networks): Swift ends a show's page with its credited networks (NetworkCredits),
     // drawn from bundled SVG marks. Port it with the MeasuredNetworkMark drawing.
   }

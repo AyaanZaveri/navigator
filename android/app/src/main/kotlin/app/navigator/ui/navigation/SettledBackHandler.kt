@@ -11,6 +11,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.navigation3.scene.SceneInfo
 import androidx.navigation3.scene.SceneState
 import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.NavigationEventInfo
@@ -82,13 +83,26 @@ private class BackGate : NavigationEventDispatcherOwner {
 
   fun forward(state: NavigationEventTransitionState, ready: Boolean) {
     if (state !is NavigationEventTransitionState.InProgress) return
-    when {
-      forwarded -> input.backProgressed(state.latestEvent)
-      ready -> {
-        forwarded = true
-        input.backStarted(state.latestEvent)
-      }
-    }
+    if (forwarded || !ready) return
+    forwarded = true
+    // PageTransitions.predictivePop() holds both pages still while PredictiveBackPreview drives
+    // all motion from the real dispatcher's StateFlow. Sending one mid-range start event puts
+    // Navigation 3 into predictive pop (giving both commit and cancel a 250ms hold) without
+    // recomposing NavDisplay and restarting SeekableTransitionState.seekTo on every touch frame.
+    val event = state.latestEvent
+    input.backStarted(
+      NavigationEvent(
+        touchX = event.touchX,
+        touchY = event.touchY,
+        progress = MID_PROGRESS,
+        swipeEdge = event.swipeEdge,
+        frameTimeMillis = event.frameTimeMillis,
+      ),
+    )
+  }
+
+  private companion object {
+    const val MID_PROGRESS = 0.5f
   }
 
   fun complete(onBack: () -> Unit) {

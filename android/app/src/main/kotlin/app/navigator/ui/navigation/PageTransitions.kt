@@ -1,6 +1,7 @@
 package app.navigator.ui.navigation
 
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -12,9 +13,18 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.unit.IntOffset
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import app.navigator.ui.theme.Motion
+
+/**
+ * True while a pushed page is still sliding into place. Full-page Haze blur
+ * sources wait until this turns false so the horizontal slide does not
+ * re-record and re-blur the entire page on every frame.
+ */
+internal val LocalPageTransitioning = compositionLocalOf { false }
 
 /**
  * Page transitions: a horizontal push and pop, as iOS's navigation stack,
@@ -95,6 +105,10 @@ internal object PageTransitions {
   @Composable
   fun PredictiveBackPage(preview: PredictiveBackPreview, reduceMotion: Boolean, content: @Composable () -> Unit) {
     // only the page navigation 3 is popping follows the gesture, not the page under the stream page.
-    PredictiveBackContent(preview, LocalNavAnimatedContentScope.current.transition, reduceMotion) { content() }
+    val transition = LocalNavAnimatedContentScope.current.transition
+    val entering = transition.currentState == EnterExitState.PreEnter && transition.targetState == EnterExitState.Visible
+    CompositionLocalProvider(LocalPageTransitioning provides entering) {
+      PredictiveBackContent(preview, transition, reduceMotion) { content() }
+    }
   }
 }

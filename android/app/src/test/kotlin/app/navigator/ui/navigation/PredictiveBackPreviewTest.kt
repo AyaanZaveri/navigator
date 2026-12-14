@@ -1,5 +1,6 @@
 package app.navigator.ui.navigation
 
+import androidx.compose.animation.EnterExitState
 import androidx.navigationevent.NavigationEvent
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -67,9 +68,27 @@ class PredictiveBackPreviewTest {
   fun aCancelledPreviewSettles() {
     val preview = PredictiveBackPreview()
     preview.track(NavigationEvent(progress = 0.5f, swipeEdge = NavigationEvent.EDGE_RIGHT))
+    assertTrue(preview.isActive)
     preview.cancel()
     assertEquals(PredictiveBackPreview.Phase.cancel, preview.phase)
+    assertTrue(preview.isActive)
     preview.commit()
     assertFalse(preview.isDismissing)
+    preview.reset()
+    assertFalse(preview.isActive)
+    assertFalse(preview.recorded)
+  }
+
+  @Test
+  fun pageSettledAllowsBackAfterCancelledPredictivePop() {
+    // entering via push or pop-in must finish before predictive back starts.
+    assertFalse(isPageSettled(EnterExitState.PreEnter, EnterExitState.Visible))
+    // settled normally on screen.
+    assertTrue(isPageSettled(EnterExitState.Visible, EnterExitState.Visible))
+    // leaving via pop or active predictive back.
+    assertFalse(isPageSettled(EnterExitState.Visible, EnterExitState.PostExit))
+    assertFalse(isPageSettled(EnterExitState.PostExit, EnterExitState.PostExit))
+    // Navigation 3's cancel snapTo leaves the child transition at PostExit -> Visible.
+    assertTrue(isPageSettled(EnterExitState.PostExit, EnterExitState.Visible))
   }
 }

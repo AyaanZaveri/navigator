@@ -31,9 +31,11 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.CompositingStrategy as LayerCompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.platform.LocalGraphicsContext
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventTransitionState
@@ -194,6 +196,9 @@ internal class PredictiveBackPreview(private val holdMillis: Int? = null) {
   /** True once a committed gesture is taking the page away. */
   val isDismissing: Boolean get() = phase == Phase.commit || phase == Phase.gone
 
+  /** True while the page is shrinking, settling back, or leaving. */
+  val isActive: Boolean get() = phase != Phase.idle
+
   /** Moves the preview with a gesture event. */
   fun track(event: NavigationEvent) {
     if (isDismissing) return
@@ -219,6 +224,7 @@ internal class PredictiveBackPreview(private val holdMillis: Int? = null) {
   fun reset() {
     phase = Phase.idle
     handedOff = false
+    recorded = false
   }
 
   /**
@@ -271,6 +277,7 @@ internal class PredictiveBackPreview(private val holdMillis: Int? = null) {
           phase = Phase.idle
         }
         Phase.idle -> {
+          recorded = false
           progress.snapTo(0f)
           alpha.snapTo(1f)
         }
@@ -289,44 +296,64 @@ internal fun PredictiveBackPose(
   preview: PredictiveBackPreview,
   reduceMotion: Boolean,
   modifier: Modifier = Modifier,
+  exiting: () -> Boolean = { false },
   content: @Composable () -> Unit,
 ) {
   LaunchedEffect(preview) { preview.animate() }
   Box(
     modifier
       // the dim sits behind the page at full size, over the page behind.
+      // kept on its own node so progress updates never invalidate the page's draw pass.
       .drawBehind {
         if (reduceMotion || preview.handedOff || preview.phase == PredictiveBackPreview.Phase.idle) return@drawBehind
         drawRect(Color.Black, alpha = PredictiveBackMotion.scrimAlpha * preview.progress.value * preview.alpha.value)
-      }
-      .graphicsLayer {
-      val travel = if (reduceMotion) 0f else preview.progress.value
-      val scale = PredictiveBackMotion.scale(travel)
-      scaleX = scale
-      scaleY = scale
-      translationX = PredictiveBackMotion.travel(size.width, 8.dp.toPx(), preview.edge) * travel
-      alpha = preview.alpha.value
-      // the corners round as the gesture starts, as on expo, and stay round while the page leaves.
-      val rounded = !reduceMotion && preview.phase != PredictiveBackPreview.Phase.idle
-      shape = RoundedCornerShape(PredictiveBackMotion.cornerRadius)
-      clip = rounded
-    }
-      .drawWithContent {
-        // the host draws the leaving page from its last frame.
-        if (preview.handedOff) return@drawWithContent
-        val layer = preview.snapshot
-        if (layer != null && preview.phase == PredictiveBackPreview.Phase.preview) {
-          layer.record { this@drawWithContent.drawContent() }
-          drawLayer(layer)
-          preview.recorded = true
-        } else {
-          drawContent()
-        }
       },
     propagateMinConstraints = true,
   ) {
-    // a page that finished leaving draws nothing, so taps reach the page under it.
-    if (preview.phase != PredictiveBackPreview.Phase.gone) content()
+    Box(
+      Modifier
+        .fillMaxSize()
+        .graphicsLayer {
+          val travel = if (reduceMotion) 0f else preview.progress.value
+          val scale = PredictiveBackMotion.scale(travel)
+          scaleX = scale
+          scaleY = scale
+          translationX = PredictiveBackMotion.travel(size.width, 8.dp.toPx(), preview.edge) * travel
+          alpha = preview.alpha.value
+          // the corners round as the gesture starts, as on expo, and stay round while the page leaves.
+          val rounded = !reduceMotion && preview.phase != PredictiveBackPreview.Phase.idle
+          shape = RoundedCornerShape(PredictiveBackMotion.cornerRadius)
+          clip = rounded
+        }
+        .drawWithContent {
+          // the host draws the leaving page from its last frame.
+          if (preview.handedOff) return@drawWithContent
+          val layer = preview.snapshot
+          val cached = layer != null &&
+            (exiting() || preview.phase == PredictiveBackPreview.Phase.preview || preview.phase == PredictiveBackPreview.Phase.cancel)
+          if (cached) {
+            // rasterize once into a cached offscreen layer when a back gesture or pop starts,
+            // so dragging, settling, and throwing off the edge only blit one GPU texture.
+            val targetSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+            if (!preview.recorded || layer.size != targetSize) {
+              layer.compositingStrategy = LayerCompositingStrategy.Offscreen
+              layer.record { this@drawWithContent.drawContent() }
+              preview.recorded = true
+            }
+            drawLayer(layer)
+          } else {
+            if (preview.recorded) {
+              preview.recorded = false
+              layer?.compositingStrategy = LayerCompositingStrategy.Auto
+            }
+            drawContent()
+          }
+        },
+      propagateMinConstraints = true,
+    ) {
+      // a page that finished leaving draws nothing, so taps reach the page under it.
+      if (preview.phase != PredictiveBackPreview.Phase.gone) content()
+    }
   }
 }
 
@@ -349,7 +376,13 @@ internal fun PredictiveBackContent(
     // the dispatcher reports every gesture; only the surface that is leaving follows it.
     preview.follow(gestures) { transition.targetState == EnterExitState.PostExit }
   }
-  PredictiveBackPose(preview, reduceMotion, modifier, content)
+  PredictiveBackPose(
+    preview = preview,
+    reduceMotion = reduceMotion,
+    modifier = modifier,
+    exiting = { transition.targetState == EnterExitState.PostExit },
+    content = content,
+  )
 }
 
 /**

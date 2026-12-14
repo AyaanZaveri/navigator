@@ -25,6 +25,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,12 +34,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.CompositingStrategy as LayerCompositingStrategy
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
+import app.navigator.LocalAppContainer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
@@ -93,6 +103,20 @@ fun MainTabView(router: AppRouter = LocalAppRouter.current) {
 
   val previews = remember { PagePreviews() }
   val leaving = rememberLeavingPages()
+  // TabsHost stays composed behind NavDisplay so starting predictive back never rebuilds Home from scratch.
+  var shellMounted by remember { mutableStateOf(true) }
+  var shellEntryTransition by remember { mutableStateOf<Transition<EnterExitState>?>(null) }
+  val shellOffsetX = remember { mutableFloatStateOf(0f) }
+  val containerX = remember { mutableFloatStateOf(0f) }
+  // During pushes, pops, and predictive back, TabsHost is static behind the moving page: draw one cached
+  // GPU layer instead of re-running FloatingTabBar and HeroCarousel Haze blurs on every animation frame.
+  val shellLayer = rememberGraphicsLayer()
+  var shellRecorded by remember { mutableStateOf(false) }
+  val dark = NavigatorTheme.palette.isDark
+  val container = LocalAppContainer.current
+  val watchRevision by container.appModel.watchProgressRevision.collectAsStateWithLifecycle()
+  val titleRevision by container.metadataSettings.titleRevision.collectAsStateWithLifecycle()
+  LaunchedEffect(tab, dark, watchRevision, titleRevision) { shellRecorded = false }
   val onBack: () -> Unit = {
     // a completed gesture carries the previewed page on out instead of restarting a pop.
     previews.commit(router.stacks.value[router.tab.value]?.lastOrNull()?.id)
@@ -110,7 +134,26 @@ fun MainTabView(router: AppRouter = LocalAppRouter.current) {
         is RoutePush -> NavEntry(key, contentKey = key.id) {
           PageTransitions.PredictiveBackPage(previews.rememberFor(key.id, leaving), reduceMotion) { RouteDestination(key) }
         }
-        else -> NavEntry(key, contentKey = ShellRoot.toString()) { TabsHost(router) }
+        else -> NavEntry(key, contentKey = ShellRoot.toString()) {
+          // tracks when Navigation 3 shows or slides the tab shell, while the real TabsHost stays warm behind it.
+          val entryTransition = LocalNavAnimatedContentScope.current.transition
+          DisposableEffect(entryTransition) {
+            shellMounted = true
+            shellEntryTransition = entryTransition
+            onDispose {
+              shellMounted = false
+              if (shellEntryTransition === entryTransition) shellEntryTransition = null
+              shellOffsetX.floatValue = 0f
+            }
+          }
+          Box(
+            Modifier
+              .fillMaxSize()
+              .onPlaced { coordinates ->
+                shellOffsetX.floatValue = coordinates.positionInRoot().x - containerX.floatValue
+              },
+          )
+        }
       }
     },
   )
@@ -131,11 +174,60 @@ fun MainTabView(router: AppRouter = LocalAppRouter.current) {
       Box(
         Modifier
           .fillMaxSize()
+          .onPlaced { containerX.floatValue = it.positionInRoot().x }
           // the overlay's glass samples the pages; they record only while it is up, as the menus do.
           .then(if (ask.isPresented) Modifier.blurTarget(askBlur) else Modifier)
           // talkback stays in the overlay while it is up.
           .then(if (ask.isPresented) Modifier.semantics { hideFromAccessibility() } else Modifier),
       ) {
+        val topPushId = (backStack.lastOrNull() as? RoutePush)?.id
+        // keep TabsHost composed and measured, but place it only when visible or transitioning.
+        Layout(
+          content = {
+            Box(
+              Modifier
+                .fillMaxSize()
+                .then(if (backStack.size > 1) Modifier.semantics { hideFromAccessibility() } else Modifier)
+                .drawWithContent {
+                  val entryTransition = shellEntryTransition
+                  val shellAnimating = entryTransition != null &&
+                    (entryTransition.currentState != EnterExitState.Visible || entryTransition.targetState != EnterExitState.Visible)
+                  val transitioning = backStack.size > 1 ||
+                    leaving.leaving != null ||
+                    shellAnimating
+                  if (transitioning) {
+                    val targetSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+                    if (!shellRecorded || shellLayer.size != targetSize) {
+                      shellLayer.compositingStrategy = LayerCompositingStrategy.Offscreen
+                      shellLayer.record { this@drawWithContent.drawContent() }
+                      shellRecorded = true
+                    }
+                    drawLayer(shellLayer)
+                  } else {
+                    if (shellRecorded) {
+                      shellRecorded = false
+                      shellLayer.compositingStrategy = LayerCompositingStrategy.Auto
+                    }
+                    drawContent()
+                  }
+                },
+            ) {
+              TabsHost(router)
+            }
+          },
+          modifier = Modifier.fillMaxSize(),
+        ) { measurables, constraints ->
+          val fixed = Constraints.fixed(constraints.maxWidth, constraints.maxHeight)
+          val placeable = measurables.first().measure(fixed)
+          layout(constraints.maxWidth, constraints.maxHeight) {
+            val visible = shellMounted || backStack.size == 1 || (backStack.size == 2 && previews.isActive(topPushId))
+            if (visible) {
+              placeable.placeWithLayer(0, 0) {
+                translationX = shellOffsetX.floatValue
+              }
+            }
+          }
+        }
         NavDisplay(
           sceneState = sceneState,
           navigationEventState = navigationState,
@@ -159,12 +251,14 @@ fun MainTabView(router: AppRouter = LocalAppRouter.current) {
  * and each page's transition, so back can wait for it to settle.
  */
 private class PagePreviews {
-  private val byID = mutableMapOf<String, PredictiveBackPreview>()
+  private val byID = mutableStateMapOf<String, PredictiveBackPreview>()
   private val transitions = mutableStateMapOf<String, Transition<EnterExitState>>()
 
   @Composable
   fun rememberFor(id: String, leaving: LeavingPages): PredictiveBackPreview {
-    val preview = remember(id) { PredictiveBackPreview(holdMillis = PredictiveBackMotion.pageHoldMillis) }
+    // BackGate holds Navigation 3 at mid-progress (250ms slack on commit and cancel),
+    // so both the 120ms commit and 180ms cancel always run their full curves.
+    val preview = remember(id) { PredictiveBackPreview() }
     leaving.attach(preview)
     val transition = LocalNavAnimatedContentScope.current.transition
     DisposableEffect(id, preview, transition) {
@@ -181,13 +275,26 @@ private class PagePreviews {
   /** True when page [id] is on screen and no push or pop is moving it. */
   fun settled(id: String?): Boolean {
     val transition = transitions[id ?: return false] ?: return false
-    return transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible
+    return isPageSettled(transition.currentState, transition.targetState)
   }
+
+  /** True while page [id] is actively shrinking, settling back, or leaving via predictive back. */
+  fun isActive(id: String?): Boolean = byID[id ?: return false]?.isActive == true
 
   fun commit(id: String?) {
     byID[id ?: return]?.commit()
   }
 }
+
+/**
+ * True when a pushed page is settled on screen and ready for a predictive back
+ * gesture. Navigation 3's cancel snapTo leaves the child transition at
+ * `PostExit -> Visible` (with `isRunning` stuck true); checking
+ * `target == Visible && current != PreEnter` waits for push/pop enters while
+ * letting later back gestures run after a cancelled swipe.
+ */
+internal fun isPageSettled(current: EnterExitState, target: EnterExitState): Boolean =
+  target == EnterExitState.Visible && current != EnterExitState.PreEnter
 
 /** The back stack entry under every pushed page: the tab screens and the tab bar. */
 private data object ShellRoot
