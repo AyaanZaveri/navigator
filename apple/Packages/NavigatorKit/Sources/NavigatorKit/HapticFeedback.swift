@@ -16,6 +16,8 @@ public enum HapticFeedback: Sendable, Equatable {
     case success
     /// A brightness or volume swipe reached the end of its range.
     case endStop
+    /// A piece of an Ask Navigator reply or a result card animated in.
+    case reveal
 
     /// The generator to fire on iOS, or nil when nothing should play.
     public func effect(enabled: Bool) -> HapticEffect? {
@@ -27,6 +29,7 @@ public enum HapticFeedback: Sendable, Equatable {
         case .impact: return .lightImpact
         case .success: return .success
         case .endStop: return .rigidImpact
+        case .reveal: return .tick
         }
     }
 }
@@ -38,6 +41,31 @@ public enum HapticEffect: Sendable, Equatable {
     case softImpact
     case rigidImpact
     case success
+    /// The lightest tick, for small events that can come several times a second.
+    case tick
+}
+
+/// Lets a repeated haptic play only when the last one is at least `gap`
+/// old. Pieces of a streamed reply can land faster than two ticks can be
+/// told apart, so a reveal within the gap of the last tick stays quiet and
+/// a fast stream reads as a steady tick, not a buzz.
+public struct HapticThrottle: Sendable, Equatable {
+    /// About the shortest gap at which two light ticks still read as two.
+    public static let revealGap: Duration = .milliseconds(70)
+
+    public let gap: Duration
+    private var last: ContinuousClock.Instant?
+
+    public init(gap: Duration = HapticThrottle.revealGap) {
+        self.gap = gap
+    }
+
+    /// Records a reveal at `now` and returns true when its haptic should play.
+    public mutating func allows(at now: ContinuousClock.Instant) -> Bool {
+        if let last, now - last < gap { return false }
+        last = now
+        return true
+    }
 }
 
 /// Decides when a value dragged across 0...1 has hit one of its ends, so a

@@ -73,6 +73,9 @@ private struct AskNavigatorPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(HapticsService.self) private var haptics
     @State private var conversation: AskNavigatorConversation?
+    /// One ticker for the whole transcript, so a card and a piece of text
+    /// that land together tick once.
+    @State private var ticks: AskRevealTicks?
     @State private var draft = ""
     @State private var transcriptHeight: CGFloat = 0
     /// The room above the composer. Past it, the transcript scrolls.
@@ -100,12 +103,16 @@ private struct AskNavigatorPanel: View {
             let conversation = AskNavigatorConversation(actions: actions)
             conversation.prewarm()
             self.conversation = conversation
+            ticks = AskRevealTicks(haptics: haptics)
             composerFocused = true
         }
         .onChange(of: conversation?.destination) { _, destination in
             if let destination { onDestination(destination) }
         }
         .onChange(of: conversation?.isResponding) { was, now in
+            // wakes the taptic engine while the model thinks, so the first
+            // tick of the reply lands on its frame
+            if now == true { haptics.prepare(.reveal) }
             // voiceover reads the finished reply, as a chat app would
             guard was == true, now == false, let reply = conversation?.messages.last,
                   reply.role == .navigator, !reply.text.isEmpty else { return }
@@ -132,6 +139,7 @@ private struct AskNavigatorPanel: View {
                 .padding(askInset)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(reduceMotion ? Motion.reveal : Motion.arrive, value: conversation.messages.count)
+                .environment(\.askRevealTicks, ticks)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
@@ -268,6 +276,7 @@ private struct AskMessageRow: View {
     let open: (CatalogEntry) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.askRevealTicks) private var ticks
 
     /// A title card drops into place from just above, a little small, and
     /// settles with the arrival spring.
@@ -297,6 +306,8 @@ private struct AskMessageRow: View {
                 ForEach(message.results) { entry in
                     AskResultRow(entry: entry) { open(entry) }
                         .transition(cardArrival)
+                        // a card ticks as it lands, as each piece of the reply's text does
+                        .onAppear { ticks?.reveal() }
                 }
                 if message.text.isEmpty, working {
                     AskWorking(activity: activity)
@@ -507,6 +518,33 @@ private struct AskUnavailableView: View {
             ? "Ask Navigator runs on Apple’s on-device model, which is still downloading. Try again in a few minutes."
             : "Ask Navigator runs on Apple’s on-device model. Turn on Apple Intelligence in the Settings app to use it."
     }
+}
+
+// MARK: Reveal ticks
+
+/// A light tick each time a piece of a reply or a result card animates in,
+/// so the answer can be felt as it writes itself. The throttle keeps a fast
+/// stream from buzzing. Ticks follow the Haptic feedback setting.
+@MainActor
+final class AskRevealTicks {
+    private let haptics: HapticsService
+    private var throttle = HapticThrottle()
+
+    init(haptics: HapticsService) {
+        self.haptics = haptics
+    }
+
+    /// Plays a tick for one reveal, unless the last tick was too recent.
+    func reveal() {
+        guard throttle.allows(at: .now) else { return }
+        haptics.play(.reveal)
+    }
+}
+
+extension EnvironmentValues {
+    /// The live conversation's reveal ticks. Nil outside it, so previews
+    /// and other uses of the transcript views play nothing.
+    @Entry var askRevealTicks: AskRevealTicks?
 }
 
 // MARK: Context

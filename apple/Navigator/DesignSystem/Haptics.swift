@@ -36,6 +36,11 @@ final class HapticsService {
         case .softImpact: soft.impactOccurred()
         case .rigidImpact: rigid.impactOccurred()
         case .success: notification.notificationOccurred(.success)
+        // the picker wheel's tick: the system's own detent, made to repeat
+        // many times a second without blurring into a buzz, as reply
+        // pieces can. an impact at low intensity reads as a dull bump
+        // instead, and can fade out on older taptic engines
+        case .tick: selection.selectionChanged()
         case nil: break
         }
         #endif
@@ -46,7 +51,7 @@ final class HapticsService {
     func prepare(_ feedback: HapticFeedback) {
         #if os(iOS)
         switch feedback.effect(enabled: settings.hapticsEnabled) {
-        case .selection: selection.prepare()
+        case .selection, .tick: selection.prepare()
         case .lightImpact: light.prepare()
         case .softImpact: soft.prepare()
         case .rigidImpact: rigid.prepare()

@@ -9,6 +9,7 @@ struct AskStreamingText: View {
     let text: String
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.askRevealTicks) private var ticks
     /// When each piece of the text arrived: characters before `end` came in
     /// at `time`. One entry per streamed snapshot.
     @State private var arrivals: [StreamArrival] = []
@@ -40,11 +41,15 @@ struct AskStreamingText: View {
     private func record(_ text: String, replacing: Bool) {
         let end = text.utf16.count
         let now = Date.now.timeIntervalSinceReferenceDate
+        let pieces = arrivals.count
         // a replaced reply (an error after a partial answer) starts over
         if replacing { arrivals.removeAll() }
         guard end > (arrivals.last?.end ?? 0) else { return }
         arrivals.append(StreamArrival(end: end, time: now))
         settled = false
+        // each new piece lifts in with a tick; a replaced reply that starts
+        // over is not a new piece
+        if arrivals.count > pieces { ticks?.reveal() }
     }
 }
 

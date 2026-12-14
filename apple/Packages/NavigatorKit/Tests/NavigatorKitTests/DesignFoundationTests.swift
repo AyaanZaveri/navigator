@@ -90,6 +90,7 @@ struct HapticFeedbackTests {
         (.impact, .lightImpact),
         (.success, .success),
         (.endStop, .rigidImpact),
+        (.reveal, .tick),
         (.none, nil),
     ])
     func mapsLikeTheMobileApp(feedback: HapticFeedback, effect: HapticEffect?) {
@@ -97,9 +98,29 @@ struct HapticFeedbackTests {
     }
 
     @Test func disabledPreferenceSilencesEverything() {
-        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot, .success, .endStop] {
+        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot, .success, .endStop, .reveal] {
             #expect(feedback.effect(enabled: false) == nil)
         }
+    }
+}
+
+struct HapticThrottleTests {
+    @Test func aRevealTicksUnlessTheLastTickWasUnderTheGapAgo() {
+        var throttle = HapticThrottle(gap: .milliseconds(70))
+        let start = ContinuousClock.now
+        var played = 0
+        for elapsed in [0, 30, 70, 139, 140] {
+            if throttle.allows(at: start + .milliseconds(elapsed)) { played += 1 }
+        }
+        // ticks at 0, 70 and 140; the reveals at 30 and 139 stay quiet
+        #expect(played == 3)
+    }
+
+    @Test func theFirstRevealAlwaysTicks() {
+        var throttle = HapticThrottle()
+        #expect(throttle.gap == .milliseconds(70))
+        let plays = throttle.allows(at: .now)
+        #expect(plays)
     }
 }
 
