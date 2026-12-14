@@ -171,6 +171,21 @@ internal object OriginRedirect {
 }
 
 /**
+ * How many 256 KB chunks one range request fetches. Android's MKV reader
+ * scans the first 16 MB of a file in order before its first frame; at one
+ * chunk per request that was 63 requests and 20 to 30 s on a debrid link.
+ * A read that continues the last one doubles the request, up to 4 MB, so
+ * the scan takes about 8 requests. A jump elsewhere starts at one chunk,
+ * since a seek to one keyframe needs only a few.
+ */
+internal object RangeReadAhead {
+  const val MAX_CHUNKS: Int = 16
+
+  fun chunks(nextSequential: Long, lastRun: Int, chunkIndex: Long): Int =
+    if (chunkIndex == nextSequential && lastRun > 0) min(lastRun * 2, MAX_CHUNKS) else 1
+}
+
+/**
  * Random-access HTTP range [MediaDataSource] for [MediaMetadataRetriever].
  *
  * AOSP's `MediaMetadataRetriever.setDataSource(url, headers)` wraps HTTP
@@ -189,6 +204,18 @@ private class HttpRangeMediaDataSource(
   private val chunks = LinkedHashMap<Long, ByteArray>(MAX_CACHED_CHUNKS, 0.75f, true)
   @Volatile private var closed = false
 
+  // the chunk right after the last fetch, and that fetch's length in chunks,
+  // so a reader moving forward through the file gets longer requests.
+  private var nextChunk: Long = -1L
+  private var lastRun: Int = 0
+
+  // range requests and bytes since the last [takeStats], for the per-frame log.
+  private val requests = AtomicLong(0L)
+  private val fetched = AtomicLong(0L)
+
+  /** Requests and bytes fetched since the last call, then resets both. */
+  fun takeStats(): Pair<Long, Long> = requests.getAndSet(0L) to fetched.getAndSet(0L)
+
   override fun getSize(): Long = totalSize
 
   override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
@@ -205,35 +232,52 @@ private class HttpRangeMediaDataSource(
   }
 
   private fun loadChunk(chunkIndex: Long, chunkStart: Long): ByteArray? {
+    val count: Int
     synchronized(lock) {
       if (closed) return null
       chunks[chunkIndex]?.let { return it }
+      count = RangeReadAhead.chunks(nextSequential = nextChunk, lastRun = lastRun, chunkIndex = chunkIndex)
     }
-    val chunkEnd = min(totalSize - 1L, chunkStart + CHUNK_SIZE - 1L)
+    val rangeEnd = min(totalSize - 1L, chunkStart + count * CHUNK_SIZE - 1L)
+    val length = rangeEnd - chunkStart + 1L
     val request = Request.Builder()
       .url(url)
       .apply { headers.forEach { (k, v) -> header(k, v) } }
-      .header("Range", "bytes=$chunkStart-$chunkEnd")
+      .header("Range", "bytes=$chunkStart-$rangeEnd")
       .build()
+    requests.incrementAndGet()
     val bytes = try {
       http.newCall(request).execute().use { response ->
-        if (response.code != 206 && response.code != 200) return null
-        response.body.bytes()
+        if (response.code != 206 && !(response.code == 200 && chunkStart == 0L)) return null
+        // read only what was asked: a server that ignores the range sends the whole file.
+        val source = response.body.source()
+        source.request(length)
+        source.readByteArray(min(length, source.buffer.size))
       }
     } catch (_: Throwable) {
       return null
     }
     if (bytes.isEmpty()) return null
+    fetched.addAndGet(bytes.size.toLong())
     synchronized(lock) {
       if (closed) return null
-      chunks[chunkIndex] = bytes
+      var offset = 0
+      var index = chunkIndex
+      while (offset < bytes.size) {
+        val next = min(bytes.size, offset + CHUNK_SIZE.toInt())
+        chunks[index] = bytes.copyOfRange(offset, next)
+        offset = next
+        index++
+      }
+      nextChunk = index
+      lastRun = count
       while (chunks.size > MAX_CACHED_CHUNKS) {
         // keep chunk 0 (container headers / seek head) pinned.
         val eldest = chunks.keys.firstOrNull { it != 0L } ?: chunks.keys.first()
         chunks.remove(eldest)
       }
+      return chunks[chunkIndex]
     }
-    return bytes
   }
 
   override fun close() {
@@ -244,10 +288,12 @@ private class HttpRangeMediaDataSource(
   }
 
   private companion object {
-    // 256 KB chunks: holds EBML headers, MKV Cues and single keyframes in one request each;
-    // 8 cached chunks cap range-buffer memory at 2 MB.
+    // 256 KB chunks: holds EBML headers, MKV Cues and single keyframes in one request each.
     const val CHUNK_SIZE: Long = 256L * 1024L
-    const val MAX_CACHED_CHUNKS: Int = 8
+
+    // 48 cached chunks cap range-buffer memory at 12 MB, room for the longest
+    // read-ahead run (4 MB) plus the index and recent keyframes.
+    const val MAX_CACHED_CHUNKS: Int = 48
   }
 }
 
@@ -323,11 +369,20 @@ class MediaMetadataOriginSession private constructor(
   private fun decode(seconds: Double): OriginStill? {
     val span = OriginBucket.span(seconds, duration)
     val timeUs = (span.decodeTime * 1_000_000.0).toLong().coerceAtLeast(0L)
+    val started = System.nanoTime()
     val bitmap = try {
       retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, maxWidthPx, maxWidthPx)
     } catch (_: Throwable) {
       null
-    } ?: return null
+    }
+    // one line per frame (no urls) shows where a slow preview spends its time.
+    val (requests, bytes) = dataSource?.takeStats() ?: (0L to 0L)
+    Log.d(
+      LOG_TAG,
+      "frame at ${span.decodeTime.toInt()}s ${if (bitmap == null) "failed" else "ok"} in " +
+        "${(System.nanoTime() - started) / 1_000_000} ms, $requests range requests, ${bytes / 1024} KB",
+    )
+    bitmap ?: return null
     val still = OriginStill(
       image = PlayerThumbnail(
         width = bitmap.width,
