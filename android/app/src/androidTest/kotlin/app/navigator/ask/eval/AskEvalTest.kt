@@ -14,6 +14,7 @@ import app.navigator.ask.AskGenerationOptions
 import app.navigator.ask.engine.AskModelStore
 import app.navigator.ask.engine.AskOpenModels
 import app.navigator.ask.engine.LiteRtAskEngine
+import app.navigator.ask.engine.MlKitAskEngine
 import app.navigator.core.AskNavigatorModel
 import java.io.File
 import kotlinx.coroutines.flow.first
@@ -37,6 +38,7 @@ import org.junit.runner.RunWith
  *       -Pandroid.testInstrumentationRunnerArguments.class=app.navigator.ask.eval.AskEvalTest \
  *       -Pandroid.testInstrumentationRunnerArguments.askEvalFilter=episode   # optional
  *       -Pandroid.testInstrumentationRunnerArguments.askModel=gemma-4-e2b   # optional, any AskOpenModels.candidates
+ *       -Pandroid.testInstrumentationRunnerArguments.askEngine=gemini-nano  # optional, nano only, no download
  *
  * Each case prints a line under the `AskEval` log tag, and the run writes
  * `ask-eval/results-<engine>.json` in the app's external files folder:
@@ -53,11 +55,13 @@ class AskEvalTest {
     val engines = context.appContainer.askEngines
     // askModel names an open model to compare ("gemma-4-e2b"), even one the device would not pick
     val model = arguments.getString("askModel")?.lowercase()
+    // askEngine=gemini-nano runs nano only: no open model download when nano is missing
+    val nanoOnly = arguments.getString("askEngine")?.lowercase() == "gemini-nano"
     val engine =
-      if (model != null) {
-        openModelEngine(context, model) ?: return@runBlocking fail("No open model named $model")
-      } else {
-        readyEngine(engines) ?: return@runBlocking fail("No Ask Navigator engine can run on this device: ${engines.availability.value}")
+      when {
+        model != null -> openModelEngine(context, model) ?: return@runBlocking fail("No open model named $model")
+        nanoOnly -> nanoEngine() ?: return@runBlocking fail("Gemini Nano with function calling is not ready on this device")
+        else -> readyEngine(engines) ?: return@runBlocking fail("No Ask Navigator engine can run on this device: ${engines.availability.value}")
       }
     val label = (engine as? LiteRtAskEngine)?.spec?.name?.lowercase()?.replace(' ', '-') ?: engine.kind.name
     report("engine: $label, cases: ${evalCases.count { filter == null || it.name.lowercase().contains(filter) }}")
@@ -150,6 +154,25 @@ class AskEvalTest {
   }
 
   /** Waits for an engine, downloading the open model when the device needs it. */
+  /**
+   * Gemini Nano when AICore has a model that calls functions, else null. It
+   * starts no download. AICore answers only the foreground app, so keep the
+   * phone unlocked with the app open while this runs.
+   */
+  private suspend fun nanoEngine(): AskEngine? =
+    when (val status = MlKitAskEngine.check()) {
+      is MlKitAskEngine.Status.Usable -> status.engine.also { report("gemini nano: ${it.baseModelName}") }
+      is MlKitAskEngine.Status.Preparing -> {
+        status.model.close()
+        report("gemini nano is not downloaded yet; this run starts no download")
+        null
+      }
+      MlKitAskEngine.Status.NotUsable -> {
+        report("gemini nano is missing or cannot call functions here")
+        null
+      }
+    }
+
   private suspend fun readyEngine(engines: AskEngines): AskEngine? {
     engines.refresh()
     val settled = withTimeout(60_000) { engines.availability.first { it !is AskAvailability.Checking } }
