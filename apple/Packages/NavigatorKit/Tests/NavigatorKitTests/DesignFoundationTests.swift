@@ -91,6 +91,13 @@ struct HapticFeedbackTests {
         (.success, .success),
         (.endStop, .rigidImpact),
         (.reveal, .tick),
+        (.toggleOn, .toggleOn),
+        (.toggleOff, .toggleOff),
+        (.hold, .mediumImpact),
+        (.drop, .softImpact),
+        (.failure, .error),
+        (.remove, .heavyImpact),
+        (.summon, .summon),
         (.none, nil),
     ])
     func mapsLikeTheMobileApp(feedback: HapticFeedback, effect: HapticEffect?) {
@@ -98,7 +105,8 @@ struct HapticFeedbackTests {
     }
 
     @Test func disabledPreferenceSilencesEverything() {
-        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot, .success, .endStop, .reveal] {
+        for feedback in [HapticFeedback.selection, .impact, .carousel, .railPress, .railDot, .success, .endStop, .reveal,
+                         .toggleOn, .toggleOff, .hold, .drop, .failure, .remove, .summon] {
             #expect(feedback.effect(enabled: false) == nil)
         }
     }

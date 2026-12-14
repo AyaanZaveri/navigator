@@ -12,12 +12,27 @@ public enum HapticFeedback: Sendable, Equatable {
     case railPress
     /// A scrub across the dot rail reached another dot.
     case railDot
-    /// A download the person is watching finished.
+    /// Something the person waited on worked: a download finished, sign-in or
+    /// Quick Connect went through, Ask Navigator opened a page or started playback.
     case success
     /// A brightness or volume swipe reached the end of its range.
     case endStop
     /// A piece of an Ask Navigator reply or a result card animated in.
     case reveal
+    /// A switch or toggle button turned on: a setting, Like, Watched.
+    case toggleOn
+    /// A switch or toggle button turned off.
+    case toggleOff
+    /// A long press took hold: a card menu lifted, or the player's 2x hold began.
+    case hold
+    /// A held or dragged control was let go and its action ran: a scrub, the 2x hold.
+    case drop
+    /// Something the person started failed: sign-in, playback, a download, a request.
+    case failure
+    /// Something the person chose to delete went away: a download, a Continue Watching entry.
+    case remove
+    /// Ask Navigator opened. Its own rising pulse, so the moment feels summoned.
+    case summon
 
     /// The generator to fire on iOS, or nil when nothing should play.
     public func effect(enabled: Bool) -> HapticEffect? {
@@ -30,6 +45,13 @@ public enum HapticFeedback: Sendable, Equatable {
         case .success: return .success
         case .endStop: return .rigidImpact
         case .reveal: return .tick
+        case .toggleOn: return .toggleOn
+        case .toggleOff: return .toggleOff
+        case .hold: return .mediumImpact
+        case .drop: return .softImpact
+        case .failure: return .error
+        case .remove: return .heavyImpact
+        case .summon: return .summon
         }
     }
 }
@@ -43,6 +65,18 @@ public enum HapticEffect: Sendable, Equatable {
     case success
     /// The lightest tick, for small events that can come several times a second.
     case tick
+    /// A firmer press than light, for a long press that took hold.
+    case mediumImpact
+    /// The heaviest press, for a deletion.
+    case heavyImpact
+    /// The platform's failure pattern (UIKit's error notification).
+    case error
+    /// The platform's switch-on feedback.
+    case toggleOn
+    /// The platform's switch-off feedback, softer than on.
+    case toggleOff
+    /// A short swell that ends in a crisp tap, for summoning Ask Navigator.
+    case summon
 }
 
 /// Lets a repeated haptic play only when the last one is at least `gap`
