@@ -1,6 +1,7 @@
 package app.navigator.ui.player.components
 
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Tracks
+import java.nio.ShortBuffer
 import kotlinx.coroutines.delay
 import kotlin.math.max
 
@@ -52,13 +54,14 @@ import kotlin.math.max
  * The video draws through a `SurfaceView` (HDR, Dolby Vision and frame
  * pacing need it), which Haze and other in-window blurs cannot sample, and
  * cross-window blur only works for whole windows. So while something that
- * uses it shows, this copies the surface with `PixelCopy` into a bitmap
- * about 1/8 of its size, blurs that small copy once on the copy thread,
- * and [videoGlass] draws its slice under each control.
+ * uses it shows, this copies the surface with `PixelCopy` at 1/4 of its
+ * size, and [PlayerGlassBlur] averages it down to 1/8 and blurs it once on
+ * the copy thread, in floats, into a half-float bitmap. [videoGlass] draws
+ * its slice of that under each control.
  *
- * Two bitmaps take turns: a copy always writes the one that is not drawn,
- * then the two swap. A new frame bumps a counter that only the draw phase
- * reads, so consumers redraw without recomposing.
+ * Two glass bitmaps take turns: a blur always writes the one that is not
+ * drawn, then the two swap. A new frame bumps a counter that only the draw
+ * phase reads, so consumers redraw without recomposing.
  */
 @Stable
 class PlayerBackdrop {
@@ -110,6 +113,10 @@ class PlayerBackdrop {
   private val mainHandler = Handler(Looper.getMainLooper())
   private var copyThread: HandlerThread? = null
   private var copyHandlerOrNull: Handler? = null
+  // the copy target, written by PixelCopy and read only on the copy thread.
+  private var source: Bitmap? = null
+  // f16 copies keep an HDR surface's dark tones; some gpus cannot read back into f16.
+  private var halfCopyFailures = 0
   private val bitmaps = arrayOfNulls<Bitmap>(2)
   private val pixelBuffers = arrayOfNulls<IntArray>(2)
   private val images = arrayOfNulls<ImageBitmap>(2)
@@ -133,7 +140,10 @@ class PlayerBackdrop {
   private var publishedDigest = 0L
   private val location = IntArray(2)
   // used only on the copy thread.
-  private val blur = BoxBlur()
+  private val blur = PlayerGlassBlur()
+  private var sourceArgb = IntArray(0)
+  private var sourceHalf = ShortArray(0)
+  private var outHalf = ShortArray(0)
 
   /**
    * The latest copy, or null before the first one. Read it only while
@@ -152,6 +162,7 @@ class PlayerBackdrop {
     front = null
     frontIndex = -1
     publishedDigest = 0L
+    source = null
     bitmaps.fill(null)
     pixelBuffers.fill(null)
     images.fill(null)
@@ -170,9 +181,16 @@ class PlayerBackdrop {
     val surface = view.holder.surface
     if (width <= 0 || height <= 0 || !surface.isValid) return
     val backIndex = if (frontIndex == 0) 1 else 0
-    val copySize = copySize(width, height)
-    val reused = bitmaps[backIndex]?.takeIf { it.width == copySize.width && it.height == copySize.height }
-    val target = reused ?: Bitmap.createBitmap(copySize.width, copySize.height, Bitmap.Config.ARGB_8888).also {
+    val glassSize = copySize(width, height)
+    val lift = hdr
+    // an hdr copy into 8-bit loses its dark tones to rounding, so it reads back into half floats.
+    val sourceConfig = if (lift && halfCopyFailures < HALF_COPY_TRIES) Bitmap.Config.RGBA_F16 else Bitmap.Config.ARGB_8888
+    val sourceWidth = glassSize.width * 2
+    val sourceHeight = glassSize.height * 2
+    val copyTarget = source?.takeIf { it.width == sourceWidth && it.height == sourceHeight && it.config == sourceConfig }
+      ?: createBitmap(sourceWidth, sourceHeight, sourceConfig).also { source = it }
+    val reused = bitmaps[backIndex]?.takeIf { it.width == glassSize.width && it.height == glassSize.height }
+    val target = reused ?: createBitmap(glassSize.width, glassSize.height, Bitmap.Config.RGBA_F16).also {
       bitmaps[backIndex] = it
       images[backIndex] = it.asImageBitmap()
       pixelBuffers[backIndex] = IntArray(it.width * it.height)
@@ -187,6 +205,7 @@ class PlayerBackdrop {
       inFlight = false
       if (view === surfaceView) {
         if (result == PixelCopy.SUCCESS) {
+          if (sourceConfig == Bitmap.Config.RGBA_F16) halfCopyFailures = 0
           // a paused picture copies the same pixels again and again; only a change
           // (or a moved surface) swaps the bitmaps and redraws the glass.
           if (digest != publishedDigest || front?.surface != rect || frontIndex == -1) {
@@ -196,6 +215,7 @@ class PlayerBackdrop {
             version.intValue++
           }
         } else {
+          if (sourceConfig == Bitmap.Config.RGBA_F16) halfCopyFailures++
           // no frame yet, a protected stream or a surface going away: keep the
           // last copy (or the plain fill) and try again a little later, not every frame.
           retryAt = SystemClock.uptimeMillis() + RETRY_MILLIS
@@ -206,19 +226,40 @@ class PlayerBackdrop {
     val finished = PixelCopy.OnPixelCopyFinishedListener { result ->
       // one blur of the small copy here replaces a render effect per control per frame,
       // which kept the render thread past its 120hz deadline on a pixel 10.
-      val digest = if (result == PixelCopy.SUCCESS) blur.apply(target, BLUR_PASS_RADIUS, pixels, if (hdr) HDR_LIFT else null) else 0L
+      val digest = if (result == PixelCopy.SUCCESS) process(copyTarget, target, pixels, lift) else 0L
       mainHandler.post { publish(result, digest) }
     }
     // up to android 13 the request waits for the readback on the calling thread,
     // so it runs off the main thread, and so does the blur.
     handler.post {
       try {
-        PixelCopy.request(surface, target, finished, handler)
+        PixelCopy.request(surface, copyTarget, finished, handler)
       } catch (_: IllegalArgumentException) {
         // the surface went away after the check.
         mainHandler.post { publish(PixelCopy.ERROR_SOURCE_INVALID, 0L) }
       }
     }
+  }
+
+  /** Averages, blurs and writes one copy into [target] and [pixels]. Copy thread only. */
+  private fun process(copy: Bitmap, target: Bitmap, pixels: IntArray, lift: Boolean): Long {
+    val count = copy.width * copy.height
+    if (copy.config == Bitmap.Config.RGBA_F16) {
+      if (sourceHalf.size != count * 4) sourceHalf = ShortArray(count * 4)
+      copy.copyPixelsToBuffer(ShortBuffer.wrap(sourceHalf))
+      blur.readHalf(sourceHalf, copy.width, copy.height, lift)
+    } else {
+      if (sourceArgb.size != count) sourceArgb = IntArray(count)
+      copy.getPixels(sourceArgb, 0, copy.width, 0, 0, copy.width, copy.height)
+      blur.readArgb(sourceArgb, copy.width, copy.height, lift)
+    }
+    blur.blur(BLUR_PASS_RADIUS)
+    val glassCount = target.width * target.height
+    if (blur.width * blur.height != glassCount) return 0L
+    if (outHalf.size != glassCount * 4) outHalf = ShortArray(glassCount * 4)
+    val digest = blur.write(outHalf, pixels)
+    target.copyPixelsFromBuffer(ShortBuffer.wrap(outHalf))
+    return digest
   }
 
   /** Stops the copy thread. The player calls this when it leaves. */
@@ -236,23 +277,27 @@ class PlayerBackdrop {
   }
 
   internal companion object {
-    // 1/8 keeps the copy near 374x168 on a 2992x1344 screen: cheap to copy and
-    // upload, and the blur hides the upscale.
+    // the glass is 1/8 of the surface, near 374x168 on a 2992x1344 screen: cheap to blur
+    // and upload, and the blur hides the upscale. the copy is twice that on each side.
     private const val DOWNSCALE = 8
     private const val RETRY_MILLIS = 100L
+    private const val HALF_COPY_TRIES = 3
+
+    // linear light, as PlayerGlassBlur writes it; named, since a default could change.
+    private val linearExtendedSrgb: ColorSpace by lazy { ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB) }
+
+    private fun createBitmap(width: Int, height: Int, config: Bitmap.Config): Bitmap =
+      if (config == Bitmap.Config.RGBA_F16) {
+        Bitmap.createBitmap(width, height, config, true, linearExtendedSrgb)
+      } else {
+        Bitmap.createBitmap(width, height, config)
+      }
 
     // three box passes of radius 4 at 1/8 scale come to about a 20dp gaussian on screen,
     // the radius the app's other glass uses, so the slice reads as frost, not as picture.
     private const val BLUR_PASS_RADIUS = 4
 
-    /** Per channel: the sRGB encoding of the value read as linear light, which undoes the dim HDR copy. */
-    internal val HDR_LIFT: IntArray = IntArray(256) { value ->
-      val linear = value / 255.0
-      val encoded = if (linear <= 0.0031308) 12.92 * linear else 1.055 * Math.pow(linear, 1 / 2.4) - 0.055
-      (encoded * 255.0 + 0.5).toInt().coerceIn(0, 255)
-    }
-
-    /** The copy's size for a surface of [width] by [height] px: 1/8 on each side, at least 1. */
+    /** The glass's size for a surface of [width] by [height] px: 1/8 on each side, at least 1. */
     fun copySize(width: Int, height: Int): IntSize = IntSize(max(1, width / DOWNSCALE), max(1, height / DOWNSCALE))
   }
 }
@@ -317,87 +362,6 @@ private const val COPY_INTERVAL_MILLIS = 32L
  * player matches it.
  */
 val videoGlassAvailable: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-/**
- * A three-pass box blur for the small video copy, an approximate gaussian.
- * It keeps its buffers between calls; use one instance from one thread.
- */
-internal class BoxBlur {
-  private var pixels = IntArray(0)
-  private var scratch = IntArray(0)
-
-  /**
-   * Blurs [bitmap] in place, maps each channel through [curve] when given,
-   * copies the result into [out] (its size in pixels) and returns a digest
-   * of it, to spot a repeated picture.
-   */
-  fun apply(bitmap: Bitmap, radius: Int, out: IntArray, curve: IntArray? = null): Long {
-    val width = bitmap.width
-    val height = bitmap.height
-    if (radius <= 0 || width < 2 || height < 2) return 0L
-    val count = width * height
-    if (pixels.size != count) {
-      pixels = IntArray(count)
-      scratch = IntArray(count)
-    }
-    bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-    repeat(3) {
-      pass(pixels, scratch, width, height, radius, horizontal = true)
-      pass(scratch, pixels, width, height, radius, horizontal = false)
-    }
-    if (curve != null) {
-      for (i in 0 until count) {
-        val c = pixels[i]
-        pixels[i] = (0xFF shl 24) or (curve[(c shr 16) and 0xFF] shl 16) or (curve[(c shr 8) and 0xFF] shl 8) or curve[c and 0xFF]
-      }
-    }
-    bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
-    pixels.copyInto(out, endIndex = minOf(count, out.size))
-    return digest(pixels)
-  }
-
-  /** A cheap hash over every 7th pixel; after the blur, neighbours carry each other's change. */
-  private fun digest(values: IntArray): Long {
-    var hash = 1125899906842597L
-    var i = 0
-    while (i < values.size) {
-      hash = 31 * hash + values[i]
-      i += 7
-    }
-    return hash
-  }
-
-  /** One running-sum box pass along rows or columns, edges clamped. */
-  private fun pass(source: IntArray, target: IntArray, width: Int, height: Int, radius: Int, horizontal: Boolean) {
-    val lines = if (horizontal) height else width
-    val length = if (horizontal) width else height
-    val window = radius * 2 + 1
-    for (line in 0 until lines) {
-      fun at(i: Int): Int {
-        val clamped = i.coerceIn(0, length - 1)
-        return if (horizontal) source[line * width + clamped] else source[clamped * width + line]
-      }
-      var r = 0
-      var g = 0
-      var b = 0
-      for (i in -radius..radius) {
-        val c = at(i)
-        r += (c shr 16) and 0xFF
-        g += (c shr 8) and 0xFF
-        b += c and 0xFF
-      }
-      for (i in 0 until length) {
-        val index = if (horizontal) line * width + i else i * width + line
-        target[index] = (0xFF shl 24) or ((r / window) shl 16) or ((g / window) shl 8) or (b / window)
-        val enter = at(i + radius + 1)
-        val leave = at(i - radius)
-        r += ((enter shr 16) and 0xFF) - ((leave shr 16) and 0xFF)
-        g += ((enter shr 8) and 0xFF) - ((leave shr 8) and 0xFF)
-        b += (enter and 0xFF) - (leave and 0xFF)
-      }
-    }
-  }
-}
 
 /**
  * The veil over a slice of blurred video, which adapts to what is under it
