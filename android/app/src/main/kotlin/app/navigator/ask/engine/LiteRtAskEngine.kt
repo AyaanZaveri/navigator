@@ -50,6 +50,9 @@ import kotlinx.serialization.json.put
 
 private const val LOG_TAG = "AskLiteRt"
 
+/** LiteRT-LM's cache directory value that turns its caches off. */
+private const val NO_CACHE = ":nocache"
+
 /**
  * The downloaded open model, run with LiteRT-LM on the CPU (the GPU is
  * opt-in: Mali drivers have corrupted numbers in tool calls, and the
@@ -102,6 +105,11 @@ class LiteRtAskEngine(
     if (!modelFile.isFile) throw AskEngineException(AskEngineException.Reason.unavailable, "model file missing")
     // litert-lm refuses a cache directory that does not exist yet
     cacheDir.mkdirs()
+    // the cpu weight cache speeds up every later load, but it is large (0.4 to 0.9 times the
+    // model file, measured on the emulator). with too little room for it, the load would abort
+    // in native code, so load without it: slower to start, the same answers.
+    val cachePath = if (cacheDir.usableSpace > spec.bytes) cacheDir.absolutePath else NO_CACHE
+    if (cachePath == NO_CACHE) Log.w(LOG_TAG, "too little free space for the weight cache; loading without it")
     val started = System.nanoTime()
     val backends = if (preferGpu && openClPresent()) listOf(Backend.GPU(), Backend.CPU()) else listOf(Backend.CPU())
     var failure: Exception? = null
@@ -112,7 +120,7 @@ class LiteRtAskEngine(
             modelPath = modelFile.absolutePath,
             backend = backend,
             maxNumTokens = spec.contextTokens,
-            cacheDir = cacheDir.absolutePath,
+            cacheDir = cachePath,
           ),
         )
       try {
