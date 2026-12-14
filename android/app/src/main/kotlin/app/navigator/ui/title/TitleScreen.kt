@@ -66,6 +66,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.appContainer
+import app.navigator.ask.AskContext
 import app.navigator.core.ArtworkToolbar
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogTitle
@@ -85,6 +86,8 @@ import app.navigator.core.WordmarkAnalysis
 import app.navigator.core.downloadAccount
 import app.navigator.core.PlaybackPrefetchPolicy
 import app.navigator.platform.LocalHaptics
+import app.navigator.ui.ask.ReportAskContext
+import app.navigator.ui.ask.page
 import app.navigator.ui.components.ArtworkParallax
 import app.navigator.ui.components.ArtworkQuality
 import app.navigator.ui.components.BackControl
@@ -194,6 +197,8 @@ internal fun TitlePage(
   val watchRevision by appModel.watchProgressRevision.collectAsStateWithLifecycle()
   val metadata = remember(revision, preferences) { container.metadataSettings.client }
   var showsSignIn by remember { mutableStateOf(false) }
+  // ask navigator talks about this title while the page is on screen ("play this", "who is in it?").
+  ReportAskContext(remember(state.details, state.catalog, state.summary) { AskContext.page(state) })
 
   // reloads when settings change the metadata source, so the artwork follows it.
   LaunchedEffect(service, metadata) { model.start(service, metadata) }
