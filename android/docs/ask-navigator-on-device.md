@@ -10,9 +10,10 @@ sources at the end before you build on a detail here.
   only on Apple Intelligence (iPhone 15 Pro and later, iOS 26). Phones
   without Gemini Nano and function calling do not show Ask Navigator or its
   setting.
-- **Result:** Gemini Nano passed **41 of the 49** eval cases on a Pixel 10
-  Pro XL (Tuned 30 of 36, Held-out 11 of 13). Median time 1.3 s, p90 1.7 s.
-  iOS passes 47. See "Gemini Nano results".
+- **Result:** Gemini Nano passes **43 of the 49** shared eval cases on a
+  Pixel 10 Pro XL (Tuned 31 of 36, Held-out 12 of 13), and 6 of 6
+  follow-up cases. Median time 1.3 s, p90 1.7 s. iOS passes 47 of 49. See
+  "Gemini Nano results".
 - Use **ML Kit GenAI Prompt API** (`com.google.mlkit:genai-prompt`), which runs
   Gemini Nano through the AICore system service. It is the Android match for
   Apple's `SystemLanguageModel`: the system supplies the model, so the app
@@ -39,7 +40,7 @@ sources at the end before you build on a detail here.
 | Gemini Nano engine | `app/.../ask/engine/MlKitAskEngine.kt`. Stable model first. A preview model counts only when it is already on the phone. |
 | Tool calls, context budget, tool actions | `app/.../ask/engine/AskToolCalls.kt`, `AskContextBudget.kt`, `app/.../ask/AskNavigatorActions.kt` |
 | Overlay, launcher, title page button, settings | `app/.../ui/ask/`, `MainTabView`, `TitleScreen`, `AskNavigatorSettingsSection` |
-| Eval cases (49, from iOS) | `app/src/androidTest/.../ask/eval/AskEvalCases.kt` |
+| Eval cases (49 from iOS, plus 6 follow-up cases) | `app/src/androidTest/.../ask/eval/AskEvalCases.kt` |
 | Eval on a phone | `app/src/androidTest/.../ask/eval/AskEvalTest.kt` |
 
 `AskEngines` maps the engine check to four states: checking, available,
@@ -65,14 +66,32 @@ test opens the main screen. Keep the phone unlocked during the run.
 ## Gemini Nano results
 
 The same 49 cases as iOS, greedy decoding, at most 300 output tokens, 4 tool
-rounds.
+rounds. The follow-up cases run one or two earlier requests in the same
+conversation and score only the last one. Device: Pixel 10 Pro XL, Android
+17, AICore 26.11.12.6 (third-party experimental), model `nano-v4-fast`.
 
-| Device | Model | Passed | Tuned | Held-out | Wrong actions | Median | p90 |
+| Run | Passed (of 49) | Tuned | Held-out | Follow-up | Wrong actions | Median | p90 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Pixel 10 Pro XL, Android 17, AICore 26.11.12.6 (third-party experimental) | `nano-v4-fast` | **41** | 30 of 36 | 11 of 13 | 3 | 1.3 s | 1.7 s |
-| iOS reference (Mac) | Apple on-device model | 47 | | | | 1.5 s | |
+| First run | 41 | 30 of 36 | 11 of 13 | 4 of 5 (no director case yet) | 3 | 1.3 s | 1.7 s |
+| After the play and director fix | **43** | 31 of 36 | 12 of 13 | 6 of 6 | 1 | 1.3 s | 1.7 s |
+| iOS reference (Mac, first run) | 47 | | | | | 1.5 s | |
 
-The 8 misses:
+The play and director fix (2026-12-13) changed the shared instructions and
+the show fact sheet:
+
+- After a question, "play the third episode" called `episodeFacts` and the
+  model said "Playing season 1, episode 3" without playing anything. The
+  instructions now say to call `playTitle` or `playEpisode` for play, watch,
+  start or put on, even right after a question, and to say a title is
+  playing only when a play tool reports it. An example shows a play request
+  after a question.
+- A show's fact sheet lists its creators, so "who directed severance" got
+  "Dan Erickson directed severance". The sheet now says that a show has no
+  director for the whole show and that its creators are not its directors.
+  Nano now answers "The show has no single director; each episode has its
+  own director."
+
+The 6 misses after the fix:
 
 | Case | Group | What Nano did | Wrong action |
 | --- | --- | --- | --- |
@@ -80,16 +99,14 @@ The 8 misses:
 | episode from show, typos | Tuned | The same | No |
 | episode of on-screen show | Tuned | The same | No |
 | start named episode | Tuned | Played the show (Breaking Bad), not the named episode | Yes |
-| show typo | Tuned | Opened the title page when asked to play | Yes |
-| H typo movie | Held-out | Opened the title page when asked to play | Yes |
 | episode question words | Tuned | Sent "b99" as the title and found nothing | No |
 | H named episode question | Held-out | Called no tool and said it had no information | No |
 
-- Named episodes are the main weakness: 4 of the 8 misses. Nano treats the
+- Named episodes are the main weakness: 4 of the 6 misses. Nano treats the
   episode name as a title. Gemma 4 E2B made the same mistake, so the tool
   descriptions in `:core` are the place to fix it.
-- Nano opens the title page for some "play" requests that have a typo in
-  the title.
+- The two "play" requests with a typo that opened the title page in the
+  first run now play.
 - The phone reports Nano 4 with features 1, 2, 4 and 5 (function calling is
   in the list) through an AICore build from the third-party experimental
   channel. A phone on the stable channel can report a different model.
@@ -250,10 +267,9 @@ decision changes.
 1. Tune the `:core` tool descriptions for named episodes ("play the fly from
    breaking bad" must call `playEpisode` with the show and the episode
    name). Run the eval again and check that the held-out cases do not drop.
-2. Check the "play" requests with a typo, which open the title page.
-3. Run the eval on a phone with the stable Nano 4 model (Galaxy Z Flip 8 or
+2. Run the eval on a phone with the stable Nano 4 model (Galaxy Z Flip 8 or
    Z Fold 8) when one is available, and record `baseModelName`.
-4. Check the full Ask flow by hand on the Pixel: the launcher shows, a
+3. Check the full Ask flow by hand on the Pixel: the launcher shows, a
    question gets an answer, and a "play" request starts playback.
 
 ## Sources

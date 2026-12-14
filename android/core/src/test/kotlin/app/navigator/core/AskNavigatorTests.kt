@@ -155,6 +155,18 @@ class AskNavigatorTests {
     assertEquals("Oppenheimer (2023 movie)", AskTitleFacts.choiceLabel(title))
   }
 
+  @Test fun `show fact sheet says no director is listed for the whole show`() {
+    val show =
+      CatalogTitle(id = "tt11280740", kind = CatalogKind.series, name = "Severance").copy(
+        people = listOf(TitlePerson(id = "1", name = "Dan Erickson", credit = "Creator")),
+      )
+    val sheet = AskTitleFacts.sheet(show)
+    assertTrue(sheet.contains("Creators: Dan Erickson"), sheet)
+    assertTrue(sheet.contains("Directors: none for the whole show"), sheet)
+    val movie = CatalogTitle(id = "tt0816692", kind = CatalogKind.movie, name = "Interstellar")
+    assertTrue(!AskTitleFacts.sheet(movie).contains("Directors:"))
+  }
+
   @Test fun `episode sheet names the episode`() {
     val show = CatalogTitle(id = "tt2467372", kind = CatalogKind.series, name = "Brooklyn Nine-Nine")
     val episode =

@@ -246,6 +246,11 @@ object AskTitleFacts {
       val names = people.filter { it.credit == credit }.map { it.name }
       if (names.isNotEmpty()) lines += "${credit}s: ${unique(names) { it }.take(3).joinToString(", ")}"
     }
+    // a show credits its creators; without this line the model names a
+    // creator when asked who directed it
+    if (title.kind != CatalogKind.movie && people.none { it.credit == "Director" }) {
+      lines += "Directors: none for the whole show, each episode has its own. The creators are not its directors."
+    }
     val cast =
       people.filter { it.credit == "Actor" }.map { person ->
         person.role?.let { "${person.name} as $it" } ?: person.name

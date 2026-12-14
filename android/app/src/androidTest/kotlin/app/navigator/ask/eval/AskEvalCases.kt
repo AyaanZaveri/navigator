@@ -166,7 +166,9 @@ internal class EvalMock(private val onScreen: EvalTitle?) : AskToolActions {
     val name = episodeTitle?.trim()
     if (!show.isShow || (season == null && episode == null && name.isNullOrEmpty())) {
       actions += EvalAction.Facts(show.name)
-      return "Title: ${show.name}\nYear: ${show.year}\n${show.facts}"
+      // shows carry the app's director line, as AskTitleFacts.sheet writes it
+      val directors = if (show.isShow) "\nDirectors: none for the whole show, each episode has its own. The creators are not its directors." else ""
+      return "Title: ${show.name}\nYear: ${show.year}\n${show.facts}$directors"
     }
     val found = episodeOf(show, season, episode, name)
       ?: return AskToolReply.episodeNotFound(show.name, season = season, episode = episode, name = name)
@@ -188,6 +190,8 @@ internal data class EvalCase(
   val onScreen: String? = null,
   val says: List<String> = emptyList(),
   val group: String = "Tuned",
+  /** Earlier requests in the same conversation. Only the last prompt is scored. */
+  val before: List<String> = emptyList(),
 )
 
 private const val BB = "Breaking Bad"
@@ -195,6 +199,7 @@ private const val SEV = "Severance"
 private const val B99 = "Brooklyn Nine-Nine"
 private const val LOTR = "The Lord of the Rings: The Fellowship of the Ring"
 private const val HELD = "Held-out"
+private const val FOLLOW = "Follow-up"
 
 internal val evalCases: List<EvalCase> = listOf(
   // playing
@@ -250,6 +255,16 @@ internal val evalCases: List<EvalCase> = listOf(
   EvalCase("H open", "show me the page for interstellar", listOf(EvalAction.Opened("Interstellar")), group = HELD),
   EvalCase("H light theme", "use the light theme", listOf(EvalAction.Appearance("light")), group = HELD),
   EvalCase("H thanks", "thanks!", emptyList(), group = HELD),
+  // a request that follows a question, with nothing on screen: "it" and
+  // "the third episode" mean the title the conversation is about
+  EvalCase("F play episode after question", "play the third episode", listOf(EvalAction.Played(SEV, 1, 3)), before = listOf("who directed severance"), group = FOLLOW),
+  EvalCase("F play it after question", "play it", listOf(EvalAction.Played("Interstellar")), before = listOf("whats interstellar about"), group = FOLLOW),
+  EvalCase("F watch episode after question", "watch the first episode", listOf(EvalAction.Played(BB, 1, 1)), before = listOf("who stars in breaking bad"), group = FOLLOW),
+  EvalCase("F put it on after question", "ok put it on", listOf(EvalAction.Played("Dune: Part Two")), before = listOf("how long is dune part two"), group = FOLLOW),
+  // the earlier facts already hold the runtime, so a reply without a new look-up is fine
+  EvalCase("F question after question", "how long is it", emptyList(), says = listOf("49"), before = listOf("who directed interstellar"), group = FOLLOW),
+  // a show lists creators, not a director; the reply must not call the creator its director
+  EvalCase("F show director", "who directed severance", listOf(EvalAction.Facts(SEV)), says = listOf("no director", "not listed", "each episode", "created", "creator"), group = FOLLOW),
 )
 
 /** One case's result. */

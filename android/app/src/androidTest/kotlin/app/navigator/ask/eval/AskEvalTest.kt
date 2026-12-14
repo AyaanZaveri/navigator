@@ -68,7 +68,7 @@ class AskEvalTest {
     val passed = outcomes.count { it.pass }
     val seconds = outcomes.map { it.seconds }.sorted()
     report("== $label: $passed/${outcomes.size} passed, ${outcomes.count { it.wrongAction }} wrong actions")
-    for (group in listOf("Tuned", "Held-out")) {
+    for (group in listOf("Tuned", "Held-out", "Follow-up")) {
       val inGroup = outcomes.filter { it.group == group }
       report("   $group: ${inGroup.count { it.pass }}/${inGroup.size}")
     }
@@ -85,7 +85,7 @@ class AskEvalTest {
     var reply = ""
     var error: String? = null
     var firstText: Double? = null
-    val start = System.nanoTime()
+    var start = System.nanoTime()
     val session = engine.openSession(
       instructions = AskNavigatorModel.instructions(onScreen = evalLabel(onScreen)),
       tools = AskNavigatorModel.tools(mock),
@@ -93,6 +93,13 @@ class AskEvalTest {
     try {
       // a stuck generation must not hang the whole run
       withTimeout(CASE_TIMEOUT_MS) {
+        // earlier turns set up the conversation; only the last one is scored
+        for (earlier in case.before) {
+          session.respond(earlier, AskGenerationOptions(maximumResponseTokens = 300, greedy = true)).collect {}
+        }
+        mock.actions.clear()
+        mock.log.clear()
+        start = System.nanoTime()
         session.respond(case.prompt, AskGenerationOptions(maximumResponseTokens = 300, greedy = true)).collect { snapshot ->
           if (firstText == null && snapshot.isNotEmpty()) firstText = (System.nanoTime() - start) / 1e9
           reply = snapshot
