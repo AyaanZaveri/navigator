@@ -1,0 +1,95 @@
+package app.navigator.ask.engine
+
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Build
+
+/**
+ * One open model the app can download and run with LiteRT-LM when the
+ * system has no Gemini Nano that calls tools. [AskOpenModels.all] lists
+ * them; swapping or adding a model is an edit there.
+ */
+data class AskOpenModelSpec(
+  /** A short display name for Settings and the download prompt, such as "LFM2.5 350M". */
+  val name: String,
+  /** The direct download URL (Hugging Face `resolve/main`). */
+  val url: String,
+  /** The file name in `filesDir/ask-models/`. */
+  val fileName: String,
+  /** The exact file size, checked before the file is used. */
+  val bytes: Long,
+  /** The file's SHA-256 in lowercase hex, or null when it is not known. */
+  val sha256: String?,
+  /**
+   * The least total memory the device reports (`ActivityManager.MemoryInfo.totalMem`)
+   * for this model. Phones report less than their marketed size, so a "6 GB"
+   * phone reports about 5.5 GiB.
+   */
+  val minimumRamBytes: Long,
+  /** The context the file was built for (prompt plus reply), in tokens. */
+  val contextTokens: Int,
+)
+
+/** What decides whether this device can run an open model. */
+data class AskDeviceProfile(
+  /** Supported ABIs, most preferred first (`Build.SUPPORTED_ABIS`). */
+  val abis: List<String>,
+  /** Total memory the kernel reports, in bytes. */
+  val totalRamBytes: Long,
+) {
+  companion object {
+    fun current(context: Context): AskDeviceProfile {
+      val memory = ActivityManager.MemoryInfo()
+      context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(memory)
+      return AskDeviceProfile(abis = Build.SUPPORTED_ABIS.toList(), totalRamBytes = memory.totalMem)
+    }
+  }
+}
+
+/** The downloadable open models and the rule that picks one for a device. */
+object AskOpenModels {
+  private const val GIB = 1024L * 1024L * 1024L
+
+  // both run LiteRT-LM's LFM2 tool parser (calls look like [playTitle(title="Dune")]
+  // between <|tool_call_start|> and <|tool_call_end|>). the v0200 builds fix the
+  // short-convolution state that older LFM files kept between conversations.
+
+  /** LFM2.5 1.2B Instruct, int8. About 1.9 GB peak memory on the CPU. */
+  val lfm25_1_2b: AskOpenModelSpec =
+    AskOpenModelSpec(
+      name = "LFM2.5 1.2B",
+      url = "https://huggingface.co/litert-community/LFM2.5-1.2B-Instruct/resolve/main/LFM2.5-1.2B-Instruct_int8_v0200.litertlm",
+      fileName = "LFM2.5-1.2B-Instruct_int8_v0200.litertlm",
+      bytes = 1_248_985_088L,
+      sha256 = "1daff49ce91983f18e7f55eaa55e61e370ca960435d390dad2d962fb75bc8f30",
+      // "6 GB" phones and up; a 4 GB phone leaves too little for a 1.9 GB model and the app
+      minimumRamBytes = 5L * GIB,
+      contextTokens = 4096,
+    )
+
+  /** LFM2.5 350M, int8. About 1 GB peak memory on the CPU. */
+  val lfm25_350m: AskOpenModelSpec =
+    AskOpenModelSpec(
+      name = "LFM2.5 350M",
+      url = "https://huggingface.co/litert-community/LFM2.5-350M/resolve/main/LFM2.5-350M_int8_v0200.litertlm",
+      fileName = "LFM2.5-350M_int8_v0200.litertlm",
+      bytes = 406_388_736L,
+      sha256 = "86ec4d2d36b3a3b982fc90ff7a95b673f85444d6cfc70d926320d9e460b66d53",
+      // "2 GB" phones report about 1.8 GiB
+      minimumRamBytes = 3L * GIB / 2,
+      contextTokens = 4096,
+    )
+
+  /** Largest first: a device gets the largest model it has the memory for. */
+  val all: List<AskOpenModelSpec> = listOf(lfm25_1_2b, lfm25_350m)
+
+  /**
+   * The model this device should run, or null when it can run none. The
+   * one place for the rule: a 64-bit Arm CPU (the LiteRT-LM CPU kernels
+   * the files are tuned for) and enough total memory.
+   */
+  fun choose(device: AskDeviceProfile, models: List<AskOpenModelSpec> = all): AskOpenModelSpec? {
+    if ("arm64-v8a" !in device.abis) return null
+    return models.firstOrNull { device.totalRamBytes >= it.minimumRamBytes }
+  }
+}
