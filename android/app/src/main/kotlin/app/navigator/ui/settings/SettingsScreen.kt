@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import android.content.res.Resources
+import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -40,6 +42,9 @@ import app.navigator.BuildConfig
 import app.navigator.LocalAppContainer
 import app.navigator.R
 import app.navigator.appContainer
+import app.navigator.ask.AskAvailability
+import app.navigator.ask.AskEngineKind
+import app.navigator.ask.AskOpenModelInfo
 import app.navigator.core.AppModel
 import app.navigator.core.AppSettings
 import app.navigator.core.AppearancePreference
@@ -103,6 +108,8 @@ fun SettingsScreen() {
     quickConnectEnabled = quickConnectEnabled,
     signOut = signOut,
     onSignOut = viewModel::signOut,
+    ask = collectAskSettings(container),
+    askActions = remember(container) { askSettingsActions(container) },
   )
 }
 
@@ -118,6 +125,8 @@ private fun SettingsContent(
   quickConnectEnabled: Boolean,
   signOut: SettingsViewModel.SignOutState,
   onSignOut: () -> Unit,
+  ask: AskSettingsState,
+  askActions: AskSettingsActions,
 ) {
   val router = LocalAppRouter.current
   val haptics = LocalHaptics.current
@@ -139,6 +148,9 @@ private fun SettingsContent(
   val metadataSaving by metadataSettings.isSaving.collectAsStateWithLifecycle()
   var pendingProvider by remember { mutableStateOf<MetadataProvider?>(null) }
   var metadataError by remember { mutableStateOf<String?>(null) }
+  val context = LocalContext.current
+  val formatBytes: (Long) -> String = { Formatter.formatShortFileSize(context, it.coerceAtLeast(0L)) }
+  var confirmsAskDelete by remember { mutableStateOf(false) }
 
   val session = service?.session
   val selectProvider: (MetadataProvider) -> Unit = { provider ->
@@ -220,8 +232,14 @@ private fun SettingsContent(
         )
       }
 
-      // TODO(ask-navigator): port the Ask Navigator toggle once Android has an on-device model
-      // driver; swift hides it on devices without one.
+      // hidden on devices that cannot run a model, as swift hides it without apple intelligence.
+      askNavigatorSettingsSection(
+        resources = resources,
+        state = ask,
+        actions = askActions,
+        formatBytes = formatBytes,
+        onDeleteRequest = { confirmsAskDelete = true },
+      )
 
       playbackSettingsSections(
         resources = resources,
@@ -269,6 +287,18 @@ private fun SettingsContent(
   }
 
   SignInSheet(visible = showsSignIn && session == null, onDismiss = { showsSignIn = false })
+  val model = ask.openModel
+  if (confirmsAskDelete && model != null && model.downloaded) {
+    AskModelDeleteDialog(
+      model = model,
+      formatBytes = formatBytes,
+      onConfirm = {
+        confirmsAskDelete = false
+        askActions.delete()
+      },
+      onDismiss = { confirmsAskDelete = false },
+    )
+  }
 }
 
 /**
@@ -426,6 +456,12 @@ private fun SettingsPreview(signedIn: Boolean, dark: Boolean) {
         quickConnectEnabled = true,
         signOut = SettingsViewModel.SignOutState(),
         onSignOut = {},
+        ask = AskSettingsState(
+          enabled = true,
+          availability = AskAvailability.Available(AskEngineKind.openModel),
+          openModel = AskOpenModelInfo(name = "Qwen3 0.6B", bytes = 614_000_000, downloaded = true),
+        ),
+        askActions = AskSettingsActions(setEnabled = {}, download = {}, cancelDownload = {}, delete = {}),
       )
     }
   }
