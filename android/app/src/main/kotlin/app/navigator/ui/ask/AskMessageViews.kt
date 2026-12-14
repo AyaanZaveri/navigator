@@ -337,6 +337,9 @@ internal fun Modifier.askArrival(kind: AskArrival): Modifier {
   // opacity eases out; only the movement takes the arrival spring, since a spring on a fade cannot be seen
   val fade = remember { Animatable(if (inspection) 1f else 0f) }
   val progress = remember { Animatable(if (inspection) 1f else 0f) }
+  val ticks = LocalAskRevealTicks.current
+  // a card ticks as it lands, as each piece of the reply's text does
+  LaunchedEffect(Unit) { if (kind == AskArrival.card) ticks?.reveal() }
   LaunchedEffect(Unit) { fade.animateTo(1f, Motion.reveal()) }
   LaunchedEffect(Unit) { if (moves) progress.animateTo(1f, Motion.arrive()) else progress.snapTo(1f) }
   return graphicsLayer {

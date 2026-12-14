@@ -35,6 +35,9 @@ class ViewHapticPerformer(private val view: View) : HapticPerformer {
         HapticEffect.rigidImpact -> HapticFeedbackConstants.VIRTUAL_KEY
         HapticEffect.success ->
           if (sdk >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
+        // the frequent tick is made to repeat fast without buzzing; before it, the text handle tick is the lightest.
+        HapticEffect.tick ->
+          if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) HapticFeedbackConstants.SEGMENT_FREQUENT_TICK else HapticFeedbackConstants.TEXT_HANDLE_MOVE
       }
   }
 }

@@ -91,11 +91,15 @@ internal fun AskStreamingText(text: String, style: TextStyle, color: Color, modi
     return
   }
   val arrivals = remember { StreamArrivals() }
+  val ticks = LocalAskRevealTicks.current
   // the frame clock drives only the pieces still fading; it stops once they settle.
   val frame = remember { mutableLongStateOf(0L) }
   LaunchedEffect(text) {
     val start = withFrameMillis { it }
+    val pieces = arrivals.arrivals.size
     arrivals.record(text, start)
+    // each new piece fades in with a tick; a replaced reply that starts over is not a new piece
+    if (arrivals.arrivals.size > pieces) ticks?.reveal()
     frame.longValue = start
     while (!arrivals.settled(frame.longValue)) {
       frame.longValue = withFrameMillis { it }

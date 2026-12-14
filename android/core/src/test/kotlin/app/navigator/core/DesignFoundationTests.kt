@@ -115,6 +115,7 @@ class HapticFeedbackTests {
       HapticFeedback.railDot,
       HapticFeedback.success,
       HapticFeedback.endStop,
+      HapticFeedback.reveal,
     )) {
       assertNull(feedback.effect(enabled = false))
     }
@@ -125,6 +126,7 @@ class HapticFeedbackTests {
     fun mappings(): Stream<Arguments> =
       Stream.of(
         Arguments.of(HapticFeedback.selection, HapticEffect.selection),
+        Arguments.of(HapticFeedback.reveal, HapticEffect.tick),
         Arguments.of(HapticFeedback.carousel, HapticEffect.selection),
         Arguments.of(HapticFeedback.railDot, HapticEffect.selection),
         Arguments.of(HapticFeedback.railPress, HapticEffect.softImpact),

@@ -44,5 +44,7 @@ class HapticsTest {
     assertEquals(HapticFeedbackConstants.VIRTUAL_KEY, ViewHapticPerformer.constant(HapticEffect.lightImpact, Build.VERSION_CODES.R))
     assertEquals(HapticFeedbackConstants.KEYBOARD_TAP, ViewHapticPerformer.constant(HapticEffect.softImpact, Build.VERSION_CODES.R))
     assertEquals(HapticFeedbackConstants.VIRTUAL_KEY, ViewHapticPerformer.constant(HapticEffect.rigidImpact, Build.VERSION_CODES.R))
+    assertEquals(HapticFeedbackConstants.TEXT_HANDLE_MOVE, ViewHapticPerformer.constant(HapticEffect.tick, Build.VERSION_CODES.Q))
+    assertEquals(HapticFeedbackConstants.SEGMENT_FREQUENT_TICK, ViewHapticPerformer.constant(HapticEffect.tick, Build.VERSION_CODES.UPSIDE_DOWN_CAKE))
   }
 }

@@ -200,3 +200,25 @@ class AskSettingsTest {
     assertFalse(AskAvailability.Checking.showsLauncher)
   }
 }
+
+class AskRevealTicksTest {
+  @Test
+  fun `a reveal ticks unless the last tick was under the gap ago`() {
+    var now = 1_000L
+    var played = 0
+    val ticks = AskRevealTicks(gapMillis = 70, clock = { now }) { played++ }
+
+    ticks.reveal()
+    now += 30
+    ticks.reveal()
+    now += 40
+    ticks.reveal()
+    now += 69
+    ticks.reveal()
+    now += 1
+    ticks.reveal()
+
+    // ticks at 1000, 1070 and 1140; the reveals at 1030 and 1139 stay quiet
+    assertEquals(3, played)
+  }
+}

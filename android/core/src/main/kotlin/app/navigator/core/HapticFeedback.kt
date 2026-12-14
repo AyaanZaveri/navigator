@@ -26,7 +26,10 @@ enum class HapticFeedback {
   success,
 
   /** A brightness or volume swipe reached the end of its range. */
-  endStop;
+  endStop,
+
+  /** A piece of an Ask Navigator reply or a result card animated in. */
+  reveal;
 
   /** The generator to fire, or null when nothing should play. */
   fun effect(enabled: Boolean): HapticEffect? {
@@ -38,6 +41,7 @@ enum class HapticFeedback {
       impact -> HapticEffect.lightImpact
       success -> HapticEffect.success
       endStop -> HapticEffect.rigidImpact
+      reveal -> HapticEffect.tick
     }
   }
 }
@@ -49,6 +53,9 @@ enum class HapticEffect {
   softImpact,
   rigidImpact,
   success,
+
+  /** The lightest tick, for small events that can come several times a second. */
+  tick,
 }
 
 /**

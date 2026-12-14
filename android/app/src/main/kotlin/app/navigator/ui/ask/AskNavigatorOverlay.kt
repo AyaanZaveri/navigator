@@ -58,6 +58,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -314,18 +315,23 @@ private fun ColumnScope.AskLivePanel(context: AskContext, engine: AskEngine, blu
   val destination by conversation.destination.collectAsStateWithLifecycle()
   LaunchedEffect(destination) { destination?.let(onDestination) }
   val metadata = container.metadataSettings
-  AskPanel(
-    messages = messages,
-    responding = responding,
-    activity = activity,
-    placeholder = askPlaceholder(context),
-    onSend = conversation::send,
-    onStop = conversation::stop,
-    onOpen = conversation::open,
-    blurTarget = blurTarget,
-    loadTitle = { entry -> metadata.client.title(entry.title.kind, entry.title.id) },
-    focusOnOpen = true,
-  )
+  val haptics = LocalHaptics.current
+  // one ticker for the whole transcript, so a card and a piece of text that land together tick once
+  val ticks = remember(haptics) { AskRevealTicks { haptics.play(HapticFeedback.reveal) } }
+  CompositionLocalProvider(LocalAskRevealTicks provides ticks) {
+    AskPanel(
+      messages = messages,
+      responding = responding,
+      activity = activity,
+      placeholder = askPlaceholder(context),
+      onSend = conversation::send,
+      onStop = conversation::stop,
+      onOpen = conversation::open,
+      blurTarget = blurTarget,
+      loadTitle = { entry -> metadata.client.title(entry.title.kind, entry.title.id) },
+      focusOnOpen = true,
+    )
+  }
 }
 
 /** The web composer's wording, scoped to what runs on this device. */
