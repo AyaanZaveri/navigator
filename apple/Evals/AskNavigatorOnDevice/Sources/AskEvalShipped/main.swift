@@ -133,7 +133,9 @@ final class Mock: AskToolActions, @unchecked Sendable {
         let name = episodeTitle?.trimmingCharacters(in: .whitespaces)
         guard show.isShow, season != nil || episode != nil || !(name ?? "").isEmpty else {
             actions.append(.facts(show.name, nil, nil))
-            return "Title: \(show.name)\nYear: \(show.year)\n\(show.facts)"
+            // shows carry the app's director line, as AskTitleFacts.sheet writes it
+            let directors = show.isShow ? "\nDirectors: none for the whole show, each episode has its own. The creators are not its directors." : ""
+            return "Title: \(show.name)\nYear: \(show.year)\n\(show.facts)\(directors)"
         }
         guard let found = self.episode(of: show, season: season, episode: episode, name: name) else {
             return AskToolReply.episodeNotFound(show.name, season: season, episode: episode, name: name)
@@ -156,6 +158,8 @@ struct Case {
     let prompt: String
     let expect: [Action]
     var says: [String] = []
+    /// earlier requests in the same session; only the last prompt is scored
+    var before: [String] = []
 }
 
 let bb = "Breaking Bad", sev = "Severance", b99 = "Brooklyn Nine-Nine"
@@ -216,6 +220,18 @@ let cases: [Case] = [
     Case(group: "Held-out", name: "H open", prompt: "show me the page for interstellar", expect: [.opened("Interstellar")]),
     Case(group: "Held-out", name: "H light theme", prompt: "use the light theme", expect: [.appearance("light")]),
     Case(group: "Held-out", name: "H thanks", prompt: "thanks!", expect: []),
+
+    // a request that follows a question, with nothing on screen: "it" and
+    // "the third episode" mean the title the conversation is about
+    Case(group: "Follow-up", name: "F play episode after question", prompt: "play the third episode", expect: [.played(sev, 1, 3)], before: ["who directed severance"]),
+    Case(group: "Follow-up", name: "F play it after question", prompt: "play it", expect: [.played("Interstellar", nil, nil)], before: ["whats interstellar about"]),
+    Case(group: "Follow-up", name: "F watch episode after question", prompt: "watch the first episode", expect: [.played(bb, 1, 1)], before: ["who stars in breaking bad"]),
+    Case(group: "Follow-up", name: "F put it on after question", prompt: "ok put it on", expect: [.played("Dune: Part Two", nil, nil)], before: ["how long is dune part two"]),
+    // the earlier facts already hold the runtime, so a reply without a new look-up is fine
+    Case(group: "Follow-up", name: "F question after question", prompt: "how long is it", expect: [], says: ["49"], before: ["who directed interstellar"]),
+    // a show lists creators, not a director; the reply must not call the creator its director
+    Case(group: "Follow-up", name: "F show director", prompt: "who directed severance", expect: [.facts(sev, nil, nil)],
+         says: ["no director", "not listed", "each episode", "no single director", "created", "creator"]),
 ]
 
 let args = CommandLine.arguments
@@ -246,23 +262,39 @@ for run in 1...runs {
         let label = onScreen.map { "\($0.name) (\($0.year) \($0.isShow ? "show" : "movie"))" }
         let session: LanguageModelSession
         let result: () -> (actions: [Action], log: [String])
+        // the legacy rules read the typed request, so each turn sets it
+        let prepare: (String) -> Void
+        let reset: () -> Void
         if approach == "old" {
             let mock = LegacyMock()
             mock.onScreen = onScreen
-            mock.request = c.prompt
             session = LanguageModelSession(model: model, tools: Legacy.tools(mock), instructions: Legacy.instructions(onScreen: label))
             result = { (mock.actions, mock.log) }
+            prepare = { mock.request = $0 }
+            reset = { mock.actions = []; mock.log = [] }
         } else {
             let mock = Mock()
             mock.onScreen = onScreen
             session = LanguageModelSession(model: model, tools: AskNavigatorModel.tools(mock),
                                            instructions: AskNavigatorModel.instructions(onScreen: label))
             result = { (mock.actions, mock.log) }
+            prepare = { _ in }
+            reset = { mock.actions = []; mock.log = [] }
         }
         var reply = "", error: String?
-        let start = Date()
+        let options = GenerationOptions(sampling: runs > 1 ? nil : .greedy, maximumResponseTokens: 300)
+        var start = Date()
         do {
-            reply = try await session.respond(to: c.prompt, options: GenerationOptions(sampling: runs > 1 ? nil : .greedy, maximumResponseTokens: 300)).content
+            // earlier turns set up the conversation; only the last one is
+            // scored and timed
+            for earlier in c.before {
+                prepare(earlier)
+                _ = try await session.respond(to: earlier, options: options)
+            }
+            reset()
+            prepare(c.prompt)
+            start = Date()
+            reply = try await session.respond(to: c.prompt, options: options).content
         } catch let e { error = String(describing: e) }
         let seconds = Date().timeIntervalSince(start)
         let (actions, log) = result()
@@ -285,7 +317,7 @@ for run in 1...runs {
 }
 let passed = outcomes.filter(\.pass).count
 print("\n== \(approach): \(passed)/\(outcomes.count) passed, \(outcomes.filter(\.wrongAction).count) wrong actions")
-for group in ["Tuned", "Held-out"] {
+for group in ["Tuned", "Held-out", "Follow-up"] {
     let o = outcomes.filter { $0.group == group }
     print("   \(group): \(o.filter(\.pass).count)/\(o.count)")
 }
