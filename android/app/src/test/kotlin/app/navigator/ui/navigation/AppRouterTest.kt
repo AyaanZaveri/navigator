@@ -179,4 +179,17 @@ class FloatingTabBarMetricsTest {
     // 360 - 32 margins - 12 padding - 12 gaps leaves 304dp for four items.
     assertEquals(76.dp, FloatingTabBarMetrics.itemWidth(count = 4, windowWidth = 360.dp))
   }
+
+  @Test
+  fun askNavigatorButtonFitsBesideFourTabsOnNarrowPhones() {
+    // the 64dp circle and its 8dp gap leave 232dp for four items on a 360dp phone.
+    assertEquals(58.dp, FloatingTabBarMetrics.itemWidth(count = 4, windowWidth = 360.dp, launcher = true))
+    val group = 58.dp * 4 + FloatingTabBarMetrics.gap * 3 + FloatingTabBarMetrics.padding * 2 + FloatingTabBarMetrics.launcherGap + FloatingTabBarMetrics.height
+    assertEquals(360.dp - FloatingTabBarMetrics.minOffset * 2, group)
+  }
+
+  @Test
+  fun askNavigatorButtonKeepsFullItemsWhenThereIsRoom() {
+    assertEquals(88.dp, FloatingTabBarMetrics.itemWidth(count = 4, windowWidth = 600.dp, launcher = true))
+  }
 }

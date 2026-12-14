@@ -1,6 +1,20 @@
 package app.navigator.ui.navigation
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.layout.Row
+import app.navigator.LocalAppContainer
+import app.navigator.ui.ask.AskLauncherButton
+import app.navigator.ui.ask.AskNavigatorHost
+import app.navigator.ui.ask.AskNavigatorState
+import app.navigator.ui.ask.LocalAskContextTracker
+import app.navigator.ui.ask.LocalAskNavigator
+import app.navigator.ui.theme.Motion
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.fadeIn
@@ -101,6 +115,9 @@ fun MainTabView(router: AppRouter = LocalAppRouter.current) {
     },
   )
   val sceneState = rememberSceneState(entries, listOf(SinglePaneSceneStrategy()), onBack = onBack)
+  // ask navigator floats over every page; title pages report what they show to its tracker.
+  val ask = remember { AskNavigatorState() }
+  val askBlur = rememberBlurTarget()
   val navigationState = rememberSceneEventState(sceneState)
   // a back gesture reaches navigation 3 only once the push or pop on screen has settled.
   SettledBackHandler(
@@ -109,17 +126,30 @@ fun MainTabView(router: AppRouter = LocalAppRouter.current) {
     settled = { previews.settled((backStack.lastOrNull() as? RoutePush)?.id) },
     onBack = onBack,
   )
-  Box(Modifier.fillMaxSize()) {
-    NavDisplay(
-      sceneState = sceneState,
-      navigationEventState = navigationState,
-      modifier = Modifier.fillMaxSize(),
-      transitionSpec = { PageTransitions.push(reduceMotion) },
-      popTransitionSpec = { PageTransitions.pop(reduceMotion) },
-      predictivePopTransitionSpec = { PageTransitions.predictivePop() },
-    )
-    // a page a gesture took away finishes leaving here, after navigation 3 has dropped it.
-    leaving.Overlay(reduceMotion)
+  CompositionLocalProvider(LocalAskNavigator provides ask, LocalAskContextTracker provides ask.tracker) {
+    Box(Modifier.fillMaxSize()) {
+      Box(
+        Modifier
+          .fillMaxSize()
+          // the overlay's glass samples the pages; they record only while it is up, as the menus do.
+          .then(if (ask.isPresented) Modifier.blurTarget(askBlur) else Modifier)
+          // talkback stays in the overlay while it is up.
+          .then(if (ask.isPresented) Modifier.semantics { hideFromAccessibility() } else Modifier),
+      ) {
+        NavDisplay(
+          sceneState = sceneState,
+          navigationEventState = navigationState,
+          modifier = Modifier.fillMaxSize(),
+          transitionSpec = { PageTransitions.push(reduceMotion) },
+          popTransitionSpec = { PageTransitions.pop(reduceMotion) },
+          predictivePopTransitionSpec = { PageTransitions.predictivePop() },
+        )
+        // a page a gesture took away finishes leaving here, after navigation 3 has dropped it.
+        leaving.Overlay(reduceMotion)
+      }
+      // above the tab bar and pushed pages; the player draws above the whole shell in RootView.
+      AskNavigatorHost(ask, askBlur, router)
+    }
   }
 }
 
@@ -169,6 +199,7 @@ private data object ShellRoot
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TabsHost(router: AppRouter) {
+  val reduceMotion = NavigatorTheme.reduceMotion
   // read here, not captured by the entry: the entry is reused while only the tab changes.
   val tab by router.tab.collectAsStateWithLifecycle()
   val palette = NavigatorTheme.palette
@@ -182,6 +213,17 @@ private fun TabsHost(router: AppRouter) {
   // the bar would ride up on the keyboard; search needs that room for results.
   val keyboardVisible = WindowInsets.isImeVisible
   val tabs = AppTab.entries
+  // ask navigator's round button beside the bar, as ios puts it at the bar's trailing end.
+  val container = LocalAppContainer.current
+  val ask = LocalAskNavigator.current
+  val askEnabled by container.appSettings.askNavigatorEnabled.collectAsStateWithLifecycle()
+  val askAvailability by container.askEngines.availability.collectAsStateWithLifecycle()
+  val showsAsk = ask != null && askEnabled && askAvailability.showsLauncher
+  val itemWidth by animateDpAsState(
+    FloatingTabBarMetrics.itemWidth(tabs.size, metrics.width, launcher = showsAsk),
+    if (reduceMotion) snap() else Motion.segment(),
+    label = "tab item width",
+  )
   // keep visited tabs composed so switching back to Home never remounts the hero or cards.
   var visited by remember { mutableStateOf(setOf(tab)) }
   if (tab !in visited) visited = visited + tab
@@ -229,13 +271,27 @@ private fun TabsHost(router: AppRouter) {
       enter = fadeIn(),
       exit = fadeOut(),
     ) {
-      FloatingTabBar(
-        tabs = tabs,
-        selected = tab,
-        onSelect = router::select,
-        blurTarget = blurTarget,
-        itemWidth = FloatingTabBarMetrics.itemWidth(tabs.size, metrics.width),
-      )
+      // one centered group: the bar, then the button
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        FloatingTabBar(
+          tabs = tabs,
+          selected = tab,
+          onSelect = router::select,
+          blurTarget = blurTarget,
+          itemWidth = itemWidth,
+        )
+        AnimatedVisibility(
+          visible = showsAsk,
+          enter = fadeIn(Motion.reveal()) + if (reduceMotion) EnterTransition.None else scaleIn(Motion.segment(), initialScale = 0.96f),
+          exit = fadeOut(Motion.layerDissolve()) + if (reduceMotion) ExitTransition.None else scaleOut(Motion.segment(), targetScale = 0.96f),
+        ) {
+          AskLauncherButton(
+            onClick = { ask?.open() },
+            blurTarget = blurTarget,
+            modifier = Modifier.padding(start = FloatingTabBarMetrics.launcherGap),
+          )
+        }
+      }
     }
   }
 }
