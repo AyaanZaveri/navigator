@@ -5,9 +5,13 @@ import { NUVIO_SESSION_COOKIE, nuvioNeedsRefresh, readNuvioSession, refreshNuvio
 import { SESSION_SECONDS } from "@/lib/server/session";
 import { cookieRequiresHttps } from "@/lib/cookie-policy";
 import { JELLYFIN_COOKIE, readJellyfinSession } from "@/lib/server/jellyfin/session";
+import { isBlockedBot } from "@/lib/blocked-bots";
 
 export async function proxy(request: NextRequest) {
     const path = request.nextUrl.pathname;
+    if (isBlockedBot(request.headers.get("user-agent"))) {
+        return new NextResponse(null, { status: 403 });
+    }
     // Workbenches are local development tools, not signed-in app features.
     if (path === "/states" || path.startsWith("/states/")) {
         const local = ["localhost", "127.0.0.1", "[::1]"].includes(request.nextUrl.hostname);
@@ -89,8 +93,9 @@ export const config = {
      * - api (API routes)
      * - _next (Next.js internals)
      * - _vercel (Vercel analytics/speed-insights scripts)
+     * - robots.txt (crawlers must read it to learn they are not welcome)
      * Public assets are enumerated above; a dot in a media ID must not bypass authentication.
      */
-        "/((?!api|_next|_vercel).*)",
+        "/((?!api|_next|_vercel|robots.txt).*)",
     ],
 };

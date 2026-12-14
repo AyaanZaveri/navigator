@@ -64,7 +64,7 @@ async function main() {
     cookie = written[0][1];
     assert.equal((await auth.getAuthData()).stremio.authKey, 'login-private-key');
     const proxy = load('proxy.ts', { 'next/server': { NextResponse: { next: () => ({ status: 200 }), redirect: url => ({ status: 307, url }) } }, '@/lib/server/session': session }, globals).proxy;
-    const page = (pathname, value) => ({ nextUrl: new URL(pathname, 'https://navigator.example'), cookies: { get: () => value ? { value } : undefined } });
+    const page = (pathname, value) => ({ nextUrl: new URL(pathname, 'https://navigator.example'), headers: new Headers(), cookies: { get: () => value ? { value } : undefined } });
     for (const path of ['/settings', '/settings/connections', '/settings/playback', '/settings/about/private', '/addons', '/library/private', '/movie/tt123.json', '/series/tmdb:20/extra', '/person/not-an-id', '/person/7/private']) {
         const response = await proxy(page(path, '{}'));
         assert.equal(response.url.pathname, '/');

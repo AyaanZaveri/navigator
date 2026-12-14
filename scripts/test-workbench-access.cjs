@@ -21,11 +21,15 @@ async function main() {
         }, globals);
         for (const path of workbenches) {
             for (const origin of ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://[::1]:3000', 'https://navigator.example']) {
-                const request = { nextUrl: new URL(path, origin), cookies: { get: () => ({ value: 'signed-in' }) } };
+                const request = { nextUrl: new URL(path, origin), headers: new Headers(), cookies: { get: () => ({ value: 'signed-in' }) } };
                 const local = origin.startsWith('http://');
                 assert.equal((await proxy(request)).status, mode === 'development' && local ? 200 : 404, `${mode} ${origin}${path}`);
             }
         }
+        // known crawlers are refused before any session or route work.
+        const crawler = { nextUrl: new URL('/movie/tmdb:1', 'https://navigator.example'), cookies: { get: () => undefined },
+            headers: new Headers({ 'user-agent': 'meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)' }) };
+        assert.equal((await proxy(crawler)).status, 403);
         if (mode === 'development') assert.equal(layout({ children: 'preview' }), 'preview');
         else assert.throws(() => layout({ children: 'preview' }), /not found/);
     }

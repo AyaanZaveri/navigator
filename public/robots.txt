@@ -1,0 +1,15 @@
+# Navigator is a private app. Crawlers are not welcome.
+# vercel.json and proxy.ts also deny known crawlers by user agent.
+
+# Link previews, so shared links still show a title card.
+User-agent: facebookexternalhit
+User-agent: Twitterbot
+User-agent: Discordbot
+User-agent: Slackbot
+User-agent: TelegramBot
+User-agent: WhatsApp
+User-agent: LinkedInBot
+Allow: /
+
+User-agent: *
+Disallow: /

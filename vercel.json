@@ -2,12 +2,311 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "routes": [
     {
-      "src": "^/(movie|series|person)/[^/]+/?$",
+      "src": "^/(?!robots\\.txt$).*$",
       "has": [
         {
           "type": "header",
           "key": "user-agent",
-          "value": ".*(GPTBot|ElevenlabsCrawler).*"
+          "value": {
+            "re": "(?i)^.*(?:bot\\b|bot[/_;:-]|crawl|spider|scrap(?:e|er|ing|y)|slurp|archiver|indexer|fetcher|headless|phantomjs|puppeteer|playwright|selenium|webdriver|lighthouse|pagespeed|ptst/).*$"
+          }
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:facebookexternalhit|facebot|twitterbot|discordbot|slackbot|slack-imgproxy|telegrambot|whatsapp|linkedinbot|redditbot|skypeuripreview|iframely|embedly|mastodon\\/|bluesky cardyb|vercel|cubot).*$"
+          }
+        }
+      ],
+      "mitigate": {
+        "action": "deny"
+      }
+    },
+    {
+      "src": "^/(?!robots\\.txt$).*$",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:(^| )sentry\\/|[aA]cunetix|[cC]ludo|[dD]ir[Bb]uster|[pP]ingdom|[Xx]panse|\\bAgentTimes\\b|\\bAGI Agent\\b|\\bAIWebIndex\\b|\\bamazon-kendra\\b|\\bamazon-QBusiness\\b|\\bAmazonBuyForMe\\b|\\bAmzn-User\\b|\\banthropic-ai\\b|\\bAwario\\b|\\bbigsur\\.ai\\b|\\bCartAI Agentic Commerce\\b|\\bChatGPT Agent\\b|\\bChatGPT-User\\b|\\bClaude-Agent\\b|\\bClaude-Code\\b|\\bClaude-User\\b|\\bClaude-Web\\b|\\bCloudflare-AutoRAG\\b|\\bcohere-ai\\b|\\bCotoyogi\\b|\\bExaUser\\b|\\bGemini-Deep-Research\\b|\\bGoogle-Agent\\b|\\bGoogle-Extended\\b|\\bGoogle-Firebase\\b|\\bGoogle-Gemini-CLI\\b|\\bGoogle-GeminiNotebook\\b|\\bGoogle-NotebookLM\\b|\\bGoogleAgent-Mariner\\b|\\bGoogleAgent-URLContext\\b|\\bGoogleOther-Image\\b|\\bGoogleOther-Video\\b|\\bGoogleOther\\b|\\bGrokAppAndroid\\b|\\bHatchFeed\\b|\\bimg2dataset\\b|\\bKimi-Agent\\b|\\bKimi-User\\b|\\blaion-huggingface-processor\\b|\\bLAIONDownloader\\b|\\bLightpanda\\b|\\bLiner-User\\b|\\bManus-User\\b|\\bMeta-ExternalAgent\\b|\\bMiniMaxAgent\\b).*$"
+          }
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:facebookexternalhit|facebot|twitterbot|discordbot|slackbot|slack-imgproxy|telegrambot|whatsapp|linkedinbot|redditbot|skypeuripreview|iframely|embedly|mastodon\\/|bluesky cardyb|vercel|cubot).*$"
+          }
+        }
+      ],
+      "mitigate": {
+        "action": "deny"
+      }
+    },
+    {
+      "src": "^/(?!robots\\.txt$).*$",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:\\bMistralAI-Index\\b|\\bMistralAI-Training\\b|\\bMistralAI-User\\/1\\.0\\b|\\bMistralAI-User\\b|\\bMozilla-Tabstack\\b|\\bnewsai\\b|\\bNotebookLM\\b|\\bNovaAct\\b|\\bomgili\\b|\\bopencode\\b|\\bpanscient\\.com\\b|\\bPanscient\\b|\\bPayhawk Invoice Fetching Agent\\b|\\bPerplexity-User\\b|\\bPoggio-Citations\\b|\\bqodercli\\b|\\bShap-User\\b|\\bSofya-User\\b|\\bSunriseTranscriptionReach\\b|\\bTwinAgent\\b|\\bUseAI\\b|\\bwebzio-extended\\b|\\bxAI-Grok\\b|\\bYandexAdditional\\b|^BW\\/|^Silk\\/|008\\/|2ip\\.ru|7Siters|A360-Search|abuse\\.xmco\\.fr|AccessStatus|acoonbot|Acquia optimize|ActiveComply|adbeat\\.com|Adidxbot|ADmantX|AdminLabs|adscanner|Adventurer|AIManagedAgents-Agent|air\\.ai\\/scanning|AISearchBot|AlertSite|alexa site audit|alienfarm|AllAfrica|allOrigins|Amazon-Bedrock-AgentCore-Browser|AmazonBuyForMe|Amzn-User|Anchor Browser|Anomura|anthropic-ai|antibot|APIs-Google|AppEngine-Google|AppInsights|AppSiteAssociation|arabot|Aragog\\/).*$"
+          }
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:facebookexternalhit|facebot|twitterbot|discordbot|slackbot|slack-imgproxy|telegrambot|whatsapp|linkedinbot|redditbot|skypeuripreview|iframely|embedly|mastodon\\/|bluesky cardyb|vercel|cubot).*$"
+          }
+        }
+      ],
+      "mitigate": {
+        "action": "deny"
+      }
+    },
+    {
+      "src": "^/(?!robots\\.txt$).*$",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:Archive-It|ArchiveBox|Asana\\/|asnriskscorer|Attracta|Authory|Autoconfig Test from USTC|Azure Traffic Manager|backlinkcrawler|Bad Neighborhood Header Detector|BDFetch|BestChange|betaBot|BIGLOTRON|bigsur\\.ai|BinaryCanary|binlar|Bitbucket-Webhooks|bitdiscovery|Blackboard|Blackbox Exporter\\/|BlackDuck-FD|Bling ERP|BlingERP|Blockaid|Bloglines|Blogtrottr|BlogVault|botify|BotPoke|brainobot|BrandVerity|Brandwatch|brokenlinkcheck\\.com|BUbiNG|Buck\\/|Bugsnag|Bushbaby|Butterfly|Buttondown|BW\\/|CapitalOneShopping|CapsuleChecker|careerbot|Catchpoint|caveman-hunter|CensysInspect\\/|centuryb\\.o\\.t9|centurybot|CERT PL|CertChief|channable|Charlotte|check_http|CheckHost|Checkly|Chirp|gotosocial|Chrome Privacy Preserving Prefetch Proxy|CirrusExplorer|citeseerxbot|Citoid|Claude-User|CloudFlare-AlwaysOnline|Cloudflare-AutoRAG|cloudflare-csup|Cloudflare-Custom-Hostname-Verification|Cloudflare-Healthchecks).*$"
+          }
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:facebookexternalhit|facebot|twitterbot|discordbot|slackbot|slack-imgproxy|telegrambot|whatsapp|linkedinbot|redditbot|skypeuripreview|iframely|embedly|mastodon\\/|bluesky cardyb|vercel|cubot).*$"
+          }
+        }
+      ],
+      "mitigate": {
+        "action": "deny"
+      }
+    },
+    {
+      "src": "^/(?!robots\\.txt$).*$",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:CloudFlare-Prefetch|Cloudflare-Radar-Scanner|Cloudflare-SpeedTest|Cloudflare-SSLDetector|Cloudflare-Stream-Hook|Cloudflare-Stream-Webhook|Cloudflare-Traffic-Manager|Cloudflare-Validator|CloudflareRadarURLScanner|Cloudtrellis|CMSChecker|coccoc|Code\\/1\\.|cohere-ai|Collapsify|collection@infegy\\.com|CommaFeed|content crawler spider|contentkingapp|cookie-maestro|CookieHubScan|CookieHubVerify|Corporama matcher|Cozi-iCalendar-FeedReader|Crazy Egg|Criticalcss\\.com|cron-job\\.org|Cronless|crusty\\/|CrystalSemanticsBot|Current[\\s\\S]*RSS Reader|CyotekWebCopy|cypex\\.ai\\/scanning|DareBoost|Dark Visitor|Datadog Agent|Datadog( |\\/)Synthetic|DatadogSynthetics|Datafeedwatch|Datanyze|Dataprovider\\.com|Daum\\/|daumoa|Dead Link Checker|deadlinkchecker|Determ|DeuSu\\/|developers\\.google\\.com\\/\\+\\/web\\/snippet|Devin|Digg Deeper|DigiCert DCV|DigitalOcean Uptime Probe|Disqus|Dlc\\/|DMBrowser|DNSScanner).*$"
+          }
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:facebookexternalhit|facebot|twitterbot|discordbot|slackbot|slack-imgproxy|telegrambot|whatsapp|linkedinbot|redditbot|skypeuripreview|iframely|embedly|mastodon\\/|bluesky cardyb|vercel|cubot).*$"
+          }
+        }
+      ],
+      "mitigate": {
+        "action": "deny"
+      }
+    },
+    {
+      "src": "^/(?!robots\\.txt$).*$",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:Do Not Track Verifier|Domains Project\\/|Dotcom-Monitor|downnotifier\\.com|DowntimeDetector\\/|DrataAutopilot|DreamHost Data Team|drupact|ds9|EasyBib AutoCite|easybill-ImportManager|EasyCron\\/|easyDNS Monitoring|ec2linkfinder|EdgeWatch|edisterbot|elisabot|elmah\\.io Uptime Monitoring|EmailWolf|eMoney Advisor|europarchive\\.org|evc-batch|ExodusMovement|Ezgif|EZID|facebookcatalog\\/|FastDAST|FediIndex|FediList Agent|Fedineko|fedoraplanet|Feed Image Audit|Feedbin|FeedBurner|Feeder \\/|feeder\\.co|FeedFlow|FeedValidator|Feedwind|Fetch\\/|Fever|findlink|findthatfile|FirmoGraph|FlipboardRSS|fluffy|Fluid|Foregenix|Funnelback|g00g1e\\.net|gdnplus\\.com|GeedoProductSearch|GeedoShopProductFinder|Gemini-Deep-Research|Genieo|Ghost Inspector|GIFTEDVISITOR SCAN|Gigablast|GlobalWebSearch|gnam gnam spider|GoDaddy-UptimeMonitoring|Google Favicon|Google Trust Services|Google-Ads-Conversions|Google-AdWords-Express).*$"
+          }
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:facebookexternalhit|facebot|twitterbot|discordbot|slackbot|slack-imgproxy|telegrambot|whatsapp|linkedinbot|redditbot|skypeuripreview|iframely|embedly|mastodon\\/|bluesky cardyb|vercel|cubot).*$"
+          }
+        }
+      ],
+      "mitigate": {
+        "action": "deny"
+      }
+    },
+    {
+      "src": "^/(?!robots\\.txt$).*$",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:Google-Agent|Google-Apps-Script|Google-Certificates-Bridge|Google-Gemini-CLI|Google-InspectionTool|Google-NotebookLM|Google-PhysicalWeb|Google-Safety|Google-Site-Verification|Google-Structured-Data-Testing-Tool|Google-Trust-Services\\/|google-xrawler|GoogleAgent-Mariner|GoogleAssociationService\\/|GoogleAssociationService$|GoogleDocs|GoogleOther|GoogleStackdriverMonitoring|GoPay|GotSiteMonitor\\.com|Grammarly\\/|GroupHigh\\/|gslfbot|GTmetrix|HappyWing|Hardenize|hCardValidator|Hello World|heritrix|Honeybadger Uptime Check|HostTracker\\/|Hotjar|HTTP Banner Detection|https:\\/\\/developers\\.cloudflare\\.com\\/security-center\\/|HubSpot|Hydrozen\\.io|Hype Machine\\/|ichiro|IDG\\/EU|IFTTT\\/|ImageMind|img2dataset|imgproxy\\/|Impact\\.com Agent|Indy Library|InfoSifter|Innologica|inoreader|Instapaper\\/|InstaWP|Integromat\\/|intelium_bot|InterfaxScanBot|InternetMeasurement|internetVista monitor).*$"
+          }
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:facebookexternalhit|facebot|twitterbot|discordbot|slackbot|slack-imgproxy|telegrambot|whatsapp|linkedinbot|redditbot|skypeuripreview|iframely|embedly|mastodon\\/|bluesky cardyb|vercel|cubot).*$"
+          }
+        }
+      ],
+      "mitigate": {
+        "action": "deny"
+      }
+    },
+    {
+      "src": "^/(?!robots\\.txt$).*$",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:ip-web-crawler\\.com|ips-agent|iskanie|iubenda-radar\\/|jetmon\\/|Jumio|jyxobot|kaikki\\.org-digital-archive|keycdn-tools\\/|Keydrop\\.io|Klaviyo\\/|Known Agent|l9explore|l9scan|LAC_IAHarvester|laion-huggingface-processor|lb-spider|LegalMonster|Let's Encrypt|Library Of Congress Web Archiving|LinkAce\\/|linkdex|linkReader\\/|LinkTiger|LinkWalker\\/|lipperhey|loc\\.gov\\/programs\\/web-archiving|LogicMonitor|lssbot|lssrocketcrawler|ltx71|Luminator-robots|MaCoCu|Magellan|magicsearchdev\\/|MagpieRSS|mail\\.ru|MailChimp|MainWP\\/|Make\\/|ManageWP|Manus-User|MarketGoo\\/|MarketingMiner|masscan|MatchorySearch|MB-LinkChecker|Mediapartners \\(Googlebot\\)|Mediapartners-Google|MediavineMetadataParser\\/|MegaIndex|MeltwaterNews|meta-externalads\\/|MetaInspector|MetaURI|Metorik|Miniature\\.io\\/|Miniflux\\/|mirrorweb\\.com|MistralAI-User|MixnodeCache\\/|ModatScanner|ModularConnector\\/|Mollie HTTP client|monitis -|MonitoRSS\\/).*$"
+          }
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:facebookexternalhit|facebot|twitterbot|discordbot|slackbot|slack-imgproxy|telegrambot|whatsapp|linkedinbot|redditbot|skypeuripreview|iframely|embedly|mastodon\\/|bluesky cardyb|vercel|cubot).*$"
+          }
+        }
+      ],
+      "mitigate": {
+        "action": "deny"
+      }
+    },
+    {
+      "src": "^/(?!robots\\.txt$).*$",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:MonSpark\\/|montastic-monitor|MontasticMonitor|MonTools\\.com|Moreover|msrbot|MuckRack|MxToolbox|nbertaupete95|Nessus|NetAPI|Netcraft SSL Server Survey|Netcraft Web Server Survey|NetcraftSurveyAgent|netresearchserver|NetShelter ContentScan|NetSystemsResearch|Netumo|netumo|NETVIGIE|New York Times Newsgathering|NewRelicSynthetics|newsai\\/|NewsNow\\/|NextCloud|NicheIndex|niki-bot|Nikto|Nitro-|NLNZ_IAHarvester|Nmap Scripting Engine|NodePing|Noibu|Nooshub\\/|Novaact\\/|Novellum|Nuzzel|nvdorz|ObservePoint|Odin;|OhDear\\/|omgili|Omnisend\\/|OneTrust|Online Domain Tools|opencode-smartfetch|OpenGraphCheck|openindexspider|OpenRSS|OpenVAS|Optimizer\\)|outbrain|OutsellURLValidator|Overcast\\/|Owler \\(ows\\.eu|OWLer-W|page-preview-tool|page2rss|PagePeeker\\/|PageThing|Panopta|panscient|PayPal\\/|PDF24 URL To PDF|Penthouse Critical Path CSS Generator|Perplexity-User|PerplexityUser|PingAdmin\\.Ru\\/|pingping\\.io\\/).*$"
+          }
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:facebookexternalhit|facebot|twitterbot|discordbot|slackbot|slack-imgproxy|telegrambot|whatsapp|linkedinbot|redditbot|skypeuripreview|iframely|embedly|mastodon\\/|bluesky cardyb|vercel|cubot).*$"
+          }
+        }
+      ],
+      "mitigate": {
+        "action": "deny"
+      }
+    },
+    {
+      "src": "^/(?!robots\\.txt$).*$",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:Pixalate\\.com|PlayStore-Google|PocketCasts\\/|PocketParser|PodchaserParser|Podimo|Poduptime|Poggio-Citations|postrank|Potions\\/|PR-CY\\.RU|PrintFriendly\\.com|Pro-Sitemaps\\/|ProbelySPDR\\/|ProjectShield-UrlCheck|Protopage\\/|proximic|PRTG Network Monitor|PS_Daily\\/|pulsetic\\.com|purebot|PWABuilderHttpAgent|Qualys|Qwantify|Rackspace Monitoring\\/|Readable\\/|Recurly Webhooks\\/|Reelevant\\/|remove\\.bg\\/|researchscan\\.comsys\\.rwth-aachen\\.de|Retool\\/|RetrevoPageAnalyzer|RetroListeCOM\\/|RevvimGort\\/|reward-gateway|Riddler \\(http:\\/\\/riddler\\.io|Rigor\\)|Rivva|RobotsChecker\\/|RSiteAuditor|rss-parser|RSSAPI\\/|RuxitSynthetic|Sansec Security Monitor\\/|Schema-Markup-Validator|ScooterZA|Scope3|ScoutJet|scribdbot|Scrubby|search\\.marginalia\\.nu|Searcherweb|Searcherxweb|SearchExpress|SecurityHeaders|semantic-visions|SendGrid Event API|seo4ajax\\.com|seoLyt|SeoSiteCheckup|SequelWP).*$"
+          }
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:facebookexternalhit|facebot|twitterbot|discordbot|slackbot|slack-imgproxy|telegrambot|whatsapp|linkedinbot|redditbot|skypeuripreview|iframely|embedly|mastodon\\/|bluesky cardyb|vercel|cubot).*$"
+          }
+        }
+      ],
+      "mitigate": {
+        "action": "deny"
+      }
+    },
+    {
+      "src": "^/(?!robots\\.txt$).*$",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:Server Density Service Monitoring|ServerDensity|SFDC-Callout\\/|Shopify-Captain-Hook|ShortPixel|Silktide|SimplePie|SinceraSyntheticUser\\/|Sindup|Site24x7|sitebulb|siteexplorer\\.info|Siteimprove\\.com|SiteLock|SiteSearch360\\/|SiteSucker|SiteUptime\\.com|Snacktory|Snipcart\\/|Software-Security-Research|solarwinds\\/|Sonic|Sora POS\\/|SottopopNone|SparkPost|SparkShipping|Spawning-AI|Specificfeeds|splash Version\\/|Splunk|sqlmap|SQWatcher|SSL Labs \\(https:\\/\\/www\\.ssllabs\\.com|SSL Labs$|Stape\\/|StartpagePrivateImageProxy\\/|StatistikAustria\\/|StatusCake|Stripe\\/|Sucuri|summify|sv-watchagent|Svix-Webhooks\\/|SwifteqLinkChecker|Swisscows|synthetic-monitoring-agent\\/|Sysomos|tagoobot|tchelebi\\/|Teoma|Termly|TerraCotta|Test Certificate Info|TestLocally\\/|TestURI|TextRazor|The Knowledge AI|TheInternetSearchx|theoldreader\\.com|Thinklab|ThousandEyes|Tiny Tiny RSS|TLS tester|toplistbot|Traackr\\.com|Trae\\/).*$"
+          }
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:facebookexternalhit|facebot|twitterbot|discordbot|slackbot|slack-imgproxy|telegrambot|whatsapp|linkedinbot|redditbot|skypeuripreview|iframely|embedly|mastodon\\/|bluesky cardyb|vercel|cubot).*$"
+          }
+        }
+      ],
+      "mitigate": {
+        "action": "deny"
+      }
+    },
+    {
+      "src": "^/(?!robots\\.txt$).*$",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:Trellis-Services|TrendsmapResolver|trentwil\\.es|Trove|Trustly\\/|TSM-turingos|TTD-Content|Turnitin|Tweakers|tweetedtimes|twengabot|TwinAgent|Twingly|TwinWaveScanner|Twurly|UASlinkChecker\\/|UGAResearchAgent|um-FC|um-IC|um-LN|Unshorten\\.It\\!|upday\\/|updown\\.io|Upflow|Uptime-Kuma|Uptime\\/|uptimedoctor|UptimeStatistics|Uptimia|uptrends|Urlcheckr\\/|useeBookChecker\\/|UsineNouvelleCrawler|Validator\\.nu|VaultPress|vercel-screenshot|Verity\\/|virustotal|visionheight\\.com\\/scan|vu-server-health-scanner\\/|W3C_CSS_Validator|W3C_I18n-Checker|W3C_Unicorn|W3C_Validator|W3C-checklink|W3C-mobileOK|Watchful|WatchMouse|watchTowr|wbsearchbot|Web Measure\\/|Web Screen Service By hyperhost|web-archive-net\\.com\\.bot|WebCapture|WebCEO Online\\/|webcompanycrawler|WebCopier|WebDataStats|Webflow|webmon|WebsiteOps|websitepulse|WebSniffer\\/|WEDOS OnLine|WepchSearchEngine|WeSEE:Search|WhatsMyIP\\.org|WhatWeb\\/).*$"
+          }
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:facebookexternalhit|facebot|twitterbot|discordbot|slackbot|slack-imgproxy|telegrambot|whatsapp|linkedinbot|redditbot|skypeuripreview|iframely|embedly|mastodon\\/|bluesky cardyb|vercel|cubot).*$"
+          }
+        }
+      ],
+      "mitigate": {
+        "action": "deny"
+      }
+    },
+    {
+      "src": "^/(?!robots\\.txt$).*$",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:Wheregoes\\.com|wheresitup\\.com\\/|WJHRO\\/|wmtips\\.com\\/|wocbot|woorankreview\\/|WordPress\\.com;|WordPress\\/|Wordup-1|WordupInfoSearch|workona-favicon-service\\/|WP Time Capsule|WPMU DEV Hub|WPMUDEV Uptime Monitor|WPScan|WPSec\\/|WPUmbrella|WTotem|Xenu Link Sleuth|XML Sitemaps Generator|Y!J|Yahoo Ad monitoring|YahooCacheSystem|yandex\\.com\\/bots|YLT Chrome|YokoyGroupAG\\/|Zabbix|Zendesk Webhook|zgrab|ZmEu|ZoomInfo-|ZoteroTranslationServer\\/WMF).*$"
+          }
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": "(?i)^.*(?:facebookexternalhit|facebot|twitterbot|discordbot|slackbot|slack-imgproxy|telegrambot|whatsapp|linkedinbot|redditbot|skypeuripreview|iframely|embedly|mastodon\\/|bluesky cardyb|vercel|cubot).*$"
+          }
         }
       ],
       "mitigate": {

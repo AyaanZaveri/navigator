@@ -158,7 +158,7 @@ Generate a secret with `openssl rand -hex 32`. Save the result as `NAVIGATOR_SES
 
 For a Node.js deployment, run `npm run build` and then `npm start`.
 
-[Environment variables](.env.example) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Session configuration](docs/security-hardening.md#session-configuration) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Cloudflare Workers](docs/cloudflare.md) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Vercel analytics](docs/vercel-analytics.md)
+[Environment variables](.env.example) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Session configuration](docs/security-hardening.md#session-configuration) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Cloudflare Workers](docs/cloudflare.md) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Vercel analytics](docs/vercel-analytics.md) &nbsp; <img src="docs/media/dot.svg" width="4" height="4" align="absmiddle" alt=""> &nbsp; [Crawler blocking](docs/bot-blocking.md)
 
 </details>
 

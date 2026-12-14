@@ -39,6 +39,8 @@ function load(file, dependencies = {}, globals = {}) {
       if (/\.css$/.test(name)) return { default: new Proxy({}, { get: (_, key) => typeof key === 'string' && key !== '__esModule' && key !== 'then' ? key : undefined }) };
       if (name.startsWith('@/') || name.startsWith('.')) {
         const base = name.startsWith('@/') ? path.resolve(name.slice(2)) : path.resolve(path.dirname(file), name);
+        // JSON modules are data, as the Next.js bundler reads them.
+        if (base.endsWith('.json') && fs.existsSync(base)) return JSON.parse(fs.readFileSync(base, 'utf8'));
         const resolved = [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`].find(candidate => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
         if (resolved) return load(resolved, dependencies, globals);
       }
