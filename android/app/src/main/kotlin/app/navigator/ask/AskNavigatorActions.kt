@@ -8,7 +8,6 @@ import app.navigator.core.AskEpisodeMatcher
 import app.navigator.core.AskTitleFacts
 import app.navigator.core.AskTitleMatcher
 import app.navigator.core.AskTitleQuery
-import app.navigator.core.AskToolActions
 import app.navigator.core.AskToolReply
 import app.navigator.core.CatalogEntry
 import app.navigator.core.CatalogKind
@@ -51,19 +50,19 @@ class AskNavigatorActions(
   private val app: AppModel,
   private val settings: AppSettings,
   private val metadataSettings: MetadataSettings,
-  val context: AskContext,
-) : AskToolActions {
+  override val context: AskContext,
+) : AskConversationActions {
   /** Shows a status line, such as "Finding “Dune”", while a tool works. */
-  var onActivity: (String?) -> Unit = {}
+  override var onActivity: (String?) -> Unit = {}
 
   /**
    * Shows a title as soon as a tool picks it, so its card lands while the
    * model is still working, before the reply text below it.
    */
-  var onPicked: (CatalogEntry) -> Unit = {}
+  override var onPicked: (CatalogEntry) -> Unit = {}
 
   /** Closes the overlay and goes to the destination. */
-  var onDestination: (AskDestination) -> Unit = {}
+  override var onDestination: (AskDestination) -> Unit = {}
 
   /**
    * Titles the tools picked during one reply. The reply shows them as
@@ -76,7 +75,7 @@ class AskNavigatorActions(
 
   private val service: JellyfinService? get() = app.service.value
 
-  fun takePicked(): List<CatalogEntry> {
+  override fun takePicked(): List<CatalogEntry> {
     val taken = picked.toList()
     picked.clear()
     return taken
@@ -242,7 +241,7 @@ class AskNavigatorActions(
 
   // MARK: destinations
 
-  fun open(entry: CatalogEntry) {
+  override fun open(entry: CatalogEntry) {
     // the catalog page swaps itself for the library page when the server
     // has the title, as a Search result does
     onDestination(AskDestination(Route.CatalogTitle(entry), artwork = catalogTitleArtwork(entry.title)))

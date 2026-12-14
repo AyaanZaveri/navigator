@@ -3,6 +3,7 @@ package app.navigator.ask
 import android.content.res.Resources
 import app.navigator.R
 import app.navigator.core.AskNavigatorModel
+import app.navigator.core.AskToolActions
 import app.navigator.core.CatalogEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -12,6 +13,30 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/**
+ * What the conversation needs from the app side of the tools.
+ * [AskNavigatorActions] is the real one; tests use a fake.
+ */
+interface AskConversationActions : AskToolActions {
+  /** The title on screen when Ask Navigator opened. */
+  val context: AskContext
+
+  /** Shows a status line, such as "Finding “Dune”", while a tool works. */
+  var onActivity: (String?) -> Unit
+
+  /** Shows a title as soon as a tool picks it. */
+  var onPicked: (CatalogEntry) -> Unit
+
+  /** Closes the overlay and goes to the destination. */
+  var onDestination: (AskDestination) -> Unit
+
+  /** The titles the tools picked since the last call, which it clears. */
+  fun takePicked(): List<CatalogEntry>
+
+  /** Opens a title's page, as a result row's tap does. */
+  fun open(entry: CatalogEntry)
+}
 
 /**
  * One Ask Navigator conversation with an on-device model, ported from
@@ -27,10 +52,18 @@ import kotlinx.coroutines.launch
  */
 class AskNavigatorConversation(
   private val engine: AskEngine,
-  val actions: AskNavigatorActions,
+  val actions: AskConversationActions,
   private val scope: CoroutineScope,
-  private val resources: Resources,
+  /** Reads a string resource; a seam so JVM tests run without Android resources. */
+  private val text: (Int) -> String,
 ) : AutoCloseable {
+  constructor(
+    engine: AskEngine,
+    actions: AskConversationActions,
+    scope: CoroutineScope,
+    resources: Resources,
+  ) : this(engine, actions, scope, resources::getString)
+
   private val _messages = MutableStateFlow<List<AskMessage>>(emptyList())
 
   /** The transcript, oldest first. */
@@ -150,7 +183,7 @@ class AskNavigatorConversation(
       }
       update(reply.id) { it.copy(text = message(error.reason)) }
     } catch (_: Exception) {
-      update(reply.id) { it.copy(text = resources.getString(R.string.ask_error_failed)) }
+      update(reply.id) { it.copy(text = text(R.string.ask_error_failed)) }
     } finally {
       if (replyID == reply.id) replyID = null
     }
@@ -170,7 +203,7 @@ class AskNavigatorConversation(
   }
 
   private fun message(reason: AskEngineException.Reason): String =
-    resources.getString(
+    text(
       when (reason) {
         AskEngineException.Reason.refused -> R.string.ask_error_refused
         AskEngineException.Reason.busy -> R.string.ask_error_busy
