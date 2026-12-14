@@ -92,6 +92,7 @@ private struct PlayerContent: View {
     @State private var pip = PlayerPictureInPicture()
     #if os(iOS)
     @State private var airPlay = PlayerAirPlayRoutes()
+    @State private var adjustments = PlayerAdjustments()
     #endif
     @State private var sensorHousing: SensorHousingSide?
     /// Distances from the window bottom to the top of the visible title text
@@ -160,8 +161,15 @@ private struct PlayerContent: View {
             pip.stop()
             #if os(iOS)
             airPlay.stop()
+            adjustments.restoreBrightness()
             #endif
         }
+        #if os(iOS)
+        .onChange(of: scenePhase) { _, phase in
+            // brightness is the whole phone's; outside the player it goes back.
+            if phase != .active { adjustments.restoreBrightness() }
+        }
+        #endif
     }
 
     nonisolated private static let stageSpace = "player-stage"
@@ -209,9 +217,16 @@ private struct PlayerContent: View {
                 onTap: { model.surfaceTap() },
                 onDoubleTap: { x in model.surfaceDoubleTap(x: x, width: size.width) },
                 onHoldBegan: { model.beginSpeedBoost() },
-                onHoldEnded: { model.endSpeedBoost() }
+                onHoldEnded: { model.endSpeedBoost() },
+                onSwipeBegan: { adjustments.begin($0) },
+                onSwipe: { adjustments.update(fraction: $0) },
+                onSwipeEnded: { adjustments.end() }
             )
             .accessibilityHidden(true)
+            PlayerVolumeHost(adjustments: adjustments)
+                .frame(width: 1, height: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         #endif
 
@@ -453,6 +468,24 @@ private struct PlayerContent: View {
 
     // MARK: Top bar
 
+    private var adjustKind: PlayerAdjustKind? {
+        #if os(iOS)
+        adjustments.kind
+        #else
+        nil
+        #endif
+    }
+
+    @ViewBuilder private func adjustPill(_ kind: PlayerAdjustKind) -> some View {
+        #if os(iOS)
+        PlayerStatusPill {
+            PlayerAdjustLevel(kind: kind, level: adjustments.level)
+        }
+        .transition(.opacity)
+        .accessibilityHidden(true)
+        #endif
+    }
+
     private func topBar(layout: PlayerLayoutMetrics) -> some View {
         let live = model.firstFrame && !model.failed
         let buffering = live && (model.engine?.isBuffering ?? false)
@@ -502,7 +535,9 @@ private struct PlayerContent: View {
             // (airplay beside picture in picture) does not push it off center
             .overlay {
                 ZStack {
-                    if model.speedBoost {
+                    if let adjusting = adjustKind {
+                        adjustPill(adjusting)
+                    } else if model.speedBoost {
                         PlayerStatusPill {
                             PlayerIconView(icon: .fastForward, size: 15)
                             PlayerStatusText(text: "2× speed")
@@ -518,6 +553,8 @@ private struct PlayerContent: View {
                         .accessibilityIdentifier("player-buffering")
                     }
                 }
+                // a short fade: the level comes and goes with every swipe.
+                .animation(.easeOut(duration: 0.15), value: adjustKind)
                 .frame(maxWidth: .infinity)
                 // clears two 48-point controls on either side
                 .padding(.horizontal, 104)
@@ -780,33 +817,89 @@ private extension PlayerVideoFit {
 /// The video's gesture plane: tap toggles the chrome, a double tap on the
 /// left or right third seeks 10 seconds (the middle plays or pauses), and a
 /// hold plays at 2× until release. The second tap must land within 220 ms,
-/// as in the mobile app. SwiftUI gestures, so the chrome above it takes its
-/// own touches first.
+/// as in the mobile app. A vertical swipe changes brightness on the leading
+/// half and volume on the trailing half. SwiftUI gestures, so the chrome
+/// above it takes its own touches first.
 private struct PlayerGesturePlane: View {
     let onTap: () -> Void
     let onDoubleTap: (Double) -> Void
     let onHoldBegan: () -> Void
     let onHoldEnded: () -> Void
+    let onSwipeBegan: (PlayerAdjustKind) -> Void
+    let onSwipe: (Double) -> Void
+    let onSwipeEnded: () -> Void
 
     @GestureState private var holding = false
     @State private var pendingTap: Task<Void, Never>?
     @State private var lastTap: (time: TimeInterval, x: Double)?
     @State private var holdEndedAt: TimeInterval = 0
+    @State private var holdActive = false
+    @State private var swipe: Swipe = .undecided
+    @State private var size: CGSize = .zero
+
+    private enum Swipe: Equatable {
+        case undecided
+        case adjusting
+        /// A drag that is not a vertical swipe, or began at an edge.
+        case ignored
+    }
+
+    /// Swipes that start this close to the top or bottom edge belong to the
+    /// system (Control Center, notifications, the Home indicator).
+    static let edgeGuard = 44.0
+    /// Travel before a drag counts as a swipe; less stays a tap or a hold.
+    static let swipeSlop = 12.0
 
     var body: some View {
         Color.clear
             .contentShape(Rectangle())
+            .onGeometryChange(for: CGSize.self, of: { $0.size }) { size = $0 }
             .gesture(SpatialTapGesture().onEnded { value in tap(x: value.location.x) })
             .simultaneousGesture(hold)
+            .simultaneousGesture(verticalSwipe)
             .onChange(of: holding) { _, isHolding in
                 if isHolding {
+                    // a swipe already under way keeps the finger; no 2x on top of it.
+                    guard swipe != .adjusting else { return }
                     pendingTap?.cancel()
                     lastTap = nil
+                    holdActive = true
                     onHoldBegan()
-                } else {
+                } else if holdActive {
+                    holdActive = false
                     holdEndedAt = ProcessInfo.processInfo.systemUptime
                     onHoldEnded()
                 }
+            }
+    }
+
+    private var verticalSwipe: some Gesture {
+        DragGesture(minimumDistance: Self.swipeSlop, coordinateSpace: .local)
+            .onChanged { value in
+                switch swipe {
+                case .ignored:
+                    return
+                case .undecided:
+                    let dx = value.translation.width, dy = value.translation.height
+                    let y = value.startLocation.y
+                    guard !holdActive, size.height > 0, abs(dy) > abs(dx),
+                          y > Self.edgeGuard, y < size.height - Self.edgeGuard
+                    else {
+                        swipe = .ignored
+                        return
+                    }
+                    swipe = .adjusting
+                    pendingTap?.cancel()
+                    lastTap = nil
+                    onSwipeBegan(value.startLocation.x < size.width / 2 ? .brightness : .volume)
+                    onSwipe(-dy / size.height)
+                case .adjusting:
+                    onSwipe(-value.translation.height / size.height)
+                }
+            }
+            .onEnded { _ in
+                if swipe == .adjusting { onSwipeEnded() }
+                swipe = .undecided
             }
     }
 

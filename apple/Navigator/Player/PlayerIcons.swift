@@ -26,6 +26,8 @@ import SwiftUI
 /// - pip: `picture-in-picture-2`, chromeIconSize, 2 (mobile has no PiP button)
 /// - skipForward: `skip-forward`, chromeIconSize, 2 (the desktop Next episode
 ///   button; the shared set lacks it, so it draws from `paths`)
+/// - brightness: `sun`, 15, 2; volume / volumeLow / volumeMuted: `volume-2` /
+///   `volume-1` / `volume-x`, 15, 2 (the swipe level pill; drawn from `paths`)
 /// - seekBack / seekForward: not Lucide. Mobile's own `Seek10Icon` drawn on the
 ///   Lucide grid, seekButtonSize * 0.5, 1.75. Keep these paths after the move.
 enum PlayerIcon {
@@ -33,6 +35,7 @@ enum PlayerIcon {
     case captions, captionsOff, listVideo, check, circleHelp, clapperboard, earth, gauge
     case fitScan, fitCrop, fitStretch, pip, skipForward
     case airplay, minus, plus
+    case brightness, volume, volumeLow, volumeMuted
     case seekBack, seekForward
 
     /// The Lucide icon name, or nil for the custom seek glyphs.
@@ -61,6 +64,10 @@ enum PlayerIcon {
         case .airplay: "airplay"
         case .minus: "minus"
         case .plus: "plus"
+        case .brightness: "sun"
+        case .volume: "volume-2"
+        case .volumeLow: "volume-1"
+        case .volumeMuted: "volume-x"
         case .seekBack, .seekForward: nil
         }
     }
@@ -91,7 +98,8 @@ enum PlayerIcon {
         case .seekBack: .seek10Backward
         case .seekForward: .seek10Forward
         // drawn from the path data below: the generated lucide set has only the icons mobile imports
-        case .pip, .skipForward, .airplay, .minus, .plus: nil
+        case .brightness: .sun
+        case .pip, .skipForward, .airplay, .minus, .plus, .volume, .volumeLow, .volumeMuted: nil
         }
     }
 
@@ -160,6 +168,15 @@ enum PlayerIcon {
             ["M5 12h14"]
         case .plus:
             ["M5 12h14", "M12 5v14"]
+        case .brightness:
+            [Self.circle(x: 12, y: 12, radius: 4), "M12 2v2", "M12 20v2", "m4.93 4.93 1.41 1.41", "m17.66 17.66 1.41 1.41",
+             "M2 12h2", "M20 12h2", "m6.34 17.66-1.41 1.41", "m19.07 4.93-1.41 1.41"]
+        case .volume:
+            [Self.speaker, "M16 9a5 5 0 0 1 0 6", "M19.364 18.364a9 9 0 0 0 0-12.728"]
+        case .volumeLow:
+            [Self.speaker, "M16 9a5 5 0 0 1 0 6"]
+        case .volumeMuted:
+            [Self.speaker, "m22 9-6 6", "m16 9 6 6"]
         case .skipForward:
             ["M21 4v16", "M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .01-3.437z"]
         case .seekBack:
@@ -170,6 +187,9 @@ enum PlayerIcon {
              "M7.75 11 9.25 9.5v7", Self.rect(x: 12.25, y: 9.5, width: 4.25, height: 7, radius: 2.125)]
         }
     }
+
+    /// Lucide's speaker body, shared by the volume icons.
+    static let speaker = "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"
 
     static func rect(x: Double, y: Double, width: Double, height: Double, radius: Double) -> String {
         let r = min(radius, width / 2, height / 2)
