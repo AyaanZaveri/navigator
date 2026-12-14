@@ -33,10 +33,12 @@ import kotlin.math.max
  * The launch splash exit. The mark draws back a little, then grows from the
  * play cutout's center so the cutout opens straight into the app. The static
  * splash comes from the theme (`splash_mark_*`); this view takes over its last
- * frame with the same mark, so the handoff does not jump. Then the needle
- * settles like a compass while the play button holds still, the mark draws
- * back, and the cutout opens. iOS runs the same motion in
- * `apple/Navigator/Shell/SplashReveal.swift`; keep the values in step.
+ * frame with the same mark, so the handoff does not jump. iOS runs the same
+ * reveal in `apple/Navigator/Shell/SplashReveal.swift`; keep the values in
+ * step. iOS also settles the needle like a compass while it waits for content.
+ * Android shows the splash only until the app is ready, so a settle here
+ * would only add time; it belongs in the system splash once that can animate
+ * without blinking at the handoff.
  */
 object SplashReveal {
   /** Hands the system splash to the reveal. Call from `onCreate` (android 12+ only). */
@@ -119,16 +121,15 @@ object SplashReveal {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = this@RevealView.shader }
     private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = background }
     private val matrix = Matrix()
-    private val needleMatrix = Matrix()
     private val shapeOnScreen = Path()
     private val cutoutOnScreen = Path()
     private var elapsed = 0f
 
-    /** Set once the app's first frames are done; the motion starts then. */
+    /** Set once the app's first frames are done; the reveal starts then. */
     var ready = false
 
     /**
-     * Runs the settle and the reveal one frame at a time. Each step is capped, so a stalled
+     * Runs the reveal one frame at a time. Each step is capped, so a stalled
      * frame pauses the motion instead of skipping part of it.
      */
     fun play(onEnd: () -> Unit) {
@@ -140,7 +141,7 @@ object SplashReveal {
           last = frameTimeNanos
           if (ready) elapsed += step
           invalidate()
-          if (elapsed >= SETTLE_MS + OPEN_MS) onEnd() else choreographer.postFrameCallback(this)
+          if (elapsed >= DRAW_BACK_MS + OPEN_MS) onEnd() else choreographer.postFrameCallback(this)
         }
       })
     }
@@ -148,17 +149,16 @@ object SplashReveal {
     override fun onDraw(canvas: Canvas) {
       var scale = 1f
       var bodyAlpha = 1f
-      if (elapsed <= SETTLE_MS) {
-        // the mark draws back over the settle's last swings, so the settle is the wind-up.
-        val drawBack = ((elapsed - (SETTLE_MS - ANTICIPATE_MS)) / ANTICIPATE_MS).coerceIn(0f, 1f)
-        scale = 1f - (1f - ANTICIPATE_SCALE) * STANDARD.getInterpolation(drawBack)
+      val opening = elapsed > DRAW_BACK_MS
+      if (!opening) {
+        scale = 1f - (1f - DRAW_BACK_SCALE) * STANDARD.getInterpolation(elapsed / DRAW_BACK_MS)
       } else {
-        val e = ((elapsed - SETTLE_MS) / OPEN_MS).coerceIn(0f, 1f)
+        val e = ((elapsed - DRAW_BACK_MS) / OPEN_MS).coerceIn(0f, 1f)
         // the cutout must cover the far corners at the end, on a phone or a tablet.
         val halfDiagonal = hypot(width.toFloat(), height.toFloat()) / 2f
         val openScale = max(MIN_OPEN_SCALE, halfDiagonal / (CUTOUT_INRADIUS * unit) * 1.15f)
         // grow on a log scale so the zoom reads as even speed, then accelerate out.
-        scale = ANTICIPATE_SCALE * exp(ln(openScale / ANTICIPATE_SCALE) * GROW.getInterpolation(e))
+        scale = DRAW_BACK_SCALE * exp(ln(openScale / DRAW_BACK_SCALE) * GROW.getInterpolation(e))
         // fade the body as it covers the corners, so the screen never flashes solid teal.
         bodyAlpha = 1f - ((e - 0.7f) / 0.3f).coerceIn(0f, 1f)
       }
@@ -170,15 +170,12 @@ object SplashReveal {
       matrix.postTranslate(centerX + (ORIGIN_X - 50f) * unit, centerY + (ORIGIN_Y - 50f) * unit)
       cutout.transform(matrix, cutoutOnScreen)
 
-      val angle = needleAngle(elapsed)
-      if (angle != 0f) {
-        // mid-settle the needle turns and the play button holds still, drawn over it in the
-        // background color.
+      if (!opening) {
+        // until the cutout opens, the play button stays the background color, as on the
+        // system splash, so the app does not show through it early.
         canvas.drawColor(background)
-        needleMatrix.setRotate(angle, 50f, 50f)
-        needleMatrix.postConcat(matrix)
-        needle.transform(needleMatrix, shapeOnScreen)
-        shader.setLocalMatrix(needleMatrix)
+        needle.transform(matrix, shapeOnScreen)
+        shader.setLocalMatrix(matrix)
         canvas.drawPath(shapeOnScreen, paint)
         canvas.drawPath(cutoutOnScreen, backgroundPaint)
         return
@@ -194,24 +191,12 @@ object SplashReveal {
     }
   }
 
-  /** The needle's angle [ms] into the settle: a damped swing back to rest. */
-  private fun needleAngle(ms: Float): Float {
-    var from = 0f
-    var start = 0f
-    for ((to, length, curve) in SETTLE) {
-      if (ms < start + length) return from + (to - from) * curve.getInterpolation((ms - start) / length)
-      start += length
-      from = to
-    }
-    return 0f
-  }
-
-  private const val ANTICIPATE_MS = 220f
+  private const val DRAW_BACK_MS = 180f
   private const val OPEN_MS = 380f
   // about one and a half frames at 60hz.
   private const val MAX_STEP_MS = 24f
   private const val START_TIMEOUT_MS = 400L
-  private const val ANTICIPATE_SCALE = 0.86f
+  private const val DRAW_BACK_SCALE = 0.86f
   private const val MIN_OPEN_SCALE = 60f
   // the play cutout's inscribed circle radius, in path units.
   private const val CUTOUT_INRADIUS = 8.2f
@@ -222,16 +207,6 @@ object SplashReveal {
   private val STANDARD = PathInterpolator(0.4f, 0f, 0.2f, 1f)
   private val GROW = PathInterpolator(0.55f, 0f, 0.85f, 1f)
 
-  // the needle settle: a kick that leaves fast, then swings that ease in and out.
-  private val NEEDLE_OUT = PathInterpolator(0f, 0f, 0.2f, 1f)
-  private val NEEDLE_SWING = PathInterpolator(0.45f, 0f, 0.55f, 1f)
-  private val SETTLE = listOf(
-    Triple(-12f, 110f, NEEDLE_OUT),
-    Triple(7f, 140f, NEEDLE_SWING),
-    Triple(-3f, 110f, NEEDLE_SWING),
-    Triple(0f, 100f, NEEDLE_SWING),
-  )
-  private const val SETTLE_MS = 460f
 
   // keep in step with drawable/splash_mark_light.xml and splash_mark_dark.xml.
   private const val LIGHT_TOP = 0xFF17AB9C.toInt()
