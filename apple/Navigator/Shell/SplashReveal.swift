@@ -4,10 +4,11 @@ import SwiftUI
 import UIKit
 
 /// The launch handoff. The launch screen shows the still mark (`LaunchMark`);
-/// this view starts in that exact state, then the needle settles like a
-/// compass while the play button holds still, the mark draws back, and the
-/// play cutout opens into the app. It never takes touches, so the app works
-/// underneath from its first frame. Android runs the same motion in
+/// this view starts in that exact state. While the session restores, the
+/// needle settles like a compass and the play button holds still. Once the app
+/// has content, the needle eases to rest as the mark draws back, and the play
+/// cutout opens into the app. The settle only fills real waiting, so it never
+/// adds time. The view never takes touches. Android runs the same reveal in
 /// `SplashReveal.kt`; keep the values in step.
 struct SplashReveal: View {
     /// True once the app has real content to open onto.
@@ -23,14 +24,13 @@ struct SplashReveal: View {
     var body: some View {
         if !finished {
             Canvas { context, size in
-                draw(in: &context, size: size, elapsed: reduceMotion ? 0 : clock.elapsed)
+                draw(in: &context, size: size, frame: reduceMotion ? .rest : clock.frame)
             }
             .opacity(faded ? 0 : 1)
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onAppear {
-                // the needle settles while the session restores; only the opening waits for it.
                 if !reduceMotion { clock.start { finished = true } }
             }
             .onChange(of: ready, initial: true) { _, ready in
@@ -44,12 +44,13 @@ struct SplashReveal: View {
             .task {
                 // never hold the app behind the mark if the session restore hangs.
                 try? await Task.sleep(for: .seconds(2))
-                if !clock.ready && !faded { finished = true }
+                clock.ready = true
+                if reduceMotion && !faded { finished = true }
             }
         }
     }
 
-    private func draw(in context: inout GraphicsContext, size: CGSize, elapsed: Double) {
+    private func draw(in context: inout GraphicsContext, size: CGSize, frame: SplashFrame) {
         let palette = dark ? Self.darkPalette : Self.lightPalette
         let unit = Self.markWidth / Self.pathWidth
         // the cutout must cover the far corners at the end, on a phone or an ipad.
@@ -58,16 +59,23 @@ struct SplashReveal: View {
 
         var scale = 1.0
         var bodyOpacity = 1.0
-        if elapsed <= Self.settle {
-            // the mark draws back over the settle's last swings, so the settle is the wind-up.
-            let drawBack = min(max((elapsed - (Self.settle - Self.drawBack)) / Self.drawBack, 0), 1)
-            scale = 1 - (1 - Self.drawBackScale) * Self.standard.value(at: drawBack)
-        } else {
-            let open = min((elapsed - Self.settle) / Self.open, 1)
-            // grow on a log scale so the zoom reads as even speed, then accelerate out.
-            scale = Self.drawBackScale * exp(log(openScale / Self.drawBackScale) * Self.grow.value(at: open))
-            // fade the body as it covers the corners, so the screen never flashes solid teal.
-            bodyOpacity = 1 - min(max((open - 0.7) / 0.3, 0), 1)
+        var opening = false
+        var angle = frame.settle.map(Self.needleAngle(at:)) ?? 0
+        if let reveal = frame.reveal {
+            if reveal <= Self.drawBack {
+                let drawBack = Self.standard.value(at: reveal / Self.drawBack)
+                scale = 1 - (1 - Self.drawBackScale) * drawBack
+                // a settle cut short by the app being ready eases to rest as the mark draws back.
+                angle *= 1 - drawBack
+            } else {
+                let open = min((reveal - Self.drawBack) / Self.open, 1)
+                // grow on a log scale so the zoom reads as even speed, then accelerate out.
+                scale = Self.drawBackScale * exp(log(openScale / Self.drawBackScale) * Self.grow.value(at: open))
+                // fade the body as it covers the corners, so the screen never flashes solid teal.
+                bodyOpacity = 1 - min(max((open - 0.7) / 0.3, 0), 1)
+                angle = 0
+                opening = true
+            }
         }
 
         // the zoom is fixed on the play cutout's center (49, 50); at rest the mark's own
@@ -80,11 +88,10 @@ struct SplashReveal: View {
                 y: center.y + (Self.origin.y - 50) * unit
             ))
         let cutout = SplashMark.play.applying(transform)
-        let angle = Self.needleAngle(at: elapsed)
 
-        if angle != 0 {
-            // mid-settle the needle turns and the play button holds still, drawn over it
-            // in the background color.
+        if !opening {
+            // until the cutout opens, the play button stays the background color, as on the
+            // launch screen, and the needle turns behind it.
             let turned = CGAffineTransform(translationX: -50, y: -50)
                 .concatenating(CGAffineTransform(rotationAngle: angle * .pi / 180))
                 .concatenating(CGAffineTransform(translationX: 50, y: 50))
@@ -117,9 +124,8 @@ struct SplashReveal: View {
     }
 
     // timing, in milliseconds.
-    private static let settle = 460.0
-    private static let drawBack = 220.0
-    private static let open = 380.0
+    static let drawBack = 180.0
+    static let open = 380.0
     private static let drawBackScale = 0.86
     private static let standard = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.4, y: 0), endControlPoint: UnitPoint(x: 0.2, y: 1))
     private static let grow = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.55, y: 0), endControlPoint: UnitPoint(x: 0.85, y: 1))
@@ -153,22 +159,33 @@ private struct SplashPalette {
     }
 }
 
+/// Where the motion is, in milliseconds since each phase started.
+private struct SplashFrame {
+    var settle: Double?
+    var reveal: Double?
+    static let rest = SplashFrame()
+}
+
 /// Advances the reveal one display frame at a time. Each step is capped, so a
 /// stalled frame (the first screens building) pauses the motion instead of
 /// skipping part of it.
 @MainActor @Observable
 private final class SplashClock {
-    private(set) var elapsed = 0.0
-    /// Set once the app has content; until then the motion holds after the settle.
+    private(set) var frame = SplashFrame()
+    /// Set once the app has content; the reveal starts at the next frame after the hold.
     @ObservationIgnored var ready = false
-    @ObservationIgnored private var isRunning = false
+    @ObservationIgnored private var elapsed = 0.0
+    @ObservationIgnored private var settleStart: Double?
+    @ObservationIgnored private var revealStart: Double?
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private var last: CFTimeInterval = 0
     @ObservationIgnored private var onEnd: (() -> Void)?
+    // ios crossfades the launch screen out over the app's first frames (about 250ms); any
+    // motion before then shows the fading launch mark as a ghost.
+    private static let hold = 260.0
 
     func start(onEnd: @escaping () -> Void) {
-        guard !isRunning else { return }
-        isRunning = true
+        guard link == nil else { return }
         self.onEnd = onEnd
         let link = CADisplayLink(target: Ticker(self), selector: #selector(Ticker.tick(_:)))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
@@ -178,9 +195,20 @@ private final class SplashClock {
 
     fileprivate func tick(_ link: CADisplayLink) {
         if last != 0 { elapsed += min((link.timestamp - last) * 1000, 24) }
-        if !ready { elapsed = min(elapsed, 460) }
         last = link.timestamp
-        if elapsed >= 460 + 380 {
+        if revealStart == nil && elapsed >= Self.hold {
+            if ready {
+                revealStart = elapsed
+            } else if settleStart == nil {
+                // still waiting for content: fill the wait with the needle settle.
+                settleStart = elapsed
+            }
+        }
+        frame = SplashFrame(
+            settle: settleStart.map { elapsed - $0 },
+            reveal: revealStart.map { elapsed - $0 }
+        )
+        if let revealStart, elapsed - revealStart >= SplashReveal.drawBack + SplashReveal.open {
             link.invalidate()
             self.link = nil
             onEnd?()
@@ -234,3 +262,4 @@ private enum SplashMark {
     }()
 }
 #endif
+
